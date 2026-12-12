@@ -381,6 +381,42 @@ describe('EmailValidationIntegration — editing', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
+  it('asks for the secret again when the endpoint address changed, before saving or testing', async () => {
+    const { user, onSave, submit } = renderForm({ integration: storedIntegration() })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+
+    await typeInto(user, 'Endpoint URL', 'https://validator-api.other.example.com')
+    await submit()
+
+    expect(await screen.findByText('The address changed: enter the access secret again')).toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+    // Test connection is held back by the same rule: no request may leave with the stored secret.
+    await user.click(testButton())
+    expect(testEmailValidationConnection).not.toHaveBeenCalled()
+
+    // Typing the secret clears the way: the save goes through with it.
+    await typeInto(user, 'Cloudflare Access client secret', 'the-secret-again')
+    await submit()
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(onSave)).toMatchObject({
+      endpoint_url: 'https://validator-api.other.example.com',
+      access_client_secret: 'the-secret-again'
+    })
+  })
+
+  it('keeps the stored secret for an endpoint whose path alone changed', async () => {
+    const { user, onSave, submit } = renderForm({ integration: storedIntegration() })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+
+    await typeInto(user, 'Endpoint URL', `${ENDPOINT}/probe`)
+    await submit()
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const settings = savedSettings(onSave)
+    expect(settings.endpoint_url).toBe(`${ENDPOINT}/probe`)
+    expect(settings).not.toHaveProperty('access_client_secret')
+  })
+
   it('lets both be cleared, which moves the probe off Cloudflare Access', async () => {
     const { user, onSave, submit } = renderForm({ integration: storedIntegration() })
     await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))

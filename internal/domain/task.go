@@ -70,6 +70,7 @@ type TaskState struct {
 	BuildSegment         *BuildSegmentState         `json:"build_segment,omitempty"`
 	IntegrationSync      *IntegrationSyncState      `json:"integration_sync,omitempty"`
 	WebAnalyticsBackfill *WebAnalyticsBackfillState `json:"web_analytics_backfill,omitempty"`
+	EnrolMissed          *EnrolMissedState          `json:"enrol_missed,omitempty"`
 }
 
 // WebAnalyticsBackfillState is the resumable state of an attribution-rules

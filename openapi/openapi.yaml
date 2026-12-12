@@ -188,6 +188,34 @@ paths:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.list'
   /api/senderDomains.update:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.update'
+  /api/emailValidation.testConnection:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.testConnection'
+  /api/emailValidation.status:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.status'
+  /api/emailValidation.check:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.check'
+  /api/emailValidation.jobs:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.jobs'
+  /api/emailValidation.job:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.job'
+  /api/emailValidation.jobRows:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.jobRows'
+  /api/emailValidation.feed:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.feed'
+  /api/emailValidation.jobReport:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.jobReport'
+  /api/emailValidation.totals:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.totals'
+  /api/emailValidation.pauseJob:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.pauseJob'
+  /api/emailValidation.resumeJob:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.resumeJob'
+  /api/emailValidation.cancelJob:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.cancelJob'
+  /api/emailValidation.restartMicrosoftLane:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.restartMicrosoftLane'
+  /api/automations.enrolMissed:
+    $ref: './paths/automations.yaml#/~1api~1automations.enrolMissed'
   /subscribe:
     $ref: './paths/subscribe.yaml#/~1subscribe'
   /api/lists.subscribe:
@@ -457,6 +485,14 @@ components:
       $ref: './components/schemas/sender-domains.yaml#/UpdateSenderDomainRequest'
     UpdateSenderDomainResponse:
       $ref: './components/schemas/sender-domains.yaml#/UpdateSenderDomainResponse'
+    EnrolMissedRequest:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedRequest'
+    EnrolMissedCounts:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedCounts'
+    EnrolMissedResult:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedResult'
+    EnrolMissedRunningResponse:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedRunningResponse'
     SendingRules:
       $ref: './components/schemas/sending-rules.yaml#/SendingRules'
     DeliverabilityThresholds:
@@ -481,3 +517,7 @@ components:
       $ref: './components/schemas/sending-rules.yaml#/ApplyDefaultThrottleRequest'
     ApplyDefaultThrottleResponse:
       $ref: './components/schemas/sending-rules.yaml#/ApplyDefaultThrottleResponse'
+    EmailValidationGroupSettings:
+      $ref: './paths/email-validation.yaml#/components/GroupSettings'
+    EmailValidationSettings:
+      $ref: './paths/email-validation.yaml#/components/Settings'

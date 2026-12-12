@@ -7996,6 +7996,913 @@
         }
       }
     },
+    "/api/emailValidation.testConnection": {
+      "post": {
+        "summary": "Test the email validation (Reacher) connection",
+        "description": "Checks one fixed address (the operator's QA inbox) through the endpoint and Cloudflare Access service token in the body, or those of the stored\nintegration named by `integration_id` (a blank secret falls back to the stored one, never together with another client id). Owners only. The test\ntakes a probe slot like any other probe, so it keeps the pace. A refused token, an unreachable endpoint and a verdict are all HTTP 200 with the\noutcome in the body: `reachable`, then `status` (safe, risky, invalid, unknown) or `error_code` (`access_rejected`, `unreachable`, `bad_endpoint`,\n`http_status`, `busy`) with `error` in words (\"Access token rejected\").\n",
+        "operationId": "testEmailValidationConnection",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "workspace_id"
+                ],
+                "properties": {
+                  "workspace_id": {
+                    "type": "string"
+                  },
+                  "integration_id": {
+                    "type": "string",
+                    "description": "The stored integration to take the secret from"
+                  },
+                  "endpoint_url": {
+                    "type": "string",
+                    "example": "https://validator-api.brgdesk.com"
+                  },
+                  "access_client_id": {
+                    "type": "string"
+                  },
+                  "access_client_secret": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the test found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reachable": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "safe",
+                        "risky",
+                        "invalid",
+                        "unknown"
+                      ]
+                    },
+                    "sub_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "reacher_version": {
+                      "type": "string"
+                    },
+                    "error_code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "http_status": {
+                      "type": "integer"
+                    },
+                    "duration_ms": {
+                      "type": "integer"
+                    },
+                    "test_address": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the owner of the workspace may test a connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.status": {
+      "get": {
+        "summary": "The validator's status block",
+        "description": "The one shared implementation behind the Email validation dashboard (and, later, crm-verify): whether the integration is on, whether the endpoint\nanswers through it (a cheap `/version` call, cached five minutes), the probe's IP on zen.spamhaus.org and b.barracudacentral.org with a canary per\nlist (a list whose canary 127.0.0.2 does not answer as listed is `cant_tell`, never \"not listed\"), the probes started today (workspace day)\nagainst the capacity the pace and the daily cap allow, the last error and the last Test connection. Needs read access to contacts.\n",
+        "operationId": "getEmailValidationStatus",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "on": {
+                      "type": "boolean"
+                    },
+                    "reachable": {
+                      "type": "boolean"
+                    },
+                    "reachable_error": {
+                      "type": "string"
+                    },
+                    "reacher_version": {
+                      "type": "string"
+                    },
+                    "checked_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "probe_ip": {
+                      "type": "string"
+                    },
+                    "dnsbl": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "zone": {
+                            "type": "string"
+                          },
+                          "listed": {
+                            "type": "boolean"
+                          },
+                          "cant_tell": {
+                            "type": "boolean"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "probes_today": {
+                      "type": "integer"
+                    },
+                    "daily_capacity": {
+                      "type": "integer"
+                    },
+                    "pace_per_minute": {
+                      "type": "integer"
+                    },
+                    "daily_cap": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "The integration's cap of probes a day; null when it has none"
+                    },
+                    "cap_resets_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "last_error": {
+                      "type": "string"
+                    },
+                    "microsoft_lane": {
+                      "$ref": "#/components/schemas/EmailValidationLaneStop"
+                    },
+                    "brakes": {
+                      "$ref": "#/components/schemas/EmailValidationBrakes"
+                    },
+                    "last_success_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "last_test": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "ok": {
+                          "type": "boolean"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.check": {
+      "post": {
+        "summary": "Check a list (nothing is inserted)",
+        "description": "Stages pasted addresses (`emails`) or the text of an uploaded CSV (`csv`: the first column of each line; a first line with no @ is a header)\nfor the same rules-then-probe pipeline as a verified upload, through the same worker, pace and daily cap, and inserts nothing. The answer is\nthe job: poll `emailValidation.job`, read the live results with `emailValidation.jobRows`, download `emailValidation.jobReport`. A check does not\nhold an address: the same list can be checked twice. Needs write access to contacts.\n",
+        "operationId": "checkEmailList",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "workspace_id"
+                ],
+                "properties": {
+                  "workspace_id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "emails": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "csv": {
+                    "type": "string"
+                  },
+                  "dry_run": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The job (or, for a dry run, the split)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailValidationStageResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.jobs": {
+      "get": {
+        "summary": "The upload and check history",
+        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`.\n",
+        "operationId": "listEmailValidationJobs",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "upload",
+                "check"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmailValidationJob"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.job": {
+      "get": {
+        "summary": "One job's status (cheap, meant to be polled every few seconds)",
+        "description": "The job's counters (`total`, `staged`, `checked` (= `passed` + `not_checked` + `rejected`), `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`\n(never holding the suppressed or the already-contact addresses), `already_in_crm`, `suppressed`, `unknown_retrying`, `approved`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by\nreason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `groups`) and the validator's summary (`probes_today` beside the\nintegration's `daily_cap`, null when it has none). Two primary-key reads and no count over rows. For every job, at every stage:\n`total = inserted + rejected + already_in_crm + suppressed + cancelled + staged + unknown_retrying + approved`; `not_checked` is part of `inserted`.\nA failed reachability call marks the validator unreachable for at most 15 minutes and any success after it (a worker probe, a successful Test connection) clears it at once.\n",
+        "operationId": "getEmailValidationJob",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/EmailValidationJob"
+                    },
+                    "validator": {
+                      "type": "object",
+                      "properties": {
+                        "configured": {
+                          "type": "boolean"
+                        },
+                        "on": {
+                          "type": "boolean"
+                        },
+                        "reachable": {
+                          "type": "boolean"
+                        },
+                        "last_error": {
+                          "type": "string"
+                        },
+                        "hold": {
+                          "type": "string",
+                          "enum": [
+                            "probe_ip_listed",
+                            "control_inbox_failed"
+                          ],
+                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, or the last control check failed less than five minutes ago"
+                        },
+                        "hold_until": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "When the control inbox is tried again (control_inbox_failed)"
+                        },
+                        "microsoft_lane": {
+                          "$ref": "#/components/schemas/EmailValidationLaneStop"
+                        },
+                        "brakes": {
+                          "$ref": "#/components/schemas/EmailValidationBrakes"
+                        },
+                        "probes_today": {
+                          "type": "integer"
+                        },
+                        "daily_cap": {
+                          "type": "integer",
+                          "nullable": true,
+                          "description": "The integration's cap of probes a day; null when it has none"
+                        },
+                        "daily_capacity": {
+                          "type": "integer"
+                        },
+                        "pace_per_minute": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job"
+          }
+        }
+      }
+    },
+    "/api/emailValidation.jobRows": {
+      "get": {
+        "summary": "The rows of a job",
+        "description": "Pages the job's rows in order (`after_id` is the `next_after_id` of the previous page). `state` filters (comma separated).",
+        "operationId": "listEmailValidationJobRows",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after_id",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 200,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "staged, waiting, retry, approved, passed, rejected, skipped, cancelled (skipped is an address already in the CRM or on the suppression list)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmailValidationRow"
+                      }
+                    },
+                    "next_after_id": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.feed": {
+      "get": {
+        "summary": "The last 50 validations of a running job",
+        "description": "The latest decisions of a job that is running or paused (address, outcome, result, reason, stage `rules` or `probe`), newest first. It is\nempty once the job has finished or been cancelled: it is not kept. Addresses are served only here, by the job rows and by the report, all behind\nauthentication; none is in a log.\n",
+        "operationId": "getEmailValidationFeed",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "feed": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmailValidationRow"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.jobReport": {
+      "get": {
+        "summary": "Download the CSV report of a job",
+        "description": "One line per address: `email, outcome` (passed, added, not checked, rejected, already in CRM, suppressed, cancelled or pending), `reason` (in words), `checked_at`, then `reason_code`, `result`\n(safe, risky or delivered), `suggestion` (the corrected address of a typo) and `stage` (rules or probe). A cell that would run as a spreadsheet\nformula is quoted with a leading apostrophe. `only=rejected` keeps the same columns and only the rejected rows (the addresses left alone as already\ncontacts or suppressed are not in it); any other value is a 400.\n",
+        "operationId": "downloadEmailValidationReport",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rejected"
+              ]
+            },
+            "description": "Only the rejected rows"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.totals": {
+      "get": {
+        "summary": "The roll-up of the last days",
+        "description": "What passed (safe, risky, skipped as already delivered) and what was rejected by reason, over the last `days` workspace days (30 by default).",
+        "operationId": "getEmailValidationTotals",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "maximum": 365
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "days": {
+                      "type": "integer"
+                    },
+                    "passed": {
+                      "type": "integer"
+                    },
+                    "passed_safe": {
+                      "type": "integer"
+                    },
+                    "passed_risky": {
+                      "type": "integer"
+                    },
+                    "skipped_delivered": {
+                      "type": "integer"
+                    },
+                    "not_checked": {
+                      "type": "integer",
+                      "description": "Added without a mailbox check; never part of passed"
+                    },
+                    "already_in_crm": {
+                      "type": "integer",
+                      "description": "Left alone because the address was already a contact"
+                    },
+                    "suppressed": {
+                      "type": "integer",
+                      "description": "Refused because the address is on the suppression list; not part of rejected"
+                    },
+                    "rejected": {
+                      "type": "integer"
+                    },
+                    "rejects_by_reason": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "description": "Never holds suppressed or already_contact"
+                    },
+                    "by_day": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailValidation.pauseJob": {
+      "post": {
+        "summary": "Pause a running job",
+        "operationId": "pauseEmailValidationJob",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailValidationJobAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paused"
+          },
+          "404": {
+            "description": "No such job"
+          },
+          "409": {
+            "description": "The job is not running"
+          }
+        }
+      }
+    },
+    "/api/emailValidation.resumeJob": {
+      "post": {
+        "summary": "Resume a paused job",
+        "operationId": "resumeEmailValidationJob",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailValidationJobAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resumed"
+          },
+          "404": {
+            "description": "No such job"
+          },
+          "409": {
+            "description": "The job is not paused"
+          }
+        }
+      }
+    },
+    "/api/emailValidation.cancelJob": {
+      "post": {
+        "summary": "Cancel a job",
+        "description": "Ends the job. The contacts it already inserted stay (and an address approved but not yet inserted is still inserted); the addresses not decided become `cancelled` and are never probed.",
+        "operationId": "cancelEmailValidationJob",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailValidationJobAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled"
+          },
+          "404": {
+            "description": "No such job"
+          },
+          "409": {
+            "description": "The job already ended"
+          }
+        }
+      }
+    },
+    "/api/emailValidation.restartMicrosoftLane": {
+      "post": {
+        "summary": "Start the Microsoft lane again",
+        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). The lane stays stopped, also after a restart of the\nserver, until a workspace owner starts it again here: port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. A successful Test connection does not start it.\n",
+        "operationId": "restartEmailValidationMicrosoftLane",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "workspace_id",
+                  "reason"
+                ],
+                "properties": {
+                  "workspace_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 10
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Started again"
+          },
+          "400": {
+            "description": "The reason is shorter than 10 characters"
+          },
+          "403": {
+            "description": "Not a workspace owner, or an API key"
+          },
+          "409": {
+            "description": "The lane is not stopped"
+          }
+        }
+      }
+    },
     "/subscribe": {
       "post": {
         "summary": "Subscribe to email lists",
@@ -8277,6 +9184,83 @@
                 },
                 "example": {
                   "error": "Method not allowed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/automations.enrolMissed": {
+      "post": {
+        "summary": "Enrol the people who joined a flow's list while it was paused",
+        "description": "Pausing a flow drops its database trigger, so someone who joins its list while it is paused never enters it, not even after a\nresume. This route finds them and enrols them, at a set pace, as a background task that survives a restart.\n\nThe flow must be live and have a list trigger (someone subscribing, confirming or resubscribing). The people are the **active**\nmembers of the trigger's list who joined after `joined_after`, who pass the trigger's own conditions, and who were never in this\nflow: no `automation_trigger_log` row and no `contact_automations` row, whatever its status. Anyone suppressed, self-excluded\n(`custom_string_3` is `true`, any case) or disabled (`custom_string_5` is `true`, any case) is left out. Each person is enrolled\nthrough the same database function the live trigger calls, so the enrolled count, the timeline and the once-log stay right,\nalso for frequency `every_time`: the never-in-this-flow rule holds here too. Running it twice enrols nobody twice.\n\nThe order is highest lifetime deposits first when the workspace labels a numeric custom field \"lifetime deposits\" or \"total\ndeposits\" (`order_field` says which), and oldest member first otherwise.\n\n`preview: true` answers the counts and changes nothing. `action` steers or reads the run: `pause` and `stop` are acted on\nbefore the next person is enrolled, `resume` wakes a paused run, `status` answers the run and what is left. Needs write access\nto automations. The call is recorded in the audit log with the numbers (no addresses).\n",
+        "operationId": "enrolMissedAutomation",
+        "tags": [
+          "Automations"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrolMissedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The counts and, unless it was a preview, the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolMissedResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - a missing or invalid field, a flow that is not live, a flow without a list trigger, or no run in progress to\npause, resume or stop\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller cannot write automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A run for this automation is already in progress; `task_id` names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolMissedRunningResponse"
                 }
               }
             }
@@ -9788,6 +10772,15 @@
           }
         }
       },
+      "ImportEmailCheckMode": {
+        "type": "string",
+        "enum": [
+          "mark_only",
+          "verified"
+        ],
+        "description": "Leave out to reject an address the check calls invalid; `mark_only` as for `EmailCheckMode`.\n\n`verified` is the cold-upload mode of this route only: the rows are staged, not inserted, and the call returns at once with the job (`verified`).\nA background worker takes each address through the rules (syntax, a suppression, a disposable domain, a typo whose domain has no mail server, DNS), skips the\nprobe for an address an earlier email was delivered to, and otherwise asks the mailbox probe of the workspace's email validation integration: safe and risky\naddresses are inserted through the normal import path (`email_check_source` `smtp_probe`), invalid ones are rejected, an unknown is retried once later and then\nrejected. One probe at a time, at the integration's pace and daily cap. With the integration off or unreachable the rows wait and nothing is inserted unchecked.\nNeeds write access to contacts (and to lists when `subscribe_to_lists` is set).\n",
+        "example": "verified"
+      },
       "BatchImportContactsRequest": {
         "type": "object",
         "required": [
@@ -9832,7 +10825,41 @@
             ]
           },
           "email_check": {
-            "$ref": "#/components/schemas/EmailCheckMode"
+            "$ref": "#/components/schemas/ImportEmailCheckMode"
+          },
+          "verified_name": {
+            "type": "string",
+            "description": "With `email_check` `verified`, the name of the job the rows are staged in."
+          },
+          "verified_job_id": {
+            "type": "string",
+            "description": "With `email_check` `verified`, appends the rows to a running upload of an earlier request (a file sent in several calls). The job keeps its own `existing_contacts` rule."
+          },
+          "existing_contacts": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "update"
+            ],
+            "default": "skip",
+            "description": "With `email_check` `verified`, what the upload does with an address that is already a contact of the workspace. `skip` (the default): it is not checked, not added to the lists\nand not changed in any field; its row ends `skipped` with reason code `already_contact` and it is counted as `already_in_crm` (in the dry run, the job, the report and the totals).\n`update`: it is checked like any other and upserted into the lists. Addresses are compared lower-cased. An address on the suppression list is refused (`suppressed`) in both modes,\nbefore any check, and counts once as suppressed even when it is also a contact. Both are judged again inside the insert, because the upload can run for days.\n"
+          },
+          "row_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "With `email_check` `verified`, how many lines of the file come before this part. Rows are worked in the order of the file (a retry waits its turn), so a file sent in several\ncalls, in any order, names each part's offset. Absent: the first part starts at line 1 and a part sent with `verified_job_id` continues after the lines the job already holds.\n"
+          },
+          "import_all_anyway": {
+            "type": "boolean",
+            "description": "With `email_check` `verified`, stages addresses an earlier upload already holds too. By default they are skipped."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "With `email_check` `verified`, answers the new / already-in-a-job split in `verified` and stages nothing."
+          },
+          "content_hash": {
+            "type": "string",
+            "description": "With `email_check` `verified`, the hash of the whole file when it is sent in several calls. By default the sha256 of this request's sorted, normalised addresses."
           }
         }
       },
@@ -9851,6 +10878,45 @@
             "description": "The rows left out because of their address, in request order. Always present (an empty array when\nnothing was rejected). An import in which every row is rejected is still HTTP 200, with `operations` empty\nand every row here. The console builds its \"Download failed emails\" file from this array; the server never\nstores it.\n",
             "items": {
               "$ref": "#/components/schemas/RejectedContact"
+            }
+          },
+          "verified": {
+            "type": "object",
+            "description": "Present for `email_check` `verified`: the job the rows were staged in. `operations` and `rejected` are empty then, since nothing is inserted until an address passes.\n`new_rows` were staged to be checked (or would be, for a dry run), `already_in_job` skipped because an earlier upload holds them, `already_in_crm` left alone because they are\ncontacts already (`existing_contacts` `skip`), `suppressed` refused because they are on the suppression list, `duplicates_in_file` are repeats inside the request,\n`unusable` were rejected at staging. `same_file_job` names an earlier upload with the same `content_hash`.\n",
+            "properties": {
+              "dry_run": {
+                "type": "boolean"
+              },
+              "job_id": {
+                "type": "string"
+              },
+              "content_hash": {
+                "type": "string"
+              },
+              "total_rows": {
+                "type": "integer"
+              },
+              "new_rows": {
+                "type": "integer"
+              },
+              "already_in_job": {
+                "type": "integer"
+              },
+              "already_in_crm": {
+                "type": "integer"
+              },
+              "suppressed": {
+                "type": "integer"
+              },
+              "duplicates_in_file": {
+                "type": "integer"
+              },
+              "unusable": {
+                "type": "integer"
+              },
+              "same_file_job": {
+                "type": "object"
+              }
             }
           },
           "error": {
@@ -15510,6 +16576,340 @@
           }
         }
       },
+      "EmailValidationJobAction": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "job_id"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailValidationRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "row": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "added, not checked",
+              "not checked",
+              "rejected",
+              "already in CRM",
+              "suppressed",
+              "cancelled",
+              "pending"
+            ],
+            "description": "not checked is the same address in a job of kind check (nothing is added anywhere); added, not checked stays for an upload. already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "safe",
+              "risky",
+              "delivered",
+              "not_checked"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "description": "Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "The probe's sub-reasons",
+            "comma separated (catch_all": null,
+            "full_inbox": null,
+            "disabled": null,
+            "no_mx": null,
+            "role": null,
+            "disposable)": null
+          },
+          "suggestion": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "probe"
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EmailValidationJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "check"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "cancelled",
+              "finished"
+            ]
+          },
+          "waiting_reason": {
+            "type": "string",
+            "enum": [
+              "checking_rules",
+              "validator_off",
+              "validator_unreachable",
+              "daily_cap",
+              "queued",
+              "paused",
+              "probe_ip_listed",
+              "control_inbox_failed",
+              "microsoft_stopped",
+              "waiting_for_retry"
+            ],
+            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
+          },
+          "list_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every list the job subscribes a passed contact to",
+            "all of them or none": null
+          },
+          "existing_contacts": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "update"
+            ],
+            "description": "What the upload does with an address that is already a contact"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "staged": {
+                "type": "integer"
+              },
+              "checked": {
+                "type": "integer",
+                "description": "Decided by a check: passed + not_checked + rejected"
+              },
+              "passed": {
+                "type": "integer"
+              },
+              "passed_safe": {
+                "type": "integer"
+              },
+              "passed_risky": {
+                "type": "integer"
+              },
+              "skipped_delivered": {
+                "type": "integer"
+              },
+              "not_checked": {
+                "type": "integer"
+              },
+              "rejected": {
+                "type": "integer"
+              },
+              "suppressed": {
+                "type": "integer",
+                "description": "Refused because the address is on the suppression list; counted apart from rejected"
+              },
+              "already_in_crm": {
+                "type": "integer",
+                "description": "Left alone because the address was already a contact; not part of checked or passed"
+              },
+              "unknown_retrying": {
+                "type": "integer"
+              },
+              "approved": {
+                "type": "integer",
+                "description": "Decided to pass and waiting to be inserted"
+              },
+              "cancelled": {
+                "type": "integer"
+              },
+              "inserted": {
+                "type": "integer",
+                "description": "Contacts written (an upload). It includes the not_checked rows of the job. In a job of kind check nothing is inserted, yet `inserted` still counts its not_checked rows (the addresses of a provider the checker does not ask), so that total = inserted + rejected + already_in_crm + suppressed + cancelled + the rest holds for every job"
+              }
+            }
+          },
+          "rejects": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "eta": {
+            "type": "object",
+            "description": "Only the addresses that need a mailbox check are in it",
+            "properties": {
+              "rows_ahead": {
+                "type": "integer",
+                "description": "Addresses of earlier jobs that will be asked first"
+              },
+              "seconds_per_probe": {
+                "type": "integer"
+              },
+              "pace_per_group": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "description": "Checks a minute per provider group; 0 means the group is not asked"
+              },
+              "pending_by_group": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "description": "This job's addresses still to ask",
+                "per provider group": null
+              },
+              "no_check": {
+                "type": "integer",
+                "description": "Addresses that need no mailbox check (their provider's method is off)",
+                "left out of every figure": null
+              },
+              "groups": {
+                "type": "object",
+                "description": "Each provider group's own part",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "pending": {
+                      "type": "integer"
+                    },
+                    "pace_per_minute": {
+                      "type": "integer"
+                    },
+                    "finish_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              },
+              "next_start_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Absent while the validator is down"
+              },
+              "finish_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Absent while the validator is down"
+              },
+              "cap_resets_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "EmailValidationStageResult": {
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "job_id": {
+            "type": "string",
+            "description": "Empty for a dry run",
+            "and when every address was already in a job": null
+          },
+          "content_hash": {
+            "type": "string",
+            "description": "The sha256 of the sorted",
+            "normalised addresses": null
+          },
+          "total_rows": {
+            "type": "integer"
+          },
+          "new_rows": {
+            "type": "integer"
+          },
+          "already_in_job": {
+            "type": "integer"
+          },
+          "already_in_crm": {
+            "type": "integer",
+            "description": "Left alone because the address is already a contact (existing_contacts skip)"
+          },
+          "suppressed": {
+            "type": "integer",
+            "description": "Refused because the address is on the suppression list"
+          },
+          "duplicates_in_file": {
+            "type": "integer"
+          },
+          "unusable": {
+            "type": "integer"
+          },
+          "same_file_job": {
+            "type": "object",
+            "description": "The earlier upload with the same content hash"
+          },
+          "job": {
+            "$ref": "#/components/schemas/EmailValidationJob"
+          }
+        }
+      },
       "CancelOnReleaseRule": {
         "type": "object",
         "description": "What a release of held mail cancels first: a player who self-excluded, or whose account was disabled, after their email was queued\nwould otherwise be mailed the moment the hold comes off, because the flow's filter only ran when the email was queued. Every release —\na held domain released to `active`, a cap raised from 0 — cancels the queue rows these two checks block, once, before it lets anything\ngo. The checks are read case-insensitively on the contact's current custom fields; a field that is empty or unset matches no block.\nThe rule cannot be emptied out: fewer or more than two checks is refused, so a workspace that never saved its rules runs on the\ndefault and a document that tried to switch the cancelling off by leaving it empty does not validate.\n",
@@ -15682,6 +17082,338 @@
             "type": "integer",
             "description": "How many of the blocked contacts' queued emails were mid-send when the release came — processing rows are never touched.",
             "example": 1
+          }
+        }
+      },
+      "EmailValidationGroupSettings": {
+        "type": "object",
+        "description": "What the email validation integration (type `email_validation`) holds for one provider group, under `email_validation_settings.groups.<gmail|apple|microsoft|yahoo|other>`. A group left out, or a field left out, runs with its default.",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "off",
+              "smtp",
+              "browser"
+            ],
+            "description": "How the group is asked. Only microsoft and yahoo may be off or browser (microsoft and yahoo ship off)"
+          },
+          "pace_per_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "The most checks of this group started in a minute; 0 or absent means the default (2)"
+          },
+          "safe_proves_mailbox": {
+            "type": "boolean",
+            "description": "Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft)"
+          },
+          "unknown_policy": {
+            "type": "string",
+            "enum": [
+              "reject_after_retry",
+              "not_checked"
+            ],
+            "description": "What a real unknown of the group leads to after its one retry"
+          },
+          "unknown_page_policy": {
+            "type": "string",
+            "enum": [
+              "no_answer",
+              "not_checked"
+            ],
+            "default": "no_answer",
+            "description": "What the probe's headless trouble (its browser crashed, or the provider showed it a page it doesn't know) leads to after its one retry, once the checker is proven good. `no_answer` (the default, also for settings saved before the field existed): the group's unknown policy ends it, with reason code `no_answer`. `not_checked`: the address is added as not checked (reason code `not_checked`, \"The provider showed the checker a page it doesn't know\"). Timeouts, no_connect and real unknowns are not touched by it, and it does not change what the Microsoft lane's stop counts. A save that leaves it out keeps the stored value."
+          }
+        }
+      },
+      "EmailValidationBrakes": {
+        "type": "array",
+        "description": "One entry per provider group whose trust brake holds right now; an empty list when none does. The brake holds while at least 5 of the group's last 50 real answers (safe, risky, or rejected as invalid) were invalid and they are at least 40% of them: an \"invalid\" of that group is then not acted on, the row waits and is asked again later (15 minutes, doubling to at most 6 hours). `since` is when it began to hold; it clears when the window recovers.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "provider_group": {
+              "type": "string",
+              "enum": [
+                "gmail",
+                "apple",
+                "microsoft",
+                "yahoo",
+                "other"
+              ]
+            },
+            "invalid": {
+              "type": "integer",
+              "description": "Invalid answers among the window (\"21\" of \"21 of the last 50\")"
+            },
+            "of": {
+              "type": "integer",
+              "description": "The window's answers (at most 50)"
+            },
+            "since": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      },
+      "EmailValidationLaneStop": {
+        "type": "object",
+        "description": "The Microsoft (web) lane's brake; absent while it never stopped",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "silent": {
+            "type": "integer",
+            "description": "Checks without an answer it stopped with"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Of this many of the lane's last checks (at most 30)"
+          },
+          "text": {
+            "type": "string",
+            "description": "For example \"6 of the last 25 checks got no answer\" (the window that stopped it)"
+          },
+          "restarted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "restarted_by": {
+            "type": "string"
+          },
+          "restart_reason": {
+            "type": "string"
+          },
+          "window_a": {
+            "$ref": "#/components/schemas/EmailValidationLaneWindow",
+            "description": "Every Microsoft domain except outlook.com"
+          },
+          "window_b": {
+            "$ref": "#/components/schemas/EmailValidationLaneWindow",
+            "description": "outlook.com only"
+          },
+          "stopped_by": {
+            "type": "string",
+            "enum": [
+              "window_a",
+              "window_b"
+            ],
+            "description": "Which window stopped the lane; set while it is stopped"
+          }
+        }
+      },
+      "EmailValidationLaneWindow": {
+        "type": "object",
+        "properties": {
+          "silent": {
+            "type": "integer",
+            "description": "Checks without an answer among the last `of`, since the lane was last started"
+          },
+          "of": {
+            "type": "integer",
+            "description": "The window's checks (at most 30)"
+          },
+          "max": {
+            "type": "integer",
+            "description": "The limit; more than this many without an answer stops the lane"
+          }
+        }
+      },
+      "EmailValidationSettings": {
+        "type": "object",
+        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address).",
+        "properties": {
+          "web_stop_max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 29,
+            "default": 5,
+            "description": "Window A of the Microsoft lane's stop: more than this many of the last 30 checks without an answer, across every Microsoft domain except outlook.com, stops the lane"
+          },
+          "web_stop_outlook_max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 29,
+            "default": 15,
+            "description": "Window B: more than this many of the last 30 checks of outlook.com (that domain only) without an answer stops the whole lane"
+          },
+          "groups": {
+            "type": "object",
+            "description": "By provider group (gmail, apple, microsoft, yahoo, other)",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EmailValidationGroupSettings"
+            }
+          }
+        }
+      },
+      "EnrolMissedRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "automation_id"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "automation_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "pause",
+              "resume",
+              "stop",
+              "status"
+            ],
+            "default": "start",
+            "description": "`start` counts and starts a run (or only counts, with `preview`). The others steer or read the run in progress."
+          },
+          "joined_after": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only members who joined the list after this moment. Required to start or preview."
+          },
+          "per_hour": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "default": 250,
+            "description": "How many people the run enrols an hour."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Count and change nothing."
+          }
+        }
+      },
+      "EnrolMissedCounts": {
+        "type": "object",
+        "description": "Numbers only.",
+        "required": [
+          "would_enter",
+          "already_in_flow",
+          "left_out"
+        ],
+        "properties": {
+          "would_enter": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Members who would be enrolled."
+          },
+          "already_in_flow": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Members with a once-log row or a journey row in this flow, whatever its status."
+          },
+          "left_out": {
+            "type": "object",
+            "description": "The others, by the first reason that applies, in this order.",
+            "required": [
+              "suppressed",
+              "self_excluded",
+              "disabled",
+              "conditions_not_met"
+            ],
+            "properties": {
+              "suppressed": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "self_excluded": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "disabled": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "conditions_not_met": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "EnrolMissedResult": {
+        "type": "object",
+        "required": [
+          "preview"
+        ],
+        "properties": {
+          "preview": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string",
+            "description": "The run, when one was started or read."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "paused",
+              "completed",
+              "failed"
+            ]
+          },
+          "control": {
+            "type": "string",
+            "enum": [
+              "",
+              "pause",
+              "stop"
+            ],
+            "description": "The last pause or stop request."
+          },
+          "order_field": {
+            "type": "string",
+            "description": "The contact column members are ordered by, highest first, or `joined_at` for oldest member first.",
+            "example": "joined_at"
+          },
+          "per_hour": {
+            "type": "integer"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/EnrolMissedCounts"
+          },
+          "enrolled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People the enrol function declined after they were picked (they entered by another route in the meantime)."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EnrolMissedRunningResponse": {
+        "type": "object",
+        "required": [
+          "error",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
           }
         }
       }

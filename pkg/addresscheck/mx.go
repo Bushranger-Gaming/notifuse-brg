@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"sync"
 	"time"
 )
@@ -18,6 +19,12 @@ type Resolver interface {
 
 // domainState is what DNS says about a domain's ability to receive mail.
 type domainState int
+
+// domainFacts is a domain's state and its MX host names, what one lookup answered.
+type domainFacts struct {
+	state domainState
+	hosts []string
+}
 
 const (
 	// domainMailable: the domain has an MX, or no MX but an A/AAAA record (RFC 5321 implicit MX).
@@ -39,6 +46,7 @@ const (
 
 type mxEntry struct {
 	state   domainState
+	hosts   []string
 	expires time.Time
 }
 
@@ -53,22 +61,22 @@ func newMXCache(now func() time.Time) *mxCache {
 	return &mxCache{entries: make(map[string]mxEntry), now: now}
 }
 
-func (c *mxCache) get(domain string) (domainState, bool) {
+func (c *mxCache) get(domain string) (domainState, []string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[domain]
 	if !ok {
-		return 0, false
+		return 0, nil, false
 	}
 	if !c.now().Before(entry.expires) {
 		delete(c.entries, domain)
-		return 0, false
+		return 0, nil, false
 	}
-	return entry.state, true
+	return entry.state, entry.hosts, true
 }
 
 // put keeps a definite answer; an unknown one is dropped on purpose.
-func (c *mxCache) put(domain string, state domainState) {
+func (c *mxCache) put(domain string, state domainState, hosts []string) {
 	var ttl time.Duration
 	switch state {
 	case domainMailable:
@@ -79,34 +87,40 @@ func (c *mxCache) put(domain string, state domainState) {
 		return
 	}
 	c.mu.Lock()
-	c.entries[domain] = mxEntry{state: state, expires: c.now().Add(ttl)}
+	c.entries[domain] = mxEntry{state: state, hosts: hosts, expires: c.now().Add(ttl)}
 	c.mu.Unlock()
 }
 
-// lookupDomain asks DNS once whether the domain can receive mail.
-func lookupDomain(ctx context.Context, resolver Resolver, domain string) domainState {
+// lookupDomain asks DNS once whether the domain can receive mail, and answers with the MX host
+// names it found (nil for a domain that receives by its implicit MX or not at all).
+func lookupDomain(ctx context.Context, resolver Resolver, domain string) (domainState, []string) {
 	mx, err := resolver.LookupMX(ctx, domain)
 	if err == nil && len(mx) > 0 {
+		var hosts []string
 		for _, record := range mx {
 			if record.Host != "." {
-				return domainMailable
+				// A trailing dot is the root label, not part of the name.
+				hosts = append(hosts, strings.ToLower(strings.TrimSuffix(record.Host, ".")))
 			}
 		}
+		if len(hosts) > 0 {
+			return domainMailable, hosts
+		}
 		// Every MX is the null MX (RFC 7505): the domain says it takes no mail.
-		return domainNoMail
+		return domainNoMail, nil
 	}
 	if err != nil && !isNotFound(err) {
-		return domainUnknown
+		return domainUnknown, nil
 	}
 	// No MX records: the domain's own address is the implicit MX.
 	addrs, err := resolver.LookupHost(ctx, domain)
 	if err == nil && len(addrs) > 0 {
-		return domainMailable
+		return domainMailable, nil
 	}
 	if err != nil && !isNotFound(err) {
-		return domainUnknown
+		return domainUnknown, nil
 	}
-	return domainNoMail
+	return domainNoMail, nil
 }
 
 // isNotFound reports a definite "no such name / no such record" answer, as opposed to a

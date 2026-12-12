@@ -16138,6 +16138,10 @@ msgstr "Il"
 #~ msgid "The address must already belong to a contact: identifying someone who is not one records nothing, by design. Visitors arriving from a tracked email link are identified automatically, with no code."
 #~ msgstr ""
 
+#: src/components/integrations/EmailValidationIntegration.tsx:354
+msgid "The address changed: enter the access secret again"
+msgstr "L'indirizzo è cambiato: inserisci di nuovo il segreto di accesso"
+
 #: src/components/contacts/EmailCheck.tsx:127
 msgid "The address will be mailed again. Say why, so the next person can see it."
 msgstr "L'indirizzo tornerà a ricevere e-mail. Indica il motivo, così la persona successiva potrà vederlo."
