@@ -70,17 +70,46 @@ describe('flowsForImport', () => {
     expect(startsLiveFlows(result)).toBe(true)
   })
 
-  it('says a live flow on rejoining or confirming a chosen list may start, for people who left or had not confirmed', () => {
+  it('says a live flow on confirming a chosen list may start (a pending member the import activates), and one on another list not', () => {
     const result = flowsForImport(
       [
-        flow('Win back', 'live', { event_kind: 'list.resubscribed', list_id: COLD }),
         flow('Confirmed', 'live', { event_kind: 'list.confirmed', list_id: COLD }),
-        flow('Win back elsewhere', 'live', { event_kind: 'list.resubscribed', list_id: OTHER })
+        flow('Confirmed elsewhere', 'live', { event_kind: 'list.confirmed', list_id: OTHER })
       ],
       [COLD],
       { updatesExisting: false }
     )
-    expect(names(result.mayStart)).toEqual(['Confirmed', 'Win back'])
+    expect(names(result.mayStart)).toEqual(['Confirmed'])
+    expect(result.mayStart[0].trigger).toBe('confirms_list')
+  })
+
+  it('says a live flow on a segment being joined or left may start, whichever segment', () => {
+    const result = flowsForImport(
+      [
+        flow('Joined', 'live', { event_kind: 'segment.joined', segment_id: 's1' }),
+        flow('Left', 'live', { event_kind: 'segment.left', segment_id: 's2' }),
+        flow('Left but paused', 'paused', { event_kind: 'segment.left', segment_id: 's3' })
+      ],
+      [COLD],
+      { updatesExisting: false }
+    )
+    expect(names(result.mayStart)).toEqual(['Joined', 'Left'])
+    expect(result.paused).toEqual([])
+  })
+
+  it('says a live flow on a kind it does not know may start, rather than dropping it', () => {
+    const result = flowsForImport(
+      [
+        flow('Future kind', 'live', { event_kind: 'contact.merged' }),
+        flow('Future list kind', 'live', { event_kind: 'list.archived', list_id: COLD }),
+        flow('Future but paused', 'paused', { event_kind: 'contact.merged' })
+      ],
+      [COLD],
+      { updatesExisting: false }
+    )
+    expect(names(result.mayStart)).toEqual(['Future kind', 'Future list kind'])
+    expect(result.mayStart[0].trigger).toBe('other')
+    expect(startsLiveFlows(result)).toBe(true)
   })
 
   it('counts a contact-updated flow only when the import writes to people already in the CRM', () => {
@@ -89,12 +118,33 @@ describe('flowsForImport', () => {
     expect(names(flowsForImport(automations, [COLD], { updatesExisting: true }).mayStart)).toEqual(['On update'])
   })
 
-  it('ignores triggers an import never fires, flows with no trigger and deleted flows', () => {
+  it('leaves out each kind an import cannot cause, one by one, and says why in the code', () => {
+    const never = [
+      'contact.deleted',
+      'list.removed',
+      'list.unsubscribed',
+      'list.bounced',
+      'list.complained',
+      'list.pending',
+      // The import never brings back someone who left: its upsert skips unsubscribed, bounced and
+      // complained rows, so no list.resubscribed is ever written.
+      'list.resubscribed',
+      'email.opened',
+      'email.clicked',
+      'email.bounced',
+      'email.complained',
+      'email.unsubscribed',
+      'custom_event'
+    ]
+    for (const kind of never) {
+      const result = flowsForImport([flow(`Flow on ${kind}`, 'live', { event_kind: kind, list_id: COLD })], [COLD], { updatesExisting: true })
+      expect(result, kind).toEqual({ starts: [], mayStart: [], paused: [], drafts: [] })
+    }
+  })
+
+  it('ignores flows with no trigger and deleted flows', () => {
     const result = flowsForImport(
       [
-        flow('Opened', 'live', { event_kind: 'email.opened' }),
-        flow('Custom', 'live', { event_kind: 'custom_event' }),
-        flow('Left', 'live', { event_kind: 'list.unsubscribed', list_id: COLD }),
         flow('Deleted', 'live', { event_kind: 'list.subscribed', list_id: COLD }, { deleted_at: '2026-12-02T00:00:00Z' }),
         flow('No trigger', 'live', { event_kind: 'contact.created' }, { trigger: undefined })
       ],
