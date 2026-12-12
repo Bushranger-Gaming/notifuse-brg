@@ -235,6 +235,10 @@ describe('tomorrow', () => {
     ]
     expect(lastJudgedDay(history)?.date).toBe('2026-12-11')
     expect(lastJudgedDay([day('2026-12-12', 0)])).toBeUndefined()
+    // The server sends today with an empty outcome: it is judged once it is over.
+    expect(
+      lastJudgedDay([day('2026-12-12', 10, { outcome: '' }), day('2026-12-11', 90, { outcome: 'held' })])?.date
+    ).toBe('2026-12-11')
     expect(lastJudgedDay(undefined)).toBeUndefined()
   })
 

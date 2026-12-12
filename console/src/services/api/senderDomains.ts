@@ -82,7 +82,8 @@ export interface SenderHistoryDay {
   limit?: number
   /** What happened to the domain that day, in plain words. */
   happened?: string
-  outcome?: SenderHistoryOutcome
+  /** Empty for today, which is judged once it is over, and for a day without warm-up. */
+  outcome?: SenderHistoryOutcome | ''
   /** Whether the daily bounce stop stopped the domain that day. */
   stopped?: boolean
 }
@@ -130,9 +131,18 @@ export interface SenderDomainView {
   /** The share, in percent, of the limit a clean day must use before the limit grows. */
   warmup_min_use_pct?: number
   warmup_cap?: number
-  /** Where the day's deferrals are read from; a domain with none cannot be judged. */
+  /** Where the day's deferrals are read from; the engine finds it by itself. */
   feedback_source?: string
-  bounce_stop_enabled?: boolean
+  /** No delivery results arrive for the domain: no day can be judged and the limit stays. */
+  feedback_missing?: boolean
+  /** The choice made for this domain; null when it follows the workspace's setting. */
+  bounce_stop_enabled?: boolean | null
+  /** Whether the stop works for this domain, by its own choice or the workspace's. */
+  bounce_stop_applies?: boolean
+  /** Why it was switched off here, who changed it and when. */
+  bounce_stop_reason?: string
+  bounce_stop_changed_by?: string
+  bounce_stop_changed_at?: string
   bounce_stop_threshold_pct?: number
   bounce_stop_today_rate?: number
   bounce_stop_at?: string
@@ -177,6 +187,8 @@ export interface UpdateSenderDomainRequest {
   warmup_bad_day_cut_pct?: number
   warmup_min_use_pct?: number
   bounce_stop_enabled?: boolean
+  /** Required when the stop is switched off, at least 10 characters. */
+  bounce_stop_reason?: string
   bounce_stop_threshold_pct?: number
   /** held_manual to hold the domain (its reason required), active to release it. */
   state?: string

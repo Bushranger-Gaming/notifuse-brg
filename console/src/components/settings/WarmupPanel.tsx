@@ -4,8 +4,16 @@ import { useLingui } from '@lingui/react/macro'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { calendarDaysUntil, formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import type { SenderDomainView } from '../../services/api/senderDomains'
+import type { WorkspaceMember } from '../../services/api/workspace'
 import { OkDot } from './SenderDomainStateControls'
-import { BOUNCE_GATE_MIN_SENDS, BOUNCE_GATE_PERCENT, dayOf, isSenderDomainHeld, timeIfToday } from './senderDomainRows'
+import {
+  BOUNCE_GATE_MIN_SENDS,
+  BOUNCE_GATE_PERCENT,
+  dayOf,
+  isSenderDomainHeld,
+  timeIfToday,
+  writerName
+} from './senderDomainRows'
 import {
   FIRST_STEP_DAY,
   MAX_BAD_DAY_CUT_PCT,
@@ -14,6 +22,8 @@ import {
   MIN_STOP_THRESHOLD_PCT,
   bounceBar,
   cityOf,
+  endsToday,
+  stopApplies,
   formatPercent,
   historyBars,
   isPercentIn,
@@ -47,6 +57,8 @@ interface WarmupPanelProps {
   /** Whose clock every time on the cards is read on. */
   timezone: string
   canManage: boolean
+  /** The workspace's people: who switched the stop is stored by id. */
+  members: readonly WorkspaceMember[]
   /** The domain's own cap field, which only shows while warm-up is off. */
   capField: React.ReactNode
 }
@@ -208,12 +220,21 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
 
       {switchedOn && (
         <>
-          {view.warmup_enabled && !view.feedback_source && (
+          {view.warmup_enabled && view.feedback_missing && (
             <div
               className="mb-3 rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2 text-[#ad4e00]"
               data-testid="warmup-cannot-judge"
             >
-              {t`This domain can't be judged yet, so its limit stays the same.`}
+              {t`We don't receive delivery results for this domain yet, so its limit stays the same. Check the delivery webhook of its integration.`}
+            </div>
+          )}
+
+          {view.warmup_enabled && view.warmup_hold && (
+            <div
+              className="mb-3 rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2 text-[#ad4e00]"
+              data-testid="warmup-held-by-hand"
+            >
+              {t`Held by hand: the limit does not move.`}
             </div>
           )}
 
@@ -389,11 +410,11 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
   )
 }
 
-function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
+function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps) {
   const { t } = useLingui()
   const isNarrow = useIsNarrow()
   const form = Form.useFormInstance()
-  const switchedOn = Form.useWatch('bounce_stop_enabled', form) ?? view.bounce_stop_enabled ?? true
+  const switchedOn = Form.useWatch('bounce_stop_enabled', form) ?? stopApplies(view) ?? true
   const typed = Form.useWatch('bounce_stop_threshold_pct', form)
   const [asking, setAsking] = useState<null | (() => void)>(null)
   const [reason, setReason] = useState('')
@@ -414,7 +435,7 @@ function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
 
   const ask = (next: boolean, commit: () => void) => {
     if (next) {
-      form.setFieldValue('bounce_stop_off_reason', undefined)
+      form.setFieldValue('bounce_stop_reason', undefined)
       commit()
       return
     }
@@ -429,7 +450,7 @@ function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
 
   const turnOff = () => {
     if (!asking) return
-    form.setFieldValue('bounce_stop_off_reason', reason.trim())
+    form.setFieldValue('bounce_stop_reason', reason.trim())
     asking()
     close()
   }
@@ -469,7 +490,17 @@ function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
         </div>
       )
     }
-    if (view.bounce_stop_enabled === false) {
+    if (stopApplies(view) === false) {
+      const why = view.bounce_stop_reason
+      const on = view.bounce_stop_changed_at ? dayOf(view.bounce_stop_changed_at, zone) : undefined
+      const by = writerName(view.bounce_stop_changed_by, members)
+      const switchedOffLine = !why
+        ? undefined
+        : on && by
+          ? t`Switched off on ${on} by ${by}: ${why}`
+          : on
+            ? t`Switched off on ${on}: ${why}`
+            : t`Switched off: ${why}`
       return (
         <div
           className="rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2"
@@ -483,6 +514,11 @@ function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
           <div className="mt-1">
             {t`If many emails bounce, this domain keeps sending. Gmail and Microsoft can then block it.`}
           </div>
+          {switchedOffLine && (
+            <div className="mt-1 break-words" data-testid="bounce-off-why">
+              {switchedOffLine}
+            </div>
+          )}
         </div>
       )
     }
@@ -522,13 +558,13 @@ function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
           <AskingSwitch ask={ask} label={t`Daily stop`} disabled={!canManage} />
         </Form.Item>
       </div>
-      <Form.Item name="bounce_stop_off_reason" hidden noStyle>
+      <Form.Item name="bounce_stop_reason" hidden noStyle>
         <Input />
       </Form.Item>
 
       <div className={`mb-4 mt-3 flex gap-x-3 gap-y-1 ${isNarrow ? 'flex-wrap' : 'items-start'}`}>
         <div className="flex shrink-0 items-center gap-2 pt-0.5">
-          <span className={HELP}>{t`Stop above`}</span>
+          <span className={HELP}>{t`Stop at`}</span>
           <Form.Item
             name="bounce_stop_threshold_pct"
             noStyle
@@ -542,7 +578,7 @@ function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
             <InputNumber
               controls={false}
               className="!w-16"
-              aria-label={t`Stop above`}
+              aria-label={t`Stop at`}
               disabled={!switchedOn || !canManage}
               status={thresholdOk ? undefined : 'error'}
             />
@@ -599,7 +635,7 @@ function BounceStopCard({ view, timezone, canManage }: WarmupPanelProps) {
         }
       >
         <p>
-          {t`Without it, this domain keeps sending even when more than ${threshold}% of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it.`}
+          {t`Without it, this domain keeps sending even when ${threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it.`}
         </p>
         <Alert
           type="warning"
@@ -637,7 +673,7 @@ function HistoryCard({ view }: { view: SenderDomainView }) {
   if (summary) {
     if (summary.count === 0) {
       stops =
-        view.bounce_stop_enabled === false
+        stopApplies(view) === false
           ? t`No stops in the last 14 days. With the stop off, none could happen.`
           : t`No stops in the last 14 days.`
     } else {
@@ -707,7 +743,7 @@ function HistoryCard({ view }: { view: SenderDomainView }) {
       </div>
       <div className={`mt-1 flex justify-between ${HELP}`}>
         <span>{first.label}</span>
-        <span>{t`${lastLabel} (today)`}</span>
+        <span>{endsToday(view.history) ? t`${lastLabel} (today)` : lastLabel}</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1" data-testid="history-legend">
         {key(<span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: PURPLE }} />, t`Sent`)}
@@ -745,7 +781,7 @@ export function WarmupPanel(props: WarmupPanelProps) {
   return (
     <div className="text-xs" data-testid="warmup-panel">
       <WarmupCard {...props} />
-      {view.bounce_stop_enabled !== undefined && <BounceStopCard {...props} />}
+      {stopApplies(view) !== undefined && <BounceStopCard {...props} />}
       <HistoryCard view={view} />
     </div>
   )

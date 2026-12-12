@@ -26,7 +26,7 @@ import {
   writerName
 } from './senderDomainRows'
 import { WarmupPanel } from './WarmupPanel'
-import { sameSteps, warmupColumn, withNullEnd } from './warmupRules'
+import { sameSteps, stopApplies, warmupColumn, withNullEnd } from './warmupRules'
 import type { StepDraft } from './warmupRules'
 
 interface SenderDomainsSettingsProps {
@@ -52,8 +52,8 @@ interface SenderDomainFormValues {
   warmup_min_use_pct?: number | null
   bounce_stop_enabled?: boolean
   bounce_stop_threshold_pct?: number | null
-  /** Why the stop was switched off: asked by the dialog, sent as the write's reason, never a field of its own. */
-  bounce_stop_off_reason?: string
+  /** Why the stop was switched off: asked by the dialog, and sent only with the switch. */
+  bounce_stop_reason?: string
 }
 
 /** What a save sends of the form: the request without the workspace and the domain it names. */
@@ -73,7 +73,7 @@ const formValuesOf = (view: SenderDomainView): SenderDomainFormValues => ({
   })),
   warmup_bad_day_cut_pct: view.warmup_bad_day_cut_pct ?? null,
   warmup_min_use_pct: view.warmup_min_use_pct ?? null,
-  bounce_stop_enabled: view.bounce_stop_enabled,
+  bounce_stop_enabled: stopApplies(view),
   bounce_stop_threshold_pct: view.bounce_stop_threshold_pct ?? null
 })
 
@@ -586,11 +586,10 @@ export function SenderDomainsSettings({
       // The refusal is already shown beside the field it names.
       return
     }
-    // The reason the stop was switched off with travels as the write's own reason.
-    const { bounce_stop_off_reason: stopOffReason, ...fields } = values
+    const { bounce_stop_reason: stopOffReason, ...fields } = values
     const changed = changedFields(openedWith, fields, editing.has_record)
     if (changed.bounce_stop_enabled === false && stopOffReason) {
-      changed.last_reason = stopOffReason
+      changed.bounce_stop_reason = stopOffReason
     }
     if (Object.keys(changed).length === 0) {
       closeDrawer()
@@ -847,6 +846,7 @@ export function SenderDomainsSettings({
                   view={editing}
                   timezone={timezone}
                   canManage={canManage}
+                  members={members}
                   capField={capItem}
                 />
               )}

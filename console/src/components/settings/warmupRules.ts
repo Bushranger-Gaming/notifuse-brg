@@ -178,11 +178,14 @@ export const isStoppedToday = (
   view: Pick<SenderDomainView, 'state' | 'state_resumes_at'>
 ): boolean => view.state === 'held_gate' && Boolean(view.state_resumes_at)
 
-/** The newest day the warm-up judged: the first of the history, which comes newest first, that has an outcome. */
+/**
+ * The newest day the warm-up judged: the first of the history, which comes newest first, that
+ * has an outcome. Today has an empty one, because it is judged only once it is over.
+ */
 export function lastJudgedDay(
   history: readonly SenderHistoryDay[] | undefined
 ): SenderHistoryDay | undefined {
-  return (history ?? []).find((day) => day.outcome !== undefined)
+  return (history ?? []).find((day) => Boolean(day.outcome))
 }
 
 /**
@@ -292,6 +295,20 @@ export function historyBars(history: readonly SenderHistoryDay[] | undefined): H
     happened: day.happened
   }))
 }
+
+/**
+ * Whether the daily stop works for the domain: what the server worked out from the domain's own
+ * choice and the workspace's setting. Undefined when the server has no stop at all.
+ */
+export const stopApplies = (
+  view: Pick<SenderDomainView, 'bounce_stop_applies' | 'bounce_stop_enabled'>
+): boolean | undefined => view.bounce_stop_applies ?? view.bounce_stop_enabled ?? undefined
+
+/** Whether the newest day drawn is the sending day running now, which is a UTC day. */
+export const endsToday = (
+  history: readonly SenderHistoryDay[] | undefined,
+  now: Date = new Date()
+): boolean => history?.[0]?.date === now.toISOString().slice(0, 10)
 
 export interface StopsSummary {
   count: number

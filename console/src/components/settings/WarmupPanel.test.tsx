@@ -109,12 +109,15 @@ const renderPage = ({ canManage = true }: { canManage?: boolean } = {}) => {
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <App>
-          <SenderDomainsSettings workspaceId="ws1" members={[]} canManage={canManage} />
+          <SenderDomainsSettings workspaceId="ws1" members={MEMBERS} canManage={canManage} />
         </App>
       </I18nProvider>
     </QueryClientProvider>
   )
 }
+
+/** The one person who writes here: what the server stores is the id. */
+const MEMBERS = [{ user_id: 'u-tony', email: 'tony@example.test' }] as unknown as WorkspaceMember[]
 
 const openDrawer = async (view: SenderDomainView, options: { canManage?: boolean } = {}) => {
   vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [view] })
@@ -306,23 +309,38 @@ describe('the warm-up card: off', () => {
 })
 
 describe('the warm-up card: a domain that cannot be judged', () => {
-  it('says so in amber when no feedback source is declared', async () => {
-    await openDrawer(makeView({ feedback_source: undefined }))
+  it('says so in amber when no delivery results arrive', async () => {
+    await openDrawer(makeView({ feedback_missing: true }))
     expect(await screen.findByTestId('warmup-cannot-judge')).toHaveTextContent(
-      "This domain can't be judged yet, so its limit stays the same."
+      "We don't receive delivery results for this domain yet, so its limit stays the same. Check the delivery webhook of its integration."
     )
   })
 
-  it('says nothing when the domain has one', async () => {
-    await openDrawer(makeView())
+  it('says nothing when they arrive, whatever the source is called', async () => {
+    await openDrawer(makeView({ feedback_source: undefined }))
     await screen.findByTestId('warmup-card')
     expect(screen.queryByTestId('warmup-cannot-judge')).not.toBeInTheDocument()
   })
 
   it('says nothing while the warm-up is off', async () => {
-    await openDrawer(makeView({ warmup_enabled: false, feedback_source: undefined }))
+    await openDrawer(makeView({ warmup_enabled: false, feedback_missing: true }))
     await screen.findByTestId('warmup-card')
     expect(screen.queryByTestId('warmup-cannot-judge')).not.toBeInTheDocument()
+  })
+})
+
+describe('the warm-up card: a limit held by hand', () => {
+  it('says the limit does not move', async () => {
+    await openDrawer(makeView({ warmup_hold: true }))
+    expect(await screen.findByTestId('warmup-held-by-hand')).toHaveTextContent(
+      'Held by hand: the limit does not move.'
+    )
+  })
+
+  it('says nothing for a limit that moves', async () => {
+    await openDrawer(makeView())
+    await screen.findByTestId('warmup-card')
+    expect(screen.queryByTestId('warmup-held-by-hand')).not.toBeInTheDocument()
   })
 })
 
@@ -357,7 +375,7 @@ describe('the stop card', () => {
     const card = await screen.findByTestId('bounce-card')
 
     expect(within(card).getByText('Stop for the day when bounces are high')).toBeInTheDocument()
-    expect(within(card).getByLabelText('Stop above')).toHaveValue('5')
+    expect(within(card).getByLabelText('Stop at')).toHaveValue('5')
     expect(card).toHaveTextContent(
       '% of emails bounced today. This only counts once the domain has sent 100 emails that day.'
     )
@@ -612,7 +630,7 @@ describe('saving what changed', () => {
 
   it('sends the threshold of the stop alone', async () => {
     const { user } = await openDrawer(makeView())
-    await retype(user, 'Stop above', '8')
+    await retype(user, 'Stop at', '8')
     await save(user)
     await waitFor(() =>
       expect(saved()).toEqual([{ workspace_id: 'ws1', domain: DOMAIN, bounce_stop_threshold_pct: 8 }])
@@ -708,9 +726,9 @@ describe('saving what changed', () => {
     await retype(user, 'Share of the limit used', '101')
     expect(await screen.findByText('The share is a number from 0 to 100')).toBeInTheDocument()
     await retype(user, 'Share of the limit used', '100')
-    await retype(user, 'Stop above', '0')
+    await retype(user, 'Stop at', '0')
     expect(await screen.findByText('The stop is a number from 1 to 50')).toBeInTheDocument()
-    await retype(user, 'Stop above', '5')
+    await retype(user, 'Stop at', '5')
     await user.clear(screen.getByLabelText('Start limit'))
     expect(await screen.findByText('The start limit is a whole number from 1')).toBeInTheDocument()
     await save(user)
@@ -722,7 +740,7 @@ describe('saving what changed', () => {
     const { user } = await openDrawer(makeView())
     await retype(user, 'Cut after a bad day', '90')
     await retype(user, 'Share of the limit used', '0')
-    await retype(user, 'Stop above', '50')
+    await retype(user, 'Stop at', '50')
     await save(user)
     await waitFor(() => expect(saved()).toHaveLength(1))
     expect(saved()[0]).toStrictEqual({
@@ -818,7 +836,7 @@ describe('the confirmation of the stop', () => {
     await dialogOf(`Turn off the daily stop for ${DOMAIN}?`)
     expect(
       screen.getByText(
-        'Without it, this domain keeps sending even when more than 5% of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it.'
+        'Without it, this domain keeps sending even when 5% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it.'
       )
     ).toBeInTheDocument()
     expect(screen.getByText('Saved in the audit log')).toBeInTheDocument()
@@ -855,7 +873,7 @@ describe('the confirmation of the stop', () => {
           workspace_id: 'ws1',
           domain: DOMAIN,
           bounce_stop_enabled: false,
-          last_reason: 'running a one-off test'
+          bounce_stop_reason: 'running a one-off test'
         }
       ])
     )
@@ -886,6 +904,35 @@ describe('the confirmation of the stop', () => {
     expect(screen.queryAllByText(`Turn off the daily stop for ${DOMAIN}?`)).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(saved()).toEqual([])
+  })
+
+  it('follows what the server says applies when the domain has no choice of its own', async () => {
+    const off = await openDrawer(makeView({ bounce_stop_enabled: null, bounce_stop_applies: false }))
+    await screen.findByTestId('bounce-card')
+    expect(stopSwitch()).not.toBeChecked()
+    expect(screen.getByTestId('bounce-status')).toHaveAttribute('data-status', 'no-stop')
+    await off.user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(saved()).toEqual([])
+    off.unmount()
+
+    await openDrawer(makeView({ bounce_stop_enabled: null, bounce_stop_applies: true }))
+    await screen.findByTestId('bounce-card')
+    expect(stopSwitch()).toBeChecked()
+  })
+
+  it('says who switched the stop off, when and why', async () => {
+    await openDrawer(
+      makeView({
+        bounce_stop_enabled: false,
+        bounce_stop_applies: false,
+        bounce_stop_reason: 'clean list test',
+        bounce_stop_changed_by: 'u-tony',
+        bounce_stop_changed_at: '2026-12-11T02:00:00Z'
+      })
+    )
+    expect(await screen.findByTestId('bounce-off-why')).toHaveTextContent(
+      'Switched off on 11 Dec by tony: clean list test'
+    )
   })
 
   it('switches a stop that is off on without asking, and sends only that', async () => {
@@ -1018,7 +1065,7 @@ describe('words', () => {
         hard_bounce_rate_today: 6.2,
         history: historyOf([764, 500], { 0: { stopped: true, bounced_pct: 6.2 } })
       }),
-      makeView({ feedback_source: undefined, history: historyOf([140, 28], { 0: { outcome: 'held', happened: 'Stayed at 500' } }) })
+      makeView({ feedback_missing: true, history: historyOf([140, 28], { 0: { outcome: 'held', happened: 'Stayed at 500' } }) })
     ]
     for (const view of views) {
       const { baseElement, unmount } = await openDrawer(view)
