@@ -462,12 +462,17 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 		return nil // a fault that stops the worker; the status says why, the rows wait
 	}
 	// After five checks in a row without an answer, the control inbox is asked before anything
-	// else is (Build B's STREAK rule): if it does not answer safe either, nothing is asked now.
+	// else is (Build B's STREAK rule), unless it answered safe within its fresh minutes: if it
+	// does not answer safe, nothing is asked now. Not being able to ask it now (no slot) is no
+	// answer and is recorded nowhere.
 	if gate.NoAnswerStreak >= emailValidationStreak {
-		if ok := w.askCanary(ctx, workspaceID, vc, lane); !ok {
+		switch w.control(ctx, workspaceID, vc) {
+		case controlNotSafe:
 			if err := w.repo.RecordProbeResult(ctx, workspaceID, now, "the probe cannot reach a known-good mailbox"); err != nil {
 				return err
 			}
+			return nil
+		case controlNotAsked:
 			return nil
 		}
 	}
@@ -618,7 +623,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// probe's slot is given back first (the check itself is done and counted), so the lane is
 		// free for it. Releasing twice is harmless - the token no longer names a lease.
 		release(false)
-		why, stop, err := w.doubt(ctx, workspaceID, vc, group, lane)
+		why, stop, counted, err := w.doubt(ctx, workspaceID, vc, group)
 		if err != nil {
 			return domain.EmailValidationDecision{}, err
 		}
@@ -628,7 +633,9 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		if why != "" {
 			// "Invalid" is acted on only when the whole guard holds: the row waits as could not
 			// be checked, with the reason, and nothing is inserted.
-			w.noteNoAnswer(ctx, workspaceID, vc)
+			if counted {
+				w.noteNoAnswer(ctx, workspaceID, vc)
+			}
 			return domain.EmailValidationDecision{LastError: "could not be checked: " + why}, nil
 		}
 		d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInvalid, invalidReason(res)
@@ -666,8 +673,10 @@ func (w *EmailValidationWorker) noteNoAnswer(ctx context.Context, workspaceID st
 // zen.spamhaus.org gives a definite all-clear for the probe's IP, the control inbox answered
 // safe within the last 15 minutes, and the group's last answers are not mostly invalid. It
 // answers why not ("" when the invalid may be acted on); stop is a fault of the probe box (the
-// IP is listed, the control inbox is silent): the worker leaves the rest of this pass alone.
-func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, vc *validationContext, group, lane string) (why string, stop bool, err error) {
+// IP is listed): the worker leaves the rest of this pass alone. counted is whether the reason is
+// a check that was asked and got no good answer (the control inbox said something else than
+// safe): a control inbox that could not be asked just now (no slot) is none.
+func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, vc *validationContext, group string) (why string, stop, counted bool, err error) {
 	settings := vc.settings
 	ip := settings.ProbeIP
 	if ip == "" {
@@ -676,58 +685,84 @@ func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, v
 	verdict := w.service.zenVerdict(ctx, ip)
 	switch {
 	case verdict.Listed != nil && *verdict.Listed:
-		return "the probe's IP is listed on zen.spamhaus.org", true, nil
+		return "the probe's IP is listed on zen.spamhaus.org", true, false, nil
 	case verdict.CantTell || verdict.Listed == nil:
-		return "the block list gave no usable answer for the probe's IP", false, nil
+		return "the block list gave no usable answer for the probe's IP", false, false, nil
 	}
-	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
-	if err != nil {
-		return "", false, err
-	}
-	fresh := gate.CanaryOK != nil && *gate.CanaryOK && gate.CanaryAt != nil && w.now().Sub(*gate.CanaryAt) <= emailValidationCanaryFresh
-	if !fresh {
-		if ok := w.askCanary(ctx, workspaceID, vc, lane); !ok {
-			return "the control inbox did not answer safe", false, nil
-		}
+	switch w.control(ctx, workspaceID, vc) {
+	case controlNotAsked:
+		return "the control inbox could not be asked just now", false, false, nil
+	case controlNotSafe:
+		return "the control inbox did not answer safe", false, true, nil
 	}
 	answers, invalid, err := w.repo.GroupAnswerWindow(ctx, workspaceID, group, emailValidationBrakeWindow)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	if invalid >= emailValidationBrakeMin && float64(invalid) >= emailValidationBrakeShare*float64(answers) {
-		return fmt.Sprintf("too many invalid answers for %s addresses (%d of the last %d)", emailValidationGroupWord(group), invalid, answers), false, nil
+		return fmt.Sprintf("too many invalid answers for %s addresses (%d of the last %d)", emailValidationGroupWord(group), invalid, answers), false, false, nil
 	}
-	return "", false, nil
+	return "", false, false, nil
+}
+
+// controlAnswer is what asking for the control inbox came to.
+type controlAnswer int
+
+const (
+	// controlNotAsked: no slot was to be had just now (single flight, pace, the day's cap of
+	// another caller): nothing was asked, so nothing is recorded and nothing counts.
+	controlNotAsked controlAnswer = iota
+	// controlSafe: the inbox answered safe, now or within its fresh minutes.
+	controlSafe
+	// controlNotSafe: it was asked and did not answer safe.
+	controlNotSafe
+)
+
+// control proves the checker with the control inbox: a safe answer within the last 15 minutes
+// stands and the inbox is not asked again; otherwise it is asked now, in the slot of ITS OWN
+// lane (whatever lane the caller works for: that lane's single flight and pace hold), and only an
+// answer that came back is recorded.
+func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
+	if err != nil {
+		return controlNotAsked
+	}
+	if gate.CanaryOK != nil && *gate.CanaryOK && gate.CanaryAt != nil && w.now().Sub(*gate.CanaryAt) <= emailValidationCanaryFresh {
+		return controlSafe
+	}
+	return w.askCanary(ctx, workspaceID, vc)
 }
 
 // askCanary asks the probe about the control inbox (the workspace's known-good address), paced
-// like any check but not counted against the day. It answers whether the inbox said safe.
-func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID string, vc *validationContext, lane string) bool {
+// like any check but not counted against the day.
+func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
 	settings := vc.settings
 	address := settings.ControlAddressOf()
 	group := domain.EmailValidationGroupOf(address, nil)
 	canaryLane := settings.LaneOf(group)
-	if lane != "" && canaryLane != lane {
-		// The lane asked for is busy with its own group; the control inbox belongs to the other
-		// lane here - asked when that lane next runs.
-		return false
+	timeout := w.probeTimeout
+	if canaryLane == domain.EmailValidationLaneWeb {
+		timeout = emailValidationBrowserTimeout
 	}
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
 		Now: now, Lane: canaryLane, Group: group, GroupPace: settings.GroupPaceOf(group),
-		Lease: w.probeTimeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
+		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {
-		return false
+		return controlNotAsked
 	}
 	defer func() { _ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false) }()
 	client := w.service.reacherClient(settings)
-	client.Timeout = w.probeTimeout
+	client.Timeout = timeout
 	res, err := client.Check(ctx, address, reacherMethodsFor(settings, group))
 	ok := err == nil && res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
 	if recordErr := w.repo.RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the control inbox's answer")
 	}
-	return ok
+	if ok {
+		return controlSafe
+	}
+	return controlNotSafe
 }

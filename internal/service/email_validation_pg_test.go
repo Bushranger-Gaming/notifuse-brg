@@ -292,6 +292,13 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			w.Write(evReply(t, "safe", func(v map[string]any) {
 				v["debug"].(map[string]any)["smtp"].(map[string]any)["verif_method"].(map[string]any)["type"] = "Headless"
 			}))
+		case strings.HasPrefix(local, "msinvalid"):
+			// A mailbox the headless browser was asked about and found missing.
+			w.Write(evReply(t, "invalid", func(v map[string]any) {
+				v["mx"].(map[string]any)["accepts_mail"] = true
+				v["debug"].(map[string]any)["smtp"].(map[string]any)["verif_method"].(map[string]any)["type"] = "Headless"
+				v["smtp"].(map[string]any)["can_connect_smtp"] = true
+			}))
 		case strings.HasPrefix(local, "trap"):
 			// An SMTP request answered by the browser: the fault that stops the worker. The
 			// fixture plays a probe mis-configured once: after the person's Test connection it
