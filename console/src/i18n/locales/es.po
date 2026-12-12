@@ -21528,10 +21528,6 @@ msgstr "Añadidas a las listas"
 msgid "and {moreText} more"
 msgstr "y {moreText} más"
 
-#: src/components/import_validation/unchecked/NotAddedList.tsx:68
-msgid "and {moreText} more in the file"
-msgstr "y {moreText} más en el archivo"
-
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:122
 msgid "Back to the file"
 msgstr "Volver al archivo"
@@ -21668,10 +21664,6 @@ msgstr "La importación se ejecuta en esta página y se detiene cuando sales de 
 msgid "The import stopped"
 msgstr "La importación se detuvo"
 
-#: src/components/import_validation/unchecked/useUncheckedImport.ts:136
-msgid "The server did not answer"
-msgstr "El servidor no respondió"
-
 #: src/components/import_validation/unchecked/TwoSteps.tsx:98
 msgid "This import checks no mailboxes, so it has two steps."
 msgstr "Esta importación no comprueba buzones, así que tiene dos pasos."
@@ -21711,3 +21703,23 @@ msgstr "Las filas no añadidas se listan desde la línea {line} del archivo subi
 #: src/components/import_validation/unchecked/ResumeNotice.tsx:26
 msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
 msgstr "El progreso guardado por la sesión anterior no tenía recuentos completos, así que los recuentos de aquí también empiezan en la línea {line}."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:68
+msgid "and {moreText} more in the download"
+msgstr "y {moreText} más en la descarga"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:152
+msgid "Choose Resume to start the import again."
+msgstr "Elige Reanudar para volver a iniciar la importación."
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:47
+msgid "The same file can be started again."
+msgstr "El mismo archivo se puede volver a iniciar."
+
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:201
+msgid "The server can't be reached."
+msgstr "No se puede contactar con el servidor."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:140
+msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
+msgstr "Esta importación se ejecuta en la propia pestaña. Si la cierras, se detiene; el mismo archivo se puede volver a iniciar."

@@ -21528,10 +21528,6 @@ msgstr "Adicionadas às listas"
 msgid "and {moreText} more"
 msgstr "e mais {moreText}"
 
-#: src/components/import_validation/unchecked/NotAddedList.tsx:68
-msgid "and {moreText} more in the file"
-msgstr "e mais {moreText} no arquivo"
-
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:122
 msgid "Back to the file"
 msgstr "Voltar ao arquivo"
@@ -21668,10 +21664,6 @@ msgstr "A importação roda nesta página e para quando você sai dela. Todas as
 msgid "The import stopped"
 msgstr "A importação parou"
 
-#: src/components/import_validation/unchecked/useUncheckedImport.ts:136
-msgid "The server did not answer"
-msgstr "O servidor não respondeu"
-
 #: src/components/import_validation/unchecked/TwoSteps.tsx:98
 msgid "This import checks no mailboxes, so it has two steps."
 msgstr "Esta importação não verifica caixas, por isso tem duas etapas."
@@ -21711,3 +21703,23 @@ msgstr "As linhas não adicionadas são listadas a partir da linha {line} do arq
 #: src/components/import_validation/unchecked/ResumeNotice.tsx:26
 msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
 msgstr "O progresso salvo pela sessão anterior não tinha contagens completas, por isso as contagens aqui também começam na linha {line}."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:68
+msgid "and {moreText} more in the download"
+msgstr "e mais {moreText} no download"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:152
+msgid "Choose Resume to start the import again."
+msgstr "Escolha Retomar para iniciar a importação de novo."
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:47
+msgid "The same file can be started again."
+msgstr "O mesmo arquivo pode ser iniciado de novo."
+
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:201
+msgid "The server can't be reached."
+msgstr "Não é possível contatar o servidor."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:140
+msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
+msgstr "Esta importação roda na própria aba. Se você a fechar, ela para; o mesmo arquivo pode ser iniciado de novo."

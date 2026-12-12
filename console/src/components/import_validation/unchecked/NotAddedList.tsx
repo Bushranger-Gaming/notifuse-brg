@@ -65,7 +65,7 @@ export function NotAddedList({ rows, total, ended }: NotAddedListProps) {
       </ul>
       {more > 0 ? (
         <p className="!m-0 text-xs leading-[18px] text-[#5f6775]" data-testid="not-added-more">
-          {ended ? t`and ${moreText} more in the file` : t`and ${moreText} more`}
+          {ended ? t`and ${moreText} more in the download` : t`and ${moreText} more`}
         </p>
       ) : null}
     </section>

@@ -4,6 +4,8 @@
 
 /** Rows sent in one request. */
 export const BATCH_SIZE = 100
+/** How long after a batch that did not reach the server it is sent once more. */
+export const RETRY_AFTER_MS = 3000
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface SavedProgress {

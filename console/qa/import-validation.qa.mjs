@@ -267,6 +267,31 @@ async function chooseListQa(page, ...labels) {
   await page.keyboard.press('Escape')
 }
 
+/** The server of the throwaway container: its runner starts it again within a second, unless its file is out of the way. */
+const SERVER_BIN = process.env.QA_SERVER_BIN || '/tmp/server'
+function serverPids() {
+  return fs.readdirSync('/proc').filter((pid) => {
+    if (!/^\d+$/.test(pid)) return false
+    try {
+      return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0] === SERVER_BIN
+    } catch {
+      return false
+    }
+  })
+}
+const answersNow = () => fetch(`${BASE}/api/setup.status`).then((r) => r.ok, () => false)
+async function stopServer() {
+  fs.renameSync(SERVER_BIN, `${SERVER_BIN}.held`)
+  for (const pid of serverPids()) process.kill(Number(pid), 'SIGKILL')
+  for (let i = 0; i < 50 && (await answersNow()); i++) await sleep(100)
+  return !(await answersNow())
+}
+async function startServer() {
+  fs.renameSync(`${SERVER_BIN}.held`, SERVER_BIN)
+  for (let i = 0; i < 120 && !(await answersNow()); i++) await sleep(500)
+  return answersNow()
+}
+
 /** An import without checks runs in the page itself: wait for the end it says. */
 async function uncheckedDone(page) {
   await page.waitForFunction(() => document.querySelector('[data-testid=run-state]')?.textContent === 'Finished', undefined, { timeout: 60000 })
@@ -1540,6 +1565,7 @@ async function main() {
         const failedFile = fs.readFileSync(await download.path(), 'utf8')
         const cells = failedFile.trim().split(/\r?\n/)
         check(`[${width}] the download has the four refused rows with line, address and reason`, cells.length === 5 && cells[0] === 'row,email,reason,suggestion,reason_code' && cells[1].startsWith(`31,${bad1},`) && cells[2].startsWith(`51,${people[49]},`) && cells[3].startsWith(`221,${bad2},`) && cells[4].startsWith(`241,${people[239]},`) && cells.slice(1).every((line) => line.split(',')[2].length > 5), cells.join(' / '))
+        check(`[${width}] the rows that are not shown are said to be in the download`, (await text('not-added-more')) === 'and 1 more in the download')
         await shot(page, '94-unchecked-finished', width)
 
         // 4. Leaving by a link: asked while it runs, not once it is over.
@@ -1566,6 +1592,83 @@ async function main() {
           await sleep(4000)
           check(`[${width}] Leave goes there and stops the import`, before < 3 && sent.length === before, `${before} before, ${sent.length} after`)
         }
+        await context.close()
+      }
+    }
+
+    // The server goes away in the middle of an import without checks: killed for real, and held down for longer than the
+    // one more try. The import stops before the batch that did not arrive, and goes on with it once the server is back.
+    if (!ONLY || ONLY === 'unchecked') {
+      for (const width of [1440, 390]) {
+        const list = `qagone${width}`
+        const listName = `QA gone ${width}`
+        await ensureList(list, listName)
+        const people = addr(`gone${width}n`, 250)
+        const { context, page } = await newPage(browser, width)
+        const sent = []
+        const kinds = []
+        await page.route('**/api/contacts.import', async (route) => {
+          const body = JSON.parse(route.request().postData() || '{}')
+          if (body.email_check || body.dry_run) return route.continue()
+          sent.push(body.contacts.map((c) => c.email))
+          await sleep(1500)
+          return route.continue().catch(() => {})
+        })
+        page.on('response', async (res) => {
+          if (!res.url().includes('/api/contacts.import') || String(res.request().postData() || '').includes('"email_check"')) return
+          kinds.push(...((await res.json().catch(() => ({}))).operations ?? []).map((o) => o.action))
+        })
+        const until = async (what, ms = 30000) => {
+          for (let i = 0; i < ms / 100 && !(await what()); i++) await sleep(100)
+          return what()
+        }
+        const text = (id) => page.getByTestId(id).innerText()
+        const name = `gone-${width}.csv`
+        await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+        await page.setInputFiles('input[type=file]', csv(['email,first_name', ...people.map((email, i) => `${email},Gone${i + 1}`)], name))
+        await page.waitForSelector('[data-testid=file-chosen]')
+        await chooseListQa(page, listName)
+        await page.getByTestId('mode-warm').click()
+        await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled)
+        await page.getByTestId('start-import').click()
+        const dialog = page.locator('.ant-modal-confirm', { hasText: 'Start this import?' })
+        await dialog.waitFor({ timeout: 20000 })
+        await dialog.getByRole('button', { name: 'Start import' }).click()
+        await page.waitForSelector('[data-testid=unchecked-import]', { timeout: 20000 })
+        const early = await text('keep-open')
+        check(`[${width}] before the first answer no row to go on from is named`, early.includes('it stops; the same file can be started again.') && !/\brow\b/.test(early), early.replace(/\s+/g, ' '))
+        await until(() => sent.length === 2)
+        let down = false
+        try {
+          down = await stopServer()
+          await until(async () => (await text('run-state')) === 'Stopped')
+          await sleep(5000)
+          const said = await text('run-ended')
+          const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}'), `csv_upload_progress_${WS}_${name}`)
+          check(
+            `[${width}] the server is gone: the import stops before the batch that did not arrive, and says why`,
+            down && said.includes("The server can't be reached. Choose Resume to go on from row 101.") && (await text('progress-heading')) === '100 of 250 done' && (await page.getByTestId('not-added').count()) === 0,
+            said.replace(/\s+/g, ' ')
+          )
+          check(`[${width}] that batch was tried once more and no other was sent; the progress stays at the row before it`, sent.map((b) => b[0]).join() === [people[0], people[100], people[100]].join() && saved.currentRow === 100 && saved.successCount === 100 && saved.failureCount === 0, `${sent.length} sent, row ${saved.currentRow}`)
+          await shot(page, '96-unchecked-server-gone', width, { settle: 200 })
+        } finally {
+          check(`[${width}] the server is back`, await startServer())
+        }
+        await page.getByTestId('resume-import').click()
+        await uncheckedDone(page)
+        check(`[${width}] Resume sent that batch and the rest`, sent.slice(3).map((b) => `${b[0]} ${b.length}`).join() === `${people[100]} 100,${people[200]} 50`, sent.slice(3).map((b) => `${b[0]} ${b.length}`).join())
+        check(`[${width}] the server created the 250 people once and updated nobody`, kinds.length === 250 && kinds.every((k) => k === 'create'), `${kinds.length} answered`)
+        const there = []
+        let cursor = ''
+        for (let i = 0; i < 20; i++) {
+          const answer = await api('GET', `/api/contacts.list?workspace_id=${WS}&list_id=${list}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+          there.push(...(answer.contacts || []).map((c) => c.email))
+          cursor = answer.next_cursor || ''
+          if (!cursor) break
+        }
+        check(`[${width}] read back: nobody is missing and nobody is there twice`, there.length === 250 && new Set(there).size === 250 && people.every((email) => there.includes(email)), `${there.length} in the list`)
+        check(`[${width}] the page counts all of them`, (await text('step-add')).includes('250 added or updated') && (await page.getByTestId('not-added').count()) === 0)
         await context.close()
       }
     }

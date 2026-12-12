@@ -21528,10 +21528,6 @@ msgstr "複数のリストに追加"
 msgid "and {moreText} more"
 msgstr "ほか{moreText}件"
 
-#: src/components/import_validation/unchecked/NotAddedList.tsx:68
-msgid "and {moreText} more in the file"
-msgstr "ほか{moreText}件はファイルにあります"
-
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:122
 msgid "Back to the file"
 msgstr "ファイルに戻る"
@@ -21668,10 +21664,6 @@ msgstr "インポートはこのページで実行され、ページを離れる
 msgid "The import stopped"
 msgstr "インポートが停止しました"
 
-#: src/components/import_validation/unchecked/useUncheckedImport.ts:136
-msgid "The server did not answer"
-msgstr "サーバーから応答がありませんでした"
-
 #: src/components/import_validation/unchecked/TwoSteps.tsx:98
 msgid "This import checks no mailboxes, so it has two steps."
 msgstr "このインポートはメールボックスを確認しないため、2つの手順だけです。"
@@ -21711,3 +21703,23 @@ msgstr "未追加の行は、アップロードしたファイルの{line}行目
 #: src/components/import_validation/unchecked/ResumeNotice.tsx:26
 msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
 msgstr "前のセッションで保存された進行状況には完全な件数がなかったため、ここの件数も{line}行目からのものです。"
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:68
+msgid "and {moreText} more in the download"
+msgstr "ほか{moreText}件はダウンロードにあります"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:152
+msgid "Choose Resume to start the import again."
+msgstr "インポートをもう一度始めるには「再開」を選んでください。"
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:47
+msgid "The same file can be started again."
+msgstr "同じファイルをもう一度始めることができます。"
+
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:201
+msgid "The server can't be reached."
+msgstr "サーバーに接続できません。"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:140
+msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
+msgstr "このインポートはこのタブの中で実行されます。タブを閉じると停止します。同じファイルをもう一度始めることができます。"

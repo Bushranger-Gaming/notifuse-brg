@@ -21528,10 +21528,6 @@ msgstr "Added to the lists"
 msgid "and {moreText} more"
 msgstr "and {moreText} more"
 
-#: src/components/import_validation/unchecked/NotAddedList.tsx:68
-msgid "and {moreText} more in the file"
-msgstr "and {moreText} more in the file"
-
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:122
 msgid "Back to the file"
 msgstr "Back to the file"
@@ -21668,10 +21664,6 @@ msgstr "The import runs in this page and stops when you leave it. Everyone alrea
 msgid "The import stopped"
 msgstr "The import stopped"
 
-#: src/components/import_validation/unchecked/useUncheckedImport.ts:136
-msgid "The server did not answer"
-msgstr "The server did not answer"
-
 #: src/components/import_validation/unchecked/TwoSteps.tsx:98
 msgid "This import checks no mailboxes, so it has two steps."
 msgstr "This import checks no mailboxes, so it has two steps."
@@ -21711,3 +21703,23 @@ msgstr "Rows that were not added are listed from line {line} of the uploaded fil
 #: src/components/import_validation/unchecked/ResumeNotice.tsx:26
 msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
 msgstr "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:68
+msgid "and {moreText} more in the download"
+msgstr "and {moreText} more in the download"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:152
+msgid "Choose Resume to start the import again."
+msgstr "Choose Resume to start the import again."
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:47
+msgid "The same file can be started again."
+msgstr "The same file can be started again."
+
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:201
+msgid "The server can't be reached."
+msgstr "The server can't be reached."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:140
+msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
+msgstr "This import runs in the tab itself. If you close it, it stops; the same file can be started again."

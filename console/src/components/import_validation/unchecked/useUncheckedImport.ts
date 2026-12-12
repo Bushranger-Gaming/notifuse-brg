@@ -7,7 +7,7 @@ import { ApiError, ApiUnreachableError } from '../../../services/api/errors'
 import { formatInTimezone } from '../../../lib/workspaceTimezone'
 import { contentFingerprint, mapRowToContact, progressIsForThisImport } from '../../contacts/csvRows'
 import type { FailedEmailRow, ImportCounts } from '../../contacts/failedEmails'
-import { BATCH_SIZE, clearProgress, progressKey, readProgress, writeProgress } from '../../contacts/importProgress'
+import { BATCH_SIZE, RETRY_AFTER_MS, clearProgress, progressKey, readProgress, writeProgress } from '../../contacts/importProgress'
 import {
   NO_COUNTS,
   carryOver,
@@ -57,6 +57,11 @@ export function isActive(status: RunStatus): boolean {
 
 type Confirm = (config: ModalFuncProps) => { destroy: () => void }
 
+/** The request did not get to the server, or the proxy in front of it answered in its place. */
+function isUnreachable(failure: unknown): boolean {
+  return failure instanceof ApiUnreachableError || (failure instanceof ApiError && [502, 503, 504].includes(failure.status))
+}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -95,6 +100,7 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
     const { rejectedRows, errors } = carried
     let row = startRow
     let workMs = 0
+    let retried = false
     // A cancelled run may still wait for its last batch when another file is started: it no longer speaks for the page.
     const report = (change: Partial<UncheckedRun>) => {
       if (control.current === mine) setRun((now) => (now ? { ...now, ...change } : now))
@@ -131,16 +137,21 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
         } catch (failure) {
           // Signed out: every batch after this one would be refused too. It stops here, before this batch.
           if (failure instanceof ApiError && failure.status === 401) throw failure
+          // No server to be reached: the same batch is sent once more in a moment, and then the import stops before it.
+          // The batch may have arrived after all, with only its answer lost. Sent again, it updates the same people and
+          // adds nobody twice, so nobody of it is counted or listed until it is answered.
+          if (isUnreachable(failure)) {
+            if (retried && !mine.cancelled) throw failure
+            retried = true
+            const until = Date.now() + RETRY_AFTER_MS
+            while (Date.now() < until && !mine.cancelled) await wait(100)
+            continue
+          }
           console.error('Error processing batch:', failure)
           // The other failures are of this batch: its people are listed as not added, and the import goes on.
-          const reason =
-            failure instanceof ApiUnreachableError
-              ? t`The server did not answer`
-              : failure instanceof Error
-                ? failure.message
-                : t`Unknown error`
-          outcome = failedBatch(sent, reason)
+          outcome = failedBatch(sent, failure instanceof Error ? failure.message : t`Unknown error`)
         }
+        retried = false
         workMs += Date.now() - began
 
         row = end
@@ -187,7 +198,8 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
       }
     } catch (failure) {
       console.error('The import stopped:', failure)
-      report({ status: 'failed', stopping: false, error: failure instanceof Error ? failure.message : t`Unknown error` })
+      const error = isUnreachable(failure) ? t`The server can't be reached.` : failure instanceof Error ? failure.message : t`Unknown error`
+      report({ status: 'failed', stopping: false, error })
     }
     mine.over = true
     for (const key of ['contacts', 'total-contacts', 'lists', 'list-stats']) {

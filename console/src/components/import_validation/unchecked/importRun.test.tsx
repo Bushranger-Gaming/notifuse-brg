@@ -19,6 +19,12 @@ import { NewImportPage } from '../NewImportPage'
 import { status } from '../fixtures'
 import { forgetRuns } from './runsInFlight'
 
+// The batch that did not get to the server is sent once more after a moment: a short one here.
+vi.mock('../../contacts/importProgress', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../contacts/importProgress')>()),
+  RETRY_AFTER_MS: 300
+}))
+
 // An import without checks, run through the page with the real router: the file is chosen, Warm / known is
 // chosen, Start is pressed and confirmed, and the batches go to contacts.import.
 
@@ -307,7 +313,7 @@ describe('an import without checks: the rows that were not added', () => {
     expect(rows).toHaveLength(3)
     expect(rows[0]).toHaveTextContent('Line 2')
     expect(rows[0]).toHaveTextContent('player1@example.test')
-    expect(screen.getByTestId('not-added-more')).toHaveTextContent('and 3 more in the file')
+    expect(screen.getByTestId('not-added-more')).toHaveTextContent('and 3 more in the download')
     expect(screen.queryByTestId('resumed')).not.toBeInTheDocument()
 
     await user.click(screen.getByTestId('download-not-added'))
@@ -349,7 +355,7 @@ describe('an import without checks: the rows that were not added', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     batchImport.mockImplementation(async (request: Request) => {
       if (batchImport.mock.calls.length === 2) throw new ApiError('Too many requests', 429)
-      if (batchImport.mock.calls.length === 3) throw new ApiUnreachableError('Failed to fetch', 'http://x')
+      if (batchImport.mock.calls.length === 3) throw new ApiError('failed to check the email addresses', 500)
       return takeAll(request)
     })
     const user = await startImport()
@@ -363,7 +369,7 @@ describe('an import without checks: the rows that were not added', () => {
     await user.click(screen.getByTestId('download-not-added'))
     // All of them, not the first hundred.
     expect(downloaded()).toHaveLength(150)
-    expect(downloaded()[149]).toMatchObject({ row: 251, email: 'player250@example.test', reason: 'The server did not answer' })
+    expect(downloaded()[149]).toMatchObject({ row: 251, email: 'player250@example.test', reason: 'failed to check the email addresses' })
   })
 
   it('counts lines in the file that was uploaded: the people left out and the rows without an address keep theirs', async () => {
@@ -614,6 +620,158 @@ describe('an import without checks: pause, resume and cancel', () => {
       'player101@example.test',
       'player201@example.test'
     ])
+  })
+})
+
+describe('an import without checks: the server cannot be reached', () => {
+  const gone = () => new ApiUnreachableError('Failed to fetch', 'http://x')
+  const proxy = (code: number) => new ApiError('An error occurred', code)
+  let quiet: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => quiet.mockRestore())
+
+  /** The server answers until batch `from` is sent, and not again before back() is called. */
+  function serverGoneFrom(from: number, failure: () => Error = gone) {
+    let up = false
+    batchImport.mockImplementation(async (request: Request) => {
+      if (!up && batchImport.mock.calls.length >= from) throw failure()
+      return refuseTwo(request)
+    })
+    return () => {
+      up = true
+    }
+  }
+  const firsts = () => addresses().map((batch) => batch[0])
+
+  it.each<[string, () => Error]>([
+    ['no answer at all', gone],
+    ['a 502 of the proxy', () => proxy(502)],
+    ['a 503 of the proxy', () => proxy(503)],
+    ['a 504 of the proxy', () => proxy(504)]
+  ])('stops before the batch that gets %s, after one more try, and Resume sends exactly that batch and the rest', async (_, failure) => {
+    const back = serverGoneFrom(2, failure)
+    const user = await startImport()
+    await state('Stopped')
+    await settle(500)
+
+    // Batch 2 and its one repeat; the third batch is not tried.
+    expect(firsts()).toEqual(['player1@example.test', 'player101@example.test', 'player101@example.test'])
+    expect(screen.getByTestId('run-ended')).toHaveTextContent('The import stopped')
+    expect(screen.getByTestId('run-ended')).toHaveTextContent("The server can't be reached. Choose Resume to go on from row 101.")
+    expect(screen.getByTestId('progress-heading')).toHaveTextContent('100 of 250 done')
+    expect(screen.getByTestId('step-add')).toHaveTextContent('Not added so far: 2, listed below')
+    expect(saved()).toMatchObject({ currentRow: 100, successCount: 98, failureCount: 0, rejectedCount: 2 })
+
+    back()
+    await user.click(screen.getByTestId('resume-import'))
+    await finished()
+    expect(firsts().slice(3)).toEqual(['player101@example.test', 'player201@example.test'])
+    expect(screen.getByTestId('step-add')).toHaveTextContent('244 added or updated')
+    expect(screen.getByTestId('step-add')).toHaveTextContent('Not added: 6, listed below')
+    expect(saved()).toBeNull()
+  })
+
+  it('goes on by itself when the one more try is answered, and tries once more again the next time', async () => {
+    batchImport.mockImplementation(async (request: Request) => {
+      if ([2, 4].includes(batchImport.mock.calls.length)) throw gone()
+      return refuseTwo(request)
+    })
+    await startImport()
+    await finished()
+    expect(firsts()).toEqual([
+      'player1@example.test',
+      'player101@example.test',
+      'player101@example.test',
+      'player201@example.test',
+      'player201@example.test'
+    ])
+    expect(screen.getByTestId('step-add')).toHaveTextContent('244 added or updated')
+  })
+
+  it('stops at the first batch too: nothing is done, no row is named, and Resume starts with it', async () => {
+    const back = serverGoneFrom(1)
+    const user = await startImport()
+    await state('Stopped')
+    expect(batchImport).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('run-ended').textContent?.trim()).toBe("The import stoppedThe server can't be reached. Choose Resume to start the import again.")
+    expect(screen.getByTestId('progress-heading')).toHaveTextContent('0 of 250 done')
+    expect(screen.queryByTestId('not-added')).not.toBeInTheDocument()
+    expect(saved()).toBeNull()
+
+    back()
+    await user.click(screen.getByTestId('resume-import'))
+    await finished()
+    expect(addresses().slice(2).flat()).toEqual(people().map(([email]) => email))
+  })
+
+  it('offers to go on from that row after a reload', async () => {
+    const back = serverGoneFrom(3)
+    await startImport()
+    await state('Stopped')
+    expect(saved()?.currentRow).toBe(200)
+    reload()
+    back()
+    batchImport.mockClear()
+    const user = await startImport()
+    await answerQuestion(user, 'Resume')
+    await finished()
+    expect(addresses().map((batch) => [batch[0], batch.length])).toEqual([['player201@example.test', 50]])
+    expect(screen.getByTestId('step-add')).toHaveTextContent('244 added or updated')
+  })
+
+  it('can be cancelled while it waits for the one more try: nothing more is sent', async () => {
+    serverGoneFrom(2)
+    const user = await startImport()
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(2))
+    await user.click(screen.getByTestId('cancel-import'))
+    await waitFor(() => expect(screen.getByTestId('resume-import')).toBeEnabled())
+    await settle(600)
+    expect(batchImport).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('run-state')).toHaveTextContent('Cancelled')
+    expect(saved()?.currentRow).toBe(100)
+  })
+
+  it('can be paused while it waits for the one more try: it is sent on Resume', async () => {
+    const back = serverGoneFrom(2)
+    const user = await startImport()
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(2))
+    await user.click(screen.getByTestId('pause-import'))
+    await settle(700)
+    expect(batchImport).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('run-state')).toHaveTextContent('Paused')
+    back()
+    await user.click(screen.getByTestId('resume-import'))
+    await finished()
+    expect(firsts().slice(2)).toEqual(['player101@example.test', 'player201@example.test'])
+  })
+
+  it('goes on after a 500, which is a failure of that batch', async () => {
+    serverGoneFrom(2, () => new ApiError('failed to check the email addresses', 500))
+    await startImport()
+    await finished()
+    expect(batchImport).toHaveBeenCalledTimes(3)
+    expect(screen.getByTestId('step-add')).toHaveTextContent('Not added: 152, listed below')
+  })
+})
+
+describe('an import without checks: before the first answer', () => {
+  it('names no row to go on from, neither on the page nor before leaving it', async () => {
+    const release = holdBatches(1, 2)
+    const user = await startImport()
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
+    const notice = screen.getByTestId('keep-open')
+    expect(notice).toHaveTextContent('If you close it, it stops; the same file can be started again.')
+    expect(notice).not.toHaveTextContent(/\brow\b/)
+    await user.click(screen.getByText('Menu entry'))
+    await screen.findByText('Leave and stop this import?')
+    const question = screen.getByText(/The import runs in this page/)
+    expect(question).toHaveTextContent('Everyone already added stays. The same file can be started again.')
+    expect(question).not.toHaveTextContent(/\brow\b/)
+
+    await release(1)
+    await waitFor(() => expect(question).toHaveTextContent('to go on from row 101.'))
   })
 })
 

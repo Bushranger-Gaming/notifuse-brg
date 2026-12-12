@@ -21528,10 +21528,6 @@ msgstr "Afegides a les llistes"
 msgid "and {moreText} more"
 msgstr "i {moreText} més"
 
-#: src/components/import_validation/unchecked/NotAddedList.tsx:68
-msgid "and {moreText} more in the file"
-msgstr "i {moreText} més al fitxer"
-
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:122
 msgid "Back to the file"
 msgstr "Torna al fitxer"
@@ -21668,10 +21664,6 @@ msgstr "La importació s'executa en aquesta pàgina i s'atura quan en surts. Tot
 msgid "The import stopped"
 msgstr "La importació s'ha aturat"
 
-#: src/components/import_validation/unchecked/useUncheckedImport.ts:136
-msgid "The server did not answer"
-msgstr "El servidor no ha respost"
-
 #: src/components/import_validation/unchecked/TwoSteps.tsx:98
 msgid "This import checks no mailboxes, so it has two steps."
 msgstr "Aquesta importació no comprova bústies, així que té dos passos."
@@ -21711,3 +21703,23 @@ msgstr "Les files no afegides es llisten a partir de la línia {line} del fitxer
 #: src/components/import_validation/unchecked/ResumeNotice.tsx:26
 msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
 msgstr "El progrés desat per la sessió anterior no tenia recomptes complets, així que els recomptes d'aquí també comencen a la línia {line}."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:68
+msgid "and {moreText} more in the download"
+msgstr "i {moreText} més a la descàrrega"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:152
+msgid "Choose Resume to start the import again."
+msgstr "Tria Reprèn per tornar a començar la importació."
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:47
+msgid "The same file can be started again."
+msgstr "El mateix fitxer es pot tornar a començar."
+
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:201
+msgid "The server can't be reached."
+msgstr "No es pot contactar amb el servidor."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:140
+msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
+msgstr "Aquesta importació s'executa a la mateixa pestanya. Si la tanques, s'atura; el mateix fitxer es pot tornar a començar."

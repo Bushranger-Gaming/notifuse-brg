@@ -8,7 +8,7 @@ export const FAILED_REASON = {
   contact: 'invalid_contact',
   /** The row was read and could not be stored. */
   save: 'insert_failed',
-  /** The whole request was refused or got no answer: the reason is said in the words that came with it. */
+  /** The whole request was refused: the reason is said in the words that came with it. */
   batch: 'batch_failed'
 } as const
 

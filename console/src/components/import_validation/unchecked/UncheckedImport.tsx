@@ -69,6 +69,8 @@ export function UncheckedImport({ workspaceId, timezone, run, listNames, started
     parts.push(t`finished ${at}`)
   }
 
+  // Nothing is saved before the first answer: until then there is no row to go on from.
+  const nothingYet = run.row === 0
   const nextRow = run.row + 1
   const row = formatCount(nextRow)
 
@@ -134,7 +136,9 @@ export function UncheckedImport({ workspaceId, timezone, run, listNames, started
         <Notice tone="info" icon={false} title={t`Keep this browser tab open`} data-testid="keep-open">
           {file.isPaste
             ? t`This import runs in the tab itself. If you close it, it stops, and everyone already added stays.`
-            : t`This import runs in the tab itself. If you close it, it stops; choose the same file again, with the same list and columns, to go on from row ${row}.`}
+            : nothingYet
+              ? t`This import runs in the tab itself. If you close it, it stops; the same file can be started again.`
+              : t`This import runs in the tab itself. If you close it, it stops; choose the same file again, with the same list and columns, to go on from row ${row}.`}
         </Notice>
       ) : null}
       {ended ? (
@@ -145,8 +149,8 @@ export function UncheckedImport({ workspaceId, timezone, run, listNames, started
           data-testid="run-ended"
         >
           {status === 'failed' && run.error ? `${run.error} ` : null}
-          {t`Choose Resume to go on from row ${row}.`}{' '}
-          {file.isPaste ? null : t`In the next 7 days the same file can go on from there too.`}
+          {nothingYet ? t`Choose Resume to start the import again.` : t`Choose Resume to go on from row ${row}.`}{' '}
+          {file.isPaste || nothingYet ? null : t`In the next 7 days the same file can go on from there too.`}
         </Notice>
       ) : null}
 
