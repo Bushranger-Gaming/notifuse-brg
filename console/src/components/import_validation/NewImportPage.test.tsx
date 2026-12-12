@@ -698,7 +698,9 @@ async function chooseLists(user: ReturnType<typeof userEvent.setup>, ...labels: 
 /** Presses Start import in the confirmation that a warm import, and an import into no list, open before they start. */
 async function confirmDialog(user: ReturnType<typeof userEvent.setup>) {
   const dialog = await screen.findByRole('dialog')
-  await user.click(within(dialog).getByRole('button', { name: 'Start import' }))
+  // A list from the archive is sent back to the checks; adding it without is the other button.
+  const go = within(dialog).queryByRole('button', { name: 'Start import' }) ?? within(dialog).getByRole('button', { name: 'Add without checking' })
+  await user.click(go)
 }
 
 /** A file, with a list chosen: a cold import into a list starts without a confirmation of its own. */
@@ -2197,6 +2199,17 @@ describe('NewImportPage: one confirmation, with the words each import needs', ()
         ['qa+a@example.test', 'Ava', 'Reed', '0400000000', 'AU', 'QLD', '4000', 'false', 'true', 'false', 'Royal Reels', '10', '1', '[]']
       ])
     )
+    await chooseLists(user, 'Kanga players')
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await screen.findByRole('dialog')
+    expect(screen.getByTestId('confirm-archive')).toBeInTheDocument()
+  })
+
+  it("says it for the archive's own export too", async () => {
+    renderPage()
+    const user = await chooseFile(Papa.unparse([ARCHIVE_HEADERS, ...archiveRows(2)]), 'archive.csv')
     await chooseLists(user, 'Kanga players')
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
     await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
