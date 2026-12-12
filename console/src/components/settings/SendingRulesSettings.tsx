@@ -16,7 +16,7 @@ import {
 } from './sendingRules'
 import { sendingRulesQueryKey, useSendingRules } from '../../hooks/useSendingRules'
 import { workspaceService } from '../../services/api/workspace'
-import type { GetSendingRulesResponse, SendTimeEligibilityCheck, SendTimeEligibilityRule, Workspace } from '../../services/api/types'
+import type { GetSendingRulesResponse, Workspace } from '../../services/api/types'
 
 interface SendingRulesSettingsProps {
   workspace: Workspace | null
@@ -74,13 +74,6 @@ export function SendingRulesSettings({
     if (data && !dirty) form.setFieldsValue(formValuesFromSendingRules(data.sending_rules))
   }, [data, dirty, form])
 
-  // The eligibility checks the page shows as read-only text. They are not form fields (the
-  // switch is), so they are kept here and follow what loads, what a reset puts back, and what
-  // a save answers — the same moments the form is filled.
-  const [eligibility, setEligibility] = useState<SendTimeEligibilityRule>({ enabled: false })
-  useEffect(() => {
-    if (data) setEligibility(data.sending_rules.send_time_eligibility)
-  }, [data])
 
   if (!workspace) return null
 
@@ -110,10 +103,7 @@ export function SendingRulesSettings({
     try {
       const response = await workspaceService.updateSendingRules({
         workspace_id: savingFor,
-        // The eligibility checks live in the form store (loaded, or reset to the defaults)
-        // but hold no fields of their own, so they are read from the store and not from
-        // what validateFields answers.
-        sending_rules: sendingRulesFromFormValues(values, data.defaults, eligibility)
+        sending_rules: sendingRulesFromFormValues(values, data.defaults)
       })
       rememberSaved(response.sending_rules)
       // The owner may have moved to another workspace while this was saved: its form is not ours.
@@ -133,7 +123,6 @@ export function SendingRulesSettings({
   const resetToDefaults = () => {
     if (!data) return
     form.setFieldsValue(formValuesFromSendingRules(data.defaults))
-    setEligibility(data.defaults.send_time_eligibility)
     form.validateFields().catch(() => undefined)
     setDirtyIn(workspace.id)
   }
@@ -208,7 +197,6 @@ export function SendingRulesSettings({
           <BounceHandlingCard form={form} locked={locked} />
           <AlertsCard form={form} locked={locked} />
           <AutoSlowdownCard form={form} locked={locked} />
-          <SendTimeEligibilityCard locked={locked} eligibility={eligibility} />
           <DefaultIntegrationCard
             form={form}
             locked={locked}
@@ -528,61 +516,6 @@ function AutoSlowdownCard({ form, locked }: FormCardProps) {
           <InputNumber min={1} max={LIMITS.slowdownMinutes.max} precision={0} disabled={locked || !enabled} style={{ width: '100%' }} />
         </Form.Item>
       </div>
-    </Card>
-  )
-}
-
-/**
- * Send-time eligibility: the switch is the page's, the checks are the API's. They are the CRM's
- * responsible-gambling flags, written by the external sync setup, and what the manager needs day
- * to day is to see what is in force and turn it off in an emergency.
- */
-function SendTimeEligibilityCard({ locked, eligibility }: { locked: boolean; eligibility: SendTimeEligibilityRule }) {
-  const { t } = useLingui()
-  const checks = eligibility.rules ?? []
-  const sources = eligibility.sources ?? []
-
-  // One check as a sentence: which field, and what its value must or must not be.
-  const checkText = (check: SendTimeEligibilityCheck): string => {
-    const values = (check.block_if_equals ?? check.require_equals ?? []).join(', ')
-    if (check.block_if_equals) return t`Blocked when ${check.field} is ${values}`
-    return t`Sent only when ${check.field} is ${values}`
-  }
-  // The queue's source names as the page words them.
-  const sourceText = (source: string): string => {
-    if (source === 'broadcast') return t`broadcasts`
-    if (source === 'automation') return t`automations`
-    return source
-  }
-
-  return (
-    <Card title={t`Send-time eligibility`} data-testid="card-send-time-eligibility">
-      <Form.Item
-        name={['send_time_eligibility', 'enabled']}
-        label={t`Re-check eligibility when a queued email is sent`}
-        valuePropName="checked"
-        className="sr-switch-row"
-        extra={t`Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API.`}
-      >
-        <Switch disabled={locked} />
-      </Form.Item>
-      {checks.length > 0 ? (
-        <ul className="sr-help mb-0">
-          {checks.map((check) => (
-            <li key={check.field}>{checkText(check)}</li>
-          ))}
-          {sources.length > 0 && (
-            <li>
-              {t`Applies to ${sources.map(sourceText).join(', ')}`}
-            </li>
-          )}
-          <li>{t`A field that is empty fails a "sent only when" check, so the email is blocked.`}</li>
-        </ul>
-      ) : (
-        <div className="sr-help">
-          {t`No checks are configured. They are written through the workspaces.updateSendingRules API.`}
-        </div>
-      )}
     </Card>
   )
 }

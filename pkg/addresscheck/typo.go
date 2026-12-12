@@ -72,6 +72,7 @@ var notTypos = map[string]struct{}{
 	"yahoo.it": {}, "yahoo.in": {}, "yahoo.ca": {}, "yahoo.co.nz": {}, "yahoo.co.in": {},
 	"yahoo.co.jp": {}, "hotmail.fr": {}, "hotmail.de": {}, "hotmail.it": {}, "hotmail.es": {},
 	"hotmail.co.nz": {}, "hotmail.ca": {}, "icloud.com.au": {},
+	"y7mail.com": {}, "cloud.com": {}, // a Yahoo7 domain; a company
 	// One letter from the .au of an Australian provider, and real: the Argentine ones.
 	"yahoo.com.ar": {}, "hotmail.com.ar": {}, "outlook.com.ar": {},
 }

@@ -18,6 +18,38 @@ import (
 
 const suppressedRecipient = "ses-1-row-000@example.com"
 
+// queueWorkspace is a one-integration workspace whose sending rules are as given
+// (nil for the defaults).
+func queueWorkspace(rules *domain.SendingRules) *domain.Workspace {
+	return &domain.Workspace{
+		ID: "ws-1",
+		Settings: domain.WorkspaceSettings{
+			SendingRules: rules,
+		},
+		Integrations: []domain.Integration{
+			emailIntegration("ses-1", domain.EmailProviderKindSES, 6000),
+		},
+	}
+}
+
+// assertSkippedAtSendTime pins the shape of a send-time skip: the row is removed as not
+// sent, never retried, never failed, and the reason is on its message_history row.
+func assertSkippedAtSendTime(t *testing.T, lt *laneTest, reasonPart string) {
+	t.Helper()
+
+	assert.Equal(t, 1, lt.queue.sentCount("ses-1"), "the row is removed from the queue as not sent")
+	assert.Equal(t, 0, lt.queue.failedCount("ses-1"), "a skip is not a failure of the provider or the row")
+	assert.Equal(t, 0, lt.queue.claimReleasedCount("ses-1"), "a skip is not retried")
+	assert.Equal(t, 0, lt.queue.pending(), "nothing is left waiting")
+
+	messages := lt.historyMessages()
+	require.Len(t, messages, 1, "one message_history row records the skip")
+	require.NotNil(t, messages[0].StatusInfo)
+	assert.Contains(t, *messages[0].StatusInfo, reasonPart)
+	assert.NotNil(t, messages[0].FailedAt, "the skip reads as a not-sent outcome, not as a sent one")
+	assert.False(t, lt.w.GetCircuitBreakerStats()["ses-1"].IsOpen, "the breaker never hears of a skip")
+}
+
 func suppressionRepoFor(t *testing.T, lt *laneTest) *mocks.MockEmailSuppressionRepository {
 	t.Helper()
 	ctrl := gomock.NewController(t)
@@ -41,7 +73,7 @@ func TestEmailQueueWorker_SuppressedAddressIsNotSent(t *testing.T) {
 			// No SendEmail expectation: a provider call fails the test.
 
 			within(t, 5*time.Second, func() {
-				lt.w.processWorkspace(eligibilityWorkspace(nil))
+				lt.w.processWorkspace(queueWorkspace(nil))
 			})
 
 			assertSkippedAtSendTime(t, lt, "skipped: address suppressed ("+cause+")")
@@ -58,7 +90,7 @@ func TestEmailQueueWorker_UnsuppressedAddressIsSentAfterOneLookup(t *testing.T) 
 	lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 
 	assert.Equal(t, 1, lt.queue.sentCount("ses-1"))
@@ -80,7 +112,7 @@ func TestEmailQueueWorker_SuppressionReadErrorIsRetried(t *testing.T) {
 
 	before := time.Now()
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 	after := time.Now()
 
@@ -99,7 +131,7 @@ func TestEmailQueueWorker_SuppressionReadErrorIsRetried(t *testing.T) {
 
 	// The next round does not read it again.
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 	assert.Equal(t, 1, lt.queue.claimCount("ses-1"), "the row was claimed once: the next round did not find it due")
 }
@@ -118,7 +150,7 @@ func TestEmailQueueWorker_SuppressionReadErrorBackoffFollowsTheQueuesRetryDelay(
 
 			before := time.Now()
 			within(t, 5*time.Second, func() {
-				lt.w.processWorkspace(eligibilityWorkspace(nil))
+				lt.w.processWorkspace(queueWorkspace(nil))
 			})
 
 			row := lt.queue.rowCopy("ses-1-row-000")
@@ -143,7 +175,7 @@ func TestEmailQueueWorker_SuppressionLogsCarryNoAddress(t *testing.T) {
 			Return(&domain.EmailSuppression{Email: suppressedRecipient, Cause: domain.EmailSuppressionCauseComplained}, nil)
 
 		within(t, 5*time.Second, func() {
-			lt.w.processWorkspace(eligibilityWorkspace(nil))
+			lt.w.processWorkspace(queueWorkspace(nil))
 		})
 
 		skipped := logs.records.matching("Not sending a queued email")
@@ -162,7 +194,7 @@ func TestEmailQueueWorker_SuppressionLogsCarryNoAddress(t *testing.T) {
 		suppressions.EXPECT().Get(gomock.Any(), "ws-1", suppressedRecipient).Return(nil, errors.New("database is restarting"))
 
 		within(t, 5*time.Second, func() {
-			lt.w.processWorkspace(eligibilityWorkspace(nil))
+			lt.w.processWorkspace(queueWorkspace(nil))
 		})
 
 		require.Len(t, logs.records.matching("Reading the email suppression failed"), 1)
@@ -260,7 +292,7 @@ func TestEmailQueueWorker_SuppressedAddressOfAnAutomationIsSkippedToo(t *testing
 	lt.queue.rows = []*domain.EmailQueueEntry{entry}
 
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 
 	assertSkippedAtSendTime(t, lt, "skipped: address suppressed (bounced)")
@@ -272,7 +304,7 @@ func TestEmailQueueWorker_WithoutASuppressionRepoSendsAsBefore(t *testing.T) {
 	lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 
 	assert.Equal(t, 1, lt.queue.sentCount("ses-1"))

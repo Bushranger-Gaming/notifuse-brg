@@ -25,20 +25,6 @@ Generates self-signed TLS certificates for local development.
 
 ---
 
-### 🗑️ `refresh-disposable-domains.sh`
-
-Refreshes `pkg/disposable_emails/domains.txt`, the embedded list of disposable email domains, from the CC0 [`disposable-email-domains`](https://github.com/disposable-email-domains/disposable-email-domains) blocklist. Run it monthly and commit the result as a pull request.
-
-**Usage:**
-```bash
-./scripts/refresh-disposable-domains.sh            # fetch, print the domains added and removed, write the file
-./scripts/refresh-disposable-domains.sh --dry-run  # the same, without writing
-```
-
-It refuses a download that is empty, an HTML page, much smaller than the current list, or that lists a major mailbox provider (gmail.com, outlook.com, bigpond.com, ...). Afterwards run `go test ./pkg/disposable_emails/`.
-
----
-
 ### 📧 `test-smtp-bridge.sh`
 
 Sends a test email to the local SMTP bridge server.

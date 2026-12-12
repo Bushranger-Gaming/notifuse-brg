@@ -541,3 +541,133 @@ func TestThereIsOneBounceClassifierHome(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, strays, "a bounce classifier outside internal/domain/bounce_*.go is a second home of the signatures")
 }
+
+// TestBounceCountsTowardSuppression pins the soft-bounce count's gate: a stored bounce counts
+// toward the consecutive-soft-bounce suppression threshold only when its class suppresses the
+// contact — a sender-side rejection (blocklist, DMARC, refused sender address) and a content
+// rejection never do, whatever their number, because they are not about the mailbox.
+func TestBounceCountsTowardSuppression(t *testing.T) {
+	counts := []struct {
+		reason string
+		want   bool
+	}{
+		// Recipient-side and unrecognised reasons count: the address is what they judge.
+		{"bounce general 550 5.1.1 user unknown", true},
+		{"bounce general 554 5.2.2 mailbox full", true},
+		{"hardbounce ses 550 550 5.1.1 recipient address rejected", true},
+		{"Transient General 421 temporary", true},
+		{"hardbounce unione 550 err_user_unknown user does not exist", true},
+		{"softbounce smtp 451 temporary local problem", true},
+		{"", true},
+		// Sender-side rejections never count: they follow the sender.
+		{"hardbounce bird 550 5.7.26 Unauthenticated email from domain example.com. This message does not pass our DMARC requirements", false},
+		{"hardbounce smtp 554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example", false},
+		{"hardbounce bird 550 4.1.8 <promo@sender.example>: sender rejected, domain of sender address does not resolve", false},
+		{"hardbounce bird 550 5.7.606 Access denied, banned sending IP", false},
+		// Nor does a content rejection: the mail was judged, not the mailbox.
+		{"hardbounce gmail 550 5.7.1 This message was blocked because its content is likely unsolicited mail", false},
+		{"hardbounce unione 550 err_spam_rejected rejected by spam filter", false},
+		// A deferral carrier has no behaviour of its own and counts no more than it suppresses.
+		{"err_will_retry provider will try again", false},
+	}
+	for _, tt := range counts {
+		assert.Equal(t, tt.want, BounceCountsTowardSuppression(tt.reason), tt.reason)
+	}
+}
+
+// TestBounceStoredReason_MatchesTheMessage pins the event's reason text to the one the
+// message stores: the count classifies exactly the text the ingest classified.
+func TestBounceStoredReason_MatchesTheMessage(t *testing.T) {
+	event := &InboundWebhookEvent{BounceType: "hardbounce", BounceCategory: "general", BounceDiagnostic: "550 5.1.1 user unknown"}
+	want := BounceInput{Type: "hardbounce", Subtype: "general", Diagnostic: "550 5.1.1 user unknown"}.StoredReason()
+	assert.Equal(t, want, event.BounceStoredReason())
+	assert.Equal(t, "hardbounce general 550 5.1.1 user unknown", event.BounceStoredReason())
+}
+
+// TestEventBounceInput pins the one construction of the classifier input: the event's own
+// bounce fields under the provider kind it is judged as — the same construction the ingest
+// classifies with, which is why the soft-bounce count uses it too.
+func TestEventBounceInput(t *testing.T) {
+	event := &InboundWebhookEvent{BounceType: "HardBounce", BounceCategory: "HardBounce", BounceDiagnostic: "550 5.1.1 user unknown"}
+	assert.Equal(t, BounceInput{
+		Provider:   EmailProviderKindPostmark,
+		Type:       "HardBounce",
+		Subtype:    "HardBounce",
+		Diagnostic: "550 5.1.1 user unknown",
+	}, event.BounceInput(EmailProviderKindPostmark))
+	// The stored reason is provider-independent, so the provider of the construction it is
+	// built through changes nothing.
+	assert.Equal(t,
+		event.BounceInput(EmailProviderKindSES).StoredReason(),
+		event.BounceInput("").StoredReason())
+}
+
+// TestWebhookSource_BounceProviderKind pins the source-to-kind mapping the soft-bounce count
+// derives the provider kind of a stored row from: each built-in provider's own source maps to
+// its provider kind, and every other source — the sync provider's name an ingested delivery
+// event stores — maps to SMTP, the kind that ingest applies its effects with.
+func TestWebhookSource_BounceProviderKind(t *testing.T) {
+	kinds := map[WebhookSource]EmailProviderKind{
+		WebhookSourceSES:       EmailProviderKindSES,
+		WebhookSourcePostmark:  EmailProviderKindPostmark,
+		WebhookSourceMailgun:   EmailProviderKindMailgun,
+		WebhookSourceSparkPost: EmailProviderKindSparkPost,
+		WebhookSourceMailjet:   EmailProviderKindMailjet,
+		WebhookSourceSendGrid:  EmailProviderKindSendGrid,
+		WebhookSourceSMTP:      EmailProviderKindSMTP,
+		// The sync providers of ingested delivery events, as they are stored in source.
+		WebhookSource("unione"):    EmailProviderKindSMTP,
+		WebhookSource("microsoft"): EmailProviderKindSMTP,
+		WebhookSource("supabase"):  EmailProviderKindSMTP,
+		WebhookSource(""):          EmailProviderKindSMTP,
+	}
+	for source, kind := range kinds {
+		assert.Equal(t, kind, source.BounceProviderKind(), string(source))
+	}
+}
+
+// TestInboundWebhookEvent_BounceProviderKind pins how the provider kind of a stored bounce
+// event is resolved from the row itself: from its source, unless the row came through the
+// delivery-events sync — its integration_id carries WebhookIntegrationDeliveryEvents — in
+// which case SMTP, the kind that ingest applies its effects with. The integration_id is the
+// only honest tell: ses is both a sync provider and the built-in SES webhook's source, so
+// the source alone would judge an ingested ses bounce as SES and read its hardbounce/soft-
+// bounce typing as the webhook's Transient/Permanent.
+func TestInboundWebhookEvent_BounceProviderKind(t *testing.T) {
+	tests := []struct {
+		name  string
+		event *InboundWebhookEvent
+		kind  EmailProviderKind
+	}{
+		{
+			name:  "a webhook row of ses is judged as SES",
+			event: &InboundWebhookEvent{Source: WebhookSourceSES, IntegrationID: "int1"},
+			kind:  EmailProviderKindSES,
+		},
+		{
+			name:  "an ingested ses row is judged as SMTP",
+			event: &InboundWebhookEvent{Source: WebhookSourceSES, IntegrationID: WebhookIntegrationDeliveryEvents},
+			kind:  EmailProviderKindSMTP,
+		},
+		{
+			name:  "a webhook row of postmark is judged as Postmark",
+			event: &InboundWebhookEvent{Source: WebhookSourcePostmark, IntegrationID: "int1"},
+			kind:  EmailProviderKindPostmark,
+		},
+		{
+			name:  "an ingested row of a provider that is no webhook source is judged as SMTP",
+			event: &InboundWebhookEvent{Source: WebhookSource("unione"), IntegrationID: WebhookIntegrationDeliveryEvents},
+			kind:  EmailProviderKindSMTP,
+		},
+		{
+			name:  "an ingested smtp row is judged as SMTP",
+			event: &InboundWebhookEvent{Source: WebhookSourceSMTP, IntegrationID: WebhookIntegrationDeliveryEvents},
+			kind:  EmailProviderKindSMTP,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.kind, tt.event.BounceProviderKind())
+		})
+	}
+}

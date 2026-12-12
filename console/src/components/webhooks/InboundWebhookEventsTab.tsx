@@ -19,6 +19,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleCheck, faCircleXmark } from '@fortawesome/free-regular-svg-icons'
 import { faTriangleExclamation, faRefresh, faBan } from '@fortawesome/free-solid-svg-icons'
 import dayjs from '../../lib/dayjs'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { getProviderIcon, getProviderName } from '../integrations/EmailProviders'
 import { useLingui } from '@lingui/react/macro'
 
@@ -340,7 +341,8 @@ export const InboundWebhookEventsTab: React.FC<InboundWebhookEventsTabProps> = (
   // Format date using dayjs
   const formatDate = (dateString: string | undefined): string => {
     if (!dateString) return '-'
-    return t`${dayjs(dateString).format('lll')} in ${currentWorkspace?.settings.timezone || 'UTC'}`
+    const timezone = resolveWorkspaceTimezone(currentWorkspace?.settings.timezone)
+    return t`${formatInTimezone(dateString, timezone, 'lll')} in ${timezone}`
   }
 
   // Define table columns

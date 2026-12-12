@@ -63,6 +63,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import dayjs from '../lib/dayjs'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../lib/workspaceTimezone'
 import { canSelectWinner } from '../lib/abTestWinner'
 import { UpsertBroadcastDrawer } from '../components/broadcasts/UpsertBroadcastDrawer'
 import { SendOrScheduleModal } from '../components/broadcasts/SendOrScheduleModal'
@@ -437,6 +438,10 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
   pageSize
 }) => {
   const { t } = useLingui()
+  // The tooltip of a task's next run: its exact time on the workspace's clock, zone named
+  const workspaceTimezone = resolveWorkspaceTimezone(currentWorkspace?.settings?.timezone)
+  const nextRunTitle = (value: string) =>
+    `${formatInTimezone(value, workspaceTimezone, 'lll')} ${workspaceTimezone}`
   const [showDetails, setShowDetails] = useState(isFirst)
   const queryClient = useQueryClient()
   const { message } = App.useApp()
@@ -557,15 +562,15 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
             <div className="font-medium text-gray-500">{t`Next Run`}</div>
             <div className="text-sm">
               {task.status === 'paused' ? (
-                <Tooltip title={dayjs(task.next_run_after).format('lll')}>
+                <Tooltip title={nextRunTitle(task.next_run_after)}>
                   <span className="text-orange-600">{dayjs(task.next_run_after).fromNow()}</span>
                 </Tooltip>
               ) : task.status === 'pending' ? (
-                <Tooltip title={dayjs(task.next_run_after).format('lll')}>
+                <Tooltip title={nextRunTitle(task.next_run_after)}>
                   <span className="text-blue-600">{dayjs(task.next_run_after).fromNow()}</span>
                 </Tooltip>
               ) : (
-                <Tooltip title={dayjs(task.next_run_after).format('lll')}>
+                <Tooltip title={nextRunTitle(task.next_run_after)}>
                   <span>{dayjs(task.next_run_after).fromNow()}</span>
                 </Tooltip>
               )}

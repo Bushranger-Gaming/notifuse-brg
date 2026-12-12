@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Switch, Input, Button, Space, Typography, App, Spin, Form, Modal, Alert, Tooltip } from 'antd'
 import { useLingui } from '@lingui/react/macro'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { CheckCircleOutlined, QuestionCircleOutlined } from '@ant-design/icons'
 import { Highlight, themes } from 'prism-react-renderer'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -10,7 +12,6 @@ import {
   RefreshGlobalFeedResponse
 } from '../../services/api/broadcast'
 import { HeadersEditor } from './HeadersEditor'
-import dayjs from '../../lib/dayjs'
 
 const { Text } = Typography
 
@@ -34,6 +35,8 @@ export function GlobalFeedSettings({
   disabled = false
 }: GlobalFeedSettingsProps) {
   const { t } = useLingui()
+  // The fetch time reads on the workspace's clock, never the browser's
+  const timezone = useWorkspaceTimezone(workspaceId)
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const [localFetchedData, setLocalFetchedData] = useState<Record<string, unknown> | null>(null)
@@ -150,7 +153,7 @@ export function GlobalFeedSettings({
                   <Space className="mb-3">
                     <CheckCircleOutlined className="text-green-500" />
                     <Text type="secondary" className="text-xs">
-                      {t`Last fetched:`} {dayjs(displayFetchedAt).format('lll')}
+                      {t`Last fetched:`} {formatInTimezone(displayFetchedAt, timezone, 'lll')}
                     </Text>
                   </Space>
                   <Highlight theme={themes.github} code={JSON.stringify(displayData, null, 2)} language="json">

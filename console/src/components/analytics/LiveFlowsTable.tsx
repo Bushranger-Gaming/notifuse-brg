@@ -14,6 +14,7 @@ import type { Workspace } from '../../services/api/types'
 import { AutomationStatsDrawer } from '../automations/AutomationStatsDrawer'
 import { liveFlowsPeriod } from './liveFlowsPeriod'
 import { describeVariationRate, toVariationMetrics } from '../broadcasts/variationMetrics'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 const { Text } = Typography
 
@@ -96,7 +97,7 @@ export const LiveFlowsTable: React.FC<LiveFlowsTableProps> = ({
   const { t } = useLingui()
   const [statsAutomation, setStatsAutomation] = useState<Automation | undefined>(undefined)
 
-  const period = liveFlowsPeriod(timeRange, timezone || workspace.settings.timezone || 'UTC')
+  const period = liveFlowsPeriod(timeRange, timezone || resolveWorkspaceTimezone(workspace.settings.timezone))
 
   const flowsQuery = useQuery({
     queryKey: ['live-flows', workspace.id],
