@@ -15254,8 +15254,7 @@
         "required": [
           "workspace_id",
           "integration_id",
-          "enabled",
-          "reason"
+          "enabled"
         ],
         "properties": {
           "workspace_id": {
@@ -15275,9 +15274,14 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why the switch moves, required both ways, for the audit row either writes.",
+            "description": "Why the switch moves, required both ways unless `preview` is true, for the audit row either writes.",
             "maxLength": 500,
             "example": "Bird rejecting the API, 12 Dec"
+          },
+          "preview": {
+            "type": "boolean",
+            "default": false,
+            "description": "Answers what the switch would do and writes nothing: no switch, no cancelling, no audit row. Needs no reason."
           }
         }
       },

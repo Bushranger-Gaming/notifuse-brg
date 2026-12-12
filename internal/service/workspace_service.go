@@ -59,6 +59,8 @@ type integrationWaitingCounter interface {
 	// CancelExcluded cancels the queued emails the rule blocks, before an integration that is
 	// switched back on lets its waiting emails go.
 	CancelExcluded(ctx context.Context, workspaceID string, rules domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error)
+	// CountExcludedForIntegration is the preview of that.
+	CountExcludedForIntegration(ctx context.Context, workspaceID, integrationID string, rules domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error)
 }
 
 // SetEmailQueueCounter wires the queue the switch answers from. It is a setter
@@ -2953,6 +2955,22 @@ func (s *WorkspaceService) SetIntegrationEnabled(ctx context.Context, req domain
 		// the row would say a switch moved that did not.
 		domain.AuditFromContext(ctx).Skip()
 		return integration, waiting, none, nil
+	}
+
+	if req.Preview {
+		// Nothing is written, so nothing is audited either.
+		domain.AuditFromContext(ctx).Skip()
+		if !*req.Enabled {
+			return integration, waiting, none, nil
+		}
+		if s.queueCounts == nil {
+			return nil, 0, none, fmt.Errorf("the email queue is not wired: what switching on would do can't be counted")
+		}
+		release, err := s.queueCounts.CountExcludedForIntegration(ctx, req.WorkspaceID, req.IntegrationID, workspace.Settings.EffectiveSendingRules().CancelOnRelease)
+		if err != nil {
+			return nil, 0, none, err
+		}
+		return integration, release.ReleasedWaiting, release, nil
 	}
 
 	// Switching back on lets every waiting email of the integration go, so it is a release like

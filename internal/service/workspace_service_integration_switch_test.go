@@ -35,6 +35,10 @@ func (c *fakeQueueCounter) CancelExcluded(_ context.Context, _ string, rules dom
 	return domain.SenderDomainReleaseCounts{Cancelled: 3, CancelledSelfExcluded: 2, CancelledDisabled: 1}, nil
 }
 
+func (c *fakeQueueCounter) CountExcludedForIntegration(_ context.Context, _, _ string, _ domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error) {
+	return domain.SenderDomainReleaseCounts{ReleasedWaiting: 4, Cancelled: 3, CancelledSelfExcluded: 2, CancelledDisabled: 1}, nil
+}
+
 func (c *fakeQueueCounter) CountWaitingForIntegration(_ context.Context, _, _ string) (int64, error) {
 	c.reads++
 	return c.count, nil
@@ -156,6 +160,26 @@ func TestWorkspaceService_SetIntegrationEnabled(t *testing.T) {
 		assert.EqualValues(t, 3, release.Cancelled)
 		assert.EqualValues(t, 7, release.ReleasedWaiting, "what waits after the cancelling")
 		assert.Equal(t, release, event.Metadata["release"])
+	})
+
+	t.Run("a preview of switching on answers the numbers, needs no reason and writes nothing", func(t *testing.T) {
+		service, repo, auth, workspace, counter := switchService(t)
+		workspace.Integrations[0].Enabled = offSwitch()
+		ctx, record := newAuditCtx()
+		ownerAuthed(auth, ctx, "user-8")
+		repo.EXPECT().GetByID(ctx, "ws-1").Return(workspace, nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).Times(0)
+
+		integration, waiting, release, err := service.SetIntegrationEnabled(ctx, domain.SetIntegrationEnabledRequest{
+			WorkspaceID: "ws-1", IntegrationID: "intg-1", Enabled: enabled(true), Preview: true,
+		})
+		require.NoError(t, err)
+		assert.False(t, integration.SendingEnabled(), "still off")
+		assert.EqualValues(t, 4, waiting)
+		assert.EqualValues(t, 3, release.Cancelled)
+		assert.Empty(t, counter.cancelledUnder, "nothing was cancelled")
+		_, skipped := record.Finalize(200)
+		assert.True(t, skipped)
 	})
 
 	t.Run("a cancelling that fails leaves the integration off", func(t *testing.T) {

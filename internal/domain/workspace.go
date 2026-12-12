@@ -1634,7 +1634,8 @@ type WorkspaceServiceInterface interface {
 	// the queue. Switching an integration back on lets its waiting emails go, so it first
 	// cancels the queued emails the cancel_on_release rule blocks, as every release of held
 	// mail does, and answers what that did; a cancelling that fails leaves the integration off.
-	// A request that sets what is already set changes and audits nothing.
+	// A request that sets what is already set changes and audits nothing, and neither does a
+	// preview, which answers the same numbers.
 	SetIntegrationEnabled(ctx context.Context, req SetIntegrationEnabledRequest) (*Integration, int64, SenderDomainReleaseCounts, error)
 
 	// ConnectZapier mints an API key for a Zapier connection and records it as a zapier
@@ -1920,6 +1921,9 @@ type SetIntegrationEnabledRequest struct {
 	// not at all is refused, rather than read as on or off.
 	Enabled *bool  `json:"enabled"`
 	Reason  string `json:"reason"`
+	// Preview asks what the switch would do and writes nothing: no switch, no cancelling, no
+	// audit row. It needs no reason, because the console asks before the person has typed one.
+	Preview bool `json:"preview,omitempty"`
 }
 
 func (r *SetIntegrationEnabledRequest) Validate() error {
@@ -1936,7 +1940,7 @@ func (r *SetIntegrationEnabledRequest) Validate() error {
 	}
 
 	reason := strings.TrimSpace(r.Reason)
-	if reason == "" {
+	if reason == "" && !r.Preview {
 		return fmt.Errorf("reason is required")
 	}
 	if utf8.RuneCountInString(reason) > MaxIntegrationSwitchReason {

@@ -396,6 +396,10 @@ type EmailQueueRepository interface {
 	// what a release that does not go through senderDomains.update does first.
 	CancelExcluded(ctx context.Context, workspaceID string, rules CancelOnReleaseRule) (SenderDomainReleaseCounts, error)
 
+	// CountExcludedForIntegration answers what switching an integration on would cancel and, under
+	// ReleasedWaiting, how many of its emails would then go. It writes nothing.
+	CountExcludedForIntegration(ctx context.Context, workspaceID, integrationID string, rules CancelOnReleaseRule) (SenderDomainReleaseCounts, error)
+
 	// PauseBySource marks all pending/failed entries for a source as paused.
 	// Processing entries are untouched (mid-send, will complete naturally).
 	// Returns the number of rows affected.

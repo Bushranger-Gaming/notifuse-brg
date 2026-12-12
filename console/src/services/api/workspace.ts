@@ -512,8 +512,10 @@ export interface SetIntegrationEnabledRequest {
   workspace_id: string
   integration_id: string
   enabled: boolean
-  /** Required both ways — switching off and back on — for the audit row each writes. */
-  reason: string
+  /** Required both ways, for the audit row each writes; a preview needs none. */
+  reason?: string
+  /** Answers the same numbers and writes nothing. */
+  preview?: boolean
 }
 
 // Integration responses

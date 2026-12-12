@@ -195,6 +195,21 @@ func TestIntegrationSwitchHoldsQueuedRowsAndReleasesThem(t *testing.T) {
 	require.NoError(t, queueRepo.Enqueue(ctx, workspace.ID, []*domain.EmailQueueEntry{
 		queueRow(integration.ID, "bc-switch-excluded", "news@switch.example.test", excluded, subject)}))
 
+	// The preview says what switching on will do, and does none of it.
+	resp, err := client.Post("/api/workspaces.setIntegrationEnabled", map[string]interface{}{
+		"workspace_id": workspace.ID, "integration_id": integration.ID, "enabled": true, "preview": true})
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var preview struct {
+		Waiting int64                            `json:"waiting"`
+		Release domain.SenderDomainReleaseCounts `json:"release"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&preview))
+	assert.EqualValues(t, len(to), preview.Waiting)
+	assert.Equal(t, domain.SenderDomainReleaseCounts{ReleasedWaiting: int64(len(to)), Cancelled: 1, CancelledSelfExcluded: 1}, preview.Release)
+	assert.Equal(t, false, storedIntegration(t, client, workspace.ID, integration.ID)["enabled"], "still off after a preview")
+
 	// The switch goes back on: the very next rounds send them.
 	_, waiting = switchIntegration(t, client, workspace.ID, integration.ID, true, "Bird relented")
 	assert.EqualValues(t, len(to), waiting, "what waits once the excluded player's email is cancelled")

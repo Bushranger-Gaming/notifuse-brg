@@ -228,7 +228,6 @@ SetIntegrationEnabledRequest:
     - workspace_id
     - integration_id
     - enabled
-    - reason
   properties:
     workspace_id:
       type: string
@@ -245,8 +244,12 @@ SetIntegrationEnabledRequest:
     reason:
       type: string
       maxLength: 500
-      description: Why the switch moves, required both ways, for the audit row either writes.
+      description: Why the switch moves, required both ways unless `preview` is true, for the audit row either writes.
       example: 'Bird rejecting the API, 12 Dec'
+    preview:
+      type: boolean
+      default: false
+      description: 'Answers what the switch would do and writes nothing: no switch, no cancelling, no audit row. Needs no reason.'
 
 SetIntegrationEnabledResponse:
   type: object
