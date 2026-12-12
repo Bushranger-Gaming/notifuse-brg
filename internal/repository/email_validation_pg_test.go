@@ -811,3 +811,63 @@ func TestEmailValidationRepo_ALaterPartReopensAJobThatHadNothingToCheck(t *testi
 	_, err = repo.AppendRows(ctx, evWorkspace, job.ID, evRows("late", 1, true), -1)
 	assert.ErrorIs(t, err, domain.ErrEmailValidationJobState)
 }
+
+// The way back (v55 round 6): the build before the second part of round 6 (211955fc) still reads and
+// WRITES with the new columns, defaults and indexes in place. Its statements are run as it ran
+// them - an INSERT that names none of the new columns, a read of the gate and an UPDATE of its whole
+// row by the old column list - and going forward again (the migration on its own leftovers) keeps
+// what it wrote and the new code reads it.
+func TestEmailValidationRepo_ThePreviousBuildsStatementsStillWorkOnTheNewSchema(t *testing.T) {
+	repo, db := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	// The old gate read (the columns of 211955fc, none of the new ones).
+	var probes int
+	require.NoError(t, db.QueryRow(`SELECT probes_today FROM email_validation_state WHERE id = 1`).Scan(&probes))
+	// The old lane check: a row without a window, the old count by lane alone, the old stop.
+	for i := 0; i < 4; i++ {
+		_, err := db.Exec(`INSERT INTO email_validation_lane_checks (lane, at, answered) VALUES ('web', $1, FALSE)`, now)
+		require.NoError(t, err)
+	}
+	var of, silent int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT answered) FROM (
+		SELECT answered FROM email_validation_lane_checks WHERE lane = 'web' AND id > 0 ORDER BY id DESC LIMIT 30) w`).Scan(&of, &silent))
+	assert.Equal(t, [2]int{4, 4}, [2]int{of, silent})
+	var window string
+	require.NoError(t, db.QueryRow(`SELECT lane_window FROM email_validation_lane_checks LIMIT 1`).Scan(&window))
+	assert.Equal(t, "a", window, "the default puts an old check in window a")
+	// The old stop and the old update of the whole row of the gate, by the old column list.
+	res, err := db.Exec(`UPDATE email_validation_state SET day = $1::date, probes_today = 3, last_started_at = $2, in_flight_until = NULL, in_flight_token = NULL,
+		web_in_flight_until = NULL, web_in_flight_token = NULL, last_success_at = $2, last_error = NULL, last_error_at = NULL,
+		blocked_reason = NULL, blocked_at = NULL, canary_at = $2, canary_ok = TRUE, no_answer_streak = 0, ip_listed_at = NULL, canary_wanted = FALSE,
+		web_stopped = TRUE, web_stopped_at = $2, web_stopped_silent = 4, web_stopped_of = 4, web_restarted_at = NULL, web_restarted_by = NULL,
+		web_restart_reason = NULL, web_since_check_id = 0 WHERE id = 1`, now.Format("2006-01-02"), now)
+	require.NoError(t, err)
+	n, _ := res.RowsAffected()
+	require.EqualValues(t, 1, n)
+	// The old insert of a staged row, and of a job, naming none of the new columns.
+	job := evCreate(t, repo, domain.EmailValidationJobUpload, "written by the old build", evRows("old", 2, true))
+	_, err = db.Exec(`INSERT INTO email_validation_rows (job_id, row_number, email, contact, state, reason_code, reason, stage, checked_at, provider_group)
+		VALUES ($1, 9, 'oldbuild@example.test', NULL, 'rejected', 'invalid', 'The mail server says this mailbox does not exist', 'probe', $2, 'other')`, job.ID, now)
+	require.NoError(t, err)
+
+	// Going forward again: the migration runs on its own leftovers, and the data is there.
+	for pass := 0; pass < 2; pass++ {
+		for _, statement := range schema.EmailValidationTableDefinitions() {
+			_, err := db.Exec(statement)
+			require.NoError(t, err, statement)
+		}
+	}
+	gate, err := repo.GateState(ctx, evWorkspace, now.Format("2006-01-02"))
+	require.NoError(t, err)
+	assert.True(t, gate.WebStopped, "what the old build stopped stays stopped")
+	assert.Equal(t, 3, gate.ProbesToday)
+	assert.Empty(t, gate.Brakes, "no brake before the new code wrote one")
+	answers, invalid, err := repo.GroupAnswerWindow(ctx, evWorkspace, domain.EmailValidationGroupOther, 50)
+	require.NoError(t, err)
+	assert.Equal(t, [2]int{1, 1}, [2]int{answers, invalid}, "the new window reads the invalid the old build wrote")
+	result, err := repo.RecordLaneCheck(ctx, evWorkspace, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, now, true, domain.EmailValidationLaneLimits{A: 5, B: 15})
+	require.NoError(t, err)
+	assert.Equal(t, 5, result.A.Of, "the old checks are counted in window a")
+}
