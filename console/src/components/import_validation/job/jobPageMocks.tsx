@@ -12,15 +12,23 @@ export const calls = {
   act: vi.fn(),
   downloadReport: vi.fn(),
   testConnection: vi.fn(),
-  downloadBlob: vi.fn()
+  downloadBlob: vi.fn(),
+  restart: vi.fn(),
+  getMembers: vi.fn()
 }
 
 /** `jobId` is the import the router says the page is on: a test moves it to go from one import to another. */
-export const env = { narrow: false, jobId: 'job-1' }
+export const env = {
+  narrow: false,
+  jobId: 'job-1',
+  /** The signed-in user; a test of the owner's button changes it. */
+  user: { id: 'user-owner', email: 'owner@example.test' } as { id: string; email: string } | undefined
+}
 
 export function resetKit() {
   env.narrow = false
   env.jobId = 'job-1'
+  env.user = { id: 'user-owner', email: 'owner@example.test' }
   for (const fn of Object.values(calls)) fn.mockReset()
   // 11 Dec, 19:46 UTC: 05:46 on 12 Dec in the workspace's zone (Brisbane), whatever the browser's.
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -61,3 +69,9 @@ export const lists = [
   { id: 'list-cold', name: 'Kanga cold – Dec' },
   { id: 'list-players', name: 'Kanga players' }
 ]
+
+/** The sign-in module as a page of one import needs it: the platform admin of the tests is an owner of every workspace. */
+export const authApiMock = { isRootUser: (email?: string) => email === 'root@example.test' }
+
+/** The workspace service as the owner check needs it: the members list of the workspace. */
+export const workspaceApiMock = { workspaceService: { getMembers: (...args: unknown[]) => calls.getMembers(...args) } }

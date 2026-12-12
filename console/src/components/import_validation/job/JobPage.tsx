@@ -18,7 +18,7 @@ import { JobSummary } from './JobSummary'
 import { LiveFeed } from './LiveFeed'
 import { RejectsByReason } from './RejectsByReason'
 import { useJobAction, useJobFeed, useJobStatus } from './jobHooks'
-import { jobFigures } from './jobPage'
+import { jobFigures, microsoftHeld, onlyMicrosoftLeft } from './jobPage'
 import { joinNames } from './labels'
 
 type ProblemKind = 'notFound' | 'forbidden' | 'failed'
@@ -228,7 +228,13 @@ function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string 
         <JobNotices workspaceId={workspaceId} job={job} validator={query.data.validator} timezone={timezone} />
       ) : null}
 
-      <JobSummary job={job} figures={figures} timezone={timezone} listsText={listsText} />
+      <JobSummary
+        job={job}
+        figures={figures}
+        timezone={timezone}
+        listsText={listsText}
+        otherProvidersOnly={microsoftHeld(job, query.data.validator) && !onlyMicrosoftLeft(job)}
+      />
 
       {active ? (
         <div className="flex flex-col gap-8 lg:flex-row lg:items-start">

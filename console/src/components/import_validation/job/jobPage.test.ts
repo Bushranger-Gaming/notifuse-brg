@@ -11,9 +11,16 @@ import {
   jobFigures,
   isCheckingRules,
   jobPollInterval,
-  rejectLines
+  laneStopped,
+  microsoftHeld,
+  microsoftWaiting,
+  onlyMicrosoftLeft,
+  reasonLength,
+  rejectLines,
+  restartedByName
 } from './jobPage'
-import { cancelledJob, feedRow, feedRows, finishedJob, runningJob } from './jobFixtures'
+import { cancelledJob, feedRow, feedRows, finishedJob, runningJob, stoppedByOthers, stoppedByOutlook, stoppedLane } from './jobFixtures'
+import { readLane } from './microsoftLane'
 
 describe('jobFigures', () => {
   it('reads the running import of the design: probe passes apart from skips, waiting plus retrying undecided', () => {
@@ -226,5 +233,100 @@ describe('the live feed', () => {
     expect(filterFeed(rows, 'all')).toHaveLength(7)
     expect(filterFeed(rows, 'rejected').map((row) => row.id)).toEqual([9, 8, 5])
     expect(filterFeed(rows, 'retrying').map((row) => row.id)).toEqual([99])
+  })
+})
+
+describe('the Microsoft stop', () => {
+  const eta = (microsoft?: number) => ({
+    rows_ahead: 0,
+    seconds_per_probe: 15,
+    pending_by_group: microsoft === undefined ? undefined : { microsoft, gmail: 10 }
+  })
+
+  it('is stopped only where the server says stopped', () => {
+    expect(laneStopped(undefined)).toBe(false)
+    expect(laneStopped(stoppedLane({ stopped: false }))).toBe(false)
+    expect(laneStopped(stoppedLane())).toBe(true)
+  })
+
+  it('counts the people of the job who wait for Microsoft, none where the server does not say', () => {
+    expect(microsoftWaiting(runningJob({ eta: eta(840) }))).toBe(840)
+    expect(microsoftWaiting(runningJob({ eta: eta(0) }))).toBe(0)
+    expect(microsoftWaiting(runningJob({ eta: eta() }))).toBe(0)
+    expect(microsoftWaiting(runningJob({ eta: undefined }))).toBe(0)
+  })
+
+  it('holds a job back only when it is stopped and somebody of the job waits, or the server says all that is left is Microsoft', () => {
+    const lane = { microsoft_lane: stoppedLane() }
+    expect(microsoftHeld(runningJob({ eta: eta(5) }), lane)).toBe(true)
+    expect(microsoftHeld(runningJob({ eta: eta(0) }), lane)).toBe(false)
+    expect(microsoftHeld(runningJob({ eta: eta() }), lane)).toBe(false)
+    expect(microsoftHeld(runningJob({ eta: eta(0), waiting_reason: 'microsoft_stopped' }), lane)).toBe(true)
+    // Not stopped, or no word of it: nothing is held.
+    expect(microsoftHeld(runningJob({ eta: eta(5) }), { microsoft_lane: stoppedLane({ stopped: false }) })).toBe(false)
+    expect(microsoftHeld(runningJob({ eta: eta(5) }), {})).toBe(false)
+    expect(microsoftHeld(runningJob({ eta: eta(5) }), undefined)).toBe(false)
+    expect(onlyMicrosoftLeft(runningJob({ waiting_reason: 'microsoft_stopped' }))).toBe(true)
+    expect(onlyMicrosoftLeft(runningJob())).toBe(false)
+  })
+
+  it('counts a reason in characters, not counting the spaces around it', () => {
+    expect(reasonLength('')).toBe(0)
+    expect(reasonLength('   ten chars   ')).toBe(9)
+    expect(reasonLength('Microsoft answers again')).toBe(23)
+    // One emoji is one character to a person, though it is two code units.
+    expect(reasonLength('ok \u{1F44D}')).toBe(4)
+  })
+
+  it('names the owner by what is before the @, and leaves a user id out', () => {
+    expect(restartedByName('owner@example.test')).toBe('owner')
+    expect(restartedByName('7c1e9a40-0000-4000-8000-000000000001')).toBe('')
+    expect(restartedByName('@example.test')).toBe('')
+    expect(restartedByName(undefined)).toBe('')
+  })
+
+  it('gives the waiting reasons of the last round a status of waiting, and a time only where the server gives one', () => {
+    for (const reason of ['microsoft_stopped', 'waiting_for_retry', 'probe_ip_listed', 'control_inbox_failed']) {
+      const job = runningJob({
+        waiting_reason: reason,
+        eta: {
+          rows_ahead: 0,
+          seconds_per_probe: 15,
+          next_start_at: '2026-12-12T00:15:00Z',
+          finish_at: '2026-12-12T22:00:00Z'
+        }
+      })
+      expect(jobStatus(job)).toEqual({ kind: 'waiting', reason })
+      // The server's times, as they are; the estimate adds no finish time to a job that is waiting for something else.
+      expect(jobEstimate(job).finishAt).toBeUndefined()
+      expect(nextCheckAt(job)).toBe('2026-12-12T00:15:00Z')
+    }
+    expect(
+      nextCheckAt(runningJob({ waiting_reason: 'microsoft_stopped', eta: { rows_ahead: 0, seconds_per_probe: 15 } }))
+    ).toBeUndefined()
+  })
+})
+
+describe('what stopped the Microsoft checks', () => {
+  it('reads the count and the limit of the group that stopped them, outlook.com', () => {
+    expect(readLane(stoppedByOutlook())).toEqual({ group: 'outlook', silent: 16, of: 30, max: 15 })
+  })
+
+  it('reads the count and the limit of the group that stopped them, the other Microsoft domains', () => {
+    expect(readLane(stoppedByOthers())).toEqual({ group: 'other', silent: 6, of: 30, max: 5 })
+  })
+
+  it('reads the flat count of a server that counts the lane as one, with no group', () => {
+    expect(readLane(stoppedLane())).toEqual({ group: undefined, silent: 4, of: 22, max: undefined })
+    expect(readLane({ stopped: true })).toEqual({ group: undefined, silent: undefined, of: undefined, max: undefined })
+  })
+
+  it('does not read a group it names but gives no count for', () => {
+    expect(readLane({ stopped: true, stopped_by: 'outlook', silent: 4, of: 22 })).toEqual({
+      group: undefined,
+      silent: 4,
+      of: 22,
+      max: undefined
+    })
   })
 })

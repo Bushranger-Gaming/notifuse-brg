@@ -35,6 +35,12 @@ export function useReasonLabel() {
         return t`Already in the CRM, left alone`
       case 'suppressed':
         return t`Not to be mailed (unsubscribed, complained or bounced)`
+      case 'no_answer':
+        return t`No answer, asked twice`
+      case 'insert_failed':
+        return t`The CRM could not save this contact`
+      case 'in_doubt':
+        return t`The validator said invalid, but we could not confirm it`
       case 'syntax':
       case 'suppressed_bounced':
       case 'suppressed_complained':

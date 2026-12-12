@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button, message } from 'antd'
@@ -13,7 +13,9 @@ import { formatCount } from '../../../lib/format'
 import { Notice } from '../Notice'
 import { classifyValidatorProblem, jobStatus } from '../jobDisplay'
 import { formatClock, formatDayAndClock } from '../time'
-import { isCheckingRules, jobEstimate } from './jobPage'
+import { BrakesNotice } from './Brakes'
+import { MicrosoftRestartedLine, MicrosoftStopNotice } from './MicrosoftStop'
+import { isCheckingRules, jobEstimate, laneStopped, microsoftHeld, microsoftWaiting, onlyMicrosoftLeft } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
 
 function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
@@ -42,7 +44,7 @@ interface JobNoticesProps {
  * Why a job that is not finished is not moving, in plain words, with what to do about it. A job
  * that moves has none. Nothing here is a time of the page's own: the next check is the server's.
  */
-export function JobNotices({ workspaceId, job, validator, timezone }: JobNoticesProps) {
+function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoticesProps) {
   const { t } = useLingui()
   const queryClient = useQueryClient()
   const { workspaces } = useAuth()
@@ -163,6 +165,33 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
         </Notice>
       )
     }
+    case 'microsoft_stopped':
+      // Told by the stop notice, which says more than a waiting reason can.
+      return null
+    case 'probe_ip_listed':
+      return (
+        <Notice tone="warn" title={t`Waiting: the validator's server is on a block list`} data-testid="notice-probe-ip-listed">
+          {t`A block list names the validator's server, so nothing new is asked while it stays there. The import goes on by itself when it is taken off. Nobody is rejected because of it.`}
+        </Notice>
+      )
+    case 'control_inbox_failed': {
+      const until = validator?.hold_until ? formatDayAndClock(validator.hold_until, timezone) : ''
+      return (
+        <Notice tone="warn" title={t`Waiting: the validator failed our own test address`} data-testid="notice-control-inbox-failed">
+          {t`Before it asks about anyone new, the validator is tested with an address of ours, and that test failed. Nothing new is asked until it passes.`}{' '}
+          {until ? t`It is tried again at ${until} (${timezone}).` : t`It is tried again soon.`}
+        </Notice>
+      )
+    }
+    case 'waiting_for_retry': {
+      const at = estimate.nextCheckAt ? formatDayAndClock(estimate.nextCheckAt, timezone) : ''
+      return (
+        <Notice tone="info" title={t`Waiting for the next try`} data-testid="notice-waiting-for-retry">
+          {t`Every address left is waiting for its turn: a second try, or an answer we doubted and ask again later. Nothing is lost.`}{' '}
+          {at ? t`The next one is asked at ${at} (${timezone}).` : ''}
+        </Notice>
+      )
+    }
     case 'queued':
       return (
         <Notice tone="info" title={t`Queued behind another import`} data-testid="notice-queued">
@@ -181,4 +210,49 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
         </Notice>
       )
   }
+}
+
+/**
+ * What the page says about an import that is not finished: the one reason it is not moving, and
+ * the two things that hold only a part of a job that otherwise moves: a stop of the Microsoft
+ * checks (with the owner's way to start them again) and a provider whose answers are not trusted
+ * for now.
+ */
+export function JobNotices(props: JobNoticesProps) {
+  const { workspaceId, job, validator, timezone } = props
+  const lane = validator?.microsoft_lane
+  const stopHolds = job.waiting_reason === 'microsoft_stopped' || microsoftHeld(job, validator)
+  const showRestarted = Boolean(lane && !laneStopped(lane) && lane.restarted_at) && microsoftWaiting(job) > 0
+  const brakes = (validator?.brakes ?? []).filter((brake) => brake.invalid > 0 && brake.of > 0)
+
+  // After the owner's answer the stop notice is gone and the quiet line takes its place: focus goes
+  // there, so a keyboard user is not left on a button that no longer exists.
+  const restartedLine = useRef<HTMLParagraphElement>(null)
+  const focusLine = useRef(false)
+  useEffect(() => {
+    if (!focusLine.current || laneStopped(lane)) return
+    focusLine.current = false
+    restartedLine.current?.focus()
+  })
+
+  return (
+    <div className="flex flex-col gap-3 empty:hidden" data-testid="job-notices">
+      <WaitingNotice {...props} />
+      {stopHolds ? (
+        <MicrosoftStopNotice
+          workspaceId={workspaceId}
+          jobId={job.id}
+          lane={lane ?? { stopped: true }}
+          waiting={microsoftWaiting(job)}
+          onlyMicrosoft={onlyMicrosoftLeft(job)}
+          timezone={timezone}
+          onSettled={() => {
+            focusLine.current = true
+          }}
+        />
+      ) : null}
+      {brakes.length > 0 ? <BrakesNotice brakes={brakes} timezone={timezone} /> : null}
+      {showRestarted && lane ? <MicrosoftRestartedLine lane={lane} timezone={timezone} lineRef={restartedLine} /> : null}
+    </div>
+  )
 }

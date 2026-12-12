@@ -77,6 +77,14 @@ function useStatusLabel() {
             return t`Waiting for the daily cap`
           case 'queued':
             return t`Queued behind another import`
+          case 'microsoft_stopped':
+            return t`Waiting: Microsoft stopped`
+          case 'waiting_for_retry':
+            return t`Waiting for the next try`
+          case 'probe_ip_listed':
+            return t`Waiting: validator on a block list`
+          case 'control_inbox_failed':
+            return t`Waiting: validator test failed`
           default:
             return t`Waiting`
         }

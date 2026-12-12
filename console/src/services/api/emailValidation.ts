@@ -72,6 +72,14 @@ export type EmailValidationWaitingReason =
   | 'paused'
   // The free rules are still running: normal progress, not a problem.
   | 'checking_rules'
+  // The validator's server is on a block list: nothing new is asked while it is.
+  | 'probe_ip_listed'
+  // The validator failed our own test address a few minutes ago: nothing new is asked yet.
+  | 'control_inbox_failed'
+  // Everything left is Microsoft's and the Microsoft checks stopped themselves: an owner starts them again.
+  | 'microsoft_stopped'
+  // Every address left waits for its time (a second try, or an answer that was doubted).
+  | 'waiting_for_retry'
   | (string & {})
 
 export interface EmailValidationJobCounts {
@@ -123,6 +131,8 @@ export interface EmailValidationJobEta {
   finish_at?: string | null
   /** The next workspace-timezone midnight, when the daily count starts again. */
   cap_resets_at?: string | null
+  /** This job's addresses still to ask, per provider group (gmail, apple, microsoft, yahoo, other). */
+  pending_by_group?: Record<string, number>
 }
 
 export interface EmailValidationJob {

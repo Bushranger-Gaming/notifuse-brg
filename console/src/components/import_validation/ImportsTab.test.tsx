@@ -161,6 +161,32 @@ describe('ImportsTab', () => {
     expect(screen.getByText('Paused')).toBeInTheDocument()
   })
 
+  it('words the four newer reasons a running import waits, and shows a time only where the server gave one', async () => {
+    const waiting = (id: string, reason: string, eta?: { rows_ahead: number; seconds_per_probe: number; next_start_at?: string }) =>
+      job({
+        id,
+        name: `${id}.csv`,
+        state: 'running',
+        waiting_reason: reason,
+        finished_at: undefined,
+        counts: counts({ total: 100, staged: 60, checked: 40 }),
+        eta
+      })
+    renderTab([
+      waiting('microsoft', 'microsoft_stopped'),
+      waiting('retry', 'waiting_for_retry', { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' }),
+      waiting('listed', 'probe_ip_listed'),
+      waiting('control', 'control_inbox_failed')
+    ])
+
+    expect(await screen.findByText('Waiting: Microsoft stopped')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for the next try')).toBeInTheDocument()
+    expect(screen.getByText('Waiting: validator on a block list')).toBeInTheDocument()
+    expect(screen.getByText('Waiting: validator test failed')).toBeInTheDocument()
+    expect(screen.getAllByText(/Next check/)).toHaveLength(1)
+    expect(screen.getByText('Next check Sun 13 Dec, 00:00')).toBeInTheDocument()
+  })
+
   it('shows a job whose free rules are running as Running with its progress, never as waiting', async () => {
     renderTab([
       job({
