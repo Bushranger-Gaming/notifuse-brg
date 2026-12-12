@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ValidationStatusTab } from './ValidationStatusTab'
 import { status } from './fixtures'
 import { totals } from './checkFixtures'
+import { stoppedByOutlook } from './job/jobFixtures'
 import type { EmailValidationStatusBlock } from '../../services/api/emailValidation'
 import type { EmailValidationTotals } from '../../services/api/emailValidationChecks'
 
@@ -26,6 +27,14 @@ vi.mock('../../services/api/emailValidationChecks', () => ({
   getEmailValidationTotals: (...args: unknown[]) => getTotals(...args)
 }))
 vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
+vi.mock('../../services/api/emailValidationJob', () => ({
+  getEmailValidationJob: vi.fn(),
+  getEmailValidationFeed: vi.fn(),
+  actOnEmailValidationJob: vi.fn(),
+  restartEmailValidationMicrosoftLane: vi.fn()
+}))
+vi.mock('../../services/api/auth', async () => (await import('./job/jobPageMocks')).authApiMock)
+vi.mock('../../services/api/workspace', async () => (await import('./job/jobPageMocks')).workspaceApiMock)
 
 const NOW = new Date('2026-12-12T02:00:00Z')
 
@@ -189,6 +198,75 @@ describe('ValidationStatusTab: block lists', () => {
 
     expect(await screen.findByTestId('blocklists-none')).toHaveTextContent('No block list has been asked yet.')
     expect(screen.queryByTestId('probe-ip')).not.toBeInTheDocument()
+  })
+})
+
+describe('ValidationStatusTab: what holds the validator back', () => {
+  it('tells the Microsoft checks stopped, with the window that stopped them and since when, in the workspace zone', async () => {
+    renderStatus(status({ microsoft_lane: stoppedByOutlook() }))
+
+    const notice = await screen.findByTestId('status-microsoft-stopped')
+    expect(notice).toHaveTextContent('The Microsoft checks stopped')
+    expect(notice).toHaveTextContent('16 of the last 30 checks at outlook.com got no answer (the limit is 15).')
+    // 18:30 UTC on 11 Dec is 04:30 on Sat 12 Dec in Brisbane.
+    expect(notice).toHaveTextContent('The Microsoft checks stopped themselves on Sat 12 Dec, 04:30 (Australia/Brisbane).')
+    expect(notice).toHaveTextContent('The checks stay stopped until a workspace owner starts them again.')
+    expect(notice).toHaveTextContent('The button is on the page of an import or a check that waits for them.')
+    // The status page only tells: nobody starts anything from here.
+    expect(screen.queryByRole('button', { name: /Start the Microsoft checks again/ })).not.toBeInTheDocument()
+  })
+
+  it('names no window when the server names none, and still says how many got no answer', async () => {
+    renderStatus(status({ microsoft_lane: { stopped: true, since: '2026-12-11T18:30:00Z', silent: 4, of: 22 } }))
+
+    expect(await screen.findByTestId('status-microsoft-stopped')).toHaveTextContent('4 of the last 22 Microsoft checks got no answer.')
+  })
+
+  it('says who started the Microsoft checks again, when, and why, once they run', async () => {
+    renderStatus(
+      status({
+        microsoft_lane: { stopped: false, restarted_at: '2026-12-12T01:00:00Z', restarted_by: 'tony@example.test', restart_reason: 'Microsoft answers again, checked by hand' }
+      })
+    )
+
+    const line = await screen.findByTestId('microsoft-restarted')
+    expect(line).toHaveTextContent('The Microsoft checks were started again by tony on Sat 12 Dec, 11:00 (Australia/Brisbane).')
+    expect(line).toHaveTextContent('Reason given: Microsoft answers again, checked by hand')
+    expect(screen.queryByTestId('status-microsoft-stopped')).not.toBeInTheDocument()
+  })
+
+  it('names the providers that are not trusted for now, each with its own count', async () => {
+    renderStatus(
+      status({
+        brakes: [
+          { provider_group: 'gmail', invalid: 21, of: 50, since: '2026-12-12T01:00:00Z' },
+          { provider_group: 'other', invalid: 9, of: 20 }
+        ]
+      })
+    )
+
+    const notice = await screen.findByTestId('notice-brakes')
+    expect(within(notice).getByTestId('brake-gmail')).toHaveTextContent('21 of the last 50 Gmail answers said invalid.')
+    expect(within(notice).getByTestId('brake-other')).toHaveTextContent('9 of the last 20 answers for other providers said invalid.')
+  })
+
+  it('says nothing when nothing holds: no brakes, a null list, a lane that never stopped', async () => {
+    const { unmount } = renderStatus(status({ brakes: [] }))
+    await screen.findByTestId('status-validator')
+    expect(screen.queryByTestId('status-holds')).not.toBeInTheDocument()
+    unmount()
+
+    renderStatus(status({ brakes: null, microsoft_lane: undefined }))
+    await screen.findByTestId('status-validator')
+    expect(screen.queryByTestId('status-holds')).not.toBeInTheDocument()
+  })
+
+  it('says in plain words that the worker stopped on purpose, with the server words behind Details', async () => {
+    renderStatus(status({ blocked: 'the checker answered by the web method, which was not chosen' }))
+
+    const problem = await screen.findByTestId('validator-problem')
+    expect(problem).toHaveTextContent('The validator answered by a method other than the one chosen in its settings')
+    expect(within(problem).getByTestId('validator-problem-details')).toHaveTextContent('the checker answered by the web method, which was not chosen')
   })
 })
 

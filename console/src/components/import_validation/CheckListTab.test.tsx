@@ -34,6 +34,8 @@ vi.mock('../../services/api/emailValidationChecks', () => ({
   getEmailValidationTotals: vi.fn()
 }))
 vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
+vi.mock('../../services/api/auth', async () => (await import('./job/jobPageMocks')).authApiMock)
+vi.mock('../../services/api/workspace', async () => (await import('./job/jobPageMocks')).workspaceApiMock)
 
 function renderTab() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

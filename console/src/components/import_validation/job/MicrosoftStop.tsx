@@ -8,12 +8,11 @@ import {
   type EmailValidationLaneStop
 } from '../../../services/api/emailValidationJob'
 import { ApiError } from '../../../services/api/errors'
-import { formatCount } from '../../../lib/format'
 import { Notice } from '../Notice'
 import { formatDayAndClock } from '../time'
 import { jobQueryKeys } from './jobHooks'
 import { RESTART_REASON_MIN, reasonLength, restartedByName } from './jobPage'
-import { readLane } from './microsoftLane'
+import { useLaneWhy } from './microsoftLane'
 import { useIsWorkspaceOwner } from './useIsWorkspaceOwner'
 
 interface RestartPanelProps {
@@ -190,27 +189,7 @@ export function MicrosoftStopNotice({
   const [asking, setAsking] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
 
-  const since = lane.since ? formatDayAndClock(lane.since, timezone) : ''
-  const reading = readLane(lane)
-  // The sentence of why they stopped: the group that stopped them, its count and its limit. All of it in one place.
-  const silent = formatCount(reading.silent)
-  const of = formatCount(reading.of)
-  const max = formatCount(reading.max)
-  const hasCounts = typeof reading.silent === 'number' && typeof reading.of === 'number' && reading.of > 0
-  let counted: string
-  if (hasCounts && reading.group === 'outlook' && typeof reading.max === 'number') {
-    counted = t`${silent} of the last ${of} checks at outlook.com got no answer (the limit is ${max}).`
-  } else if (hasCounts && reading.group === 'other' && typeof reading.max === 'number') {
-    counted = t`${silent} of the last ${of} checks at the other Microsoft domains got no answer (the limit is ${max}).`
-  } else if (hasCounts) {
-    counted = t`${silent} of the last ${of} Microsoft checks got no answer.`
-  } else {
-    counted = t`Too many Microsoft checks got no answer.`
-  }
-  const stoppedOn = since
-    ? t`The Microsoft checks stopped themselves on ${since} (${timezone}).`
-    : t`The Microsoft checks stopped themselves.`
-  const why = `${counted} ${stoppedOn}`
+  const why = useLaneWhy()(lane, timezone)
 
   const close = () => {
     setAsking(false)

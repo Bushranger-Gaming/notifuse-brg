@@ -11,6 +11,8 @@ vi.mock('../../../contexts/AuthContext', async () => {
   const kit = await import('./jobPageMocks')
   return { useAuth: () => ({ workspaces: kit.workspaces }) }
 })
+vi.mock('../../../services/api/auth', async () => (await import('./jobPageMocks')).authApiMock)
+vi.mock('../../../services/api/workspace', async () => (await import('./jobPageMocks')).workspaceApiMock)
 vi.mock('../../../hooks/useIsNarrow', async () => {
   const kit = await import('./jobPageMocks')
   return { useIsNarrow: () => kit.env.narrow }

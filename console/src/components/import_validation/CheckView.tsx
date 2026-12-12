@@ -19,8 +19,9 @@ import { checkQueryKeys } from './checkHooks'
 import { useCheckStatusLabel } from './checkWords'
 import { useReportDownload } from './useReportDownload'
 import { RejectsByReason } from './job/RejectsByReason'
+import { JobHolds, WaitingNotice } from './job/JobNotices'
 import { useJobAction, useJobStatus } from './job/jobHooks'
-import { jobControls, jobEstimate, jobFigures, rejectLines } from './job/jobPage'
+import { jobControls, jobEstimate, jobFigures, microsoftHeld, onlyMicrosoftLeft, rejectLines } from './job/jobPage'
 import { isActive, jobProgressPercent, jobStatus, startedByName, type JobStatusKind } from './jobDisplay'
 import { formatDayAndClock } from './time'
 
@@ -31,6 +32,9 @@ const CHIP: Record<JobStatusKind, string> = {
   finished: 'border-[#b7eb8f] bg-[#f6ffed] text-[#237804]',
   cancelled: 'border-[#d9d9d9] bg-[#fafafa] text-[#595959]'
 }
+
+/** The waiting reasons whose notice is the import page's own. */
+const SHARED_REASONS: ReadonlySet<string> = new Set(['probe_ip_listed', 'control_inbox_failed', 'waiting_for_retry'])
 
 interface CheckViewProps {
   workspaceId: string
@@ -54,7 +58,7 @@ function BackLink({ workspaceId }: { workspaceId: string }) {
 }
 
 /** Why a running check is not moving, in words, with the server's time where it gave one. */
-function WaitingNotice({
+function CheckWaitingNotice({
   job,
   workspaceId,
   timezone,
@@ -249,7 +253,11 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
   // What the server expects, and only that: part 2's estimate holds back a finish time the validator cannot keep, and
   // the next check is shown for a check that waits, not for one that waits for the day to turn over.
   const expected = jobEstimate(job)
-  const nextStart = status.kind === 'waiting' && status.reason !== 'daily_cap' ? expected.nextCheckAt : undefined
+  // The notices of a daily limit and of a wait for the next try name their time themselves.
+  const nextStart =
+    status.kind === 'waiting' && status.reason !== 'daily_cap' && status.reason !== 'waiting_for_retry' ? expected.nextCheckAt : undefined
+  // While the Microsoft checks are stopped and other providers go on, the server's times cover those only.
+  const otherProvidersOnly = microsoftHeld(job, data?.validator) && !onlyMicrosoftLeft(job)
   const nextCheck = nextStart ? formatDayAndClock(nextStart, timezone) : ''
   const estimate = active && expected.finishAt ? formatDayAndClock(expected.finishAt, timezone) : ''
   const name = job.name
@@ -284,13 +292,13 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
       {nextStart ? (
         <span className="flex items-center gap-1.5" data-testid="check-next">
           <Clock aria-hidden size={14} strokeWidth={2} className="shrink-0 text-[#6b7280]" />
-          {t`Next check ${nextCheck}`}
+          {otherProvidersOnly ? t`Next check for the other providers ${nextCheck}` : t`Next check ${nextCheck}`}
         </span>
       ) : null}
       {estimate ? (
         <span className="flex items-center gap-1.5" data-testid="check-estimate">
           <Clock aria-hidden size={14} strokeWidth={2} className="shrink-0 text-[#6b7280]" />
-          {t`Estimated finish ${estimate}`}
+          {otherProvidersOnly ? t`Estimated finish for the other providers ${estimate}` : t`Estimated finish ${estimate}`}
         </span>
       ) : null}
     </div>
@@ -370,13 +378,23 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
         </Notice>
       ) : null}
 
-      <WaitingNotice
-        job={job}
-        workspaceId={workspaceId}
-        timezone={timezone}
-        onResume={() => act('resume')}
-        resuming={acting === 'resume'}
-      />
+      <div className="flex flex-col gap-3 empty:hidden" data-testid="check-notices">
+        {SHARED_REASONS.has(job.waiting_reason ?? '') ? (
+          // The reasons the import page words too (the validator's server on a block list, its own test failing, every
+          // address waiting for its next try): one notice, which reads the job's kind.
+          <WaitingNotice workspaceId={workspaceId} job={job} validator={data?.validator} timezone={timezone} />
+        ) : (
+          <CheckWaitingNotice
+            job={job}
+            workspaceId={workspaceId}
+            timezone={timezone}
+            onResume={() => act('resume')}
+            resuming={acting === 'resume'}
+          />
+        )}
+        {/* What holds part of a check: a stop of the Microsoft checks and the providers not trusted for now. */}
+        <JobHolds workspaceId={workspaceId} job={job} validator={data?.validator} timezone={timezone} />
+      </div>
 
       <Card testId="check-counts">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Button, Empty, Skeleton } from 'antd'
 import { useLingui } from '@lingui/react/macro'
@@ -15,7 +15,10 @@ import { usePlainProblem } from './validatorProblem'
 import { blocklistVerdict, capacityPercent, type BlocklistVerdict } from './checkDisplay'
 import { useValidationTotals } from './checkHooks'
 import { SEGMENT } from './job/feedLook'
-import { rejectLines } from './job/jobPage'
+import { BrakesNotice } from './job/Brakes'
+import { MicrosoftRestartedLine } from './job/MicrosoftStop'
+import { useLaneWhy } from './job/microsoftLane'
+import { laneStopped, rejectLines } from './job/jobPage'
 import { useReasonLabel } from './job/reasons'
 import { useValidatorStatus } from './hooks'
 import { validatorState } from './jobDisplay'
@@ -80,8 +83,11 @@ function ValidatorCard({
   const lastSuccess = when(status.last_success_at)
   const version = status.reacher_version ?? ''
   // The server's own words about why it does not answer stay behind Details; the page says it plainly.
+  // A worker that stopped on purpose (an answer came by a method that was not chosen) says so first.
+  const blocked = status.blocked ?? ''
   const rawProblem =
-    state === 'unreachable' ? status.reachable_error : state === 'test_failed' ? status.last_test?.error : undefined
+    blocked ||
+    (state === 'unreachable' ? status.reachable_error : state === 'test_failed' ? status.last_test?.error : undefined)
   return (
     <Card title={t`Validator`} description={t`The validator that every check and every cold import asks.`} testId="status-validator">
       <div className="flex items-center gap-2">
@@ -92,7 +98,9 @@ function ValidatorCard({
       </div>
       {rawProblem ? (
         <div className="flex flex-col gap-1" data-testid="validator-problem">
-          <p className="!m-0 text-xs leading-[18px] text-[#4b5563]">{plainProblem(rawProblem)}</p>
+          <p className="!m-0 text-xs leading-[18px] text-[#4b5563]">
+            {blocked ? t`The validator answered by a method other than the one chosen in its settings` : plainProblem(rawProblem)}
+          </p>
           <ProblemDetails raw={rawProblem} testId="validator-problem-details" />
         </div>
       ) : null}
@@ -105,6 +113,37 @@ function ValidatorCard({
       </div>
       <SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>
     </Card>
+  )
+}
+
+/**
+ * What holds part of the validator's work, said once for the whole workspace: the Microsoft checks that stopped
+ * themselves (the import page's own words, read by its `readLane`), the providers whose answers are not trusted
+ * for now (the import page's notice), and, after an owner started the Microsoft checks again, who and when.
+ */
+function StatusHolds({ status, timezone }: { status: EmailValidationStatusBlock; timezone: string }) {
+  const { t } = useLingui()
+  const laneWhy = useLaneWhy()
+  const restartedLine = useRef<HTMLParagraphElement>(null)
+  const lane = status.microsoft_lane
+  const stopped = laneStopped(lane)
+  const restarted = Boolean(lane && !stopped && lane.restarted_at)
+  const brakes = (status.brakes ?? []).filter((brake) => brake.invalid > 0 && brake.of > 0)
+  if (!stopped && !restarted && brakes.length === 0) return null
+  return (
+    <div className="flex flex-col gap-3" data-testid="status-holds">
+      {stopped && lane ? (
+        <Notice tone="warn" title={t`The Microsoft checks stopped`} data-testid="status-microsoft-stopped">
+          <p className="!m-0">{laneWhy(lane, timezone)}</p>
+          <p className="!m-0 mt-1">
+            {t`Nobody is lost or rejected because of this.`} {t`The checks stay stopped until a workspace owner starts them again.`}{' '}
+            {t`The button is on the page of an import or a check that waits for them.`}
+          </p>
+        </Notice>
+      ) : null}
+      {brakes.length > 0 ? <BrakesNotice brakes={brakes} timezone={timezone} /> : null}
+      {restarted && lane ? <MicrosoftRestartedLine lane={lane} timezone={timezone} lineRef={restartedLine} /> : null}
+    </div>
   )
 }
 
@@ -467,12 +506,15 @@ export function ValidationStatusTab() {
           {statusQuery.error instanceof Error ? statusQuery.error.message : null}
         </Notice>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ValidatorCard workspaceId={workspaceId} status={status} when={when} />
-          <BlocklistCard status={status} />
-          <TodayCard status={status} when={when} />
-          <LastCard workspaceId={workspaceId} status={status} when={when} />
-        </div>
+        <>
+          <StatusHolds status={status} timezone={timezone} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ValidatorCard workspaceId={workspaceId} status={status} when={when} />
+            <BlocklistCard status={status} />
+            <TodayCard status={status} when={when} />
+            <LastCard workspaceId={workspaceId} status={status} when={when} />
+          </div>
+        </>
       )}
 
       <TotalsCard workspaceId={workspaceId} />

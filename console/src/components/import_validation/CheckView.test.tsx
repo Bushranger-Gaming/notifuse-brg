@@ -7,6 +7,7 @@ import { CheckView } from './CheckView'
 import { counts } from './fixtures'
 import { POLL_MS } from './hooks'
 import { checkJob, jobPoll, row, runningCheck, sampleRows, skippedRows, suppressedRows } from './checkFixtures'
+import { stoppedByOthers } from './job/jobFixtures'
 import type { EmailValidationJobStatus, EmailValidationRow } from '../../services/api/emailValidationJob'
 
 const getJob = vi.fn()
@@ -51,6 +52,8 @@ vi.mock('../../services/api/emailValidationChecks', () => ({
   checkEmailList: vi.fn()
 }))
 vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
+vi.mock('../../services/api/auth', async () => (await import('./job/jobPageMocks')).authApiMock)
+vi.mock('../../services/api/workspace', async () => (await import('./job/jobPageMocks')).workspaceApiMock)
 vi.mock('../../lib/download', () => ({ downloadBlob: (...args: unknown[]) => downloadBlob(...args) }))
 
 /** True when a row's result wears the dot of the colour given: no green for a pass, no red for a reject. */
@@ -564,6 +567,74 @@ describe('CheckView: a check that waits', () => {
     expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
     await userEvent.click(within(notice).getByRole('button', { name: 'Resume' }))
     await waitFor(() => expect(change).toHaveBeenCalledWith('resume', 'ws1', 'check-1'))
+  })
+})
+
+describe('CheckView: what holds a check, in the import page\'s own notices', () => {
+  const ETA = { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 6, other: 4 } }
+
+  it('says when the validator\'s server is on a block list, in the words of a check', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'probe_ip_listed', eta: undefined })))
+
+    const notice = await screen.findByTestId('notice-probe-ip-listed')
+    expect(notice).toHaveTextContent("A block list names the validator's server")
+    expect(notice).toHaveTextContent('The check goes on by itself when it is taken off.')
+    expect(notice).not.toHaveTextContent('import')
+    expect(screen.queryByTestId('check-waiting')).not.toBeInTheDocument()
+  })
+
+  it('says when the validator failed its own test address, and when it is tried again, in the workspace zone', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'control_inbox_failed', eta: undefined }), { hold: 'control_inbox_failed', hold_until: '2026-12-12T14:00:00Z' }))
+
+    expect(await screen.findByTestId('notice-control-inbox-failed')).toHaveTextContent('It is tried again at Sun 13 Dec, 00:00 (Australia/Brisbane).')
+  })
+
+  it('says that every address left waits for its next try, with the time the server gave', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'waiting_for_retry', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' } })))
+
+    expect(await screen.findByTestId('notice-waiting-for-retry')).toHaveTextContent('The next one is asked at Sun 13 Dec, 00:00 (Australia/Brisbane).')
+  })
+
+  it('tells the Microsoft checks stopped, as a check: the group that stopped them, how many wait, that nobody is lost', async () => {
+    renderView(
+      jobPoll({}, runningCheck({ waiting_reason: 'microsoft_stopped', eta: ETA }), { microsoft_lane: stoppedByOthers({ silent: 6, of: 30 }) })
+    )
+
+    const notice = await screen.findByTestId('notice-microsoft-stopped')
+    expect(notice).toHaveTextContent('6 of the last 30 checks at the other Microsoft domains got no answer (the limit is 5).')
+    expect(notice).toHaveTextContent('6 people of this check are waiting for Microsoft.')
+    expect(notice).toHaveTextContent("Everything left to check is Microsoft's, so the check waits.")
+    expect(notice).not.toHaveTextContent('import')
+    expect(notice).toHaveTextContent('Nobody is lost or rejected because of this.')
+    // Nobody here is a workspace owner: no button, only the sentence.
+    expect(screen.queryByTestId('restart-microsoft')).not.toBeInTheDocument()
+    // The check's own state says why it waits, in the import page's words.
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Waiting: Microsoft stopped')
+  })
+
+  it('says the estimate covers the other providers while the Microsoft checks are stopped and others go on', async () => {
+    renderView(
+      jobPoll({}, runningCheck({ eta: { ...ETA, finish_at: '2026-12-12T22:00:00Z' } }), { microsoft_lane: stoppedByOthers() })
+    )
+
+    expect(await screen.findByTestId('check-estimate')).toHaveTextContent('Estimated finish for the other providers Sun 13 Dec, 08:00')
+  })
+
+  it('says which providers are not trusted for now, while the check goes on', async () => {
+    renderView(jobPoll({}, runningCheck(), { brakes: [{ provider_group: 'gmail', invalid: 21, of: 50, since: '2026-12-12T01:00:00Z' }] }))
+
+    const notice = await screen.findByTestId('notice-brakes')
+    expect(notice).toHaveTextContent('21 of the last 50 Gmail answers said invalid.')
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Running')
+  })
+
+  it('has no notices for a check that moves and holds nothing', async () => {
+    renderView(jobPoll({}, runningCheck(), { brakes: [], microsoft_lane: undefined }))
+
+    await screen.findByTestId('check-counts')
+    expect(screen.queryByTestId('notice-brakes')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('notice-microsoft-stopped')).not.toBeInTheDocument()
+    expect(screen.getByTestId('check-notices')).toBeEmptyDOMElement()
   })
 })
 
