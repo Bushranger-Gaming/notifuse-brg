@@ -143,10 +143,10 @@ describe('MessageHistoryTable metadata column', () => {
   })
 })
 
-// The Error column is the only place a send failure explains itself. It rendered blank
+// The Reason column is the only place a send failure explains itself. It rendered blank
 // for every message because it read `record.error`, a field the API has never returned
 // — the wire name is `status_info`.
-describe('MessageHistoryTable error column', () => {
+describe('MessageHistoryTable reason column', () => {
   const failed = (id: string, statusInfo?: string): MessageHistory =>
     ({
       ...message(id, { data: {} }),
@@ -154,33 +154,71 @@ describe('MessageHistoryTable error column', () => {
       status_info: statusInfo
     }) as MessageHistory
 
-  it("shows the provider's own explanation", () => {
-    renderTable([failed('m1', '452 4.3.1 quota exceeded')])
+  it('says why in plain words, and the technical text only on hover', async () => {
+    const raw = 'authentication failed with code: 535'
+    renderTable([failed('m1', raw)])
 
-    expect(screen.getByText('452 4.3.1 quota exceeded')).toBeInTheDocument()
+    expect(screen.queryByText(raw)).not.toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByText('The provider refused our login (535)'))
+    await waitFor(() => expect(screen.getByText(raw)).toBeInTheDocument())
   })
 
-  it('truncates a long explanation, keeping the code that leads it', () => {
-    const long = `550 5.1.1 ${'x'.repeat(120)}`
-    renderTable([failed('m1', long)])
+  // A bounce: the provider took the email, and its own words say what the mail server answered.
+  const bounced = (id: string, statusInfo: string): MessageHistory =>
+    ({ ...message(id, { data: {} }), bounced_at: '2026-08-01T10:00:05Z', status_info: statusInfo }) as MessageHistory
+
+  it("keeps a bounce's own words, cut after 50 characters, with the whole text on hover", async () => {
+    const long = `550 5.1.1 ${'x'.repeat(60)} buried-tail`
+    renderTable([bounced('m1', long)])
 
     const cell = screen.getByText(/^550 5\.1\.1 x+…$/)
     expect(cell.textContent!.length).toBeLessThan(long.length)
-  })
-
-  it('reveals the whole explanation on hover', async () => {
-    const long = `452 4.3.1 ${'x'.repeat(60)} buried-tail`
-    renderTable([failed('m1', long)])
-
-    fireEvent.mouseEnter(screen.getByText(/^452 4\.3\.1 x+…$/))
-
+    fireEvent.mouseEnter(cell)
     await waitFor(() => expect(screen.getByText(long)).toBeInTheDocument())
   })
 
-  it('renders nothing when the send carried no explanation', () => {
+  it('says so when the send carried no explanation', () => {
     renderTable([failed('m1', undefined)])
 
-    expect(screen.queryByText(/rejected with code/)).not.toBeInTheDocument()
+    expect(screen.getByText('The provider gave no reason')).toBeInTheDocument()
+  })
+})
+
+// "Sent" and "Failed" side by side read as an email that went to a person we block. Nothing was sent.
+describe('MessageHistoryTable: what became of the send', () => {
+  const failed = (statusInfo: string, more: Partial<MessageHistory> = {}): MessageHistory =>
+    ({ ...message('m1', { data: {} }), failed_at: '2026-08-01T10:00:05Z', status_info: statusInfo, ...more }) as MessageHistory
+
+  it('says only "Not sent" for an email we stopped, with the block list as the reason', () => {
+    renderTable([failed('skipped: address suppressed (bounced)')])
+
+    expect(screen.getByText('Not sent')).toBeInTheDocument()
+    expect(screen.getByText('On the block list (bounced before)')).toBeInTheDocument()
+    expect(screen.queryByText('Sent')).not.toBeInTheDocument()
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+    expect(screen.queryByText(/suppressed/)).not.toBeInTheDocument()
+  })
+
+  it('says only "Not delivered to the provider" when the provider did not take it', () => {
+    renderTable([failed('authentication failed with code: 535')])
+
+    expect(screen.getByText('Not delivered to the provider')).toBeInTheDocument()
+    expect(screen.queryByText('Sent')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not sent')).not.toBeInTheDocument()
+  })
+
+  it('says "Sent" for an email the provider took, with what came after', () => {
+    renderTable([{ ...message('m1', { data: {} }), delivered_at: '2026-08-01T10:00:05Z' } as MessageHistory])
+
+    expect(screen.getByText('Sent')).toBeInTheDocument()
+    expect(screen.getByText('Delivered')).toBeInTheDocument()
+  })
+
+  it('says "Sent" for an unconfirmed send that arrived after all', () => {
+    renderTable([failed('the server never confirmed the message', { delivered_at: '2026-08-01T10:05:00Z' })])
+
+    expect(screen.getByText('Sent')).toBeInTheDocument()
+    expect(screen.queryByText('Not delivered to the provider')).not.toBeInTheDocument()
   })
 })
 
@@ -276,10 +314,10 @@ describe('MessageHistoryTable singleLine', () => {
       </QueryClientProvider>
     )
   }
-  const failedWith = (statusInfo: string): MessageHistory =>
+  const bouncedWith = (statusInfo: string): MessageHistory =>
     ({
       ...message('m1', { data: {} }),
-      failed_at: '2026-08-01T10:00:05Z',
+      bounced_at: '2026-08-01T10:00:05Z',
       status_info: statusInfo
     }) as MessageHistory
 
@@ -296,7 +334,7 @@ describe('MessageHistoryTable singleLine', () => {
 
   it('keeps a long error on one line in a fixed-width column, code first, whole text in the page', () => {
     const long = `550 5.1.1 ${'x'.repeat(120)}`
-    renderSingleLine([failedWith(long)])
+    renderSingleLine([bouncedWith(long)])
 
     const cell = screen.getByText(long)
     expect(cell).toHaveClass('truncate', 'block', 'max-w-[240px]')
@@ -305,7 +343,7 @@ describe('MessageHistoryTable singleLine', () => {
 
   it('reveals the whole error on hover', async () => {
     const long = `452 4.3.1 ${'x'.repeat(60)} buried-tail`
-    renderSingleLine([failedWith(long)])
+    renderSingleLine([bouncedWith(long)])
 
     fireEvent.mouseEnter(screen.getByText(long))
 
