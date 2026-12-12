@@ -39,7 +39,8 @@ func (r *emailValidationRepository) db(ctx context.Context, workspaceID string) 
 const emailValidationInsertChunk = 2000
 
 const emailValidationJobColumns = `id, kind, name, content_hash, list_ids, state, created_by, created_at, updated_at, finished_at,
-	total, n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_not_checked, n_rejected, n_cancelled, rejects`
+	total, n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_not_checked, n_rejected, n_cancelled, rejects,
+	existing_contacts, n_already_in_crm`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -50,7 +51,7 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 	if err := s.Scan(&job.ID, &job.Kind, &job.Name, &job.ContentHash, pq.Array(&job.ListIDs), &job.State, &job.CreatedBy,
 		&job.CreatedAt, &job.UpdatedAt, &finished,
 		&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky,
-		&job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &rejects); err != nil {
+		&job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &rejects, &job.ExistingContacts, &job.AlreadyInCRM); err != nil {
 		return nil, err
 	}
 	if finished.Valid {
@@ -68,16 +69,59 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 
 // ---- staging -------------------------------------------------------------------------------------
 
+// dbCause names what a database refused without quoting what it was asked: a PostgreSQL error's
+// message and detail may carry a value (an address in a key, a JSON token), so what a caller may
+// log is its code, its condition and the table, column or constraint it names. Any other error
+// (a cancelled context, a closed connection) is returned as it is.
+func dbCause(err error) error {
+	var pqErr *pq.Error
+	if err == nil || !errors.As(err, &pqErr) {
+		return err
+	}
+	cause := fmt.Sprintf("database error %s (%s)", pqErr.Code, pqErr.Code.Name())
+	for _, named := range []struct{ label, value string }{{"table", pqErr.Table}, {"column", pqErr.Column}, {"constraint", pqErr.Constraint}} {
+		if named.value != "" {
+			cause += fmt.Sprintf(", %s %s", named.label, named.value)
+		}
+	}
+	return errors.New(cause)
+}
+
+func (r *emailValidationRepository) ExistingUploadAddresses(ctx context.Context, workspaceID string, emails []string) (map[string]struct{}, error) {
+	found, err := r.existingUploadAddresses(ctx, workspaceID, emails)
+	return found, dbCause(err)
+}
+
+func (r *emailValidationRepository) StagingFacts(ctx context.Context, workspaceID string, emails []string, wantContacts bool) (map[string]struct{}, map[string]string, error) {
+	contacts, suppressed, err := r.stagingFacts(ctx, workspaceID, emails, wantContacts)
+	return contacts, suppressed, dbCause(err)
+}
+
+func (r *emailValidationRepository) FindUploadByHash(ctx context.Context, workspaceID, hash string) (*domain.EmailValidationJob, error) {
+	job, err := r.findUploadByHash(ctx, workspaceID, hash)
+	return job, dbCause(err)
+}
+
+func (r *emailValidationRepository) CreateJob(ctx context.Context, workspaceID string, job *domain.EmailValidationJob, rows []domain.EmailValidationNewRow) (int, error) {
+	n, err := r.createJob(ctx, workspaceID, job, rows)
+	return n, dbCause(err)
+}
+
+func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID, jobID string, rows []domain.EmailValidationNewRow, rowOffset int) (int, error) {
+	n, err := r.appendRows(ctx, workspaceID, jobID, rows, rowOffset)
+	return n, dbCause(err)
+}
+
 // emailValidationExistingSQL finds the addresses an upload job already holds. The rows are found
 // by address first (the partial index on email), whatever the size of the jobs, and only then
 // matched to a job's kind: without the materialised step the planner walks every row of a big job.
 const emailValidationExistingSQL = `
 	WITH hits AS MATERIALIZED (
-		SELECT email, job_id FROM email_validation_rows WHERE email = ANY($1) AND state <> 'cancelled'
+		SELECT email, job_id FROM email_validation_rows WHERE email = ANY($1) AND state NOT IN ('cancelled', 'skipped')
 	)
 	SELECT DISTINCT h.email FROM hits h JOIN email_validation_jobs j ON j.id = h.job_id WHERE j.kind = 'upload'`
 
-func (r *emailValidationRepository) ExistingUploadAddresses(ctx context.Context, workspaceID string, emails []string) (map[string]struct{}, error) {
+func (r *emailValidationRepository) existingUploadAddresses(ctx context.Context, workspaceID string, emails []string) (map[string]struct{}, error) {
 	found := make(map[string]struct{})
 	if len(emails) == 0 {
 		return found, nil
@@ -112,7 +156,55 @@ func (r *emailValidationRepository) ExistingUploadAddresses(ctx context.Context,
 	return found, nil
 }
 
-func (r *emailValidationRepository) FindUploadByHash(ctx context.Context, workspaceID, hash string) (*domain.EmailValidationJob, error) {
+// StagingFacts is the one question a stage batch asks the workspace about its addresses: which are
+// contacts already (primary-key lookup of contacts.email, which holds lower-cased addresses) and
+// which sit on the suppression list. One query each, however many addresses the batch holds.
+func (r *emailValidationRepository) stagingFacts(ctx context.Context, workspaceID string, emails []string, wantContacts bool) (map[string]struct{}, map[string]string, error) {
+	contacts := map[string]struct{}{}
+	suppressed := map[string]string{}
+	if len(emails) == 0 {
+		return contacts, suppressed, nil
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT email, cause FROM email_suppressions WHERE email = ANY($1)`, pq.Array(emails))
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to look up the suppression list: %w", err)
+	}
+	for rows.Next() {
+		var email, cause string
+		if err := rows.Scan(&email, &cause); err != nil {
+			_ = rows.Close()
+			return nil, nil, err
+		}
+		suppressed[email] = cause
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, nil, err
+	}
+	_ = rows.Close()
+	if !wantContacts {
+		return contacts, suppressed, nil
+	}
+	rows, err = db.QueryContext(ctx, `SELECT email FROM contacts WHERE email = ANY($1)`, pq.Array(emails))
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to look up the existing contacts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, nil, err
+		}
+		contacts[email] = struct{}{}
+	}
+	return contacts, suppressed, rows.Err()
+}
+
+func (r *emailValidationRepository) findUploadByHash(ctx context.Context, workspaceID, hash string) (*domain.EmailValidationJob, error) {
 	if hash == "" {
 		return nil, nil
 	}
@@ -135,9 +227,10 @@ func (r *emailValidationRepository) FindUploadByHash(ctx context.Context, worksp
 
 // rowCounts is what a batch of inserted rows adds to a job's counters.
 type rowCounts struct {
-	staged   int
-	rejected int
-	rejects  map[string]int
+	staged       int
+	rejected     int
+	alreadyInCRM int
+	rejects      map[string]int
 }
 
 // insertRows writes rows of a job in chunks inside tx and returns what was new. A row whose
@@ -162,7 +255,14 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 			emails[i] = row.Email
 			contacts[i] = string(row.Contact)
 			states[i] = domain.EmailValidationRowStaged
-			if row.RejectedCode != "" {
+			if row.SkippedCode != "" {
+				// Already a contact: nothing was checked, so there is no checked time and no
+				// contact is kept.
+				states[i] = domain.EmailValidationRowSkipped
+				codes[i] = row.SkippedCode
+				reasons[i] = row.SkippedReason
+				contacts[i] = ""
+			} else if row.RejectedCode != "" {
 				states[i] = domain.EmailValidationRowRejected
 				codes[i] = row.RejectedCode
 				reasons[i] = row.RejectedReason
@@ -176,7 +276,7 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 		inserted, err := tx.QueryContext(ctx, `
 			INSERT INTO email_validation_rows (job_id, row_number, email, contact, state, reason_code, reason, stage, checked_at)
 			SELECT $1, t.rn, t.email, NULLIF(t.contact, '')::jsonb, t.state, NULLIF(t.code, ''), NULLIF(t.reason, ''),
-			       CASE WHEN t.state = 'rejected' THEN 'rules' END, NULLIF(t.checked_at, '')::timestamptz
+			       CASE WHEN t.state IN ('rejected', 'skipped') THEN 'rules' END, NULLIF(t.checked_at, '')::timestamptz
 			FROM unnest($2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
 			     AS t(rn, email, contact, state, code, reason, checked_at)
 			ON CONFLICT (job_id, email) DO NOTHING
@@ -194,6 +294,8 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 			if state == domain.EmailValidationRowRejected {
 				counts.rejected++
 				counts.rejects[code]++
+			} else if state == domain.EmailValidationRowSkipped {
+				counts.alreadyInCRM++
 			} else {
 				counts.staged++
 			}
@@ -207,7 +309,15 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 	return counts, nil
 }
 
-func (r *emailValidationRepository) CreateJob(ctx context.Context, workspaceID string, job *domain.EmailValidationJob, rows []domain.EmailValidationNewRow) (int, error) {
+// existingContactsOf is the stored rule: skip unless the caller named update.
+func existingContactsOf(mode string) string {
+	if mode == domain.ExistingContactsUpdate {
+		return domain.ExistingContactsUpdate
+	}
+	return domain.ExistingContactsSkip
+}
+
+func (r *emailValidationRepository) createJob(ctx context.Context, workspaceID string, job *domain.EmailValidationJob, rows []domain.EmailValidationNewRow) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -226,10 +336,10 @@ func (r *emailValidationRepository) CreateJob(ctx context.Context, workspaceID s
 		listIDs = []string{}
 	}
 	if err := tx.QueryRowContext(ctx, `
-		INSERT INTO email_validation_jobs (id, kind, name, content_hash, list_ids, state, created_by)
-		VALUES ($1, $2, $3, $4, $5, 'running', $6)
+		INSERT INTO email_validation_jobs (id, kind, name, content_hash, list_ids, state, created_by, existing_contacts)
+		VALUES ($1, $2, $3, $4, $5, 'running', $6, $7)
 		RETURNING created_at, updated_at`,
-		job.ID, job.Kind, job.Name, job.ContentHash, pq.Array(listIDs), job.CreatedBy).Scan(&job.CreatedAt, &job.UpdatedAt); err != nil {
+		job.ID, job.Kind, job.Name, job.ContentHash, pq.Array(listIDs), job.CreatedBy, existingContactsOf(job.ExistingContacts)).Scan(&job.CreatedAt, &job.UpdatedAt); err != nil {
 		return 0, fmt.Errorf("failed to create the job: %w", err)
 	}
 	job.State = domain.EmailValidationJobRunning
@@ -238,7 +348,7 @@ func (r *emailValidationRepository) CreateJob(ctx context.Context, workspaceID s
 	if err != nil {
 		return 0, err
 	}
-	if err := applyStagedCounts(ctx, tx, job.ID, counts); err != nil {
+	if err := applyStagedCounts(ctx, tx, job.ID, job.Kind, stagingDay(rows), counts); err != nil {
 		return 0, err
 	}
 	// A job whose every row was rejected at staging has nothing left to do.
@@ -250,10 +360,10 @@ func (r *emailValidationRepository) CreateJob(ctx context.Context, workspaceID s
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("failed to commit the staged rows: %w", err)
 	}
-	return counts.staged + counts.rejected, nil
+	return counts.staged + counts.rejected + counts.alreadyInCRM, nil
 }
 
-func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID, jobID string, rows []domain.EmailValidationNewRow, rowOffset int) (int, error) {
+func (r *emailValidationRepository) appendRows(ctx context.Context, workspaceID, jobID string, rows []domain.EmailValidationNewRow, rowOffset int) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -292,28 +402,58 @@ func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID,
 	if err != nil {
 		return 0, err
 	}
-	if err := applyStagedCounts(ctx, tx, jobID, counts); err != nil {
+	if err := applyStagedCounts(ctx, tx, jobID, kind, stagingDay(rows), counts); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	return counts.staged + counts.rejected, nil
+	return counts.staged + counts.rejected + counts.alreadyInCRM, nil
 }
 
-// applyStagedCounts adds a staging batch to the job's counters.
-func applyStagedCounts(ctx context.Context, tx *sql.Tx, jobID string, counts rowCounts) error {
+// stagingDay is the workspace day the rows of a staging batch are rolled up under.
+func stagingDay(rows []domain.EmailValidationNewRow) string {
+	for _, row := range rows {
+		if row.Day != "" {
+			return row.Day
+		}
+	}
+	return ""
+}
+
+// applyStagedCounts adds a staging batch to the job's counters, and the addresses decided at
+// staging (refused, or left alone because they are contacts already) to the day roll-up the 30-day
+// totals read.
+func applyStagedCounts(ctx context.Context, tx *sql.Tx, jobID, kind, day string, counts rowCounts) error {
 	rejects, err := json.Marshal(counts.rejects)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_jobs SET
-			total = total + $2, n_staged = n_staged + $3, n_rejected = n_rejected + $4,
+			total = total + $2, n_staged = n_staged + $3, n_rejected = n_rejected + $4, n_already_in_crm = n_already_in_crm + $6,
 			rejects = `+mergeRejectsSQL+`,
 			updated_at = NOW()
-		WHERE id = $1`, jobID, counts.staged+counts.rejected, counts.staged, counts.rejected, string(rejects)); err != nil {
+		WHERE id = $1`, jobID, counts.staged+counts.rejected+counts.alreadyInCRM, counts.staged, counts.rejected, string(rejects), counts.alreadyInCRM); err != nil {
 		return fmt.Errorf("failed to update the job counters: %w", err)
+	}
+	if day == "" {
+		return nil
+	}
+	cells := map[rollupKey]int{}
+	for code, n := range counts.rejects {
+		cells[rollupKey{day, kind, "rejected", code}] += n
+	}
+	if counts.alreadyInCRM > 0 {
+		cells[rollupKey{day, kind, "already_in_crm", ""}] += counts.alreadyInCRM
+	}
+	for key, n := range cells {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO email_validation_daily (day, kind, outcome, code, n) VALUES ($1::date, $2, $3, $4, $5)
+			ON CONFLICT (day, kind, outcome, code) DO UPDATE SET n = email_validation_daily.n + EXCLUDED.n`,
+			key.day, key.kind, key.outcome, key.code, n); err != nil {
+			return fmt.Errorf("failed to roll the staged rows up: %w", err)
+		}
 	}
 	return nil
 }
@@ -604,6 +744,7 @@ type jobDeltas struct {
 	staged, waiting, retry, approved int
 	passedSafe, passedRisky, skipped int
 	notChecked                       int
+	alreadyInCRM                     int
 	rejected, cancelled              int
 	rejects                          map[string]int
 }
@@ -646,12 +787,12 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, COALESCE(r.suggestion, '')`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, COALESCE(r.suggestion, '')`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Suggestion); err != nil {
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Suggestion); err != nil {
 		return c, err
 	}
 	c.Contact = contact
@@ -738,23 +879,23 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			retryAt = d.RetryAt.UTC()
 		}
 		var checkedAt interface{}
-		if !d.CheckedAt.IsZero() && newState != domain.EmailValidationRowWaiting && newState != domain.EmailValidationRowRetry && newState != domain.EmailValidationRowCancelled {
+		if !d.CheckedAt.IsZero() && newState != domain.EmailValidationRowWaiting && newState != domain.EmailValidationRowRetry && newState != domain.EmailValidationRowCancelled && newState != domain.EmailValidationRowSkipped {
 			checkedAt = d.CheckedAt.UTC()
 		}
 		contactClause := ""
-		if newState == domain.EmailValidationRowPassed || newState == domain.EmailValidationRowRejected || newState == domain.EmailValidationRowCancelled {
+		if newState == domain.EmailValidationRowPassed || newState == domain.EmailValidationRowRejected || newState == domain.EmailValidationRowSkipped || newState == domain.EmailValidationRowCancelled {
 			contactClause = ", contact = NULL"
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_rows SET
-				state = $2, result = COALESCE(NULLIF($3, ''), result), reason_code = COALESCE(NULLIF($4, ''), reason_code),
+				state = $2, result = CASE WHEN $15::boolean THEN NULL ELSE COALESCE(NULLIF($3, ''), result) END, reason_code = COALESCE(NULLIF($4, ''), reason_code),
 				reason = COALESCE(NULLIF($5, ''), reason), detail = COALESCE(NULLIF($6, ''), detail),
 				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
 				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at),
 				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane)`+contactClause+`
 			WHERE id = $1`,
 			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt,
-			nullable(d.ProviderGroup), nullable(d.Lane)); err != nil {
+			nullable(d.ProviderGroup), nullable(d.Lane), d.ClearResult); err != nil {
 			return fmt.Errorf("failed to write a decision: %w", err)
 		}
 
@@ -783,6 +924,14 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			switch newState {
 			case domain.EmailValidationRowPassed:
 				job.approved--
+			case domain.EmailValidationRowSkipped:
+				// Passed, then found to be a contact already when it was inserted: it moves from
+				// passed to skipped, and nothing was written for it.
+				job.approved--
+				job.passed(row.Result, -1)
+				job.alreadyInCRM++
+				rollup[rollupKey{d.Day, kind, passedOutcome(row.Result), ""}]--
+				rollup[rollupKey{d.Day, kind, "already_in_crm", ""}]++
 			case domain.EmailValidationRowRejected:
 				// Passed, but its contact could not be written: it moves from passed to rejected.
 				job.approved--
@@ -805,9 +954,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				n_staged = n_staged + $2, n_waiting = n_waiting + $3, n_retry = n_retry + $4, n_approved = n_approved + $6,
 				n_passed_safe = n_passed_safe + $7, n_passed_risky = n_passed_risky + $8, n_skipped = n_skipped + $9,
 				n_not_checked = n_not_checked + $12, n_rejected = n_rejected + $10, n_cancelled = n_cancelled + $11,
+				n_already_in_crm = n_already_in_crm + $13,
 				rejects = `+mergeRejectsSQL4+`, updated_at = NOW()
 			WHERE id = $1`,
-			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled, d.notChecked); err != nil {
+			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled, d.notChecked, d.alreadyInCRM); err != nil {
 			return fmt.Errorf("failed to move the job counters: %w", err)
 		}
 	}
@@ -913,7 +1063,7 @@ func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspace
 	return len(claimed), nil
 }
 
-func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func([]domain.EmailValidationClaimedRow) (map[int64]string, error)) (int, error) {
+func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -957,18 +1107,26 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	if len(claimed) == 0 {
 		return 0, nil
 	}
-	failed, err := insert(claimed)
+	// The contacts, every list and the rows' own state are written on this one transaction: if
+	// insert fails, or the commit does, nothing of it is kept and every row stays approved.
+	outcomes, err := insert(tx, claimed)
 	if err != nil {
 		return 0, err
 	}
 	now := at.UTC()
 	decisions := make([]domain.EmailValidationDecision, 0, len(claimed))
 	for _, c := range claimed {
-		if reason, bad := failed[c.ID]; bad {
-			decisions = append(decisions, domain.EmailValidationDecision{
-				RowID: c.ID, State: domain.EmailValidationRowRejected, ReasonCode: domain.EmailValidationReasonNotImported,
-				Reason: reason, Stage: domain.EmailValidationStageRules, Attempts: c.Attempts, CheckedAt: now, Day: day,
-			})
+		if outcome, special := outcomes[c.ID]; special {
+			d := domain.EmailValidationDecision{RowID: c.ID, Stage: domain.EmailValidationStageRules, Attempts: c.Attempts, CheckedAt: now, Day: day}
+			switch outcome.Kind {
+			case domain.EmailValidationInsertAlreadyContact:
+				d.State, d.ReasonCode, d.Reason, d.ClearResult = domain.EmailValidationRowSkipped, domain.EmailValidationReasonAlreadyContact, outcome.Reason, true
+			case domain.EmailValidationInsertSuppressed:
+				d.State, d.ReasonCode, d.Reason, d.ClearResult = domain.EmailValidationRowRejected, domain.EmailValidationReasonSuppressed, outcome.Reason, true
+			default:
+				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonNotImported, outcome.Reason
+			}
+			decisions = append(decisions, d)
 			continue
 		}
 		decisions = append(decisions, domain.EmailValidationDecision{
@@ -1499,9 +1657,10 @@ func (r *emailValidationRepository) RecountJob(ctx context.Context, workspaceID,
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'risky'),
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'delivered'),
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'not_checked'),
-		       COUNT(*) FILTER (WHERE state = 'rejected'), COUNT(*) FILTER (WHERE state = 'cancelled')
+		       COUNT(*) FILTER (WHERE state = 'rejected'), COUNT(*) FILTER (WHERE state = 'cancelled'),
+		       COUNT(*) FILTER (WHERE state = 'skipped')
 		FROM email_validation_rows WHERE job_id = $1`, jobID).
-		Scan(&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky, &job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled)
+		Scan(&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky, &job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &job.AlreadyInCRM)
 	if err != nil {
 		return nil, fmt.Errorf("failed to recount the job: %w", err)
 	}

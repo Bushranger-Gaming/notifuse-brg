@@ -6,6 +6,7 @@ package mocks
 
 import (
 	context "context"
+	sql "database/sql"
 	reflect "reflect"
 	time "time"
 
@@ -334,7 +335,7 @@ func (mr *MockEmailValidationRepositoryMockRecorder) PendingByGroup(arg0, arg1, 
 }
 
 // ProcessApproved mocks base method.
-func (m *MockEmailValidationRepository) ProcessApproved(arg0 context.Context, arg1 string, arg2 int, arg3 time.Time, arg4 string, arg5 func([]domain.EmailValidationClaimedRow) (map[int64]string, error)) (int, error) {
+func (m *MockEmailValidationRepository) ProcessApproved(arg0 context.Context, arg1 string, arg2 int, arg3 time.Time, arg4 string, arg5 func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ProcessApproved", arg0, arg1, arg2, arg3, arg4, arg5)
 	ret0, _ := ret[0].(int)
@@ -549,4 +550,20 @@ func (m *MockEmailValidationRepository) Totals(arg0 context.Context, arg1, arg2 
 func (mr *MockEmailValidationRepositoryMockRecorder) Totals(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Totals", reflect.TypeOf((*MockEmailValidationRepository)(nil).Totals), arg0, arg1, arg2)
+}
+
+// StagingFacts mocks base method.
+func (m *MockEmailValidationRepository) StagingFacts(arg0 context.Context, arg1 string, arg2 []string, arg3 bool) (map[string]struct{}, map[string]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StagingFacts", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(map[string]struct{})
+	ret1, _ := ret[1].(map[string]string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// StagingFacts indicates an expected call of StagingFacts.
+func (mr *MockEmailValidationRepositoryMockRecorder) StagingFacts(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StagingFacts", reflect.TypeOf((*MockEmailValidationRepository)(nil).StagingFacts), arg0, arg1, arg2, arg3)
 }

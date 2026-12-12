@@ -251,8 +251,8 @@ func (h *ContactHandler) handleImport(w http.ResponseWriter, r *http.Request) {
 		WriteJSONError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if mode != domain.EmailCheckVerified && (req.VerifiedName != "" || req.VerifiedJobID != "" || req.ImportAllAnyway || req.DryRun || req.ContentHash != "" || req.RowOffset != nil) {
-		WriteJSONError(w, "verified_name, verified_job_id, import_all_anyway, dry_run, content_hash and row_offset are for email_check \"verified\"", http.StatusBadRequest)
+	if mode != domain.EmailCheckVerified && (req.VerifiedName != "" || req.VerifiedJobID != "" || req.ImportAllAnyway || req.DryRun || req.ContentHash != "" || req.RowOffset != nil || req.ExistingContacts != "") {
+		WriteJSONError(w, "verified_name, verified_job_id, import_all_anyway, dry_run, content_hash, row_offset and existing_contacts are for email_check \"verified\"", http.StatusBadRequest)
 		return
 	}
 
@@ -260,7 +260,7 @@ func (h *ContactHandler) handleImport(w http.ResponseWriter, r *http.Request) {
 		// The cold upload: staged now, checked and inserted by the background worker. The answer
 		// is the job, not the contacts.
 		staged, err := h.service.StageVerifiedImport(r.Context(), workspaceID, contacts, req.SubscribeToLists, domain.VerifiedImportOptions{
-			Name: req.VerifiedName, JobID: req.VerifiedJobID, ImportAllAnyway: req.ImportAllAnyway, DryRun: req.DryRun, ContentHash: req.ContentHash, RowOffset: req.RowOffset,
+			Name: req.VerifiedName, JobID: req.VerifiedJobID, ImportAllAnyway: req.ImportAllAnyway, DryRun: req.DryRun, ContentHash: req.ContentHash, RowOffset: req.RowOffset, ExistingContacts: req.ExistingContacts,
 		})
 		if err != nil {
 			if writeVerifiedError(w, err) {

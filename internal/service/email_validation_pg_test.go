@@ -82,21 +82,21 @@ type evImporter struct {
 	err      error
 }
 
-func (i *evImporter) ImportVerified(_ context.Context, _ string, rows []service.VerifiedRow, listIDs []string, _ time.Time) (map[string]string, error) {
+func (i *evImporter) ImportVerified(_ context.Context, _ *sql.Tx, _ string, rows []service.VerifiedRow, listIDs []string, _ bool, _ time.Time) (*service.VerifiedImportOutcome, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.err != nil {
 		return nil, i.err
 	}
-	failed := map[string]string{}
+	outcome := &service.VerifiedImportOutcome{Failed: map[string]string{}, AlreadyContact: map[string]struct{}{}, Suppressed: map[string]struct{}{}}
 	for _, row := range rows {
 		if reason, bad := i.failures[row.Contact.Email]; bad {
-			failed[row.Contact.Email] = reason
+			outcome.Failed[row.Contact.Email] = reason
 			continue
 		}
 		i.imported = append(i.imported, evImported{row: row, lists: listIDs})
 	}
-	return failed, nil
+	return outcome, nil
 }
 
 func (i *evImporter) emails() []string {
@@ -107,6 +107,17 @@ func (i *evImporter) emails() []string {
 		out[n] = row.row.Contact.Email
 	}
 	sort.Strings(out)
+	return out
+}
+
+// order is the addresses in the order they were imported.
+func (i *evImporter) order() []string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	out := make([]string, len(i.imported))
+	for n, row := range i.imported {
+		out[n] = row.row.Contact.Email
+	}
 	return out
 }
 
@@ -368,6 +379,7 @@ type evBed struct {
 	worker   *service.EmailValidationWorker
 	checker  *evChecker
 	importer *evImporter
+	wsRepo   *mocks.MockWorkspaceRepository
 	probe    *evProbe
 	clock    *evClock
 	log      *evLog
@@ -419,6 +431,7 @@ func newEvBed(t *testing.T, tz string, settings domain.EmailValidationSettings) 
 	auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), evWS).
 		Return(context.Background(), &domain.User{ID: "u1", Email: "owner@example.test"}, &domain.UserWorkspace{UserID: "u1", WorkspaceID: evWS, Role: "owner"}, nil).AnyTimes()
 
+	bed.wsRepo = workspaceRepo
 	bed.repo = repository.NewEmailValidationRepository(workspaceRepo)
 	bed.svc = service.NewEmailValidationService(auth, workspaceRepo, bed.repo, nil, bed.log)
 	bed.svc.SetDNSBLResolver(&evDNSBL{ip: settings.ProbeIP})

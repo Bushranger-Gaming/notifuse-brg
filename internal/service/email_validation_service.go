@@ -15,8 +15,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/pkg/logger"
 	"github.com/Notifuse/notifuse/pkg/reacher"
 	"github.com/google/uuid"
@@ -410,8 +412,20 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			return
 		}
 		result.TotalRows++
-		row := domain.EmailValidationNewRow{RowNumber: number, Email: email, CheckedAt: now}
-		if contact != nil {
+		row := domain.EmailValidationNewRow{RowNumber: number, Email: email, CheckedAt: now, Day: vc.day(now)}
+		if !storable(email) {
+			// A NUL byte or bytes that are not UTF-8 cannot be written to the database: one such
+			// row must not fail the whole stage, so it is kept under a cleaned-up spelling and
+			// refused on its own.
+			email = cleanText(email)
+			if email == "" {
+				result.TotalRows--
+				result.Unusable++
+				return
+			}
+			row.Email = email
+			row.RejectedCode, row.RejectedReason = "syntax", "the address holds a character that cannot be stored"
+		} else if contact != nil {
 			if err := contact.Validate(); err != nil {
 				row.RejectedCode = domain.EmailValidationReasonInvalidContact
 				if strings.Count(email, "@") != 1 {
@@ -419,7 +433,11 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 				}
 				row.RejectedReason = err.Error()
 			} else if raw, err := stagedContactJSON(contact); err == nil {
-				row.Contact = raw
+				if hasNULEscape(raw) {
+					row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "a field holds a character that cannot be stored"
+				} else {
+					row.Contact = raw
+				}
 			}
 		}
 		if at, seen := byEmail[email]; seen {
@@ -460,6 +478,24 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 		return nil, domain.NewValidationError("row_offset cannot be negative")
 	}
 
+	// What an upload does with an address that is already a contact: its own rule, or the rule of
+	// the job the rows are appended to (one job, one rule).
+	mode := in.ExistingContacts
+	switch mode {
+	case "", domain.ExistingContactsSkip:
+		mode = domain.ExistingContactsSkip
+	case domain.ExistingContactsUpdate:
+	default:
+		return nil, domain.NewValidationError(`existing_contacts must be "skip" or "update"`)
+	}
+	if in.JobID != "" && kind == domain.EmailValidationJobUpload {
+		appended, err := s.repo.GetJob(ctx, workspaceID, in.JobID)
+		if err != nil {
+			return nil, err
+		}
+		mode = appended.ExistingContacts
+	}
+
 	// What an earlier upload already holds, and whether this is a file already uploaded.
 	existing := map[string]struct{}{}
 	if kind == domain.EmailValidationJobUpload && !in.ImportAllAnyway {
@@ -477,15 +513,34 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 		}
 	}
 
+	// What the workspace already knows about these addresses, asked ONCE for the whole batch (one
+	// query for the suppression list, one for the contacts): a suppressed address is refused
+	// before any check, whatever the mode says, and counts once even when it is also a contact; an
+	// address that is already a contact is left alone in skip mode.
+	var knownContacts map[string]struct{}
+	var suppressed map[string]string
+	if kind == domain.EmailValidationJobUpload {
+		if knownContacts, suppressed, err = s.repo.StagingFacts(ctx, workspaceID, emails, mode == domain.ExistingContactsSkip); err != nil {
+			return nil, err
+		}
+	}
+
 	var toStage []domain.EmailValidationNewRow
 	for _, row := range rows {
 		if _, held := existing[row.Email]; held && row.RejectedCode == "" {
 			result.AlreadyInJob++
 			continue
 		}
-		if row.RejectedCode != "" {
+		switch {
+		case row.RejectedCode != "":
 			result.Unusable++
-		} else {
+		case suppressed[row.Email] != "":
+			row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonSuppressed, suppressionReason(suppressed[row.Email])
+			result.Suppressed++
+		case mode == domain.ExistingContactsSkip && kind == domain.EmailValidationJobUpload && hasKey(knownContacts, row.Email):
+			row.SkippedCode, row.SkippedReason, row.Contact = domain.EmailValidationReasonAlreadyContact, alreadyContactReason, nil
+			result.AlreadyInCRM++
+		default:
 			result.NewRows++
 		}
 		toStage = append(toStage, row)
@@ -506,7 +561,7 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			job, err = s.repo.GetJob(ctx, workspaceID, in.JobID)
 		}
 	} else {
-		name := strings.TrimSpace(in.Name)
+		name := cleanText(strings.TrimSpace(in.Name))
 		if name == "" {
 			label := "Upload"
 			if kind == domain.EmailValidationJobCheck {
@@ -514,7 +569,7 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			}
 			name = fmt.Sprintf("%s %s", label, now.In(vc.loc).Format("2006-01-02 15:04"))
 		}
-		job = &domain.EmailValidationJob{Kind: kind, Name: name, ContentHash: result.ContentHash, ListIDs: in.ListIDs, CreatedBy: in.CreatedBy}
+		job = &domain.EmailValidationJob{Kind: kind, Name: name, ContentHash: result.ContentHash, ListIDs: in.ListIDs, CreatedBy: in.CreatedBy, ExistingContacts: mode}
 		if in.RowOffset != nil && *in.RowOffset > 0 {
 			for i := range toStage {
 				toStage[i].RowNumber += *in.RowOffset
@@ -540,8 +595,55 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 	view := s.jobView(job, nil)
 	result.Job = &view
 	// Counts only: no address is logged.
-	s.logger.WithField("workspace_id", workspaceID).WithField("job_id", job.ID).WithField("rows", written).Info("Email validation rows staged")
+	s.logger.WithField("workspace_id", workspaceID).WithField("job_id", job.ID).WithField("rows", written).
+		WithField("already_in_crm", result.AlreadyInCRM).WithField("suppressed", result.Suppressed).Info("Email validation rows staged")
 	return result, nil
+}
+
+// storable reports whether a text can be written to the database: no NUL byte, and valid UTF-8.
+func storable(text string) bool {
+	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+// cleanText drops NUL bytes and replaces bytes that are not UTF-8 with U+FFFD.
+func cleanText(text string) string {
+	return strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "\ufffd")
+}
+
+// hasNULEscape reports whether JSON text holds the escape of a NUL character (backslash, u, four
+// zeros), which a jsonb column refuses. It follows the escapes, so a backslash that is itself
+// escaped is not one.
+func hasNULEscape(raw []byte) bool {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		if i+5 < len(raw) && raw[i+1] == 'u' && string(raw[i+2:i+6]) == "0000" {
+			return true
+		}
+		i++ // the escaped character
+	}
+	return false
+}
+
+// alreadyContactReason says, in words, why an address was left alone.
+const alreadyContactReason = "this address is already a contact, so it was not checked and nothing about it was changed"
+
+// suppressionReason says, in words, why an address on the suppression list is refused.
+func suppressionReason(cause string) string {
+	switch cause {
+	case addresscheck.CauseComplained:
+		return "This address complained about our email and stays suppressed"
+	case addresscheck.CauseBounced:
+		return "This address hard-bounced before and stays suppressed"
+	default:
+		return "This address is on the suppression list (it bounced or complained before)"
+	}
+}
+
+func hasKey(set map[string]struct{}, key string) bool {
+	_, ok := set[key]
+	return ok
 }
 
 // Check stages the addresses of "check a list": pasted or from an uploaded CSV. Nothing is inserted.
@@ -1112,6 +1214,9 @@ func (s *EmailValidationService) Totals(ctx context.Context, workspaceID string,
 		case "not_checked":
 			totals.NotChecked += cell.N
 			day.NotChecked += cell.N
+		case "already_in_crm":
+			totals.AlreadyInCRM += cell.N
+			day.AlreadyInCRM += cell.N
 		case "rejected":
 			totals.Rejected += cell.N
 			day.Rejected += cell.N

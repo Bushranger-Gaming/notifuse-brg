@@ -7,7 +7,8 @@ package schema
 //     in the transaction of every row decision, so a job's progress, ETA and history are served
 //     from this small table and never from a count over its rows (a job holds up to hundreds of
 //     thousands of them). The identity the counters keep is
-//     total = staged + waiting + retry + passed_safe + passed_risky + skipped + rejected + cancelled
+//     total = staged + waiting + retry + passed_safe + passed_risky + skipped + not_checked +
+//     rejected + already_in_crm + cancelled
 //     where approved is a gauge inside the passed counters (passed, not yet inserted).
 //   - email_validation_rows is one address of a job and what became of it. The staged contact
 //     (the whole import row) is kept only until the address is decided and inserted, then nulled.
@@ -55,7 +56,7 @@ func EmailValidationTableDefinitions() []string {
 	row_number INTEGER NOT NULL DEFAULT 0,
 	email TEXT NOT NULL,
 	contact JSONB,
-	state TEXT NOT NULL DEFAULT 'staged' CHECK (state IN ('staged', 'waiting', 'retry', 'approved', 'passed', 'rejected', 'cancelled')),
+	state TEXT NOT NULL DEFAULT 'staged' CHECK (state IN ('staged', 'waiting', 'retry', 'approved', 'passed', 'rejected', 'skipped', 'cancelled')),
 	result TEXT,
 	reason_code TEXT,
 	reason TEXT,
@@ -84,8 +85,11 @@ func EmailValidationTableDefinitions() []string {
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job_order ON email_validation_rows (job_id, row_number, id)`,
 		// The live feed: the latest decisions of a job.
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_decided ON email_validation_rows (job_id, checked_at DESC) WHERE checked_at IS NOT NULL`,
-		// The duplicate check at staging: is this address already in a job.
-		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_email ON email_validation_rows (email) WHERE state <> 'cancelled'`,
+		// The duplicate check at staging: is this address already in a job. A row that was left
+		// alone because the address is already a contact (skipped) does not hold the address: it
+		// was never staged for a check.
+		`DROP INDEX IF EXISTS idx_email_validation_rows_email`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_email_held ON email_validation_rows (email) WHERE state NOT IN ('cancelled', 'skipped')`,
 		`CREATE TABLE IF NOT EXISTS email_validation_state (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	day DATE,
@@ -133,5 +137,18 @@ func EmailValidationTableDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_at TIMESTAMPTZ`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_ok BOOLEAN`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS no_answer_streak INTEGER NOT NULL DEFAULT 0`,
+		// Round 4: what an upload does with an address that is already a contact (skip by default),
+		// the count of the ones it left alone, and the row state they end in (skipped). The rows'
+		// state CHECK of an earlier state of this branch is replaced once, only when it lacks the
+		// new state.
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS existing_contacts TEXT NOT NULL DEFAULT 'skip'`,
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_already_in_crm INTEGER NOT NULL DEFAULT 0`,
+		`DO $$ BEGIN
+	IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'email_validation_rows_state_check' AND pg_get_constraintdef(oid) NOT LIKE '%skipped%') THEN
+		ALTER TABLE email_validation_rows DROP CONSTRAINT email_validation_rows_state_check;
+		ALTER TABLE email_validation_rows ADD CONSTRAINT email_validation_rows_state_check
+			CHECK (state IN ('staged', 'waiting', 'retry', 'approved', 'passed', 'rejected', 'skipped', 'cancelled'));
+	END IF;
+END $$`,
 	}
 }

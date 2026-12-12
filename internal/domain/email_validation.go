@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -133,6 +134,9 @@ const (
 	EmailValidationRowPassed = "passed"
 	// EmailValidationRowRejected: decided reject.
 	EmailValidationRowRejected = "rejected"
+	// EmailValidationRowSkipped: the address is already a contact of the workspace: not checked,
+	// not added to the job's lists, not changed in any field (reason code already_contact).
+	EmailValidationRowSkipped = "skipped"
 	// EmailValidationRowCancelled: the job was cancelled before the address was decided.
 	EmailValidationRowCancelled = "cancelled"
 )
@@ -166,6 +170,12 @@ const (
 	// EmailValidationReasonAcceptsAll: the provider's mail server accepts every address, so a
 	// "safe" answer proves nothing; the address passed as risky.
 	EmailValidationReasonAcceptsAll = "accepts_all"
+	// EmailValidationReasonAlreadyContact: the address is already a contact of the workspace and
+	// the upload leaves such contacts alone (existing_contacts "skip"): row state skipped.
+	EmailValidationReasonAlreadyContact = "already_contact"
+	// EmailValidationReasonSuppressed: the address is on the suppression list (it bounced or its
+	// owner complained): refused before any mailbox check, whatever existing_contacts says.
+	EmailValidationReasonSuppressed = "suppressed"
 	// EmailValidationReasonNotImported: the address passed, and its contact could not be written.
 	EmailValidationReasonNotImported = "not_imported"
 	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
@@ -182,6 +192,9 @@ const (
 	EmailValidationWaitingDailyCap             = "daily_cap"
 	EmailValidationWaitingQueued               = "queued"
 	EmailValidationWaitingPaused               = "paused"
+	// EmailValidationWaitingCheckingRules: the free rules of the job are still running (nothing
+	// waits on the validator yet).
+	EmailValidationWaitingCheckingRules = "checking_rules"
 )
 
 // EmailValidationJob is a job as stored.
@@ -208,7 +221,11 @@ type EmailValidationJob struct {
 	NotChecked    int
 	Rejected      int
 	Cancelled     int
+	AlreadyInCRM  int
 	RejectReasons map[string]int
+	// ExistingContacts is what an upload does with an address that is already a contact: "skip"
+	// (default) or "update".
+	ExistingContacts string
 }
 
 // ToDo is how many addresses of the job are not decided yet.
@@ -244,6 +261,12 @@ type EmailValidationCounts struct {
 	Cancelled int `json:"cancelled"`
 	// Inserted: passed and not-checked rows already written to the contacts (uploads).
 	Inserted int `json:"inserted"`
+	// AlreadyInCRM: addresses that were already contacts of the workspace, left alone (not
+	// checked, not added to the lists, not changed). Not part of Checked or Passed.
+	AlreadyInCRM int `json:"already_in_crm"`
+	// Suppressed: addresses on the suppression list, refused before any check. They are inside
+	// Rejected too (reason code suppressed).
+	Suppressed int `json:"suppressed"`
 }
 
 // Counts reads the job's counters.
@@ -262,6 +285,8 @@ func (j *EmailValidationJob) Counts() EmailValidationCounts {
 		UnknownRetrying:  j.Retry,
 		Cancelled:        j.Cancelled,
 		Inserted:         passed + j.NotChecked - j.Approved,
+		AlreadyInCRM:     j.AlreadyInCRM,
+		Suppressed:       j.RejectReasons[EmailValidationReasonSuppressed],
 	}
 }
 
@@ -293,7 +318,9 @@ type EmailValidationJobView struct {
 	Name        string   `json:"name"`
 	ContentHash string   `json:"content_hash,omitempty"`
 	ListIDs     []string `json:"list_ids"`
-	State       string   `json:"state"`
+	// ExistingContacts is skip or update (uploads).
+	ExistingContacts string `json:"existing_contacts,omitempty"`
+	State            string `json:"state"`
 	// WaitingReason is set while a running job is not progressing: the validator is off or
 	// unreachable, the daily cap is reached, or it is queued behind an earlier job.
 	WaitingReason string                `json:"waiting_reason,omitempty"`
@@ -376,6 +403,8 @@ func EmailValidationOutcomeOf(state, result string) string {
 		return "passed"
 	case EmailValidationRowRejected:
 		return "rejected"
+	case EmailValidationRowSkipped:
+		return "skipped"
 	case EmailValidationRowCancelled:
 		return "cancelled"
 	default:
@@ -408,6 +437,10 @@ type EmailValidationStageRequest struct {
 	// its offset keeps its place. Absent, a part of a running job continues after the lines
 	// the job already holds, and the first part starts at line 1.
 	RowOffset *int `json:"row_offset,omitempty"`
+	// ExistingContacts is "skip" (the default for an upload: an address that is already a
+	// contact of the workspace is not checked, not added to the lists and not changed, and is
+	// counted on its own) or "update" (it is checked and upserted into the lists).
+	ExistingContacts string `json:"existing_contacts,omitempty"`
 }
 
 // EmailValidationJobRef names a job in an answer.
@@ -430,6 +463,11 @@ type EmailValidationStageResult struct {
 	NewRows int `json:"new_rows"`
 	// AlreadyInJob are skipped because an earlier upload holds them.
 	AlreadyInJob int `json:"already_in_job"`
+	// AlreadyInCRM are skipped because they are already contacts of the workspace (existing_contacts
+	// "skip"): not checked, not added, not changed.
+	AlreadyInCRM int `json:"already_in_crm"`
+	// Suppressed are refused because they are on the suppression list.
+	Suppressed int `json:"suppressed"`
 	// DuplicatesInFile are the repeats of an address inside the request.
 	DuplicatesInFile int `json:"duplicates_in_file"`
 	// Unusable are staged as rejected at once: no usable address or contact fields.
@@ -451,7 +489,9 @@ type EmailValidationTotals struct {
 	PassedRisky      int `json:"passed_risky"`
 	SkippedDelivered int `json:"skipped_delivered"`
 	NotChecked       int `json:"not_checked"`
-	Rejected         int `json:"rejected"`
+	// AlreadyInCRM counts the addresses left alone because they were contacts already.
+	AlreadyInCRM int `json:"already_in_crm"`
+	Rejected     int `json:"rejected"`
 	// RejectsByReason maps a reason code to its count.
 	RejectsByReason map[string]int `json:"rejects_by_reason"`
 	// ByDay is one entry per day with anything checked, newest first.
@@ -465,6 +505,7 @@ type EmailValidationDayTotals struct {
 	PassedRisky      int    `json:"passed_risky"`
 	SkippedDelivered int    `json:"skipped_delivered"`
 	NotChecked       int    `json:"not_checked"`
+	AlreadyInCRM     int    `json:"already_in_crm"`
 	Rejected         int    `json:"rejected"`
 }
 
@@ -531,19 +572,27 @@ type EmailValidationNewRow struct {
 	// contact that cannot be used).
 	RejectedCode   string
 	RejectedReason string
-	CheckedAt      time.Time
+	// SkippedCode, when set, stages the row as skipped at once (an address that is already a
+	// contact): nothing is checked, and the contact is not kept.
+	SkippedCode   string
+	SkippedReason string
+	CheckedAt     time.Time
+	// Day is the workspace-timezone day (YYYY-MM-DD) the rows staged as decided are rolled up under.
+	Day string
 }
 
 // EmailValidationClaimedRow is a row a worker claimed.
 type EmailValidationClaimedRow struct {
-	ID        int64
-	JobID     string
-	JobKind   string
-	ListIDs   []string
-	RowNumber int
-	Email     string
-	Contact   json.RawMessage
-	State     string
+	ID      int64
+	JobID   string
+	JobKind string
+	ListIDs []string
+	// ExistingContacts is the job's rule for an address that is already a contact.
+	ExistingContacts string
+	RowNumber        int
+	Email            string
+	Contact          json.RawMessage
+	State            string
 	// ProviderGroup and Lane are the address's provider group and the lane its probe runs in.
 	ProviderGroup string
 	Lane          string
@@ -553,6 +602,22 @@ type EmailValidationClaimedRow struct {
 	ReasonCode string
 	Attempts   int
 	Suggestion string
+}
+
+// Outcomes of the insert of an approved row, other than "written".
+const (
+	// EmailValidationInsertFailed: the contact could not be written (Reason says why).
+	EmailValidationInsertFailed = "failed"
+	// EmailValidationInsertAlreadyContact: the address became a contact since it was staged.
+	EmailValidationInsertAlreadyContact = "already_contact"
+	// EmailValidationInsertSuppressed: the address is on the suppression list.
+	EmailValidationInsertSuppressed = "suppressed"
+)
+
+// EmailValidationInsertOutcome is what became of an approved row at its insert.
+type EmailValidationInsertOutcome struct {
+	Kind   string
+	Reason string
 }
 
 // EmailValidationDecision is what a worker decided about a claimed row.
@@ -573,7 +638,9 @@ type EmailValidationDecision struct {
 	Attempts      int
 	RetryAt       *time.Time
 	LastError     string
-	CheckedAt     time.Time
+	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
+	ClearResult bool
+	CheckedAt   time.Time
 	// Day is the workspace-timezone day the decision is rolled up under (YYYY-MM-DD).
 	Day string
 }
@@ -639,6 +706,10 @@ type EmailValidationRepository interface {
 	// ExistingUploadAddresses returns which of the addresses an upload job already holds (any row
 	// not cancelled).
 	ExistingUploadAddresses(ctx context.Context, workspaceID string, emails []string) (map[string]struct{}, error)
+	// StagingFacts answers, for the addresses of one stage batch, which are already contacts of the
+	// workspace (only when wantContacts) and which are on the suppression list (address to cause):
+	// ONE query for each, never one per row.
+	StagingFacts(ctx context.Context, workspaceID string, emails []string, wantContacts bool) (contacts map[string]struct{}, suppressed map[string]string, err error)
 	// FindUploadByHash returns the latest upload with this content hash that was not cancelled, or nil.
 	FindUploadByHash(ctx context.Context, workspaceID, hash string) (*EmailValidationJob, error)
 	// CreateJob writes the job and its first rows in one transaction.
@@ -668,10 +739,14 @@ type EmailValidationRepository interface {
 	// ProcessStaged claims up to limit staged rows of running jobs (first job first), hands them to
 	// decide, and applies what it returns, in one transaction. Rows another worker holds are skipped.
 	ProcessStaged(ctx context.Context, workspaceID string, limit int, decide func([]EmailValidationClaimedRow) ([]EmailValidationDecision, error)) (int, error)
-	// ProcessApproved claims up to limit approved rows of upload jobs and hands them to insert, which
-	// returns the rows that could not be written (id to reason) and an error for a failure that
-	// leaves every row approved to be tried again. at and day (the workspace's) stamp the outcome.
-	ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func([]EmailValidationClaimedRow) (map[int64]string, error)) (int, error)
+	// ProcessApproved claims up to limit approved rows of one upload job (file order) and hands them
+	// to insert INSIDE the claiming transaction: insert writes the contacts and ALL the job's list
+	// memberships on that transaction, and returns what became of the rows that did not simply
+	// get written (could not be written, suppressed, already a contact). The rows' own state moves
+	// in the same transaction, so the contact, every list and the row's state are all or nothing:
+	// an error leaves the contacts unwritten and every row approved, to be tried again. at and day
+	// (the workspace's) stamp the outcome.
+	ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func(tx *sql.Tx, rows []EmailValidationClaimedRow) (map[int64]EmailValidationInsertOutcome, error)) (int, error)
 	// ProcessNextProbe claims the next due row of one lane (first job first, the order staged
 	// holding within a group, a retry only when due, groups at their pace limit skipped), hands it
 	// to probe and applies the decision, in one transaction. It returns false when there was no

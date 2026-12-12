@@ -69,6 +69,21 @@ func (r *contactListRepository) BulkAddContactsToLists(ctx context.Context, work
 		return fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
+	return bulkAddContactsToListsOn(ctx, workspaceDB, emails, listIDs, status)
+}
+
+// execContexter is what the statements of a bulk list write run on: the workspace connection, or
+// the transaction of a caller that has to write the contacts and their lists as one.
+type execContexter interface {
+	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+}
+
+// bulkAddContactsToListsOn is the cross-product insert of BulkAddContactsToLists on any executor.
+func bulkAddContactsToListsOn(ctx context.Context, workspaceDB execContexter, emails []string, listIDs []string, status domain.ContactListStatus) error {
+	if len(emails) == 0 || len(listIDs) == 0 {
+		return nil
+	}
+	var err error
 	now := time.Now().UTC()
 
 	// Calculate emails per batch based on cross-product size

@@ -974,6 +974,28 @@ func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID 
 	}
 	defer func() { _ = tx.Rollback() }() // Rollback if there's a panic or error
 
+	results, err := bulkUpsertContactsTx(ctx, tx, contacts, checks, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// Commit the transaction
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	return results, nil
+}
+
+// bulkUpsertContactsTx writes the contacts (and their check results) inside the caller's
+// transaction. With skipExisting an address that is already a contact is left exactly as it is
+// (ON CONFLICT DO NOTHING): only the contacts that were created come back, and only they get a
+// check result.
+func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Contact, checks []domain.EmailCheckWrite, skipExisting bool) ([]domain.BulkUpsertResult, error) {
+	if len(contacts) == 0 {
+		return []domain.BulkUpsertResult{}, nil
+	}
+
 	now := time.Now().UTC()
 
 	// Build the multi-row INSERT statement
@@ -1018,9 +1040,12 @@ func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID 
 		}
 	}
 
-	// One more parameter after every row's values: the emails collected above.
-	args = append(args, pq.Array(suppliedCreatedAt))
+	// One more parameter after every row's values: the emails collected above (the merge on
+	// conflict reads it; a skip leaves existing contacts alone and has no use for it).
 	suppliedCreatedAtParam := "$" + strconv.Itoa(argIndex)
+	if !skipExisting {
+		args = append(args, pq.Array(suppliedCreatedAt))
+	}
 
 	// Add ON CONFLICT clause with merge semantics
 	// For updates, we only update fields that were provided (non-null in the import)
@@ -1031,38 +1056,13 @@ func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID 
 	// EXCLUDED.created_at look the same either way, and writing it back reset every
 	// stored date to the import time. So a conflict replaces the stored date only
 	// for an email in suppliedCreatedAt and keeps it for the rest.
-	queryBuilder.WriteString(`
-	ON CONFLICT (email) DO UPDATE SET
-		external_id = CASE WHEN EXCLUDED.external_id IS NOT NULL THEN EXCLUDED.external_id ELSE contacts.external_id END,
-		timezone = CASE WHEN EXCLUDED.timezone IS NOT NULL THEN EXCLUDED.timezone ELSE contacts.timezone END,
-		language = CASE WHEN EXCLUDED.language IS NOT NULL THEN EXCLUDED.language ELSE contacts.language END,
-		first_name = CASE WHEN EXCLUDED.first_name IS NOT NULL THEN EXCLUDED.first_name ELSE contacts.first_name END,
-		last_name = CASE WHEN EXCLUDED.last_name IS NOT NULL THEN EXCLUDED.last_name ELSE contacts.last_name END,
-		full_name = CASE WHEN EXCLUDED.full_name IS NOT NULL THEN EXCLUDED.full_name ELSE contacts.full_name END,
-		phone = CASE WHEN EXCLUDED.phone IS NOT NULL THEN EXCLUDED.phone ELSE contacts.phone END,
-		address_line_1 = CASE WHEN EXCLUDED.address_line_1 IS NOT NULL THEN EXCLUDED.address_line_1 ELSE contacts.address_line_1 END,
-		address_line_2 = CASE WHEN EXCLUDED.address_line_2 IS NOT NULL THEN EXCLUDED.address_line_2 ELSE contacts.address_line_2 END,
-		country = CASE WHEN EXCLUDED.country IS NOT NULL THEN EXCLUDED.country ELSE contacts.country END,
-		postcode = CASE WHEN EXCLUDED.postcode IS NOT NULL THEN EXCLUDED.postcode ELSE contacts.postcode END,
-		state = CASE WHEN EXCLUDED.state IS NOT NULL THEN EXCLUDED.state ELSE contacts.state END,
-		job_title = CASE WHEN EXCLUDED.job_title IS NOT NULL THEN EXCLUDED.job_title ELSE contacts.job_title END,
-		`)
-
-	// The custom field families are generated from the shared column list,
-	// so a new slot reaches the bulk upsert with everything else.
-	for _, column := range domain.CustomFieldColumnNames() {
-		fmt.Fprintf(&queryBuilder, "\t\t%s = CASE WHEN EXCLUDED.%[1]s IS NOT NULL THEN EXCLUDED.%[1]s ELSE contacts.%[1]s END,\n", column)
+	if skipExisting {
+		queryBuilder.WriteString(`
+	ON CONFLICT (email) DO NOTHING
+	RETURNING email, TRUE AS is_new`)
+	} else {
+		writeBulkUpsertMerge(&queryBuilder, suppliedCreatedAtParam)
 	}
-
-	queryBuilder.WriteString(`
-		tracking_opens_consent = CASE WHEN EXCLUDED.tracking_opens_consent IS NOT NULL THEN EXCLUDED.tracking_opens_consent ELSE contacts.tracking_opens_consent END,
-		tracking_clicks_consent = CASE WHEN EXCLUDED.tracking_clicks_consent IS NOT NULL THEN EXCLUDED.tracking_clicks_consent ELSE contacts.tracking_clicks_consent END,
-		tracking_consent_updated_at = CASE WHEN ` + bulkTrackingConsentChanged + ` THEN COALESCE(EXCLUDED.tracking_consent_updated_at, NOW()) ELSE contacts.tracking_consent_updated_at END,
-		tracking_consent_source = CASE WHEN ` + bulkTrackingConsentChanged + ` THEN EXCLUDED.tracking_consent_source ELSE contacts.tracking_consent_source END,
-		created_at = CASE WHEN EXCLUDED.email = ANY(` + suppliedCreatedAtParam + `::text[]) THEN EXCLUDED.created_at ELSE contacts.created_at END,
-		updated_at = EXCLUDED.updated_at,
-		db_updated_at = NOW()
-	RETURNING email, (xmax = 0) AS is_new`)
 
 	query := queryBuilder.String()
 
@@ -1092,17 +1092,62 @@ func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID 
 	}
 
 	// The check results go in the same transaction: if they cannot be stored, the contacts are
-	// not written either.
+	// not written either. A contact that was left alone keeps the result it has.
+	if skipExisting {
+		written := make(map[string]struct{}, len(results))
+		for _, result := range results {
+			written[result.Email] = struct{}{}
+		}
+		kept := make([]domain.EmailCheckWrite, 0, len(checks))
+		for _, check := range checks {
+			if _, ok := written[check.Email]; ok {
+				kept = append(kept, check)
+			}
+		}
+		checks = kept
+	}
 	if err := saveEmailChecks(ctx, tx, checks); err != nil {
 		return nil, err
 	}
 
-	// Commit the transaction
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	return results, nil
+}
+
+// writeBulkUpsertMerge writes the ON CONFLICT clause with merge semantics: on a conflict only the
+// fields the import provided replace the stored ones.
+func writeBulkUpsertMerge(queryBuilder *strings.Builder, suppliedCreatedAtParam string) {
+	queryBuilder.WriteString(`
+	ON CONFLICT (email) DO UPDATE SET
+		external_id = CASE WHEN EXCLUDED.external_id IS NOT NULL THEN EXCLUDED.external_id ELSE contacts.external_id END,
+		timezone = CASE WHEN EXCLUDED.timezone IS NOT NULL THEN EXCLUDED.timezone ELSE contacts.timezone END,
+		language = CASE WHEN EXCLUDED.language IS NOT NULL THEN EXCLUDED.language ELSE contacts.language END,
+		first_name = CASE WHEN EXCLUDED.first_name IS NOT NULL THEN EXCLUDED.first_name ELSE contacts.first_name END,
+		last_name = CASE WHEN EXCLUDED.last_name IS NOT NULL THEN EXCLUDED.last_name ELSE contacts.last_name END,
+		full_name = CASE WHEN EXCLUDED.full_name IS NOT NULL THEN EXCLUDED.full_name ELSE contacts.full_name END,
+		phone = CASE WHEN EXCLUDED.phone IS NOT NULL THEN EXCLUDED.phone ELSE contacts.phone END,
+		address_line_1 = CASE WHEN EXCLUDED.address_line_1 IS NOT NULL THEN EXCLUDED.address_line_1 ELSE contacts.address_line_1 END,
+		address_line_2 = CASE WHEN EXCLUDED.address_line_2 IS NOT NULL THEN EXCLUDED.address_line_2 ELSE contacts.address_line_2 END,
+		country = CASE WHEN EXCLUDED.country IS NOT NULL THEN EXCLUDED.country ELSE contacts.country END,
+		postcode = CASE WHEN EXCLUDED.postcode IS NOT NULL THEN EXCLUDED.postcode ELSE contacts.postcode END,
+		state = CASE WHEN EXCLUDED.state IS NOT NULL THEN EXCLUDED.state ELSE contacts.state END,
+		job_title = CASE WHEN EXCLUDED.job_title IS NOT NULL THEN EXCLUDED.job_title ELSE contacts.job_title END,
+		`)
+
+	// The custom field families are generated from the shared column list,
+	// so a new slot reaches the bulk upsert with everything else.
+	for _, column := range domain.CustomFieldColumnNames() {
+		fmt.Fprintf(queryBuilder, "\t\t%s = CASE WHEN EXCLUDED.%[1]s IS NOT NULL THEN EXCLUDED.%[1]s ELSE contacts.%[1]s END,\n", column)
 	}
 
-	return results, nil
+	queryBuilder.WriteString(`
+		tracking_opens_consent = CASE WHEN EXCLUDED.tracking_opens_consent IS NOT NULL THEN EXCLUDED.tracking_opens_consent ELSE contacts.tracking_opens_consent END,
+		tracking_clicks_consent = CASE WHEN EXCLUDED.tracking_clicks_consent IS NOT NULL THEN EXCLUDED.tracking_clicks_consent ELSE contacts.tracking_clicks_consent END,
+		tracking_consent_updated_at = CASE WHEN ` + bulkTrackingConsentChanged + ` THEN COALESCE(EXCLUDED.tracking_consent_updated_at, NOW()) ELSE contacts.tracking_consent_updated_at END,
+		tracking_consent_source = CASE WHEN ` + bulkTrackingConsentChanged + ` THEN EXCLUDED.tracking_consent_source ELSE contacts.tracking_consent_source END,
+		created_at = CASE WHEN EXCLUDED.email = ANY(` + suppliedCreatedAtParam + `::text[]) THEN EXCLUDED.created_at ELSE contacts.created_at END,
+		updated_at = EXCLUDED.updated_at,
+		db_updated_at = NOW()
+	RETURNING email, (xmax = 0) AS is_new`)
 }
 
 // withBroadcastListFilter narrows q, which selects FROM contacts c, to the members a

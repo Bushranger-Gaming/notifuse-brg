@@ -766,6 +766,9 @@ type BatchImportContactsRequest struct {
 	ContentHash     string `json:"content_hash,omitempty"`
 	// RowOffset is how many lines of the file come before this part (see EmailValidationStageRequest).
 	RowOffset *int `json:"row_offset,omitempty"`
+	// ExistingContacts is "skip" (the default: an address that is already a contact is not
+	// checked, not added to the lists and not changed) or "update" (it is checked and upserted).
+	ExistingContacts string `json:"existing_contacts,omitempty"`
 }
 
 func (r *BatchImportContactsRequest) Validate() (contacts []*Contact, workspaceID string, err error) {
@@ -833,6 +836,37 @@ func (r *UpsertContactRequest) Validate() (contact *Contact, workspaceID string,
 	return contact, r.WorkspaceID, nil
 }
 
+// VerifiedContactsWrite is what the verified pipeline writes for a batch of rows that passed.
+type VerifiedContactsWrite struct {
+	Contacts []*Contact
+	// Checks holds one address check result per contact.
+	Checks []EmailCheckWrite
+	// ListIDs are every list the contacts join: all of them or none.
+	ListIDs []string
+	// SkipExisting leaves an address that is already a contact alone.
+	SkipExisting bool
+}
+
+// VerifiedContactsOutcome says what became of each address of a VerifiedContactsWrite.
+type VerifiedContactsOutcome struct {
+	// Written are the addresses whose contact was created (or updated, when existing contacts
+	// are updated), now on every list.
+	Written []string
+	// AlreadyContact are the addresses that were already contacts when the write came (skip mode).
+	AlreadyContact []string
+	// Suppressed are the addresses in email_suppressions: not written.
+	Suppressed []string
+}
+
+// ExistingContacts says what an upload does with an address that is already a contact.
+const (
+	// ExistingContactsSkip (the default) leaves such an address alone: not checked, not added to
+	// the new lists, not changed in any field.
+	ExistingContactsSkip = "skip"
+	// ExistingContactsUpdate checks it like any other and upserts it into the new lists.
+	ExistingContactsUpdate = "update"
+)
+
 // VerifiedImportOptions are the options of a verified import.
 type VerifiedImportOptions struct {
 	Name            string
@@ -841,6 +875,8 @@ type VerifiedImportOptions struct {
 	DryRun          bool
 	ContentHash     string
 	RowOffset       *int
+	// ExistingContacts is "skip" (default) or "update" (see ExistingContactsSkip).
+	ExistingContacts string
 }
 
 type BatchImportContactsResponse struct {
@@ -986,6 +1022,13 @@ type ContactRepository interface {
 	// BulkUpsertContactsChecked is BulkUpsertContacts that also stores the address check results
 	// (one per address, for the contacts in this call) in the same transaction as the contacts.
 	BulkUpsertContactsChecked(ctx context.Context, workspaceID string, contacts []*Contact, checks []EmailCheckWrite) ([]BulkUpsertResult, error)
+
+	// WriteVerifiedContacts writes the contacts of the verified pipeline's passed rows, their
+	// address check results and their list memberships, ALL in the caller's transaction: nothing
+	// is written unless everything is, and the caller commits (it moves the rows' own state in
+	// the same transaction). An address in email_suppressions is not written. With SkipExisting
+	// an address that is already a contact is left exactly as it is (no field, no list).
+	WriteVerifiedContacts(ctx context.Context, tx *sql.Tx, write VerifiedContactsWrite) (*VerifiedContactsOutcome, error)
 
 	// DeliveredEmails returns the given addresses (lower-cased) that already have a delivered
 	// message in message_history: the mailbox is known to work.

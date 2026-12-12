@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,7 +24,7 @@ type rulesChecker interface {
 
 // verifiedImporter inserts the contacts that passed, through the normal import path.
 type verifiedImporter interface {
-	ImportVerified(ctx context.Context, workspaceID string, rows []VerifiedRow, listIDs []string, at time.Time) (map[string]string, error)
+	ImportVerified(ctx context.Context, tx *sql.Tx, workspaceID string, rows []VerifiedRow, listIDs []string, skipExisting bool, at time.Time) (*VerifiedImportOutcome, error)
 }
 
 const (
@@ -272,6 +273,10 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 			switch {
 			case r.Invalid():
 				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, r.ReasonCode, r.Reason
+				if r.ReasonCode == addresscheck.ReasonSuppressedBounced || r.ReasonCode == addresscheck.ReasonSuppressedComplaint {
+					// One code for the suppression list (its own counter); the cause stays in the detail.
+					d.ReasonCode, d.Detail = domain.EmailValidationReasonSuppressed, r.ReasonCode
+				}
 			case r.Status == addresscheck.StatusValid && r.Source == addresscheck.SourceDeliveryHistory:
 				// An earlier email to this address was delivered: the mailbox is known to work, no probe.
 				d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultDelivered
@@ -311,36 +316,51 @@ func emailValidationGroupWord(group string) string {
 	}
 }
 
-// insertStage inserts the contacts of approved rows through the normal import path.
+// insertStage inserts the contacts of approved rows through the normal import path, on the
+// transaction that moves the rows' own state: the contact, every list of the job and the row's
+// "inserted" state are all written, or none of them (the rows stay approved). A row whose address
+// became a contact since it was staged is left alone in skip mode, and one that landed on the
+// suppression list is refused, each ending as its own outcome.
 func (w *EmailValidationWorker) insertStage(ctx context.Context, workspaceID string, vc *validationContext) (int, error) {
 	now := w.now()
-	return w.repo.ProcessApproved(ctx, workspaceID, emailValidationInsertBatch, now, vc.day(now), func(rows []domain.EmailValidationClaimedRow) (map[int64]string, error) {
-		failed := map[int64]string{}
+	return w.repo.ProcessApproved(ctx, workspaceID, emailValidationInsertBatch, now, vc.day(now), func(tx *sql.Tx, rows []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
+		outcomes := map[int64]domain.EmailValidationInsertOutcome{}
 		verified := make([]VerifiedRow, 0, len(rows))
 		ids := map[string]int64{}
 		for _, row := range rows {
 			contact, err := domain.FromJSON(gjson.ParseBytes(row.Contact))
 			if err != nil || contact == nil || len(row.Contact) == 0 {
-				failed[row.ID] = "the staged contact could not be read"
+				outcomes[row.ID] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertFailed, Reason: "the staged contact could not be read"}
 				continue
 			}
 			ids[contact.Email] = row.ID
 			verified = append(verified, VerifiedRow{Contact: contact, Result: row.Result, ReasonCode: row.ReasonCode})
 		}
 		if len(verified) == 0 {
-			return failed, nil
+			return outcomes, nil
 		}
-		failures, err := w.importer.ImportVerified(ctx, workspaceID, verified, rows[0].ListIDs, w.now())
+		skip := rows[0].ExistingContacts != domain.ExistingContactsUpdate
+		done, err := w.importer.ImportVerified(ctx, tx, workspaceID, verified, rows[0].ListIDs, skip, w.now())
 		if err != nil {
-			// Not written, or not subscribed: every row stays approved and is tried again.
+			// Not written, or not on every list: nothing is kept, every row stays approved and is tried again.
 			return nil, err
 		}
-		for email, reason := range failures {
+		for email, reason := range done.Failed {
 			if id, ok := ids[email]; ok {
-				failed[id] = reason
+				outcomes[id] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertFailed, Reason: reason}
 			}
 		}
-		return failed, nil
+		for email := range done.AlreadyContact {
+			if id, ok := ids[email]; ok {
+				outcomes[id] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertAlreadyContact, Reason: alreadyContactReason}
+			}
+		}
+		for email := range done.Suppressed {
+			if id, ok := ids[email]; ok {
+				outcomes[id] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertSuppressed, Reason: suppressionReason("")}
+			}
+		}
+		return outcomes, nil
 	})
 }
 

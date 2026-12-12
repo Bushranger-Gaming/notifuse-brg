@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -22,7 +23,9 @@ type VerifiedStageInput struct {
 	JobID           string
 	ContentHash     string
 	RowOffset       *int
-	CreatedBy       string
+	// ExistingContacts is skip (default) or update.
+	ExistingContacts string
+	CreatedBy        string
 }
 
 // verifiedStager stages rows for the background worker. EmailValidationService is the one
@@ -66,7 +69,7 @@ func (s *ContactService) StageVerifiedImport(ctx context.Context, workspaceID st
 	}
 	result, err := s.verifiedStager.StageAuthorized(ctx, workspaceID, VerifiedStageInput{
 		Kind: domain.EmailValidationJobUpload, Name: opts.Name, ListIDs: listIDs, Contacts: contacts,
-		ImportAllAnyway: opts.ImportAllAnyway, DryRun: opts.DryRun, JobID: opts.JobID, ContentHash: opts.ContentHash, RowOffset: opts.RowOffset, CreatedBy: createdBy,
+		ImportAllAnyway: opts.ImportAllAnyway, DryRun: opts.DryRun, JobID: opts.JobID, ContentHash: opts.ContentHash, RowOffset: opts.RowOffset, ExistingContacts: opts.ExistingContacts, CreatedBy: createdBy,
 	})
 	if err != nil {
 		return nil, err
@@ -88,25 +91,34 @@ type VerifiedRow struct {
 	ReasonCode string
 }
 
-// ImportVerified inserts contacts that passed the verified pipeline, through the same bulk path
-// as every import (the contacts and their address check results in one transaction, then the
-// list subscription), with no signed-in user: the user asked for it when they staged the rows.
-// It returns the rows that could not be written, by address, and an error when the subscription
-// to the lists failed, in which case the rows are written and will be written again (an import
-// is idempotent) until it works.
-func (s *ContactService) ImportVerified(ctx context.Context, workspaceID string, rows []VerifiedRow, listIDs []string, at time.Time) (map[string]string, error) {
-	failed := map[string]string{}
+// VerifiedImportOutcome is what an ImportVerified call did, by address.
+type VerifiedImportOutcome struct {
+	// Failed holds the rows that could not be written, with why.
+	Failed map[string]string
+	// AlreadyContact holds the addresses that were contacts already (skip mode): left untouched.
+	AlreadyContact map[string]struct{}
+	// Suppressed holds the addresses on the suppression list: not written.
+	Suppressed map[string]struct{}
+}
+
+// ImportVerified inserts contacts that passed the verified pipeline on the caller's transaction:
+// the contacts, their address check results and their memberships of ALL the job's lists are
+// written there and committed (or not) together with the rows' own state, so a person is either
+// on every list with their row inserted, or on none. It goes through the same bulk statements as
+// every import, with no signed-in user: the user asked for it when they staged the rows. In skip
+// mode an address that is a contact by now is left exactly as it is.
+func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspaceID string, rows []VerifiedRow, listIDs []string, skipExisting bool, at time.Time) (*VerifiedImportOutcome, error) {
+	outcome := &VerifiedImportOutcome{Failed: map[string]string{}, AlreadyContact: map[string]struct{}{}, Suppressed: map[string]struct{}{}}
 	contacts := make([]*domain.Contact, 0, len(rows))
-	indices := make([]int, 0, len(rows))
-	checked := make(map[string]addresscheck.Result, len(rows))
-	for i, row := range rows {
+	checks := make([]domain.EmailCheckWrite, 0, len(rows))
+	for _, row := range rows {
 		contact := row.Contact
 		if contact == nil {
 			continue
 		}
 		contact.DefaultTrackingConsentSource(domain.TrackingConsentSourceImport)
 		if err := contact.Validate(); err != nil {
-			failed[contact.Email] = fmt.Sprintf("the contact could not be written: %v", err)
+			outcome.Failed[contact.Email] = fmt.Sprintf("the contact could not be written: %v", err)
 			continue
 		}
 		result := addresscheck.Result{Email: contact.Email, Status: addresscheck.StatusValid, Source: domain.EmailCheckSourceSMTPProbe}
@@ -122,16 +134,20 @@ func (s *ContactService) ImportVerified(ctx context.Context, workspaceID string,
 			result.Status = addresscheck.StatusUnchecked
 			result.ReasonCode = row.ReasonCode
 		}
-		checked[contact.Email] = result
 		contacts = append(contacts, contact)
-		indices = append(indices, i)
+		checks = append(checks, emailCheckWrite(result, at))
 	}
-	response := &domain.BatchImportContactsResponse{Operations: []*domain.UpsertContactOperation{}, Rejected: []domain.RejectedContact{}}
-	listErr := s.importValidContacts(ctx, workspaceID, contacts, indices, checked, map[string]struct{}{}, at, listIDs, response)
-	for _, op := range response.Operations {
-		if op != nil && op.Action == domain.UpsertContactOperationError {
-			failed[op.Email] = op.Error
-		}
+	written, err := s.repo.WriteVerifiedContacts(ctx, tx, domain.VerifiedContactsWrite{
+		Contacts: contacts, Checks: checks, ListIDs: listIDs, SkipExisting: skipExisting,
+	})
+	if err != nil {
+		return nil, err
 	}
-	return failed, listErr
+	for _, email := range written.AlreadyContact {
+		outcome.AlreadyContact[email] = struct{}{}
+	}
+	for _, email := range written.Suppressed {
+		outcome.Suppressed[email] = struct{}{}
+	}
+	return outcome, nil
 }
