@@ -188,6 +188,53 @@ describe('WorkspaceLayout web analytics entries', () => {
   })
 })
 
+describe('WorkspaceLayout Import and validation entry', () => {
+  beforeEach(signInAsRoot)
+
+  const selectedLabel = () => document.querySelector('.ant-menu-item-selected')?.textContent ?? null
+
+  it('lists Import and validation right under Contacts', async () => {
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    const entries = Array.from(document.querySelectorAll('.ant-menu-item')).map((node) => node.textContent)
+    expect(entries.indexOf('Import and validation')).toBe(entries.indexOf('Contacts') + 1)
+  })
+
+  it.each([
+    '/console/workspace/ws1/contacts/import',
+    '/console/workspace/ws1/contacts/import/check',
+    '/console/workspace/ws1/contacts/import/status',
+    '/console/workspace/ws1/contacts/import/new'
+  ])('highlights it on %s, and not Contacts', async (pathname) => {
+    currentPathname = pathname
+    render(<WorkspaceLayout />)
+    await screen.findByText('Import and validation')
+
+    expect(selectedLabel()).toBe('Import and validation')
+  })
+
+  it('leaves Contacts highlighted on the contacts page', async () => {
+    currentPathname = '/console/workspace/ws1/contacts'
+    render(<WorkspaceLayout />)
+    await screen.findByText('Import and validation')
+
+    expect(selectedLabel()).toBe('Contacts')
+  })
+
+  it('is not listed for a member who cannot reach contacts', async () => {
+    signInWith({})
+    vi.mocked(isRootUser).mockReturnValue(false)
+    vi.mocked(workspaceService.getMembers).mockResolvedValue({
+      members: [{ user_id: 'u1', permissions: { ...grantAll(true), contacts: { read: false, write: false } } }]
+    } as never)
+    render(<WorkspaceLayout />)
+
+    await screen.findByText('Lists')
+    expect(screen.queryByText('Import and validation')).not.toBeInTheDocument()
+  })
+})
+
 describe('WorkspaceLayout optional sections', () => {
   const labels = (selector: string) =>
     Array.from(document.querySelectorAll(selector)).map((node) => node.textContent)

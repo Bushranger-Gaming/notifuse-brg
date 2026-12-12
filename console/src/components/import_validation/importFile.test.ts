@@ -1,0 +1,171 @@
+import { describe, it, expect } from 'vitest'
+import {
+  addressesOf,
+  autoMapColumns,
+  buildImportFile,
+  fileKind,
+  findEmailColumn,
+  firstValues,
+  formatFileSize,
+  hasHeaderRow,
+  parseCsvFile,
+  parsePastedAddresses
+} from './importFile'
+
+const FIELDS = [
+  { key: 'email', label: 'Email', required: true },
+  { key: 'first_name', label: 'First Name' },
+  { key: 'last_name', label: 'Last Name' },
+  { key: 'country', label: 'Country' }
+]
+
+const info = { name: 'list.csv', source: 'upload' as const, sizeBytes: 100 }
+
+describe('fileKind', () => {
+  it('tells a CSV from a spreadsheet and from something else', () => {
+    expect(fileKind('cold-batch.csv')).toBe('csv')
+    expect(fileKind('COLD.CSV')).toBe('csv')
+    expect(fileKind('list.txt')).toBe('csv')
+    expect(fileKind('cold-batch.xlsx')).toBe('excel')
+    expect(fileKind('cold-batch.xls')).toBe('excel')
+    expect(fileKind('photo.png')).toBe('other')
+    expect(fileKind('export', 'text/csv')).toBe('csv')
+  })
+})
+
+describe('hasHeaderRow', () => {
+  it('is a header unless a cell of the first row is an address', () => {
+    expect(hasHeaderRow(['email', 'first_name'])).toBe(true)
+    expect(hasHeaderRow(['qa+one@example.test', 'Ava'])).toBe(false)
+  })
+})
+
+describe('buildImportFile', () => {
+  it('takes the first row as the header and the rest as rows', () => {
+    const file = buildImportFile([['email', 'first_name'], ['a@example.test', 'Ava'], ['b@example.test', 'Noah']], info)
+    expect(file?.headers).toEqual(['email', 'first_name'])
+    expect(file?.rows).toHaveLength(2)
+    expect(file?.headerRowFound).toBe(true)
+  })
+
+  it('names the columns of a file with no header row, and keeps its first row as data', () => {
+    const file = buildImportFile([['a@example.test', 'Ava'], ['b@example.test', 'Noah']], info)
+    expect(file?.headers).toEqual(['Column 1', 'Column 2'])
+    expect(file?.rows).toHaveLength(2)
+    expect(file?.headerRowFound).toBe(false)
+  })
+
+  it('numbers a header that appears twice, so two columns are never one match', () => {
+    const file = buildImportFile([['email', 'name', 'name'], ['a@example.test', 'x', 'y']], info)
+    expect(file?.headers).toEqual(['email', 'name', 'name (2)'])
+  })
+
+  it('drops blank rows and has nothing for a file with none left', () => {
+    expect(buildImportFile([['', ''], [' ']], info)).toBeNull()
+    expect(buildImportFile([['email'], ['a@example.test'], ['']], info)?.rows).toHaveLength(1)
+  })
+
+  it('gives each read its own id', () => {
+    const a = buildImportFile([['email'], ['a@example.test']], info)
+    const b = buildImportFile([['email'], ['a@example.test']], info)
+    expect(a?.id).not.toBe(b?.id)
+  })
+})
+
+describe('parsePastedAddresses', () => {
+  it('reads one address per line, whatever the line ends in', () => {
+    const file = parsePastedAddresses('a@example.test\r\nb@example.test\n\n c@example.test ', 'Pasted')
+    expect(file?.headers).toEqual(['email'])
+    expect(file?.rows).toEqual([['a@example.test'], ['b@example.test'], ['c@example.test']])
+    expect(file?.source).toBe('paste')
+  })
+
+  it('takes the first cell of a pasted spreadsheet row', () => {
+    const file = parsePastedAddresses('a@example.test,Ava\nb@example.test\tNoah', 'Pasted')
+    expect(file?.rows).toEqual([['a@example.test'], ['b@example.test']])
+  })
+
+  it('has nothing for empty text', () => {
+    expect(parsePastedAddresses('  \n ', 'Pasted')).toBeNull()
+  })
+})
+
+describe('autoMapColumns', () => {
+  it('matches a column named like a field or like its label', () => {
+    const file = buildImportFile(
+      [['email', 'First Name', 'last_name', 'country', 'notes'], ['a@example.test', 'Ava', 'Reed', 'AU', 'x']],
+      info
+    )!
+    expect(autoMapColumns(file, FIELDS)).toEqual({
+      email: 'email',
+      first_name: 'First Name',
+      last_name: 'last_name',
+      country: 'country'
+    })
+  })
+
+  it('finds the email column by what it holds when no header says so', () => {
+    const file = buildImportFile(
+      [['id', 'contact', 'first_name'], ['1', 'a@example.test', 'Ava'], ['2', 'b@example.test', 'Noah']],
+      info
+    )!
+    expect(autoMapColumns(file, FIELDS)).toEqual({ email: 'contact', first_name: 'first_name' })
+  })
+
+  it('leaves email out when no column holds addresses', () => {
+    const file = buildImportFile([['id', 'name'], ['1', 'Ava'], ['2', 'Noah']], info)!
+    expect(autoMapColumns(file, FIELDS).email).toBeUndefined()
+    expect(findEmailColumn(file)).toBeNull()
+  })
+})
+
+describe('column previews', () => {
+  const file = buildImportFile(
+    [['email', 'country'], ['a@example.test', ''], ['b@example.test', 'AU'], ['c@example.test', 'NZ']],
+    info
+  )!
+
+  it('shows the first values that are not empty', () => {
+    expect(firstValues(file, 'email', 2)).toEqual(['a@example.test', 'b@example.test'])
+    expect(firstValues(file, 'country', 2)).toEqual(['AU', 'NZ'])
+    expect(firstValues(file, 'missing')).toEqual([])
+  })
+
+  it('lists the addresses of the email column for the dry run', () => {
+    expect(addressesOf(file, 'email')).toEqual(['a@example.test', 'b@example.test', 'c@example.test'])
+    expect(addressesOf(file, 'missing')).toEqual([])
+  })
+})
+
+describe('formatFileSize', () => {
+  it('reads like a file chooser', () => {
+    expect(formatFileSize(512)).toBe('512 B')
+    expect(formatFileSize(2048)).toBe('2.0 KB')
+    expect(formatFileSize(4.1 * 1024 * 1024)).toBe('4.1 MB')
+  })
+})
+
+describe('parseCsvFile', () => {
+  it('reads a CSV file into a header and rows', async () => {
+    const result = await parseCsvFile(
+      new File(['email,first_name\na@example.test,Ava\nb@example.test,Noah\n'], 'cold.csv', { type: 'text/csv' })
+    )
+    expect('headers' in result && result.headers).toEqual(['email', 'first_name'])
+    expect('rows' in result && result.rows).toHaveLength(2)
+  })
+
+  it('says a file with nothing in it is empty', async () => {
+    expect(await parseCsvFile(new File([''], 'empty.csv', { type: 'text/csv' }))).toEqual({
+      kind: 'empty',
+      name: 'empty.csv'
+    })
+  })
+
+  it('refuses an Excel file and any other file, by name, without reading it', async () => {
+    expect(await parseCsvFile(new File(['x'], 'cold-batch.xlsx'))).toEqual({ kind: 'excel', name: 'cold-batch.xlsx' })
+    expect(await parseCsvFile(new File(['x'], 'photo.png', { type: 'image/png' }))).toEqual({
+      kind: 'not_csv',
+      name: 'photo.png'
+    })
+  })
+})

@@ -1,0 +1,238 @@
+import type { ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
+import { Button } from 'antd'
+import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
+import { ExternalLink } from 'lucide-react'
+import type {
+  EmailValidationStageResult,
+  EmailValidationStatusBlock
+} from '../../services/api/emailValidation'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { Notice } from './Notice'
+import { StatusDot } from './ValidatorStatusChip'
+import type { ValidatorState } from './jobDisplay'
+import type { ImportMode } from './ModeCards'
+import { formatClock, formatStarted, isSameDay } from './time'
+
+interface BeforeYouStartProps {
+  workspaceId: string
+  mode: ImportMode
+  status: EmailValidationStatusBlock | undefined
+  statusFailed: boolean
+  validator: ValidatorState
+  /** The stage answer for the file, once the dry run has come back. */
+  split: EmailValidationStageResult | undefined
+  /** The addresses the import would stage: the new ones, or all of them when asked. */
+  toStage: number | null
+  /** The addresses of earlier imports the server checks first. */
+  rowsAhead: number
+  testing: boolean
+  onTestConnection: () => void
+  starting: boolean
+  startLabel: string
+  startDisabled: boolean
+  /** Why Start is disabled when nothing else on the page says so. */
+  startHint: ReactNode
+  startError: string | null
+  onStart: () => void
+}
+
+function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
+  return (
+    <Link
+      to="/console/workspace/$workspaceId/settings/$section"
+      params={{ workspaceId, section: 'integrations' }}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-xs leading-[18px] !font-normal !text-[#7763f1]"
+    >
+      {children}
+      <ExternalLink aria-hidden size={12} strokeWidth={2} />
+    </Link>
+  )
+}
+
+/**
+ * The panel beside the form: the validator's state, what the import will do, and Start. For a
+ * cold import that cannot start (the validator is off, not answering, or not set up) it says why
+ * and leaves Start disabled; a warm import is never blocked.
+ */
+export function BeforeYouStart({
+  workspaceId,
+  mode,
+  status,
+  statusFailed,
+  validator,
+  split,
+  toStage,
+  rowsAhead,
+  testing,
+  onTestConnection,
+  starting,
+  startLabel,
+  startDisabled,
+  startHint,
+  startError,
+  onStart
+}: BeforeYouStartProps) {
+  const { t } = useLingui()
+  const timezone = useWorkspaceTimezone(workspaceId)
+  const cold = mode === 'cold'
+
+  const lastTest = status?.last_test
+  let when = ''
+  if (lastTest?.at) {
+    const clock = formatClock(lastTest.at, timezone)
+    when = isSameDay(lastTest.at, new Date(), timezone)
+      ? t`today ${clock}`
+      : formatStarted(lastTest.at, timezone)
+  }
+
+  let title: string
+  let detail: string | null = null
+  if (statusFailed) {
+    title = t`The validator's status could not be read`
+  } else if (validator === 'loading') {
+    title = t`Checking the validator`
+  } else if (validator === 'ok') {
+    title = t`Reacher is on and reachable`
+    if (lastTest) {
+      detail = lastTest.ok ? t`Last test OK · ${when}` : t`Last test failed · ${when}`
+    }
+  } else if (validator === 'off') {
+    title = t`Reacher is switched off`
+    detail = t`Switched off in Email validation settings.`
+  } else if (validator === 'not_configured') {
+    title = t`Reacher is not set up`
+    detail = t`No email validation is set up in Email validation settings.`
+  } else {
+    title = t`Reacher is not answering`
+    if (lastTest && !lastTest.ok) {
+      const reason = lastTest.error || t`failed`
+      detail = t`Last test: ${reason} · ${when}`
+    } else if (status?.reachable_error) {
+      detail = status.reachable_error
+    }
+  }
+
+  const blocked = cold && validator !== 'ok' && validator !== 'loading' && !statusFailed
+  let blockedTitle = ''
+  let unlocks = ''
+  if (blocked) {
+    if (validator === 'off') {
+      blockedTitle = t`Cold (verified) cannot start: the validator is switched off`
+      unlocks = t`Start unlocks as soon as the validator is on and a test succeeds.`
+    } else if (validator === 'not_configured') {
+      blockedTitle = t`Cold (verified) cannot start: no email validation is set up`
+      unlocks = t`Start unlocks as soon as the validator is set up and a test succeeds.`
+    } else {
+      blockedTitle = t`Cold (verified) cannot start: Reacher did not answer the last test`
+      unlocks = t`Start unlocks as soon as a test connection succeeds.`
+    }
+  }
+  const canTest = blocked && (validator === 'unreachable' || validator === 'test_failed')
+
+  return (
+    <aside
+      aria-label={t`Before you start`}
+      className="flex w-full shrink-0 flex-col gap-4 rounded-md border border-solid border-[#e5e7eb] bg-white p-4 xl:w-[360px]"
+      data-testid="before-you-start"
+    >
+      <h2 className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">{t`Before you start`}</h2>
+
+      {cold ? (
+        <>
+          <div className="flex flex-col gap-1.5" data-testid="validator-block">
+            <span className="text-xs font-semibold leading-[18px] text-[#5f6775]">{t`Validator`}</span>
+            <div className="flex items-center gap-2">
+              <StatusDot state={statusFailed ? 'error' : validator} />
+              <span className="text-sm font-medium leading-[22px] text-[#1e1e1e]">{title}</span>
+            </div>
+            {detail ? (
+              <span className="text-xs leading-[18px] text-[#5f6775]">{detail}</span>
+            ) : null}
+            <SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>
+          </div>
+
+          {split && toStage !== null ? (
+            <>
+              <div className="h-px w-full bg-[#f0f0f0]" />
+              <div className="flex flex-col gap-1.5" data-testid="this-import">
+                <span className="text-xs font-semibold leading-[18px] text-[#5f6775]">{t`This import`}</span>
+                <span className="text-sm leading-[22px] text-[#1e1e1e]">
+                  {t`${plural(toStage, {
+                    one: '# address will be checked',
+                    other: '# addresses will be checked'
+                  })}`}
+                </span>
+                {rowsAhead > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]">
+                    {t`${plural(rowsAhead, {
+                      one: '# address of an earlier import is checked first.',
+                      other: '# addresses of earlier imports are checked first.'
+                    })}`}
+                  </span>
+                ) : null}
+                {split.unusable > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#5f6775]">
+                    {t`${plural(split.unusable, {
+                      one: '# row has no usable address and is rejected.',
+                      other: '# rows have no usable address and are rejected.'
+                    })}`}
+                  </span>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+        </>
+      ) : (
+        <p className="!m-0 text-xs leading-[18px] text-[#4b5563]" data-testid="warm-note">
+          {t`Warm / known adds the rows as they are read, in this browser, with no checks. Keep this tab open until it finishes.`}
+        </p>
+      )}
+
+      <div className="h-px w-full bg-[#f0f0f0]" />
+
+      {blocked ? (
+        <>
+          <Notice tone="error" title={blockedTitle} data-testid="notice-start-blocked">
+            {t`Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks.`}
+          </Notice>
+          {canTest ? (
+            <Button block loading={testing} onClick={onTestConnection} data-testid="test-connection">
+              {t`Test connection`}
+            </Button>
+          ) : null}
+        </>
+      ) : null}
+
+      {startError ? (
+        <Notice tone="error" title={t`The import could not be started`}>
+          {startError}
+        </Notice>
+      ) : null}
+
+      <Button
+        type="primary"
+        block
+        loading={starting}
+        disabled={startDisabled}
+        onClick={onStart}
+        className="disabled:!bg-[#7763f1] disabled:!text-white disabled:opacity-50"
+        data-testid="start-import"
+      >
+        {startLabel}
+      </Button>
+      <p className="!m-0 text-xs leading-[18px] text-[#5f6775]" data-testid="start-hint">
+        {blocked
+          ? unlocks
+          : startDisabled
+            ? startHint
+            : cold
+              ? t`You can close this page. The import keeps running and shows under Imports.`
+              : t`This import runs in this browser tab. Keep it open until it finishes.`}
+      </p>
+    </aside>
+  )
+}
