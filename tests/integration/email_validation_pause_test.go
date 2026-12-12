@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -87,4 +88,48 @@ func TestEmailValidationPause_OnlyOwnersMayChangeTheMethodOrThePause(t *testing.
 	stored := read()
 	require.NotNil(t, stored.Groups[domain.EmailValidationGroupMicrosoft].Paused)
 	assert.True(t, *stored.Groups[domain.EmailValidationGroupMicrosoft].Paused)
+}
+
+// Yahoo through the real route: a save that names a check for it is refused with the reason; one stored by
+// an earlier version neither makes a later save fail that does not name it, nor survives it.
+func TestEmailValidationPause_YahooCanNotBeSwitchedOnThroughTheRoute(t *testing.T) {
+	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface { return app.NewApp(cfg) })
+	settings := func(extra map[string]interface{}) map[string]interface{} {
+		return emailValidationSettingsBody("https://validator-api.example.test", extra)
+	}
+	status, created := e.call("/api/workspaces.createIntegration", map[string]interface{}{"name": "Email validation", "type": "email_validation", "email_validation_settings": settings(nil)})
+	require.Equal(t, http.StatusCreated, status, "%v", created)
+	integrationID, _ := created["integration_id"].(string)
+	save := func(extra map[string]interface{}) (int, map[string]interface{}) {
+		return e.call("/api/workspaces.updateIntegration", map[string]interface{}{"workspace_id": e.ws.ID, "integration_id": integrationID,
+			"name": "Email validation", "email_validation_settings": settings(extra)})
+	}
+	repo := e.suite.ServerManager.GetApp().GetWorkspaceRepository()
+	stored := func() *domain.EmailValidationGroupSettings {
+		t.Helper()
+		ws, err := repo.GetByID(context.Background(), e.ws.ID)
+		require.NoError(t, err)
+		return ws.GetIntegrationByID(integrationID).EmailValidationSettings.Groups[domain.EmailValidationGroupYahoo]
+	}
+	yahoo := func(method string) map[string]interface{} {
+		return map[string]interface{}{"groups": map[string]interface{}{"yahoo": map[string]interface{}{"method": method}}}
+	}
+
+	for _, method := range []string{"smtp", "browser"} {
+		status, body := save(yahoo(method))
+		assert.Equal(t, http.StatusBadRequest, status, method)
+		assert.Contains(t, fmt.Sprint(body["error"]), domain.EmailValidationYahooNotCheckableMessage)
+		assert.Nil(t, stored(), "%s: nothing is stored", method)
+	}
+
+	ws, err := repo.GetByID(context.Background(), e.ws.ID)
+	require.NoError(t, err)
+	ws.GetIntegrationByID(integrationID).EmailValidationSettings.Groups = map[string]*domain.EmailValidationGroupSettings{
+		domain.EmailValidationGroupYahoo: {Method: domain.EmailValidationMethodSMTP, PacePerMinute: 2}}
+	require.NoError(t, repo.Update(context.Background(), ws))
+	require.Equal(t, domain.EmailValidationMethodSMTP, stored().Method, "as an earlier version left it")
+
+	status, body := save(map[string]interface{}{"daily_cap": 700})
+	require.Equal(t, http.StatusOK, status, "%v", body)
+	assert.Equal(t, domain.EmailValidationMethodOff, stored().Method)
 }
