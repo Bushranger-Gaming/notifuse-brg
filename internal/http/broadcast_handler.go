@@ -517,6 +517,12 @@ func (h *BroadcastHandler) HandleSendToIndividual(w http.ResponseWriter, r *http
 			WriteJSONError(w, "Broadcast not found", http.StatusNotFound)
 			return
 		}
+		// The caller can read why, such as an integration that is switched off.
+		var validationErr domain.ValidationError
+		if errors.As(err, &validationErr) {
+			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
+			return
+		}
 		h.logger.WithField("error", err.Error()).Error("Failed to send broadcast to individual")
 		WriteJSONError(w, "Failed to send broadcast to individual", http.StatusInternalServerError)
 		return

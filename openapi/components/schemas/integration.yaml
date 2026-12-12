@@ -221,3 +221,71 @@ DestinationSlowdownsResponse:
       description: The integration's slowdowns in force after the call, in the order of the groups.
       items:
         $ref: '#/DestinationSlowdown'
+
+SetIntegrationEnabledRequest:
+  type: object
+  required:
+    - workspace_id
+    - integration_id
+    - enabled
+    - reason
+  properties:
+    workspace_id:
+      type: string
+      description: The ID of the workspace
+      example: ws_1234567890
+    integration_id:
+      type: string
+      description: The ID of the email integration
+      example: 7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11
+    enabled:
+      type: boolean
+      description: "The switch's new state. Required: a body that names it not at all is refused."
+      example: false
+    reason:
+      type: string
+      maxLength: 500
+      description: Why the switch moves, required both ways, for the audit row either writes.
+      example: 'Bird rejecting the API, 12 Dec'
+
+SetIntegrationEnabledResponse:
+  type: object
+  required:
+    - integration
+    - waiting
+    - release
+  properties:
+    release:
+      description: 'Switching on only: what was cancelled before the integration''s waiting emails could go. All zero otherwise.'
+      allOf:
+        - $ref: './sender-domains.yaml#/SenderDomainReleaseCounts'
+    integration:
+      type: object
+      description: The integration as workspaces.get shows it, without secrets.
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          example: email
+        enabled:
+          type: boolean
+          description: The switch as it now stands. Absent means on.
+        disabled_reason:
+          type: string
+          description: Why the integration was switched off; empty once it is back on.
+        disabled_at:
+          type: string
+          format: date-time
+          description: When the integration was switched off.
+        disabled_by:
+          type: string
+          description: The ID of the user who switched it off.
+    waiting:
+      type: integer
+      format: int64
+      description: How many of the integration's emails are waiting in the queue — pending, or failed with a retry still to come.
+      example: 41
