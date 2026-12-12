@@ -262,6 +262,70 @@ describe('autoMapColumns: the archive export', () => {
   })
 })
 
+/** Kanga's labels for the fields of a Metabase file (batch1/labels.json), and the fields the page lists with them. */
+const KANGA_FIELDS = [
+  { key: 'email', label: 'Email', required: true },
+  { key: 'first_name', label: 'First Name' },
+  { key: 'last_name', label: 'Last Name' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'country', label: 'Country' },
+  { key: 'state', label: 'State' },
+  { key: 'postcode', label: 'Postcode' },
+  { key: 'custom_string_3', label: 'Self-excluded' },
+  { key: 'custom_string_4', label: 'Marketing allowed' },
+  { key: 'custom_string_5', label: 'Account disabled' },
+  { key: 'custom_string_6', label: 'Archive brand' },
+  { key: 'custom_string_9', label: 'Gender' },
+  { key: 'custom_string_10', label: 'City' },
+  { key: 'custom_number_6', label: 'Archive deposits (A$)' },
+  { key: 'custom_number_7', label: 'Archive deposit count' },
+  { key: 'custom_datetime_6', label: 'Date of birth' },
+  { key: 'custom_json_1', label: 'Tags' }
+]
+const METABASE_NAMES = ['Email', 'First Name', 'Last Name', 'Phone', 'Country', 'State', 'Postcode', 'Self-excluded', 'Marketing allowed', 'Account disabled', 'Archive brand', 'Archive deposits (A$)', 'Archive deposit count', 'Tags']
+const TECHNICAL_NAMES = ['email', 'first_name', 'last_name', 'phone', 'country', 'state', 'postcode', 'custom_string_3', 'custom_string_4', 'custom_string_5', 'custom_string_6', 'custom_number_6', 'custom_number_7', 'custom_json_1']
+const KANGA_MATCH = {
+  email: 0, first_name: 1, last_name: 2, phone: 3, country: 4, state: 5, postcode: 6, custom_string_3: 7, custom_string_4: 8,
+  custom_string_5: 9, custom_string_6: 10, custom_number_6: 11, custom_number_7: 12, custom_json_1: 13
+}
+
+describe('autoMapColumns: the CRM names of the fields, and their technical names', () => {
+  it('matches a file that comes with the CRM names, with Kanga labels', () => {
+    const matched = matchOf(METABASE_NAMES, KANGA_FIELDS)
+    expect(matched).toEqual(Object.fromEntries(Object.entries(KANGA_MATCH).map(([key, at]) => [key, METABASE_NAMES[at]])))
+  })
+
+  it('matches a file that comes with the technical names, to the same fields', () => {
+    const matched = matchOf(TECHNICAL_NAMES, KANGA_FIELDS)
+    expect(matched).toEqual(Object.fromEntries(Object.entries(KANGA_MATCH).map(([key, at]) => [key, TECHNICAL_NAMES[at]])))
+    expect(matchOf(TECHNICAL_NAMES.map((name) => name.toUpperCase()), KANGA_FIELDS)).toHaveProperty('custom_string_3', 'CUSTOM_STRING_3')
+  })
+
+  it('matches the English names and the technical names when the console speaks another language', () => {
+    const german = [
+      { key: 'email', label: 'E-Mail', required: true },
+      { key: 'first_name', label: 'Vorname' },
+      { key: 'last_name', label: 'Nachname' },
+      { key: 'phone', label: 'Telefon' },
+      { key: 'country', label: 'Land' },
+      { key: 'custom_string_8', label: 'Custom String 8' }
+    ]
+    expect(matchOf(['Email', 'First Name', 'Last Name', 'Phone', 'Country'], german)).toEqual({
+      email: 'Email', first_name: 'First Name', last_name: 'Last Name', phone: 'Phone', country: 'Country'
+    })
+    expect(matchOf(['E-Mail', 'Vorname', 'Nachname', 'Telefon', 'Land'], german)).toEqual({
+      email: 'E-Mail', first_name: 'Vorname', last_name: 'Nachname', phone: 'Telefon', country: 'Land'
+    })
+    expect(matchOf(['email', 'first_name', 'custom_string_8'], german)).toEqual({ email: 'email', first_name: 'first_name', custom_string_8: 'custom_string_8' })
+    // A field the workspace has not labelled is "Custom String 8" in English.
+    expect(matchOf(['Email', 'Custom String 8'], german).custom_string_8).toBe('Custom String 8')
+  })
+
+  it('still never matches personal data by itself, whatever Kanga calls the field', () => {
+    expect(matchOf(['Email', 'Gender', 'Date of birth', 'City'], KANGA_FIELDS)).toEqual({ email: 'Email', custom_string_10: 'City' })
+  })
+})
+
 describe('column previews', () => {
   const file = buildImportFile(
     [['email', 'country'], ['a@example.test', ''], ['b@example.test', 'AU'], ['c@example.test', 'NZ']],

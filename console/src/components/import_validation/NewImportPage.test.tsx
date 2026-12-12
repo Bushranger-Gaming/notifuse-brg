@@ -1814,3 +1814,71 @@ describe('NewImportPage: the matching is remembered', () => {
     expect(localStorage.getItem('notifuse.import.matches.ws1') ?? '{}').toBe('{}')
   })
 })
+
+describe('NewImportPage: the CRM names of the fields, never the technical keys', () => {
+  const KANGA = { ...ARCHIVE_LABELS, custom_json_1: 'Tags', custom_string_9: 'Gender', custom_string_10: 'City' }
+
+  it('shows a column named by a technical key by the CRM name, with the key only as the hint on hover', async () => {
+    customLabels = KANGA
+    renderPage()
+    await chooseFile('email,custom_string_3,custom_number_6,custom_string_12\nqa+a@example.test,false,10,x')
+    const row = await screen.findByTestId('match-row-custom_string_3')
+
+    expect(row).toHaveTextContent('Self-excluded')
+    expect(row.textContent).not.toContain('custom_string_3')
+    expect(row.querySelector('[title="custom_string_3"]')).not.toBeNull()
+    expect(within(row).getByRole('combobox')).toHaveAccessibleName('Goes to for the column Self-excluded')
+    expect(chosen('custom_string_3')).toBe('Self-excluded')
+    expect(chosen('custom_number_6')).toBe('Archive deposits (A$)')
+    // A field the workspace has not labelled has its default name, never the key.
+    expect(screen.getByTestId('match-row-custom_string_12')).toHaveTextContent('Custom String 12')
+    expect(screen.getByTestId('match-columns').textContent).not.toMatch(/custom_(string|number)_\d/)
+  })
+
+  it('matches and imports a file that comes with exactly the CRM names, with Kanga labels', async () => {
+    customLabels = KANGA
+    renderPage()
+    const user = await chooseFile(
+      Papa.unparse([
+        ['Email', 'First Name', 'Last Name', 'Phone', 'Country', 'State', 'Postcode', 'Self-excluded', 'Marketing allowed', 'Account disabled', 'Archive brand', 'Archive deposits (A$)', 'Archive deposit count', 'Tags'],
+        ['qa+a@example.test', 'Ava', 'Reed', '0400000000', 'AU', 'QLD', '4000', 'false', 'true', 'false', 'Royal Reels', '1,250.50', '3', '["archive_rr"]']
+      ]),
+      'metabase.csv'
+    )
+    await screen.findByTestId('match-columns')
+
+    expect(screen.getAllByTestId(/^match-row-/)).toHaveLength(14)
+    expect(screen.queryByTestId('folded-columns')).not.toBeInTheDocument()
+    expect(chosen('Tags')).toBe('Tags')
+    expect(chosen('Archive deposits (A$)')).toBe('Archive deposits (A$)')
+    // A column is there for each of the three values the flows need: nothing to set.
+    expect(screen.queryByTestId('fixed-values')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].contacts).toEqual([
+      {
+        email: 'qa+a@example.test', first_name: 'Ava', last_name: 'Reed', phone: '0400000000', country: 'AU', state: 'QLD', postcode: '4000',
+        custom_string_3: 'false', custom_string_4: 'true', custom_string_5: 'false', custom_string_6: 'Royal Reels',
+        custom_number_6: 1250.5, custom_number_7: 3, custom_json_1: ['archive_rr']
+      }
+    ])
+  })
+
+  it('matches the same file written with the technical names to the same fields', async () => {
+    customLabels = KANGA
+    renderPage()
+    await chooseFile(
+      Papa.unparse([
+        ['email', 'first_name', 'custom_string_3', 'custom_string_4', 'custom_string_5', 'custom_number_6', 'custom_json_1'],
+        ['qa+a@example.test', 'Ava', 'false', 'true', 'false', '10', '["x"]']
+      ])
+    )
+    await screen.findByTestId('match-columns')
+    expect(chosen('first_name')).toBe('First Name')
+    expect(chosen('custom_json_1')).toBe('Tags')
+    expect(chosen('custom_string_4')).toBe('Marketing allowed')
+    expect(screen.getAllByTestId(/^match-row-/)).toHaveLength(7)
+    expect(screen.queryByTestId('fixed-values')).not.toBeInTheDocument()
+  })
+})

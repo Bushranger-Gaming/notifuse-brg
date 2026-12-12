@@ -79,7 +79,11 @@ export function MatchColumns({ file, fields, mappings, onChange, asBefore = fals
   const row = (header: string) => {
     const mapped = fieldOf(header)
     const values = firstValues(file, header, 2)
-    const label = t`Goes to for the column ${header}`
+    // A column named by a field's technical key ("custom_string_3") is shown by the CRM's name for it;
+    // the key stays as the hint on hover.
+    const own = header.startsWith('custom_') ? fields.find((field) => field.key === header.trim().toLowerCase()) : undefined
+    const name = own?.label ?? header
+    const label = t`Goes to for the column ${name}`
     return (
       <div
         key={header}
@@ -88,7 +92,7 @@ export function MatchColumns({ file, fields, mappings, onChange, asBefore = fals
       >
         <div className="flex w-full items-center gap-2 text-xs font-semibold leading-[18px] text-[#1e1e1e] md:w-40 md:shrink-0">
           <span className="min-w-0 truncate" title={header}>
-            {header}
+            {name}
           </span>
           {mapped === 'email' ? (
             <span className="rounded border border-solid border-[#ffa39e] bg-[#fff1f0] px-1.5 text-xs font-normal text-[#cf1322] md:hidden">
