@@ -48,11 +48,17 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
     off: <Trans context="Providers card: what to do with a provider's addresses">Off</Trans>
   }
 
+  // The stop of the Microsoft checks is the server's own: shown while the choice is Check, never changed from here.
+  // It says how many wait itself.
+  const stopped = !yahoo && choice === 'check' && waiting.kind === 'ready' && waiting.lane?.stopped === true
+  const lane = waiting.kind === 'ready' ? waiting.lane : undefined
+  const since = lane?.since ? formatDayAndClock(lane.since, timezone) : ''
+
   // What the choice does, in the words of the design. The number is only said when it is known and above zero.
   const lines: string[] = []
   if (choice === 'check') {
     lines.push(t`Addresses are checked before anyone is added.`)
-    if (people) {
+    if (people && !stopped) {
       lines.push(
         t`${plural(people, {
           one: '# person is waiting for their check.',
@@ -80,12 +86,8 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
   const reason = t`Yahoo says yes to every address, so a check tells us nothing.`
   if (yahoo) lines.push(reason)
 
-  // The stop of the Microsoft checks is the server's own: shown while the choice is Check, never changed from here.
   // With nobody waiting there is nothing to warn about.
   const warn = switchingOff && people !== 0
-  const stopped = !yahoo && choice === 'check' && waiting.kind === 'ready' && waiting.lane?.stopped === true
-  const lane = waiting.kind === 'ready' ? waiting.lane : undefined
-  const since = lane?.since ? formatDayAndClock(lane.since, timezone) : ''
 
   return (
     <div className="flex flex-col gap-2.5" data-testid={`provider-${provider}`}>
@@ -104,7 +106,7 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
           value={choice}
           disabled={!isOwner}
           onChange={(event) => onChoose(provider, event.target.value as Choice)}
-          className="flex w-full shrink-0 min-[520px]:w-auto [&_.ant-radio-button-wrapper]:flex-1 [&_.ant-radio-button-wrapper]:text-center"
+          className="!flex !w-full shrink-0 min-[520px]:!w-auto [&_.ant-radio-button-wrapper]:flex-1 [&_.ant-radio-button-wrapper]:text-center"
         >
           {CHOICES.map((value) => {
             const unavailable = value === 'check' && !canCheck(provider)
@@ -193,7 +195,7 @@ export function ProviderChoices({ stored, choices, ...rest }: ProviderChoicesPro
   return (
     <section
       aria-labelledby={headingId}
-      className="mb-6 flex flex-col gap-3 rounded-lg border border-solid border-[#e5e7eb] bg-white p-4"
+      className="mb-6 flex flex-col gap-4 rounded-lg border border-solid border-[#e5e7eb] bg-white p-4"
       data-testid="providers-card"
     >
       <div className="flex flex-col gap-0.5">
@@ -203,16 +205,18 @@ export function ProviderChoices({ stored, choices, ...rest }: ProviderChoicesPro
         <p className={LINE}>{t`What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked.`}</p>
         {rest.isOwner ? null : <p className={`${LINE} font-semibold`}>{t`Only workspace owners can change this.`}</p>}
       </div>
-      {PROVIDERS.map((provider) => (
-        <div key={provider} className="border-0 border-t border-solid border-[#f0f0f0] pt-3 first:border-t-0 first:pt-0">
-          <ProviderRow
-            {...rest}
-            provider={provider}
-            choice={choices[provider]}
-            switchingOff={choices[provider] === 'off' && stored[provider] !== 'off' && rest.isOwner}
-          />
-        </div>
-      ))}
+      <div className="flex flex-col gap-4">
+        {PROVIDERS.map((provider) => (
+          <div key={provider} className="border-0 border-solid border-[#f0f0f0] [&:not(:first-child)]:border-t [&:not(:first-child)]:pt-4">
+            <ProviderRow
+              {...rest}
+              provider={provider}
+              choice={choices[provider]}
+              switchingOff={choices[provider] === 'off' && stored[provider] !== 'off' && rest.isOwner}
+            />
+          </div>
+        ))}
+      </div>
     </section>
   )
 }

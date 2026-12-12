@@ -238,6 +238,8 @@ describe('Providers: the card', () => {
       'They stopped themselves on Sat 12 Dec, 19:52 (Australia/Brisbane), because too many checks got no answer. 5400 people are waiting.'
     )
     expect(notice).toHaveTextContent('A workspace owner can start them again on the page of the import.')
+    // The notice carries the number: there is no second line for the same people.
+    expect(screen.queryByText(/waiting for their check/)).not.toBeInTheDocument()
     // Shown only, and the choice stays on Check; there is no button to restart it here.
     expect(within(notice).queryByRole('button')).not.toBeInTheDocument()
     expect(choiceOf('Microsoft')).toEqual(['Check'])

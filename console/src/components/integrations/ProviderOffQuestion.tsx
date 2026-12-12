@@ -41,6 +41,7 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
       onCancel={onCancel}
       width={480}
       centered
+      closable={false}
       destroyOnHidden
       footer={
         // The same order for the keyboard everywhere; on a narrow screen Pause instead stands on top and Cancel last.
