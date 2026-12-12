@@ -193,6 +193,9 @@ test('saves a new cap, and the row shows it', async ({ page }) => {
   await entry(page, FREE).getByRole('button', { name: /Edit/ }).click()
   const cap = String(1000 + (Date.now() % 900))
   await page.getByLabel('Cap per day').fill(cap)
+  await expect(page.getByTestId('cap-change')).toContainText(
+    `After saving: ${Number(cap).toLocaleString('en-US')}`
+  )
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(entry(page, FREE)).toContainText(Number(cap).toLocaleString('en-US'))
 })

@@ -326,6 +326,7 @@ export function SenderDomainsSettings({
   // it shows there as soon as the list is read again.
   const [editingDomain, setEditingDomain] = useState<string | null>(null)
   const [openedWith, setOpenedWith] = useState<SenderDomainFormValues | null>(null)
+  const typedCap = Form.useWatch('daily_cap', form)
 
   const domains = useMemo(() => data?.sender_domains ?? [], [data])
   const editing = domains.find((view) => view.domain === editingDomain) ?? null
@@ -496,6 +497,19 @@ export function SenderDomainsSettings({
       }
     }
   ]
+
+  // What saving does to the cap, said before it is saved: a wrong digit here stops or floods a
+  // domain.
+  const capChange = () => {
+    if (!editing || typeof typedCap !== 'number') return null
+    const after = typedCap.toLocaleString()
+    if (!editing.has_record) {
+      return t`Now no cap. After saving: ${after} emails a day.`
+    }
+    if (typedCap === openedWith?.daily_cap) return null
+    const before = editing.daily_cap.toLocaleString()
+    return t`Now ${before} emails a day. After saving: ${after}.`
+  }
 
   const poolKindLabel = (pool: SenderDomainPool) =>
     pool.kind === 'automation' ? t`Automation` : t`Broadcast`
@@ -696,6 +710,11 @@ export function SenderDomainsSettings({
               >
                 <InputNumber min={0} precision={0} className="!w-full" />
               </Form.Item>
+              {capChange() && (
+                <p className="!-mt-4 mb-6 font-medium text-[#ad4e00]" data-testid="cap-change">
+                  {capChange()}
+                </p>
+              )}
               <Form.Item
                 name="warmup_day"
                 label={t`Warm-up day`}
