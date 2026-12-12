@@ -83,8 +83,11 @@ func EmailValidationTableDefinitions() []string {
 		// A job's rows in file order (the rows page and the report).
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job ON email_validation_rows (job_id, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job_order ON email_validation_rows (job_id, row_number, id)`,
-		// The live feed: the latest decisions of a job.
-		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_decided ON email_validation_rows (job_id, checked_at DESC) WHERE checked_at IS NOT NULL`,
+		// The live feed: a job's latest activity, newest first - the decided rows and the rows
+		// waiting for their retry (whose checked_at is the time of their first try). The index
+		// carries the id of the tie-break, so the 50 newest are read off its head, never sorted.
+		`DROP INDEX IF EXISTS idx_email_validation_rows_decided`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_feed ON email_validation_rows (job_id, checked_at DESC, id DESC) WHERE checked_at IS NOT NULL`,
 		// The duplicate check at staging: is this address already in a job. A row that was left
 		// alone because the address is already a contact (skipped) does not hold the address: it
 		// was never staged for a check.

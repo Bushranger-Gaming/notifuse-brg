@@ -947,7 +947,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			retryAt = d.RetryAt.UTC()
 		}
 		var checkedAt interface{}
-		if !d.CheckedAt.IsZero() && newState != domain.EmailValidationRowWaiting && newState != domain.EmailValidationRowRetry && newState != domain.EmailValidationRowCancelled && newState != domain.EmailValidationRowSkipped {
+		if !d.CheckedAt.IsZero() && newState != domain.EmailValidationRowWaiting && newState != domain.EmailValidationRowCancelled && newState != domain.EmailValidationRowSkipped {
 			checkedAt = d.CheckedAt.UTC()
 		}
 		contactClause := ""

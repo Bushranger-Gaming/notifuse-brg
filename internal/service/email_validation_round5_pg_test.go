@@ -120,3 +120,39 @@ func TestEmailValidation_TheWorkerAsksAgainAtTheIntegrationsPaceAndItsSuccessCle
 	require.NotNil(t, status.Validator.Reachable)
 	assert.True(t, *status.Validator.Reachable)
 }
+
+// C2: a row waiting for its retry is in the live feed, in state retry, stamped with the time of
+// its first try, and the feed reads newest activity first.
+func TestEmailValidation_TheLiveFeedHoldsRowsWaitingForTheirRetry(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("retrying", "safe1@example.test", "unknown1@example.test", "safe2@example.test")
+	b.run(20, 20*time.Second, func() bool {
+		return b.rowState(res.JobID, "safe2@example.test").State == domain.EmailValidationRowPassed
+	})
+	require.Equal(t, domain.EmailValidationRowRetry, b.rowState(res.JobID, "unknown1@example.test").State)
+
+	feed, err := b.svc.Feed(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	require.Len(t, feed, 3)
+	byEmail := map[string]domain.EmailValidationFeedEntry{}
+	for _, e := range feed {
+		byEmail[e.Email] = e
+	}
+	retry := byEmail["unknown1@example.test"]
+	assert.Equal(t, domain.EmailValidationRowRetry, retry.State)
+	require.NotNil(t, retry.CheckedAt, "the time of the first try")
+	firstTry, ok := b.probe.ask("unknown1@example.test")
+	require.True(t, ok)
+	assert.True(t, retry.CheckedAt.Equal(firstTry.at), "stamped with the first try: %v vs %v", retry.CheckedAt, firstTry.at)
+	for i := 1; i < len(feed); i++ {
+		assert.False(t, feed[i].CheckedAt.After(*feed[i-1].CheckedAt), "newest activity first")
+	}
+	assert.True(t, feed[0].CheckedAt.After(*retry.CheckedAt) || feed[0].Email == retry.Email)
+
+	// The retry decides the row: it leaves the state and its time becomes the decision's.
+	b.run(200, 30*time.Second, func() bool { return b.rowState(res.JobID, "unknown1@example.test").State != domain.EmailValidationRowRetry })
+	decided := b.rowState(res.JobID, "unknown1@example.test")
+	assert.NotEqual(t, domain.EmailValidationRowRetry, decided.State)
+	require.NotNil(t, decided.CheckedAt)
+	assert.True(t, decided.CheckedAt.After(*retry.CheckedAt))
+}

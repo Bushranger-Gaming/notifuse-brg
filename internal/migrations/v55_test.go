@@ -69,7 +69,7 @@ func TestV55Migration_IsIdempotentAndTouchesNothingThatExists(t *testing.T) {
 	}
 	// The polled queries rest on these partial indexes: the claims of each kind of work, the live
 	// feed and the duplicate check.
-	for _, index := range []string{"idx_email_validation_rows_staged_order", "idx_email_validation_rows_probe_order", "idx_email_validation_rows_approved_order", "idx_email_validation_rows_job_order", "idx_email_validation_rows_decided", "idx_email_validation_rows_email_held"} {
+	for _, index := range []string{"idx_email_validation_rows_staged_order", "idx_email_validation_rows_probe_order", "idx_email_validation_rows_approved_order", "idx_email_validation_rows_job_order", "idx_email_validation_rows_feed", "idx_email_validation_rows_email_held"} {
 		assert.Contains(t, joined, "CREATE INDEX IF NOT EXISTS "+index)
 	}
 	// No table that existed before v55 is touched, and no trigger function is regenerated: an
@@ -87,7 +87,7 @@ func TestV55Migration_IsIdempotentAndTouchesNothingThatExists(t *testing.T) {
 			continue
 		}
 		if strings.Contains(statement, "DROP ") {
-			assert.Regexp(t, `^DROP INDEX IF EXISTS idx_email_validation_rows_(staged|probe|approved|email)$`, statement, "only an earlier index of the pipeline's own rows may be dropped")
+			assert.Regexp(t, `^DROP INDEX IF EXISTS idx_email_validation_rows_(staged|probe|approved|email|decided)$`, statement, "only an earlier index of the pipeline's own rows may be dropped")
 		}
 	}
 	for _, statement := range statements {

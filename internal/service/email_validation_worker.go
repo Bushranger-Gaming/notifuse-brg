@@ -608,7 +608,8 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// and is asked again later, without using up its retry.
 			d.State = domain.EmailValidationRowRetry
 			retryAt := at.Add(time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute)
-			d.RetryAt, d.CheckedAt = &retryAt, time.Time{}
+			// CheckedAt stays: the time of this try is what the live feed shows for a retry.
+			d.RetryAt = &retryAt
 			d.Reason = "The checker asked no mailbox about this address; it will be tried again"
 			break
 		}
@@ -638,7 +639,6 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			retryAt := at.Add(time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute)
 			d.State, d.RetryAt = domain.EmailValidationRowRetry, &retryAt
 			d.Reason = "The mail server gave no answer; asking again later"
-			d.CheckedAt = time.Time{}
 			break
 		}
 		if rejected {
