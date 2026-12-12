@@ -50,7 +50,7 @@ describe('ImportValidationLayout', () => {
     renderLayout()
 
     expect(screen.getByRole('heading', { level: 1, name: 'Import and validation' })).toBeInTheDocument()
-    expect(screen.getByText('Add contacts from a file. Cold imports check every address before it goes into a list.')).toBeInTheDocument()
+    expect(screen.getByText('Add contacts from a file. Cold imports check addresses before they go into a list, except at a provider whose checks are off.')).toBeInTheDocument()
     expect(await screen.findByTestId('validator-chip')).toBeInTheDocument()
 
     const nav = screen.getByRole('navigation', { name: 'Import and validation sections' })

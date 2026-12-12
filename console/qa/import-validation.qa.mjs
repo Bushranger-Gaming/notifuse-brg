@@ -469,7 +469,7 @@ async function main() {
         // The dry run is the server's own answer: nothing of this file is staged yet.
         check(
           `[${width}] ${label}: the dry run split is the server's answer`,
-          (await page.getByTestId('this-import').innerText()).includes('5 addresses will be checked')
+          (await page.getByTestId('this-import').innerText()).includes('5 people are new.')
         )
         if (mode === 'unreachable') {
           await page.getByTestId('mode-warm').click()
@@ -761,8 +761,10 @@ async function main() {
       const text = await page.getByTestId('duplicate-notices').innerText()
       check(`[${width}] the real dry run says 4 of 6 addresses are already in an import`, text.includes('4 of 6 addresses are already in an import'), text.replace(/\s+/g, ' ').slice(0, 120))
       await shot(page, '30-new-import-already-in-job', width, { settle: 800 })
-      await page.getByRole('radio', { name: /Import all 6 anyway/ }).click()
-      check(`[${width}] choosing Import all anyway is reflected on Start`, (await page.getByTestId('start-import').innerText()).includes('(6 addresses)'))
+      await page.getByRole('radio', { name: /Import all anyway/ }).click()
+      // The server is asked again with the flag; its new_rows is what Start says (the six, none of them a contact or suppressed).
+      await page.waitForFunction(() => document.querySelector('[data-testid=start-import]')?.textContent?.includes('(6 addresses)'), null, { timeout: 20000 })
+      check(`[${width}] choosing Import all anyway is reflected on Start, from the server's own answer for it`, (await page.getByTestId('start-import').innerText()).includes('(6 addresses)'))
       await context.close()
     }
     // The same file again: the real server finds it by content.

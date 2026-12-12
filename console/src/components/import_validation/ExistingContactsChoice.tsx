@@ -40,19 +40,19 @@ export function ExistingContactsChoice({ value, onChange, several = false, noLis
           'skip',
           t`Skip them (recommended)`,
           noList
-            ? t`They are left alone: not checked and not changed. Only new people are checked.`
+            ? t`They are left alone: not checked and not changed. Only new people go through the checks.`
             : several
-              ? t`They are left alone: not checked, not changed and not added to the lists. Only new people are checked.`
-              : t`They are left alone: not checked, not changed and not added to the list. Only new people are checked.`
+              ? t`They are left alone: not checked, not changed and not added to the lists. Only new people go through the checks.`
+              : t`They are left alone: not checked, not changed and not added to the list. Only new people go through the checks.`
         )}
         {option(
           'update',
           t`Update them`,
           noList
-            ? t`They go through the same steps as new people: checked and updated from the file.`
+            ? t`They go through the same steps as new people and are updated from the file.`
             : several
-              ? t`They go through the same steps as new people: checked, updated from the file and added to the lists.`
-              : t`They go through the same steps as new people: checked, updated from the file and added to the list.`
+              ? t`They go through the same steps as new people, are updated from the file and added to the lists.`
+              : t`They go through the same steps as new people, are updated from the file and added to the list.`
         )}
       </div>
     </section>
