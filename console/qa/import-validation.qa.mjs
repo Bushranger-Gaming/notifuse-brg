@@ -923,6 +923,9 @@ async function main() {
         if (!reachable) await sleep(1500)
       }
       check('the validator answers (the container\'s own Reacher), so a cold import can start', reachable)
+      // A provider whose checks are off adds its people as "not checked" only once the worker has seen it off for five minutes
+      // (the server's grace): a first job makes it look now, and the import below waits for the grace to pass.
+      await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'verified', verified_name: 'grace-start.csv', import_all_anyway: true, contacts: [{ email: 'qa+grace0001@yahoo.com' }] })
 
       const SIZE = 463
       const NOT_MARKETABLE = 172
@@ -1028,12 +1031,13 @@ async function main() {
       }
       // Wait for the job to finish, then read the stored contacts back.
       let job
-      for (let i = 0; i < 120; i++) {
+      // The five minutes of the off grace may still have to pass: wait for up to 12 minutes.
+      for (let i = 0; i < 144; i++) {
         job = (await api('GET', `/api/emailValidation.job?workspace_id=${WS}&job_id=${jobId}`)).job
         if (job && ['finished', 'failed', 'cancelled'].includes(job.state)) break
-        await sleep(1500)
+        await sleep(5000)
       }
-      check('the import finishes on the real server', job?.state === 'finished', JSON.stringify({ state: job?.state, counts: job?.counts }))
+      check('the import finishes on the real server', job?.state === 'finished', JSON.stringify({ state: job?.state, waiting: job?.waiting_reason, counts: job?.counts }))
       const byEmail = async (email) => raw('GET', `/api/contacts.getByEmail?workspace_id=${WS}&email=${encodeURIComponent(email)}`)
       const first = await byEmail('qa+arc0173@yahoo.com')
       const c = first.json.contact || {}
@@ -1110,7 +1114,7 @@ async function main() {
         const { context, page } = await newPage(browser, width)
         await open(page, `${BASE}/console/workspace/${WS}/contacts`, '[data-testid=nav-menu-button], .ant-menu')
         await page.getByRole('button', { name: 'CSV' }).hover()
-        await page.locator('.ant-dropdown').getByRole('menuitem', { name: 'Import', exact: true }).click()
+        await page.locator('.ant-dropdown-menu-item', { hasText: 'Import' }).click()
         await page.waitForSelector('[data-testid=new-import-page]', { timeout: 20000 })
         check('the Import entry of the Contacts page opens the start page, not the old drawer', page.url().endsWith('/contacts/import/new') && (await page.locator('.ant-drawer-open').count()) === 0, page.url())
         await page.goto(`${areaUrl('/new')}?list=qaplayers`, { waitUntil: 'domcontentloaded' })
