@@ -30,10 +30,15 @@ const (
 // day. One pass for a workspace does these, each safe to repeat and safe with several workers
 // (every write is a conditional update or the claim of a key):
 //
-//  1. Once a Brisbane day, a domain whose warm-up is on is judged on the day before (the rules of
+//  1. At Brisbane midnight every domain still in held_gate goes back to active (the bounce stop
+//     of yesterday is over). It can stop again today.
+//  2. Once a Brisbane day, a domain whose warm-up is on is judged on the day before (the rules of
 //     crm_warmup.py's decide(): a clean day grows, a moderate miss holds, a bad day steps back
 //     one, day 1 cannot step back), reading its deferrals and block codes from the feedback source
 //     the domain declares and from no other.
+//  3. A domain whose hard bounces of today have reached its threshold, with at least the minimum
+//     volume sent, is held in held_gate with the reason in plain words. A stop never changes the
+//     warm-up day, and never touches a hold someone else made.
 type SenderWarmupEngine struct {
 	workspaceRepo domain.WorkspaceRepository
 	domains       domain.SenderDomainRepository
@@ -125,11 +130,27 @@ func (e *SenderWarmupEngine) RunAll(ctx context.Context) {
 func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID string, now time.Time) error {
 	today := domain.BrisbaneDay(now)
 
+	// First, because a domain stopped yesterday must be sending again before today's bounces
+	// are looked at: the new day starts clean.
+	resumed, err := e.warmup.ResumeGateHolds(ctx, workspaceID, today, now)
+	if err != nil {
+		return err
+	}
+	for _, one := range resumed {
+		if one.State == domain.SenderDomainStateActive {
+			e.emit(workspaceID, SenderWarmupEventResumed, one.Domain, "Sender domain sending again (new day)", nil)
+		}
+	}
+
 	records, err := e.domains.List(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	return e.judgeDay(ctx, workspaceID, records, today, now)
+	judged := e.judgeDay(ctx, workspaceID, records, today, now)
+	if err := e.stopCheck(ctx, workspaceID, records, today, now); err != nil && judged == nil {
+		return err
+	}
+	return judged
 }
 
 // emit writes the one structured log line of a change: the workspace and the domain, what
