@@ -44,7 +44,7 @@ func set(v map[string]any, value any, path ...string) {
 func TestParseResult_RecordedSafeReply(t *testing.T) {
 	data, err := os.ReadFile("testdata/safe.json")
 	require.NoError(t, err)
-	got, err := ParseResult(data)
+	got, err := ParseResult(data, MethodSmtp)
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeSafe, got.Outcome)
 	assert.Empty(t, got.SubReasons)
@@ -57,7 +57,7 @@ func TestParseResult_RecordedSafeReply(t *testing.T) {
 func TestParseResult_RecordedInvalidReplyMadeNoSMTPAttempt(t *testing.T) {
 	data, err := os.ReadFile("testdata/invalid-skipped.json")
 	require.NoError(t, err)
-	got, err := ParseResult(data)
+	got, err := ParseResult(data, MethodSmtp)
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeInvalid, got.Outcome)
 	assert.Equal(t, []string{SubNoMX}, got.SubReasons)
@@ -116,7 +116,7 @@ func TestParseResult_MapsEveryVerdictAndKeepsTheSubReasons(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v := fixture(t, "safe.json")
 			tc.mutate(v)
-			got, err := ParseResult(encode(t, v))
+			got, err := ParseResult(encode(t, v), MethodSmtp)
 			require.NoError(t, err)
 			assert.Equal(t, tc.outcome, got.Outcome)
 			assert.Equal(t, tc.subs, got.SubReasons)
@@ -130,7 +130,7 @@ func TestParseResult_MapsEveryVerdictAndKeepsTheSubReasons(t *testing.T) {
 
 func TestParseResult_RefusesAReplyThatIsNotAVerdict(t *testing.T) {
 	for _, body := range []string{``, `<html>login</html>`, `{}`, `{"is_reachable":null}`, `[]`} {
-		_, err := ParseResult([]byte(body))
+		_, err := ParseResult([]byte(body), MethodSmtp)
 		assert.Error(t, err, body)
 	}
 }
@@ -181,7 +181,7 @@ func TestClient_SendsTheAccessTokenOnEveryCall(t *testing.T) {
 	defer server.Close()
 
 	client := &Client{BaseURL: server.URL + "/", AccessClientID: "id-123.access", AccessClientSecret: "s3cret-value"}
-	got, err := client.Check(context.Background(), "qa+safe@example.test")
+	got, err := client.Check(context.Background(), "qa+safe@example.test", SMTPMethods())
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeSafe, got.Outcome)
 
@@ -236,7 +236,7 @@ func TestClient_RefusedTokenIsAccessRejected(t *testing.T) {
 			_, _ = w.Write([]byte("<html>Forbidden</html>"))
 		}))
 		client := &Client{BaseURL: server.URL, AccessClientID: "id", AccessClientSecret: "secret"}
-		_, err := client.Check(context.Background(), "qa@example.test")
+		_, err := client.Check(context.Background(), "qa@example.test", SMTPMethods())
 		assert.ErrorIs(t, err, ErrAccessRejected, status)
 		_, err = client.Ping(context.Background())
 		assert.ErrorIs(t, err, ErrAccessRejected, status)
@@ -258,7 +258,7 @@ func TestClient_RedirectToALoginPageIsAccessRejectedAndNotFollowed(t *testing.T)
 	}))
 	defer server.Close()
 
-	_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test")
+	_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
 	assert.ErrorIs(t, err, ErrAccessRejected)
 	assert.False(t, followed)
 }
@@ -266,7 +266,7 @@ func TestClient_RedirectToALoginPageIsAccessRejectedAndNotFollowed(t *testing.T)
 func TestClient_ServerErrorsAreNotAnswers(t *testing.T) {
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusNotFound} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
-		_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test")
+		_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
 		var statusErr *StatusError
 		require.ErrorAs(t, err, &statusErr, status)
 		assert.Equal(t, status, statusErr.Code)
@@ -283,14 +283,14 @@ func TestClient_AnEndpointThatIsNotReacherIsNotAVersion(t *testing.T) {
 
 func TestClient_BadEndpointAndUnreachableHost(t *testing.T) {
 	for _, base := range []string{"", "not a url", "ftp://host", "http://"} {
-		_, err := (&Client{BaseURL: base}).Check(context.Background(), "qa@example.test")
+		_, err := (&Client{BaseURL: base}).Check(context.Background(), "qa@example.test", SMTPMethods())
 		assert.ErrorIs(t, err, ErrBadEndpoint, base)
 	}
 	// Nothing listens on a closed server's port: a transport error, carrying neither the address nor the token.
 	server := httptest.NewServer(http.NotFoundHandler())
 	url := server.URL
 	server.Close()
-	_, err := (&Client{BaseURL: url, AccessClientID: "id", AccessClientSecret: "topsecret"}).Check(context.Background(), "qa+leak@example.test")
+	_, err := (&Client{BaseURL: url, AccessClientID: "id", AccessClientSecret: "topsecret"}).Check(context.Background(), "qa+leak@example.test", SMTPMethods())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "qa+leak")
 	assert.NotContains(t, err.Error(), "topsecret")
@@ -309,32 +309,170 @@ func TestClient_TimeoutEndsTheCall(t *testing.T) {
 	defer close(release)
 
 	started := time.Now()
-	_, err := (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test")
+	_, err := (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test", SMTPMethods())
 	require.Error(t, err)
 	assert.Less(t, time.Since(started), 3*time.Second)
 }
 
 // Reacher's default for consumer Microsoft and Yahoo mailboxes is a browser on the provider's
-// password-reset page. No request may leave without forbidding it, whoever the address is with.
-func TestCheckRequest_AlwaysForbidsTheBrowserMethods(t *testing.T) {
+// password-reset page. No request may leave without BOTH methods named, whatever the settings
+// chose: the probe's own default can never silently apply.
+func TestCheckRequest_AlwaysNamesBothMethods(t *testing.T) {
 	for _, email := range []string{"a@hotmail.com", "a@outlook.com", "a@yahoo.com", "a@btinternet.com", "a@example.test", ""} {
-		body, err := json.Marshal(newCheckRequest(email))
+		body, err := json.Marshal(newCheckRequest(email, SMTPMethods()))
 		require.NoError(t, err)
 		var sent map[string]string
 		require.NoError(t, json.Unmarshal(body, &sent))
 		assert.Equal(t, map[string]string{"to_email": email, "hotmailb2c_verif_method": "Smtp", "yahoo_verif_method": "Smtp"}, sent)
 	}
+	// The browser request names the browser for Microsoft and SMTP for Yahoo, both explicitly.
+	body, err := json.Marshal(newCheckRequest("a@hotmail.com", BrowserMethodsForMicrosoft()))
+	require.NoError(t, err)
+	var sent map[string]string
+	require.NoError(t, json.Unmarshal(body, &sent))
+	assert.Equal(t, map[string]string{"to_email": "a@hotmail.com", "hotmailb2c_verif_method": "Headless", "yahoo_verif_method": "Smtp"}, sent)
 }
 
-func TestParseResult_RefusesAnAnswerFoundWithABrowser(t *testing.T) {
+// An answer found by a method the request did not choose is ErrUnexpectedMethod, whoever the
+// address is with; "Skipped" asked no mailbox and is never that fault. The chosen method is the
+// call's own: a Headless answer is right for the browser request and a fault for the SMTP one.
+func TestParseResult_RefusesAnAnswerFoundByAMethodNotChosen(t *testing.T) {
 	reply := func(method string) []byte {
 		return []byte(`{"is_reachable":"safe","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":true},"debug":{"smtp":{"verif_method":{"type":"` + method + `"}}}}`)
 	}
 	for _, method := range []string{"Headless", "Api", "SomethingNew"} {
-		_, err := ParseResult(reply(method))
-		assert.ErrorIs(t, err, ErrBrowserMethod, method)
+		_, err := ParseResult(reply(method), MethodSmtp)
+		assert.ErrorIs(t, err, ErrUnexpectedMethod, method)
 	}
-	result, err := ParseResult(reply("Smtp"))
+	for _, method := range []string{"Smtp", "Api", "SomethingNew"} {
+		if method == "Smtp" {
+			continue
+		}
+		_, err := ParseResult(reply(method), MethodHeadless)
+		assert.ErrorIs(t, err, ErrUnexpectedMethod, method)
+	}
+	result, err := ParseResult(reply("Smtp"), MethodSmtp)
 	require.NoError(t, err)
 	assert.Equal(t, OutcomeSafe, result.Outcome)
+	result, err = ParseResult(reply("Headless"), MethodHeadless)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeSafe, result.Outcome)
+	// Skipped (no mailbox was asked) and a reply that names no method are read, not refused.
+	result, err = ParseResult(reply("Skipped"), MethodSmtp)
+	require.NoError(t, err)
+	assert.True(t, result.Skipped())
+	assert.False(t, result.SMTPAttempted)
+	result, err = ParseResult(reply(""), MethodSmtp)
+	require.NoError(t, err)
+	assert.False(t, result.Skipped())
+}
+
+// A browser request runs in the web lane and carries its header; an SMTP request does not.
+func TestClient_OnlyTheBrowserRequestCarriesTheWebLaneHeader(t *testing.T) {
+	data, err := os.ReadFile("testdata/safe.json")
+	require.NoError(t, err)
+	browserReply := bytesOrDie(t, data, "Headless")
+
+	rec := &capture{}
+	server := httptest.NewServer(rec.handler(t, browserReply))
+	defer server.Close()
+
+	client := &Client{BaseURL: server.URL}
+	_, err = client.Check(context.Background(), "qa+ms@hotmail.example", BrowserMethodsForMicrosoft())
+	require.NoError(t, err)
+	rec.mu.Lock()
+	assert.Equal(t, "web", rec.headers.Get(HeaderProbeLane))
+	rec.mu.Unlock()
+
+	rec2 := &capture{}
+	smtp := httptest.NewServer(rec2.handler(t, data))
+	defer smtp.Close()
+	_, err = (&Client{BaseURL: smtp.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	require.NoError(t, err)
+	rec2.mu.Lock()
+	assert.Empty(t, rec2.headers.Get(HeaderProbeLane))
+	rec2.mu.Unlock()
+}
+
+// The probe's own trouble is carried on the result, never as a verdict-changing word: a browser
+// that crashed (HeadlessError) or a mail server it could not reach.
+func TestParseResult_CarriesTheProbersOwnTrouble(t *testing.T) {
+	crashed := []byte(`{"is_reachable":"unknown","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":false},"debug":{"smtp":{"verif_method":{"type":"Headless"},"error":{"type":"HeadlessError"}}}}`)
+	got, err := ParseResult(crashed, MethodHeadless)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeUnknown, got.Outcome)
+	assert.Equal(t, ProberTroubleHeadless, got.ProberTrouble)
+
+	noConnect := []byte(`{"is_reachable":"unknown","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":false},"debug":{"smtp":{"verif_method":{"type":"Smtp"}}}}`)
+	got, err = ParseResult(noConnect, MethodSmtp)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeUnknown, got.Outcome)
+	assert.Equal(t, ProberTroubleNoConnect, got.ProberTrouble)
+
+	// A verdict the probe did reach is not "trouble", even with sub-reasons.
+	fine := []byte(`{"is_reachable":"risky","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":true,"is_catch_all":true},"debug":{"smtp":{"verif_method":{"type":"Smtp"}}}}`)
+	got, err = ParseResult(fine, MethodSmtp)
+	require.NoError(t, err)
+	assert.Empty(t, got.ProberTrouble)
+}
+
+// The checker's own gate being full is 429 with an optional Retry-After in seconds.
+func TestClient_RateLimitedAnswersCarryRetryAfter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "17")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	var statusErr *StatusError
+	require.ErrorAs(t, err, &statusErr)
+	assert.True(t, statusErr.RateLimited())
+	assert.Equal(t, 17*time.Second, statusErr.RetryAfter)
+}
+
+// 524 and 504 are Cloudflare or a proxy cutting the request while it waited on the mail server:
+// a timeout of this address's check, not an endpoint that is down.
+func TestClient_GatewayTimeoutsAreTimeouts(t *testing.T) {
+	for _, status := range []int{524, http.StatusGatewayTimeout} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
+		assert.ErrorIs(t, err, ErrTimedOut, status)
+		server.Close()
+	}
+}
+
+// bytesOrDie returns the recorded reply with its verif method replaced.
+func bytesOrDie(t *testing.T, data []byte, method string) []byte {
+	t.Helper()
+	var v map[string]any
+	require.NoError(t, json.Unmarshal(data, &v))
+	set(v, method, "debug", "smtp", "verif_method", "type")
+	return encode(t, v)
+}
+
+// D21 (g): the answer is judged against the method the request chose for the address's OWN provider
+// family: a Yahoo address asked by the browser (Yahoo: Headless) that comes back from the browser is
+// the right method, not a fault; and the same reply for a Hotmail address, asked by SMTP, still is.
+func TestClient_CheckJudgesTheMethodOfTheAddressesOwnFamily(t *testing.T) {
+	reply := []byte(`{"is_reachable":"safe","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":true},"debug":{"smtp":{"verif_method":{"type":"Headless"}}}}`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(reply)
+	}))
+	defer server.Close()
+	client := &Client{BaseURL: server.URL}
+	browserForYahoo := CheckMethods{HotmailB2C: MethodSmtp, Yahoo: MethodHeadless}
+
+	got, err := client.Check(context.Background(), "someone@yahoo.com", browserForYahoo)
+	require.NoError(t, err, "a Headless Yahoo request answered by the browser is judged right")
+	assert.Equal(t, OutcomeSafe, got.Outcome)
+	_, err = client.Check(context.Background(), "someone@hotmail.com", browserForYahoo)
+	assert.ErrorIs(t, err, ErrUnexpectedMethod, "a Hotmail address was asked by SMTP: the browser answering is the fault")
+	_, err = client.Check(context.Background(), "someone@yahoo.com", SMTPMethods())
+	assert.ErrorIs(t, err, ErrUnexpectedMethod, "and a Yahoo address asked by SMTP likewise")
+	for email, want := range map[string]bool{
+		"a@yahoo.com": true, "a@YAHOO.com.au": true, "a@ymail.com": true, "a@aol.com": true, "a@yahoo.co.uk": true,
+		"a@hotmail.com": false, "a@gmail.com": false, "a@notyahoo.com": false, "a@yahoo.example.test": false, "nothing": false,
+	} {
+		assert.Equal(t, want, YahooFamily(email), email)
+	}
 }

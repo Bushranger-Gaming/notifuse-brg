@@ -2811,14 +2811,24 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		// console never holds the secret, so a blank field means "keep the stored one".
 		if req.EmailValidationSettings != nil {
 			updatedIntegration.EmailValidationSettings = req.EmailValidationSettings
+			// What the save does not name (the settings per provider, the Microsoft limits, the
+			// control inbox) is kept as it is stored.
+			updatedIntegration.EmailValidationSettings.KeepUnnamedFrom(existingIntegration.EmailValidationSettings)
 			// Clearing the client id too is how a probe is moved off Cloudflare Access: the old
 			// secret then goes with it.
 			if req.EmailValidationSettings.AccessClientSecret == "" &&
 				req.EmailValidationSettings.EncryptedAccessClientSecret == "" &&
 				strings.TrimSpace(req.EmailValidationSettings.AccessClientID) != "" &&
 				existingIntegration.EmailValidationSettings != nil {
-				updatedIntegration.EmailValidationSettings.EncryptedAccessClientSecret =
-					existingIntegration.EmailValidationSettings.EncryptedAccessClientSecret
+				stored := existingIntegration.EmailValidationSettings
+				// The stored secret is only kept while the endpoint address is the stored one: a
+				// saved host, scheme or port that differs must not be handed the stored token.
+				if stored.EncryptedAccessClientSecret != "" &&
+					domain.EmailValidationEndpointChanged(stored.EndpointURL, req.EmailValidationSettings.EndpointURL) {
+					s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).Warn("Email validation update refused: the endpoint address changed and the access secret was left blank")
+					return domain.NewValidationError(domain.EmailValidationSecretRequiredMessage)
+				}
+				updatedIntegration.EmailValidationSettings.EncryptedAccessClientSecret = stored.EncryptedAccessClientSecret
 			}
 		} else {
 			updatedIntegration.EmailValidationSettings = existingIntegration.EmailValidationSettings

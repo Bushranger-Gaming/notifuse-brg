@@ -62,6 +62,10 @@ type Result struct {
 	Source string `json:"source"`
 	// Free is true when the domain is a free mailbox provider (informational: no rule rejects on it).
 	Free bool `json:"free,omitempty"`
+	// MXHosts are the mail-exchanger host names DNS answered for the domain, from this check's
+	// own lookup (no second lookup happens anywhere): a caller tells a provider's hosted domains
+	// apart by them. Empty when the domain has no MX records or was not looked up.
+	MXHosts []string `json:"-"`
 }
 
 // Invalid reports whether the address must not be imported.

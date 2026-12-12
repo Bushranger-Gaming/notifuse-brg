@@ -14,8 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,6 +67,37 @@ type Result struct {
 	Suggestion string
 	// ReacherVersion is the probe's own version, for the operator.
 	ReacherVersion string
+	// VerifMethod is the method the probe says it used ("Smtp", "Headless", "Skipped" or empty).
+	VerifMethod string
+	// ProberTrouble says the PROBE could not judge the mailbox: its own browser crashed
+	// (ProberTroubleHeadless) or it could not reach the mailbox's server (ProberTroubleNoConnect).
+	// Such an answer is never a verdict in any group.
+	ProberTrouble string
+}
+
+// The probe's own troubles, Result.ProberTrouble.
+const (
+	ProberTroubleHeadless  = "headless"
+	ProberTroubleNoConnect = "no_connect"
+)
+
+// Skipped reports whether the probe asked no mailbox at all (verif_method "Skipped": the domain
+// has no mail server, or the address cannot be parsed). The answer is never a verdict about the
+// mailbox; whether it may be a reject is the caller's to decide, from its own DNS facts.
+func (r Result) Skipped() bool { return strings.EqualFold(r.VerifMethod, "Skipped") }
+
+// outcomeOf reads Reacher's is_reachable word.
+func outcomeOf(reachable string) Outcome {
+	switch Outcome(strings.ToLower(reachable)) {
+	case OutcomeSafe:
+		return OutcomeSafe
+	case OutcomeRisky:
+		return OutcomeRisky
+	case OutcomeInvalid:
+		return OutcomeInvalid
+	default:
+		return OutcomeUnknown
+	}
 }
 
 // Detail is the sub-reasons as one comma-separated string, the form stored next to a row.
@@ -77,17 +111,32 @@ var (
 	// ErrAccessRejected: the endpoint answered 401 or 403, or redirected to a login page. The
 	// Cloudflare Access service token is missing, wrong or expired.
 	ErrAccessRejected = errors.New("access token rejected")
-	// ErrBrowserMethod: the probe said it used a browser (or a provider's web API) on the address
-	// although every request forbids it. The answer is thrown away and the caller must stop asking.
-	ErrBrowserMethod = errors.New("the probe used a browser method that is not allowed")
+	// ErrUnexpectedMethod: the probe said it verified the mailbox by a method the request did
+	// not choose for that address (Reacher's default for consumer Microsoft and Yahoo is a
+	// headless browser that types the address into the provider's password-reset page). The
+	// answer is thrown away, nothing in it is a verdict, and the caller must stop asking until
+	// a person has looked (a successful Test connection).
+	ErrUnexpectedMethod = errors.New("the probe used a verification method that was not chosen")
 	// ErrBadEndpoint: the configured endpoint is not a usable http(s) URL.
 	ErrBadEndpoint = errors.New("the endpoint URL is not valid")
+	// ErrTimedOut: this address's check did not answer in time (the call's own deadline, or
+	// Cloudflare cutting it with 524/504). Not a verdict, and not proof the endpoint is down.
+	ErrTimedOut = errors.New("the probe did not answer in time")
 )
 
 // StatusError is a response that is not an answer: a 5xx, a 429, or any other status.
-type StatusError struct{ Code int }
+type StatusError struct {
+	Code int
+	// RetryAfter is a 429's own word for how long to wait: the checker's own gate is full, the
+	// SAME address is asked again after this long (30 s when it says nothing).
+	RetryAfter time.Duration
+}
 
 func (e *StatusError) Error() string { return fmt.Sprintf("the probe answered HTTP %d", e.Code) }
+
+// RateLimited reports the checker's own gate is full (HTTP 429): never a verdict, never a
+// failure, never a use of the retry - the same address is asked again after a wait.
+func (e *StatusError) RateLimited() bool { return e.Code == http.StatusTooManyRequests }
 
 // Header names the Cloudflare Access service token travels in.
 const (
@@ -138,7 +187,7 @@ func (c *Client) endpoint(path string) (string, error) {
 	return strings.TrimRight(parsed.String(), "/") + path, nil
 }
 
-func (c *Client) do(ctx context.Context, method, path string, body []byte, timeout time.Duration) (int, []byte, error) {
+func (c *Client) do(ctx context.Context, method, path string, body []byte, timeout time.Duration, extraHeaders map[string]string) (int, []byte, error) {
 	target, err := c.endpoint(path)
 	if err != nil {
 		return 0, nil, err
@@ -162,11 +211,17 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, timeo
 		req.Header.Set(HeaderAccessClientID, c.AccessClientID)
 		req.Header.Set(HeaderAccessClientSecret, c.AccessClientSecret)
 	}
+	for name, value := range extraHeaders {
+		req.Header.Set(name, value)
+	}
 
 	resp, err := c.client().Do(req)
 	if err != nil {
 		// url.Error carries the URL (no credential: the token is a header) and the cause; the
 		// address is in the body and never in either.
+		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+			return 0, nil, ErrTimedOut
+		}
 		return 0, nil, fmt.Errorf("the probe could not be reached: %w", sanitize(err))
 	}
 	defer resp.Body.Close()
@@ -179,10 +234,30 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, timeo
 		return resp.StatusCode, nil, ErrAccessRejected
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		return resp.StatusCode, nil, ErrAccessRejected
+	case resp.StatusCode == 524 || resp.StatusCode == http.StatusGatewayTimeout:
+		// Cloudflare (524) or a proxy (504) cut the request while the probe waited on the mail
+		// server: a timeout of this address's check, not an endpoint that is down.
+		return resp.StatusCode, nil, ErrTimedOut
 	case resp.StatusCode != http.StatusOK:
-		return resp.StatusCode, nil, &StatusError{Code: resp.StatusCode}
+		return resp.StatusCode, nil, &StatusError{Code: resp.StatusCode, RetryAfter: retryAfter(resp)}
 	}
 	return resp.StatusCode, data, nil
+}
+
+// isTimeout reports a transport error that is a timeout at heart (net.Error with Timeout).
+func isTimeout(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// retryAfter reads a 429's Retry-After header as seconds; zero when it is absent or not seconds.
+func retryAfter(resp *http.Response) time.Duration {
+	if raw := strings.TrimSpace(resp.Header.Get("Retry-After")); raw != "" {
+		if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
+	}
+	return 0
 }
 
 // sanitize drops the URL a url.Error carries, keeping the cause.
@@ -197,7 +272,7 @@ func sanitize(err error) error {
 // Ping is the cheap reachability call: it asks the probe for its version and touches no mail
 // server. It returns the version.
 func (c *Client) Ping(ctx context.Context) (string, error) {
-	_, data, err := c.do(ctx, http.MethodGet, "/version", nil, pingTimeout)
+	_, data, err := c.do(ctx, http.MethodGet, "/version", nil, pingTimeout, nil)
 	if err != nil {
 		return "", err
 	}
@@ -210,28 +285,79 @@ func (c *Client) Ping(ctx context.Context) (string, error) {
 	return payload.Version, nil
 }
 
-// verifMethodSMTP is the only way this client lets the probe verify a mailbox: an SMTP
-// conversation that stops before any message.
-const verifMethodSMTP = "Smtp"
+// The verification methods a request can name for the two provider families Reacher would
+// otherwise pick for itself: an SMTP conversation that stops before any message ("Smtp"), or a
+// headless browser that opens the provider's password-reset page and enters the address there
+// ("Headless" - on Yahoo this may send the person a reset code). The method is a setting of the
+// integration per provider group; whatever it is, BOTH fields are always named, so the probe's
+// own default (a browser for consumer Microsoft and Yahoo) can never silently apply. A group
+// that is not asked at all (method off) still names "Smtp": such an address is never sent.
+const (
+	MethodSmtp     = "Smtp"
+	MethodHeadless = "Headless"
+	// HeaderProbeLane names the lane a check runs in: the web lane (Microsoft's browser checks)
+	// is served beside the port-25 lane, and the checker tells them apart by this header. No
+	// header means the default (port-25) lane.
+	HeaderProbeLane = "X-Probe-Lane"
+)
 
-// checkRequest is the whole body of a probe. Both methods are always "Smtp", and there is no
-// setting for them on purpose: left out, Reacher checks mailboxes hosted by consumer Microsoft
-// and by Yahoo with a browser that types the address into the provider's password-reset page,
-// which on Yahoo can send the person a reset code. Reacher chooses by the domain's MX, so this
-// covers every domain those two host, not only their own names.
+// SMTPMethods is the plain port-25 request: both families by SMTP.
+func SMTPMethods() CheckMethods { return CheckMethods{HotmailB2C: MethodSmtp, Yahoo: MethodSmtp} }
+
+// BrowserMethodsForMicrosoft is the one browser request there is: consumer Microsoft by the
+// headless browser, Yahoo (not asked, but named for certainty) by SMTP.
+func BrowserMethodsForMicrosoft() CheckMethods {
+	return CheckMethods{HotmailB2C: MethodHeadless, Yahoo: MethodSmtp}
+}
+
+// yahooName matches the domain names of the Yahoo family (the same names as the yahoo group of the
+// verified upload's provider groups: yahoo, yahoo7, ymail, rocketmail, aol, aim and their country
+// endings).
+var yahooName = regexp.MustCompile(`^(yahoo|yahoo7|ymail|rocketmail|aol|aim)\.[a-z]{2,3}(\.[a-z]{2})?$`)
+
+// YahooFamily reports whether the address's domain name is Yahoo's family, whose verification
+// method is the request's Yahoo one; every other address is judged by the Hotmail/Microsoft one.
+func YahooFamily(email string) bool {
+	at := strings.LastIndex(email, "@")
+	return at >= 0 && yahooName.MatchString(strings.ToLower(strings.TrimSpace(email[at+1:])))
+}
+
+// CheckMethods are the two verification methods one request names.
+type CheckMethods struct {
+	HotmailB2C string
+	Yahoo      string
+}
+
+// Browser reports whether the request chooses the browser for either family: such a check runs
+// in the web lane and carries its header.
+func (m CheckMethods) Browser() bool {
+	return strings.EqualFold(m.HotmailB2C, MethodHeadless) || strings.EqualFold(m.Yahoo, MethodHeadless)
+}
+
+// checkRequest is the whole body of a probe.
 type checkRequest struct {
 	ToEmail               string `json:"to_email"`
 	HotmailB2CVerifMethod string `json:"hotmailb2c_verif_method"`
 	YahooVerifMethod      string `json:"yahoo_verif_method"`
 }
 
-func newCheckRequest(email string) checkRequest {
-	return checkRequest{ToEmail: email, HotmailB2CVerifMethod: verifMethodSMTP, YahooVerifMethod: verifMethodSMTP}
+func newCheckRequest(email string, methods CheckMethods) checkRequest {
+	hotmail, yahoo := methods.HotmailB2C, methods.Yahoo
+	if hotmail == "" {
+		hotmail = MethodSmtp
+	}
+	if yahoo == "" {
+		yahoo = MethodSmtp
+	}
+	return checkRequest{ToEmail: email, HotmailB2CVerifMethod: hotmail, YahooVerifMethod: yahoo}
 }
 
-// Check asks the probe about one address. An error is not an answer about the address.
-func (c *Client) Check(ctx context.Context, email string) (Result, error) {
-	body, err := json.Marshal(newCheckRequest(email))
+// Check asks the probe about one address, naming both verification methods for the call; the
+// answer is judged against the method the request chose for this address. A browser check runs
+// in the web lane and carries its header. An error is not an answer about the address.
+func (c *Client) Check(ctx context.Context, email string, methods CheckMethods) (Result, error) {
+	request := newCheckRequest(email, methods)
+	body, err := json.Marshal(request)
 	if err != nil {
 		return Result{}, err
 	}
@@ -239,11 +365,25 @@ func (c *Client) Check(ctx context.Context, email string) (Result, error) {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	_, data, err := c.do(ctx, http.MethodPost, "/v0/check_email", body, timeout)
+	var headers map[string]string
+	// The answer is judged against the method the request chose for THIS address's own provider
+	// family: the Yahoo family by the Yahoo method, everyone else by the Hotmail/Microsoft one.
+	chosen := MethodSmtp
+	family := methods.HotmailB2C
+	if YahooFamily(email) {
+		family = methods.Yahoo
+	}
+	if strings.EqualFold(family, MethodHeadless) {
+		chosen = MethodHeadless
+	}
+	if methods.Browser() {
+		headers = map[string]string{HeaderProbeLane: "web"}
+	}
+	_, data, err := c.do(ctx, http.MethodPost, "/v0/check_email", body, timeout, headers)
 	if err != nil {
 		return Result{}, err
 	}
-	return ParseResult(data)
+	return ParseResult(data, chosen)
 }
 
 // answer is the part of Reacher's reply the mapping reads. Every field the reply may leave out is
@@ -269,6 +409,9 @@ type answer struct {
 			Method struct {
 				Type string `json:"type"`
 			} `json:"verif_method"`
+			Error struct {
+				Type string `json:"type"`
+			} `json:"error"`
 		} `json:"smtp"`
 	} `json:"debug"`
 }
@@ -281,9 +424,13 @@ type smtpBlock struct {
 	Error        json.RawMessage `json:"error"`
 }
 
-// ParseResult maps Reacher's JSON reply to a Result. It is exported so the mapping can be
-// tested against recorded replies.
-func ParseResult(data []byte) (Result, error) {
+// ParseResult maps Reacher's JSON reply to a Result, told which verification method the request
+// chose for this address ("Smtp" or "Headless"): an answer that says it used a method that was
+// not chosen is ErrUnexpectedMethod - never a verdict, and a fault the caller must stop for.
+// "Skipped" (the domain has no mail server, or the address cannot be parsed, so no mailbox was
+// asked) is never that fault: the answer carries no verdict about a mailbox either way, and the
+// caller decides it. Exported so the mapping can be tested against recorded replies.
+func ParseResult(data []byte, chosenMethod string) (Result, error) {
 	var a answer
 	if err := json.Unmarshal(data, &a); err != nil {
 		return Result{}, errors.New("the probe's answer was not understood")
@@ -292,11 +439,11 @@ func ParseResult(data []byte) (Result, error) {
 		return Result{}, errors.New("the probe's answer had no verdict")
 	}
 
-	// Belt and braces: a probe that ignored the request's methods must not be asked again.
-	switch method := a.Debug.SMTP.Method.Type; {
-	case method == "", strings.EqualFold(method, verifMethodSMTP), strings.EqualFold(method, "Skipped"):
-	default:
-		return Result{}, ErrBrowserMethod
+	// First of all, before any other reading of the reply: a probe that answered by a method the
+	// request did not choose must not be asked again until a person has looked.
+	if method := a.Debug.SMTP.Method.Type; method != "" && !strings.EqualFold(method, "Skipped") &&
+		!strings.EqualFold(method, chosenMethod) {
+		return Result{}, ErrUnexpectedMethod
 	}
 
 	var smtp smtpBlock
@@ -307,17 +454,19 @@ func ParseResult(data []byte) (Result, error) {
 
 	result := Result{
 		ReacherVersion: a.Debug.Version,
+		VerifMethod:    a.Debug.SMTP.Method.Type,
 		SMTPAttempted:  a.Debug.SMTP.Method.Type != "" && !strings.EqualFold(a.Debug.SMTP.Method.Type, "Skipped"),
+		Outcome:        outcomeOf(*a.IsReachable),
 	}
-	switch Outcome(strings.ToLower(*a.IsReachable)) {
-	case OutcomeSafe:
-		result.Outcome = OutcomeSafe
-	case OutcomeRisky:
-		result.Outcome = OutcomeRisky
-	case OutcomeInvalid:
-		result.Outcome = OutcomeInvalid
-	default:
-		result.Outcome = OutcomeUnknown
+	// The probe's own trouble, which says nothing about the mailbox: its headless browser
+	// crashed (smtp.error.type HeadlessError), or it could not connect to or resolve the
+	// mailbox's server (an unknown with an smtp error or can_connect_smtp false). Such an
+	// answer is never a verdict in any group and never uses up the retry.
+	switch {
+	case a.Debug.SMTP.Error.Type == "HeadlessError":
+		result.ProberTrouble = ProberTroubleHeadless
+	case result.Outcome == OutcomeUnknown && (len(smtp.Error) > 0 && string(smtp.Error) != "null" || !smtp.CanConnect):
+		result.ProberTrouble = ProberTroubleNoConnect
 	}
 	if a.Syntax.Suggestion != nil {
 		result.Suggestion = strings.TrimSpace(*a.Syntax.Suggestion)

@@ -6,6 +6,7 @@ package mocks
 
 import (
 	context "context"
+	io "io"
 	reflect "reflect"
 
 	domain "github.com/Notifuse/notifuse/internal/domain"
@@ -35,6 +36,182 @@ func (m *MockEmailValidationService) EXPECT() *MockEmailValidationServiceMockRec
 	return m.recorder
 }
 
+// CancelJob mocks base method.
+func (m *MockEmailValidationService) CancelJob(arg0 context.Context, arg1, arg2 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CancelJob", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CancelJob indicates an expected call of CancelJob.
+func (mr *MockEmailValidationServiceMockRecorder) CancelJob(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelJob", reflect.TypeOf((*MockEmailValidationService)(nil).CancelJob), arg0, arg1, arg2)
+}
+
+// Check mocks base method.
+func (m *MockEmailValidationService) Check(arg0 context.Context, arg1 domain.EmailValidationStageRequest) (*domain.EmailValidationStageResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Check", arg0, arg1)
+	ret0, _ := ret[0].(*domain.EmailValidationStageResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Check indicates an expected call of Check.
+func (mr *MockEmailValidationServiceMockRecorder) Check(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Check", reflect.TypeOf((*MockEmailValidationService)(nil).Check), arg0, arg1)
+}
+
+// Feed mocks base method.
+func (m *MockEmailValidationService) Feed(arg0 context.Context, arg1, arg2 string) ([]domain.EmailValidationRowView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Feed", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]domain.EmailValidationRowView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Feed indicates an expected call of Feed.
+func (mr *MockEmailValidationServiceMockRecorder) Feed(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Feed", reflect.TypeOf((*MockEmailValidationService)(nil).Feed), arg0, arg1, arg2)
+}
+
+// GetJob mocks base method.
+func (m *MockEmailValidationService) GetJob(arg0 context.Context, arg1, arg2 string) (*domain.EmailValidationJobStatus, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetJob", arg0, arg1, arg2)
+	ret0, _ := ret[0].(*domain.EmailValidationJobStatus)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetJob indicates an expected call of GetJob.
+func (mr *MockEmailValidationServiceMockRecorder) GetJob(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetJob", reflect.TypeOf((*MockEmailValidationService)(nil).GetJob), arg0, arg1, arg2)
+}
+
+// JobRows mocks base method.
+func (m *MockEmailValidationService) JobRows(arg0 context.Context, arg1, arg2 string, arg3 int64, arg4 int, arg5 []string) ([]domain.EmailValidationRowView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "JobRows", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].([]domain.EmailValidationRowView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// JobRows indicates an expected call of JobRows.
+func (mr *MockEmailValidationServiceMockRecorder) JobRows(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "JobRows", reflect.TypeOf((*MockEmailValidationService)(nil).JobRows), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
+// ListJobs mocks base method.
+func (m *MockEmailValidationService) ListJobs(arg0 context.Context, arg1, arg2 string, arg3 int) ([]domain.EmailValidationJobView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListJobs", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]domain.EmailValidationJobView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListJobs indicates an expected call of ListJobs.
+func (mr *MockEmailValidationServiceMockRecorder) ListJobs(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListJobs", reflect.TypeOf((*MockEmailValidationService)(nil).ListJobs), arg0, arg1, arg2, arg3)
+}
+
+// PauseJob mocks base method.
+func (m *MockEmailValidationService) PauseJob(arg0 context.Context, arg1, arg2 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PauseJob", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PauseJob indicates an expected call of PauseJob.
+func (mr *MockEmailValidationServiceMockRecorder) PauseJob(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PauseJob", reflect.TypeOf((*MockEmailValidationService)(nil).PauseJob), arg0, arg1, arg2)
+}
+
+// Report mocks base method.
+func (m *MockEmailValidationService) Report(arg0 context.Context, arg1, arg2 string, arg3 io.Writer) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Report", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Report indicates an expected call of Report.
+func (mr *MockEmailValidationServiceMockRecorder) Report(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Report", reflect.TypeOf((*MockEmailValidationService)(nil).Report), arg0, arg1, arg2, arg3)
+}
+
+// RestartMicrosoftLane mocks base method.
+func (m *MockEmailValidationService) RestartMicrosoftLane(arg0 context.Context, arg1, arg2 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestartMicrosoftLane", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RestartMicrosoftLane indicates an expected call of RestartMicrosoftLane.
+func (mr *MockEmailValidationServiceMockRecorder) RestartMicrosoftLane(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartMicrosoftLane", reflect.TypeOf((*MockEmailValidationService)(nil).RestartMicrosoftLane), arg0, arg1, arg2)
+}
+
+// ReportOnly mocks base method.
+func (m *MockEmailValidationService) ReportOnly(arg0 context.Context, arg1, arg2, arg3 string, arg4 io.Writer) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReportOnly", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReportOnly indicates an expected call of ReportOnly.
+func (mr *MockEmailValidationServiceMockRecorder) ReportOnly(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReportOnly", reflect.TypeOf((*MockEmailValidationService)(nil).ReportOnly), arg0, arg1, arg2, arg3, arg4)
+}
+
+// ResumeJob mocks base method.
+func (m *MockEmailValidationService) ResumeJob(arg0 context.Context, arg1, arg2 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResumeJob", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ResumeJob indicates an expected call of ResumeJob.
+func (mr *MockEmailValidationServiceMockRecorder) ResumeJob(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResumeJob", reflect.TypeOf((*MockEmailValidationService)(nil).ResumeJob), arg0, arg1, arg2)
+}
+
+// Status mocks base method.
+func (m *MockEmailValidationService) Status(arg0 context.Context, arg1 string) (*domain.EmailValidationStatus, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Status", arg0, arg1)
+	ret0, _ := ret[0].(*domain.EmailValidationStatus)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Status indicates an expected call of Status.
+func (mr *MockEmailValidationServiceMockRecorder) Status(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Status", reflect.TypeOf((*MockEmailValidationService)(nil).Status), arg0, arg1)
+}
+
 // TestConnection mocks base method.
 func (m *MockEmailValidationService) TestConnection(arg0 context.Context, arg1 domain.TestEmailValidationRequest) (*domain.TestEmailValidationResult, error) {
 	m.ctrl.T.Helper()
@@ -48,4 +225,19 @@ func (m *MockEmailValidationService) TestConnection(arg0 context.Context, arg1 d
 func (mr *MockEmailValidationServiceMockRecorder) TestConnection(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TestConnection", reflect.TypeOf((*MockEmailValidationService)(nil).TestConnection), arg0, arg1)
+}
+
+// Totals mocks base method.
+func (m *MockEmailValidationService) Totals(arg0 context.Context, arg1 string, arg2 int) (*domain.EmailValidationTotals, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Totals", arg0, arg1, arg2)
+	ret0, _ := ret[0].(*domain.EmailValidationTotals)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Totals indicates an expected call of Totals.
+func (mr *MockEmailValidationServiceMockRecorder) Totals(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Totals", reflect.TypeOf((*MockEmailValidationService)(nil).Totals), arg0, arg1, arg2)
 }
