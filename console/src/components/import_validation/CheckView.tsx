@@ -443,7 +443,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
         </div>
         {figures.notChecked > 0 ? (
           <p className="!m-0 text-xs leading-[18px] text-[#4b5563]" data-testid="not-checked-why">
-            {t`Not checked means neither passed nor rejected: the provider cannot be checked (Yahoo), its checks were off (Microsoft, by default), or the validator gave no answer twice.`}
+            {t`Not checked: neither passed nor rejected. Their provider can't be checked, its checks were off, or it gave no answer twice.`}
           </p>
         ) : null}
         <div className="h-px w-full bg-[#f0f0f0]" />

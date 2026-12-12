@@ -147,24 +147,41 @@ export function NewImportPage() {
 
   // The split "N new / M already in a job / same file", asked before anything is staged. Only the
   // addresses travel: the dry run stages nothing and does not need the other columns.
+  const askable = mode === 'cold' && Boolean(file) && Boolean(emailColumn) && !problem
+  const askDryRun = (all: boolean) =>
+    contactsApi.stageVerifiedImport({
+      workspace_id: workspaceId,
+      contacts: addressesOf(file as ImportFile, emailColumn).map((email) => ({ email })),
+      dry_run: true,
+      existing_contacts: existing,
+      ...(all ? { import_all_anyway: true } : {})
+    })
   const dryRun = useQuery({
     queryKey: ['import-dry-run', workspaceId, file?.id, emailColumn, existing],
-    enabled: mode === 'cold' && Boolean(file) && Boolean(emailColumn) && !problem,
-    queryFn: () =>
-      contactsApi.stageVerifiedImport({
-        workspace_id: workspaceId,
-        contacts: addressesOf(file as ImportFile, emailColumn).map((email) => ({ email })),
-        dry_run: true,
-        existing_contacts: existing
-      }),
+    enabled: askable,
+    queryFn: () => askDryRun(false),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false
+  })
+  // "Import all anyway" is asked of the server again, with the flag: the people an earlier import holds may be in the CRM
+  // or on the suppression list by now, and only the server knows how many. Asked once the choice is made, and kept: putting the
+  // choice back and making it again does not ask again, as long as the file and the choice of existing people are the same.
+  const dryRunAll = useQuery({
+    queryKey: ['import-dry-run', workspaceId, file?.id, emailColumn, existing, 'all'],
+    enabled: askable && importAll,
+    queryFn: () => askDryRun(true),
     staleTime: Infinity,
     gcTime: 0,
     retry: false
   })
   const split = mode === 'cold' ? dryRun.data : undefined
-  const toStage = split ? (importAll ? split.new_rows + split.already_in_job : split.new_rows) : null
+  // What the page and Start say will be imported: the answer for the choice made.
+  const counted = mode === 'cold' ? (importAll ? dryRunAll.data : dryRun.data) : undefined
+  const toStage = counted ? counted.new_rows : null
 
   const dryRunMessage = dryRun.error instanceof Error ? dryRun.error.message : ''
+  const dryRunAllMessage = dryRunAll.error instanceof Error ? dryRunAll.error.message : ''
   // A warm import, and a cold one that updates people already in the CRM, write to existing
   // contacts too: flows triggered by a contact being updated may start for them. So does a cold
   // import on a server that does not count the people already in the CRM (the answer has no
@@ -325,6 +342,31 @@ export function NewImportPage() {
     }
   }
 
+  // Nobody is left to import: the real reasons, each with its number, and what can be chosen about them.
+  let nothingLeftHint = ''
+  if (counted && counted.new_rows === 0) {
+    const inJob = importAll ? 0 : (split?.already_in_job ?? 0)
+    const inCrm = counted.already_in_crm ?? 0
+    const refused = counted.suppressed ?? 0
+    const unusable = counted.unusable
+    const parts = [t`Nobody is left to import.`]
+    if (inJob > 0) {
+      parts.push(t`${plural(inJob, { one: '# address is already in an import.', other: '# addresses are already in an import.' })}`)
+    }
+    if (inCrm > 0) {
+      parts.push(t`${plural(inCrm, { one: '# person is already in the CRM.', other: '# people are already in the CRM.' })}`)
+    }
+    if (refused > 0) {
+      parts.push(t`${plural(refused, { one: '# person is suppressed.', other: '# people are suppressed.' })}`)
+    }
+    if (unusable > 0) {
+      parts.push(t`${plural(unusable, { one: '# row has no usable address.', other: '# rows have no usable address.' })}`)
+    }
+    if (inJob > 0) parts.push(t`Choose Import all anyway to send them through again.`)
+    if (inCrm > 0 && existing === 'skip') parts.push(t`Choose Update them to import the people already in the CRM.`)
+    nothingLeftHint = parts.join(' ')
+  }
+
   // Why Start cannot be pressed, when the page does not already say so beside it.
   let startDisabled = false
   let startHint = ''
@@ -347,9 +389,15 @@ export function NewImportPage() {
     } else if (dryRun.isError) {
       startDisabled = true
       startHint = t`The file could not be checked against earlier imports.`
-    } else if (toStage === 0) {
+    } else if (importAll && (dryRunAll.isLoading || dryRunAll.isFetching)) {
       startDisabled = true
-      startHint = t`Every address is already in an import. Choose Import all anyway to check them again.`
+      startHint = t`Counting everyone for Import all anyway.`
+    } else if (importAll && dryRunAll.isError) {
+      startDisabled = true
+      startHint = t`Import all anyway could not be counted.`
+    } else if (toStage === 0 && counted) {
+      startDisabled = true
+      startHint = nothingLeftHint
     }
   }
   if (!startDisabled) {
@@ -416,6 +464,12 @@ export function NewImportPage() {
           {dryRun.isError && mode === 'cold' ? (
             <p className="!m-0 text-xs leading-[18px] text-[#cf1322]" role="alert" data-testid="dry-run-error">
               {t`The file could not be checked against earlier imports: ${dryRunMessage}`}
+            </p>
+          ) : null}
+
+          {dryRunAll.isError && importAll && mode === 'cold' ? (
+            <p className="!m-0 text-xs leading-[18px] text-[#cf1322]" role="alert" data-testid="dry-run-all-error">
+              {t`Import all anyway could not be counted: ${dryRunAllMessage}`}
             </p>
           ) : null}
 
@@ -488,7 +542,8 @@ export function NewImportPage() {
           status={statusQuery.data}
           statusFailed={statusQuery.isError}
           validator={validator}
-          split={split}
+          split={counted}
+          allAnyway={importAll}
           existing={existing}
           toStage={toStage}
           rowsAhead={rowsAhead(jobs ?? [])}

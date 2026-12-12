@@ -376,7 +376,7 @@ async function main() {
       const dry = await api('POST', '/api/emailValidation.check', { workspace_id: WS, csv: PASTED.join('\n'), dry_run: true })
       const split = await textOf(page, 'check-split')
       check(`[${width}] the dry run on the page is the server's answer: ${dry.new_rows} to check, ${dry.duplicates_in_file} repeated`, split.includes(`${dry.new_rows} addresses go into this check`) && split.includes(`${dry.duplicates_in_file} address is repeated`), split.slice(0, 160))
-      check(`[${width}] the page says before Start that people at Yahoo, and at Microsoft while its checks are off, end as Not checked`, (await textOf(page, 'check-not-checked-note')).includes('they end as "Not checked", neither passed nor rejected'))
+      check(`[${width}] the page says before Start that Yahoo and Microsoft start with their checks off and that people at a provider with its checks off end as Not checked`, (await textOf(page, 'check-not-checked-note')).includes('Yahoo and Microsoft start with their checks off') && (await textOf(page, 'check-not-checked-note')).includes('end as "Not checked", neither passed nor rejected'))
       check(`[${width}] the button says how many addresses are in the check, without saying all of them will be checked`, (await textOf(page, 'start-check')).includes(`Start check (${dry.new_rows} addresses)`), await textOf(page, 'start-check'))
       check(`[${width}] the dry run staged nothing`, !(await checks()).some((j) => j.counts.total === dry.new_rows && j.state === 'running'))
       const panelText = await page.getByTestId('check-validator').innerText()

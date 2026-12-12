@@ -162,13 +162,15 @@ describe('NewCheck: a pasted list', () => {
     expect(screen.getByTestId('start-check')).toHaveTextContent('Start check')
   })
 
-  it('says that people at Yahoo and at Microsoft, while its checks are off, end as not checked, without a number per provider', async () => {
+  it('says that Yahoo and Microsoft start with their checks off and that people at a provider with its checks off end as not checked, without a number per provider', async () => {
     check.mockResolvedValue(stageResult({ new_rows: 8, total_rows: 8 }))
     renderCheck()
     await paste()
 
     const note = screen.getByTestId('check-not-checked-note')
-    expect(note).toHaveTextContent('At Yahoo, and at Microsoft while its checks are switched off (the default), addresses cannot be checked: they end as "Not checked", neither passed nor rejected.')
+    expect(note).toHaveTextContent('Yahoo and Microsoft start with their checks off. At a provider whose checks are off, addresses end as "Not checked", neither passed nor rejected.')
+    // Yahoo can be switched on in the settings: the note says where they start, not that they can never be checked.
+    expect(note).not.toHaveTextContent('cannot be checked')
     // The count says what goes into the check, never that all of it will be checked.
     expect(screen.getByTestId('check-new-count').textContent).not.toMatch(/will be checked/)
     expect(note.textContent).not.toMatch(/\d/)

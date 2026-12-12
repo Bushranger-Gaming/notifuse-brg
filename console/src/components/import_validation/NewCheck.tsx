@@ -396,7 +396,7 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
                 </span>
                 {rowCount > 0 ? (
                   <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="check-not-checked-note">
-                    {t`At Yahoo, and at Microsoft while its checks are switched off (the default), addresses cannot be checked: they end as "Not checked", neither passed nor rejected.`}
+                    {t`Yahoo and Microsoft start with their checks off. At a provider whose checks are off, addresses end as "Not checked", neither passed nor rejected.`}
                   </span>
                 ) : null}
                 {split.duplicates_in_file > 0 ? (

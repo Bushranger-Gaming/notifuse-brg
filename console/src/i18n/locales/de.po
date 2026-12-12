@@ -19086,10 +19086,6 @@ msgstr "{rowsAhead, plural, one {# Adresse eines früheren Imports wird zuerst g
 msgid "{running} running"
 msgstr "{running} laufen"
 
-#: src/components/import_validation/BeforeYouStart.tsx:196
-msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
-msgstr "{toStage, plural, one {# Adresse wird geprüft} other {# Adressen werden geprüft}}"
-
 #: src/components/import_validation/NewImportPage.tsx:295
 msgid "{toStage, plural, one {Start import (# address)} other {Start import (# addresses)}}"
 msgstr "{toStage, plural, one {Import starten (# Adresse)} other {Import starten (# Adressen)}}"
@@ -19117,10 +19113,6 @@ msgstr "Fügt jede Zeile wie bisher ohne Prüfung hinzu. Für Personen, die sich
 #: src/components/import_validation/ModeCards.tsx:81
 msgid "Already delivered"
 msgstr "Bereits zugestellt"
-
-#: src/components/import_validation/DuplicateNotices.tsx:124
-msgid "Already delivered addresses skip the probe; the rest are checked again."
-msgstr "Bereits zugestellte Adressen überspringen die Prüfung; die übrigen werden erneut geprüft."
 
 #: src/components/import_validation/ImportsTab.tsx:214
 #: src/components/import_validation/ImportsTab.tsx:418
@@ -19223,22 +19215,6 @@ msgstr "Dauer"
 msgid "Email validation settings"
 msgstr "Einstellungen der E-Mail-Validierung"
 
-#: src/components/import_validation/NewImportPage.tsx:281
-msgid "Every address is already in an import. Choose Import all anyway to check them again."
-msgstr "Alle Adressen sind bereits in einem Import. Wähle „Trotzdem alle importieren“, um sie erneut zu prüfen."
-
-#: src/components/import_validation/ModeCards.tsx:60
-msgid "Every address is checked before it goes into the list. Slower: it runs at the validator's pace."
-msgstr "Jede Adresse wird geprüft, bevor sie in die Liste kommt. Langsamer: Der Import läuft im Tempo des Validators."
-
-#: src/components/import_validation/ModeCards.tsx:59
-msgid "Every address is checked before it goes into the lists. Slower: it runs at the validator's pace."
-msgstr "Jede Adresse wird geprüft, bevor sie in die Listen kommt. Langsamer: Der Import läuft im Tempo des Validators."
-
-#: src/components/import_validation/ModeCards.tsx:61
-msgid "Every address is checked before it is added to the CRM. Slower: it runs at the validator's pace."
-msgstr "Jede Adresse wird geprüft, bevor sie zum CRM hinzugefügt wird. Langsamer: Der Import läuft im Tempo des Validators."
-
 #: src/components/import_validation/ImportsTab.tsx:48
 msgid "Finished"
 msgstr "Abgeschlossen"
@@ -19279,10 +19255,6 @@ msgstr "Wie die Adressen geprüft werden"
 #: src/components/import_validation/FlowsPreview.tsx:82
 msgid "I have checked Automations: start the import without seeing the flows."
 msgstr "Ich habe Automatisierungen geprüft: Import starten, ohne die Automatisierungen zu sehen."
-
-#: src/components/import_validation/DuplicateNotices.tsx:121
-msgid "Import all {totalText} anyway"
-msgstr "Trotzdem alle {totalText} importieren"
 
 #: src/components/import_validation/ImportValidationLayout.tsx:38
 #: src/layouts/WorkspaceLayout.tsx:431
@@ -19435,10 +19407,6 @@ msgstr "Fortschritt von {name}"
 msgid "Queued behind another import"
 msgstr "Wartet hinter einem anderen Import"
 
-#: src/components/import_validation/ModeCards.tsx:76
-msgid "Reacher asks the mail server, within the limits set in Email validation settings."
-msgstr "Reacher fragt den Mailserver ab, innerhalb der Grenzen aus den Einstellungen der E-Mail-Validierung."
-
 #: src/components/import_validation/BeforeYouStart.tsx:127
 msgid "Reacher is not answering"
 msgstr "Reacher antwortet nicht"
@@ -19472,10 +19440,6 @@ msgstr "Bericht (CSV)"
 #: src/components/import_validation/MatchColumns.tsx:94
 msgid "required"
 msgstr "erforderlich"
-
-#: src/components/import_validation/ModeCards.tsx:79
-msgid "Safe and risky addresses are inserted. Invalid ones are rejected with the reason. Unknown is retried once, then rejected. Addresses at a mail provider we cannot check, such as Yahoo, are added and marked not checked."
-msgstr "Sichere und riskante Adressen werden eingefügt. Ungültige werden mit Begründung abgelehnt. Unbekannte werden einmal erneut versucht und dann abgelehnt. Adressen bei einem Mailanbieter, den wir nicht prüfen können, etwa Yahoo, werden hinzugefügt und als nicht geprüft markiert."
 
 #: src/components/import_validation/BeforeYouStart.tsx:150
 msgid "Set it up in Email validation settings, or choose Warm / known to add the addresses without checks."
@@ -19602,34 +19566,6 @@ msgstr "Der Status des Validators konnte nicht gelesen werden."
 #: src/components/import_validation/NewImportPage.tsx:241
 msgid "These live flows start for the people this import adds: {starts}. People will get emails because of it."
 msgstr "Diese Live-Automatisierungen starten für die Personen, die dieser Import hinzufügt: {starts}. Personen erhalten deswegen E-Mails."
-
-#: src/components/import_validation/DuplicateNotices.tsx:91
-msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
-msgstr "Sie sind in einem laufenden Import oder wurden in einem früheren geprüft. Sie erneut zu prüfen würde nur Prüfzeit verbrauchen."
-
-#: src/components/import_validation/ExistingContactsChoice.tsx:43
-msgid "They are left alone: not checked and not changed. Only new people are checked."
-msgstr "Sie bleiben unberührt: nicht geprüft und nicht geändert. Nur neue Personen werden geprüft."
-
-#: src/components/import_validation/ExistingContactsChoice.tsx:42
-msgid "They are left alone: not checked, not changed and not added to the list. Only new people are checked."
-msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zur Liste hinzugefügt. Nur neue Personen werden geprüft."
-
-#: src/components/import_validation/ExistingContactsChoice.tsx:41
-msgid "They are left alone: not checked, not changed and not added to the lists. Only new people are checked."
-msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zu den Listen hinzugefügt. Nur neue Personen werden geprüft."
-
-#: src/components/import_validation/ExistingContactsChoice.tsx:52
-msgid "They go through the same steps as new people: checked and updated from the file."
-msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft und aus der Datei aktualisiert."
-
-#: src/components/import_validation/ExistingContactsChoice.tsx:49
-msgid "They go through the same steps as new people: checked, updated from the file and added to the list."
-msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft, aus der Datei aktualisiert und zur Liste hinzugefügt."
-
-#: src/components/import_validation/ExistingContactsChoice.tsx:48
-msgid "They go through the same steps as new people: checked, updated from the file and added to the lists."
-msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft, aus der Datei aktualisiert und zu den Listen hinzugefügt."
 
 #: src/components/import_validation/ImportFileStep.tsx:91
 msgid "This file could not be read"
@@ -20491,6 +20427,162 @@ msgstr "Gesperrt: {count, plural, one {# Person darf nicht erneut angeschrieben 
 msgid "The check goes on by itself as soon as the validator answers. The results so far stay."
 msgstr "Die Prüfung läuft von selbst weiter, sobald der Validator antwortet. Die bisherigen Ergebnisse bleiben erhalten."
 
+#: src/components/import_validation/NewImportPage.tsx:365
+msgid "{inCrm, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
+msgstr "{inCrm, plural, one {# Person ist bereits im CRM.} other {# Personen sind bereits im CRM.}}"
+
+#: src/components/import_validation/NewImportPage.tsx:362
+msgid "{inJob, plural, one {# address is already in an import.} other {# addresses are already in an import.}}"
+msgstr "{inJob, plural, one {# Adresse ist bereits in einem Import.} other {# Adressen sind bereits in einem Import.}}"
+
+#: src/components/import_validation/NewImportPage.tsx:368
+msgid "{refused, plural, one {# person is suppressed.} other {# people are suppressed.}}"
+msgstr "{refused, plural, one {# Person ist gesperrt.} other {# Personen sind gesperrt.}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:204
+msgid "{toStage, plural, one {# person is new.} other {# people are new.}}"
+msgstr "{toStage, plural, one {# Person ist neu.} other {# Personen sind neu.}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:200
+msgid "{toStage, plural, one {# person will be imported, those already in an import included.} other {# people will be imported, those already in an import included.}}"
+msgstr "{toStage, plural, one {# Person wird importiert, auch wenn sie schon in einem Import ist.} other {# Personen werden importiert, auch die, die schon in einem Import sind.}}"
+
+#: src/components/import_validation/NewImportPage.tsx:371
+msgid "{unusable, plural, one {# row has no usable address.} other {# rows have no usable address.}}"
+msgstr "{unusable, plural, one {# Zeile hat keine verwendbare Adresse.} other {# Zeilen haben keine verwendbare Adresse.}}"
+
+#: src/components/import_validation/ModeCards.tsx:61
+msgid "Addresses are checked before they are added to the CRM, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace."
+msgstr "Adressen werden geprüft, bevor sie dem CRM hinzugefügt werden, außer bei einem Anbieter, dessen Prüfungen ausgeschaltet sind: Diese Personen werden hinzugefügt und als nicht geprüft markiert. Langsamer: Der Import läuft im Tempo des Validators."
+
+#: src/components/import_validation/ModeCards.tsx:64
+msgid "Addresses are checked before they go into the list, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace."
+msgstr "Adressen werden geprüft, bevor sie in die Liste kommen, außer bei einem Anbieter, dessen Prüfungen ausgeschaltet sind: Diese Personen werden hinzugefügt und als nicht geprüft markiert. Langsamer: Der Import läuft im Tempo des Validators."
+
+#: src/components/import_validation/ModeCards.tsx:63
+msgid "Addresses are checked before they go into the lists, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace."
+msgstr "Adressen werden geprüft, bevor sie in die Listen kommen, außer bei einem Anbieter, dessen Prüfungen ausgeschaltet sind: Diese Personen werden hinzugefügt und als nicht geprüft markiert. Langsamer: Der Import läuft im Tempo des Validators."
+
+#: src/components/import_validation/NewImportPage.tsx:373
+msgid "Choose Import all anyway to send them through again."
+msgstr "Wähle „Trotzdem alle importieren“, um sie erneut durchlaufen zu lassen."
+
+#: src/components/import_validation/NewImportPage.tsx:374
+msgid "Choose Update them to import the people already in the CRM."
+msgstr "Wähle „Aktualisieren“, um die Personen zu importieren, die schon im CRM sind."
+
+#: src/components/import_validation/NewImportPage.tsx:402
+msgid "Counting everyone for Import all anyway."
+msgstr "Alle werden für „Trotzdem alle importieren“ gezählt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:121
+msgid "Import all anyway"
+msgstr "Trotzdem alle importieren"
+
+#: src/components/import_validation/NewImportPage.tsx:480
+msgid "Import all anyway could not be counted: {dryRunAllMessage}"
+msgstr "„Trotzdem alle importieren“ konnte nicht gezählt werden: {dryRunAllMessage}"
+
+#: src/components/import_validation/NewImportPage.tsx:405
+msgid "Import all anyway could not be counted."
+msgstr "„Trotzdem alle importieren“ konnte nicht gezählt werden."
+
+#: src/components/import_validation/NewImportPage.tsx:360
+msgid "Nobody is left to import."
+msgstr "Es bleibt niemand zum Importieren übrig."
+
+#: src/components/import_validation/BeforeYouStart.tsx:212
+msgid "People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off."
+msgstr "Personen bei einem Anbieter, dessen Prüfungen ausgeschaltet sind, werden ohne Prüfung hinzugefügt. Yahoo und Microsoft starten mit ausgeschalteten Prüfungen."
+
+#: src/components/import_validation/BeforeYouStart.tsx:215
+msgid "People we already delivered to need no check."
+msgstr "Personen, denen wir schon zugestellt haben, brauchen keine Prüfung."
+
+#: src/components/import_validation/ModeCards.tsx:80
+msgid "Reacher asks the mail server, within the limits set in Email validation settings. Yahoo and Microsoft start with their checks off."
+msgstr "Reacher fragt den Mailserver ab, innerhalb der Grenzen aus den Einstellungen der E-Mail-Validierung. Yahoo und Microsoft starten mit ausgeschalteten Prüfungen."
+
+#: src/components/import_validation/ModeCards.tsx:83
+msgid "Safe and risky addresses are inserted. Invalid ones are rejected with the reason. An unknown answer is asked once more. If it is still unknown, the person is rejected or, at some providers, added as not checked. At a provider whose checks are off, everybody is added as not checked."
+msgstr "Sichere und riskante Adressen werden eingefügt. Ungültige werden mit Begründung abgelehnt. Eine unbekannte Antwort wird einmal erneut abgefragt. Bleibt sie unbekannt, wird die Person abgelehnt oder bei manchen Anbietern als nicht geprüft hinzugefügt. Bei einem Anbieter, dessen Prüfungen ausgeschaltet sind, werden alle als nicht geprüft hinzugefügt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:91
+msgid "They are in a running import or went through an earlier one. Sending them through again would only use up the validator's time."
+msgstr "Sie sind in einem laufenden Import oder durchliefen einen früheren. Sie erneut durchlaufen zu lassen würde nur Zeit des Validators verbrauchen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:43
+msgid "They are left alone: not checked and not changed. Only new people go through the checks."
+msgstr "Sie bleiben unberührt: nicht geprüft und nicht geändert. Nur neue Personen durchlaufen die Prüfungen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:46
+msgid "They are left alone: not checked, not changed and not added to the list. Only new people go through the checks."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zur Liste hinzugefügt. Nur neue Personen durchlaufen die Prüfungen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:45
+msgid "They are left alone: not checked, not changed and not added to the lists. Only new people go through the checks."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zu den Listen hinzugefügt. Nur neue Personen durchlaufen die Prüfungen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "They go through the same steps as new people and are updated from the file."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen und werden aus der Datei aktualisiert."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:55
+msgid "They go through the same steps as new people, are updated from the file and added to the list."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen, werden aus der Datei aktualisiert und zur Liste hinzugefügt."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:54
+msgid "They go through the same steps as new people, are updated from the file and added to the lists."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen, werden aus der Datei aktualisiert und zu den Listen hinzugefügt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:124
+msgid "They go through the same steps as new people. People we already delivered to need no check."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen. Personen, denen wir schon zugestellt haben, brauchen keine Prüfung."
+
+#: src/components/import_validation/BeforeYouStart.tsx:196
+msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
+msgstr "{toStage, plural, one {# Adresse wird geprüft} other {# Adressen werden geprüft}}"
+
+#: src/components/import_validation/DuplicateNotices.tsx:124
+msgid "Already delivered addresses skip the probe; the rest are checked again."
+msgstr "Bereits zugestellte Adressen überspringen die Prüfung; die übrigen werden erneut geprüft."
+
+#: src/components/import_validation/NewImportPage.tsx:281
+msgid "Every address is already in an import. Choose Import all anyway to check them again."
+msgstr "Alle Adressen sind bereits in einem Import. Wähle „Trotzdem alle importieren“, um sie erneut zu prüfen."
+
+#: src/components/import_validation/DuplicateNotices.tsx:121
+msgid "Import all {totalText} anyway"
+msgstr "Trotzdem alle {totalText} importieren"
+
+#: src/components/import_validation/DuplicateNotices.tsx:91
+msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
+msgstr "Sie sind in einem laufenden Import oder wurden in einem früheren geprüft. Sie erneut zu prüfen würde nur Prüfzeit verbrauchen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:43
+msgid "They are left alone: not checked and not changed. Only new people are checked."
+msgstr "Sie bleiben unberührt: nicht geprüft und nicht geändert. Nur neue Personen werden geprüft."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:42
+msgid "They are left alone: not checked, not changed and not added to the list. Only new people are checked."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zur Liste hinzugefügt. Nur neue Personen werden geprüft."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:41
+msgid "They are left alone: not checked, not changed and not added to the lists. Only new people are checked."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zu den Listen hinzugefügt. Nur neue Personen werden geprüft."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "They go through the same steps as new people: checked and updated from the file."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft und aus der Datei aktualisiert."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:49
+msgid "They go through the same steps as new people: checked, updated from the file and added to the list."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft, aus der Datei aktualisiert und zur Liste hinzugefügt."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:48
+msgid "They go through the same steps as new people: checked, updated from the file and added to the lists."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft, aus der Datei aktualisiert und zu den Listen hinzugefügt."
+
 #: src/components/import_validation/ImportValidationLayout.tsx:41
 msgid "Add contacts from a file. Cold imports check every address before it goes into a list."
 msgstr "Füge Kontakte aus einer Datei hinzu. Kalte Importe prüfen jede Adresse, bevor sie in eine Liste kommt."
@@ -21034,14 +21126,6 @@ msgstr "{rowCount, plural, one {# Adresse kommt in diese Prüfung} other {# Adre
 msgid "{rowCount, plural, one {Start check (# address)} other {Start check (# addresses)}}"
 msgstr "{rowCount, plural, one {Prüfung starten (# Adresse)} other {Prüfung starten (# Adressen)}}"
 
-#: src/components/import_validation/NewCheck.tsx:399
-msgid "At Yahoo, and at Microsoft while its checks are switched off (the default), addresses cannot be checked: they end as \"Not checked\", neither passed nor rejected."
-msgstr "Bei Yahoo und bei Microsoft, solange dessen Prüfungen ausgeschaltet sind (Standard), lassen sich Adressen nicht prüfen: Sie enden als „Nicht geprüft“, weder bestanden noch abgelehnt."
-
-#: src/components/import_validation/CheckView.tsx:446
-msgid "Not checked means neither passed nor rejected: the provider cannot be checked (Yahoo), its checks were off (Microsoft, by default), or the validator gave no answer twice."
-msgstr "Nicht geprüft heißt weder bestanden noch abgelehnt: Der Anbieter lässt sich nicht prüfen (Yahoo), seine Prüfungen waren ausgeschaltet (Microsoft, standardmäßig) oder der Validator hat zweimal nicht geantwortet."
-
 #: src/components/import_validation/NewCheck.tsx:371
 msgid "Nothing is checked while the validator is switched off or not set up, not even by the free rules. The check waits, and starts by itself when the validator is on."
 msgstr "Solange der Validator ausgeschaltet oder nicht eingerichtet ist, wird nichts geprüft, nicht einmal von den kostenlosen Regeln. Die Prüfung wartet und startet von selbst, sobald der Validator eingeschaltet ist."
@@ -21058,6 +21142,16 @@ msgstr "Bestanden und nicht geprüft"
 msgid "Second tries are not counted in it."
 msgstr "Zweite Versuche sind darin nicht enthalten."
 
+#: src/components/import_validation/CheckView.tsx:446
+msgid "Not checked: neither passed nor rejected. Their provider can't be checked, its checks were off, or it gave no answer twice."
+msgstr "Nicht geprüft: weder bestanden noch abgelehnt. Ihr Anbieter kann nicht geprüft werden, seine Prüfungen waren ausgeschaltet oder er hat zweimal nicht geantwortet."
+
+#: src/components/import_validation/CheckView.tsx:446
 #: src/components/import_validation/ValidationStatusTab.tsx:391
-msgid "The provider cannot be checked, its checks were off, or no answer twice"
-msgstr "Der Anbieter lässt sich nicht prüfen, seine Prüfungen waren ausgeschaltet oder zweimal keine Antwort"
+#: src/components/import_validation/job/JobSummary.tsx:196
+msgid "Their provider can't be checked, its checks were off, or it gave no answer twice"
+msgstr "Ihr Anbieter kann nicht geprüft werden, seine Prüfungen waren ausgeschaltet oder er hat zweimal nicht geantwortet"
+
+#: src/components/import_validation/NewCheck.tsx:399
+msgid "Yahoo and Microsoft start with their checks off. At a provider whose checks are off, addresses end as \"Not checked\", neither passed nor rejected."
+msgstr "Yahoo und Microsoft starten mit ausgeschalteten Prüfungen. Bei einem Anbieter mit ausgeschalteten Prüfungen enden Adressen als „Nicht geprüft“, weder bestanden noch abgelehnt."

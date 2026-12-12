@@ -426,7 +426,7 @@ describe('ValidationStatusTab: the last 30 days', () => {
     expect(figure).toHaveTextContent('Not checked')
     expect(figure).toHaveTextContent('410')
     // Three causes in short, not "their mail provider cannot be checked", which is true of Yahoo only.
-    expect(figure).toHaveTextContent('The provider cannot be checked, its checks were off, or no answer twice')
+    expect(figure).toHaveTextContent("Their provider can't be checked, its checks were off, or it gave no answer twice")
     expect(figure).not.toHaveTextContent('Their mail provider cannot be checked')
     // It is not part of the passes or the rejects.
     expect(screen.getByTestId('totals-passed')).toHaveTextContent('3,330')

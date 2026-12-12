@@ -140,8 +140,8 @@ describe('CheckView: a finished check', () => {
     expect(figure).toHaveTextContent('Not checked')
     expect(figure).toHaveTextContent('5')
     const why = screen.getByTestId('not-checked-why')
-    // Three causes, none of them "the provider does not allow it", which is true of Yahoo only.
-    expect(why).toHaveTextContent('Not checked means neither passed nor rejected: the provider cannot be checked (Yahoo), its checks were off (Microsoft, by default), or the validator gave no answer twice.')
+    // Part 2's three causes, none of them "the provider does not allow it", which is true of Yahoo only.
+    expect(why).toHaveTextContent("Not checked: neither passed nor rejected. Their provider can't be checked, its checks were off, or it gave no answer twice.")
     expect(why).not.toHaveTextContent('does not allow')
     expect(why).not.toHaveTextContent('added')
   })

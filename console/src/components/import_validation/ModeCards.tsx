@@ -30,8 +30,8 @@ function Step({ index, title, children }: { index: number; title: string; childr
 }
 
 /**
- * How the addresses are checked: Cold (verified), which checks every address before it goes into
- * the list, or Warm / known, which adds every row as the console always did, with no checks.
+ * How the addresses are checked: Cold (verified), which checks addresses before they go into
+ * the list (except at a provider whose checks are off), or Warm / known, which adds every row as the console always did, with no checks.
  */
 export function ModeCards({ mode, onChange, several = false, noList = false }: ModeCardsProps) {
   const { t } = useLingui()
@@ -58,10 +58,10 @@ export function ModeCards({ mode, onChange, several = false, noList = false }: M
             <span className="text-sm font-medium leading-[22px] text-[#1e1e1e]">{t`Cold (verified)`}</span>
             <span className="text-xs leading-[18px] text-[#4b5563]">
               {noList
-                ? t`Every address is checked before it is added to the CRM. Slower: it runs at the validator's pace.`
+                ? t`Addresses are checked before they are added to the CRM, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace.`
                 : several
-                  ? t`Every address is checked before it goes into the lists. Slower: it runs at the validator's pace.`
-                  : t`Every address is checked before it goes into the list. Slower: it runs at the validator's pace.`}
+                  ? t`Addresses are checked before they go into the lists, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace.`
+                  : t`Addresses are checked before they go into the list, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace.`}
             </span>
           </div>
         </div>
@@ -77,10 +77,10 @@ export function ModeCards({ mode, onChange, several = false, noList = false }: M
                   {t`Syntax, disposable, role address, typo, no mail server. Invalid addresses stop here.`}
                 </Step>
                 <Step index={2} title={t`Mailbox check`}>
-                  {t`Reacher asks the mail server, within the limits set in Email validation settings.`}
+                  {t`Reacher asks the mail server, within the limits set in Email validation settings. Yahoo and Microsoft start with their checks off.`}
                 </Step>
                 <Step index={3} title={t`Inserted or rejected`}>
-                  {t`Safe and risky addresses are inserted. Invalid ones are rejected with the reason. Unknown is retried once, then rejected. Addresses at a mail provider we cannot check, such as Yahoo, are added and marked not checked.`}
+                  {t`Safe and risky addresses are inserted. Invalid ones are rejected with the reason. An unknown answer is asked once more. If it is still unknown, the person is rejected or, at some providers, added as not checked. At a provider whose checks are off, everybody is added as not checked.`}
                 </Step>
                 <Step index={4} title={t`Already delivered`}>
                   {t`An address with a past delivery skips the probe and passes.`}

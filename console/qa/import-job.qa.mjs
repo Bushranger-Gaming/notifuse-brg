@@ -411,7 +411,7 @@ async function finalRound(browser) {
     check(`[${width}] window B: the notice names outlook.com with its count and its limit, and not the other group`, notice.includes('16 of the last 30 checks at outlook.com got no answer (the limit is 15).') && !notice.includes('other Microsoft domains') && !notice.includes('the limit is 5'), notice)
     check(`[${width}] window B: since when, on the workspace clock (${sinceB}), how many wait, the other providers go on, nobody is lost`, notice.includes(`The Microsoft checks stopped themselves on ${sinceB} (${ZONE}).`) && notice.includes('840 people of this import are waiting for Microsoft.') && notice.includes('The other providers go on.') && notice.includes('Nobody is lost or rejected because of this.'), notice)
     check(`[${width}] window B: the server's English sentence is not on the page`, !(await page.getByTestId('job-page').innerText()).includes('16 of the last 30 checks got no answer'))
-    check(`[${width}] window B: the job still reads Running, and its finish time says it is for the other providers`, (await text(page, 'job-state')) === 'Running' && (await text(page, 'job-estimate')).includes(`Expected to finish by ${dayAndClock(answerB.job.eta.finish_at)} (${ZONE}) for the other providers, at the latest.`), await text(page, 'job-estimate'))
+    check(`[${width}] window B: the job still reads Running, and its finish time says it is for the other providers`, (await text(page, 'job-state')) === 'Running' && (await text(page, 'job-estimate')).includes(`Expected to finish by ${dayAndClock(answerB.job.eta.finish_at)} (${ZONE}) for the other providers.`), await text(page, 'job-estimate'))
     check(`[${width}] window B: the platform admin, an owner of every workspace, is offered the button`, (await page.getByTestId('restart-microsoft').count()) === 1)
     await shot(page, '30-ms-stop-outlook', width)
     check(`[${width}] window B: no script error on the page`, pageErrors.length === 0, pageErrors.join(' | '))
@@ -749,6 +749,165 @@ async function finalRound(browser) {
   gate({ probesToday: 1384 })
 }
 
+// ---------------------------------------------------------------------------------------------
+// The start page: what Import all anyway counts, and what the page says when nobody is left to import. The dry runs are the real
+// server's, against real contacts, a real earlier import and real suppressions; the one thing put on the wire is the validator's
+// status (no checker is connected here, so the page would stay blocked): it is answered as a validator that works, for the page only.
+// ---------------------------------------------------------------------------------------------
+const OK_STATUS = {
+  configured: true,
+  on: true,
+  reachable: true,
+  dnsbl: [],
+  probes_today: 0,
+  daily_capacity: 2000,
+  pace_per_minute: 4,
+  daily_cap: 2000,
+  timezone: ZONE,
+  brakes: []
+}
+
+async function startPage(browser, width) {
+  const { context, page, pageErrors } = await newPage(browser, width)
+  await page.route('**/api/emailValidation.status*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OK_STATUS) })
+  )
+  const posts = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/contacts.import') && r.method() === 'POST') posts.push(JSON.parse(r.postData() || '{}'))
+  })
+  await open(page, `${BASE}/console/workspace/${WS}/contacts/import/new`, '[data-testid=new-import-page]')
+  return { context, page, posts, pageErrors }
+}
+
+const csvOf = (emails, name) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(['email', ...emails].join('\n')) })
+const dryRunOf = async (emails, all = false) =>
+  (await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'verified', dry_run: true, existing_contacts: 'skip', ...(all ? { import_all_anyway: true } : {}), contacts: emails.map((email) => ({ email })) })).verified
+const hintOf = (page) => text(page, 'start-hint')
+
+async function startPageRound(browser) {
+  console.log('== the start page: Import all anyway and nobody left to import')
+  await setValidator(true)
+  const tag = Date.now().toString(36)
+  const a = (n) => addr(`sa${tag}`, n)
+
+  // ---- Import all anyway -------------------------------------------------------------------------------------
+  // 10 addresses. An earlier import holds the first four; since then the first is a contact and the second suppressed. Two more
+  // are contacts, one more is suppressed, three are new.
+  const file = Array.from({ length: 10 }, (_, i) => a(i + 1))
+  await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'verified', verified_name: `start-earlier-${tag}.csv`, subscribe_to_lists: ['qacold'], import_all_anyway: true, contacts: file.slice(0, 4).map((email) => ({ email })) })
+  await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'mark_only', contacts: [file[0], file[4], file[5]].map((email) => ({ email })) })
+  sql(`INSERT INTO email_suppressions (email, cause, source) VALUES (${lit(file[1])}, 'bounced', 'qa'), (${lit(file[6])}, 'complained', 'qa');`)
+  const base = await dryRunOf(file)
+  const all = await dryRunOf(file, true)
+  console.log(`the real dry run: ${JSON.stringify({ new_rows: base.new_rows, already_in_job: base.already_in_job, already_in_crm: base.already_in_crm, suppressed: base.suppressed })}; with import_all_anyway: ${JSON.stringify({ new_rows: all.new_rows, already_in_job: all.already_in_job, already_in_crm: all.already_in_crm, suppressed: all.suppressed })}`)
+  check('the real server counts the file without the flag: 3 new, 4 already in an import, 2 in the CRM, 1 suppressed', base.new_rows === 3 && base.already_in_job === 4 && base.already_in_crm === 2 && base.suppressed === 1, JSON.stringify(base))
+  check('the real server counts it with the flag differently: 5 new, none held, 3 in the CRM, 2 suppressed (the old new + held would say 7)', all.new_rows === 5 && all.already_in_job === 0 && all.already_in_crm === 3 && all.suppressed === 2 && base.new_rows + base.already_in_job === 7, JSON.stringify(all))
+
+  for (const width of WIDTHS) {
+    const { context, page, posts, pageErrors } = await startPage(browser, width)
+    await page.setInputFiles('input[type=file]', csvOf(file, 'import-all-anyway.csv'))
+    await page.waitForSelector('[data-testid=people-count]', { timeout: 20000 })
+    check(`[${width}] the panel says how many people are new, not how many addresses will be checked`, (await text(page, 'people-count')) === '3 people are new.' && !(await text(page, 'this-import')).includes('will be checked'), await text(page, 'this-import'))
+    const panel = await text(page, 'this-import')
+    check(`[${width}] it says who is added without a check and who needs none, without a number per provider`, panel.includes('People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off.') && panel.includes('People we already delivered to need no check.'), panel)
+    check(`[${width}] the people already in the CRM and suppressed are the server's (2 and 1)`, (await text(page, 'split-in-crm')).startsWith('2 people are already in the CRM') && (await text(page, 'split-suppressed')).startsWith('1 person is suppressed'), `${await text(page, 'split-in-crm')} / ${await text(page, 'split-suppressed')}`)
+    check(`[${width}] the 4 held addresses are named, and Start says the 3 that will be imported`, (await text(page, 'notice-already-in-job')).includes('4 of 7 addresses are already in an import') && (await text(page, 'start-import')) === 'Start import (3 addresses)', `${await text(page, 'notice-already-in-job')} / ${await text(page, 'start-import')}`)
+    await shot(page, '60-start-page', width, { settle: 800 })
+
+    // The choice: asked of the server again with the flag, and its numbers are the ones on the page.
+    const before = posts.length
+    await page.getByRole('radio', { name: /Import all anyway/ }).click()
+    await page.waitForFunction(() => document.querySelector('[data-testid=people-count]')?.textContent?.includes('will be imported'))
+    check(`[${width}] Import all anyway asks the server once more, with the flag`, posts.length === before + 1 && posts[posts.length - 1].dry_run === true && posts[posts.length - 1].import_all_anyway === true, JSON.stringify(posts.map((p) => [p.dry_run, p.import_all_anyway])))
+    check(`[${width}] the panel and Start say the server's 5, not 7: new + held`, (await text(page, 'people-count')) === '5 people will be imported, those already in an import included.' && (await text(page, 'start-import')) === 'Start import (5 addresses)', `${await text(page, 'people-count')} / ${await text(page, 'start-import')}`)
+    check(`[${width}] the CRM and suppressed people are the flagged answer's (3 and 2)`, (await text(page, 'split-in-crm')).startsWith('3 people are already in the CRM') && (await text(page, 'split-suppressed')).startsWith('2 people are suppressed'), `${await text(page, 'split-in-crm')} / ${await text(page, 'split-suppressed')}`)
+    check(`[${width}] the radio no longer carries a number of its own`, ((await page.getByRole('radio', { name: /Import all anyway/ }).locator('..').innerText()) || '').includes('Import all anyway'))
+    await shot(page, '61-start-page-import-all', width, { settle: 600 })
+
+    // Put the choice back, and make it again: nothing is asked a third time.
+    await page.getByRole('radio', { name: /Import only the 3 new addresses/ }).click()
+    check(`[${width}] putting the choice back shows the first answer again`, (await text(page, 'people-count')) === '3 people are new.' && (await text(page, 'start-import')) === 'Start import (3 addresses)')
+    await page.getByRole('radio', { name: /Import all anyway/ }).click()
+    check(`[${width}] making it again shows the second answer, and neither was asked for twice`, (await text(page, 'people-count')).startsWith('5 people will be imported') && posts.filter((p) => p.dry_run).length === 2, `${posts.filter((p) => p.dry_run).length} dry runs`)
+    check(`[${width}] no script error on the start page`, pageErrors.length === 0, pageErrors.join(' | '))
+    await context.close()
+  }
+
+  // Start waits while the flagged answer is on its way, and says so when it cannot come.
+  {
+    const width = WIDTHS[0]
+    const { context, page } = await startPage(browser, width)
+    await page.route('**/api/contacts.import', async (route) => {
+      const body = JSON.parse(route.request().postData() || '{}')
+      if (body.dry_run && body.import_all_anyway) await sleep(2500)
+      await route.continue()
+    })
+    await page.setInputFiles('input[type=file]', csvOf(file, 'import-all-anyway.csv'))
+    await page.waitForSelector('[data-testid=people-count]', { timeout: 20000 })
+    await page.getByRole('radio', { name: /Import all anyway/ }).click()
+    await sleep(500)
+    check(`[${width}] Start waits while Import all anyway is counted, and the hint says why`, (await page.getByTestId('start-import').isDisabled()) && (await hintOf(page)) === 'Counting everyone for Import all anyway.', await hintOf(page))
+    await page.waitForFunction(() => document.querySelector('[data-testid=people-count]')?.textContent?.includes('will be imported'), null, { timeout: 15000 })
+    check(`[${width}] when the answer is there Start has its number`, (await page.getByTestId('start-import').isEnabled()) && (await text(page, 'start-import')) === 'Start import (5 addresses)')
+    await context.close()
+  }
+  {
+    const width = WIDTHS[0]
+    const { context, page } = await startPage(browser, width)
+    await page.route('**/api/contacts.import', async (route) => {
+      const body = JSON.parse(route.request().postData() || '{}')
+      if (body.dry_run && body.import_all_anyway) return route.abort()
+      return route.continue()
+    })
+    await page.setInputFiles('input[type=file]', csvOf(file, 'import-all-anyway.csv'))
+    await page.waitForSelector('[data-testid=people-count]', { timeout: 20000 })
+    await page.getByRole('radio', { name: /Import all anyway/ }).click()
+    await page.waitForSelector('[data-testid=dry-run-all-error]', { timeout: 15000 })
+    check(`[${width}] a flagged answer that fails is said, with Start disabled`, (await page.getByTestId('start-import').isDisabled()) && (await hintOf(page)) === 'Import all anyway could not be counted.' && (await text(page, 'dry-run-all-error')).startsWith('Import all anyway could not be counted:'), `${await hintOf(page)} / ${await text(page, 'dry-run-all-error')}`)
+    await page.getByRole('radio', { name: /Import only the 3 new addresses/ }).click()
+    check(`[${width}] the first choice still works after it`, (await page.getByTestId('start-import').isEnabled()) && (await page.getByTestId('dry-run-all-error').count()) === 0)
+    await context.close()
+  }
+
+  // ---- nobody is left to import ------------------------------------------------------------------------------
+  const crmOnly = Array.from({ length: 3 }, (_, i) => a(20 + i))
+  await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'mark_only', contacts: crmOnly.map((email) => ({ email })) })
+  const suppressedOnly = Array.from({ length: 3 }, (_, i) => a(30 + i))
+  sql(`INSERT INTO email_suppressions (email, cause, source) VALUES ${suppressedOnly.map((e) => `(${lit(e)}, 'bounced', 'qa')`).join(', ')};`)
+  const mix = [a(40), a(41), a(42)]
+  await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'verified', verified_name: `start-mix-${tag}.csv`, subscribe_to_lists: ['qacold'], import_all_anyway: true, contacts: [{ email: mix[2] }] })
+  await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'mark_only', contacts: [{ email: mix[0] }] })
+  sql(`INSERT INTO email_suppressions (email, cause, source) VALUES (${lit(mix[1])}, 'complained', 'qa');`)
+  const cases = [
+    ['everybody is already in the CRM', crmOnly, 'Nobody is left to import. 3 people are already in the CRM. Choose Update them to import the people already in the CRM.', '62-nothing-left-crm'],
+    ['everybody is suppressed', suppressedOnly, 'Nobody is left to import. 3 people are suppressed.', '63-nothing-left-suppressed'],
+    ['a mix: one in an import, one in the CRM, one suppressed', mix, 'Nobody is left to import. 1 address is already in an import. 1 person is already in the CRM. 1 person is suppressed. Choose Import all anyway to send them through again. Choose Update them to import the people already in the CRM.', '64-nothing-left-mix']
+  ]
+  for (const [label, emails, wanted, shotName] of cases) {
+    for (const width of WIDTHS) {
+      const { context, page } = await startPage(browser, width)
+      await page.setInputFiles('input[type=file]', csvOf(emails, 'nothing-left.csv'))
+      await page.waitForFunction((want) => document.querySelector('[data-testid=start-hint]')?.textContent?.includes('Nobody is left to import'), wanted, { timeout: 20000 })
+      const shown = await hintOf(page)
+      check(`[${width}] ${label}: the hint names the real reason, with its numbers`, shown === wanted && !shown.includes('Every address is already in an import') && (await page.getByTestId('start-import').isDisabled()), shown)
+      if (width !== WIDTHS[1]) await shot(page, shotName, width, { settle: 600 })
+      await context.close()
+    }
+  }
+  // Update them is chosen: the advice about it is not given again.
+  {
+    const { context, page } = await startPage(browser, WIDTHS[0])
+    await page.setInputFiles('input[type=file]', csvOf(crmOnly, 'nothing-left.csv'))
+    await page.waitForFunction(() => document.querySelector('[data-testid=start-hint]')?.textContent?.includes('Choose Update them'), null, { timeout: 20000 })
+    await page.getByRole('radio', { name: /Update them/ }).click()
+    // With "update" the server counts them as new people: Start can be pressed, and the hint is the plain one again.
+    await page.waitForFunction(() => document.querySelector('[data-testid=start-hint]')?.textContent?.includes('You can close this page'), null, { timeout: 20000 })
+    check(`[${WIDTHS[0]}] with Update them chosen the people already in the CRM are imported: Start has a number`, (await page.getByTestId('start-import').isEnabled()) && (await text(page, 'people-count')) === '3 people are new.', `${await text(page, 'people-count')} / ${await hintOf(page)}`)
+    await context.close()
+  }
+}
+
 /** The status of the validator as the server answers it: asked last, because the server then probes the checker. */
 async function finalStatusChecks() {
   const status = await api('GET', `/api/emailValidation.status?workspace_id=${WS}`)
@@ -970,13 +1129,15 @@ async function main() {
       const started = dayAndClock(live.created_at)
       check(`[${width}] the subtitle says the mode, the list, and the start on the workspace clock (Brisbane), by the name before the @`, sub === `Cold (verified) · into Kanga cold – Dec · started ${started} by adrian`, sub)
       const heading = await text(page, 'summary-heading')
-      const expectHeading = `${live.counts.checked.toLocaleString('en-US')} of ${live.counts.total.toLocaleString('en-US')} checked`
+      // Done: everybody except those still waiting for a check, waiting for the retry or never decided (cancelled).
+      const done = live.counts.total - live.counts.staged - live.counts.unknown_retrying - live.counts.cancelled
+      const expectHeading = `${done.toLocaleString('en-US')} of ${live.counts.total.toLocaleString('en-US')} done`
       check(`[${width}] the heading is the server's own count: ${expectHeading}`, heading === expectHeading, heading)
-      const pct = Math.min(99, Math.round((live.counts.checked / live.counts.total) * 100))
+      const pct = Math.min(99, Math.round((done / live.counts.total) * 100))
       check(`[${width}] the percentage and the progress bar agree with the server's counters`, (await text(page, 'summary-percent')) === `${pct}%` && (await page.getByRole('progressbar').first().getAttribute('aria-valuenow')) === String(pct), `${pct}%`)
       for (const [id, value] of [
         ['staged', live.counts.total],
-        ['checked', live.counts.checked],
+        ['checked', live.counts.checked - (live.counts.not_checked ?? 0)],
         ['passed', live.counts.passed_safe + live.counts.passed_risky],
         ['rejected', live.counts.rejected],
         ['retrying', live.counts.unknown_retrying],
@@ -991,7 +1152,7 @@ async function main() {
       // when it was read, so it has to be the server's answer from just before or just after.
       const finishNow = (await apiJob(runningId)).eta.finish_at
       const finishTexts = [dayAndClock(live.eta.finish_at), dayAndClock(finishNow)]
-      check(`[${width}] the estimate is the server's finish time, on the workspace clock, and nothing of the page's own`, finishTexts.some((finishText) => estimate.includes(`Expected to finish by ${finishText} (${ZONE}), at the latest.`)) && estimate.includes('3,154 addresses are still waiting for their check.'), `${estimate} (server: ${finishTexts.join(' / ')})`)
+      check(`[${width}] the estimate is the server's finish time, on the workspace clock, and nothing of the page's own`, finishTexts.some((finishText) => estimate.includes(`Expected to finish by ${finishText} (${ZONE}).`)) && estimate.includes('3,154 addresses are still waiting for their check.'), `${estimate} (server: ${finishTexts.join(' / ')})`)
       const whole = (await page.getByTestId('job-page').innerText()).replace(/\s+/g, ' ')
       check(`[${width}] no pace, no duration and no foreign zone anywhere on the page`, !/per minute|a minute|\/min|Sydney|left at|about \d+ ?h/i.test(whole))
       const outside = []
@@ -1179,13 +1340,13 @@ async function main() {
       check(`[${width}] checking the free rules: running, with an info notice that is not an alert`, (await text(page, 'job-state')) === 'Running' && (await text(page, 'notice-checking-rules')).includes('Checking the free rules first') && (await page.getByTestId('notice-checking-rules').getAttribute('role')) === 'status')
       const shown = {}
       for (const id of ['staged', 'checked', 'passed', 'rejected', 'retrying', 'skipped', 'not-checked', 'already-in-crm', 'suppressed']) shown[id] = await numberOf(page, id)
-      check(`[${width}] every number on the page is the server's`, shown.staged === 950 && shown.checked === 430 && shown.passed === 250 && shown.rejected === 120 && shown.retrying === 10 && shown.skipped === 20 && shown['not-checked'] === 40 && shown['already-in-crm'] === 150 && shown.suppressed === 60, JSON.stringify(shown))
+      check(`[${width}] every number on the page is the server's`, shown.staged === 950 && shown.checked === 390 && shown.passed === 250 && shown.rejected === 120 && shown.retrying === 10 && shown.skipped === 20 && shown['not-checked'] === 40 && shown['already-in-crm'] === 150 && shown.suppressed === 60, JSON.stringify(shown))
       const waiting = Number(/(\d[\d,]*) addresses are still waiting/.exec(await text(page, 'job-estimate'))?.[1]?.replace(/,/g, ''))
-      check(`[${width}] the sum adds up on the page: staged 950 = checked ${shown.checked} + already in the CRM ${shown['already-in-crm']} + suppressed ${shown.suppressed} + still waiting ${waiting}`, shown.staged === shown.checked + shown['already-in-crm'] + shown.suppressed + waiting, `waiting ${waiting}`)
+      check(`[${width}] the sum adds up on the page: staged 950 = checked ${shown.checked} + not checked ${shown['not-checked']} + already in the CRM ${shown['already-in-crm']} + suppressed ${shown.suppressed} + still waiting ${waiting}`, shown.staged === shown.checked + shown['not-checked'] + shown['already-in-crm'] + shown.suppressed + waiting, `waiting ${waiting}`)
       const passedCard = await text(page, 'stat-passed')
       check(`[${width}] approved people are counted as checked and passed, not as added: the card says 10 are not added yet`, passedCard.includes('10 not added yet') && !passedCard.includes('inserted'), passedCard)
       const notes = (await page.getByTestId('job-summary').innerText()).replace(/\s+/g, ' ')
-      check(`[${width}] one plain sentence each for not checked, already in the CRM and suppressed`, notes.includes('mail provider whose mailboxes cannot be checked') && notes.includes('These people were already contacts.') && notes.includes('These people must not be mailed again'), notes.slice(0, 120))
+      check(`[${width}] one plain sentence each for not checked, already in the CRM and suppressed`, notes.includes("Not checked: 40 people were added without a check. Their provider can't be checked, its checks were off, or it gave no answer twice.") && notes.includes('Already in CRM: 150 people were already contacts.') && notes.includes('Suppressed: 60 people must not be mailed again.'), notes.slice(0, 120))
       check(`[${width}] the settings say how much of the daily cap is used (the cap comes from the server)`, (await text(page, 'job-settings')).includes('Checks today 1,384 of 2,000, all imports together'), await text(page, 'job-settings'))
       const feedText = await text(page, 'live-feed')
       const retryRow = sumFeed.find((r) => r.state === 'retry')
@@ -1387,6 +1548,9 @@ async function main() {
       check('"Open that import" opens the page of that import, not the history', page.url().endsWith(`/contacts/import/jobs/${staged.job_id}`) && (await text(page, 'job-title')) === 'open-that-import.csv', page.url())
       await context.close()
     }
+    // The start page: what Import all anyway counts, and what it says when nobody is left to import.
+    await startPageRound(browser)
+
     // Last of all: the server's status of the validator, which makes it probe the checker and remember the answer.
     await finalStatusChecks()
   } finally {
