@@ -680,8 +680,8 @@ func (tdf *TestDataFactory) CreateMailpitSMTPIntegration(workspaceID string, opt
 			},
 			SMTP: &domain.SMTPSettings{
 				Host:     TestSMTPHost(), // the test SMTP relay
-				Port:     TestSMTPPort(),      // its port
-				Username: "",          // Mailpit doesn't require auth
+				Port:     TestSMTPPort(), // its port
+				Username: "",             // Mailpit doesn't require auth
 				Password: "",
 				UseTLS:   false, // Mailpit doesn't use TLS by default
 			},

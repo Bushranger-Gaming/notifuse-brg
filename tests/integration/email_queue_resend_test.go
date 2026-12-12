@@ -150,7 +150,7 @@ func (s *refusingSMTP) serve(conn net.Conn) {
 // Mailpit's search, so it finds the message however many others the shared Mailpit holds.
 func mailpitHas(subject, recipient string) bool {
 	query := url.QueryEscape(fmt.Sprintf(`subject:"%s" to:%s`, subject, recipient))
-	response, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://localhost:8025/api/v1/search?query=" + query)
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Get(testutil.MailpitAPIURL() + "/api/v1/search?query=" + query)
 	if err != nil {
 		return false
 	}

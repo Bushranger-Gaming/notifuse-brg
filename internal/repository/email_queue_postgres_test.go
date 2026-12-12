@@ -207,7 +207,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 			"timeout", now, now, now, nil,
 		)
 
-		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+		mock.ExpectQuery(`(?s)SELECT .+ FROM due_pending`).
 			WithArgs("integ-1", 10).
 			WillReturnRows(rows)
 
@@ -233,12 +233,11 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 		// the limit — so the round is never shortened by rows another instance holds
 		// at the head of the index.
 		mock.ExpectQuery(`(?s)WITH due_pending AS \(`+
-			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
-			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
-			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\)`+
-			`\s*SELECT .+ FROM email_queue\s+WHERE id IN \(`+
-			`\s*SELECT id FROM due_pending\s+UNION ALL\s*SELECT id FROM due_retry\s+UNION ALL\s*SELECT id FROM due_stuck\s*\)`+
-			`\s*AND \(integration_id = \$1\) AND \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\)`+
+			`\s*SELECT .+ FROM \(\s*SELECT .+? FROM due_pending\s+UNION ALL\s*SELECT .+? FROM due_retry\s+UNION ALL\s*SELECT .+? FROM due_stuck\s*\) AS due_rows`+
+			`\s*WHERE \(integration_id = \$1\) AND \(`+
 			`\(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)`+
 			`\s+OR \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)`+
 			`\s+OR \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\)`+
@@ -261,7 +260,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 		stuckTime := time.Now().UTC().Add(-3 * time.Minute)
 		payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{FromAddress: "sender@example.com"})
 
-		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+		mock.ExpectQuery(`(?s)SELECT .+ FROM due_pending`).
 			WithArgs("integ-1", 10).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"stuck-entry", "processing", 1, "broadcast", "bcast-1", "integ-1", "smtp",
@@ -281,7 +280,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 
 		repo := NewEmailQueueRepositoryWithDB(db)
 
-		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+		mock.ExpectQuery(`(?s)SELECT .+ FROM due_pending`).
 			WithArgs("integ-1", 10).
 			WillReturnError(errors.New("database error"))
 
@@ -298,7 +297,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 		repo := NewEmailQueueRepositoryWithDB(db)
 
 		now := time.Now().UTC()
-		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+		mock.ExpectQuery(`(?s)SELECT .+ FROM due_pending`).
 			WithArgs("integ-1", 10).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
@@ -320,7 +319,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 
 		now := time.Now().UTC()
 		payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{})
-		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+		mock.ExpectQuery(`(?s)SELECT .+ FROM due_pending`).
 			WithArgs("integ-1", 10).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
@@ -351,12 +350,11 @@ func TestEmailQueueRepository_FetchPendingOrphans(t *testing.T) {
 		// deleted integration made PostgreSQL sort all of it on every pass. The
 		// branches lock as they read, as a lane's do.
 		mock.ExpectQuery(`(?s)WITH due_pending AS \(`+
-			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
-			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
-			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\)`+
-			`\s*SELECT .+ FROM email_queue\s+WHERE id IN \(`+
-			`\s*SELECT id FROM due_pending\s+UNION ALL\s*SELECT id FROM due_retry\s+UNION ALL\s*SELECT id FROM due_stuck\s*\)`+
-			`\s*AND \(integration_id <> ALL\(\$1\)\) AND \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\)`+
+			`\s*SELECT .+ FROM \(\s*SELECT .+? FROM due_pending\s+UNION ALL\s*SELECT .+? FROM due_retry\s+UNION ALL\s*SELECT .+? FROM due_stuck\s*\) AS due_rows`+
+			`\s*WHERE \(integration_id <> ALL\(\$1\)\) AND \(`+
 			`\(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)`+
 			`\s+OR \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)`+
 			`\s+OR \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\)`+

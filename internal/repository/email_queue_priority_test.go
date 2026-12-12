@@ -110,7 +110,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration_HighBeforeOlderMarketin
 
 	now := time.Now().UTC()
 	payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{FromAddress: "sender@example.com"})
-	mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+	mock.ExpectQuery(`(?s)SELECT .+ FROM due_pending`).
 		WithArgs("integ-1", 3).
 		WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).
 			AddRow("welcome", "pending", domain.EmailQueuePriorityHigh, "automation", "auto-1", "integ-1", "smtp",
@@ -146,7 +146,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration_RecencyBandsInOrder(t *
 	active := domain.RecencyPriorityNormalBase
 	dormant := domain.RecencyPriorityNormalBase + 1
 	archive := domain.RecencyPriorityNormalBase + 2
-	mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+	mock.ExpectQuery(`(?s)SELECT .+ FROM due_pending`).
 		WithArgs("integ-1", 3).
 		WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).
 			AddRow("active-1", "pending", active, "automation", "auto-1", "integ-1", "smtp",
