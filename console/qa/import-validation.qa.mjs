@@ -207,7 +207,7 @@ async function main() {
       await page.goto(`${BASE}/console/workspace/${WS}`, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('.ant-menu, [data-testid=nav-menu-button]', { timeout: 30000 })
       await sleep(1500)
-      const chunkOf = (list) => list.filter((r) => /\/assets\/.*(ImportValidationLayout|ImportsTab|NewImportPage|ComingNext)/.test(r.url))
+      const chunkOf = (list) => list.filter((r) => /\/assets\/.*(ImportValidationLayout|ImportsTab|NewImportPage|CheckListTab|ValidationStatusTab)/.test(r.url))
       check(
         `[${width}] the console loads none of the area before it is opened`,
         chunkOf(requests).length === 0,
@@ -245,12 +245,12 @@ async function main() {
       )
 
       await page.getByTestId('tab-check').click()
-      await page.waitForSelector('[data-testid=check-coming-next]')
-      check(`[${width}] Check a list says plainly it is coming next, and the chip stays`, (await page.getByTestId('validator-chip').count()) === 1)
-      await shot(page, '02-check-a-list-coming-next', width)
+      await page.waitForSelector('[data-testid=check-list-tab]')
+      check(`[${width}] Check a list opens under the same header, and the chip stays`, (await page.getByTestId('validator-chip').count()) === 1)
+      await shot(page, '02-check-a-list', width)
       await page.getByTestId('tab-status').click()
-      await page.waitForSelector('[data-testid=status-coming-next]')
-      await shot(page, '03-validation-status-coming-next', width)
+      await page.waitForSelector('[data-testid=validation-status-tab]')
+      await shot(page, '03-validation-status', width)
       await page.getByTestId('tab-imports').click()
       await page.waitForSelector('[data-testid=imports-tab]')
 
