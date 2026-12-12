@@ -188,7 +188,7 @@ func (vc *validationContext) nextMidnight(t time.Time) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, vc.loc)
 }
 
-func (s *EmailValidationService) authorize(ctx context.Context, workspaceID string, write bool, lists bool) (context.Context, *domain.User, error) {
+func (s *EmailValidationService) authorize(ctx context.Context, workspaceID string, write bool) (context.Context, *domain.User, error) {
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
 		return ctx, nil, fmt.Errorf("failed to authenticate user: %w", err)
@@ -200,10 +200,6 @@ func (s *EmailValidationService) authorize(ctx context.Context, workspaceID stri
 	if !userWorkspace.HasPermission(domain.PermissionResourceContacts, need) {
 		return ctx, nil, domain.NewPermissionError(domain.PermissionResourceContacts, need,
 			fmt.Sprintf("Insufficient permissions: %s access to contacts required", word))
-	}
-	if lists && !userWorkspace.HasPermission(domain.PermissionResourceLists, domain.PermissionTypeWrite) {
-		return ctx, nil, domain.NewPermissionError(domain.PermissionResourceLists, domain.PermissionTypeWrite,
-			"Insufficient permissions: write access to lists required")
 	}
 	return ctx, user, nil
 }
@@ -685,7 +681,7 @@ func (s *EmailValidationService) Check(ctx context.Context, req domain.EmailVali
 	if strings.TrimSpace(req.WorkspaceID) == "" {
 		return nil, domain.NewValidationError("workspace_id is required")
 	}
-	ctx, user, err := s.authorize(ctx, req.WorkspaceID, true, false)
+	ctx, user, err := s.authorize(ctx, req.WorkspaceID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1249,7 +1245,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 
 // ListJobs is the job history of the workspace, newest first, with each running job's ETA.
 func (s *EmailValidationService) ListJobs(ctx context.Context, workspaceID, kind string, limit int) ([]domain.EmailValidationJobView, error) {
-	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1304,7 +1300,7 @@ func (s *EmailValidationService) timingOf(ctx context.Context, workspaceID strin
 // the ETA and the next start, and the validator's status. It reads the job's counters and the
 // gate, never a count over rows.
 func (s *EmailValidationService) GetJob(ctx context.Context, workspaceID, jobID string) (*domain.EmailValidationJobStatus, error) {
-	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1329,7 +1325,7 @@ func (s *EmailValidationService) GetJob(ctx context.Context, workspaceID, jobID 
 
 // JobRows pages the rows of a job in order (the live results of "check a list").
 func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
-	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1342,7 +1338,7 @@ func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID
 // Feed is the last validations of a job that is still running. It is not kept afterwards: a
 // finished or cancelled job answers an empty feed, and its rows live on in the report only.
 func (s *EmailValidationService) Feed(ctx context.Context, workspaceID, jobID string) ([]domain.EmailValidationFeedEntry, error) {
-	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1358,7 +1354,7 @@ func (s *EmailValidationService) Feed(ctx context.Context, workspaceID, jobID st
 
 // PauseJob stops a running job from taking probe slots; ResumeJob lets it go on.
 func (s *EmailValidationService) PauseJob(ctx context.Context, workspaceID, jobID string) error {
-	ctx, _, err := s.authorize(ctx, workspaceID, true, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, true)
 	if err != nil {
 		return err
 	}
@@ -1367,7 +1363,7 @@ func (s *EmailValidationService) PauseJob(ctx context.Context, workspaceID, jobI
 
 // ResumeJob lets a paused job go on.
 func (s *EmailValidationService) ResumeJob(ctx context.Context, workspaceID, jobID string) error {
-	ctx, _, err := s.authorize(ctx, workspaceID, true, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, true)
 	if err != nil {
 		return err
 	}
@@ -1376,7 +1372,7 @@ func (s *EmailValidationService) ResumeJob(ctx context.Context, workspaceID, job
 
 // CancelJob ends a job. The contacts it already inserted stay; what was not decided is cancelled.
 func (s *EmailValidationService) CancelJob(ctx context.Context, workspaceID, jobID string) error {
-	ctx, _, err := s.authorize(ctx, workspaceID, true, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, true)
 	if err != nil {
 		return err
 	}
@@ -1434,7 +1430,7 @@ func (s *EmailValidationService) ReportOnly(ctx context.Context, workspaceID, jo
 	if only != "" && only != domain.EmailValidationRowRejected {
 		return "", domain.ValidationError{Message: "only must be rejected, or left out"}
 	}
-	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return "", err
 	}
@@ -1480,7 +1476,7 @@ func (s *EmailValidationService) ReportOnly(ctx context.Context, workspaceID, jo
 // Totals is the roll-up of the last N days (30 by default): what passed (safe, risky, skipped as
 // already delivered) and what was rejected, by reason.
 func (s *EmailValidationService) Totals(ctx context.Context, workspaceID string, days int) (*domain.EmailValidationTotals, error) {
-	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1545,7 +1541,7 @@ func (s *EmailValidationService) Totals(ctx context.Context, workspaceID string,
 // call, kept five minutes), the probe's IP on the block lists with a canary per list, the day's
 // probes against its capacity, and the last error.
 func (s *EmailValidationService) Status(ctx context.Context, workspaceID string) (*domain.EmailValidationStatus, error) {
-	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
 	}

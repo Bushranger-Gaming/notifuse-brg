@@ -1103,6 +1103,27 @@ func TestEmailValidationPipeline_LogsHoldNoAddress(t *testing.T) {
 	}
 	assert.NotContains(t, logs, "@example.test")
 	assert.NotContains(t, logs, "qa-secret-value")
+	evNoAddressInTheTexts(b)
+}
+
+// evNoAddressInTheTexts: no error and no reason the pipeline stored quotes an address.
+func evNoAddressInTheTexts(b *evBed) {
+	b.t.Helper()
+	var quoted int
+	require.NoError(b.t, b.db.QueryRow(`SELECT COUNT(*) FROM email_validation_rows WHERE last_error LIKE '%@%' OR reason LIKE '%@%' OR detail LIKE '%@%'`).Scan(&quoted))
+	assert.Zero(b.t, quoted, "rows whose last_error, reason or detail quotes an address")
+	require.NoError(b.t, b.db.QueryRow(`SELECT COUNT(*) FROM email_validation_state WHERE last_error LIKE '%@%' OR blocked_reason LIKE '%@%'`).Scan(&quoted))
+	assert.Zero(b.t, quoted, "the gate's last error")
+}
+
+// evListedLater is a clean probe IP that zen.spamhaus.org begins to list when listed is set.
+type evListedLater struct{ listed atomic.Bool }
+
+func (r *evListedLater) LookupHost(ctx context.Context, host string) ([]string, error) {
+	if r.listed.Load() && strings.HasSuffix(host, ".zen.spamhaus.org") && !strings.HasPrefix(host, "2.0.0.127.") {
+		return []string{"127.0.0.4"}, nil
+	}
+	return (&evDNSBL{}).LookupHost(ctx, host)
 }
 
 // The insert failing leaves rows approved, to be tried again; a row the import refuses is rejected
@@ -1405,6 +1426,27 @@ func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testin
 		assert.Zero(t, b.probe.count(), "a listed IP is not asked from at all: nothing new is asked while it is listed")
 	})
 
+	t.Run("an invalid that comes back while the IP got listed rejects nobody", func(t *testing.T) {
+		b := newEvBed(t, "UTC", defaultEvSettings())
+		dns := &evListedLater{}
+		b.svc.SetDNSBLResolver(dns)
+		b.probe.kind = func(email string) string {
+			if email == "invalid1@example.test" {
+				// The list changes while the checker is asked: the answer comes from a listed IP.
+				dns.listed.Store(true)
+				b.clock.Advance(11 * time.Minute)
+			}
+			return ""
+		}
+		res := b.upload("listed meanwhile", "invalid1@example.test")
+		b.run(3, 30*time.Second, nil)
+		require.Equal(t, 1, b.probe.askedFor("invalid1@example.test"))
+		row := b.rowState(res.JobID, "invalid1@example.test")
+		assert.Equal(t, domain.EmailValidationRowWaiting, row.State)
+		assert.Contains(t, row.LastError, "listed on zen.spamhaus.org")
+		evNoAddressInTheTexts(b)
+	})
+
 	t.Run("a control inbox that does not answer safe holds the invalid back", func(t *testing.T) {
 		settings := defaultEvSettings()
 		settings.ControlAddress = "invalid1@example.test" // the control inbox answers invalid here
@@ -1414,6 +1456,7 @@ func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testin
 		row := b.rowState(res.JobID, "invalid1@example.test")
 		assert.Equal(t, domain.EmailValidationRowWaiting, row.State)
 		assert.Contains(t, row.LastError, "control inbox")
+		evNoAddressInTheTexts(b)
 	})
 
 	t.Run("a safe control answer proves the checker for 15 minutes, not longer", func(t *testing.T) {
