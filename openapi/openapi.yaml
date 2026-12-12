@@ -188,6 +188,8 @@ paths:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.list'
   /api/senderDomains.update:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.update'
+  /api/automations.enrolMissed:
+    $ref: './paths/automations.yaml#/~1api~1automations.enrolMissed'
   /subscribe:
     $ref: './paths/subscribe.yaml#/~1subscribe'
   /api/lists.subscribe:
@@ -457,6 +459,14 @@ components:
       $ref: './components/schemas/sender-domains.yaml#/UpdateSenderDomainRequest'
     UpdateSenderDomainResponse:
       $ref: './components/schemas/sender-domains.yaml#/UpdateSenderDomainResponse'
+    EnrolMissedRequest:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedRequest'
+    EnrolMissedCounts:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedCounts'
+    EnrolMissedResult:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedResult'
+    EnrolMissedRunningResponse:
+      $ref: './components/schemas/automations.yaml#/EnrolMissedRunningResponse'
     SendingRules:
       $ref: './components/schemas/sending-rules.yaml#/SendingRules'
     DeliverabilityThresholds:
