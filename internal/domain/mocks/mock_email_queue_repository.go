@@ -67,6 +67,51 @@ func (mr *MockEmailQueueRepositoryMockRecorder) CountBySourceAndStatus(arg0, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountBySourceAndStatus", reflect.TypeOf((*MockEmailQueueRepository)(nil).CountBySourceAndStatus), arg0, arg1, arg2, arg3, arg4)
 }
 
+// CancelExcluded mocks base method.
+func (m *MockEmailQueueRepository) CancelExcluded(arg0 context.Context, arg1 string, arg2 domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CancelExcluded", arg0, arg1, arg2)
+	ret0, _ := ret[0].(domain.SenderDomainReleaseCounts)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CancelExcluded indicates an expected call of CancelExcluded.
+func (mr *MockEmailQueueRepositoryMockRecorder) CancelExcluded(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelExcluded", reflect.TypeOf((*MockEmailQueueRepository)(nil).CancelExcluded), arg0, arg1, arg2)
+}
+
+// CountExcludedForIntegration mocks base method.
+func (m *MockEmailQueueRepository) CountExcludedForIntegration(arg0 context.Context, arg1, arg2 string, arg3 domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountExcludedForIntegration", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(domain.SenderDomainReleaseCounts)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountExcludedForIntegration indicates an expected call of CountExcludedForIntegration.
+func (mr *MockEmailQueueRepositoryMockRecorder) CountExcludedForIntegration(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountExcludedForIntegration", reflect.TypeOf((*MockEmailQueueRepository)(nil).CountExcludedForIntegration), arg0, arg1, arg2, arg3)
+}
+
+// CountWaitingForIntegration mocks base method.
+func (m *MockEmailQueueRepository) CountWaitingForIntegration(arg0 context.Context, arg1, arg2 string) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountWaitingForIntegration", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountWaitingForIntegration indicates an expected call of CountWaitingForIntegration.
+func (mr *MockEmailQueueRepositoryMockRecorder) CountWaitingForIntegration(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountWaitingForIntegration", reflect.TypeOf((*MockEmailQueueRepository)(nil).CountWaitingForIntegration), arg0, arg1, arg2)
+}
+
 // Delete mocks base method.
 func (m *MockEmailQueueRepository) Delete(arg0 context.Context, arg1, arg2 string) error {
 	m.ctrl.T.Helper()

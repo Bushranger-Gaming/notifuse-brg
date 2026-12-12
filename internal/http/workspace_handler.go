@@ -103,6 +103,9 @@ func (h *WorkspaceHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/workspaces.updateIntegration", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleUpdateIntegration))))
 	mux.Handle("/api/workspaces.deleteIntegration", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleDeleteIntegration))))
 	mux.Handle("/api/workspaces.connectZapier", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleConnectZapier))))
+	// The on/off switch of one email integration: the same permission as
+	// updateIntegration, its own reason, its own audit row.
+	mux.Handle("/api/workspaces.setIntegrationEnabled", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleSetIntegrationEnabled))))
 }
 
 func (h *WorkspaceHandler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -936,6 +939,56 @@ func (h *WorkspaceHandler) handleUpdateIntegration(w http.ResponseWriter, r *htt
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":  "success",
 		"message": "Integration updated successfully",
+	})
+}
+
+// handleSetIntegrationEnabled handles the request to flip an email integration's
+// on/off switch. It answers the integration without secrets, as workspaces.get shows
+// it, plus how many of its emails are waiting in the queue.
+func (h *WorkspaceHandler) handleSetIntegrationEnabled(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req domain.SetIntegrationEnabledRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	integration, waiting, release, err := h.workspaceService.SetIntegrationEnabled(r.Context(), req)
+	if err != nil {
+		h.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).WithField("error", err.Error()).Error("Failed to set the integration switch")
+
+		var unauthorized *domain.ErrUnauthorized
+		if errors.As(err, &unauthorized) {
+			WriteJSONError(w, unauthorized.Message, http.StatusForbidden)
+			return
+		}
+		// A refusal the request's own fields cannot see (the integration is not an
+		// email one, or is not there) is the caller's to fix, not the server's.
+		var validationErr domain.ValidationError
+		if errors.As(err, &validationErr) {
+			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
+			return
+		}
+		WriteJSONError(w, "Failed to set the integration switch", http.StatusInternalServerError)
+		return
+	}
+
+	// The integration the service hands back is loaded for sending, credentials
+	// decrypted; it leaves this handler only as workspaces.get would show it.
+	integration.Redact()
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"integration": integration,
+		"waiting":     waiting,
+		"release":     release,
 	})
 }
 

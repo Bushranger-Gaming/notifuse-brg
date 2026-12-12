@@ -651,6 +651,16 @@ func (s *ListService) subscribe(ctx context.Context, payload *domain.SubscribeTo
 		// double optin
 		if contactList.Status == domain.ContactListStatusPending && list.DoubleOptInTemplate != nil {
 
+			// The marketing integration is switched off: nothing leaves through it, the
+			// confirmation email included. The membership stays pending, so subscribing again
+			// once it is back on sends the email. The switch's reason is the team's and is
+			// logged, not answered: this route is called by the sign-up forms.
+			if integration := workspace.GetIntegrationByID(integrationID); integration != nil && !integration.SendingEnabled() {
+				s.logger.WithField("workspace_id", workspace.ID).WithField("integration_id", integrationID).
+					Warn("Sign-up confirmation email not sent: " + integration.SwitchedOffMessage())
+				return nil, fmt.Errorf("failed to send double optin email: the email integration is switched off")
+			}
+
 			request := domain.SendEmailRequest{
 				WorkspaceID:      workspace.ID,
 				IntegrationID:    integrationID,

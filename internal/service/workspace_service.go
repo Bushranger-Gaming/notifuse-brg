@@ -38,6 +38,29 @@ type WorkspaceService struct {
 	dnsVerificationService *DNSVerificationService
 	blogService            *BlogService
 	entitlements           domain.EntitlementProvider
+
+	// queueCounts answers how many queued emails of one integration are waiting, for
+	// SetIntegrationEnabled's response. Wired by SetEmailQueueCounter; nil answers
+	// zero, which the route says rather than failing the switch.
+	queueCounts integrationWaitingCounter
+}
+
+// integrationWaitingCounter is what the switch asks of the email queue: how many of an
+// integration's emails are waiting for it, and the cancelling a release does first.
+type integrationWaitingCounter interface {
+	CountWaitingForIntegration(ctx context.Context, workspaceID string, integrationID string) (int64, error)
+	// CancelExcluded cancels the queued emails the rule blocks, before an integration that is
+	// switched back on lets its waiting emails go.
+	CancelExcluded(ctx context.Context, workspaceID string, rules domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error)
+	// CountExcludedForIntegration is the preview of that.
+	CountExcludedForIntegration(ctx context.Context, workspaceID, integrationID string, rules domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error)
+}
+
+// SetEmailQueueCounter wires the queue the switch answers from. It is a setter
+// rather than a constructor argument because the constructor's parameter list is
+// already the longest in the codebase and every test builds this service.
+func (s *WorkspaceService) SetEmailQueueCounter(counter integrationWaitingCounter) {
+	s.queueCounts = counter
 }
 
 // NewWorkspaceService builds the service. The entitlement provider is a REQUIRED positional
@@ -2812,6 +2835,16 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		updatedIntegration.ZapierSettings = existingIntegration.ZapierSettings
 	}
 
+	// The on/off switch is not this request's to change: the console sends the whole
+	// provider back, and a payload that names `enabled` — or one built against a newer
+	// schema — must not flip the switch as a side effect of a rename. Whatever the
+	// body says or leaves out, the stored switch stands; it has its own route, with
+	// its own reason and its own audit row.
+	updatedIntegration.Enabled = existingIntegration.Enabled
+	updatedIntegration.DisabledReason = existingIntegration.DisabledReason
+	updatedIntegration.DisabledAt = existingIntegration.DisabledAt
+	updatedIntegration.DisabledBy = existingIntegration.DisabledBy
+
 	// Validate the updated integration
 	if err := updatedIntegration.Validate(s.secretKey); err != nil {
 		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).WithField("error", err.Error()).Error("Failed to validate updated integration")
@@ -2839,6 +2872,162 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 	}
 
 	return nil
+}
+
+// SetIntegrationEnabled flips an email integration's on/off switch. The permission is
+// UpdateIntegration's (an owner of the workspace), the write touches the switch alone, and
+// the change is audited with the reason the request gave: the switch's old and new
+// value on the integration it targeted. Setting what is already set changes nothing,
+// audits nothing and still answers the integration and its waiting count.
+//
+// A switched-off integration stops whole: the queue gives it no lane, pool picks leave
+// its senders out, transactional sends through it are refused. Its queued emails wait —
+// they are never failed and never moved — which is what the answered `waiting` count
+// names. Receiving keeps working: webhooks and the bounce and delivery sync of an
+// integration are untouched by its switch.
+func (s *WorkspaceService) SetIntegrationEnabled(ctx context.Context, req domain.SetIntegrationEnabledRequest) (*domain.Integration, int64, domain.SenderDomainReleaseCounts, error) {
+	none := domain.SenderDomainReleaseCounts{}
+	// The same permission as UpdateIntegration: an owner of the workspace (platform
+	// admins are synthesized as owners).
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, req.WorkspaceID)
+	if err != nil {
+		return nil, 0, none, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if userWorkspace.Role != "owner" {
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("user_id", user.ID).WithField("role", userWorkspace.Role).Error("User is not an owner of the workspace")
+		return nil, 0, none, &domain.ErrUnauthorized{Message: "user is not an owner of the workspace"}
+	}
+	if err := req.Validate(); err != nil {
+		return nil, 0, none, domain.NewValidationError(err.Error())
+	}
+
+	workspace, err := s.repo.GetByID(ctx, req.WorkspaceID)
+	if err != nil {
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("error", err.Error()).Error("Failed to get workspace")
+		return nil, 0, none, err
+	}
+	integration := workspace.GetIntegrationByID(req.IntegrationID)
+	if integration == nil {
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).Error("Integration not found")
+		return nil, 0, none, domain.NewValidationError("integration not found")
+	}
+	// Only an email integration carries the switch. The mailbox probe's own on/off
+	// lives in its settings and is set with them; the other types have no sending to
+	// stop.
+	if integration.Type != domain.IntegrationTypeEmail {
+		return nil, 0, none, domain.NewValidationError(fmt.Sprintf("the on/off switch is for email integrations; %s has none", integration.Type))
+	}
+
+	waiting, err := s.waitingFor(ctx, req.WorkspaceID, req.IntegrationID)
+	if err != nil {
+		return nil, 0, none, err
+	}
+
+	before := integration.SendingEnabled()
+	if before == *req.Enabled {
+		// Setting what is already set: nothing changes, so nothing is audited either —
+		// the row would say a switch moved that did not.
+		domain.AuditFromContext(ctx).Skip()
+		return integration, waiting, none, nil
+	}
+
+	if req.Preview {
+		// Nothing is written, so nothing is audited either.
+		domain.AuditFromContext(ctx).Skip()
+		if !*req.Enabled {
+			return integration, waiting, none, nil
+		}
+		if s.queueCounts == nil {
+			return nil, 0, none, fmt.Errorf("the email queue is not wired: what switching on would do can't be counted")
+		}
+		release, err := s.queueCounts.CountExcludedForIntegration(ctx, req.WorkspaceID, req.IntegrationID, workspace.Settings.EffectiveSendingRules().CancelOnRelease)
+		if err != nil {
+			return nil, 0, none, err
+		}
+		return integration, release.ReleasedWaiting, release, nil
+	}
+
+	// Switching back on lets every waiting email of the integration go, so it is a release like
+	// any other: the queued emails of players the cancel_on_release rule blocks are cancelled
+	// first, over the whole queue. The switch lives in the system database and the queue in the
+	// workspace's, so the two can't be one transaction: the cancelling goes first, and if it
+	// fails the integration stays off.
+	release := none
+	if *req.Enabled {
+		if release, err = s.cancelBeforeRelease(ctx, workspace); err != nil {
+			return nil, 0, none, err
+		}
+		if waiting, err = s.waitingFor(ctx, req.WorkspaceID, req.IntegrationID); err != nil {
+			return nil, 0, none, err
+		}
+		release.ReleasedWaiting = waiting
+	}
+
+	// The cancelling can have taken seconds, so the switch is written on the row as it is now and
+	// as nothing but the switch: whatever else changed since the workspace was read stands.
+	reason := strings.TrimSpace(req.Reason)
+	auditBefore := *integration
+	change := domain.IntegrationSwitch{Enabled: *req.Enabled, Reason: reason, At: time.Now().UTC(), By: user.ID}
+	changed, err := s.repo.SetIntegrationSwitch(ctx, req.WorkspaceID, req.IntegrationID, change)
+	if err != nil {
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).WithField("error", err.Error()).Error("Failed to write the integration switch")
+		return nil, 0, none, err
+	}
+	if !changed {
+		// Somebody else set the same thing since the workspace was read: their audit row says so.
+		domain.AuditFromContext(ctx).Skip()
+	}
+	integration.Enabled = req.Enabled
+	integration.DisabledReason, integration.DisabledAt, integration.DisabledBy = "", nil, ""
+	if !*req.Enabled {
+		integration.DisabledReason, integration.DisabledAt, integration.DisabledBy = reason, &change.At, user.ID
+	}
+	integration.UpdatedAt = change.At
+
+	if audit := domain.AuditFromContext(ctx); audit != nil {
+		audit.SetTarget(domain.AuditTargetIntegration, req.IntegrationID, integration.Name)
+		audit.AddMetadata("type", string(integration.Type))
+		audit.SetChanges(domain.AuditDiff(
+			map[string]interface{}{"enabled": auditBefore.SendingEnabled(), "disabled_reason": auditBefore.DisabledReason},
+			map[string]interface{}{"enabled": integration.SendingEnabled(), "disabled_reason": integration.DisabledReason},
+		))
+		audit.AddMetadata("state_change_reason", reason)
+		if *req.Enabled {
+			audit.AddMetadata("release", release)
+		}
+	}
+
+	return integration, waiting, release, nil
+}
+
+// cancelBeforeRelease cancels the queued emails of the players the workspace's cancel_on_release
+// rule blocks. Unlike the waiting count, a service without the queue wired refuses: an
+// integration must not be switched on over a cancelling that can't run.
+func (s *WorkspaceService) cancelBeforeRelease(ctx context.Context, workspace *domain.Workspace) (domain.SenderDomainReleaseCounts, error) {
+	if s.queueCounts == nil {
+		return domain.SenderDomainReleaseCounts{}, fmt.Errorf("the email queue is not wired: excluded players' emails can't be cancelled, so the integration stays off")
+	}
+	release, err := s.queueCounts.CancelExcluded(ctx, workspace.ID, workspace.Settings.EffectiveSendingRules().CancelOnRelease)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspace.ID).WithField("error", err.Error()).Error("Failed to cancel excluded players' emails: the integration stays off")
+		return domain.SenderDomainReleaseCounts{}, err
+	}
+	return release, nil
+}
+
+// waitingFor counts the emails of one integration that are waiting in the queue. A
+// service without the queue wired (every test construction) answers zero: the switch
+// is still written, only its answer says nothing.
+func (s *WorkspaceService) waitingFor(ctx context.Context, workspaceID, integrationID string) (int64, error) {
+	if s.queueCounts == nil {
+		return 0, nil
+	}
+	count, err := s.queueCounts.CountWaitingForIntegration(ctx, workspaceID, integrationID)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("integration_id", integrationID).WithField("error", err.Error()).Error("Failed to count the integration's waiting emails")
+		return 0, err
+	}
+	return count, nil
 }
 
 // DeleteIntegration deletes an integration from a workspace

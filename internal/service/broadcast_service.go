@@ -1392,6 +1392,15 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 			"sender_id":    blockedSenderID,
 		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
 	}
+	// A switched-off integration refuses the test at once: there is no queue for it to wait in,
+	// and no other provider sends it instead.
+	if !route.SendingEnabled {
+		message := "This integration is switched off"
+		if integration := workspace.GetIntegrationByID(route.IntegrationID); integration != nil {
+			message = integration.SwitchedOffMessage()
+		}
+		return domain.NewValidationError(message)
+	}
 	emailSender := route.Sender
 	emailProvider, integrationID = route.Provider, route.IntegrationID
 

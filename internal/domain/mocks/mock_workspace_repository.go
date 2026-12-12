@@ -402,6 +402,21 @@ func (mr *MockWorkspaceRepositoryMockRecorder) Update(arg0, arg1 interface{}) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockWorkspaceRepository)(nil).Update), arg0, arg1)
 }
 
+// SetIntegrationSwitch mocks base method.
+func (m *MockWorkspaceRepository) SetIntegrationSwitch(arg0 context.Context, arg1, arg2 string, arg3 domain.IntegrationSwitch) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetIntegrationSwitch", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetIntegrationSwitch indicates an expected call of SetIntegrationSwitch.
+func (mr *MockWorkspaceRepositoryMockRecorder) SetIntegrationSwitch(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetIntegrationSwitch", reflect.TypeOf((*MockWorkspaceRepository)(nil).SetIntegrationSwitch), arg0, arg1, arg2, arg3)
+}
+
 // UpdateIntegrationDestinationSlowdowns mocks base method.
 func (m *MockWorkspaceRepository) UpdateIntegrationDestinationSlowdowns(arg0 context.Context, arg1, arg2 string, arg3 func([]domain.DestinationSlowdown) ([]domain.DestinationSlowdown, error)) ([]domain.DestinationSlowdown, error) {
 	m.ctrl.T.Helper()

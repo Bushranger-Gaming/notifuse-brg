@@ -259,6 +259,14 @@ func (h *TransactionalNotificationHandler) handleSend(w http.ResponseWriter, r *
 			return
 		}
 
+		// A switched-off integration names what stands between the caller and the
+		// send, which no retry of this request changes.
+		var validationErr domain.ValidationError
+		if errors.As(err, &validationErr) {
+			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
+			return
+		}
+
 		h.logger.WithField("error", err.Error()).Error("Failed to send transactional notification")
 
 		// A workspace with no email provider belongs with the other four: it is a setup the
@@ -319,6 +327,14 @@ func (h *TransactionalNotificationHandler) handleTestTemplate(w http.ResponseWri
 	// If there's an error, include it in the response
 	if err != nil {
 		if writePermissionError(w, err) {
+			return
+		}
+
+		// A switched-off integration is the caller's to switch back on: the refusal is
+		// an answer, not a failed test.
+		var validationErr domain.ValidationError
+		if errors.As(err, &validationErr) {
+			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
 			return
 		}
 

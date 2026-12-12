@@ -7,7 +7,7 @@ import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { senderDomainService, type SenderDomainView } from '../../services/api/senderDomains'
 import { ReleaseNumbers } from './ReleaseNumbers'
-import { isSenderDomainHeld } from './senderDomainRows'
+import { dayOf, isSenderDomainHeld, timeIfToday } from './senderDomainRows'
 
 /** The state a person's hold writes, and the one only a person may release from the console. */
 const HELD_MANUAL = 'held_manual'
@@ -79,6 +79,37 @@ export function SenderDomainStateTag({
       </Tag>
     </Tooltip>
   )
+}
+
+/**
+ * The quieter line under a held state: since when the hold began, or who wrote it. The words
+ * the Sender domains page shows under its state, shown there and under an integration's
+ * sender state. A `prefix` (the Integrations page's "1 of 2 domains") names how many of the
+ * integration's domains the line speaks for.
+ */
+export function SenderHoldSince({
+  view,
+  by,
+  timezone,
+  prefix
+}: {
+  view: SenderDomainView
+  /** The holder's name, when the caller knows it; the record itself stores only an id. */
+  by?: string
+  timezone: string
+  prefix?: string
+}) {
+  const { t } = useLingui()
+  if (!isSenderDomainHeld(view) || !view.state_since) return null
+  const day = dayOf(view.state_since, timezone)
+  const time = timeIfToday(view.state_since, timezone)
+  const since =
+    view.state === 'held_manual' && by
+      ? t`by ${by} · ${day}`
+      : time
+        ? t`since ${time} today`
+        : t`since ${day}`
+  return <>{prefix ? t`${prefix} · ${since}` : since}</>
 }
 
 interface SenderHoldButtonProps {

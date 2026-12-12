@@ -250,6 +250,34 @@ func countDomainWaitingUnblocked(ctx context.Context, tx dbExec, rules domain.Ca
 	return waiting, nil
 }
 
+// CountExcludedForIntegration is what switching an integration on would do, read and nothing
+// written: the rows CancelExcluded would cancel, over the whole queue, and under ReleasedWaiting the
+// integration's own waiting emails that would be left to go.
+func (r *EmailQueueRepository) CountExcludedForIntegration(ctx context.Context, workspaceID, integrationID string, rules domain.CancelOnReleaseRule) (domain.SenderDomainReleaseCounts, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to get database connection: %w", err)
+	}
+	counts, err := countExcludedForRelease(ctx, db, rules)
+	if err != nil {
+		return domain.SenderDomainReleaseCounts{}, err
+	}
+	args := make([]interface{}, 0, 3)
+	blocked := blockedAnySQL(rules, &args)
+	args = append(args, integrationID)
+	// The same rows CountWaitingForIntegration counts, less the ones the rule blocks.
+	if err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM email_queue q
+		LEFT JOIN contacts c ON lower(c.email) = lower(q.contact_email)
+		WHERE q.integration_id = $`+fmt.Sprint(len(args))+`
+			AND ((q.status = 'pending' AND q.attempts < q.max_attempts) OR (q.status = 'failed' AND q.next_retry_at IS NOT NULL))
+			AND NOT `+blocked, args...).Scan(&counts.ReleasedWaiting); err != nil {
+		return domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to count the emails switching the integration on would let go: %w", err)
+	}
+	return counts, nil
+}
+
 // CancelExcluded runs the release's cancelling on its own, in one transaction of the
 // workspace's database, and answers the same counts a release answers (ReleasedWaiting
 // empty: that number is about a domain, and this call is not). For the releases that do not go

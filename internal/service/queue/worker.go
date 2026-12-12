@@ -533,6 +533,13 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
+		// A switched-off integration gets no lane: nothing of it is fetched, claimed,
+		// failed or counted as an attempt, and its rows wait as they are until it is
+		// switched back on. A row the switch caught mid-claim is this lane's to finish:
+		// it is sent, or released by the checks below it, never failed for the switch.
+		if !integration.SendingEnabled() {
+			continue
+		}
 		lanes.Add(1)
 		go func(integration *domain.Integration) {
 			defer lanes.Done()
@@ -540,8 +547,9 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 		}(integration)
 	}
 
-	// The pass runs against the integrations of this round, so no row a lane of this
-	// round is sending can be taken for an orphan.
+	// The pass runs against every email integration of this round, switched off ones
+	// included: an integration that is off is not missing, and a row waiting for its
+	// switch is not an orphan to fail or rebind — it belongs where it is.
 	w.processOrphans(workspace, integrations)
 
 	lanes.Wait()

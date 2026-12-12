@@ -1160,6 +1160,32 @@ func TestListService_SubscribeToLists_StatusProtection(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
+	t.Run("the marketing integration is switched off: the confirmation email is not sent", func(t *testing.T) {
+		doiList := *testList
+		doiList.IsDoubleOptin = true
+		off := false
+		stopped := *workspace
+		stopped.Integrations = append(domain.Integrations{}, workspace.Integrations...)
+		stopped.Integrations[0].Enabled, stopped.Integrations[0].DisabledReason = &off, "login refused"
+
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(&stopped, nil)
+		mockContactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, contactEmail).
+			Return(&domain.Contact{Email: contactEmail}, nil).Times(2)
+		mockRepo.EXPECT().GetLists(gomock.Any(), workspaceID).Return([]*domain.List{&doiList}, nil)
+		mockContactListRepo.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, contactEmail, listID).
+			Return(&domain.ContactList{Email: contactEmail, ListID: listID, Status: domain.ContactListStatusPending}, nil)
+		mockEmailService.EXPECT().SendEmailForTemplate(gomock.Any(), gomock.Any()).Times(0)
+		mockLogger.EXPECT().WithField("workspace_id", workspaceID).Return(mockLogger)
+		mockLogger.EXPECT().WithField("integration_id", "marketing-provider").Return(mockLogger)
+		mockLogger.EXPECT().Warn(gomock.Any())
+
+		err := service.SubscribeToLists(ctx, &domain.SubscribeToListsRequest{
+			WorkspaceID: workspaceID, Contact: domain.Contact{Email: contactEmail}, ListIDs: []string{listID},
+		}, false)
+		assert.ErrorContains(t, err, "switched off")
+		assert.NotContains(t, err.Error(), "login refused", "the team's reason is not told to a sign-up form")
+	})
+
 	t.Run("anonymous resubmit on DOI list resends confirmation without activating", func(t *testing.T) {
 		// Simulates an unauthenticated user re-submitting the subscribe form while their
 		// subscription is still Pending: the DB row must remain Pending (no activation)

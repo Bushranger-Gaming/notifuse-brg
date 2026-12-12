@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { App } from 'antd'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
@@ -67,7 +68,7 @@ const emailIntegration = (id: string, name: string, kind: string) =>
 // always did.
 vi.mock('../../services/api/senderDomains', () => ({
   senderDomainService: {
-    list: vi.fn(),
+    list: vi.fn().mockResolvedValue({ sender_domains: [] }),
     update: vi.fn()
   }
 }))
@@ -86,11 +87,27 @@ const renderIntegrations = () => {
     <QueryClientProvider client={new QueryClient()}>
       <I18nProvider i18n={i18n}>
         <App>
-          <Integrations workspace={workspace} onSave={vi.fn()} loading={false} isOwner={true} />
+          <Integrations
+            workspace={workspace}
+            onSave={vi.fn()}
+            loading={false}
+            isOwner={true}
+            members={[]}
+          />
         </App>
       </I18nProvider>
     </QueryClientProvider>
   )
+}
+
+// The popup antd keeps open; a closed one lingers in the document while it fades, so the
+// assertions read the menu that is on screen rather than any menu at all.
+const openMenus = () =>
+  Array.from(document.querySelectorAll('.ant-dropdown:not(.ant-dropdown-hidden)'))
+const openMenu = () => {
+  const menu = openMenus().at(-1)
+  if (!menu) throw new Error('no menu is open')
+  return menu as HTMLElement
 }
 
 describe('Integrations — marketing provider offer follows the shared transactional-only list', () => {
@@ -98,18 +115,25 @@ describe('Integrations — marketing provider offer follows the shared transacti
     transactionalOnly.kinds = ['mailjet']
   })
 
-  it('offers "Use for Marketing" to an SMTP integration and not to a Mailjet one', async () => {
+  it('offers "Use for marketing" to an SMTP integration and not to a Mailjet one', async () => {
+    const user = userEvent.setup()
     renderIntegrations()
 
-    await screen.findByText('Offers SMTP')
-    expect(screen.getAllByRole('button', { name: 'Use for Marketing' })).toHaveLength(1)
+    await user.click(await screen.findByRole('button', { name: 'More for Offers SMTP' }))
+    expect(within(openMenu()).getByRole('menuitem', { name: 'Use for marketing' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'More for Receipts Mailjet' }))
+    await waitFor(() => expect(openMenus()).toHaveLength(1))
+    expect(within(openMenu()).queryByRole('menuitem', { name: 'Use for marketing' })).not.toBeInTheDocument()
   })
 
   it('stops offering it to a kind added to the shared list', async () => {
     transactionalOnly.kinds = ['mailjet', 'smtp']
+    const user = userEvent.setup()
     renderIntegrations()
 
-    await screen.findByText('Offers SMTP')
-    expect(screen.queryByRole('button', { name: 'Use for Marketing' })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'More for Offers SMTP' }))
+    await waitFor(() => expect(openMenu()).not.toBeNull())
+    expect(within(openMenu()).queryByRole('menuitem', { name: 'Use for marketing' })).not.toBeInTheDocument()
   })
 })

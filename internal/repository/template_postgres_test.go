@@ -75,6 +75,10 @@ func (m *MockWorkspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx cont
 	return slowdowns, args.Error(1)
 }
 
+func (m *MockWorkspaceRepository) SetIntegrationSwitch(ctx context.Context, workspaceID string, integrationID string, change domain.IntegrationSwitch) (bool, error) {
+	return false, nil
+}
+
 func (m *MockWorkspaceRepository) ApplyDefaultIntegrationThrottle(ctx context.Context, workspaceID string) (*domain.ApplyDefaultThrottleResult, error) {
 	args := m.Called(ctx, workspaceID)
 	result, _ := args.Get(0).(*domain.ApplyDefaultThrottleResult)

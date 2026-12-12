@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import React from 'react'
 import {
+  App,
   Form,
   Input,
   Switch,
@@ -17,14 +18,15 @@ import {
   Dropdown,
   Popconfirm,
   Card,
-  Spin,
   Tooltip,
   Row,
   Col,
   Table,
-  AutoComplete
+  AutoComplete,
+  Tabs
 } from 'antd'
 import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
 import { formatDateInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 import {
@@ -39,6 +41,7 @@ import {
   Sender,
   DestinationGroup
 } from '../../services/api/types'
+import type { WorkspaceMember } from '../../services/api/workspace'
 import { workspaceService } from '../../services/api/workspace'
 import { emailService } from '../../services/api/email'
 import { useSESDiscovery } from './useSESDiscovery'
@@ -46,28 +49,15 @@ import { enableSESTenantIsolation, SESAccessDeniedError } from '../../services/a
 import { useLicense } from '../../hooks/useLicense'
 import { LicenceGateNotice } from '../license/LicenceGateNotice'
 import { listsApi } from '../../services/api/list'
-import { INBOUND_REPLY_PROVIDER_KINDS } from '../../services/api/automation'
 import {
   faCheck,
   faChevronDown,
-  faEnvelope,
   faExclamationTriangle,
   faPlus,
-  faTerminal,
   faTimes
 } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import {
-  getWebhookStatus,
-  registerWebhook,
-  WebhookRegistrationStatus
-} from '../../services/api/webhook_registration'
-import {
-  faCopy,
-  faPaperPlane,
-  faPenToSquare,
-  faTrashCan
-} from '@fortawesome/free-regular-svg-icons'
+import { faCopy, faPenToSquare, faTrashCan } from '@fortawesome/free-regular-svg-icons'
 import { emailProviders } from '../integrations/EmailProviders'
 import { SupabaseIntegration } from '../integrations/SupabaseIntegration'
 import { LLMIntegration } from '../integrations/LLMIntegration'
@@ -82,23 +72,16 @@ import { LLMProviderKind } from '../../services/api/types'
 import { v4 as uuidv4 } from 'uuid'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { DestinationThrottleFields } from './DestinationThrottleFields'
-import { DestinationSlowdownsList } from './DestinationSlowdowns'
-import { SenderGroupsTable } from './SenderGroupsTable'
-import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderGroups'
-import {
-  useActiveSlowdowns,
-  useDestinationGroupLabel,
-  useThrottleWindowLabel
-} from './destinationThrottleHooks'
+import { EmailSendingTable } from './EmailSendingTable'
+import { EmailValidationTable } from './EmailValidationTable'
+import { EmailIntegrationDrawerSections } from './EmailIntegrationDrawerSections'
+import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderNotes'
 import {
   buildThrottle,
   DESTINATION_GROUPS,
-  groupLimitEntries,
   throttleFormValuesFrom,
   ThrottleFormValues
 } from './destinationThrottle'
-
-import { TRANSACTIONAL_ONLY_EMAIL_PROVIDERS } from '../../utils/marketingSenders'
 
 // Helper function to generate Supabase webhook URLs
 const generateSupabaseWebhookURL = (
@@ -129,411 +112,8 @@ interface IntegrationsProps {
   onSave: (updatedWorkspace: Workspace) => Promise<void>
   loading: boolean
   isOwner: boolean
-}
-
-// EmailIntegration component props
-interface EmailIntegrationProps {
-  integration: {
-    id: string
-    name: string
-    type: IntegrationType
-    email_provider: EmailProvider
-    created_at: string
-    updated_at: string
-  }
-  isOwner: boolean
-  workspace: Workspace
-  getIntegrationPurpose: (id: string) => string[]
-  isIntegrationInUse: (id: string) => boolean
-  renderProviderSpecificDetails: (provider: EmailProvider) => React.ReactNode
-  startEditEmailProvider: (integration: Integration) => void
-  startTestEmailProvider: (integrationId: string) => void
-  setIntegrationAsDefault: (id: string, purpose: 'marketing' | 'transactional') => Promise<void>
-  deleteIntegration: (integrationId: string) => Promise<void>
-  clearDestinationSlowdown: (integrationId: string, group: DestinationGroup) => Promise<void>
-}
-
-// EmailIntegration component
-const EmailIntegration = ({
-  integration,
-  isOwner,
-  workspace,
-  getIntegrationPurpose,
-  isIntegrationInUse,
-  renderProviderSpecificDetails,
-  startEditEmailProvider,
-  startTestEmailProvider,
-  setIntegrationAsDefault,
-  deleteIntegration,
-  clearDestinationSlowdown
-}: EmailIntegrationProps) => {
-  const { t } = useLingui()
-  const provider = integration.email_provider
-  const activeSlowdowns = useActiveSlowdowns(provider.destination_slowdowns)
-  const throttleWindowLabel = useThrottleWindowLabel()
-  const destinationGroupLabel = useDestinationGroupLabel()
-  const throttle = provider.throttle?.enabled ? provider.throttle : undefined
-  const limit = throttle?.max_per_window.toLocaleString()
-  const period = throttle ? throttleWindowLabel(throttle.window_seconds) : ''
-  // The limits of their own are only read while the throttle is per destination.
-  const groupLimits = throttle?.per_destination ? groupLimitEntries(throttle.group_limits) : []
-  const ownLimits = groupLimits
-    .map(([group, groupLimit]) => `${destinationGroupLabel(group)} ${groupLimit.toLocaleString()}`)
-    .join(', ')
-  // The maximum caps every destination combined, whatever the groups are allowed on their own.
-  const throttleSummary = throttle?.per_destination
-    ? groupLimits.length === DESTINATION_GROUPS.length
-      ? t`${limit} emails per ${period} in total; per destination: ${ownLimits}`
-      : groupLimits.length > 0
-        ? t`${limit} emails per ${period} in total; ${ownLimits} for those destinations`
-        : t`${limit} emails per ${period} in total`
-    : t`${limit} emails per ${period} in total`
-  const purposes = getIntegrationPurpose(integration.id)
-  const [webhookStatus, setWebhookStatus] = useState<WebhookRegistrationStatus | null>(null)
-  const [loadingWebhooks, setLoadingWebhooks] = useState(false)
-  const [registrationInProgress, setRegistrationInProgress] = useState(false)
-
-  // Fetch webhook status when component mounts
-  useEffect(() => {
-    if (workspace?.id && integration?.id) {
-      fetchWebhookStatus()
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchWebhookStatus is stable
-  }, [workspace?.id, integration?.id])
-
-  // Function to fetch webhook status
-  const fetchWebhookStatus = async () => {
-    if (!workspace?.id || !integration?.id) return
-
-    // Only fetch webhook status for non-SMTP providers
-    if (integration.email_provider.kind === 'smtp') return
-
-    setLoadingWebhooks(true)
-    try {
-      const response = await getWebhookStatus({
-        workspace_id: workspace.id,
-        integration_id: integration.id
-      })
-
-      setWebhookStatus(response.status)
-    } catch (error) {
-      console.error('Failed to fetch webhook status:', error)
-    } finally {
-      setLoadingWebhooks(false)
-    }
-  }
-
-  // Function to register webhooks
-  const handleRegisterWebhooks = async () => {
-    if (!workspace?.id || !integration?.id) return
-
-    setRegistrationInProgress(true)
-    try {
-      const response = await registerWebhook({
-        workspace_id: workspace.id,
-        integration_id: integration.id,
-        base_url: window.API_ENDPOINT || 'http://localhost:3000'
-      })
-
-      // Use the status from the registration response directly
-      setWebhookStatus(response.status)
-      message.success(t`Webhooks registered successfully`)
-    } catch (error) {
-      console.error('Failed to register webhooks:', error)
-      const errorMessage = error instanceof Error ? error.message : t`Failed to register webhooks`
-      message.error(errorMessage)
-    } finally {
-      setRegistrationInProgress(false)
-    }
-  }
-
-  // Render webhook status
-  // Inbound (reply) forwarding status — for providers that support stop-on-reply. The
-  // "Register Webhooks" action also creates the provider-side route (a Mailgun Route, or an
-  // SES receipt rule + SNS topic) that forwards replies to Notifuse (for automation
-  // Exit-on-reply); surface whether that route exists, plus the manual MX-records prerequisite.
-  const renderInboundReplyStatus = () => {
-    if (!INBOUND_REPLY_PROVIDER_KINDS.includes(provider.kind) || !webhookStatus) return null
-    const inboundRegistered = webhookStatus.provider_details?.inbound_registered === true
-
-    // Provider-specific MX target the operator must point their domain at.
-    const mxTarget =
-      provider.kind === 'ses'
-        ? t`Amazon SES (inbound-smtp.<region>.amazonaws.com, in a region that supports email receiving)`
-        : t`Mailgun (mxa.mailgun.org / mxb.mailgun.org)`
-
-    return (
-      <div className="mb-2">
-        <Tooltip
-          title={t`Forwards inbound replies to Notifuse so automations can stop when a contact replies (Exit on reply). Registering webhooks creates the provider-side route; you must also point your domain's MX records at your email provider.`}
-        >
-          <Tag variant="filled" color={inboundRegistered ? 'green' : 'orange'}>
-            {inboundRegistered ? (
-              <FontAwesomeIcon icon={faCheck} className="text-green-500 mr-1" />
-            ) : (
-              <FontAwesomeIcon icon={faExclamationTriangle} className="text-yellow-500 mr-1" />
-            )}
-            {t`inbound replies`}
-          </Tag>
-        </Tooltip>
-        <div className="text-xs text-gray-400 mt-1">
-          {inboundRegistered
-            ? t`Reply forwarding is set up. Inbound replies also require your domain's MX records to point at ${mxTarget}.`
-            : t`Click Register Webhooks to set up reply forwarding, then point your domain's MX records at ${mxTarget}.`}
-        </div>
-      </div>
-    )
-  }
-
-  const renderWebhookStatus = () => {
-    if (loadingWebhooks) {
-      return (
-        <Descriptions.Item label={t`Webhooks`}>
-          <Spin size="small" /> {t`Loading webhook status...`}
-        </Descriptions.Item>
-      )
-    }
-
-    if (!webhookStatus || !webhookStatus.is_registered) {
-      return (
-        <Descriptions.Item label={t`Webhooks`}>
-          <div className="mb-2">
-            <Tag variant="filled" color="orange">
-              <FontAwesomeIcon icon={faExclamationTriangle} className="text-yellow-500 mr-1" />
-              {t`delivered`}
-            </Tag>
-            <Tag variant="filled" color="orange">
-              <FontAwesomeIcon icon={faExclamationTriangle} className="text-yellow-500 mr-1" />
-              {t`bounce`}
-            </Tag>
-            <Tag variant="filled" color="orange">
-              <FontAwesomeIcon icon={faExclamationTriangle} className="text-yellow-500 mr-1" />
-              {t`complaint`}
-            </Tag>
-          </div>
-          {renderInboundReplyStatus()}
-          {isOwner && (
-            <Button
-              size="small"
-              className="ml-2"
-              type="primary"
-              onClick={handleRegisterWebhooks}
-              loading={registrationInProgress}
-            >
-              {t`Register Webhooks`}
-            </Button>
-          )}
-        </Descriptions.Item>
-      )
-    }
-
-    return (
-      <Descriptions.Item label={t`Webhooks`}>
-        <div>
-          {webhookStatus.endpoints && webhookStatus.endpoints.length > 0 && (
-            <div className="mb-2">
-              {webhookStatus.endpoints.map((endpoint, index) => (
-                <span key={index}>
-                  <Tooltip title={endpoint.webhook_id + ' - ' + endpoint.url}>
-                    <Tag variant="filled" color={endpoint.active ? 'green' : 'orange'}>
-                      {endpoint.active ? (
-                        <FontAwesomeIcon icon={faCheck} className="text-green-500 mr-1" />
-                      ) : (
-                        <FontAwesomeIcon
-                          icon={faExclamationTriangle}
-                          className="text-yellow-500 mr-1"
-                        />
-                      )}
-                      {endpoint.event_type}
-                    </Tag>
-                  </Tooltip>
-                </span>
-              ))}
-            </div>
-          )}
-
-          {renderInboundReplyStatus()}
-
-          <div className="mb-2">
-            {isOwner && (
-              <Popconfirm
-                title={t`Register webhooks?`}
-                description={t`This will register or update webhook endpoints for this email provider.`}
-                onConfirm={handleRegisterWebhooks}
-                okText={t`Yes`}
-                cancelText={t`No`}
-              >
-                <Button
-                  size="small"
-                  className="ml-2"
-                  type={webhookStatus.is_registered ? undefined : 'primary'}
-                  loading={registrationInProgress}
-                >
-                  {webhookStatus.is_registered ? t`Re-register` : t`Register Webhooks`}
-                </Button>
-              </Popconfirm>
-            )}
-          </div>
-          {webhookStatus.error && (
-            <Alert title={webhookStatus.error} type="error" showIcon className="mt-2" />
-          )}
-        </div>
-      </Descriptions.Item>
-    )
-  }
-
-  return (
-    <Card
-      title={
-        <>
-          <div className="float-right">
-            {isOwner ? (
-              <Space>
-                <Tooltip title={t`Edit`}>
-                  <Button
-                    type="text"
-                    onClick={() => startEditEmailProvider(integration)}
-                    size="small"
-                  >
-                    <FontAwesomeIcon icon={faPenToSquare} />
-                  </Button>
-                </Tooltip>
-                <Popconfirm
-                  title={t`Delete this integration?`}
-                  description={t`This action cannot be undone.`}
-                  onConfirm={() => deleteIntegration(integration.id)}
-                  okText={t`Yes`}
-                  cancelText={t`No`}
-                >
-                  <Tooltip title={t`Delete`}>
-                    <Button size="small" type="text">
-                      <FontAwesomeIcon icon={faTrashCan} />
-                    </Button>
-                  </Tooltip>
-                </Popconfirm>
-                <Button onClick={() => startTestEmailProvider(integration.id)} size="small">
-                  {t`Test`}
-                </Button>
-              </Space>
-            ) : null}
-          </div>
-          <Tooltip title={integration.id}>
-            {emailProviders
-              .find((p) => p.kind === integration.email_provider.kind)
-              ?.getIcon('', 24) || <FontAwesomeIcon icon={faEnvelope} style={{ height: 24 }} />}
-          </Tooltip>
-        </>
-      }
-    >
-      <Descriptions bordered size="small" column={1} className="mt-2">
-        <Descriptions.Item label={t`Name`}>{integration.name}</Descriptions.Item>
-        <Descriptions.Item label={t`Senders`}>
-          {provider.senders && provider.senders.length > 0 ? (
-            <SenderGroupsTable
-              senders={provider.senders}
-              // Each sender's domain state, with a Hold/Release button of its own: a
-              // held domain does not send, whoever holds it.
-              workspaceId={workspace?.id}
-              canManage={isOwner}
-            />
-          ) : (
-            <span>{t`No senders configured`}</span>
-          )}
-        </Descriptions.Item>
-        <Descriptions.Item label={t`Used for`}>
-          <Space>
-            {isIntegrationInUse(integration.id) ? (
-              <>
-                {purposes.includes('Marketing Emails') && (
-                  <Tag variant="filled" color="blue">
-                    <FontAwesomeIcon icon={faPaperPlane} className="mr-1" /> {t`Marketing Emails`}
-                  </Tag>
-                )}
-                {purposes.includes('Transactional Emails') && (
-                  <Tag variant="filled" color="purple">
-                    <FontAwesomeIcon icon={faTerminal} className="mr-1" /> {t`Transactional Emails`}
-                  </Tag>
-                )}
-                {purposes.length === 0 && (
-                  <Tag variant="filled" color="red">
-                    {t`Not assigned`}
-                  </Tag>
-                )}
-              </>
-            ) : (
-              <Tag variant="filled" color="red">
-                {t`Not assigned`}
-              </Tag>
-            )}
-            {isOwner && (
-              <>
-                {!purposes.includes('Marketing Emails') &&
-                  !TRANSACTIONAL_ONLY_EMAIL_PROVIDERS.includes(provider.kind) && (
-                    <Popconfirm
-                      title={t`Set as marketing email provider?`}
-                      description={t`All marketing emails (broadcasts, campaigns) will be sent through this provider from now on.`}
-                      onConfirm={() => setIntegrationAsDefault(integration.id, 'marketing')}
-                      okText={t`Yes`}
-                      cancelText={t`No`}
-                    >
-                      <Button
-                        size="small"
-                        className="mr-2 mt-2"
-                        type={
-                          !workspace?.settings.marketing_email_provider_id ? 'primary' : undefined
-                        }
-                      >
-                        {t`Use for Marketing`}
-                      </Button>
-                    </Popconfirm>
-                  )}
-                {!purposes.includes('Transactional Emails') && (
-                  <Popconfirm
-                    title={t`Set as transactional email provider?`}
-                    description={t`All transactional emails (notifications, password resets, etc.) will be sent through this provider from now on.`}
-                    onConfirm={() => setIntegrationAsDefault(integration.id, 'transactional')}
-                    okText={t`Yes`}
-                    cancelText={t`No`}
-                  >
-                    <Button
-                      size="small"
-                      className="mt-2"
-                      type={
-                        !workspace?.settings.transactional_email_provider_id ? 'primary' : undefined
-                      }
-                    >
-                      {t`Use for Transactional`}
-                    </Button>
-                  </Popconfirm>
-                )}
-              </>
-            )}
-          </Space>
-        </Descriptions.Item>
-        {renderProviderSpecificDetails(provider)}
-        {throttle && (
-          <Descriptions.Item key="throttle" label={t`Throttle`}>
-            {throttleSummary}
-            {throttle.spread_randomly && (
-              <div className="text-xs text-gray-600 mt-1">
-                {t`Sends are spread randomly across the window.`}
-              </div>
-            )}
-          </Descriptions.Item>
-        )}
-        {activeSlowdowns.length > 0 && (
-          <Descriptions.Item key="slowdowns" label={t`Active slowdowns`}>
-            <DestinationSlowdownsList
-              slowdowns={activeSlowdowns}
-              canClear={isOwner}
-              onClear={(group) => clearDestinationSlowdown(integration.id, group)}
-            />
-          </Descriptions.Item>
-        )}
-        {provider.kind !== 'smtp' && renderWebhookStatus()}
-      </Descriptions>
-    </Card>
-  )
+  /** The workspace's members, API keys included: they name who switched an integration off. */
+  members: WorkspaceMember[]
 }
 
 // Helper functions for handling email integrations
@@ -604,8 +184,9 @@ const constructProviderFromForm = (
 }
 
 // Main Integrations component
-export function Integrations({ workspace, onSave, loading, isOwner }: IntegrationsProps) {
+export function Integrations({ workspace, onSave, loading, isOwner, members }: IntegrationsProps) {
   const { t } = useLingui()
+  const { modal } = App.useApp()
   // Dates read on the workspace's clock, never the browser's (the workspace is a prop
   // here, so the pure helper does it without reaching for the auth context)
   const timezone = resolveWorkspaceTimezone(workspace?.settings?.timezone)
@@ -733,31 +314,10 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   // the stored one — the server preserves it.
   const secretPlaceholder = (hintKey: string, fallback: string): string => {
     if (!editingIntegrationId) return fallback
+    // A member may read the drawer; which key is in place is the owner's to know.
+    if (!isOwner) return t`Only an owner sees this`
     const hint = getIntegrationById(editingIntegrationId)?.credential_hints?.[hintKey]
     return hint ? `••••••••${hint}` : t`Leave blank to keep the current value`
-  }
-
-  // Is the integration being used
-  const isIntegrationInUse = (id: string): boolean => {
-    return (
-      workspace.settings.marketing_email_provider_id === id ||
-      workspace.settings.transactional_email_provider_id === id
-    )
-  }
-
-  // Get purpose of integration
-  const getIntegrationPurpose = (id: string): string[] => {
-    const purposes: string[] = []
-
-    if (workspace.settings.marketing_email_provider_id === id) {
-      purposes.push('Marketing Emails')
-    }
-
-    if (workspace.settings.transactional_email_provider_id === id) {
-      purposes.push('Transactional Emails')
-    }
-
-    return purposes
   }
 
   // Set integration as default for a purpose
@@ -1373,8 +933,9 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   }
 
   // Delete an integration
-  const deleteIntegration = async (integrationId: string) => {
-    if (!workspace) return
+  // Answers whether it was deleted, for the drawer that closes only then.
+  const deleteIntegration = async (integrationId: string): Promise<boolean> => {
+    if (!workspace) return false
 
     try {
       const deleteRequest: DeleteIntegrationRequest = {
@@ -1389,9 +950,11 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
       await onSave(response.workspace)
 
       message.success(t`Integration deleted successfully`)
+      return true
     } catch (error) {
       console.error('Error deleting integration', error)
       message.error(t`Failed to delete integration`)
+      return false
     }
   }
 
@@ -1618,36 +1181,17 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
     )
   }
 
-  // Render the list of integrations
-  const renderWorkspaceIntegrations = () => {
+  // The Other tab: today's cards for everything that is neither an email sending
+  // integration nor the validation probe, unchanged. The email and validation listings are
+  // the tables of their own tabs; an unknown type still falls through to the generic card.
+  const renderOtherIntegrations = () => {
     if (!workspace?.integrations) {
-      return null // We'll handle this case differently in the main render
+      return null
     }
 
     return (
       <>
         {workspace?.integrations.map((integration) => {
-          if (integration.type === 'email' && integration.email_provider) {
-            return (
-              <div key={integration.id} className="mb-4">
-                <EmailIntegration
-                  key={integration.id}
-                  integration={integration as Integration & { email_provider: EmailProvider }}
-                  isOwner={isOwner}
-                  workspace={workspace}
-                  getIntegrationPurpose={getIntegrationPurpose}
-                  isIntegrationInUse={isIntegrationInUse}
-                  renderProviderSpecificDetails={renderProviderSpecificDetails}
-                  startEditEmailProvider={startEditEmailProvider}
-                  startTestEmailProvider={startTestEmailProvider}
-                  setIntegrationAsDefault={setIntegrationAsDefault}
-                  deleteIntegration={deleteIntegration}
-                  clearDestinationSlowdown={clearDestinationSlowdown}
-                />
-              </div>
-            )
-          }
-
           if (integration.type === 'supabase') {
             // The encrypted form, not the plaintext: credentials are no longer
             // served to clients, so keying off signature_key would show every
@@ -1965,91 +1509,6 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
             )
           }
 
-          if (integration.type === 'email_validation' && integration.email_validation_settings) {
-            const validation = integration.email_validation_settings
-            return (
-              <div key={integration.id} className="mb-4">
-                <Card
-                  title={
-                    <>
-                      <div className="float-right">
-                        {isOwner && (
-                          <Space>
-                            <Tooltip title={t`Edit`}>
-                              <Button
-                                type="text"
-                                onClick={() => startEditEmailValidationIntegration(integration)}
-                                size="small"
-                              >
-                                <FontAwesomeIcon icon={faPenToSquare} />
-                              </Button>
-                            </Tooltip>
-                            <Popconfirm
-                              title={t`Delete this integration?`}
-                              description={t`This action cannot be undone.`}
-                              onConfirm={() => deleteIntegration(integration.id)}
-                              okText={t`Yes`}
-                              cancelText={t`No`}
-                            >
-                              <Tooltip title={t`Delete`}>
-                                <Button size="small" type="text">
-                                  <FontAwesomeIcon icon={faTrashCan} />
-                                </Button>
-                              </Tooltip>
-                            </Popconfirm>
-                          </Space>
-                        )}
-                      </div>
-                      <Tooltip title={integration.id}>
-                        <span>
-                          {emailValidationProvider.getIcon('', 14)}
-                          <span className="ml-2">{t`Email validation`}</span>
-                        </span>
-                      </Tooltip>
-                    </>
-                  }
-                >
-                  <Descriptions bordered size="small" column={1} className="mt-2">
-                    <Descriptions.Item label={t`Name`}>{integration.name}</Descriptions.Item>
-                    <Descriptions.Item label={t`Endpoint URL`}>
-                      <Tag variant="filled" color="blue">
-                        {validation.endpoint_url}
-                      </Tag>
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t`Status`}>
-                      {validation.enabled ? (
-                        <Tag variant="filled" color="green">
-                          <FontAwesomeIcon icon={faCheck} className="mr-1" /> {t`Enabled`}
-                        </Tag>
-                      ) : (
-                        <Tag variant="filled">{t`Disabled`}</Tag>
-                      )}
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t`Pace per minute`}>
-                      {/* Zero on the wire means the default pace, 4. */}
-                      {validation.pace_per_minute || 4}
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t`Daily cap`}>
-                      {validation.daily_cap > 0 ? validation.daily_cap : t`No daily cap`}
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t`Cloudflare Access`}>
-                      {validation.access_client_id ? (
-                        <Tag variant="filled" color="green">
-                          <FontAwesomeIcon icon={faCheck} className="mr-1" /> {t`Configured`}
-                        </Tag>
-                      ) : (
-                        <Tag variant="filled">{t`Not configured`}</Tag>
-                      )}
-                    </Descriptions.Item>
-                  </Descriptions>
-                </Card>
-              </div>
-            )
-          }
-
-          // Guarded on the settings object, not on the type alone: a record written before this
-          // release, or by a build that has been rolled back, has none, and reading
-          // api_key_email off it would take the whole screen down. It degrades to the card below.
           if (integration.type === 'zapier' && integration.zapier_settings) {
             return (
               <div key={integration.id} className="mb-4">
@@ -2670,7 +2129,17 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
       {
         title: 'Email',
         dataIndex: 'email',
-        key: 'email'
+        key: 'email',
+        render: (email: string, record: Sender) => {
+          const { route, purpose } = senderNotesToSave(record)
+          return (
+            <>
+              <div className="break-all">{email}</div>
+              {route && <div className="text-xs text-gray-500">{t`Leaves through`}: {route}</div>}
+              {purpose && <div className="text-xs text-gray-500">{t`Used for`}: {purpose}</div>}
+            </>
+          )
+        }
       },
       {
         title: (
@@ -2681,7 +2150,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
           </div>
         ),
         key: 'actions',
-        render: (_: unknown, record: { is_default: boolean }, index: number) => (
+        render: (_: unknown, record: { is_default: boolean }, index: number) => isOwner && (
           <div className="flex justify-end">
             <Space>
               {!record.is_default && (
@@ -2753,7 +2222,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
           {provider.smtp.host}:{provider.smtp.port}
         </Descriptions.Item>,
         <Descriptions.Item key="username" label={t`SMTP User`}>
-          {provider.smtp.username}
+          {provider.smtp.username || t`None`}
         </Descriptions.Item>,
         <Descriptions.Item key="tls" label={t`TLS Enabled`}>
           {provider.smtp.use_tls ? 'Yes' : 'No'}
@@ -2850,18 +2319,8 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
       )
     }
 
-    // Add rate limit for all providers
-    items.push(
-      <Descriptions.Item key="rate_limit" label={t`Rate Limit for Marketing`}>
-        <div>{provider.rate_limit_per_minute} emails/min</div>
-        <div className="text-xs text-gray-600 mt-1">
-          <div>≈ {(provider.rate_limit_per_minute * 60).toLocaleString()} {t`emails per hour`}</div>
-          <div>≈ {(provider.rate_limit_per_minute * 60 * 24).toLocaleString()} {t`emails per day`}</div>
-          <div>{t`Throttling, below, applies on top of this limit.`}</div>
-        </div>
-      </Descriptions.Item>
-    )
-
+    // No rate limit here: the form's own Rate / min field is the one place it is said, with
+    // the throttle that applies on top of it.
     return items
   }
 
@@ -2889,6 +2348,26 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         })
     }
 
+    // The integration the drawer is editing, if any; the sections under the form are only
+    // an existing integration's.
+    const editing = editingIntegrationId ? getIntegrationById(editingIntegrationId) : undefined
+
+    // Delete asks with today's words; it sits on the left so it is never the button a
+    // save reaches for.
+    const confirmDelete = () => {
+      if (!editing) return
+      modal.confirm({
+        title: t`Delete this integration?`,
+        content: t`This action cannot be undone.`,
+        okText: t`Yes`,
+        cancelText: t`No`,
+        onOk: async () => {
+          // An open drawer would offer to save an integration that is gone.
+          if (await deleteIntegration(editing.id)) closeProviderDrawer()
+        }
+      })
+    }
+
     return (
       <Drawer
         title={
@@ -2900,13 +2379,24 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         open={providerDrawerVisible}
         onClose={closeProviderDrawer}
         footer={
-          <div style={{ textAlign: 'right' }}>
+          <div className="flex items-center justify-between">
+            {editing && isOwner ? (
+              <Button danger type="text" onClick={confirmDelete}>
+                {t`Delete`}
+              </Button>
+            ) : (
+              <span />
+            )}
             <Space>
               <Button onClick={closeProviderDrawer}>{t`Cancel`}</Button>
-              <Button onClick={handleTestFromDrawer}>{t`Test Integration`}</Button>
-              <Button type="primary" onClick={() => emailProviderForm.submit()} loading={loading}>
-                {t`Save`}
-              </Button>
+              {isOwner && (
+                <Button onClick={handleTestFromDrawer}>{t`Test Integration`}</Button>
+              )}
+              {isOwner && (
+                <Button type="primary" onClick={() => emailProviderForm.submit()} loading={loading}>
+                  {t`Save`}
+                </Button>
+              )}
             </Space>
           </div>
         }
@@ -2925,9 +2415,33 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
             {renderEmailProviderForm(selectedProviderType)}
           </Form>
         )}
+        {editing && editing.type === 'email' && editing.email_provider && (
+          <EmailIntegrationDrawerSections
+            key={editing.id}
+            integration={editing}
+            workspace={workspace}
+            isOwner={isOwner}
+            onClearSlowdown={clearDestinationSlowdown}
+            onSetDefault={setIntegrationAsDefault}
+            renderDetails={renderProviderSpecificDetails}
+          />
+        )}
       </Drawer>
     )
   }
+
+  // The three tabs' listings: the email sending table, the validation probe, and everything
+  // else in today's cards.
+  const emailIntegrations = (workspace.integrations ?? []).filter(
+    (integration) => integration.type === 'email' && integration.email_provider
+  )
+  const validationIntegrations = (workspace.integrations ?? []).filter(
+    (integration) => integration.type === 'email_validation'
+  )
+  const otherIntegrations = (workspace.integrations ?? []).filter(
+    (integration) =>
+      !emailIntegrations.includes(integration) && !validationIntegrations.includes(integration)
+  )
 
   // Add integration dropdown menu items
   const integrationMenuItems = [
@@ -2984,6 +2498,16 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
     }
   ]
 
+  // Sits right of each tab's summary line; the items are today's, wherever the workspace
+  // still has room for one more.
+  const addIntegrationButton = isOwner ? (
+    <Dropdown menu={{ items: integrationMenuItems }} trigger={['click']}>
+      <Button type="primary" size="small" ghost>
+        {t`Add Integration`} <FontAwesomeIcon icon={faChevronDown} />
+      </Button>
+    </Dropdown>
+  ) : null
+
   return (
     <>
       <SettingsSectionHeader
@@ -2991,17 +2515,8 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         description={t`Connect and manage external services`}
       />
 
-      {isOwner && (workspace?.integrations?.length ?? 0) > 0 && (
-        <div style={{ textAlign: 'right', marginBottom: 16 }}>
-          <Dropdown menu={{ items: integrationMenuItems }} trigger={['click']}>
-            <Button type="primary" size="small" ghost>
-              {t`Add Integration`} <FontAwesomeIcon icon={faChevronDown} />
-            </Button>
-          </Dropdown>
-        </div>
-      )}
-
-      {/* Check and display alert for missing email provider configuration */}
+      {/* Check and display alert for missing email provider configuration. It stays above
+          the tabs, where it names what the Email sending tab is the place to fix. */}
       {workspace && (
         <>
           {(!workspace.settings.transactional_email_provider_id ||
@@ -3030,9 +2545,72 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         </>
       )}
 
-      {(workspace?.integrations?.length ?? 0) === 0
-        ? renderAvailableIntegrations()
-        : renderWorkspaceIntegrations()}
+      {(workspace?.integrations?.length ?? 0) === 0 ? (
+        renderAvailableIntegrations()
+      ) : (
+        <Tabs
+          // Opens on the first tab that holds something, not on an empty one.
+          defaultActiveKey={
+            emailIntegrations.length > 0
+              ? 'sending'
+              : validationIntegrations.length > 0
+                ? 'validation'
+                : 'other'
+          }
+          items={[
+            {
+              key: 'sending',
+              label: t`Email sending (${emailIntegrations.length})`,
+              children: (
+                <EmailSendingTable
+                  workspace={workspace}
+                  members={members}
+                  isOwner={isOwner}
+                  timezone={timezone}
+                  onSave={onSave}
+                  addButton={addIntegrationButton}
+                  onEdit={startEditEmailProvider}
+                  onTest={startTestEmailProvider}
+                  onSetDefault={setIntegrationAsDefault}
+                  onDelete={async (id) => {
+                    await deleteIntegration(id)
+                  }}
+                />
+              )
+            },
+            {
+              key: 'validation',
+              label: t`Email validation (${validationIntegrations.length})`,
+              children: (
+                <EmailValidationTable
+                  workspace={workspace}
+                  isOwner={isOwner}
+                  timezone={timezone}
+                  onSave={onSave}
+                  addButton={addIntegrationButton}
+                  onAdd={handleSelectEmailValidation}
+                  onEdit={startEditEmailValidationIntegration}
+                />
+              )
+            },
+            {
+              key: 'other',
+              label: t`Other (${otherIntegrations.length})`,
+              children: (
+                <div className="max-w-[700px]">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-gray-600">
+                      {t`${plural(otherIntegrations.length, { one: '# integration', other: '# integrations' })}`}
+                    </div>
+                    {addIntegrationButton}
+                  </div>
+                  {renderOtherIntegrations()}
+                </div>
+              )
+            }
+          ]}
+        />
+      )}
 
       {/* Provider Configuration Drawer */}
       {renderProviderDrawer()}
@@ -3266,7 +2844,30 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         open={emailValidationDrawerVisible}
         onClose={closeEmailValidationDrawer}
         footer={
-          <div style={{ textAlign: 'right' }}>
+          <div className="flex items-center justify-between">
+            {editingEmailValidationIntegration && isOwner ? (
+              <Button
+                danger
+                type="text"
+                onClick={() =>
+                  modal.confirm({
+                    title: t`Delete this integration?`,
+                    content: t`This action cannot be undone.`,
+                    okText: t`Yes`,
+                    cancelText: t`No`,
+                    onOk: async () => {
+                      if (await deleteIntegration(editingEmailValidationIntegration.id)) {
+                        closeEmailValidationDrawer()
+                      }
+                    }
+                  })
+                }
+              >
+                {t`Delete`}
+              </Button>
+            ) : (
+              <span />
+            )}
             <Space>
               <Button onClick={closeEmailValidationDrawer}>{t`Cancel`}</Button>
               <Button
