@@ -300,6 +300,31 @@ func TestWarmResetOrderJudgeThenLimitThenRelease(t *testing.T) {
 	assert.Equal(t, 1, stopChanges(rig, service.SenderWarmupEventResumed))
 }
 
+// A held_gate an API key wrote is its own: the engine releases the stops it made, and a record
+// that was stopped long ago does not make a later hold of the key's one the engine's.
+func TestWarmResetNeverReleasesAHeldGateAKeyWrote(t *testing.T) {
+	name := "mail.example.com"
+	rig := newWarmupRig(t)
+	rig.plain(name, nil)
+	rig.sends(name, 100, 6, dec(10, 9, 0, 0))
+	rig.run(dec(10, 10, 0, 0))
+	require.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
+	rig.run(dec(11, 0, 20, 0))
+	require.Equal(t, domain.SenderDomainStateActive, rig.stateOf0(name))
+	require.NotNil(t, rig.record(name).BounceStopAt, "the record remembers when it last stopped")
+
+	rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
+		held, reason := domain.SenderDomainStateHeldGate, "the gate controller's hold"
+		req.State, req.StateReason = &held, &reason
+	})
+	require.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
+
+	for _, moment := range []time.Time{dec(12, 0, 20, 0), dec(13, 0, 20, 0)} {
+		rig.run(moment)
+		assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), moment.String())
+	}
+}
+
 // Two workers at the reset do the judging, the new limit and the release once.
 func TestWarmTwoWorkersAtTheResetDoItOnce(t *testing.T) {
 	name := "mail.example.com"
@@ -392,21 +417,39 @@ func TestWarmHalfUsedRuleAndTheSlidingCap(t *testing.T) {
 	})
 
 	t.Run("three such evenings in a row never stall a sender that always fills what it is allowed", func(t *testing.T) {
-		rig := setUp(t)
-		limit := 625.0
-		const evening = 500
-		for day := 11; day <= 13; day++ {
-			// The morning gets the room the last evening's burst left in the window; the
-			// evening burst sends what the window frees as the last one leaves it.
-			morning := domain.WarmupRoundCap(limit) - evening
-			rig.spread(name, morning, dec(day, 1, 0, 0), dec(day, 1, 30, 0))
-			rig.spread(name, evening, dec(day, 22, 0, 0), dec(day+1, 0, 0, 0))
-			rig.run(dec(day+1, 0, 20, 0))
-			record := rig.record(name)
-			assert.Equal(t, day-8, *record.WarmupDay, "after the evening of the %dth the sender grew", day)
-			limit = record.WarmupLimit()
+		rig := setUp(t) // the 11th: limit 625, day 2, the window holds the evening of the 10th
+		// A sender that always fills what it is allowed: at each moment it sends exactly the
+		// room the sliding 24 hours leave under the day's limit. Its mail comes in two kinds of
+		// day: a morning batch that finds the window full of last evening's burst, and an evening
+		// burst of everything the limit allows. The morning days send far under half the limit.
+		room := func(limit int, at time.Time) int {
+			var inWindow int
+			require.NoError(t, rig.db.QueryRow(`SELECT COUNT(*) FROM message_history WHERE sent_at > $1 AND sent_at <= $2`,
+				at.Add(-24*time.Hour), at).Scan(&inWindow))
+			return limit - inWindow
 		}
-		assert.Equal(t, []string{"2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"}, rig.judgements(name))
+		for cycle := 0; cycle < 3; cycle++ {
+			morningDay := 11 + 2*cycle
+			limit := rig.record(name).EffectiveDailyCap()
+			morning := room(limit, dec(morningDay, 1, 30, 0))
+			require.Positive(t, morning)
+			require.Less(t, morning*2, limit, "the morning sends under half the limit: only the window explains it")
+			rig.spread(name, morning, dec(morningDay, 1, 0, 0), dec(morningDay, 1, 30, 0))
+			before := *rig.record(name).WarmupDay
+			rig.run(dec(morningDay+1, 0, 20, 0))
+			assert.Equal(t, before+1, *rig.record(name).WarmupDay, "morning of the %dth: held by the window, not stalled", morningDay)
+
+			burstDay := morningDay + 1
+			limit = rig.record(name).EffectiveDailyCap()
+			burst := room(limit, dec(burstDay, 23, 30, 0))
+			require.Positive(t, burst)
+			rig.spread(name, burst, dec(burstDay, 23, 30, 0), dec(burstDay+1, 0, 0, 0))
+			before = *rig.record(name).WarmupDay
+			rig.run(dec(burstDay+1, 0, 20, 0))
+			assert.Equal(t, before+1, *rig.record(name).WarmupDay, "evening of the %dth: the burst used the limit", burstDay)
+		}
+		assert.Equal(t, 8, *rig.record(name).WarmupDay)
+		assert.Len(t, rig.judgements(name), 7)
 	})
 }
 

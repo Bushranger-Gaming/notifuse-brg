@@ -273,7 +273,8 @@ func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID
 }
 
 // releaseEndedStop ends the bounce stop of a domain whose day has ended, inside a transaction:
-// only a held_gate a stop made (bounce_stop_at is the stop's own timestamp) and only one of a
+// only a held_gate a stop made (its state_since is the stop's own timestamp, bounce_stop_at; an API
+// key's own held_gate never matches, even on a record that was stopped long ago) and only one of a
 // day before dayStart. The order is the caller's: the record's new day and limit are already
 // written, so the release goes out on the new limit. A domain whose listing still stands lands
 // in held_blocklist, as a release of any hold on a listed domain does. It answers whether a
@@ -283,10 +284,11 @@ func releaseEndedStop(ctx context.Context, tx sqlTx, name string, dayStart, now 
 		UPDATE sender_domains
 		SET state = CASE WHEN blocklist_status = 'listed' THEN 'held_blocklist' ELSE 'active' END,
 			state_reason = CASE WHEN blocklist_status = 'listed' THEN 'listed on a domain blocklist' ELSE NULL END,
-			state_since = $2, state_by = $3, bounce_stop_today_rate = NULL, updated_at = $2, updated_by = $3
+			state_since = $4, state_by = $3, bounce_stop_today_rate = NULL, updated_at = $4, updated_by = $3
 		WHERE domain = $1 AND state = 'held_gate' AND bounce_stop_at IS NOT NULL AND bounce_stop_at < $2
+			AND state_since = bounce_stop_at
 		RETURNING state`,
-		domain.NormalizeSenderDomain(name), dayStart, engineActor)
+		domain.NormalizeSenderDomain(name), dayStart, engineActor, now)
 	if err != nil {
 		return false, "", fmt.Errorf("failed to release the stopped sender domain: %w", err)
 	}

@@ -311,11 +311,6 @@ func (r *SendingRules) Validate() error {
 	if _, err := ParseSendingDayResetUTC(r.SendingDayResetUTC); err != nil {
 		return fmt.Errorf("sending_day_reset_utc: %w", err)
 	}
-	if r.SendingDayResetChange != nil {
-		if _, err := ParseSendingDayResetUTC(r.SendingDayResetChange.PreviousUTC); err != nil {
-			return fmt.Errorf("sending_day_reset_change.previous_utc: %w", err)
-		}
-	}
 	return nil
 }
 

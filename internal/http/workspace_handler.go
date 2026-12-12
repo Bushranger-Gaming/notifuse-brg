@@ -618,6 +618,13 @@ func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *ht
 		if writeStaleCredential(w, err) {
 			return
 		}
+		// A change of the sending day's reset while the last one is still taking over is the
+		// caller's to read, not a fault of the server.
+		var invalid domain.ValidationError
+		if errors.As(err, &invalid) {
+			WriteJSONError(w, invalid.Message, http.StatusBadRequest)
+			return
+		}
 		if writeServiceError(w, err, "Failed to update sending rules") {
 			return
 		}

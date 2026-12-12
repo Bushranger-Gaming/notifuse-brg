@@ -751,11 +751,3 @@ type SenderWarmupRepository interface {
 	// `to` — keyed by the UTC date each day began, and the log entries of those days.
 	History(ctx context.Context, workspaceID string, starts []time.Time, to time.Time) (map[string]map[string]SenderDayCounts, []SenderDomainLogEntry, error)
 }
-
-// SenderResume is the outcome of one domain's release from a day's stop.
-type SenderResume struct {
-	Domain string
-	// State is the state the domain landed in: active, or held_blocklist when its listing
-	// still stands.
-	State string
-}

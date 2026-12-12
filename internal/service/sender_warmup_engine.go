@@ -189,7 +189,8 @@ func (e *SenderWarmupEngine) releaseEndedStops(ctx context.Context, workspaceID 
 	for i := range records {
 		record := &records[i]
 		name := domain.NormalizeSenderDomain(record.Domain)
-		if record.State != domain.SenderDomainStateHeldGate || record.BounceStopAt == nil || !record.BounceStopAt.Before(day.start) || failed[name] {
+		if record.State != domain.SenderDomainStateHeldGate || record.BounceStopAt == nil || record.StateSince == nil ||
+			!record.StateSince.Equal(*record.BounceStopAt) || !record.BounceStopAt.Before(day.start) || failed[name] {
 			continue
 		}
 		if record.WarmupEnabled && startedBefore(record, day) {

@@ -192,6 +192,16 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		assert.Equal(t, 7, body.SendingRules.SoftBounceRule.Count)
 	})
 
+	t.Run("a change of the reset while the last one is taking over is a 400 that says so", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).
+			Return(nil, domain.NewValidationError("sending_day_reset_utc: the last change of the reset is still taking over"))
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"sending_day_reset_utc": "12:00"}}`))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "still taking over")
+	})
+
 	t.Run("a non-owner is a 403 and a failure a 500", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).
