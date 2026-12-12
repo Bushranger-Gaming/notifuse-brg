@@ -2,13 +2,12 @@ import React from 'react'
 import { Button, Tooltip } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
-import { useContactsCsvUpload } from '../contacts/ContactsCsvUploadProvider'
+import { useNavigate } from '@tanstack/react-router'
 import { List } from '../../services/api/types'
 
 interface ImportContactsToListButtonProps {
   list: List
   workspaceId: string
-  lists?: List[]
   size?: 'large' | 'middle' | 'small'
   type?: 'default' | 'primary' | 'dashed' | 'link' | 'text'
   className?: string
@@ -19,7 +18,6 @@ interface ImportContactsToListButtonProps {
 export function ImportContactsToListButton({
   list,
   workspaceId,
-  lists = [],
   size = 'small',
   type = 'text',
   className,
@@ -27,11 +25,11 @@ export function ImportContactsToListButton({
   disabled = false
 }: ImportContactsToListButtonProps) {
   const { t } = useLingui()
-  const { openDrawerWithSelectedList } = useContactsCsvUpload()
+  const navigate = useNavigate()
 
+  // The start page of an import, with this list chosen.
   const handleClick = () => {
-    // Pass true for refreshOnClose to refresh contacts data
-    openDrawerWithSelectedList(workspaceId, lists, list.id, true)
+    navigate({ to: '/console/workspace/$workspaceId/contacts/import/new', params: { workspaceId }, search: { list: list.id } })
   }
 
   return (

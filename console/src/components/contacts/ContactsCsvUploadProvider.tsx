@@ -1,7 +1,4 @@
 import React, { useState } from 'react'
-import { Button } from 'antd'
-import { UploadOutlined } from '@ant-design/icons'
-import { useLingui } from '@lingui/react/macro'
 import { List } from '../../services/api/types'
 import { ContactsCsvUploadDrawer, type PreloadedCsv } from './ContactsCsvUploadDrawer'
 import { useQueryClient } from '@tanstack/react-query'
@@ -116,15 +113,4 @@ export function useContactsCsvUpload() {
     throw new Error('useContactsCsvUpload must be used within a ContactsCsvUploadDrawerProvider')
   }
   return context
-}
-
-export function ContactsCsvUploadButton() {
-  const { t } = useLingui()
-  const { openDrawer } = useContactsCsvUpload()
-
-  return (
-    <Button type="primary" onClick={() => openDrawer('')} icon={<UploadOutlined />}>
-      {t`Import Contacts from CSV`}
-    </Button>
-  )
 }

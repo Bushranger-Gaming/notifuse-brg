@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Modal, Select, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
@@ -55,6 +55,8 @@ function useJobTarget(workspaceId: string) {
 export function NewImportPage() {
   const { t } = useLingui()
   const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId' })
+  // The Import button of a list comes here with the list chosen: read once, once the lists are known.
+  const { list: listFromLink } = useSearch({ from: '/console/workspace/$workspaceId/contacts/import/new' })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   // The hook, not the static Modal: the confirmation then wears the console's theme.
@@ -88,6 +90,13 @@ export function NewImportPage() {
   const file = source === 'paste' ? pasted : uploaded
 
   const [listIds, setListIds] = useState<string[]>([])
+  const linkRead = useRef(false)
+  useEffect(() => {
+    if (linkRead.current || !listFromLink || !lists) return
+    linkRead.current = true
+    // An id that is not a list of this workspace is ignored.
+    if (lists.some((list) => list.id === listFromLink)) setListIds([listFromLink])
+  }, [lists, listFromLink])
   const [mappings, setMappings] = useState<Record<string, string>>({})
   // The matching is the one a file with these headers ended with last time, not the page's own.
   const [asBefore, setAsBefore] = useState(false)

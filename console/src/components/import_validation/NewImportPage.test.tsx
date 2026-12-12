@@ -18,9 +18,12 @@ const openDrawerWithFile = vi.fn()
 const listFlows = vi.fn()
 // The labels the workspace gives its custom fields (Settings), set by the test.
 let customLabels: Record<string, string> = {}
+// The search of the page's address (`?list=<id>`), set by the test.
+let linkSearch: { list?: string } = {}
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ workspaceId: 'ws1' }),
+  useSearch: () => linkSearch,
   useNavigate: () => navigate,
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params: Record<string, string> }) => (
     <a href={to.replace('$workspaceId', params.workspaceId).replace('$section', params.section ?? '')}>{children}</a>
@@ -117,6 +120,7 @@ async function chooseFile(content = CSV, name = 'cold-batch-dec.csv') {
 
 beforeEach(() => {
   customLabels = {}
+  linkSearch = {}
   localStorage.clear()
   stage.mockReset()
   getStatus.mockReset()
@@ -1880,5 +1884,49 @@ describe('NewImportPage: the CRM names of the fields, never the technical keys',
     expect(chosen('custom_string_4')).toBe('Marketing allowed')
     expect(screen.getAllByTestId(/^match-row-/)).toHaveLength(7)
     expect(screen.queryByTestId('fixed-values')).not.toBeInTheDocument()
+  })
+})
+
+describe('NewImportPage: a list chosen by the link', () => {
+  const ONE_LIST = 'Contacts that pass are added to this list. Rejected addresses are not added anywhere.'
+  const NO_LIST = 'Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere.'
+
+  it('chooses the list of the link once the lists are known, and the import goes to it', async () => {
+    linkSearch = { list: 'list-players' }
+    renderPage()
+    const user = await chooseFile()
+    expect(await screen.findByText(ONE_LIST)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].subscribe_to_lists).toEqual(['list-players'])
+  })
+
+  it('reads it once: a list the person takes away stays away', async () => {
+    linkSearch = { list: 'list-players' }
+    renderPage()
+    expect(await screen.findByText(ONE_LIST)).toBeInTheDocument()
+    await chooseLists(userEvent.setup(), 'Kanga players')
+    expect(await screen.findByText(NO_LIST)).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getByText(NO_LIST)).toBeInTheDocument()
+  })
+
+  it('ignores an id that is not a list of the workspace', async () => {
+    linkSearch = { list: 'list-of-another-workspace' }
+    renderPage()
+    const user = await chooseFile()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getByText(NO_LIST)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].subscribe_to_lists).toBeUndefined()
+  })
+
+  it('chooses no list without a link', async () => {
+    renderPage()
+    await screen.findByTestId('list-select')
+    expect(screen.getByText(NO_LIST)).toBeInTheDocument()
   })
 })
