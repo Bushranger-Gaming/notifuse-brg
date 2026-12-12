@@ -87,6 +87,15 @@ type EmailQueueEntry struct {
 	// Serialized payload for sending (contains all data needed to send)
 	Payload EmailQueuePayload `json:"payload"`
 
+	// SenderDomain is the mail domain of the From address, read the way every place reads
+	// it (domain.SenderDomainOfEmail): the database column email_queue.sender_domain,
+	// generated from the payload, and carried here so the fetches — which need it in
+	// WHERE clauses of their own — can name it in the rows they return. "" for a row
+	// with no From address, which no cap and no pair ever matches; the worker's own
+	// reading of a row's domain (entrySenderDomain) still resolves such a row through
+	// the sender it names.
+	SenderDomain string `json:"sender_domain,omitempty"`
+
 	// Retry tracking
 	Attempts    int        `json:"attempts"`
 	MaxAttempts int        `json:"max_attempts"`

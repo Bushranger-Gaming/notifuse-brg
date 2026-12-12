@@ -235,8 +235,12 @@ var (
 	emailQueueDue = `((` + strings.Join(emailQueueDueKinds, `) OR (`) + `))`
 )
 
+// emailQueueEntryColumns is every column the due branches read of a row, sender_domain
+// included: the branches' WHERE filters on it, and the outer WHERE of dueRowsSQL repeats
+// the filter against the union the branches feed, which can only name a column its rows
+// carry.
 const emailQueueEntryColumns = `id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, attempts, max_attempts,
+		       contact_email, message_id, template_id, payload, sender_domain, attempts, max_attempts,
 		       last_error, next_retry_at, created_at, updated_at, processed_at`
 
 // emailQueueDueBranchNames are the names of the candidate scans of dueRowsSQL, one
@@ -409,9 +413,15 @@ func (r *EmailQueueRepository) FetchPendingForIntegrationExcludingGroups(ctx con
 	return scanEmailQueueEntries(rows)
 }
 
-// senderDomainSQL is the mail domain of a queue row's From address, read by the one reading
-// every other place uses (senderDomainOfSQL).
-var senderDomainSQL = senderDomainOfSQL("payload->>'from_address'")
+// senderDomainSQL is the mail domain of a queue row's From address: the column
+// email_queue.sender_domain (added by the v58 column,
+// schema.EmailQueueSenderDomainColumn), generated from the payload by the one reading
+// every other place uses (senderDomainOfSQL). Before it, every filter of a fetch read
+// the domain out of the payload — a regular expression over 10 kB for every waiting row,
+// 1.3 s at 60,000 rows for each integration, each round — and read the payload itself
+// (TOAST) wherever the WHERE said it. Now the domain is in the row, computed once at
+// write time by the generation; a WHERE that names it detoasts nothing.
+var senderDomainSQL = `sender_domain`
 
 // excludedFilter is excludedGroupsFilter that also leaves out the rows sent from the
 // excluded sender domains, bound as one array after the group patterns.
@@ -1143,9 +1153,7 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	}
 
 	query := `
-		SELECT id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, attempts, max_attempts,
-		       last_error, next_retry_at, created_at, updated_at, processed_at
+		SELECT ` + emailQueueEntryColumns + `
 		FROM email_queue
 		WHERE source_type = $1 AND source_id = $2
 		ORDER BY created_at ASC
@@ -1175,9 +1183,7 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 // source_id and contact_email) serves it: change the filter here and that test fails until the
 // index's predicate is changed with it.
 const GetBySourceAndContactQuery = `
-		SELECT id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, attempts, max_attempts,
-		       last_error, next_retry_at, created_at, updated_at, processed_at
+		SELECT ` + emailQueueEntryColumns + `
 		FROM email_queue
 		WHERE source_type = $1 AND source_id = $2 AND contact_email = $3
 		ORDER BY created_at ASC
@@ -1433,7 +1439,7 @@ func scanEmailQueueEntry(rows *sql.Rows) (*domain.EmailQueueEntry, error) {
 	err := rows.Scan(
 		&entry.ID, &entry.Status, &entry.Priority, &entry.SourceType, &entry.SourceID,
 		&entry.IntegrationID, &entry.ProviderKind, &entry.ContactEmail, &entry.MessageID,
-		&entry.TemplateID, &payloadJSON, &entry.Attempts, &entry.MaxAttempts,
+		&entry.TemplateID, &payloadJSON, &entry.SenderDomain, &entry.Attempts, &entry.MaxAttempts,
 		&lastError, &nextRetryAt, &entry.CreatedAt, &entry.UpdatedAt, &processedAt,
 	)
 	if err != nil {
