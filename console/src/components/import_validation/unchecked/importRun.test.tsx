@@ -577,6 +577,23 @@ describe('an import without checks: pause, resume and cancel', () => {
     expect(addresses().flat()).toHaveLength(250)
   })
 
+  it('another file started after a cancel is not touched by the late answer of the first one', async () => {
+    const { user, release } = await cancelDuringBatchTwo()
+    await user.click(screen.getByTestId('back-to-file'))
+    const other = Array.from({ length: 150 }, (_, i) => [`other${i + 1}@example.test`, `Other${i + 1}`])
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([toCsv(other)], 'others.csv', { type: 'text/csv' }))
+    await waitFor(() => expect(screen.getByTestId('file-chosen')).toHaveTextContent('others.csv'))
+    await pressStart(user)
+    await finished()
+    await release(2)
+    await settle()
+
+    expect(screen.getByTestId('run-title')).toHaveTextContent('others.csv')
+    expect(screen.getByTestId('progress-heading')).toHaveTextContent('150 of 150 done')
+    expect(screen.getByTestId('step-add')).toHaveTextContent('146 added or updated')
+    expect(saved()?.currentRow).toBe(200) // and the first file can still go on from where it got to
+  })
+
   it('stops at the batch that finds the session signed out: nobody of it is counted, and it can go on', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     batchImport.mockImplementation(async (request: Request) => {

@@ -85,8 +85,6 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
     }
   }, [])
 
-  const update = (change: Partial<UncheckedRun>) => setRun((now) => (now ? { ...now, ...change } : now))
-
   const go = async (file: UncheckedFile, startRow: number, mine: RunControl) => {
     const total = file.rows.length
     const fingerprint = contentFingerprint(file.headers, file.rows)
@@ -97,6 +95,10 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
     const { rejectedRows, errors } = carried
     let row = startRow
     let workMs = 0
+    // A cancelled run may still wait for its last batch when another file is started: it no longer speaks for the page.
+    const report = (change: Partial<UncheckedRun>) => {
+      if (control.current === mine) setRun((now) => (now ? { ...now, ...change } : now))
+    }
 
     try {
       while (row < total) {
@@ -149,7 +151,7 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
         errors.push(...outcome.errors)
 
         // What this tab holds, and what a later session can go on from: the row and the counts reached with it.
-        held.current = pointAfterBatch(file.fileName, row, counts, rejectedRows, errors, carried.gap)
+        if (control.current === mine) held.current = pointAfterBatch(file.fileName, row, counts, rejectedRows, errors, carried.gap)
         if (row < total) {
           writeProgress(workspaceId, {
             fileName: file.fileName,
@@ -164,7 +166,7 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
             ...savedCounts(counts, carried.gap)
           })
         }
-        update({
+        report({
           row,
           counts: { ...counts },
           ...(outcome.rejected.length + outcome.errors.length > 0 ? { notAdded: notAddedRows(rejectedRows, errors) } : {}),
@@ -176,16 +178,16 @@ export function useUncheckedImport(workspaceId: string, timezone: string, confir
       if (row >= total) {
         // Every row has been sent, a Cancel during the last batch included: there is nothing left to resume.
         clearProgress(workspaceId, file.fileName)
-        held.current = null
-        update({ status: 'finished', stopping: false, endedAt: Date.now() })
+        if (control.current === mine) held.current = null
+        report({ status: 'finished', stopping: false, endedAt: Date.now() })
         const name = file.fileName
         message.success(t`Import finished: ${name}`)
       } else {
-        update({ stopping: false })
+        report({ stopping: false })
       }
     } catch (failure) {
       console.error('The import stopped:', failure)
-      update({ status: 'failed', stopping: false, error: failure instanceof Error ? failure.message : t`Unknown error` })
+      report({ status: 'failed', stopping: false, error: failure instanceof Error ? failure.message : t`Unknown error` })
     }
     mine.over = true
     for (const key of ['contacts', 'total-contacts', 'lists', 'list-stats']) {
