@@ -136,6 +136,83 @@ describe('people already in the CRM and people who must not be mailed, on a fini
   })
 })
 
+describe('people approved but not added yet, on a running import', () => {
+  // 950 people: 300 inserted, 10 approved (decided to pass, not inserted), 120 rejected, 150 already in the CRM,
+  // 60 suppressed, 310 still to decide (300 staged or waiting, 10 waiting for their retry).
+  const RUNNING_ALL = counts({
+    total: 950,
+    staged: 300,
+    checked: 430,
+    passed: 270,
+    passed_safe: 210,
+    passed_risky: 40,
+    skipped_delivered: 20,
+    not_checked: 40,
+    rejected: 120,
+    already_in_crm: 150,
+    suppressed: 60,
+    unknown_retrying: 10,
+    approved: 10,
+    inserted: 300
+  })
+
+  it('counts them as checked and passed, not as added, and says how many are not added yet', async () => {
+    renderPage(poll({ counts: RUNNING_ALL }))
+
+    // Not "Passed (inserted)": ten of the passed are not inserted yet.
+    expect(await screen.findByTestId('stat-passed')).toHaveTextContent('Passed')
+    expect(stat('passed')).not.toHaveTextContent('inserted')
+    expect(stat('passed')).toHaveTextContent('250')
+    expect(stat('passed')).toHaveTextContent('10 not added yet')
+    expect(stat('checked')).toHaveTextContent('430')
+  })
+
+  it('adds up on the page: total = checked + already in the CRM + suppressed + cancelled + still waiting', async () => {
+    renderPage(poll({ counts: RUNNING_ALL }))
+
+    const number = async (id: string) => Number((await screen.findByTestId(`stat-${id}`)).querySelector('span:nth-of-type(2)')?.textContent?.replace(/,/g, ''))
+    const waiting = Number(/(\d+) addresses are still waiting/.exec((await screen.findByTestId('job-estimate')).textContent ?? '')?.[1])
+    expect(waiting).toBe(310)
+    const sum = (await number('checked')) + (await number('already-in-crm')) + (await number('suppressed')) + waiting
+    expect(await number('staged')).toBe(sum)
+  })
+
+  it('keeps Passed (inserted) while nobody is waiting to be inserted, and for a finished import', async () => {
+    renderPage(poll())
+
+    expect(await screen.findByTestId('stat-passed')).toHaveTextContent('Passed (inserted)')
+    expect(stat('passed')).not.toHaveTextContent('not added yet')
+  })
+
+  it('says in the cancel question that they are added as well', async () => {
+    const user = userEvent.setup()
+    renderPage(poll({ counts: RUNNING_ALL }))
+
+    await user.click(await screen.findByTestId('cancel-import'))
+    const dialog = screen.getByTestId('cancel-confirm')
+    expect(dialog).toHaveTextContent('Everyone already added to Kanga cold – Dec (300) stays there.')
+    expect(dialog).toHaveTextContent('People approved but not added yet (10) are added too.')
+    expect(dialog).toHaveTextContent('Addresses not checked yet (310) are never checked.')
+  })
+
+  it('leaves the sentence out when there are none, and for a finished import there are none', async () => {
+    const user = userEvent.setup()
+    renderPage(poll())
+
+    await user.click(await screen.findByTestId('cancel-import'))
+    expect(screen.getByTestId('cancel-confirm')).not.toHaveTextContent('approved')
+  })
+
+  it('words the reason of a risky pass the provider gives as accepting every address', async () => {
+    renderPage(poll(), [feedRow({ id: 51, email: 'qa+acc1@example.test', result: 'risky', reason_code: 'accepts_all', reason: "This mail server accepts every address, so we can't confirm the mailbox" })])
+
+    const table = await screen.findByTestId('feed-table')
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows[0]).toHaveTextContent('Passed · risky')
+    expect(rows[0]).toHaveTextContent('Catch-all domain, mailbox cannot be confirmed')
+  })
+})
+
 describe('the same on a running import', () => {
   it('shows each as its own number with its sentence while the import runs, and leaves passed alone', async () => {
     renderPage(poll({ counts: { ...runningJob().counts, already_in_crm: 7, suppressed: 3 } }))

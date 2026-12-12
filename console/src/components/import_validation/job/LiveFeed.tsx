@@ -127,7 +127,7 @@ export function LiveFeed({ rows, loading, failed, onRetry, timezone }: LiveFeedP
               <th className="h-9 w-[112px] px-2 text-left text-xs font-semibold leading-[18px] text-[#334155] border-0 border-b border-solid border-[#e5e7eb]">
                 {t`Stage`}
               </th>
-              <th className="h-9 w-[124px] px-2 text-left text-xs font-semibold leading-[18px] text-[#334155] border-0 border-b border-solid border-[#e5e7eb]">
+              <th className="h-9 w-[156px] px-2 text-left text-xs font-semibold leading-[18px] text-[#334155] border-0 border-b border-solid border-[#e5e7eb]">
                 {t`Result`}
               </th>
               <th className="h-9 px-2 text-left text-xs font-semibold leading-[18px] text-[#334155] border-0 border-b border-solid border-[#e5e7eb]">

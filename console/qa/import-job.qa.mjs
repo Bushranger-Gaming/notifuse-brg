@@ -94,11 +94,11 @@ async function signIn() {
   token = verified.json.token
 }
 
-async function ensureWorkspace() {
-  const have = await raw('GET', `/api/workspaces.get?id=${WS}`)
+async function ensureWorkspace(id = WS) {
+  const have = await raw('GET', `/api/workspaces.get?id=${id}`)
   if (have.status === 200) return
   await api('POST', '/api/workspaces.create', {
-    id: WS,
+    id,
     name: 'QA demo',
     settings: { timezone: ZONE, website_url: 'https://example.test', default_language: 'en', languages: ['en'] }
   })
@@ -112,7 +112,7 @@ async function ensureList(id, name) {
 }
 
 /** The workspace's email validation integration: on (it never gets a probe: nothing waits for one) or switched off. */
-async function setValidator(enabled) {
+async function setValidator(enabled, cap = 2000) {
   const workspace = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace
   const existing = (workspace.integrations || []).find((i) => i.type === 'email_validation')
   const settings = {
@@ -121,7 +121,7 @@ async function setValidator(enabled) {
     access_client_secret: 'qa-placeholder-secret',
     enabled,
     pace_per_minute: 4,
-    daily_cap: 2000,
+    daily_cap: cap,
     unknown_retry_minutes: 30
   }
   if (existing) {
@@ -156,19 +156,25 @@ function sql(text) {
 const lit = (value) => `'${String(value).replace(/'/g, "''")}'`
 
 /**
- * One import as the worker leaves it. `counts` are the job's counters (staged, waiting, retry,
- * approved, safe, risky, skipped, rejected, cancelled); `total` the rows staged.
+ * One import as the worker leaves it. `counts` are the job's counters (staged, waiting, retry, approved, safe,
+ * risky, skipped, notChecked, alreadyInCrm, suppressed, rejected, cancelled); `total` the rows staged. The
+ * server's own identity must hold: total = inserted + rejected + alreadyInCrm + suppressed + cancelled + staged
+ * + waiting + retry + approved, where inserted = safe + risky + skipped + notChecked - approved.
  */
-function seedJob({ name, state = 'running', startedMinutesAgo = 60, endedMinutesAgo, total, counts = {}, rejects = {}, lists = ['qacold'], by = 'adrian@example.test' }) {
-  const c = { staged: 0, waiting: 0, retry: 0, approved: 0, safe: 0, risky: 0, skipped: 0, rejected: 0, cancelled: 0, ...counts }
+function seedJob({ name, state = 'running', startedMinutesAgo = 60, endedMinutesAgo, total, counts = {}, rejects = {}, lists = ['qacold'], by = 'adrian@example.test', pending }) {
+  const c = { staged: 0, waiting: 0, retry: 0, approved: 0, safe: 0, risky: 0, skipped: 0, notChecked: 0, alreadyInCrm: 0, suppressed: 0, rejected: 0, cancelled: 0, ...counts }
   const ended = endedMinutesAgo === undefined ? 'NULL' : `now() - interval '${endedMinutesAgo} minutes'`
+  // What is still to decide, per provider group (the ETA reads it): all of it "other" unless the caller says.
+  const undecided = c.staged + c.waiting + c.retry
+  const groups = pending ?? (undecided > 0 ? { other: undecided } : {})
   return sql(`
     INSERT INTO email_validation_jobs (kind, name, list_ids, state, created_by, created_at, updated_at, finished_at, total,
-      n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_rejected, n_cancelled, rejects)
+      n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_not_checked, n_already_in_crm, n_suppressed,
+      n_rejected, n_cancelled, rejects, pending_groups)
     VALUES ('upload', ${lit(name)}, ARRAY[${lists.map(lit).join(',')}]::text[], ${lit(state)}, ${lit(by)},
       now() - interval '${startedMinutesAgo} minutes', now(), ${ended}, ${total},
-      ${c.staged}, ${c.waiting}, ${c.retry}, ${c.approved}, ${c.safe}, ${c.risky}, ${c.skipped}, ${c.rejected}, ${c.cancelled},
-      ${lit(JSON.stringify(rejects))}::jsonb)
+      ${c.staged}, ${c.waiting}, ${c.retry}, ${c.approved}, ${c.safe}, ${c.risky}, ${c.skipped}, ${c.notChecked}, ${c.alreadyInCrm}, ${c.suppressed},
+      ${c.rejected}, ${c.cancelled}, ${lit(JSON.stringify(rejects))}::jsonb, ${lit(JSON.stringify(groups))}::jsonb)
     RETURNING id;`)
     .split('\n')[0]
     .trim()
@@ -183,10 +189,10 @@ function seedRows(jobId, rows) {
           r.reason ? lit(r.reason) : 'NULL'
         }, ${r.suggestion ? lit(r.suggestion) : 'NULL'}, ${r.stage ? lit(r.stage) : 'NULL'}, ${
           r.secondsAgo === undefined ? 'NULL' : `now() - interval '${r.secondsAgo} seconds'`
-        })`
+        }, ${r.attempts ?? 0})`
     )
     .join(',\n')
-  sql(`INSERT INTO email_validation_rows (job_id, row_number, email, state, result, reason_code, reason, suggestion, stage, checked_at) VALUES ${values};`)
+  sql(`INSERT INTO email_validation_rows (job_id, row_number, email, state, result, reason_code, reason, suggestion, stage, checked_at, attempts) VALUES ${values};`)
 }
 
 /** The pace gate of the workspace: what the worker keeps in its one row. */
@@ -296,6 +302,8 @@ async function main() {
   console.log(`fonts: ${inter} Inter faces installed in this container, ${interCss ? 'Inter loaded into the pages from QA_FONT_DIR' : 'no Inter from QA_FONT_DIR'}`)
 
   await ensureWorkspace()
+  // The workspace the start page's own QA expects (it runs after this one, with its own jobs).
+  if (process.env.QA_ALSO_WORKSPACE) await ensureWorkspace(process.env.QA_ALSO_WORKSPACE)
   await ensureList('qacold', 'Kanga cold – Dec')
   await ensureList('qaplayers', 'Kanga players')
   await setValidator(true)
@@ -320,7 +328,7 @@ async function main() {
     startedMinutesAgo: 60 * 24 * 10,
     endedMinutesAgo: 60 * 24 * 10 - 150,
     total: 800,
-    counts: { safe: 390, risky: 10, skipped: 10, rejected: 90, cancelled: 310 },
+    counts: { safe: 390, risky: 10, rejected: 90, cancelled: 310 },
     rejects: { invalid: 60, syntax: 30 },
     by: 'tony@example.test'
   })
@@ -330,13 +338,13 @@ async function main() {
     startedMinutesAgo: 60 * 5,
     total: 1200,
     counts: { waiting: 700, safe: 400, risky: 20, skipped: 30, rejected: 50 },
-    // The two reasons the server will add for people already in the CRM and people who must not be mailed.
-    rejects: { invalid: 30, syntax: 20, already_contact: 3, suppressed: 2 },
+    // The contract: the rejects never hold the two reasons of the people left alone (rows in state skipped).
+    rejects: { invalid: 30, syntax: 20 },
     lists: ['qacold', 'qaplayers']
   })
   seedRows(pausedId, [
-    { email: addr('pau', 1901), state: 'rejected', code: 'already_contact', reason: 'raw words of the server', stage: 'rules', secondsAgo: 1 },
-    { email: addr('pau', 1902), state: 'rejected', code: 'suppressed', reason: 'other raw words', stage: 'rules', secondsAgo: 2 },
+    { email: addr('pau', 1901), state: 'skipped', code: 'already_contact', reason: 'raw words of the server', stage: 'rules', secondsAgo: 1 },
+    { email: addr('pau', 1902), state: 'skipped', code: 'suppressed', reason: 'other raw words', stage: 'rules', secondsAgo: 2 },
     ...feedOf('pau').slice(0, 5)
   ])
   const runningId = seedJob({
@@ -344,7 +352,8 @@ async function main() {
     state: 'running',
     startedMinutesAgo: 60 * 10,
     total: 5000,
-    counts: { staged: 3123, retry: 31, safe: 1302, risky: 100, skipped: 52, rejected: 392 },
+    // Waiting for a probe, not staged for the rules: a job whose free rules are still running reads checking_rules.
+    counts: { waiting: 3123, retry: 31, safe: 1302, risky: 100, skipped: 52, rejected: 392 },
     rejects: reject(168, 74, 61, 39, 27, 23)
   })
   seedRows(runningId, feedOf('cold'))
@@ -353,9 +362,50 @@ async function main() {
     state: 'running',
     startedMinutesAgo: 5,
     total: 800,
-    counts: { staged: 800 }
+    counts: { waiting: 800 }
   })
-  console.log(`seeded: finished=${finishedId} cancelled=${cancelledId} paused=${pausedId} running=${runningId} queued=${queuedId}`)
+  // One import with every counter the server now keeps, for the page's numbers and their sum (950 people).
+  const sumId = seedJob({
+    name: 'cold-batch-6.csv',
+    state: 'running',
+    startedMinutesAgo: 2,
+    total: 950,
+    counts: { staged: 100, waiting: 200, retry: 10, approved: 10, safe: 210, risky: 40, skipped: 20, notChecked: 40, rejected: 120, alreadyInCrm: 150, suppressed: 60 },
+    rejects: { invalid: 70, syntax: 50 }
+  })
+  seedRows(sumId, [
+    { email: addr('sum', 1), state: 'skipped', code: 'already_contact', reason: 'raw words of the server', stage: 'rules', secondsAgo: 2 },
+    { email: addr('sum', 2), state: 'skipped', code: 'suppressed', reason: 'other raw words', stage: 'rules', secondsAgo: 3 },
+    { email: addr('sum', 3), state: 'retry', reason: 'The mail server gave no answer; asking again later', stage: 'probe', attempts: 1, secondsAgo: 30 },
+    { email: addr('sum', 4), state: 'retry', reason: 'The mail server gave no answer; asking again later', stage: 'probe', attempts: 1, secondsAgo: 31 },
+    { email: addr('sum', 5), state: 'passed', result: 'not_checked', code: 'not_checked', reason: "we can't check Yahoo mailboxes", stage: 'probe', secondsAgo: 40 },
+    { email: addr('sum', 6), state: 'passed', result: 'risky', code: 'accepts_all', reason: "This mail server accepts every address, so we can't confirm the mailbox", stage: 'probe', secondsAgo: 50 },
+    { email: addr('sum', 7), state: 'passed', result: 'safe', stage: 'probe', secondsAgo: 60 },
+    { email: addr('sum', 8), state: 'rejected', code: 'invalid', reason: 'The mail server says this mailbox does not exist', stage: 'probe', secondsAgo: 70 },
+    { email: addr('sum', 9), state: 'passed', result: 'delivered', stage: 'rules', secondsAgo: 80 }
+  ])
+  // The same kind of import, finished (1,000 people: 310 added, 140 rejected, 400 already contacts, 150 suppressed).
+  const sumDoneId = seedJob({
+    name: 'cold-batch-7.csv',
+    state: 'finished',
+    startedMinutesAgo: 90,
+    endedMinutesAgo: 30,
+    total: 1000,
+    counts: { safe: 220, risky: 40, skipped: 20, notChecked: 30, rejected: 140, alreadyInCrm: 400, suppressed: 150 },
+    rejects: { invalid: 90, syntax: 40, typo_domain: 10 }
+  })
+  seedRows(sumDoneId, [
+    { email: addr('don', 1), state: 'rejected', code: 'invalid', reason: 'The mail server says this mailbox does not exist', stage: 'probe', secondsAgo: 3000 },
+    { email: addr('don', 2), state: 'rejected', code: 'syntax', reason: 'Not a valid email address', stage: 'rules', secondsAgo: 3100 },
+    { email: addr('don', 3), state: 'rejected', code: 'typo_domain', reason: 'The domain looks like a typo', suggestion: 'qa+don0003@gmail.com', stage: 'rules', secondsAgo: 3200 },
+    { email: addr('don', 4), state: 'skipped', code: 'already_contact', reason: 'raw words', stage: 'rules', secondsAgo: 3300 },
+    { email: addr('don', 5), state: 'skipped', code: 'suppressed', reason: 'raw words', stage: 'rules', secondsAgo: 3400 },
+    { email: addr('don', 6), state: 'passed', result: 'safe', stage: 'probe', secondsAgo: 3500 },
+    { email: addr('don', 7), state: 'passed', result: 'risky', code: 'accepts_all', reason: 'raw words', stage: 'probe', secondsAgo: 3600 },
+    { email: addr('don', 8), state: 'passed', result: 'not_checked', code: 'not_checked', reason: 'raw words', stage: 'probe', secondsAgo: 3700 },
+    { email: addr('don', 9), state: 'passed', result: 'delivered', stage: 'rules', secondsAgo: 3800 }
+  ])
+  console.log(`seeded: finished=${finishedId} cancelled=${cancelledId} paused=${pausedId} running=${runningId} queued=${queuedId} sum=${sumId} sumDone=${sumDoneId}`)
 
   // QA_CHROMIUM: a Chromium that is already installed, when the one this Playwright wants is not.
   const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM || undefined })
@@ -411,7 +461,7 @@ async function main() {
       const rejects = (await text(page, 'rejects-by-reason'))
       check(`[${width}] rejects by reason says why in plain words, with shares of the 392`, rejects.includes('The mailbox does not exist 168 43%') && rejects.includes('Not a valid email address 74 19%') && rejects.includes('The domain looks like a typo fixable 23 6%'), rejects.slice(0, 160))
       const settings = await text(page, 'job-settings')
-      check(`[${width}] settings: mode, list, the day's checks from the server (1,384), start`, settings.includes('Cold (verified)') && settings.includes('Kanga cold – Dec') && settings.includes('1,384 used, all imports together') && !/Pace/.test(settings), settings)
+      check(`[${width}] settings: mode, list, the day's checks against the server's cap (1,384 of 2,000), start`, settings.includes('Cold (verified)') && settings.includes('Kanga cold – Dec') && settings.includes('1,384 of 2,000, all imports together') && !/Pace/.test(settings), settings)
 
       // the live feed: the server's own last decisions, on the workspace clock
       const feed = (await api('GET', `/api/emailValidation.feed?workspace_id=${WS}&job_id=${runningId}`)).feed
@@ -450,7 +500,7 @@ async function main() {
         const wantRejected = Math.min(10, feed.filter((row) => row.outcome === 'rejected').length)
         check(`[${width}] the Rejected filter shows the rejected decisions only`, shownRejected === wantRejected && (await page.locator('[data-testid=feed-table] tbody').innerText()).includes('Rejected'), `${shownRejected}`)
         await page.locator('.ant-segmented-item-label', { hasText: 'Retrying' }).first().click()
-        check(`[${width}] the Retrying filter says plainly when the server holds none (it keeps no retrying rows in its feed)`, (await text(page, 'feed-empty')).includes('No validation here matches this filter.'))
+        check(`[${width}] the Retrying filter says plainly when the import has no retrying row`, (await text(page, 'feed-empty')).includes('No validation here matches this filter.'))
         await page.locator('.ant-segmented-item-label', { hasText: 'All' }).first().click()
         await page.getByTestId('feed-toggle').click()
         check(`[${width}] Show all shows the fourteen`, (await page.locator('[data-testid=feed-table] tbody tr').count()) === 14)
@@ -516,8 +566,8 @@ async function main() {
       check(`[${width}] paused: every list of the job is named`, (await text(page, 'job-subtitle')).includes('into Kanga cold – Dec and Kanga players'), await text(page, 'job-subtitle'))
       const pausedPanel = await text(page, 'rejects-by-reason')
       const pausedFeed = await text(page, 'live-feed')
-      check(`[${width}] paused: Rejects by reason words both new reasons, and its headline adds up to its list (55)`, pausedPanel.includes('Already in the CRM, left alone 3') && pausedPanel.includes('Not to be mailed (unsubscribed, complained or bounced) 2') && pausedPanel.includes('55 of 1,200 rejected so far') && !pausedPanel.includes('already_contact'), pausedPanel.slice(0, 200))
-      check(`[${width}] paused: the live feed words both reasons whatever words the server sent with them`, pausedFeed.includes('Already in the CRM, left alone') && pausedFeed.includes('Not to be mailed (unsubscribed, complained or bounced)') && !pausedFeed.includes('raw words'), pausedFeed.slice(0, 120))
+      check(`[${width}] paused: Rejects by reason holds the real rejects only (the people left alone are not in it)`, pausedPanel.includes('50 of 1,200 rejected so far') && !pausedPanel.includes('Already in the CRM') && !pausedPanel.includes('Not to be mailed'), pausedPanel.slice(0, 200))
+      check(`[${width}] paused: the live feed reads the server's skipped rows as Left alone, in plain words, whatever words the server sent`, (pausedFeed.match(/Left alone/g) || []).length >= 2 && pausedFeed.includes('Already in the CRM, left alone') && pausedFeed.includes('Not to be mailed (unsubscribed, complained or bounced)') && !pausedFeed.includes('raw words'), pausedFeed.slice(0, 160))
       check(`[${width}] paused: no Already in CRM or Suppressed number while the server sends neither counter`, (await page.getByTestId('stat-already-in-crm').count()) === 0 && (await page.getByTestId('stat-suppressed').count()) === 0)
       await shot(page, '26-paused', width)
       if (width === WIDTHS[0]) {
@@ -564,6 +614,81 @@ async function main() {
       await context.close()
     }
 
+    // --- the server's own identity holds for every import, and the page shows its numbers and their sum ---
+    {
+      const all = (await api('GET', `/api/emailValidation.jobs?workspace_id=${WS}&kind=upload&limit=50`)).jobs || []
+      const broken = all.filter((j) => {
+        const c = j.counts
+        return c.inserted + c.rejected + (c.already_in_crm || 0) + (c.suppressed || 0) + c.cancelled + c.staged + c.unknown_retrying + (c.approved || 0) !== c.total
+      })
+      check('the contract holds on every import of the real server: total = inserted + rejected + already_in_crm + suppressed + cancelled + staged + unknown_retrying + approved', all.length >= 7 && broken.length === 0, `${all.length} imports, broken: ${broken.map((j) => j.name).join(', ') || 'none'}`)
+    }
+    const sum = await apiJob(sumId)
+    check('the real server says the import with every counter is running its free rules (checking_rules)', sum.state === 'running' && sum.waiting_reason === 'checking_rules', `${sum.state} ${sum.waiting_reason || ''}`)
+    check('the real server keeps not_checked inside inserted and approved apart: inserted 300 = passed 270 + not checked 40 - approved 10', sum.counts.inserted === 300 && sum.counts.not_checked === 40 && sum.counts.approved === 10 && sum.counts.checked === 430 && sum.counts.already_in_crm === 150 && sum.counts.suppressed === 60, JSON.stringify(sum.counts))
+    const sumFeed = (await api('GET', `/api/emailValidation.feed?workspace_id=${WS}&job_id=${sumId}`)).feed
+    check('the real feed holds rows in state retry with the time of their first try, and the skipped rows left alone', sumFeed.filter((r) => r.state === 'retry' && r.checked_at && r.attempts === 1).length === 2 && sumFeed.filter((r) => r.state === 'skipped').length === 2, sumFeed.map((r) => `${r.state}/${r.outcome}/${r.reason_code || ''}`).join(' '))
+    const numberOf = async (page, id) => Number(((await page.getByTestId(`stat-${id}`).innerText()).split('\n')[1] || '').replace(/,/g, ''))
+    for (const width of WIDTHS) {
+      const { context, page } = await newPage(browser, width)
+      await open(page, jobUrl(sumId), '[data-testid=job-page]')
+      await page.waitForSelector('[data-testid=feed-table], [data-testid=feed-list]')
+      await shot(page, '20b-sum-running', width, { settle: 900 })
+      check(`[${width}] checking the free rules: running, with an info notice that is not an alert`, (await text(page, 'job-state')) === 'Running' && (await text(page, 'notice-checking-rules')).includes('Checking the free rules first') && (await page.getByTestId('notice-checking-rules').getAttribute('role')) === 'status')
+      const shown = {}
+      for (const id of ['staged', 'checked', 'passed', 'rejected', 'retrying', 'skipped', 'not-checked', 'already-in-crm', 'suppressed']) shown[id] = await numberOf(page, id)
+      check(`[${width}] every number on the page is the server's`, shown.staged === 950 && shown.checked === 430 && shown.passed === 250 && shown.rejected === 120 && shown.retrying === 10 && shown.skipped === 20 && shown['not-checked'] === 40 && shown['already-in-crm'] === 150 && shown.suppressed === 60, JSON.stringify(shown))
+      const waiting = Number(/(\d[\d,]*) addresses are still waiting/.exec(await text(page, 'job-estimate'))?.[1]?.replace(/,/g, ''))
+      check(`[${width}] the sum adds up on the page: staged 950 = checked ${shown.checked} + already in the CRM ${shown['already-in-crm']} + suppressed ${shown.suppressed} + still waiting ${waiting}`, shown.staged === shown.checked + shown['already-in-crm'] + shown.suppressed + waiting, `waiting ${waiting}`)
+      const passedCard = await text(page, 'stat-passed')
+      check(`[${width}] approved people are counted as checked and passed, not as added: the card says 10 are not added yet`, passedCard.includes('10 not added yet') && !passedCard.includes('inserted'), passedCard)
+      const notes = (await page.getByTestId('job-summary').innerText()).replace(/\s+/g, ' ')
+      check(`[${width}] one plain sentence each for not checked, already in the CRM and suppressed`, notes.includes('mail provider whose mailboxes cannot be checked') && notes.includes('These people were already contacts.') && notes.includes('These people must not be mailed again'), notes.slice(0, 120))
+      check(`[${width}] the settings say how much of the daily cap is used (the cap comes from the server)`, (await text(page, 'job-settings')).includes('Checks today 1,384 of 2,000, all imports together'), await text(page, 'job-settings'))
+      const feedText = await text(page, 'live-feed')
+      const retryRow = sumFeed.find((r) => r.state === 'retry')
+      const retryClock = fmtBrisbane(retryRow.checked_at, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/^24:/, '00:')
+      check(`[${width}] the feed reads the retry rows as Unknown, retrying, with the time of their first try (${retryClock})`, (feedText.match(/Unknown, retrying/g) || []).length === 2 && feedText.includes(retryClock), feedText.slice(0, 200))
+      check(`[${width}] the feed says Left alone for both skipped rows, Added, not checked for the unchecked one, and the accepts-every-address caveat in words`, (feedText.match(/Left alone/g) || []).length === 2 && feedText.includes('Already in the CRM, left alone') && feedText.includes('Not to be mailed (unsubscribed, complained or bounced)') && feedText.includes('Added, not checked') && feedText.includes('Catch-all domain, mailbox cannot be confirmed') && !feedText.includes('raw words'), feedText.slice(0, 200))
+      if (width >= 768) {
+        await page.locator('.ant-segmented-item-label', { hasText: 'Retrying' }).first().click()
+        const retrying = await page.locator('[data-testid=feed-table] tbody tr').count()
+        check(`[${width}] the Retrying filter shows the two retry rows of the real feed`, retrying === 2, `${retrying}`)
+      }
+      await page.getByTestId('cancel-import').click()
+      await page.waitForSelector('[data-testid=cancel-confirm]')
+      const sumDialog = await text(page, 'cancel-confirm')
+      check(`[${width}] the cancel question says the 10 approved are added too`, sumDialog.includes('Everyone already added to Kanga cold – Dec (300) stays there.') && sumDialog.includes('People approved but not added yet (10) are added too.') && sumDialog.includes('Addresses not checked yet (310) are never checked.'), sumDialog)
+      await context.close()
+    }
+    const sumDone = await apiJob(sumDoneId)
+    check('the real server counts the finished import: inserted 310, and the three apart numbers never in rejected', sumDone.counts.inserted === 310 && sumDone.counts.rejected === 140 && sumDone.counts.already_in_crm === 400 && sumDone.counts.suppressed === 150 && !sumDone.counts.approved, JSON.stringify(sumDone.counts))
+    for (const width of WIDTHS) {
+      const { context, page } = await newPage(browser, width)
+      await open(page, jobUrl(sumDoneId), '[data-testid=job-page]')
+      await sleep(700)
+      await shot(page, '30b-sum-finished', width, { settle: 700 })
+      const added = Number(/^([\d,]+) of ([\d,]+) added/.exec(await text(page, 'summary-heading'))?.[1]?.replace(/,/g, ''))
+      const cards = {}
+      for (const id of ['staged', 'passed', 'skipped', 'not-checked', 'already-in-crm', 'suppressed', 'rejected']) cards[id] = await numberOf(page, id)
+      check(`[${width}] the finished page shows each number apart, with a sentence for the three that need one`, added === 310 && cards.passed === 260 && cards.skipped === 20 && cards['not-checked'] === 30 && cards['already-in-crm'] === 400 && cards.suppressed === 150 && cards.rejected === 140 && (await text(page, 'stat-already-in-crm')).includes('Left alone') && (await text(page, 'stat-suppressed')).includes('Not to be mailed'), `${added} ${JSON.stringify(cards)}`)
+      check(`[${width}] the sum adds up on the page: staged ${cards.staged} = added ${added} + rejected ${cards.rejected} + already in the CRM + suppressed`, cards.staged === added + cards.rejected + cards['already-in-crm'] + cards.suppressed)
+      check(`[${width}] the second download card is there, because something was rejected`, (await text(page, 'download-card-rejected')).includes('Rejected file to fix (CSV)') && (await text(page, 'download-card-rejected')).includes('The 140 rejected addresses'))
+      if (width === WIDTHS[0]) {
+        const [rejectedFile] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.getByTestId('download-rejected').click()])
+        const savedRejected = path.join(OUT, `report-${rejectedFile.suggestedFilename()}`)
+        await rejectedFile.saveAs(savedRejected)
+        const lines = fs.readFileSync(savedRejected, 'utf8').trim().split('\n')
+        check(`[${width}] the rejected file is the server's only=rejected: same columns, the 3 rejected rows alone, a name of its own`, lines[0].toLowerCase().startsWith('email,outcome') && lines.length === 4 && lines.slice(1).every((line) => line.includes(',rejected,')) && !lines.some((line) => line.includes('qa+don0004') || line.includes('qa+don0005') || line.includes('qa+don0006')) && rejectedFile.suggestedFilename().endsWith('-rejected.csv'), `${rejectedFile.suggestedFilename()} ${lines.length} lines`)
+        const [fullFile] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.getByTestId('download-report').click()])
+        const savedFull = path.join(OUT, `report-${fullFile.suggestedFilename()}`)
+        await fullFile.saveAs(savedFull)
+        const full = fs.readFileSync(savedFull, 'utf8')
+        check(`[${width}] the full report has every row, with the server's words for what became of each (already in CRM, suppressed, added, not checked)`, full.trim().split('\n').length === 10 && full.includes('already in CRM') && full.includes(',suppressed,') && full.includes('added, not checked'), `${full.trim().split('\n').length} lines`)
+      }
+      await context.close()
+    }
+
     // ===========================================================================================
     // Phase 2: the daily cap is reached (the pace gate's row says 2,000 checks used today).
     // ===========================================================================================
@@ -579,6 +704,19 @@ async function main() {
       await shot(page, '23-daily-cap', width)
       await context.close()
     }
+
+    // The integration has no daily cap: the server answers null, and the settings say what is used.
+    gate({ probesToday: 1384 })
+    await setValidator(true, 0)
+    {
+      const full = await api('GET', `/api/emailValidation.job?workspace_id=${WS}&job_id=${runningId}`)
+      check('the real server answers a null daily cap when the integration has none', full.validator.daily_cap == null, JSON.stringify(full.validator))
+      const { context, page } = await newPage(browser, WIDTHS[0])
+      await open(page, jobUrl(runningId), '[data-testid=job-settings]')
+      check(`[${WIDTHS[0]}] with no cap the settings keep "used": Checks today 1,384 used, all imports together`, (await text(page, 'job-settings')).includes('Checks today 1,384 used, all imports together'), await text(page, 'job-settings'))
+      await context.close()
+    }
+    await setValidator(true, 2000)
 
     // ===========================================================================================
     // Phase 3: the checker is switched off.
@@ -607,7 +745,7 @@ async function main() {
       const notice = await text(page, 'notice-validator-unreachable')
       check(`[${width}] validator not answering: says why, from the server, and what happens next`, downJob.waiting_reason === 'validator_unreachable' && notice.includes('Waiting: the validator is not answering') && notice.includes("The validator's address can't be reached.") && !notice.includes('Connection timed out') && notice.includes('The import goes on by itself as soon as the validator answers.'), notice)
       check(`[${width}] validator not answering: the server's own words wait behind Details`, ((await page.getByTestId('validator-details').textContent()) || '').includes('Connection timed out after 10 s'))
-      check(`[${width}] validator not answering: no estimate of its own`, !(await text(page, 'job-estimate')).includes('Expected to finish'))
+      check(`[${width}] validator not answering: the server sends no finish and no next start, and the page shows no time, never now`, downJob.eta?.finish_at == null && downJob.eta?.next_start_at == null && !(await text(page, 'job-estimate')).includes('Expected to finish') && !(await text(page, 'job-estimate')).includes('next check can start'), JSON.stringify({ f: downJob.eta?.finish_at, n: downJob.eta?.next_start_at }))
       await shot(page, '25-validator-unreachable', width)
       if (width === WIDTHS[0]) {
         await page.getByTestId('test-connection').click()

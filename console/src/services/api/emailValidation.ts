@@ -106,6 +106,11 @@ export interface EmailValidationJobCounts {
   already_in_crm?: number
   /** People refused before any check because they are suppressed. A server that does not send it yet means 0. */
   suppressed?: number
+  /**
+   * Decided to pass and not inserted yet: inside the passed counters, never inside `inserted`. A running
+   * import has some; a finished one has none. A server that does not send it yet means 0.
+   */
+  approved?: number
 }
 
 export interface EmailValidationJobEta {
@@ -237,11 +242,16 @@ export const listEmailValidationJobs = async (
   return answer.jobs ?? []
 }
 
-/** One job's CSV report, with the file name the server gave it. */
+/**
+ * One job's CSV report, with the file name the server gave it. `only: 'rejected'` keeps the same
+ * columns and only the rejected rows.
+ */
 export const downloadEmailValidationReport = (
   workspaceId: string,
-  jobId: string
-): Promise<{ blob: Blob; filename: string | null }> =>
-  api.downloadFile(
-    `/api/emailValidation.jobReport?${new URLSearchParams({ workspace_id: workspaceId, job_id: jobId })}`
-  )
+  jobId: string,
+  options: { only?: 'rejected' } = {}
+): Promise<{ blob: Blob; filename: string | null }> => {
+  const params = new URLSearchParams({ workspace_id: workspaceId, job_id: jobId })
+  if (options.only) params.set('only', options.only)
+  return api.downloadFile(`/api/emailValidation.jobReport?${params}`)
+}

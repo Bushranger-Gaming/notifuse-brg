@@ -24,8 +24,10 @@ export interface JobFigures {
   rejected: number
   /** The probe could not tell once; waiting for the one retry. */
   retrying: number
-  /** What is in the list so far: passed, skipped and not checked. */
+  /** What is in the list so far: passed, skipped and not checked, once inserted. */
   added: number
+  /** Decided to pass, not inserted yet: counted as checked and passed, not as added. A finished import has none. */
+  approved: number
   /** Waiting for a check or its retry: what the server still has to decide. */
   undecided: number
   /** Left undecided by a cancelled job. */
@@ -52,6 +54,7 @@ export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>):
     rejected: totals.rejected,
     retrying,
     added: totals.added,
+    approved: Math.max(0, counts.approved ?? 0),
     undecided: Math.max(0, counts.staged ?? 0) + retrying,
     cancelled: counts.cancelled ?? 0,
     unknownAfterRetry: job.rejects?.unknown ?? 0

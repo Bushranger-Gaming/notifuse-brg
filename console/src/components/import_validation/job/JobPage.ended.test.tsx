@@ -99,7 +99,41 @@ describe('a finished import', () => {
     expect(panel).toHaveTextContent('No addresses are shown on this page.')
     await user.click(screen.getByRole('button', { name: 'Download full report' }))
     await waitFor(() => expect(calls.downloadBlob).toHaveBeenCalledWith(blob, 'email-validation-cold-batch-3.csv'))
-    expect(calls.downloadReport).toHaveBeenCalledWith('ws1', 'job-finished')
+    expect(calls.downloadReport).toHaveBeenCalledWith('ws1', 'job-finished', {})
+  })
+
+  it('offers the rejected rows alone to fix, from the server\'s only=rejected, when something was rejected', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['email,outcome\n'])
+    calls.downloadReport.mockResolvedValue({ blob, filename: 'email-validation-cold-batch-3-rejected.csv' })
+    renderPage(withJob(finishedJob()))
+
+    const card = await screen.findByTestId('download-card-rejected')
+    expect(card).toHaveTextContent('Rejected file to fix (CSV)')
+    expect(card).toHaveTextContent('The 750 rejected addresses, with their reasons and, for typos such as gmial.com, the suggested fixes. Correct them and import the file again.')
+    await user.click(screen.getByTestId('download-rejected'))
+    await waitFor(() => expect(calls.downloadReport).toHaveBeenCalledWith('ws1', 'job-finished', { only: 'rejected' }))
+    expect(calls.downloadBlob).toHaveBeenCalledWith(blob, 'email-validation-cold-batch-3-rejected.csv')
+    // The full report is its own card and its own call.
+    expect(calls.downloadReport).toHaveBeenCalledTimes(1)
+  })
+
+  it('has no rejected file when nothing was rejected, and says the one rejected address in the singular', async () => {
+    const view = renderPage(withJob(finishedJob({ counts: counts({ total: 10, checked: 10, passed: 10, passed_safe: 10, inserted: 10 }), rejects: {} })))
+    await screen.findByTestId('download-card-report')
+    expect(screen.queryByTestId('download-card-rejected')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('download-rejected')).not.toBeInTheDocument()
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(withJob(finishedJob({ counts: counts({ total: 10, checked: 10, passed: 9, passed_safe: 9, rejected: 1, inserted: 9 }), rejects: { invalid: 1 } })))
+    expect(await screen.findByTestId('download-card-rejected')).toHaveTextContent('The 1 rejected address, with its reason and, for a typo such as gmial.com, the suggested fix. Correct it and import the file again.')
+  })
+
+  it('offers the rejected file for a cancelled import too', async () => {
+    renderPage(withJob(cancelledJob()))
+
+    expect(await screen.findByTestId('download-card-rejected')).toHaveTextContent('The 90 rejected addresses')
   })
 
   it('says when the report could not be downloaded', async () => {

@@ -25,6 +25,7 @@ export function useReasonLabel() {
       case 'invalid_contact':
         return t`The contact's details are not valid`
       case 'catch_all':
+      case 'accepts_all':
         return t`Catch-all domain, mailbox cannot be confirmed`
       case 'full_inbox':
         return t`The mailbox is full`
