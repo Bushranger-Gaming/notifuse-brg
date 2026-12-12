@@ -38,11 +38,6 @@ msgstr "- キャンセル済み"
 msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# ドメイン} other {# ドメイン}}"
 
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:172
-msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
-msgstr "{0} は待機中のメールを含め、すぐに送信を再開します。1日の上限とその他のルールは引き続き適用されます。"
-
 #: src/components/settings/SenderDomainsSettings.tsx:536
 msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
 msgstr "{aboveGateCount} 件が {BOUNCE_GATE_PERCENT}% のバウンス基準を超えています"
@@ -50,10 +45,6 @@ msgstr "{aboveGateCount} 件が {BOUNCE_GATE_PERCENT}% のバウンス基準を�
 #: src/components/settings/SenderDomainsSettings.tsx:529
 msgid "{heldCount} held"
 msgstr "{heldCount} 件が保留中"
-
-#: src/components/settings/SenderDomainsSettings.tsx:580
-msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
-msgstr "保留中のドメインはブロードキャストもオートメーションも送信しません。プールの別の送信元が引き継ぎます。すべての送信元が保留中の場合、いずれかが解除されるまでメールは待機します。トランザクションメールは保留されません。"
 
 #: src/components/settings/SenderDomainStateControls.tsx:49
 msgid "active"
@@ -71,11 +62,6 @@ msgstr "バウンス率 %"
 #: src/components/settings/SenderDomainsSettings.tsx:577
 msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
 msgstr "バウンス率 % は、ドメインが {BOUNCE_GATE_MIN_SENDS} 通を送信した後、{BOUNCE_GATE_PERCENT}% を超えると赤くなります。「上限未設定」は、そのドメイン独自の1日上限がなく送信されることを意味します。"
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:173
-msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
-msgstr "{0} からのブロードキャストとオートメーションは、解除されるまで送信を停止します。待機中のメールは解除後に送信されます。トランザクションメールは引き続き送信されます。"
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 msgid "by {by} · {day}"
@@ -258,6 +244,42 @@ msgstr "現在 1日 {before} 通。保存後: {after}。"
 #: src/components/settings/SenderDomainsSettings.tsx:507
 msgid "Now no cap. After saving: {after} emails a day."
 msgstr "現在は上限なし。保存後: 1日 {after} 通。"
+
+#. placeholder {0}: forecast.cancelled
+#: src/components/settings/ReleaseNumbers.tsx:61
+msgid "{0, plural, one {# email is cancelled: the player excluded themselves or the account is disabled. This is counted across the whole queue.} other {# emails are cancelled: the players excluded themselves or their accounts are disabled. This is counted across the whole queue.}}"
+msgstr "{0, plural, one {# 通のメールがキャンセルされます: プレイヤーが自己排除したか、アカウントが無効です。キュー全体で数えられます。} other {# 通のメールがキャンセルされます: プレイヤーが自己排除したか、アカウントが無効です。キュー全体で数えられます。}}"
+
+#. placeholder {0}: forecast.goingOut
+#: src/components/settings/ReleaseNumbers.tsx:54
+msgid "{0, plural, one {# waiting email goes out, within the daily limits.} other {# waiting emails go out, within the daily limits.}}"
+msgstr "{0, plural, one {# 通の待機中メールを、1日の上限内で送信します。} other {# 通の待機中メールを、1日の上限内で送信します。}}"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:184
+msgid "{0} starts sending again at once. Waiting emails go out, except those of players who excluded themselves or whose account is disabled: they are cancelled. Its daily cap and the other rules still apply."
+msgstr "{0} はすぐに送信を再開します。待機中のメールは送信されますが、自己排除したプレイヤーやアカウントが無効なプレイヤー宛てのメールはキャンセルされます。1日の上限とその他のルールは引き続き適用されます。"
+
+#: src/components/settings/SenderDomainsSettings.tsx:619
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. A release first cancels the waiting emails of players who excluded themselves or whose account is disabled. Transactional emails are not held."
+msgstr "保留中のドメインはブロードキャストもオートメーションも送信しません。プールの別の送信元が引き継ぎます。すべての送信元が保留中の場合、いずれかが解除されるまでメールは待機します。解除の際は、まず自己排除したプレイヤーやアカウントが無効なプレイヤー宛ての待機中のメールがキャンセルされます。トランザクションメールは保留されません。"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:185
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release, except those of players who have excluded themselves by then or whose account is disabled. Transactional emails still go out."
+msgstr "解除されるまで、ブロードキャストとオートメーションは {0} からの送信を停止します。すでに待機中のメールは解除後に送信されますが、その時点で自己排除しているプレイヤーやアカウントが無効なプレイヤー宛てのメールは除きます。トランザクションメールは引き続き送信されます。"
+
+#: src/components/settings/ReleaseNumbers.tsx:40
+msgid "Counting the waiting emails..."
+msgstr "待機中のメールを数えています..."
+
+#: src/components/settings/SenderDomainsSettings.tsx:514
+msgid "Now 0 emails a day. After saving: {after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled."
+msgstr "現在 1日 0 通。保存後: 1日 {after} 通。待機中のメールは送信を開始しますが、プレイヤーが自己排除した場合やアカウントが無効の場合はキャンセルされます。"
+
+#: src/components/settings/ReleaseNumbers.tsx:47
+msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
+msgstr "待機中のメールを数えられませんでした。プレイヤーが自己排除した場合やアカウントが無効の場合のメールは、先にキャンセルされます。"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

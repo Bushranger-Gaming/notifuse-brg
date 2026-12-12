@@ -5,7 +5,8 @@ import { useLingui } from '@lingui/react/macro'
 import { useUpdateSenderDomain } from '../../hooks/useSenderDomains'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
-import type { SenderDomainView } from '../../services/api/senderDomains'
+import { senderDomainService, type SenderDomainView } from '../../services/api/senderDomains'
+import { ReleaseNumbers } from './ReleaseNumbers'
 import { isSenderDomainHeld } from './senderDomainRows'
 
 /** The state a person's hold writes, and the one only a person may release from the console. */
@@ -180,9 +181,23 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
           {releasing
             ? view.blocklist_status === 'listed'
               ? t`${view.domain} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail.`
-              : t`${view.domain} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply.`
-            : t`Broadcasts and automations stop sending from ${view.domain} until it is released. Emails already waiting go out after the release. Transactional emails still go out.`}
+              : t`${view.domain} starts sending again at once. Waiting emails go out, except those of players who excluded themselves or whose account is disabled: they are cancelled. Its daily cap and the other rules still apply.`
+            : t`Broadcasts and automations stop sending from ${view.domain} until it is released. Emails already waiting go out after the release, except those of players who have excluded themselves by then or whose account is disabled. Transactional emails still go out.`}
         </p>
+        {releasing && open && view.blocklist_status !== 'listed' && (
+          <ReleaseNumbers
+            ask={async () => {
+              const { release } = await senderDomainService.update({
+                workspace_id: workspaceId,
+                domain: view.domain,
+                state: 'active',
+                preview: true
+              })
+              if (!release) throw new Error('the server counted nothing')
+              return { goingOut: release.released_waiting, cancelled: release.cancelled }
+            }}
+          />
+        )}
         {/* The server creates a record at its first write, and a record carries a cap. */}
         {!releasing && !view.has_record && (
           <p>

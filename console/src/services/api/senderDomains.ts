@@ -115,10 +115,26 @@ export interface UpdateSenderDomainRequest {
   /** held_manual to hold the domain (its reason required), active to release it. */
   state?: string
   state_reason?: string
+  /** Answers what the write would do, `release` included, and writes nothing; needs no reason. */
+  preview?: boolean
+}
+
+/**
+ * What a release of held mail does before any of it goes. `cancelled` is the total; the two
+ * causes overlap for a player who is both, so they are not to be added up.
+ */
+export interface ReleaseCounts {
+  released_waiting: number
+  cancelled: number
+  cancelled_self_excluded: number
+  cancelled_disabled: number
+  already_going_out: number
 }
 
 export interface UpdateSenderDomainResponse {
   sender_domain: SenderDomain
+  /** All zero for a write that releases nothing. */
+  release?: ReleaseCounts
 }
 
 export const senderDomainService = {

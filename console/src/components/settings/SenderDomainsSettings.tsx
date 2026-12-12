@@ -509,7 +509,10 @@ export function SenderDomainsSettings({
     }
     if (typedCap === openedWith?.daily_cap) return null
     const before = editing.daily_cap.toLocaleString()
-    return t`Now ${before} emails a day. After saving: ${after}.`
+    // The server treats a cap raised from 0 as a release of the mail that waited behind it.
+    return editing.daily_cap === 0
+      ? t`Now 0 emails a day. After saving: ${after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled.`
+      : t`Now ${before} emails a day. After saving: ${after}.`
   }
 
   const poolKindLabel = (pool: SenderDomainPool) =>
@@ -613,7 +616,7 @@ export function SenderDomainsSettings({
               {t`Bounce % turns red above ${BOUNCE_GATE_PERCENT}%, once a domain has sent ${BOUNCE_GATE_MIN_SENDS} emails. "No cap set" means the domain sends without a daily limit of its own.`}
             </p>
             <p className="!m-0">
-              {t`A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held.`}
+              {t`A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. A release first cancels the waiting emails of players who excluded themselves or whose account is disabled. Transactional emails are not held.`}
             </p>
             <p className="!m-0">
               {t`Before each send the checks run in this order: suppression, list status, sender state, sender pool, daily cap, provider speed limit.`}

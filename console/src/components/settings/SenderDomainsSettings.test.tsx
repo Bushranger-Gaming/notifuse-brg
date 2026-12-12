@@ -622,3 +622,69 @@ describe('SenderDomainsSettings: what the rows add up to', () => {
     expect(await screen.findByText(/gives it one: 480 emails a day/)).toBeInTheDocument()
   })
 })
+
+describe('SenderDomainsSettings: what a release will do, said before it', () => {
+  const counts = {
+    released_waiting: 1203,
+    cancelled: 2,
+    cancelled_self_excluded: 2,
+    cancelled_disabled: 1,
+    already_going_out: 0
+  }
+  const openRelease = async (view: SenderDomainView) => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [view] })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Release' }))
+    return user
+  }
+
+  it('asks the server without writing, and shows both numbers by the total', async () => {
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(), release: counts })
+    await openRelease(makeView({ state: 'held_manual', state_reason: 'x' }))
+
+    const numbers = await screen.findByTestId('release-numbers')
+    expect(numbers).toHaveTextContent('1203 waiting emails go out, within the daily limits.')
+    expect(numbers).toHaveTextContent('2 emails are cancelled')
+    expect(vi.mocked(senderDomainService.update).mock.calls).toEqual([
+      [{ workspace_id: 'ws1', domain: 'mail.example.com', state: 'active', preview: true }]
+    ])
+  })
+
+  it('still lets the release go when the numbers cannot be read, and says so', async () => {
+    vi.mocked(senderDomainService.update).mockRejectedValueOnce(new Error('timeout'))
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(), release: counts })
+    const user = await openRelease(makeView({ state: 'held_manual', state_reason: 'x' }))
+
+    expect(await screen.findByText(/could not be counted/)).toBeInTheDocument()
+    await user.type(screen.getByTestId('hold-reason'), 'logins work')
+    const modal = screen.getByTestId('hold-reason').closest('.ant-modal') as HTMLElement
+    await user.click(within(modal).getByRole('button', { name: 'Release' }))
+    await waitFor(() =>
+      expect(senderDomainService.update).toHaveBeenLastCalledWith({
+        workspace_id: 'ws1',
+        domain: 'mail.example.com',
+        state: 'active',
+        state_reason: 'logins work'
+      })
+    )
+  })
+
+  it('counts nothing for a hold, nor for a listed domain, which stays held', async () => {
+    await openRelease(makeView({ state: 'held_manual', state_reason: 'x', blocklist_status: 'listed' }))
+    expect(await screen.findByText(/stays held until it is off the list/)).toBeInTheDocument()
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+  })
+
+  it('says that raising a cap from 0 lets the waiting mail go', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView({ daily_cap: 0 })] })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    const cap = await screen.findByLabelText('Cap per day')
+    await user.clear(cap)
+    await user.type(cap, '500')
+    expect(await screen.findByTestId('cap-change')).toHaveTextContent(/Waiting emails start going out/)
+  })
+})

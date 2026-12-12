@@ -179,7 +179,12 @@ test('holds a domain and releases it, each with a reason, and the server has bot
   await expect(entry(page, FREE)).toContainText('held: manual')
 
   await block.getByRole('button', { name: 'Release' }).click()
+  // The server's own count, asked without writing: the domain is still held while it shows.
+  await expect(page.getByTestId('release-numbers')).toContainText('within the daily limits')
+  await expect(block).toContainText('held: manual')
   await page.getByTestId('hold-reason').fill('QA release')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'test-results/live/sender-domains-release-1440.png' })
   await page.locator('.ant-modal').getByRole('button', { name: 'Release' }).click()
   await expect(block).toContainText('active')
 
