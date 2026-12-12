@@ -404,10 +404,12 @@ type Broadcast struct {
 	// parameters are kept).
 	TrackingMode string `json:"tracking_mode,omitempty"`
 
-	// NightPause is this broadcast's own setting (a night_pauses row), answered by
-	// broadcasts.get and broadcasts.list; nil means the broadcast follows the level above.
-	// Answer-only, never stored: the repository writes the table's own columns.
-	NightPause *NightPauseRow `json:"night_pause,omitempty"`
+	// NightPause is this broadcast's own setting as every answer carries it (mode, from,
+	// to; "follow" when the broadcast has no row of its own and follows the level above),
+	// answered by broadcasts.get and broadcasts.list, and written by broadcasts.create and
+	// broadcasts.update. Answer-only beyond that: the repository writes the table's own
+	// columns; nil means the answer cannot read the table.
+	NightPause *NightPauseSetting `json:"night_pause,omitempty"`
 	// NightPauseInForce is the pause that holds this broadcast's emails, from its own
 	// setting or the workspace's. The sender's level is not read here: a broadcast sends
 	// from whatever domain each variation's sender is on, which is not one domain the

@@ -481,8 +481,8 @@ components:
       $ref: './components/schemas/sender-domains.yaml#/SenderDomainStats'
     NightPauseRule:
       $ref: './components/schemas/night-pause.yaml#/NightPauseRule'
-    NightPauseRow:
-      $ref: './components/schemas/night-pause.yaml#/NightPauseRow'
+    NightPauseSetting:
+      $ref: './components/schemas/night-pause.yaml#/NightPauseSetting'
     NightPauseInForce:
       $ref: './components/schemas/night-pause.yaml#/NightPauseInForce'
     SenderDomainUse:

@@ -297,10 +297,11 @@ type Automation struct {
 	categoryOmitted    bool
 	tagsOmitted        bool
 
-	// NightPause is this flow's own setting (a night_pauses row), answered by
-	// automations.get and automations.list; nil means the flow follows the level above.
-	// Answer-only, never stored: the repository writes the table's own columns.
-	NightPause *NightPauseRow `json:"night_pause,omitempty"`
+	// NightPause is this flow's own setting as every answer carries it (mode, from, to;
+	// "follow" when the flow has no row of its own and follows the level above), answered
+	// by automations.get and automations.list. Answer-only, never stored: the repository
+	// writes the table's own columns; nil means the answer cannot read the table.
+	NightPause *NightPauseSetting `json:"night_pause,omitempty"`
 	// NightPauseInForce is the pause that holds this flow's emails, from its own setting or
 	// the workspace's. The sender's level is not read here: a flow sends from whatever
 	// domain each email's sender is on, which is not one domain the flow names, so a

@@ -396,16 +396,45 @@ func (r *SetNightPauseRequest) Validate() error {
 	return nil
 }
 
-// NightPauseSetting is one level's own setting as nightPause.list answers it: "follow" when
-// the level has no row of its own, else the row's mode and hours.
+// NightPauseSetting is one level's own setting as every answer carries night_pause: the
+// mode ("hours" or "never" for a row that exists, "follow" when the level has none and
+// follows the level above) and the hours for "hours". It is the whole shape — no kind, no
+// ref, no updated_at or updated_by, which are the table row's own words.
 type NightPauseSetting struct {
 	Mode string `json:"mode"`
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
 }
 
-// SettingOf is the setting the row answers as: its mode and hours, for the lists that show
-// the levels' own settings.
+// followNightPauseSetting is the setting of a level with no row of its own.
+func followNightPauseSetting() NightPauseSetting {
+	return NightPauseSetting{Mode: NightPauseModeFollow}
+}
+
+// Validate holds a setting from a request body to what can be written: "hours" needs two
+// times of day that are not the same; "never" and "follow" need nothing else.
+func (s NightPauseSetting) Validate() error {
+	switch s.Mode {
+	case NightPauseModeFollow, NightPauseModeNever:
+		return nil
+	case NightPauseModeHours:
+	default:
+		return fmt.Errorf("mode must be %q, %q or %q", NightPauseModeFollow, NightPauseModeHours, NightPauseModeNever)
+	}
+	if _, _, err := parseClockTime(s.From); err != nil {
+		return fmt.Errorf("from: %w", err)
+	}
+	if _, _, err := parseClockTime(s.To); err != nil {
+		return fmt.Errorf("to: %w", err)
+	}
+	if s.From == s.To {
+		return fmt.Errorf("The pause must end at another time than it starts")
+	}
+	return nil
+}
+
+// SettingOf is the setting the row answers as: its mode and hours, for every answer that
+// carries night_pause.
 func (r NightPauseRow) SettingOf() NightPauseSetting {
 	setting := NightPauseSetting{Mode: r.Mode}
 	if r.From != nil {
@@ -441,14 +470,22 @@ type NightPauseListAnswer struct {
 	Items     []NightPauseListItem      `json:"items"`
 }
 
+// SetNightPauseAnswer is what nightPause.set answers: the level's own setting as it now
+// stands ("follow" when the write removed it) and what is in force for the level now.
+type SetNightPauseAnswer struct {
+	NightPause NightPauseSetting `json:"night_pause"`
+	InForce    NightPauseState   `json:"night_pause_in_force"`
+}
+
 // NightPauseService writes and answers the night pause settings of a workspace: one level's
 // own setting, and the whole list of them.
 type NightPauseService interface {
-	// Set writes one level's own setting and answers what is in force for it now. The
-	// permission is the one the level's own write needs: automations write for a flow,
-	// broadcasts write for a broadcast, sender domains write for a sender. A flow, a
-	// broadcast or a sender domain the workspace has not got is a not-found, not a write.
-	Set(ctx context.Context, req SetNightPauseRequest, updatedBy string) (NightPauseState, error)
+	// Set writes one level's own setting and answers the setting as it now stands and what
+	// is in force for the level now. The permission is the one the level's own write needs:
+	// automations write for a flow, broadcasts write for a broadcast, sender domains write
+	// for a sender. A flow, a broadcast or a sender domain the workspace has not got is a
+	// not-found, not a write.
+	Set(ctx context.Context, req SetNightPauseRequest, updatedBy string) (SetNightPauseAnswer, error)
 	// List answers the workspace's own rule with what it holds now, and every level with a
 	// setting of its own that still sends (a flow not deleted, a broadcast not finished,
 	// a sender domain), with its type, id and name.

@@ -63,11 +63,18 @@ func TestNightPauseAPI(t *testing.T) {
 			"to":           "08:00",
 		})
 		require.Equal(t, http.StatusOK, code, "%v", answer)
+		own := answer["night_pause"].(map[string]interface{})
+		assert.Equal(t, "hours", own["mode"])
+		assert.Equal(t, "01:00", own["from"])
+		assert.Equal(t, "08:00", own["to"])
+		for _, key := range []string{"kind", "ref", "updated_at", "updated_by"} {
+			assert.NotContains(t, own, key, "night_pause answers the setting, not the table row")
+		}
 		inForce := answer["night_pause_in_force"].(map[string]interface{})
 		assert.Equal(t, "sender", inForce["source"])
 		assert.Equal(t, "hours", inForce["mode"])
 
-		// follow deletes it: the workspace's answer comes back.
+		// follow deletes it: the setting answers as follow and the workspace's answer comes back.
 		code, answer = set(map[string]interface{}{
 			"workspace_id": workspace.ID,
 			"kind":         "sender",
@@ -75,6 +82,9 @@ func TestNightPauseAPI(t *testing.T) {
 			"mode":         "follow",
 		})
 		require.Equal(t, http.StatusOK, code, "%v", answer)
+		own = answer["night_pause"].(map[string]interface{})
+		assert.Equal(t, "follow", own["mode"])
+		assert.NotContains(t, own, "from", "follow carries no hours")
 		inForce = answer["night_pause_in_force"].(map[string]interface{})
 		assert.Equal(t, "workspace", inForce["source"])
 	})

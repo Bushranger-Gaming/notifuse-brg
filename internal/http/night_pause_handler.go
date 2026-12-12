@@ -44,9 +44,10 @@ func (h *NightPauseHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/nightPause.list", requireAuth(http.HandlerFunc(h.handleList)))
 }
 
-// POST /api/nightPause.set writes one level's own setting and answers what is in force for
-// it now: the mode, the hours, which level's setting it is, whether it holds right now and
-// when it lets go.
+// POST /api/nightPause.set writes one level's own setting and answers the setting as it now
+// stands ("follow" when the write removed the row) and what is in force for the level now:
+// the mode, the hours, which level's setting it is, whether it holds right now and when it
+// lets go.
 func (h *NightPauseHandler) handleSet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -63,14 +64,12 @@ func (h *NightPauseHandler) handleSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state, err := h.service.Set(r.Context(), req, "")
+	answer, err := h.service.Set(r.Context(), req, "")
 	if err != nil {
 		h.writeError(w, err, req.WorkspaceID, "Failed to write the night pause setting")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"night_pause_in_force": state,
-	})
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // GET /api/nightPause.list?workspace_id=... answers the workspace's own rule with what it

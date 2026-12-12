@@ -185,17 +185,18 @@ func (s *AutomationService) nightPauseRows(ctx context.Context, workspaceID stri
 	return own, workspace.Settings.EffectiveSendingRules().NightPause, nil
 }
 
-// applyNightPause writes the pause fields of one flow's answer: its own setting when it has
-// one, and what is in force for it now (its own setting, else the workspace's — the sender's
-// level is not read here, see the fields' own words).
+// applyNightPause writes the pause fields of one flow's answer: its own setting ("follow"
+// when it has none), and what is in force for it now (its own setting, else the
+// workspace's — the sender's level is not read here, see the fields' own words).
 func (s *AutomationService) applyNightPause(automation *domain.Automation, rows map[domain.NightPauseKey]domain.NightPauseRow, rule domain.NightPauseRule) {
 	if rows == nil {
 		return
 	}
+	setting := domain.NightPauseSetting{Mode: domain.NightPauseModeFollow}
 	if row, ok := rows[domain.NightPauseKey{Kind: domain.NightPauseKindAutomation, Ref: automation.ID}]; ok {
-		own := row
-		automation.NightPause = &own
+		setting = row.SettingOf()
 	}
+	automation.NightPause = &setting
 	state := domain.NightPauseInForce(time.Now(), rule, rows, domain.NightPauseKindAutomation, automation.ID, "")
 	automation.NightPauseInForce = &state
 }

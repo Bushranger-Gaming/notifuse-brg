@@ -35,21 +35,6 @@ func (m *MockNightPauseService) EXPECT() *MockNightPauseServiceMockRecorder {
 	return m.recorder
 }
 
-// Set mocks base method.
-func (m *MockNightPauseService) Set(arg0 context.Context, arg1 domain.SetNightPauseRequest, arg2 string) (domain.NightPauseState, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Set", arg0, arg1, arg2)
-	ret0, _ := ret[0].(domain.NightPauseState)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Set indicates an expected call of Set.
-func (mr *MockNightPauseServiceMockRecorder) Set(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Set", reflect.TypeOf((*MockNightPauseService)(nil).Set), arg0, arg1, arg2)
-}
-
 // List mocks base method.
 func (m *MockNightPauseService) List(arg0 context.Context, arg1 string) (domain.NightPauseListAnswer, error) {
 	m.ctrl.T.Helper()
@@ -63,4 +48,19 @@ func (m *MockNightPauseService) List(arg0 context.Context, arg1 string) (domain.
 func (mr *MockNightPauseServiceMockRecorder) List(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockNightPauseService)(nil).List), arg0, arg1)
+}
+
+// Set mocks base method.
+func (m *MockNightPauseService) Set(arg0 context.Context, arg1 domain.SetNightPauseRequest, arg2 string) (domain.SetNightPauseAnswer, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Set", arg0, arg1, arg2)
+	ret0, _ := ret[0].(domain.SetNightPauseAnswer)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Set indicates an expected call of Set.
+func (mr *MockNightPauseServiceMockRecorder) Set(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Set", reflect.TypeOf((*MockNightPauseService)(nil).Set), arg0, arg1, arg2)
 }

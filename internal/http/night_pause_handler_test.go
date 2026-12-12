@@ -37,16 +37,18 @@ func nightPauseDo(t *testing.T, mux *http.ServeMux, req *http.Request) *httptest
 }
 
 func TestNightPauseHandler_Set(t *testing.T) {
-	t.Run("a write answers the in-force value", func(t *testing.T) {
+	t.Run("a write answers its own setting and the in-force value, and nothing else", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		service := mocks.NewMockNightPauseService(ctrl)
 		mux := nightPauseMux(t, service)
 
-		state := domain.NightPauseState{Mode: domain.NightPauseModeNever, Source: domain.NightPauseSourceCampaign}
 		service.EXPECT().Set(gomock.Any(), domain.SetNightPauseRequest{
 			WorkspaceID: "ws-1", Kind: domain.NightPauseKindAutomation, ID: "flow-1", Mode: domain.NightPauseModeNever,
-		}, "").Return(state, nil)
+		}, "").Return(domain.SetNightPauseAnswer{
+			NightPause: domain.NightPauseSetting{Mode: domain.NightPauseModeNever},
+			InForce:    domain.NightPauseState{Mode: domain.NightPauseModeNever, Source: domain.NightPauseSourceCampaign},
+		}, nil)
 
 		body, err := json.Marshal(map[string]string{
 			"workspace_id": "ws-1", "kind": "automation", "id": "flow-1", "mode": "never",
@@ -57,10 +59,20 @@ func TestNightPauseHandler_Set(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rr.Code)
 		var answer struct {
-			InForce domain.NightPauseState `json:"night_pause_in_force"`
+			NightPause domain.NightPauseSetting `json:"night_pause"`
+			InForce    domain.NightPauseState   `json:"night_pause_in_force"`
 		}
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
+		assert.Equal(t, domain.NightPauseSetting{Mode: domain.NightPauseModeNever}, answer.NightPause)
 		assert.Equal(t, domain.NightPauseSourceCampaign, answer.InForce.Source)
+		// The answer carries the setting's shape only: no kind, no ref, no updated_by.
+		var raw map[string]interface{}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &raw))
+		own, ok := raw["night_pause"].(map[string]interface{})
+		require.True(t, ok)
+		for _, key := range []string{"kind", "ref", "updated_at", "updated_by"} {
+			assert.NotContains(t, own, key, "night_pause answers the setting, not the table row")
+		}
 	})
 
 	t.Run("an unknown flow is a 404, and a bad body a 400", func(t *testing.T) {
@@ -69,7 +81,7 @@ func TestNightPauseHandler_Set(t *testing.T) {
 		service := mocks.NewMockNightPauseService(ctrl)
 		mux := nightPauseMux(t, service)
 
-		service.EXPECT().Set(gomock.Any(), gomock.Any(), "").Return(domain.NightPauseState{}, &domain.ErrNotFound{Entity: "automation", ID: "no-flow"})
+		service.EXPECT().Set(gomock.Any(), gomock.Any(), "").Return(domain.SetNightPauseAnswer{}, &domain.ErrNotFound{Entity: "automation", ID: "no-flow"})
 		rr := httptest.NewRecorder()
 		rr = nightPauseDo(t, mux, httptest.NewRequest(http.MethodPost, "/api/nightPause.set",
 			bytes.NewReader([]byte(`{"workspace_id":"ws-1","kind":"automation","id":"no-flow","mode":"never"}`))))

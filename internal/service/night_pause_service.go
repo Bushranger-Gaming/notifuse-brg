@@ -64,30 +64,31 @@ func permissionFor(kind string) (domain.PermissionResource, domain.PermissionTyp
 	}
 }
 
-// Set writes one level's own setting and answers what is in force for it now.
-func (s *nightPauseService) Set(ctx context.Context, req domain.SetNightPauseRequest, updatedBy string) (domain.NightPauseState, error) {
+// Set writes one level's own setting and answers the setting as it now stands and what is
+// in force for the level now.
+func (s *nightPauseService) Set(ctx context.Context, req domain.SetNightPauseRequest, updatedBy string) (domain.SetNightPauseAnswer, error) {
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, req.WorkspaceID)
 	if err != nil {
-		return domain.NightPauseState{}, fmt.Errorf("failed to authenticate user: %w", err)
+		return domain.SetNightPauseAnswer{}, fmt.Errorf("failed to authenticate user: %w", err)
 	}
 	if updatedBy == "" && user != nil {
 		updatedBy = user.ID
 	}
 	resource, permission := permissionFor(req.Kind)
 	if !userWorkspace.HasPermission(resource, permission) {
-		return domain.NightPauseState{}, domain.NewPermissionError(
+		return domain.SetNightPauseAnswer{}, domain.NewPermissionError(
 			resource,
 			permission,
 			"Insufficient permissions: writing the night pause of this kind needs the write access of its own page",
 		)
 	}
 	if err := req.Validate(); err != nil {
-		return domain.NightPauseState{}, domain.NewValidationError(err.Error())
+		return domain.SetNightPauseAnswer{}, domain.NewValidationError(err.Error())
 	}
 
 	workspace, err := s.workspaceRepo.GetByID(ctx, req.WorkspaceID)
 	if err != nil {
-		return domain.NightPauseState{}, err
+		return domain.SetNightPauseAnswer{}, err
 	}
 	rules := workspace.Settings.EffectiveSendingRules()
 
@@ -101,22 +102,22 @@ func (s *nightPauseService) Set(ctx context.Context, req domain.SetNightPauseReq
 		if _, err := s.automationRepo.GetByID(ctx, req.WorkspaceID, req.ID); err != nil {
 			var gone *domain.AutomationNotFoundError
 			if errors.As(err, &gone) {
-				return domain.NightPauseState{}, &domain.ErrNotFound{Entity: "automation", ID: req.ID}
+				return domain.SetNightPauseAnswer{}, &domain.ErrNotFound{Entity: "automation", ID: req.ID}
 			}
-			return domain.NightPauseState{}, fmt.Errorf("failed to get automation: %w", err)
+			return domain.SetNightPauseAnswer{}, fmt.Errorf("failed to get automation: %w", err)
 		}
 	case domain.NightPauseKindBroadcast:
 		if _, err := s.broadcastRepo.GetBroadcast(ctx, req.WorkspaceID, req.ID); err != nil {
 			var gone *domain.ErrBroadcastNotFound
 			if errors.As(err, &gone) {
-				return domain.NightPauseState{}, &domain.ErrNotFound{Entity: "broadcast", ID: req.ID}
+				return domain.SetNightPauseAnswer{}, &domain.ErrNotFound{Entity: "broadcast", ID: req.ID}
 			}
-			return domain.NightPauseState{}, fmt.Errorf("failed to get broadcast: %w", err)
+			return domain.SetNightPauseAnswer{}, fmt.Errorf("failed to get broadcast: %w", err)
 		}
 	case domain.NightPauseKindSender:
 		ref = domain.NormalizeSenderDomain(req.ID)
 		if !workspaceHasSenderDomain(workspace, ref) {
-			return domain.NightPauseState{}, &domain.ErrNotFound{Entity: "sender domain", ID: ref}
+			return domain.SetNightPauseAnswer{}, &domain.ErrNotFound{Entity: "sender domain", ID: ref}
 		}
 	}
 
@@ -126,7 +127,7 @@ func (s *nightPauseService) Set(ctx context.Context, req domain.SetNightPauseReq
 		if err := s.nightRepo.Delete(ctx, req.WorkspaceID, req.Kind, ref); err != nil {
 			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("kind", req.Kind).WithField("ref", ref).
 				Error(fmt.Sprintf("failed to delete the night pause setting: %v", err))
-			return domain.NightPauseState{}, fmt.Errorf("failed to delete the night pause setting: %w", err)
+			return domain.SetNightPauseAnswer{}, fmt.Errorf("failed to delete the night pause setting: %w", err)
 		}
 	default:
 		row := domain.NightPauseRow{Kind: req.Kind, Ref: ref, Mode: req.Mode, UpdatedAt: now, UpdatedBy: updatedBy}
@@ -137,27 +138,35 @@ func (s *nightPauseService) Set(ctx context.Context, req domain.SetNightPauseReq
 		if err := s.nightRepo.Upsert(ctx, req.WorkspaceID, row); err != nil {
 			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("kind", req.Kind).WithField("ref", ref).
 				Error(fmt.Sprintf("failed to write the night pause setting: %v", err))
-			return domain.NightPauseState{}, fmt.Errorf("failed to write the night pause setting: %w", err)
+			return domain.SetNightPauseAnswer{}, fmt.Errorf("failed to write the night pause setting: %w", err)
 		}
 	}
 
 	// What is in force for the level now, read back the way the worker reads it.
 	rows, err := s.nightRepo.List(ctx, req.WorkspaceID)
 	if err != nil {
-		return domain.NightPauseState{}, fmt.Errorf("failed to read the night pause settings: %w", err)
+		return domain.SetNightPauseAnswer{}, fmt.Errorf("failed to read the night pause settings: %w", err)
 	}
 	own := make(map[domain.NightPauseKey]domain.NightPauseRow, len(rows))
 	for _, row := range rows {
 		own[row.Key()] = row
 	}
+	var inForce domain.NightPauseState
 	switch req.Kind {
 	case domain.NightPauseKindSender:
-		return domain.NightPauseInForce(now, rules.NightPause, own, "", "", ref), nil
+		inForce = domain.NightPauseInForce(now, rules.NightPause, own, "", "", ref)
 	case domain.NightPauseKindBroadcast:
-		return domain.NightPauseInForce(now, rules.NightPause, own, domain.NightPauseKindBroadcast, ref, ""), nil
+		inForce = domain.NightPauseInForce(now, rules.NightPause, own, domain.NightPauseKindBroadcast, ref, "")
 	default:
-		return domain.NightPauseInForce(now, rules.NightPause, own, domain.NightPauseKindAutomation, ref, ""), nil
+		inForce = domain.NightPauseInForce(now, rules.NightPause, own, domain.NightPauseKindAutomation, ref, "")
 	}
+	// The setting as it now stands, read back from the rows rather than remembered from the
+	// request: "follow" when the write removed the row, the row's mode and hours otherwise.
+	setting := domain.NightPauseSetting{Mode: domain.NightPauseModeFollow}
+	if row, ok := own[domain.NightPauseKey{Kind: req.Kind, Ref: ref}]; ok {
+		setting = row.SettingOf()
+	}
+	return domain.SetNightPauseAnswer{NightPause: setting, InForce: inForce}, nil
 }
 
 // List answers the workspace's own rule with what it holds now, and every level with a

@@ -322,9 +322,10 @@ type SenderDomainView struct {
 	// NextGrowthPct is the growth, in percent, the next day's step of the scale adds; it is
 	// answered while the warm-up is on.
 	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`
-	// NightPause is this domain's own night pause setting (a night_pauses row); nil means
-	// the domain follows the workspace's.
-	NightPause *NightPauseRow `json:"night_pause,omitempty"`
+	// NightPause is this domain's own night pause setting as every answer carries it
+	// (mode, from, to; "follow" when the domain has no row of its own); nil means the
+	// answer cannot read the table.
+	NightPause *NightPauseSetting `json:"night_pause,omitempty"`
 	// NightPauseInForce is the pause that holds this domain's emails, from its own setting
 	// or the workspace's.
 	NightPauseInForce *NightPauseState `json:"night_pause_in_force,omitempty"`

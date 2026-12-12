@@ -244,9 +244,11 @@ func (s *SenderDomainService) describeNightPause(ctx context.Context, workspace 
 	rule := workspace.Settings.EffectiveSendingRules().NightPause
 	for i := range views {
 		name := domain.NormalizeSenderDomain(views[i].Domain)
+		setting := domain.NightPauseSetting{Mode: domain.NightPauseModeFollow}
 		if row, ok := own[domain.NightPauseKey{Kind: domain.NightPauseKindSender, Ref: name}]; ok {
-			views[i].NightPause = &row
+			setting = row.SettingOf()
 		}
+		views[i].NightPause = &setting
 		state := domain.NightPauseInForce(now, rule, own, "", "", name)
 		views[i].NightPauseInForce = &state
 	}

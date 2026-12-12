@@ -213,18 +213,9 @@ SenderDomainView:
         last_24h:
           $ref: '#/SenderDomainStats'
         night_pause:
-          type: object
-          description: "This domain's own night pause setting (a row of night_pauses). Absent when the domain follows the workspace's."
-          properties:
-            mode:
-              type: string
-              enum: [hours, never]
-            from:
-              type: string
-              description: Where the domain's own window begins, for `hours`.
-            to:
-              type: string
-              description: Where the domain's own window ends, for `hours`.
+          allOf:
+            - $ref: './night-pause.yaml#/NightPauseSetting'
+          description: "This domain's own night pause setting, `follow` when it has none and follows the workspace's."
         night_pause_in_force:
           type: object
           description: "The pause that holds this domain's emails, from its own setting or the workspace's: mode, from, to, source (`sender` or `workspace`), `paused_now` and `resumes_at` (set only while it holds)."

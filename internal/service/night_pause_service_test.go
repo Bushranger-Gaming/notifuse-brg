@@ -120,15 +120,16 @@ func TestNightPauseService_Set(t *testing.T) {
 			})
 		f.holdSettings(domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-1", Mode: domain.NightPauseModeHours, From: strPtrService("02:00"), To: strPtrService("05:00")})
 
-		state, err := f.service.Set(context.Background(), domain.SetNightPauseRequest{
+		answer, err := f.service.Set(context.Background(), domain.SetNightPauseRequest{
 			WorkspaceID: nightPauseWorkspaceID, Kind: domain.NightPauseKindBroadcast, ID: "bc-1",
 			Mode: domain.NightPauseModeHours, From: "02:00", To: "05:00",
 		}, "")
 		require.NoError(t, err)
-		assert.Equal(t, domain.NightPauseSourceCampaign, state.Source)
-		assert.Equal(t, "02:00", state.From)
-		assert.True(t, state.PausedNow, "the clock is 04:00 Brisbane, inside 02:00-05:00")
-		require.NotNil(t, state.ResumesAt)
+		assert.Equal(t, domain.NightPauseSetting{Mode: domain.NightPauseModeHours, From: "02:00", To: "05:00"}, answer.NightPause)
+		assert.Equal(t, domain.NightPauseSourceCampaign, answer.InForce.Source)
+		assert.Equal(t, "02:00", answer.InForce.From)
+		assert.True(t, answer.InForce.PausedNow, "the clock is 04:00 Brisbane, inside 02:00-05:00")
+		require.NotNil(t, answer.InForce.ResumesAt)
 	})
 
 	t.Run("follow deletes the row and the workspace's answer comes back", func(t *testing.T) {
@@ -139,13 +140,15 @@ func TestNightPauseService_Set(t *testing.T) {
 		f.night.EXPECT().Delete(gomock.Any(), nightPauseWorkspaceID, domain.NightPauseKindAutomation, "flow-1").Return(nil)
 		f.holdSettings()
 
-		state, err := f.service.Set(context.Background(), domain.SetNightPauseRequest{
+		answer, err := f.service.Set(context.Background(), domain.SetNightPauseRequest{
 			WorkspaceID: nightPauseWorkspaceID, Kind: domain.NightPauseKindAutomation, ID: "flow-1",
 			Mode: domain.NightPauseModeFollow,
 		}, "")
 		require.NoError(t, err)
-		assert.Equal(t, domain.NightPauseSourceWorkspace, state.Source)
-		assert.True(t, state.PausedNow, "the default window holds at 04:00 Brisbane")
+		assert.Equal(t, domain.NightPauseSetting{Mode: domain.NightPauseModeFollow}, answer.NightPause,
+			"follow deletes the row, so the level's own setting answers as follow")
+		assert.Equal(t, domain.NightPauseSourceWorkspace, answer.InForce.Source)
+		assert.True(t, answer.InForce.PausedNow, "the default window holds at 04:00 Brisbane")
 	})
 
 	t.Run("a sender domain is read normalised, and an unknown one is a 404", func(t *testing.T) {
