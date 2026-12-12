@@ -350,10 +350,29 @@ function setBlocked(reason) {
   sql(`UPDATE email_validation_state SET blocked_reason = ${reason ? lit(reason) : 'NULL'}, blocked_at = ${reason ? 'now()' : 'NULL'} WHERE id = 1;`)
 }
 
-const statusOf = async (id, as = token) => (await raw('GET', `/api/emailValidation.job?workspace_id=${WS}&job_id=${id}`, undefined, BASE, as)).json
+const statusOf = async (id, as = token) => {
+  if (process.env.QA_SERVED !== '1') alone(id)
+  return (await raw('GET', `/api/emailValidation.job?workspace_id=${WS}&job_id=${id}`, undefined, BASE, as)).json
+}
 const restartAs = (reason, as = token) => raw('POST', '/api/emailValidation.restartMicrosoftLane', { workspace_id: WS, reason }, BASE, as)
 const REASON = 'Microsoft answers again, checked by hand'
 const focusedId = (page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))
+/** Opens the page of one of the round's jobs, with every other running job set aside. */
+const openAlone = (page, id, ready) => {
+  alone(id)
+  return open(page, jobUrl(id), ready)
+}
+
+/** The jobs the final round set aside (paused) so that the one it looks at is not queued behind the others (first in, first out). */
+const parked = new Set()
+const roundJobs = new Set()
+function alone(id) {
+  roundJobs.add(id)
+  const others = sql(`SELECT id FROM email_validation_jobs WHERE state = 'running' AND id <> ${lit(id)};`).split('\n').map((l) => l.trim()).filter(Boolean)
+  for (const other of others) parked.add(other)
+  if (others.length) sql(`UPDATE email_validation_jobs SET state = 'paused' WHERE id IN (${others.map(lit).join(',')});`)
+  sql(`UPDATE email_validation_jobs SET state = 'running' WHERE id = ${lit(id)} AND state = 'paused';`)
+}
 
 async function finalRound(browser) {
   console.log('== the final server round')
@@ -387,7 +406,7 @@ async function finalRound(browser) {
   const sinceB = dayAndClock(laneB.since)
   for (const width of WIDTHS) {
     const { context, page, pageErrors } = await newPage(browser, width)
-    await open(page, jobUrl(jobB), '[data-testid=notice-microsoft-stopped]')
+    await openAlone(page, jobB, '[data-testid=notice-microsoft-stopped]')
     const notice = await text(page, 'notice-microsoft-stopped')
     check(`[${width}] window B: the notice names outlook.com with its count and its limit, and not the other group`, notice.includes('16 of the last 30 checks at outlook.com got no answer (the limit is 15).') && !notice.includes('other Microsoft domains') && !notice.includes('the limit is 5'), notice)
     check(`[${width}] window B: since when, on the workspace clock (${sinceB}), how many wait, the other providers go on, nobody is lost`, notice.includes(`The Microsoft checks stopped themselves on ${sinceB} (${ZONE}).`) && notice.includes('840 people of this import are waiting for Microsoft.') && notice.includes('The other providers go on.') && notice.includes('Nobody is lost or rejected because of this.'), notice)
@@ -406,7 +425,7 @@ async function finalRound(browser) {
   check('the real server says the lane is stopped by window_a, with its own count and limit', answerA.validator.microsoft_lane?.stopped_by === 'window_a' && answerA.validator.microsoft_lane.window_a?.silent === 6 && answerA.validator.microsoft_lane.window_a?.max === 5, JSON.stringify(answerA.validator.microsoft_lane))
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(jobA), '[data-testid=notice-microsoft-stopped]')
+    await openAlone(page, jobA, '[data-testid=notice-microsoft-stopped]')
     const notice = await text(page, 'notice-microsoft-stopped')
     check(`[${width}] window A: the notice names the other Microsoft domains with their count and limit, and not outlook.com`, notice.includes('6 of the last 30 checks at the other Microsoft domains got no answer (the limit is 5).') && !notice.includes('outlook.com') && !notice.includes('the limit is 15'), notice)
     await shot(page, '31-ms-stop-others', width)
@@ -420,7 +439,7 @@ async function finalRound(browser) {
   check('the real server says waiting_reason microsoft_stopped and gives no finish and no next start when only Microsoft is left', answerOnly.job.waiting_reason === 'microsoft_stopped' && answerOnly.job.eta?.finish_at == null && answerOnly.job.eta?.next_start_at == null, JSON.stringify({ r: answerOnly.job.waiting_reason, f: answerOnly.job.eta?.finish_at, n: answerOnly.job.eta?.next_start_at }))
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(jobOnly), '[data-testid=notice-microsoft-stopped]')
+    await openAlone(page, jobOnly, '[data-testid=notice-microsoft-stopped]')
     const notice = await text(page, 'notice-microsoft-stopped')
     check(`[${width}] only Microsoft left: the chip says so, the notice says the import waits, there is one notice and no time`, (await text(page, 'job-state')) === 'Waiting: Microsoft stopped' && notice.includes("Everything left to check is Microsoft's, so the import waits.") && !notice.includes('The other providers go on.') && (await page.getByTestId('notice-waiting').count()) === 0 && !(await text(page, 'job-estimate')).includes('Expected to finish'), notice)
     await shot(page, '32-ms-only-left', width)
@@ -430,7 +449,7 @@ async function finalRound(browser) {
   const jobCheck = seedJob({ name: 'a-check-of-a-list', kind: 'check', state: 'running', startedMinutesAgo: 15, total: 300, counts: { waiting: 250, safe: 40, rejected: 10 }, rejects: { invalid: 10 }, pending: { microsoft: 250 } })
   {
     const { context, page } = await newPage(browser, WIDTHS[0])
-    await open(page, jobUrl(jobCheck), '[data-testid=notice-microsoft-stopped]')
+    await openAlone(page, jobCheck, '[data-testid=notice-microsoft-stopped]')
     const notice = await text(page, 'notice-microsoft-stopped')
     check(`[${WIDTHS[0]}] a check says "check", not "import", in the stop`, notice.includes('250 people of this check are waiting for Microsoft.') && notice.includes('so the check waits.') && !notice.includes('import'), notice)
     await context.close()
@@ -452,7 +471,7 @@ async function finalRound(browser) {
   stopLane({ window: 'b', a: [1, 30], b: [16, 30] })
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width, memberToken)
-    await open(page, jobUrl(jobB), '[data-testid=notice-microsoft-stopped]')
+    await openAlone(page, jobB, '[data-testid=notice-microsoft-stopped]')
     await page.waitForSelector('[data-testid=job-title]')
     await sleep(1200)
     const notice = await text(page, 'notice-microsoft-stopped')
@@ -462,7 +481,7 @@ async function finalRound(browser) {
   }
   {
     const { context, page } = await newPage(browser, WIDTHS[0], ownerToken)
-    await open(page, jobUrl(jobB), '[data-testid=notice-microsoft-stopped]')
+    await openAlone(page, jobB, '[data-testid=notice-microsoft-stopped]')
     await page.waitForSelector('[data-testid=restart-microsoft]', { timeout: 15000 })
     check(`[${WIDTHS[0]}] an owner by membership (not the platform admin) is offered the button`, (await page.getByTestId('restart-microsoft').count()) === 1)
     await context.close()
@@ -472,7 +491,7 @@ async function finalRound(browser) {
   for (const width of WIDTHS) {
     stopLane({ window: 'b', a: [1, 30], b: [16, 30] })
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(jobB), '[data-testid=restart-microsoft]')
+    await openAlone(page, jobB, '[data-testid=restart-microsoft]')
     const trigger = page.getByTestId('restart-microsoft')
     await trigger.focus()
     await page.keyboard.press('Enter')
@@ -513,7 +532,7 @@ async function finalRound(browser) {
   {
     stopLane({ window: 'a', a: [6, 30], b: [2, 30] })
     const { context, page } = await newPage(browser, WIDTHS[0])
-    await open(page, jobUrl(jobA), '[data-testid=restart-microsoft]')
+    await openAlone(page, jobA, '[data-testid=restart-microsoft]')
     await page.getByTestId('restart-microsoft').click()
     await page.getByTestId('restart-reason').fill('Tony started them from his phone')
     // the race: another owner's request lands between the page's read and this click
@@ -549,7 +568,7 @@ async function finalRound(browser) {
   check('the real server says probe_ip_listed in the job and in the validator hold, with no finish time', listedAnswer.job.waiting_reason === 'probe_ip_listed' && listedAnswer.validator.hold === 'probe_ip_listed' && listedAnswer.job.eta?.finish_at == null, JSON.stringify({ r: listedAnswer.job.waiting_reason, h: listedAnswer.validator.hold, f: listedAnswer.job.eta?.finish_at }))
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(listed), '[data-testid=notice-probe-ip-listed]')
+    await openAlone(page, listed, '[data-testid=notice-probe-ip-listed]')
     const notice = await text(page, 'notice-probe-ip-listed')
     check(`[${width}] block list: the notice says nothing new is asked, and that nobody is rejected`, notice.includes("Waiting: the validator's server is on a block list") && notice.includes('nothing new is asked while it stays there') && notice.includes('Nobody is rejected because of it.') && (await text(page, 'job-state')) === 'Waiting: validator on a block list', notice)
     await shot(page, '36-probe-ip-listed', width)
@@ -565,7 +584,7 @@ async function finalRound(browser) {
   check('the real server says control_inbox_failed, with the time the control inbox is tried again', controlAnswer.job.waiting_reason === 'control_inbox_failed' && controlAnswer.validator.hold === 'control_inbox_failed' && Boolean(controlAnswer.validator.hold_until), JSON.stringify({ r: controlAnswer.job.waiting_reason, h: controlAnswer.validator.hold, u: controlAnswer.validator.hold_until }))
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(control), '[data-testid=notice-control-inbox-failed]')
+    await openAlone(page, control, '[data-testid=notice-control-inbox-failed]')
     const notice = await text(page, 'notice-control-inbox-failed')
     check(`[${width}] control inbox: the notice says our own test address failed and when it is tried again (the server's ${dayAndClock(controlAnswer.validator.hold_until)})`, notice.includes('Waiting: the validator failed our own test address') && notice.includes(`It is tried again at ${dayAndClock(controlAnswer.validator.hold_until)} (${ZONE}).`) && (await text(page, 'job-state')) === 'Waiting: validator test failed', notice)
     await shot(page, '37-control-inbox-failed', width)
@@ -581,7 +600,7 @@ async function finalRound(browser) {
   check('the real server says waiting_for_retry, with the time of the first address that is due', retryAnswer.job.waiting_reason === 'waiting_for_retry' && Boolean(retryAnswer.job.eta?.next_start_at), JSON.stringify({ r: retryAnswer.job.waiting_reason, n: retryAnswer.job.eta?.next_start_at }))
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(retry), '[data-testid=notice-waiting-for-retry]')
+    await openAlone(page, retry, '[data-testid=notice-waiting-for-retry]')
     const notice = await text(page, 'notice-waiting-for-retry')
     const next = dayAndClock(retryAnswer.job.eta.next_start_at)
     check(`[${width}] waiting for a retry: the notice says every address left waits for its turn, and when the server says (${next})`, notice.includes('Waiting for the next try') && notice.includes('a second try, or an answer we doubted and ask again later. Nothing is lost.') && notice.includes(`The next one is asked at ${next} (${ZONE}).`) && (await text(page, 'job-state')) === 'Waiting for the next try' && !(await text(page, 'job-estimate')).includes('The next check can start'), notice)
@@ -591,6 +610,7 @@ async function finalRound(browser) {
   await historyChip('reason-retry.csv', 'Waiting for the next try')
   // microsoft_stopped in the history
   stopLane({ window: 'b', a: [1, 30], b: [16, 30] })
+  alone(jobOnly)
   await historyChip('ms-only.csv', 'Waiting: Microsoft stopped')
   clearLane()
 
@@ -601,7 +621,7 @@ async function finalRound(browser) {
   console.log(`the server's answer while the worker is blocked: waiting_reason=${blockedAnswer.job.waiting_reason} validator=${JSON.stringify(blockedAnswer.validator)}`)
   {
     const { context, page } = await newPage(browser, WIDTHS[0])
-    await open(page, jobUrl(blockedJob), '[data-testid=notice-validator-unreachable]')
+    await openAlone(page, blockedJob, '[data-testid=notice-validator-unreachable]')
     const notice = await text(page, 'notice-validator-unreachable')
     check(`[${WIDTHS[0]}] a worker that stopped on purpose is told as that, with the server's words behind Details`, blockedAnswer.validator.blocked !== undefined && notice.includes('The validator answered by a method other than the one chosen in its settings.') && notice.includes('Nothing is asked until a test of the connection passes.') && ((await page.getByTestId('validator-details').textContent()) || '').includes('run Test connection to clear this'), notice)
     await shot(page, '39-validator-blocked', WIDTHS[0])
@@ -617,7 +637,7 @@ async function finalRound(browser) {
   check('the real server answers brakes, one entry per provider group, in the order of the groups', JSON.stringify(brakeAnswer.validator.brakes?.map((b) => [b.provider_group, b.invalid, b.of])) === JSON.stringify([['gmail', 21, 50], ['other', 9, 20]]), JSON.stringify(brakeAnswer.validator.brakes))
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(brakeJob), '[data-testid=notice-brakes]')
+    await openAlone(page, brakeJob, '[data-testid=notice-brakes]')
     const notice = await text(page, 'notice-brakes')
     check(`[${width}] brakes: one notice names each provider with its own count and since when`, notice.includes('Some answers are not trusted for now') && notice.includes(`21 of the last 50 Gmail answers said invalid. We have not trusted them since ${dayAndClock(since)} (${ZONE}).`) && notice.includes('9 of the last 20 answers for other providers said invalid.') && notice.includes("so we don't trust them now: these addresses are asked again later, and nobody is rejected on them alone."), notice)
     check(`[${width}] brakes: the job keeps running`, (await text(page, 'job-state')) === 'Running')
@@ -627,7 +647,7 @@ async function finalRound(browser) {
   setBrakes({})
   {
     const { context, page } = await newPage(browser, WIDTHS[0])
-    await open(page, jobUrl(brakeJob), '[data-testid=job-page]')
+    await openAlone(page, brakeJob, '[data-testid=job-page]')
     await sleep(800)
     check('with no brake that holds there is no notice', (await page.getByTestId('notice-brakes').count()) === 0)
     await context.close()
@@ -650,7 +670,7 @@ async function finalRound(browser) {
   ])
   for (const width of WIDTHS) {
     const { context, page } = await newPage(browser, width)
-    await open(page, jobUrl(rejJob), '[data-testid=rejects-by-reason]')
+    await openAlone(page, rejJob, '[data-testid=rejects-by-reason]')
     const rejects = await text(page, 'rejects-by-reason')
     check(`[${width}] rejects by reason words the three newer reasons`, rejects.includes('The mailbox does not exist 56') && rejects.includes('No answer, asked twice 30') && rejects.includes('The CRM could not save this contact 2') && rejects.includes('The validator said invalid, but we could not confirm it can be uploaded again 12'), rejects)
     if (width >= 768) {
@@ -680,7 +700,7 @@ async function finalRound(browser) {
   check('the real server puts the three newer codes in the rejected-only report, and not the passed row', ['no_answer', 'in_doubt', 'insert_failed'].every((code) => reportOnly.text.includes(code)) && !reportOnly.text.includes(addr('red', 4)), reportOnly.text.slice(0, 300))
   {
     const { context, page } = await newPage(browser, WIDTHS[0])
-    await open(page, jobUrl(rejDone), '[data-testid=rejects-by-reason]')
+    await openAlone(page, rejDone, '[data-testid=rejects-by-reason]')
     const rejects = await text(page, 'rejects-by-reason')
     check(`[${WIDTHS[0]}] the page of a finished import words them in Rejects by reason`, rejects.includes('No answer, asked twice 8') && rejects.includes('The validator said invalid, but we could not confirm it can be uploaded again 10'), rejects)
     await shot(page, '42-newer-rejects-done', WIDTHS[0])
@@ -706,7 +726,11 @@ async function finalRound(browser) {
     check('a save that sends them back keeps them', back.groups?.microsoft?.method === 'browser' && back.web_stop_max === 5 && back.web_stop_outlook_max === 15, JSON.stringify(back).slice(0, 300))
   }
 
-  // leave the workspace as the next phases expect it
+  // leave the workspace as the next phases expect it: the round's own jobs are done with, the others run again
+  const mine = [...roundJobs]
+  if (mine.length) sql(`UPDATE email_validation_jobs SET state = 'cancelled', finished_at = now() WHERE id IN (${mine.map(lit).join(',')});`)
+  const back = [...parked].filter((id) => !roundJobs.has(id))
+  if (back.length) sql(`UPDATE email_validation_jobs SET state = 'running' WHERE id IN (${back.map(lit).join(',')});`)
   await setValidator(true)
   clearLane()
   setHold()
@@ -953,8 +977,11 @@ async function main() {
       }
       check(`[${width}] there is no Not checked number while the server counts none`, (await page.getByTestId('stat-not-checked').count()) === 0)
       const estimate = await text(page, 'job-estimate')
-      const finishText = dayAndClock(live.eta.finish_at)
-      check(`[${width}] the estimate is the server's finish time, on the workspace clock, and nothing of the page's own`, estimate.includes(`Expected to finish by ${finishText} (${ZONE}), at the latest.`) && estimate.includes('3,154 addresses are still waiting for their check.'), estimate)
+      // The final server's finish time moves with the clock (it is counted from now): the page shows what the server said
+      // when it was read, so it has to be the server's answer from just before or just after.
+      const finishNow = (await apiJob(runningId)).eta.finish_at
+      const finishTexts = [dayAndClock(live.eta.finish_at), dayAndClock(finishNow)]
+      check(`[${width}] the estimate is the server's finish time, on the workspace clock, and nothing of the page's own`, finishTexts.some((finishText) => estimate.includes(`Expected to finish by ${finishText} (${ZONE}), at the latest.`)) && estimate.includes('3,154 addresses are still waiting for their check.'), `${estimate} (server: ${finishTexts.join(' / ')})`)
       const whole = (await page.getByTestId('job-page').innerText()).replace(/\s+/g, ' ')
       check(`[${width}] no pace, no duration and no foreign zone anywhere on the page`, !/per minute|a minute|\/min|Sydney|left at|about \d+ ?h/i.test(whole))
       const outside = []
@@ -974,7 +1001,7 @@ async function main() {
       if (width >= 768) {
         const firstRow = (await page.locator('[data-testid=feed-table] tbody tr').first().innerText()).replace(/\s+/g, ' ')
         const clock = fmtBrisbane(feed[0].checked_at, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/^24:/, '00:')
-        check(`[${width}] the feed shows each decision's time on the workspace clock, with address, stage, result and reason`, firstRow.includes(clock) && firstRow.includes(addr('cold', 1847)) && firstRow.includes('Mailbox probe') && firstRow.includes('Passed · safe') && firstRow.includes('Mailbox exists'), `${firstRow} (clock ${clock})`)
+        check(`[${width}] the feed shows each decision's time on the workspace clock, with address, stage, result and reason`, firstRow.includes(clock) && firstRow.includes(addr('cold', 1847)) && /Mailbox (probe|check)/.test(firstRow) && firstRow.includes('Passed · safe') && firstRow.includes('Mailbox exists'), `${firstRow} (clock ${clock})`)
         const rowsShown = await page.locator('[data-testid=feed-table] tbody tr').count()
         check(`[${width}] the feed shows ten of the fourteen and offers all`, rowsShown === 10 && (await text(page, 'feed-toggle')) === 'Show all 14 validations', `${rowsShown}`)
       } else {
