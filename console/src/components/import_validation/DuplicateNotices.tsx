@@ -88,7 +88,7 @@ export function DuplicateNotices({
             title={t`${alreadyText} of ${totalText} addresses are already in an import`}
             data-testid="notice-already-in-job"
           >
-            {t`They are in a running import or were checked in an earlier one. Checking them again would only use probe time.`}
+            {t`They are in a running import or went through an earlier one. Sending them through again would only use up the validator's time.`}
           </Notice>
           <div role="radiogroup" aria-label={t`Addresses already in an import`} className="flex flex-col gap-2.5">
             <label className="flex cursor-pointer items-start gap-2.5">
@@ -118,10 +118,10 @@ export function DuplicateNotices({
               />
               <span className="flex flex-col gap-0.5">
                 <span className="text-sm leading-[22px] text-[#1e1e1e]">
-                  {t`Import all ${totalText} anyway`}
+                  {t`Import all anyway`}
                 </span>
                 <span className="text-xs leading-[18px] text-[#5f6775]">
-                  {t`Already delivered addresses skip the probe; the rest are checked again.`}
+                  {t`They go through the same steps as new people. People we already delivered to need no check.`}
                 </span>
               </span>
             </label>

@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { EmailValidationBrake, EmailValidationLaneStop } from './emailValidationJob'
 
 /** The probe's verdict for an address. */
 export type EmailValidationStatus = 'safe' | 'risky' | 'invalid' | 'unknown'
@@ -72,6 +73,14 @@ export type EmailValidationWaitingReason =
   | 'paused'
   // The free rules are still running: normal progress, not a problem.
   | 'checking_rules'
+  // The validator's server is on a block list: nothing new is asked while it is.
+  | 'probe_ip_listed'
+  // The validator failed our own test address a few minutes ago: nothing new is asked yet.
+  | 'control_inbox_failed'
+  // Everything left is Microsoft's and the Microsoft checks stopped themselves: an owner starts them again.
+  | 'microsoft_stopped'
+  // Every address left waits for its time (a second try, or an answer that was doubted).
+  | 'waiting_for_retry'
   | (string & {})
 
 export interface EmailValidationJobCounts {
@@ -106,6 +115,11 @@ export interface EmailValidationJobCounts {
   already_in_crm?: number
   /** People refused before any check because they are suppressed. A server that does not send it yet means 0. */
   suppressed?: number
+  /**
+   * Decided to pass and not inserted yet: inside the passed counters, never inside `inserted`. A running
+   * import has some; a finished one has none. A server that does not send it yet means 0.
+   */
+  approved?: number
 }
 
 export interface EmailValidationJobEta {
@@ -118,6 +132,14 @@ export interface EmailValidationJobEta {
   finish_at?: string | null
   /** The next workspace-timezone midnight, when the daily count starts again. */
   cap_resets_at?: string | null
+  /** This job's addresses still to ask, per provider group (gmail, apple, microsoft, yahoo, other). */
+  pending_by_group?: Record<string, number>
+  /** Checks a minute per provider group; 0 means the group is not asked. */
+  pace_per_group?: Record<string, number>
+  /** Addresses that need no mailbox check (their provider's method is off), left out of every figure. */
+  no_check?: number
+  /** Each provider group's own part. */
+  groups?: Record<string, { pending: number; pace_per_minute: number; finish_at?: string }>
 }
 
 export interface EmailValidationJob {
@@ -128,6 +150,8 @@ export interface EmailValidationJob {
   list_ids: string[]
   state: EmailValidationJobState
   waiting_reason?: EmailValidationWaitingReason
+  /** What the upload does with an address that is already a contact (uploads). */
+  existing_contacts?: ExistingContactsMode
   /** Who started it: the signed-in user's email, or their id when they have none. */
   created_by?: string
   created_at: string
@@ -172,13 +196,19 @@ export interface EmailValidationStatusBlock {
   probes_today: number
   daily_capacity: number
   pace_per_minute: number
-  /** 0 means no daily cap: only the pace limits. */
-  daily_cap: number
+  /** The integration's cap of probes a day; null when it has none (only the pace limits). */
+  daily_cap: number | null
   cap_resets_at?: string
   last_error?: string
   last_error_at?: string
+  /** Why the worker stopped asking on purpose (an answer came by a method that was not chosen); a successful Test connection clears it. */
+  blocked?: string
   last_success_at?: string
   last_test?: EmailValidationLastTest
+  /** The Microsoft checks' brake; absent while they never stopped. */
+  microsoft_lane?: EmailValidationLaneStop
+  /** The provider groups whose answers are not trusted for now; empty when none. */
+  brakes?: EmailValidationBrake[] | null
   /** The workspace's timezone, the one the daily count resets in. */
   timezone: string
 }
@@ -237,14 +267,19 @@ export const listEmailValidationJobs = async (
   return answer.jobs ?? []
 }
 
-/** One job's CSV report, with the file name the server gave it. */
+/**
+ * One job's CSV report, with the file name the server gave it. `only: 'rejected'` keeps the same
+ * columns and only the rejected rows.
+ */
 export const downloadEmailValidationReport = (
   workspaceId: string,
-  jobId: string
-): Promise<{ blob: Blob; filename: string | null }> =>
-  api.downloadFile(
-    `/api/emailValidation.jobReport?${new URLSearchParams({ workspace_id: workspaceId, job_id: jobId })}`
-  )
+  jobId: string,
+  options: { only?: 'rejected' } = {}
+): Promise<{ blob: Blob; filename: string | null }> => {
+  const params = new URLSearchParams({ workspace_id: workspaceId, job_id: jobId })
+  if (options.only) params.set('only', options.only)
+  return api.downloadFile(`/api/emailValidation.jobReport?${params}`)
+}
 
 /**
  * What a connection test found, read the one way every reader of the answer reads it: the

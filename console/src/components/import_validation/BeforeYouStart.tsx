@@ -26,7 +26,9 @@ interface BeforeYouStartProps {
   split: EmailValidationStageResult | undefined
   /** What the import does with people already in the CRM, to word their count. */
   existing: ExistingContactsMode
-  /** The addresses the import would stage: the new ones, or all of them when asked. */
+  /** Import all anyway is chosen: `split` is the server's answer for that choice, with the flag. */
+  allAnyway?: boolean
+  /** The people the import would stage (`new_rows` of the answer for the choice made). */
   toStage: number | null
   /** The addresses of earlier imports the server checks first. */
   rowsAhead: number
@@ -69,6 +71,7 @@ export function BeforeYouStart({
   validator,
   split,
   existing,
+  allAnyway = false,
   toStage,
   rowsAhead,
   testing,
@@ -192,12 +195,27 @@ export function BeforeYouStart({
               <div className="h-px w-full bg-[#f0f0f0]" />
               <div className="flex flex-col gap-1.5" data-testid="this-import">
                 <span className="text-xs font-semibold leading-[18px] text-[#5f6775]">{t`This import`}</span>
-                <span className="text-sm leading-[22px] text-[#1e1e1e]">
-                  {t`${plural(toStage, {
-                    one: '# address will be checked',
-                    other: '# addresses will be checked'
-                  })}`}
+                <span className="text-sm leading-[22px] text-[#1e1e1e]" data-testid="people-count">
+                  {allAnyway
+                    ? t`${plural(toStage, {
+                        one: '# person will be imported, those already in an import included.',
+                        other: '# people will be imported, those already in an import included.'
+                      })}`
+                    : t`${plural(toStage, {
+                        one: '# person is new.',
+                        other: '# people are new.'
+                      })}`}
                 </span>
+                {toStage > 0 ? (
+                  <>
+                    <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-provider-note">
+                      {t`People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off.`}
+                    </span>
+                    <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-delivered-note">
+                      {t`People we already delivered to need no check.`}
+                    </span>
+                  </>
+                ) : null}
                 {rowsAhead > 0 ? (
                   <span className="text-xs leading-[18px] text-[#4b5563]">
                     {t`${plural(rowsAhead, {
