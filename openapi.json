@@ -8071,7 +8071,18 @@
                       "type": "string"
                     },
                     "error_code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "access_rejected",
+                        "unreachable",
+                        "bad_endpoint",
+                        "http_status",
+                        "bad_answer",
+                        "busy",
+                        "not_configured",
+                        "secret_required"
+                      ],
+                      "description": "Why the test failed; absent when it worked"
                     },
                     "error": {
                       "type": "string"
@@ -8199,6 +8210,10 @@
                     },
                     "last_error": {
                       "type": "string"
+                    },
+                    "blocked": {
+                      "type": "string",
+                      "description": "Why the worker stopped asking on purpose (an answer came back by a method that was not chosen); only a successful Test connection clears it. Absent while nothing is wrong"
                     },
                     "microsoft_lane": {
                       "$ref": "#/components/schemas/EmailValidationLaneStop"
@@ -8417,6 +8432,10 @@
                         },
                         "last_error": {
                           "type": "string"
+                        },
+                        "blocked": {
+                          "type": "string",
+                          "description": "Why the worker stopped asking on purpose (an answer came back by a method that was not chosen); only a successful Test connection clears it. Absent while nothing is wrong"
                         },
                         "hold": {
                           "type": "string",
@@ -16327,13 +16346,7 @@
           },
           "detail": {
             "type": "string",
-            "description": "The probe's sub-reasons",
-            "comma separated (catch_all": null,
-            "full_inbox": null,
-            "disabled": null,
-            "no_mx": null,
-            "role": null,
-            "disposable)": null
+            "description": "The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)"
           },
           "suggestion": {
             "type": "string"
@@ -16354,6 +16367,16 @@
           "checked_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "provider_group": {
+            "type": "string",
+            "enum": [
+              "gmail",
+              "apple",
+              "microsoft",
+              "yahoo",
+              "other"
+            ]
           }
         }
       },
@@ -16372,6 +16395,14 @@
           },
           "name": {
             "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "description": "The sha256 of the sorted, normalised addresses of the file"
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Who started it"
           },
           "state": {
             "type": "string",
@@ -16403,8 +16434,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Every list the job subscribes a passed contact to",
-            "all of them or none": null
+            "description": "Every list the job subscribes a passed contact to, all of them or none"
           },
           "existing_contacts": {
             "type": "string",
@@ -16457,16 +16487,16 @@
                 "type": "integer",
                 "description": "Refused because the address is on the suppression list; counted apart from rejected"
               },
+              "approved": {
+                "type": "integer",
+                "description": "Decided to pass and waiting to be inserted"
+              },
               "already_in_crm": {
                 "type": "integer",
                 "description": "Left alone because the address was already a contact; not part of checked or passed"
               },
               "unknown_retrying": {
                 "type": "integer"
-              },
-              "approved": {
-                "type": "integer",
-                "description": "Decided to pass and waiting to be inserted"
               },
               "cancelled": {
                 "type": "integer"
@@ -16506,13 +16536,11 @@
                 "additionalProperties": {
                   "type": "integer"
                 },
-                "description": "This job's addresses still to ask",
-                "per provider group": null
+                "description": "This job's addresses still to ask, per provider group"
               },
               "no_check": {
                 "type": "integer",
-                "description": "Addresses that need no mailbox check (their provider's method is off)",
-                "left out of every figure": null
+                "description": "Addresses that need no mailbox check (their provider's method is off), left out of every figure"
               },
               "groups": {
                 "type": "object",
@@ -16559,13 +16587,11 @@
           },
           "job_id": {
             "type": "string",
-            "description": "Empty for a dry run",
-            "and when every address was already in a job": null
+            "description": "Empty for a dry run, and when every address was already in a job"
           },
           "content_hash": {
             "type": "string",
-            "description": "The sha256 of the sorted",
-            "normalised addresses": null
+            "description": "The sha256 of the sorted, normalised addresses"
           },
           "total_rows": {
             "type": "integer"
@@ -16776,7 +16802,7 @@
       },
       "EmailValidationGroupSettings": {
         "type": "object",
-        "description": "What the email validation integration (type `email_validation`) holds for one provider group, under `email_validation_settings.groups.<gmail|apple|microsoft|yahoo|other>`. A group left out, or a field left out, runs with its default.",
+        "description": "What the email validation integration (type `email_validation`) holds for one provider group, under `email_validation_settings.groups.<gmail|apple|microsoft|yahoo|other>`. A group or a field that was never set runs with its default. A save that leaves out a group or a field keeps what is stored.",
         "properties": {
           "method": {
             "type": "string",
@@ -16870,16 +16896,6 @@
             "type": "string",
             "description": "For example \"6 of the last 25 checks got no answer\" (the window that stopped it)"
           },
-          "restarted_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "restarted_by": {
-            "type": "string"
-          },
-          "restart_reason": {
-            "type": "string"
-          },
           "window_a": {
             "$ref": "#/components/schemas/EmailValidationLaneWindow",
             "description": "Every Microsoft domain except outlook.com"
@@ -16895,6 +16911,16 @@
               "window_b"
             ],
             "description": "Which window stopped the lane; set while it is stopped"
+          },
+          "restarted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "restarted_by": {
+            "type": "string"
+          },
+          "restart_reason": {
+            "type": "string"
           }
         }
       },
@@ -16917,7 +16943,7 @@
       },
       "EmailValidationSettings": {
         "type": "object",
-        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address).",
+        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for `probe_ip`, `control_address`, `typo_suggestions` and `disposable_check`: to go back to a default, send the default.",
         "properties": {
           "web_stop_max": {
             "type": "integer",

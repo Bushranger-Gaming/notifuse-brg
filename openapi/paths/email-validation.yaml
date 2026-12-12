@@ -20,7 +20,7 @@
             required: [workspace_id]
             properties:
               workspace_id: {type: string}
-              integration_id: {type: string, description: The stored integration to take the secret from}
+              integration_id: {type: string, description: 'The stored integration to take the secret from'}
               endpoint_url: {type: string, example: 'https://validator-api.brgdesk.com'}
               access_client_id: {type: string}
               access_client_secret: {type: string}
@@ -36,7 +36,7 @@
                 status: {type: string, enum: [safe, risky, invalid, unknown]}
                 sub_reasons: {type: array, items: {type: string}}
                 reacher_version: {type: string}
-                error_code: {type: string}
+                error_code: {type: string, enum: [access_rejected, unreachable, bad_endpoint, http_status, bad_answer, busy, not_configured, secret_required], description: 'Why the test failed; absent when it worked'}
                 error: {type: string}
                 http_status: {type: integer}
                 duration_ms: {type: integer}
@@ -89,10 +89,11 @@
                 probes_today: {type: integer}
                 daily_capacity: {type: integer}
                 pace_per_minute: {type: integer}
-                daily_cap: {type: integer, nullable: true, description: The integration's cap of probes a day; null when it has none}
+                daily_cap: {type: integer, nullable: true, description: 'The integration''s cap of probes a day; null when it has none'}
                 cap_resets_at: {type: string, format: date-time}
                 timezone: {type: string}
                 last_error: {type: string}
+                blocked: {type: string, description: 'Why the worker stopped asking on purpose (an answer came back by a method that was not chosen); only a successful Test connection clears it. Absent while nothing is wrong'}
                 microsoft_lane: {$ref: '#/components/LaneStop'}
                 brakes: {$ref: '#/components/Brakes'}
                 last_success_at: {type: string, format: date-time}
@@ -200,12 +201,13 @@
                     "on": {type: boolean}
                     reachable: {type: boolean}
                     last_error: {type: string}
+                    blocked: {type: string, description: 'Why the worker stopped asking on purpose (an answer came back by a method that was not chosen); only a successful Test connection clears it. Absent while nothing is wrong'}
                     hold: {type: string, enum: [probe_ip_listed, control_inbox_failed], description: 'Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe''s IP, or the last control check failed less than five minutes ago'}
-                    hold_until: {type: string, format: date-time, description: When the control inbox is tried again (control_inbox_failed)}
+                    hold_until: {type: string, format: date-time, description: 'When the control inbox is tried again (control_inbox_failed)'}
                     microsoft_lane: {$ref: '#/components/LaneStop'}
                     brakes: {$ref: '#/components/Brakes'}
                     probes_today: {type: integer}
-                    daily_cap: {type: integer, nullable: true, description: The integration's cap of probes a day; null when it has none}
+                    daily_cap: {type: integer, nullable: true, description: 'The integration''s cap of probes a day; null when it has none'}
                     daily_capacity: {type: integer}
                     pace_per_minute: {type: integer}
       '404':
@@ -314,9 +316,9 @@
                 passed_safe: {type: integer}
                 passed_risky: {type: integer}
                 skipped_delivered: {type: integer}
-                not_checked: {type: integer, description: Added without a mailbox check; never part of passed}
-                already_in_crm: {type: integer, description: Left alone because the address was already a contact}
-                suppressed: {type: integer, description: Refused because the address is on the suppression list; not part of rejected}
+                not_checked: {type: integer, description: 'Added without a mailbox check; never part of passed'}
+                already_in_crm: {type: integer, description: 'Left alone because the address was already a contact'}
+                suppressed: {type: integer, description: 'Refused because the address is on the suppression list; not part of rejected'}
                 rejected: {type: integer}
                 rejects_by_reason: {type: object, additionalProperties: {type: integer}, description: 'Never holds suppressed or already_contact'}
                 by_day: {type: array, items: {type: object}}
@@ -334,9 +336,9 @@
         application/json:
           schema: {$ref: '#/components/JobAction'}
     responses:
-      '200': {description: Paused}
-      '404': {description: No such job}
-      '409': {description: The job is not running}
+      '200': {description: 'Paused'}
+      '404': {description: 'No such job'}
+      '409': {description: 'The job is not running'}
 
 /api/emailValidation.resumeJob:
   post:
@@ -351,9 +353,9 @@
         application/json:
           schema: {$ref: '#/components/JobAction'}
     responses:
-      '200': {description: Resumed}
-      '404': {description: No such job}
-      '409': {description: The job is not paused}
+      '200': {description: 'Resumed'}
+      '404': {description: 'No such job'}
+      '409': {description: 'The job is not paused'}
 
 /api/emailValidation.cancelJob:
   post:
@@ -369,9 +371,9 @@
         application/json:
           schema: {$ref: '#/components/JobAction'}
     responses:
-      '200': {description: Cancelled}
-      '404': {description: No such job}
-      '409': {description: The job already ended}
+      '200': {description: 'Cancelled'}
+      '404': {description: 'No such job'}
+      '409': {description: 'The job already ended'}
 
 /api/emailValidation.restartMicrosoftLane:
   post:
@@ -405,17 +407,18 @@
               workspace_id: {type: string}
               reason: {type: string, minLength: 10}
     responses:
-      '200': {description: Started again}
-      '400': {description: The reason is shorter than 10 characters}
+      '200': {description: 'Started again'}
+      '400': {description: 'The reason is shorter than 10 characters'}
       '403': {description: 'Not a workspace owner, or an API key'}
-      '409': {description: The lane is not stopped}
+      '409': {description: 'The lane is not stopped'}
 
 components:
   Settings:
     type: object
     description: >-
       The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload
-      reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address).
+      reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for `probe_ip`,
+      `control_address`, `typo_suggestions` and `disposable_check`: to go back to a default, send the default.
     properties:
       web_stop_max: {type: integer, minimum: 1, maximum: 29, default: 5, description: 'Window A of the Microsoft lane''s stop: more than this many of the last 30 checks without an answer, across every Microsoft domain except outlook.com, stops the lane'}
       web_stop_outlook_max: {type: integer, minimum: 1, maximum: 29, default: 15, description: 'Window B: more than this many of the last 30 checks of outlook.com (that domain only) without an answer stops the whole lane'}
@@ -426,16 +429,16 @@ components:
   LaneWindow:
     type: object
     properties:
-      silent: {type: integer, description: Checks without an answer among the last `of`, since the lane was last started}
-      of: {type: integer, description: The window's checks (at most 30)}
-      max: {type: integer, description: The limit; more than this many without an answer stops the lane}
+      silent: {type: integer, description: 'Checks without an answer among the last `of`, since the lane was last started'}
+      of: {type: integer, description: 'The window''s checks (at most 30)'}
+      max: {type: integer, description: 'The limit; more than this many without an answer stops the lane'}
   GroupSettings:
     type: object
     description: >-
       What the email validation integration (type `email_validation`) holds for one provider group, under `email_validation_settings.groups.<gmail|apple|microsoft|yahoo|other>`.
-      A group left out, or a field left out, runs with its default.
+      A group or a field that was never set runs with its default. A save that leaves out a group or a field keeps what is stored.
     properties:
-      method: {type: string, enum: [off, smtp, browser], description: 'How the group is asked. Only microsoft and yahoo may be off or browser (microsoft and yahoo ship off)'}
+      method: {type: string, enum: ['off', smtp, browser], description: 'How the group is asked. Only microsoft and yahoo may be off or browser (microsoft and yahoo ship off)'}
       pace_per_minute: {type: integer, minimum: 0, maximum: 60, description: 'The most checks of this group started in a minute; 0 or absent means the default (2)'}
       safe_proves_mailbox: {type: boolean, description: 'Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft)'}
       unknown_policy: {type: string, enum: [reject_after_retry, not_checked], description: 'What a real unknown of the group leads to after its one retry'}
@@ -459,8 +462,8 @@ components:
       type: object
       properties:
         provider_group: {type: string, enum: [gmail, apple, microsoft, yahoo, other]}
-        invalid: {type: integer, description: Invalid answers among the window ("21" of "21 of the last 50")}
-        of: {type: integer, description: The window's answers (at most 50)}
+        invalid: {type: integer, description: 'Invalid answers among the window ("21" of "21 of the last 50")'}
+        of: {type: integer, description: 'The window''s answers (at most 50)'}
         since: {type: string, format: date-time}
   LaneStop:
     type: object
@@ -468,12 +471,12 @@ components:
     properties:
       stopped: {type: boolean}
       since: {type: string, format: date-time}
-      silent: {type: integer, description: Checks without an answer it stopped with}
-      of: {type: integer, description: Of this many of the lane's last checks (at most 30)}
+      silent: {type: integer, description: 'Checks without an answer it stopped with'}
+      of: {type: integer, description: 'Of this many of the lane''s last checks (at most 30)'}
       text: {type: string, description: 'For example "6 of the last 25 checks got no answer" (the window that stopped it)'}
-      window_a: {$ref: '#/components/LaneWindow', description: Every Microsoft domain except outlook.com}
-      window_b: {$ref: '#/components/LaneWindow', description: outlook.com only}
-      stopped_by: {type: string, enum: [window_a, window_b], description: Which window stopped the lane; set while it is stopped}
+      window_a: {$ref: '#/components/LaneWindow', description: 'Every Microsoft domain except outlook.com'}
+      window_b: {$ref: '#/components/LaneWindow', description: 'outlook.com only'}
+      stopped_by: {type: string, enum: [window_a, window_b], description: 'Which window stopped the lane; set while it is stopped'}
       restarted_at: {type: string, format: date-time}
       restarted_by: {type: string}
       restart_reason: {type: string}
@@ -494,22 +497,25 @@ components:
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
       reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax'}
       reason: {type: string}
-      detail: {type: string, description: The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)}
+      detail: {type: string, description: 'The probe''s sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)'}
       suggestion: {type: string}
       stage: {type: string, enum: [rules, probe]}
       attempts: {type: integer}
       last_error: {type: string}
       checked_at: {type: string, format: date-time}
+      provider_group: {type: string, enum: [gmail, apple, microsoft, yahoo, other]}
   Job:
     type: object
     properties:
       id: {type: string}
       kind: {type: string, enum: [upload, check]}
       name: {type: string}
+      content_hash: {type: string, description: 'The sha256 of the sorted, normalised addresses of the file'}
+      created_by: {type: string, description: 'Who started it'}
       state: {type: string, enum: [running, paused, cancelled, finished]}
       waiting_reason: {type: string, enum: [checking_rules, validator_off, validator_unreachable, daily_cap, queued, paused, probe_ip_listed, control_inbox_failed, microsoft_stopped, waiting_for_retry], description: 'Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe''s IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft''s and the Microsoft lane stopped itself (an owner starts it again). waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when'}
-      list_ids: {type: array, items: {type: string}, description: Every list the job subscribes a passed contact to, all of them or none}
-      existing_contacts: {type: string, enum: [skip, update], description: What the upload does with an address that is already a contact}
+      list_ids: {type: array, items: {type: string}, description: 'Every list the job subscribes a passed contact to, all of them or none'}
+      existing_contacts: {type: string, enum: [skip, update], description: 'What the upload does with an address that is already a contact'}
       created_at: {type: string, format: date-time}
       finished_at: {type: string, format: date-time}
       counts:
@@ -524,9 +530,9 @@ components:
           skipped_delivered: {type: integer}
           not_checked: {type: integer}
           rejected: {type: integer}
-          suppressed: {type: integer, description: Refused because the address is on the suppression list; counted apart from rejected}
-          approved: {type: integer, description: Decided to pass and waiting to be inserted}
-          already_in_crm: {type: integer, description: Left alone because the address was already a contact; not part of checked or passed}
+          suppressed: {type: integer, description: 'Refused because the address is on the suppression list; counted apart from rejected'}
+          approved: {type: integer, description: 'Decided to pass and waiting to be inserted'}
+          already_in_crm: {type: integer, description: 'Left alone because the address was already a contact; not part of checked or passed'}
           unknown_retrying: {type: integer}
           cancelled: {type: integer}
           inserted: {type: integer, description: 'Contacts written (an upload). It includes the not_checked rows of the job. In a job of kind check nothing is inserted, yet `inserted` still counts its not_checked rows (the addresses of a provider the checker does not ask), so that total = inserted + rejected + already_in_crm + suppressed + cancelled + the rest holds for every job'}
@@ -535,11 +541,11 @@ components:
         type: object
         description: Only the addresses that need a mailbox check are in it
         properties:
-          rows_ahead: {type: integer, description: Addresses of earlier jobs that will be asked first}
+          rows_ahead: {type: integer, description: 'Addresses of earlier jobs that will be asked first'}
           seconds_per_probe: {type: integer}
-          pace_per_group: {type: object, additionalProperties: {type: integer}, description: Checks a minute per provider group; 0 means the group is not asked}
-          pending_by_group: {type: object, additionalProperties: {type: integer}, description: This job's addresses still to ask, per provider group}
-          no_check: {type: integer, description: Addresses that need no mailbox check (their provider's method is off), left out of every figure}
+          pace_per_group: {type: object, additionalProperties: {type: integer}, description: 'Checks a minute per provider group; 0 means the group is not asked'}
+          pending_by_group: {type: object, additionalProperties: {type: integer}, description: 'This job''s addresses still to ask, per provider group'}
+          no_check: {type: integer, description: 'Addresses that need no mailbox check (their provider''s method is off), left out of every figure'}
           groups:
             type: object
             description: Each provider group's own part
@@ -549,21 +555,21 @@ components:
                 pending: {type: integer}
                 pace_per_minute: {type: integer}
                 finish_at: {type: string, format: date-time}
-          next_start_at: {type: string, format: date-time, description: Absent while the validator is down}
-          finish_at: {type: string, format: date-time, description: Absent while the validator is down}
+          next_start_at: {type: string, format: date-time, description: 'Absent while the validator is down'}
+          finish_at: {type: string, format: date-time, description: 'Absent while the validator is down'}
           cap_resets_at: {type: string, format: date-time}
   StageResult:
     type: object
     properties:
       dry_run: {type: boolean}
-      job_id: {type: string, description: Empty for a dry run, and when every address was already in a job}
-      content_hash: {type: string, description: The sha256 of the sorted, normalised addresses}
+      job_id: {type: string, description: 'Empty for a dry run, and when every address was already in a job'}
+      content_hash: {type: string, description: 'The sha256 of the sorted, normalised addresses'}
       total_rows: {type: integer}
       new_rows: {type: integer}
       already_in_job: {type: integer}
-      already_in_crm: {type: integer, description: Left alone because the address is already a contact (existing_contacts skip)}
-      suppressed: {type: integer, description: Refused because the address is on the suppression list}
+      already_in_crm: {type: integer, description: 'Left alone because the address is already a contact (existing_contacts skip)'}
+      suppressed: {type: integer, description: 'Refused because the address is on the suppression list'}
       duplicates_in_file: {type: integer}
       unusable: {type: integer}
-      same_file_job: {type: object, description: The earlier upload with the same content hash}
+      same_file_job: {type: object, description: 'The earlier upload with the same content hash'}
       job: {$ref: '#/components/Job'}

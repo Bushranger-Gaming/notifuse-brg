@@ -2811,8 +2811,9 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		// console never holds the secret, so a blank field means "keep the stored one".
 		if req.EmailValidationSettings != nil {
 			updatedIntegration.EmailValidationSettings = req.EmailValidationSettings
-			// The unknown page policy of a group is kept by a save that does not name it.
-			updatedIntegration.EmailValidationSettings.KeepUnknownPagePolicyFrom(existingIntegration.EmailValidationSettings)
+			// What the save does not name (the settings per provider, the Microsoft limits, the
+			// control inbox) is kept as it is stored.
+			updatedIntegration.EmailValidationSettings.KeepUnnamedFrom(existingIntegration.EmailValidationSettings)
 			// Clearing the client id too is how a probe is moved off Cloudflare Access: the old
 			// secret then goes with it.
 			if req.EmailValidationSettings.AccessClientSecret == "" &&
