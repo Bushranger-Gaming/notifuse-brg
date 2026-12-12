@@ -19106,10 +19106,6 @@ msgstr "{rowCount, plural, one {# adreça llegida} other {# adreces llegides}}"
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# fila} other {# files}}"
 
-#: src/components/import_validation/BeforeYouStart.tsx:203
-msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
-msgstr "{rowsAhead, plural, one {# adreça d'una importació anterior es comprova primer.} other {# adreces d'importacions anteriors es comproven primer.}}"
-
 #: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
 msgstr "{running} en curs"
@@ -21134,10 +21130,6 @@ msgstr "No es comprova res mentre el validador estigui desactivat o sense config
 msgid "Nothing to check: {named}."
 msgstr "Res a comprovar: {named}."
 
-#: src/components/import_validation/CheckView.tsx:250
-msgid "Passed and not checked"
-msgstr "Aprovades i no comprovades"
-
 #: src/components/import_validation/CheckView.tsx:281
 msgid "Second tries are not counted in it."
 msgstr "Els segons intents no hi estan comptats."
@@ -21242,6 +21234,216 @@ msgstr "L'últim enviament ha fallat"
 #: src/components/settings/SendingHealth.tsx:58
 msgid "Sends are failing"
 msgstr "Els enviaments fallen"
+
+#: src/components/import_validation/job/SlowProviders.tsx:31
+msgid "{minutes, plural, one {{name} is asked slowly: 1 check every minute.} other {{name} is asked slowly: 1 check every # minutes.}}"
+msgstr "{minutes, plural, one {{name} es consulta a poc a poc: 1 comprovació cada minut.} other {{name} es consulta a poc a poc: 1 comprovació cada # minuts.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:35
+msgid "{name} is asked slowly: 1 check every {seconds} seconds."
+msgstr "{name} es consulta a poc a poc: 1 comprovació cada {seconds} segons."
+
+#: src/components/integrations/ProviderChoices.tsx:57
+msgid "{people, plural, one {# person is waiting for their check.} other {# people are waiting for their check.}}"
+msgstr "{people, plural, one {# persona espera la seva comprovació.} other {# persones esperen la seva comprovació.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:70
+msgid "{people, plural, one {# person is waiting. Choose Check and they are checked in the order of the file.} other {# people are waiting. Choose Check and they are checked in the order of the file.}}"
+msgstr "{people, plural, one {# persona espera. Tria Comprovar i es comprovarà en l'ordre del fitxer.} other {# persones esperen. Tria Comprovar i es comprovaran en l'ordre del fitxer.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:138
+msgid "{people, plural, one {# person is waiting.} other {# people are waiting.}}"
+msgstr "{people, plural, one {# persona espera.} other {# persones esperen.}}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:70
+msgid "{people, plural, one {# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so an email to this person can bounce.} other {# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.}}"
+msgstr "{people, plural, one {# persona en espera s'afegeix sense comprovació, a partir d'uns cinc minuts després de desactivar-ho. Les persones d'una càrrega en pausa s'afegeixen quan la represis. Ningú es comprova més endavant, així que un correu a aquesta persona pot rebotar.} other {# persones en espera s'afegeixen sense comprovació, a partir d'uns cinc minuts després de desactivar-ho. Les persones d'una càrrega en pausa s'afegeixen quan la represis. Ningú es comprova més endavant, així que els correus a algunes d'elles poden rebotar.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:151
+msgid "{people, plural, one {Switching {name} off adds # waiting person without a check} other {Switching {name} off adds # waiting people without a check}}"
+msgstr "{people, plural, one {Desactivar {name} afegeix # persona en espera sense comprovació} other {Desactivar {name} afegeix # persones en espera sense comprovació}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:192
+msgid "{rowsAhead, plural, one {# person of an earlier import is still waiting. People at the same provider are checked in that order.} other {# people of earlier imports are still waiting. People at the same provider are checked in that order.}}"
+msgstr "{rowsAhead, plural, one {# persona d'una importació anterior encara espera. Les persones del mateix proveïdor es comproven en aquest ordre.} other {# persones d'importacions anteriors encara esperen. Les persones del mateix proveïdor es comproven en aquest ordre.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:36
+msgid "{waiting, plural, one {# person is waiting for it.} other {# people are waiting for it.}}"
+msgstr "{waiting, plural, one {# persona està esperant.} other {# persones estan esperant.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:141
+msgid "A workspace owner can start them again on the page of the import."
+msgstr "Un propietari de l'espai de treball pot tornar-les a iniciar a la pàgina de la importació."
+
+#: src/components/integrations/ProviderChoices.tsx:54
+msgid "Addresses are checked before anyone is added."
+msgstr "Les adreces es comproven abans d'afegir ningú."
+
+#: src/components/integrations/ProviderChoices.tsx:46
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Check"
+msgstr "Comprovar"
+
+#: src/components/integrations/ProviderChoices.tsx:179
+msgid "Choose Pause if you only want to stop asking {name}. Then everybody waits."
+msgstr "Tria Pausar si només vols deixar de consultar {name}. Llavors tothom espera."
+
+#: src/components/integrations/ProviderChoices.tsx:171
+#: src/components/integrations/ProviderOffQuestion.tsx:67
+msgid "Counting the waiting people…"
+msgstr "Comptant les persones en espera…"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:75
+msgid "If you only want to stop asking {name}, pause it. Then everybody waits and nobody is added."
+msgstr "Si només vols deixar de consultar {name}, posa'l en pausa. Llavors tothom espera i no s'afegeix ningú."
+
+#: src/components/integrations/ProviderChoices.tsx:67
+msgid "Nobody is checked and nobody is added."
+msgstr "No es comprova ningú i no s'afegeix ningú."
+
+#: src/components/integrations/ProviderChoices.tsx:65
+msgid "Nobody is checked and nobody is added. They wait until you choose Off."
+msgstr "No es comprova ningú i no s'afegeix ningú. Esperen fins que triïs Desactivat."
+
+#: src/components/integrations/ProviderChoices.tsx:48
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Off"
+msgstr "Desactivat"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:210
+#: src/components/integrations/ProviderChoices.tsx:204
+msgid "Only workspace owners can change this."
+msgstr "Només els propietaris de l'espai de treball poden canviar això."
+
+#: src/components/integrations/ProviderChoices.tsx:43
+msgid "Outlook, Hotmail, Live, MSN and other domains with Microsoft mail"
+msgstr "Outlook, Hotmail, Live, MSN i altres dominis amb correu de Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:165
+#: src/components/integrations/ProviderOffQuestion.tsx:53
+msgid "Pause instead"
+msgstr "Pausar en lloc d'això"
+
+#: src/components/integrations/ProviderChoices.tsx:78
+msgid "People are added without a check, and are not checked later."
+msgstr "Les persones s'afegeixen sense comprovació i no es comproven més endavant."
+
+#: src/components/integrations/ProviderChoices.tsx:201
+msgid "Providers"
+msgstr "Proveïdors"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:79
+msgid "Set back to Check within five minutes, and the people still waiting are checked after all."
+msgstr "Torna a posar Comprovar abans de cinc minuts i les persones que encara esperen es comprovaran igualment."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:78
+msgid "Set back to Pause within five minutes, and the people still waiting are not added."
+msgstr "Torna a posar Pausar abans de cinc minuts i les persones que encara esperen no s'afegiran."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:50
+msgid "Switch {names} off"
+msgstr "Desactivar {names}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:40
+msgid "Switch {names} off?"
+msgstr "Desactivar {names}?"
+
+#: src/components/integrations/ProviderChoices.tsx:150
+msgid "Switching {name} off adds the waiting people without a check"
+msgstr "Desactivar {name} afegeix les persones en espera sense comprovació"
+
+#: src/components/integrations/ProviderChoices.tsx:176
+msgid "They are added about five minutes after you save, and are not checked later. People in a paused upload are added once you resume it."
+msgstr "S'afegeixen uns cinc minuts després que desis i no es comproven més endavant. Les persones d'una càrrega en pausa s'afegeixen quan la represis."
+
+#: src/components/integrations/ProviderChoices.tsx:135
+msgid "They stopped themselves on {since} ({timezone}), because too many checks got no answer."
+msgstr "Es van aturar soles el {since} ({timezone}) perquè massa comprovacions no van rebre resposta."
+
+#: src/components/integrations/ProviderChoices.tsx:136
+msgid "They stopped themselves, because too many checks got no answer."
+msgstr "Es van aturar soles perquè massa comprovacions no van rebre resposta."
+
+#: src/components/integrations/ProviderChoices.tsx:173
+msgid "We couldn't read how many people are waiting, so we can't show the number."
+msgstr "No hem pogut llegir quantes persones esperen, així que no podem mostrar el nombre."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:69
+msgid "We couldn't read how many people are waiting. All of them are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce."
+msgstr "No hem pogut llegir quantes persones esperen. Totes s'afegeixen sense comprovació, a partir d'uns cinc minuts després de desactivar-ho. Les persones d'una càrrega en pausa s'afegeixen quan la represis. Ningú es comprova més endavant, així que els correus a algunes d'elles poden rebotar."
+
+#: src/components/integrations/ProviderChoices.tsx:203
+msgid "What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked."
+msgstr "Què passa amb les adreces de Microsoft i Yahoo en una càrrega. Els altres proveïdors sempre es comproven."
+
+#: src/components/integrations/ProviderChoices.tsx:80
+msgid "Yahoo says yes to every address, so a check tells us nothing."
+msgstr "Yahoo diu que sí a totes les adreces, així que una comprovació no ens diu res."
+
+#: src/components/integrations/ProviderChoices.tsx:42
+msgid "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
+msgstr "Yahoo, Ymail, Rocketmail i altres dominis amb correu de Yahoo"
+
+#: src/components/import_validation/job/PausedProviders.tsx:29
+msgid "{people, plural, one {{name} is paused: # person of this check waits.} other {{name} is paused: # people of this check wait.}}"
+msgstr "{people, plural, one {{name} està en pausa: # persona d'aquesta comprovació espera.} other {{name} està en pausa: # persones d'aquesta comprovació esperen.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:33
+msgid "{people, plural, one {{name} is paused: # person waits.} other {{name} is paused: # people wait.}}"
+msgstr "{people, plural, one {{name} està en pausa: # persona espera.} other {{name} està en pausa: # persones esperen.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:25
+msgid "A workspace owner can set it back to Check in the Email validation settings."
+msgstr "Un propietari de l'espai de treball pot tornar a posar Comprovar als paràmetres de validació de correu."
+
+#: src/components/import_validation/job/PausedProviders.tsx:26
+msgid "They wait until a workspace owner chooses Off in the Email validation settings."
+msgstr "Esperen fins que un propietari de l'espai de treball triï Desactivat als paràmetres de validació de correu."
+
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting: provider paused"
+msgstr "En espera: proveïdor en pausa"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {Sense ritme propi: fins a # comprovació per minut.} other {Sense ritme propi: fins a # comprovacions per minut.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1 comprovació cada minut} other {1 comprovació cada # minuts}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {# persona en espera triga uns {taken} a aquest ritme.} other {# persones en espera triguen uns {taken} a aquest ritme.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "1 comprovació cada <0/> minuts"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Minuts entre dues comprovacions de Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:194
+msgid "Choose Pause if they should wait instead. Then nobody is added."
+msgstr "Tria Pausar si han d'esperar. Llavors no s'afegeix ningú."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:54
+msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+msgstr "Si han d'esperar, posa en pausa {names}. Llavors tothom espera i no s'afegeix ningú."
+
+#: src/components/integrations/MicrosoftPace.tsx:75
+msgid "Microsoft stopped answering at a faster pace on 12 December."
+msgstr "Microsoft va deixar de respondre a un ritme més ràpid el 12 de desembre."
+
+#: src/components/import_validation/BeforeYouStart.tsx:203
+msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
+msgstr "{rowsAhead, plural, one {# adreça d'una importació anterior es comprova primer.} other {# adreces d'importacions anteriors es comproven primer.}}"
+
+#: src/components/import_validation/CheckView.tsx:250
+msgid "Passed and not checked"
+msgstr "Aprovades i no comprovades"
 
 #: src/components/import_validation/LeftOutNotice.tsx:25
 msgid "{count, plural, one {# person marked as self-excluded in the archive is left out} other {# people marked as self-excluded in the archive are left out}}"

@@ -37,6 +37,17 @@ describe('the calls of Check a list and Validation status', () => {
     )
   })
 
+  it('narrows the rows to results as well, for the groups the states cannot tell apart', async () => {
+    vi.mocked(api.get).mockResolvedValue({ rows: [], next_after_id: 0 })
+
+    await listEmailValidationJobRows('ws1', 'j1', { states: ['passed'], results: ['safe', 'risky', 'delivered'] })
+    expect(api.get).toHaveBeenLastCalledWith(
+      '/api/emailValidation.jobRows?workspace_id=ws1&job_id=j1&state=passed&result=safe%2Crisky%2Cdelivered'
+    )
+    await listEmailValidationJobRows('ws1', 'j1', { results: ['not_checked'] })
+    expect(api.get).toHaveBeenLastCalledWith('/api/emailValidation.jobRows?workspace_id=ws1&job_id=j1&result=not_checked')
+  })
+
   it('asks for the first page without a cursor or a filter, and takes a missing answer as no rows', async () => {
     vi.mocked(api.get).mockResolvedValue({})
 

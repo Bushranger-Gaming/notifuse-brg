@@ -431,14 +431,19 @@ describe('NewImportPage: addresses an import already holds', () => {
     })
   })
 
-  it('counts the addresses of earlier imports that are checked first, and the rows that cannot be used', async () => {
+  it('counts the people of earlier imports that still wait, promises no order across providers, and counts the rows that cannot be used', async () => {
     listJobs.mockResolvedValue([job({ id: 'busy', state: 'running', counts: counts({ total: 500, staged: 480, unknown_retrying: 20 }) })])
     answerStage(split({ unusable: 2 }))
     renderPage()
     await chooseFile()
 
     const panel = await screen.findByTestId('this-import')
-    await waitFor(() => expect(panel).toHaveTextContent('500 addresses of earlier imports are checked first.'))
+    await waitFor(() =>
+      expect(panel).toHaveTextContent(
+        '500 people of earlier imports are still waiting. People at the same provider are checked in that order.'
+      )
+    )
+    expect(panel).not.toHaveTextContent('are checked first')
     expect(panel).toHaveTextContent('2 rows have no usable address and are rejected.')
   })
 

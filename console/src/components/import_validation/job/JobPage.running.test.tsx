@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { message } from 'antd'
-import { feedRow, feedRows, poll, runningJob } from './jobFixtures'
+import { feedRow, feedRows, poll, runningJob, stoppedLane } from './jobFixtures'
 import { calls, env, filterOption, renderPage, resetKit, stat } from './jobPageKit'
 
 vi.mock('@tanstack/react-router', async () => {
@@ -497,5 +497,168 @@ describe('why an import waits', () => {
     expect(screen.queryByTestId('notice-validator-off')).not.toBeInTheDocument()
     expect(screen.queryByTestId('notice-queued')).not.toBeInTheDocument()
     expect(screen.queryByTestId('notice-paused')).not.toBeInTheDocument()
+  })
+})
+
+/** The eta of an import with 7,451 people at Microsoft, asked once in 3 minutes, and 120 at Gmail, asked as usual. */
+const SLOW = {
+  rows_ahead: 0,
+  seconds_per_probe: 15,
+  pending_by_group: { microsoft: 7451, gmail: 120 },
+  pace_per_group: { microsoft: 1, gmail: 4 },
+  seconds_between_checks: { microsoft: 180 }
+}
+
+describe('a provider that is asked slowly', () => {
+  it('says so in one line: how slowly, and how many people wait for it', async () => {
+    renderPage(poll({ eta: SLOW }))
+
+    const line = await screen.findByTestId('slow-microsoft')
+    expect(line).toHaveTextContent('Microsoft is asked slowly: 1 check every 3 minutes. 7451 people are waiting for it.')
+    // Gmail is asked as usual: no line for it.
+    expect(screen.queryByTestId('slow-gmail')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [60, 'Microsoft is asked slowly: 1 check every minute.'],
+    [90, 'Microsoft is asked slowly: 1 check every 90 seconds.'],
+    [3600, 'Microsoft is asked slowly: 1 check every 60 minutes.']
+  ])('words %s seconds between checks as the minutes or the seconds it is', async (seconds, words) => {
+    renderPage(poll({ eta: { ...SLOW, seconds_between_checks: { microsoft: seconds } } }))
+
+    expect(await screen.findByTestId('slow-microsoft')).toHaveTextContent(words)
+  })
+
+  it('says one person in the singular', async () => {
+    renderPage(poll({ eta: { ...SLOW, pending_by_group: { microsoft: 1 } } }))
+
+    expect(await screen.findByTestId('slow-microsoft')).toHaveTextContent('1 person is waiting for it.')
+  })
+
+  it('names every slow provider with people waiting, and leaves out one nobody waits for', async () => {
+    renderPage(
+      poll({
+        eta: {
+          ...SLOW,
+          pending_by_group: { microsoft: 7451, yahoo: 0, gmail: 120 },
+          seconds_between_checks: { microsoft: 180, yahoo: 600, gmail: 120 }
+        }
+      })
+    )
+
+    expect(await screen.findByTestId('slow-microsoft')).toHaveTextContent('Microsoft is asked slowly: 1 check every 3 minutes.')
+    expect(screen.getByTestId('slow-gmail')).toHaveTextContent('Gmail is asked slowly: 1 check every 2 minutes. 120 people are waiting for it.')
+    expect(screen.queryByTestId('slow-yahoo')).not.toBeInTheDocument()
+  })
+
+  it('says nothing when no provider is slow, or the server gives no slow pace', async () => {
+    const view = renderPage(poll({ eta: { ...SLOW, seconds_between_checks: {} } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ eta: { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 7451 } } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+  })
+
+  it('says nothing while the import is paused', async () => {
+    renderPage(poll({ state: 'paused', waiting_reason: 'paused', eta: SLOW }))
+
+    await screen.findByTestId('notice-paused')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+  })
+
+  it('says nothing while the validator is off', async () => {
+    const view = renderPage(poll({ waiting_reason: 'validator_off', eta: SLOW }, { on: false }))
+    await screen.findByTestId('notice-validator-off')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ eta: SLOW }, { on: false }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+  })
+
+  it('says nothing about Microsoft while its checks are stopped: the stop has its own notice', async () => {
+    renderPage(poll({ eta: SLOW }, { microsoft_lane: stoppedLane() }))
+
+    await screen.findByTestId('notice-microsoft-stopped')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+  })
+
+  it('says nothing for an import that is over', async () => {
+    renderPage(poll({ state: 'finished', waiting_reason: undefined, eta: SLOW }))
+
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+  })
+})
+
+/** What the server says of an import whose Microsoft people wait because an owner paused Microsoft. */
+const PAUSED = { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 5400 }, paused_by_group: { microsoft: 5400 } }
+
+describe('a provider an owner paused', () => {
+  it('says so in a notice when everything left waits for it: how many, what an owner does, and where', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: PAUSED }))
+
+    const notice = await screen.findByTestId('notice-paused-microsoft')
+    expect(notice).toHaveTextContent('Microsoft is paused: 5400 people wait.')
+    expect(notice).toHaveTextContent('A workspace owner can set it back to Check in the Email validation settings.')
+    expect(within(notice).getByRole('link', { name: /Email validation settings/ })).toHaveAttribute('href', '/console/workspace/ws1/settings/integrations')
+    expect(screen.getByTestId('job-state')).toHaveTextContent('Waiting: provider paused')
+    // No time is promised for people nobody decides.
+    expect(screen.queryByText(/Expected to finish/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('notice-waiting')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('paused-microsoft')).not.toBeInTheDocument()
+  })
+
+  it('says one person in the singular', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: { ...PAUSED, paused_by_group: { microsoft: 1 } } }))
+
+    expect(await screen.findByTestId('notice-paused-microsoft')).toHaveTextContent('Microsoft is paused: 1 person waits.')
+  })
+
+  it('tells Yahoo apart: it waits until an owner chooses Off, since Yahoo has no Check', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: { ...PAUSED, paused_by_group: { yahoo: 120 } } }))
+
+    const notice = await screen.findByTestId('notice-paused-yahoo')
+    expect(notice).toHaveTextContent('Yahoo is paused: 120 people wait.')
+    expect(notice).toHaveTextContent('They wait until a workspace owner chooses Off in the Email validation settings.')
+    expect(notice).not.toHaveTextContent('Check')
+  })
+
+  it('names both providers when both are paused', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: { ...PAUSED, paused_by_group: { microsoft: 5400, yahoo: 120 } } }))
+
+    expect(await screen.findByTestId('notice-paused-microsoft')).toHaveTextContent('Microsoft is paused: 5400 people wait.')
+    expect(screen.getByTestId('notice-paused-yahoo')).toHaveTextContent('Yahoo is paused: 120 people wait.')
+  })
+
+  it('is a quiet line while other providers still go on, with no finish time promised', async () => {
+    renderPage(poll({ eta: { ...PAUSED, pending_by_group: { microsoft: 5400, gmail: 100 }, finish_at: undefined } }))
+
+    const line = await screen.findByTestId('paused-microsoft')
+    expect(line).toHaveTextContent('Microsoft is paused: 5400 people wait. A workspace owner can set it back to Check in the Email validation settings.')
+    expect(within(line).getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('notice-paused-microsoft')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Expected to finish/)).not.toBeInTheDocument()
+  })
+
+  it('says nothing for a provider nobody of this import waits at, for any other group, or for an import that is not running', async () => {
+    const view = renderPage(poll({ eta: { ...PAUSED, paused_by_group: { microsoft: 0, gmail: 9, other: 4 } } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('paused-microsoft')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('paused-gmail')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('paused-other')).not.toBeInTheDocument()
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ state: 'finished', waiting_reason: undefined, eta: PAUSED }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('paused-microsoft')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('notice-paused-microsoft')).not.toBeInTheDocument()
   })
 })

@@ -6,7 +6,7 @@ import {
   type EmailValidationRowsPage,
   type EmailValidationTotals
 } from '../../services/api/emailValidationChecks'
-import { FILTER_STATES, type RowFilter } from './checkDisplay'
+import { FILTER_RESULTS, FILTER_STATES, type RowFilter } from './checkDisplay'
 import { HISTORY_LIMIT, pollInterval, usePageVisible } from './hooks'
 
 /** How many rows one page of the results holds. */
@@ -51,7 +51,8 @@ export function useCheckRows(workspaceId: string, jobId: string, filter: RowFilt
       listEmailValidationJobRows(workspaceId, jobId, {
         afterId: pageParam as number,
         limit: ROWS_PAGE,
-        states: FILTER_STATES[filter]
+        states: FILTER_STATES[filter],
+        results: FILTER_RESULTS[filter]
       }),
     getNextPageParam: (last) => (last.rows.length >= ROWS_PAGE && last.next_after_id > 0 ? last.next_after_id : undefined),
     gcTime: 0,

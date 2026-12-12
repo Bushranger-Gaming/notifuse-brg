@@ -19106,10 +19106,6 @@ msgstr "{rowCount, plural, one {#件のアドレスを読み込みました} oth
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {#行} other {#行}}"
 
-#: src/components/import_validation/BeforeYouStart.tsx:203
-msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
-msgstr "{rowsAhead, plural, one {以前のインポートの#件のアドレスが先に検証されます。} other {以前のインポートの#件のアドレスが先に検証されます。}}"
-
 #: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
 msgstr "{running}件実行中"
@@ -21134,10 +21130,6 @@ msgstr "バリデーターがオフまたは未設定の間は、無料のルー
 msgid "Nothing to check: {named}."
 msgstr "検証するものがありません：{named}。"
 
-#: src/components/import_validation/CheckView.tsx:250
-msgid "Passed and not checked"
-msgstr "合格と未確認"
-
 #: src/components/import_validation/CheckView.tsx:281
 msgid "Second tries are not counted in it."
 msgstr "2回目の試行は含まれていません。"
@@ -21242,6 +21234,216 @@ msgstr "最後の送信に失敗しました"
 #: src/components/settings/SendingHealth.tsx:58
 msgid "Sends are failing"
 msgstr "送信に失敗しています"
+
+#: src/components/import_validation/job/SlowProviders.tsx:31
+msgid "{minutes, plural, one {{name} is asked slowly: 1 check every minute.} other {{name} is asked slowly: 1 check every # minutes.}}"
+msgstr "{minutes, plural, one {{name}はゆっくり問い合わせています：1分に1回の検証です。} other {{name}はゆっくり問い合わせています：#分に1回の検証です。}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:35
+msgid "{name} is asked slowly: 1 check every {seconds} seconds."
+msgstr "{name}はゆっくり問い合わせています：{seconds}秒に1回の検証です。"
+
+#: src/components/integrations/ProviderChoices.tsx:57
+msgid "{people, plural, one {# person is waiting for their check.} other {# people are waiting for their check.}}"
+msgstr "{people, plural, one {#人が検証を待っています。} other {#人が検証を待っています。}}"
+
+#: src/components/integrations/ProviderChoices.tsx:70
+msgid "{people, plural, one {# person is waiting. Choose Check and they are checked in the order of the file.} other {# people are waiting. Choose Check and they are checked in the order of the file.}}"
+msgstr "{people, plural, one {#人が待っています。「検証」を選ぶと、ファイルの順に検証されます。} other {#人が待っています。「検証」を選ぶと、ファイルの順に検証されます。}}"
+
+#: src/components/integrations/ProviderChoices.tsx:138
+msgid "{people, plural, one {# person is waiting.} other {# people are waiting.}}"
+msgstr "{people, plural, one {#人が待っています。} other {#人が待っています。}}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:70
+msgid "{people, plural, one {# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so an email to this person can bounce.} other {# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.}}"
+msgstr "{people, plural, one {待機中の#人は、オフにした約5分後から検証なしで追加されます。一時停止中のアップロードの人は、再開した時点で追加されます。あとから検証されることはないため、この人へのメールは不達になる可能性があります。} other {待機中の#人は、オフにした約5分後から検証なしで追加されます。一時停止中のアップロードの人は、再開した時点で追加されます。あとから検証されることはないため、一部の人へのメールは不達になる可能性があります。}}"
+
+#: src/components/integrations/ProviderChoices.tsx:151
+msgid "{people, plural, one {Switching {name} off adds # waiting person without a check} other {Switching {name} off adds # waiting people without a check}}"
+msgstr "{people, plural, one {{name}をオフにすると、待機中の#人が検証なしで追加されます} other {{name}をオフにすると、待機中の#人が検証なしで追加されます}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:192
+msgid "{rowsAhead, plural, one {# person of an earlier import is still waiting. People at the same provider are checked in that order.} other {# people of earlier imports are still waiting. People at the same provider are checked in that order.}}"
+msgstr "{rowsAhead, plural, one {以前のインポートの#人がまだ待機中です。同じプロバイダーの人は、その順に検証されます。} other {以前のインポートの#人がまだ待機中です。同じプロバイダーの人は、その順に検証されます。}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:36
+msgid "{waiting, plural, one {# person is waiting for it.} other {# people are waiting for it.}}"
+msgstr "{waiting, plural, one {#人がその検証を待っています。} other {#人がその検証を待っています。}}"
+
+#: src/components/integrations/ProviderChoices.tsx:141
+msgid "A workspace owner can start them again on the page of the import."
+msgstr "ワークスペースのオーナーは、インポートのページから再開できます。"
+
+#: src/components/integrations/ProviderChoices.tsx:54
+msgid "Addresses are checked before anyone is added."
+msgstr "アドレスは、誰かが追加される前に検証されます。"
+
+#: src/components/integrations/ProviderChoices.tsx:46
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Check"
+msgstr "検証"
+
+#: src/components/integrations/ProviderChoices.tsx:179
+msgid "Choose Pause if you only want to stop asking {name}. Then everybody waits."
+msgstr "{name}への問い合わせを止めたいだけなら、「一時停止」を選んでください。全員が待機します。"
+
+#: src/components/integrations/ProviderChoices.tsx:171
+#: src/components/integrations/ProviderOffQuestion.tsx:67
+msgid "Counting the waiting people…"
+msgstr "待機中の人数を数えています…"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:75
+msgid "If you only want to stop asking {name}, pause it. Then everybody waits and nobody is added."
+msgstr "{name}への問い合わせを止めたいだけなら、一時停止にしてください。全員が待機し、誰も追加されません。"
+
+#: src/components/integrations/ProviderChoices.tsx:67
+msgid "Nobody is checked and nobody is added."
+msgstr "誰も検証されず、誰も追加されません。"
+
+#: src/components/integrations/ProviderChoices.tsx:65
+msgid "Nobody is checked and nobody is added. They wait until you choose Off."
+msgstr "誰も検証されず、誰も追加されません。「オフ」を選ぶまで待機します。"
+
+#: src/components/integrations/ProviderChoices.tsx:48
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Off"
+msgstr "オフ"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:210
+#: src/components/integrations/ProviderChoices.tsx:204
+msgid "Only workspace owners can change this."
+msgstr "これを変更できるのはワークスペースのオーナーだけです。"
+
+#: src/components/integrations/ProviderChoices.tsx:43
+msgid "Outlook, Hotmail, Live, MSN and other domains with Microsoft mail"
+msgstr "Outlook、Hotmail、Live、MSNなど、Microsoftのメールを使うドメイン"
+
+#: src/components/integrations/ProviderChoices.tsx:165
+#: src/components/integrations/ProviderOffQuestion.tsx:53
+msgid "Pause instead"
+msgstr "代わりに一時停止"
+
+#: src/components/integrations/ProviderChoices.tsx:78
+msgid "People are added without a check, and are not checked later."
+msgstr "人は検証なしで追加され、あとから検証されることもありません。"
+
+#: src/components/integrations/ProviderChoices.tsx:201
+msgid "Providers"
+msgstr "プロバイダー"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:79
+msgid "Set back to Check within five minutes, and the people still waiting are checked after all."
+msgstr "5分以内に「検証」に戻せば、まだ待機中の人は結局検証されます。"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:78
+msgid "Set back to Pause within five minutes, and the people still waiting are not added."
+msgstr "5分以内に「一時停止」に戻せば、まだ待機中の人は追加されません。"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:50
+msgid "Switch {names} off"
+msgstr "{names}をオフにする"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:40
+msgid "Switch {names} off?"
+msgstr "{names}をオフにしますか？"
+
+#: src/components/integrations/ProviderChoices.tsx:150
+msgid "Switching {name} off adds the waiting people without a check"
+msgstr "{name}をオフにすると、待機中の人が検証なしで追加されます"
+
+#: src/components/integrations/ProviderChoices.tsx:176
+msgid "They are added about five minutes after you save, and are not checked later. People in a paused upload are added once you resume it."
+msgstr "保存の約5分後に追加され、あとから検証されることはありません。一時停止中のアップロードの人は、再開した時点で追加されます。"
+
+#: src/components/integrations/ProviderChoices.tsx:135
+msgid "They stopped themselves on {since} ({timezone}), because too many checks got no answer."
+msgstr "検証に応答がないケースが多すぎたため、{since}（{timezone}）に自動的に停止しました。"
+
+#: src/components/integrations/ProviderChoices.tsx:136
+msgid "They stopped themselves, because too many checks got no answer."
+msgstr "検証に応答がないケースが多すぎたため、自動的に停止しました。"
+
+#: src/components/integrations/ProviderChoices.tsx:173
+msgid "We couldn't read how many people are waiting, so we can't show the number."
+msgstr "待機中の人数を読み取れなかったため、人数は表示できません。"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:69
+msgid "We couldn't read how many people are waiting. All of them are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce."
+msgstr "待機中の人数を読み取れませんでした。全員が、オフにした約5分後から検証なしで追加されます。一時停止中のアップロードの人は、再開した時点で追加されます。あとから検証されることはないため、一部の人へのメールは不達になる可能性があります。"
+
+#: src/components/integrations/ProviderChoices.tsx:203
+msgid "What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked."
+msgstr "アップロード内のMicrosoftとYahooのアドレスをどう扱うかを選びます。それ以外のプロバイダーは常に検証されます。"
+
+#: src/components/integrations/ProviderChoices.tsx:80
+msgid "Yahoo says yes to every address, so a check tells us nothing."
+msgstr "Yahooはどのアドレスにも「はい」と答えるため、検証しても何もわかりません。"
+
+#: src/components/integrations/ProviderChoices.tsx:42
+msgid "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
+msgstr "Yahoo、Ymail、Rocketmailなど、Yahooのメールを使うドメイン"
+
+#: src/components/import_validation/job/PausedProviders.tsx:29
+msgid "{people, plural, one {{name} is paused: # person of this check waits.} other {{name} is paused: # people of this check wait.}}"
+msgstr "{people, plural, one {{name}は一時停止中です：この検証の#人が待機しています。} other {{name}は一時停止中です：この検証の#人が待機しています。}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:33
+msgid "{people, plural, one {{name} is paused: # person waits.} other {{name} is paused: # people wait.}}"
+msgstr "{people, plural, one {{name}は一時停止中です：#人が待機しています。} other {{name}は一時停止中です：#人が待機しています。}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:25
+msgid "A workspace owner can set it back to Check in the Email validation settings."
+msgstr "ワークスペースのオーナーは、メール検証の設定で「検証」に戻せます。"
+
+#: src/components/import_validation/job/PausedProviders.tsx:26
+msgid "They wait until a workspace owner chooses Off in the Email validation settings."
+msgstr "ワークスペースのオーナーがメール検証の設定で「オフ」を選ぶまで待機します。"
+
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting: provider paused"
+msgstr "待機中：プロバイダー一時停止"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {独自のペースなし：1分あたり最大#件の検証。} other {独自のペースなし：1分あたり最大#件の検証。}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1分に1回の検証} other {#分に1回の検証}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {待機中の#人は、このペースで約{taken}かかります。} other {待機中の#人は、このペースで約{taken}かかります。}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "<0/>分に1回の検証"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Microsoftの検証の間隔（分）"
+
+#: src/components/integrations/ProviderChoices.tsx:194
+msgid "Choose Pause if they should wait instead. Then nobody is added."
+msgstr "代わりに待機させたい場合は、「一時停止」を選んでください。誰も追加されません。"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:54
+msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+msgstr "代わりに待機させたい場合は、{names}を一時停止にしてください。全員が待機し、誰も追加されません。"
+
+#: src/components/integrations/MicrosoftPace.tsx:75
+msgid "Microsoft stopped answering at a faster pace on 12 December."
+msgstr "12月12日、より速いペースでMicrosoftが応答しなくなりました。"
+
+#: src/components/import_validation/BeforeYouStart.tsx:203
+msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
+msgstr "{rowsAhead, plural, one {以前のインポートの#件のアドレスが先に検証されます。} other {以前のインポートの#件のアドレスが先に検証されます。}}"
+
+#: src/components/import_validation/CheckView.tsx:250
+msgid "Passed and not checked"
+msgstr "合格と未確認"
 
 #: src/components/import_validation/LeftOutNotice.tsx:25
 msgid "{count, plural, one {# person marked as self-excluded in the archive is left out} other {# people marked as self-excluded in the archive are left out}}"

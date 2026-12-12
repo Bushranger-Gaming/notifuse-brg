@@ -79,6 +79,8 @@ export type EmailValidationWaitingReason =
   | 'control_inbox_failed'
   // Everything left is Microsoft's and the Microsoft checks stopped themselves: an owner starts them again.
   | 'microsoft_stopped'
+  // Everything left belongs to providers an owner paused: their people wait, decided by nothing, until it is set back.
+  | 'provider_paused'
   // Every address left waits for its time (a second try, or an answer that was doubted).
   | 'waiting_for_retry'
   | (string & {})
@@ -134,10 +136,14 @@ export interface EmailValidationJobEta {
   cap_resets_at?: string | null
   /** This job's addresses still to ask, per provider group (gmail, apple, microsoft, yahoo, other). */
   pending_by_group?: Record<string, number>
-  /** Checks a minute per provider group; 0 means the group is not asked. */
+  /** Checks a minute per provider group; 0 means the group is not asked, and a group asked less than once a minute shows 1. */
   pace_per_group?: Record<string, number>
+  /** The groups asked less than once a minute, with the seconds between two checks (microsoft: 180). Only slow groups are in it. */
+  seconds_between_checks?: Record<string, number>
   /** Addresses that need no mailbox check (their provider's method is off), left out of every figure. */
   no_check?: number
+  /** This job's addresses still to decide at a provider an owner paused, per group; they wait, and no time covers them. */
+  paused_by_group?: Record<string, number>
   /** Each provider group's own part. */
   groups?: Record<string, { pending: number; pace_per_minute: number; finish_at?: string }>
 }
@@ -209,6 +215,11 @@ export interface EmailValidationStatusBlock {
   microsoft_lane?: EmailValidationLaneStop
   /** The provider groups whose answers are not trusted for now; empty when none. */
   brakes?: EmailValidationBrake[] | null
+  /**
+   * The people of running and paused uploads who still wait (staged, waiting or retry), by provider group.
+   * A group that is not in it has nobody waiting; no map at all means the server did not say.
+   */
+  waiting_by_group?: Record<string, number> | null
   /** The workspace's timezone, the one the daily count resets in. */
   timezone: string
 }
