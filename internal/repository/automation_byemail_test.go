@@ -38,7 +38,8 @@ func TestAutomationRepository_GetContactAutomationByEmail_Contract(t *testing.T)
 
 		ca, err := repo.GetContactAutomationByEmail(ctx, "ws-1", "auto-1", "ghost@example.com")
 		assert.Nil(t, ca)
-		require.EqualError(t, err, "contact automation not found for email: ghost@example.com")
+		require.ErrorIs(t, err, domain.ErrContactNotInAutomation)
+		assert.NotContains(t, err.Error(), "ghost@example.com", "the address never reaches a log")
 		assert.NotErrorIs(t, err, sql.ErrNoRows)
 	})
 
