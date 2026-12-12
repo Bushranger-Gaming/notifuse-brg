@@ -33,10 +33,10 @@ type BroadcastService struct {
 	// nightPauseRepo answers the broadcast's own night pause beside the broadcast
 	// (broadcasts.get and broadcasts.list); nil until SetNightPauseRepo, and then the
 	// fields are absent.
-	nightPauseRepo domain.NightPauseRepository
-	listService        domain.ListService
-	dataFeedFetcher    broadcast.DataFeedFetcher
-	apiEndpoint        string
+	nightPauseRepo  domain.NightPauseRepository
+	listService     domain.ListService
+	dataFeedFetcher broadcast.DataFeedFetcher
+	apiEndpoint     string
 }
 
 // NewBroadcastService creates a new broadcast service
@@ -290,9 +290,10 @@ func (s *BroadcastService) variationSenderID(ctx context.Context, workspaceID st
 	return picked, nil
 }
 
-// GetBroadcast retrieves a broadcast by ID
 // SetNightPauseRepo injects the repository the broadcast answers read their night pause
-// through. Optional; when unset the fields are simply absent from the answers.
+// through, and broadcasts.create and broadcasts.update write it with the broadcast.
+// Optional; when unset the answer fields are simply absent and a night_pause in a request
+// is refused rather than silently dropped.
 func (s *BroadcastService) SetNightPauseRepo(repo domain.NightPauseRepository) {
 	s.nightPauseRepo = repo
 }
@@ -347,6 +348,8 @@ func (s *BroadcastService) describeNightPause(ctx context.Context, workspaceID s
 	return nil
 }
 
+// GetBroadcast retrieves a broadcast by ID, with its own night pause and what is in force
+// for it beside it.
 func (s *BroadcastService) GetBroadcast(ctx context.Context, workspaceID, broadcastID string) (*domain.Broadcast, error) {
 	// Authenticate user for workspace
 	var err error

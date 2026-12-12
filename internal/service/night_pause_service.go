@@ -283,4 +283,3 @@ func workspaceHasSenderDomain(workspace *domain.Workspace, name string) bool {
 	}
 	return false
 }
-
