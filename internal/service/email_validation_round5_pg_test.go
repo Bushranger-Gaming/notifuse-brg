@@ -1,6 +1,8 @@
 package service_test
 
 import (
+	"encoding/csv"
+	"fmt"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -215,4 +218,136 @@ func TestEmailValidation_TheReportTakesOnlyRejected(t *testing.T) {
 
 	_, err = b.svc.ReportOnly(b.ctx, evWS, done.JobID, "everything", &strings.Builder{})
 	require.Error(t, err, "only the one word is known")
+}
+
+// C5: people already in the CRM and people on the suppression list are each counted apart from
+// rejected, and for every job, at every stage, total = inserted + rejected + already_in_crm +
+// suppressed + cancelled + everything still waiting (not_checked is part of inserted).
+func assertTheSum(t *testing.T, b *evBed, jobID, stage string) domain.EmailValidationCounts {
+	t.Helper()
+	status, err := b.svc.GetJob(b.ctx, evWS, jobID)
+	require.NoError(t, err)
+	c := status.Job.Counts
+	assert.Equal(t, c.Total, c.Sum(), "%s: total %d = inserted %d + rejected %d + already_in_crm %d + suppressed %d + cancelled %d + waiting (staged %d + retrying %d + approved %d)",
+		stage, c.Total, c.Inserted, c.Rejected, c.AlreadyInCRM, c.Suppressed, c.Cancelled, c.Staged, c.UnknownRetrying, c.Approved)
+	assert.Zero(t, status.Job.Rejects[domain.EmailValidationReasonSuppressed], "%s: suppressed is never a reject reason", stage)
+	assert.Zero(t, status.Job.Rejects[domain.EmailValidationReasonAlreadyContact], stage)
+	rejectedByReason := 0
+	for _, n := range status.Job.Rejects {
+		rejectedByReason += n
+	}
+	assert.Equal(t, c.Rejected, rejectedByReason, "%s: the reasons add up to rejected, nothing else", stage)
+	return c
+}
+
+func TestEmailValidationCounts_TheSumHoldsAtEveryStageOfAJob(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	hook := b.realContacts()
+	b.exec(`INSERT INTO email_suppressions (email, cause, source) VALUES ('delivered-bounced@example.test', 'bounced', 'test')`)
+	b.seedContact("delivered-known@example.test", "Known", "oldlist")
+	hook.before = func(call int) {
+		if call == 1 {
+			// While the upload runs: a player signs up, and an address lands on the suppression list.
+			b.seedContact("delivered-racer@example.test", "Signed up", "signup")
+			b.exec(`INSERT INTO email_suppressions (email, cause, source) VALUES ('delivered-late@example.test', 'bounced', 'test')`)
+		}
+	}
+	emails := []string{
+		"delivered-new1@example.test", "delivered-new2@example.test", "safe1@example.test", "risky1@example.test", "safe2@example.test",
+		"bad1@example.test", "unknown1@example.test", "onlist1@example.test",
+		"delivered-known@example.test", "delivered-bounced@example.test", "delivered-late@example.test", "delivered-racer@example.test",
+	}
+	res := b.stage(service.VerifiedStageInput{Name: "sum", ListIDs: []string{"newsletter"}, Contacts: evContacts("Uploaded", emails...)})
+	jobID := res.JobID
+
+	c := assertTheSum(t, b, jobID, "staged")
+	assert.Equal(t, len(emails), c.Total)
+	assert.Equal(t, 1, c.AlreadyInCRM, "the known contact, counted the moment it is staged")
+	assert.Equal(t, 1, c.Suppressed, "the listed address, counted the moment it is staged")
+	assert.Zero(t, c.Rejected, "neither is rejected")
+
+	// Running: after every single pass, with the job paused for a stretch in the middle.
+	for pass := 0; pass < 400; pass++ {
+		b.run(1, 30*time.Second, nil)
+		assertTheSum(t, b, jobID, fmt.Sprintf("running, pass %d", pass))
+		if pass == 3 {
+			require.NoError(t, b.svc.PauseJob(b.ctx, evWS, jobID))
+			for i := 0; i < 3; i++ {
+				b.run(1, 30*time.Second, nil)
+				assertTheSum(t, b, jobID, "paused")
+			}
+			require.NoError(t, b.svc.ResumeJob(b.ctx, evWS, jobID))
+		}
+		if b.job(jobID).State == domain.EmailValidationJobFinished {
+			break
+		}
+	}
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(jobID).State)
+
+	c = assertTheSum(t, b, jobID, "done")
+	assert.Equal(t, 3, c.Suppressed, "the one at staging, the one the rules stage found, the one at the insert")
+	assert.Equal(t, 2, c.AlreadyInCRM, "the known contact, and the one who signed up during the upload")
+	assert.Equal(t, 2, c.Rejected, "the disposable address, and the one the mail server never answered")
+	assertJobIdentity(t, b, jobID)
+	late := b.rowState(jobID, "delivered-late@example.test")
+	assert.Equal(t, domain.EmailValidationRowSkipped, late.State)
+	assert.Equal(t, "suppressed", late.Outcome)
+	racer := b.rowState(jobID, "delivered-racer@example.test")
+	assert.Equal(t, domain.EmailValidationRowSkipped, racer.State)
+	assert.Equal(t, "already in CRM", racer.Outcome)
+
+	// The report names each kind with its own outcome and keeps them out of rejected.
+	var report strings.Builder
+	_, err := b.svc.Report(b.ctx, evWS, jobID, &report)
+	require.NoError(t, err)
+	byOutcome := map[string]int{}
+	table, err := csv.NewReader(strings.NewReader(report.String())).ReadAll()
+	require.NoError(t, err)
+	for _, line := range table[1:] {
+		byOutcome[line[1]]++
+	}
+	assert.Equal(t, 3, byOutcome["suppressed"])
+	assert.Equal(t, 2, byOutcome["already in CRM"])
+	assert.Equal(t, 2, byOutcome["rejected"])
+	var onlyRejected strings.Builder
+	_, err = b.svc.ReportOnly(b.ctx, evWS, jobID, "rejected", &onlyRejected)
+	require.NoError(t, err)
+	assert.Len(t, strings.Split(strings.TrimSpace(onlyRejected.String()), "\n"), 3, "a header and the two rejected rows")
+
+	// Cancelled: part way, and again after the rows already approved were inserted.
+	cancelled := b.stage(service.VerifiedStageInput{Name: "cancelled", ListIDs: []string{"newsletter"},
+		Contacts: evContacts("Uploaded", "delivered-c1@example.test", "safe5@example.test", "safe6@example.test", "unknown2@example.test", "onlist2@example.test", "delivered-bounced@example.test", "delivered-known@example.test")})
+	assertTheSum(t, b, cancelled.JobID, "second job, staged")
+	b.run(3, 30*time.Second, nil)
+	assertTheSum(t, b, cancelled.JobID, "second job, running")
+	require.NoError(t, b.svc.CancelJob(b.ctx, evWS, cancelled.JobID))
+	cc := assertTheSum(t, b, cancelled.JobID, "cancelled")
+	assert.Positive(t, cc.Cancelled)
+	b.run(10, 30*time.Second, nil)
+	assertTheSum(t, b, cancelled.JobID, "cancelled, later")
+	assertJobIdentity(t, b, cancelled.JobID)
+
+	// A check job never inserts: the same sum, with passed in place of inserted.
+	check := b.check("sum check", "delivered-new9@example.test", "bad9@example.test", "onlist9@example.test", "safe9@example.test")
+	assertTheSum(t, b, check.JobID, "check, staged")
+	b.run(40, 30*time.Second, func() bool { return b.job(check.JobID).State == domain.EmailValidationJobFinished })
+	cd := assertTheSum(t, b, check.JobID, "check, done")
+	assert.Equal(t, 1, cd.Suppressed)
+	assert.Equal(t, 1, cd.Rejected)
+	assertJobIdentity(t, b, check.JobID)
+}
+
+// C5: an address refused for being on the suppression list still holds its place in the file: the
+// same file sent twice is recognised, and leaves no second job.
+func TestEmailValidationCounts_ASuppressedAddressStillHoldsItsPlaceInTheFile(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.realContacts()
+	b.exec(`INSERT INTO email_suppressions (email, cause, source) VALUES ('delivered-bounced@example.test', 'bounced', 'test')`)
+	emails := []string{"delivered-bounced@example.test"}
+	first := b.stage(service.VerifiedStageInput{Name: "first", ListIDs: []string{"newsletter"}, Contacts: evContacts("", emails...)})
+	require.Equal(t, 1, first.Suppressed)
+	again := b.stage(service.VerifiedStageInput{Name: "again", ListIDs: []string{"newsletter"}, Contacts: evContacts("", emails...)})
+	assert.Equal(t, 1, again.AlreadyInJob)
+	assert.Zero(t, again.Suppressed)
+	assert.Empty(t, again.JobID, "no second job")
 }

@@ -229,13 +229,18 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	counts := job["counts"].(map[string]interface{})
 	assert.Equal(t, float64(1), counts["passed"], "only the address with a delivery on record passes")
 	assert.Equal(t, float64(1), counts["skipped_delivered"])
-	assert.Equal(t, float64(3), counts["rejected"], "the disposable one, the broken one and the blocked one")
+	assert.Equal(t, float64(2), counts["rejected"], "the disposable one and the broken one: the blocked one is counted apart")
 	assert.Equal(t, float64(2), counts["unknown_retrying"])
 	assert.Equal(t, float64(1), counts["suppressed"])
 	assert.Equal(t, float64(1), counts["inserted"])
+	sum := 0.0
+	for _, key := range []string{"inserted", "rejected", "already_in_crm", "suppressed", "cancelled", "staged", "unknown_retrying", "approved"} {
+		sum += counts[key].(float64)
+	}
+	assert.Equal(t, counts["total"], sum, "total = inserted + rejected + already_in_crm + suppressed + cancelled + everything still waiting")
 	rejects := job["rejects"].(map[string]interface{})
 	assert.Equal(t, float64(1), rejects["disposable"])
-	assert.Equal(t, float64(1), rejects["suppressed"])
+	assert.Nil(t, rejects["suppressed"], "suppressed is never among the reject reasons")
 	assert.Equal(t, float64(1), rejects["syntax"], "the broken one")
 
 	// Only the passing row was inserted, subscribed, with its check result; the rejected ones are absent.
@@ -263,7 +268,7 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	assert.Contains(t, csv, known+",passed,")
 	assert.Contains(t, csv, reserved1+",pending,")
 	assert.Contains(t, csv, disposable+",rejected,The domain mailinator.com is a disposable email service,")
-	assert.Contains(t, csv, blocked+",rejected,This address hard-bounced before and stays suppressed,")
+	assert.Contains(t, csv, blocked+",suppressed,This address hard-bounced before and stays suppressed,")
 	assert.Contains(t, csv, ",suppressed,")
 
 	// Job history, the job's rows, the totals.
@@ -275,7 +280,8 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	var totals map[string]interface{}
 	require.NoError(t, json.Unmarshal(raw, &totals))
 	assert.Equal(t, float64(1), totals["skipped_delivered"])
-	assert.Equal(t, float64(3), totals["rejected"])
+	assert.Equal(t, float64(2), totals["rejected"])
+	assert.Equal(t, float64(1), totals["suppressed"], "counted apart from rejected")
 
 	// A running job's feed shows its latest decisions; a job that ended has none.
 	code, raw = e.get("/api/emailValidation.feed", map[string]string{"workspace_id": e.ws.ID, "job_id": jobID})
@@ -666,6 +672,7 @@ func TestVerifiedUpload_KnownPeopleSuppressedAddressesAndSeveralLists(t *testing
 	}
 	assert.False(t, e.contactExists(blocked))
 	_, csv := e.report(jobID)
-	assert.Contains(t, csv, known+",skipped,")
+	assert.Contains(t, csv, known+",already in CRM,")
+	assert.Contains(t, csv, blocked+",suppressed,")
 	assert.Contains(t, csv, ",already_contact,")
 }

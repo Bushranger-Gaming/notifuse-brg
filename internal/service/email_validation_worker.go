@@ -274,8 +274,9 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 			case r.Invalid():
 				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, r.ReasonCode, r.Reason
 				if r.ReasonCode == addresscheck.ReasonSuppressedBounced || r.ReasonCode == addresscheck.ReasonSuppressedComplaint {
-					// One code for the suppression list (its own counter); the cause stays in the detail.
-					d.ReasonCode, d.Detail = domain.EmailValidationReasonSuppressed, r.ReasonCode
+					// One code for the suppression list, and a counter of its own: such a row is
+					// left alone (skipped), never rejected. The cause stays in the detail.
+					d.State, d.ReasonCode, d.Detail = domain.EmailValidationRowSkipped, domain.EmailValidationReasonSuppressed, r.ReasonCode
 				}
 			case r.Status == addresscheck.StatusValid && r.Source == addresscheck.SourceDeliveryHistory:
 				// An earlier email to this address was delivered: the mailbox is known to work, no probe.

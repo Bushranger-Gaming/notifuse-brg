@@ -40,7 +40,7 @@ const emailValidationInsertChunk = 2000
 
 const emailValidationJobColumns = `id, kind, name, content_hash, list_ids, state, created_by, created_at, updated_at, finished_at,
 	total, n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_not_checked, n_rejected, n_cancelled, rejects,
-	existing_contacts, n_already_in_crm, pending_groups`
+	existing_contacts, n_already_in_crm, pending_groups, n_suppressed`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -51,7 +51,7 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 	if err := s.Scan(&job.ID, &job.Kind, &job.Name, &job.ContentHash, pq.Array(&job.ListIDs), &job.State, &job.CreatedBy,
 		&job.CreatedAt, &job.UpdatedAt, &finished,
 		&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky,
-		&job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &rejects, &job.ExistingContacts, &job.AlreadyInCRM, &pending); err != nil {
+		&job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &rejects, &job.ExistingContacts, &job.AlreadyInCRM, &pending, &job.Suppressed); err != nil {
 		return nil, err
 	}
 	if finished.Valid {
@@ -123,7 +123,7 @@ func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID,
 // matched to a job's kind: without the materialised step the planner walks every row of a big job.
 const emailValidationExistingSQL = `
 	WITH hits AS MATERIALIZED (
-		SELECT email, job_id FROM email_validation_rows WHERE email = ANY($1) AND state NOT IN ('cancelled', 'skipped')
+		SELECT email, job_id FROM email_validation_rows WHERE email = ANY($1) AND (state NOT IN ('cancelled', 'skipped') OR reason_code = 'suppressed')
 	)
 	SELECT DISTINCT h.email FROM hits h JOIN email_validation_jobs j ON j.id = h.job_id WHERE j.kind = 'upload'`
 
@@ -236,6 +236,7 @@ type rowCounts struct {
 	staged       int
 	rejected     int
 	alreadyInCRM int
+	suppressed   int
 	rejects      map[string]int
 	// pending is the staged rows per provider group.
 	pending map[string]int
@@ -308,7 +309,11 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 				counts.rejected++
 				counts.rejects[code]++
 			} else if state == domain.EmailValidationRowSkipped {
-				counts.alreadyInCRM++
+				if code == domain.EmailValidationReasonSuppressed {
+					counts.suppressed++
+				} else {
+					counts.alreadyInCRM++
+				}
 			} else {
 				counts.staged++
 				counts.pending[group]++
@@ -374,7 +379,7 @@ func (r *emailValidationRepository) createJob(ctx context.Context, workspaceID s
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("failed to commit the staged rows: %w", err)
 	}
-	return counts.staged + counts.rejected + counts.alreadyInCRM, nil
+	return counts.staged + counts.rejected + counts.alreadyInCRM + counts.suppressed, nil
 }
 
 func (r *emailValidationRepository) appendRows(ctx context.Context, workspaceID, jobID string, rows []domain.EmailValidationNewRow, rowOffset int) (int, error) {
@@ -430,7 +435,7 @@ func (r *emailValidationRepository) appendRows(ctx context.Context, workspaceID,
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	return counts.staged + counts.rejected + counts.alreadyInCRM, nil
+	return counts.staged + counts.rejected + counts.alreadyInCRM + counts.suppressed, nil
 }
 
 // stagingDay is the workspace day the rows of a staging batch are rolled up under.
@@ -458,10 +463,11 @@ func applyStagedCounts(ctx context.Context, tx *sql.Tx, jobID, kind, day string,
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_jobs SET
 			total = total + $2, n_staged = n_staged + $3, n_rejected = n_rejected + $4, n_already_in_crm = n_already_in_crm + $6,
+			n_suppressed = n_suppressed + $8,
 			rejects = `+mergeRejectsSQL+`,
 			pending_groups = `+mergePendingSQL(7)+`,
 			updated_at = NOW()
-		WHERE id = $1`, jobID, counts.staged+counts.rejected+counts.alreadyInCRM, counts.staged, counts.rejected, string(rejects), counts.alreadyInCRM, string(pendingJSON)); err != nil {
+		WHERE id = $1`, jobID, counts.staged+counts.rejected+counts.alreadyInCRM+counts.suppressed, counts.staged, counts.rejected, string(rejects), counts.alreadyInCRM, string(pendingJSON), counts.suppressed); err != nil {
 		return fmt.Errorf("failed to update the job counters: %w", err)
 	}
 	if day == "" {
@@ -473,6 +479,9 @@ func applyStagedCounts(ctx context.Context, tx *sql.Tx, jobID, kind, day string,
 	}
 	if counts.alreadyInCRM > 0 {
 		cells[rollupKey{day, kind, "already_in_crm", ""}] += counts.alreadyInCRM
+	}
+	if counts.suppressed > 0 {
+		cells[rollupKey{day, kind, "suppressed", ""}] += counts.suppressed
 	}
 	for key, n := range cells {
 		if _, err := tx.ExecContext(ctx, `
@@ -611,7 +620,7 @@ func scanEmailValidationRow(s rowScanner) (domain.EmailValidationRowView, error)
 		t := checked.Time.UTC()
 		v.CheckedAt = &t
 	}
-	v.Outcome = domain.EmailValidationOutcomeOf(v.State, v.Result)
+	v.Outcome = domain.EmailValidationOutcomeOf(v.State, v.Result, v.ReasonCode)
 	return v, nil
 }
 
@@ -810,7 +819,7 @@ type jobDeltas struct {
 	staged, waiting, retry, approved int
 	passedSafe, passedRisky, skipped int
 	notChecked                       int
-	alreadyInCRM                     int
+	alreadyInCRM, suppressed         int
 	rejected, cancelled              int
 	rejects                          map[string]int
 	// pending moves the job's undecided addresses per provider group.
@@ -991,6 +1000,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				job.rejected++
 				job.rejects[d.ReasonCode]++
 				rollup[rollupKey{d.Day, kind, "rejected", d.ReasonCode}]++
+			case domain.EmailValidationRowSkipped:
+				// Refused before any check (the suppression list): counted apart from rejected.
+				job.suppressed++
+				rollup[rollupKey{d.Day, kind, "suppressed", ""}]++
 			case domain.EmailValidationRowCancelled:
 				job.cancelled++
 			}
@@ -999,13 +1012,18 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			case domain.EmailValidationRowPassed:
 				job.approved--
 			case domain.EmailValidationRowSkipped:
-				// Passed, then found to be a contact already when it was inserted: it moves from
-				// passed to skipped, and nothing was written for it.
+				// Passed, then found to be a contact already (or on the suppression list) when it was
+				// inserted: it moves from passed to skipped, and nothing was written for it.
 				job.approved--
 				job.passed(row.Result, -1)
-				job.alreadyInCRM++
 				rollup[rollupKey{d.Day, kind, passedOutcome(row.Result), ""}]--
-				rollup[rollupKey{d.Day, kind, "already_in_crm", ""}]++
+				if d.ReasonCode == domain.EmailValidationReasonSuppressed {
+					job.suppressed++
+					rollup[rollupKey{d.Day, kind, "suppressed", ""}]++
+				} else {
+					job.alreadyInCRM++
+					rollup[rollupKey{d.Day, kind, "already_in_crm", ""}]++
+				}
 			case domain.EmailValidationRowRejected:
 				// Passed, but its contact could not be written: it moves from passed to rejected.
 				job.approved--
@@ -1032,10 +1050,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				n_staged = n_staged + $2, n_waiting = n_waiting + $3, n_retry = n_retry + $4, n_approved = n_approved + $6,
 				n_passed_safe = n_passed_safe + $7, n_passed_risky = n_passed_risky + $8, n_skipped = n_skipped + $9,
 				n_not_checked = n_not_checked + $12, n_rejected = n_rejected + $10, n_cancelled = n_cancelled + $11,
-				n_already_in_crm = n_already_in_crm + $13, pending_groups = `+mergePendingSQL(14)+`,
+				n_already_in_crm = n_already_in_crm + $13, n_suppressed = n_suppressed + $15, pending_groups = `+mergePendingSQL(14)+`,
 				rejects = `+mergeRejectsSQL4+`, updated_at = NOW()
 			WHERE id = $1`,
-			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled, d.notChecked, d.alreadyInCRM, string(pendingJSON)); err != nil {
+			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled, d.notChecked, d.alreadyInCRM, string(pendingJSON), d.suppressed); err != nil {
 			return fmt.Errorf("failed to move the job counters: %w", err)
 		}
 	}
@@ -1208,7 +1226,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 			case domain.EmailValidationInsertAlreadyContact:
 				d.State, d.ReasonCode, d.Reason, d.ClearResult = domain.EmailValidationRowSkipped, domain.EmailValidationReasonAlreadyContact, outcome.Reason, true
 			case domain.EmailValidationInsertSuppressed:
-				d.State, d.ReasonCode, d.Reason, d.ClearResult = domain.EmailValidationRowRejected, domain.EmailValidationReasonSuppressed, outcome.Reason, true
+				d.State, d.ReasonCode, d.Reason, d.ClearResult = domain.EmailValidationRowSkipped, domain.EmailValidationReasonSuppressed, outcome.Reason, true
 			default:
 				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonNotImported, outcome.Reason
 			}
@@ -1720,9 +1738,10 @@ func (r *emailValidationRepository) RecountJob(ctx context.Context, workspaceID,
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'delivered'),
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'not_checked'),
 		       COUNT(*) FILTER (WHERE state = 'rejected'), COUNT(*) FILTER (WHERE state = 'cancelled'),
-		       COUNT(*) FILTER (WHERE state = 'skipped')
+		       COUNT(*) FILTER (WHERE state = 'skipped' AND COALESCE(reason_code, '') <> 'suppressed'),
+		       COUNT(*) FILTER (WHERE state = 'skipped' AND reason_code = 'suppressed')
 		FROM email_validation_rows WHERE job_id = $1`, jobID).
-		Scan(&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky, &job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &job.AlreadyInCRM)
+		Scan(&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky, &job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &job.AlreadyInCRM, &job.Suppressed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to recount the job: %w", err)
 	}

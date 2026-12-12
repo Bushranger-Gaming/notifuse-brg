@@ -146,7 +146,7 @@ func TestEmailValidationExisting_ContactsAreLeftAloneByDefault(t *testing.T) {
 	skipped := b.rowState(res.JobID, "delivered-known1@example.test")
 	assert.Equal(t, domain.EmailValidationRowSkipped, skipped.State)
 	assert.Equal(t, domain.EmailValidationReasonAlreadyContact, skipped.ReasonCode)
-	assert.Equal(t, "skipped", skipped.Outcome)
+	assert.Equal(t, "already in CRM", skipped.Outcome)
 
 	job := b.finish(res.JobID)
 	counts = job.Counts()
@@ -181,7 +181,7 @@ func TestEmailValidationExisting_ContactsAreLeftAloneByDefault(t *testing.T) {
 	var report strings.Builder
 	_, err := b.svc.Report(b.ctx, evWS, res.JobID, &report)
 	require.NoError(t, err)
-	assert.Contains(t, report.String(), "skipped")
+	assert.Contains(t, report.String(), ",already in CRM,")
 	assert.Contains(t, report.String(), domain.EmailValidationReasonAlreadyContact)
 	again := b.stage(service.VerifiedStageInput{Name: "again", ListIDs: lists, Contacts: contacts[1:3], DryRun: true})
 	assert.Equal(t, 2, again.AlreadyInCRM)
@@ -269,17 +269,19 @@ func TestEmailValidationExisting_SuppressedAddressesAreRefusedBeforeAnyCheck(t *
 	res := b.stage(service.VerifiedStageInput{Name: "suppressed", ListIDs: lists, Contacts: evContacts("Uploaded", emails...)})
 	assert.Equal(t, 2, res.Suppressed)
 	bounced := b.rowState(res.JobID, "delivered-bounced@example.test")
-	assert.Equal(t, domain.EmailValidationRowRejected, bounced.State)
+	assert.Equal(t, domain.EmailValidationRowSkipped, bounced.State, "counted apart from rejected")
+	assert.Equal(t, "suppressed", bounced.Outcome)
 	assert.Equal(t, domain.EmailValidationReasonSuppressed, bounced.ReasonCode)
 	assert.Equal(t, domain.EmailValidationStageRules, bounced.Stage)
 
 	job := b.finish(res.JobID)
 	counts := job.Counts()
 	assert.Equal(t, 3, counts.Suppressed, "two at staging, one at the insert")
-	assert.Equal(t, 3, counts.Rejected)
+	assert.Equal(t, 0, counts.Rejected, "suppressed is not rejected")
 	assert.Equal(t, 1, counts.Inserted)
 	assert.Equal(t, 0, counts.AlreadyInCRM)
-	assert.Equal(t, map[string]int{domain.EmailValidationReasonSuppressed: 3}, job.RejectReasons)
+	assert.Empty(t, job.RejectReasons, "the reject reasons never hold suppressed")
+	assert.Equal(t, counts.Total, counts.Sum())
 	assert.Zero(t, b.probe.count(), "a suppressed address is never asked")
 	assertJobIdentity(t, b, res.JobID)
 
@@ -295,11 +297,14 @@ func TestEmailValidationExisting_SuppressedAddressesAreRefusedBeforeAnyCheck(t *
 	var report strings.Builder
 	_, err := b.svc.Report(b.ctx, evWS, res.JobID, &report)
 	require.NoError(t, err)
-	assert.Equal(t, 3, strings.Count(report.String(), ",rejected,"), "the report names each refusal")
-	assert.Contains(t, report.String(), "suppressed")
+	// Each lists with its own outcome (the word is in the outcome column and the code in the reason one).
+	assert.Equal(t, 6, strings.Count(report.String(), ",suppressed,"), "three rows, each with outcome and reason code")
+	assert.Zero(t, strings.Count(report.String(), ",rejected,"))
 	totals, err := b.svc.Totals(b.ctx, evWS, 30)
 	require.NoError(t, err)
-	assert.Equal(t, 3, totals.RejectsByReason[domain.EmailValidationReasonSuppressed])
+	assert.Equal(t, 3, totals.Suppressed)
+	assert.Zero(t, totals.Rejected)
+	assert.Empty(t, totals.RejectsByReason)
 
 	// Both modes: the same refusal in "update".
 	upd := b.stage(service.VerifiedStageInput{Name: "update", ListIDs: lists, Contacts: evContacts("Changed", "delivered-both@example.test", "delivered-bounced@example.test"), ExistingContacts: domain.ExistingContactsUpdate, ImportAllAnyway: true})
@@ -317,12 +322,15 @@ func assertJobIdentity(t *testing.T, b *evBed, jobID string) {
 	counted, err := b.repo.RecountJob(b.ctx, evWS, jobID)
 	require.NoError(t, err)
 	assert.Equal(t, counted.AlreadyInCRM, stored.AlreadyInCRM, "already in crm")
+	assert.Equal(t, counted.Suppressed, stored.Suppressed, "suppressed")
+	assert.Zero(t, stored.RejectReasons[domain.EmailValidationReasonSuppressed], "suppressed is never a reject reason")
 	assert.Equal(t, counted.Rejected, stored.Rejected, "rejected")
 	assert.Equal(t, counted.RejectReasons, stored.RejectReasons, "rejects by reason")
 	assert.Equal(t, counted.PassedSafe+counted.PassedRisky+counted.Skipped, stored.PassedSafe+stored.PassedRisky+stored.Skipped, "passed")
 	assert.Equal(t, counted.Approved, stored.Approved, "approved")
-	sum := stored.Staged + stored.Waiting + stored.Retry + stored.PassedSafe + stored.PassedRisky + stored.Skipped + stored.NotChecked + stored.Rejected + stored.AlreadyInCRM + stored.Cancelled
+	sum := stored.Staged + stored.Waiting + stored.Retry + stored.PassedSafe + stored.PassedRisky + stored.Skipped + stored.NotChecked + stored.Rejected + stored.AlreadyInCRM + stored.Suppressed + stored.Cancelled
 	assert.Equal(t, stored.Total, sum, "every row of the job is in exactly one counter")
+	assert.Equal(t, stored.Total, stored.Counts().Sum(), "and the counts the page shows add up to the total")
 }
 
 // ---- several lists, one step -----------------------------------------------------------------------

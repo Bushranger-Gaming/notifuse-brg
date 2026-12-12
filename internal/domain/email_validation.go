@@ -137,8 +137,10 @@ const (
 	EmailValidationRowPassed = "passed"
 	// EmailValidationRowRejected: decided reject.
 	EmailValidationRowRejected = "rejected"
-	// EmailValidationRowSkipped: the address is already a contact of the workspace: not checked,
-	// not added to the job's lists, not changed in any field (reason code already_contact).
+	// EmailValidationRowSkipped: an address left alone and counted apart from rejected: it is
+	// already a contact of the workspace (reason code already_contact: not checked, not added to
+	// the job's lists, not changed in any field), or it is on the suppression list (reason code
+	// suppressed: refused before any check, whatever existing_contacts says).
 	EmailValidationRowSkipped = "skipped"
 	// EmailValidationRowCancelled: the job was cancelled before the address was decided.
 	EmailValidationRowCancelled = "cancelled"
@@ -225,6 +227,8 @@ type EmailValidationJob struct {
 	Rejected      int
 	Cancelled     int
 	AlreadyInCRM  int
+	// Suppressed is the addresses on the suppression list (row state skipped, reason suppressed).
+	Suppressed    int
 	RejectReasons map[string]int
 	// PendingGroups is the job's undecided addresses (staged, waiting, retry) per provider group.
 	PendingGroups map[string]int
@@ -262,9 +266,19 @@ type EmailValidationCounts struct {
 	// AlreadyInCRM: addresses that were already contacts of the workspace, left alone (not
 	// checked, not added to the lists, not changed). Not part of Checked or Passed.
 	AlreadyInCRM int `json:"already_in_crm"`
-	// Suppressed: addresses on the suppression list, refused before any check. They are inside
-	// Rejected too (reason code suppressed).
+	// Suppressed: addresses on the suppression list, refused before any check. Counted apart:
+	// never inside Rejected, and never among its reasons.
 	Suppressed int `json:"suppressed"`
+	// Approved: decided to pass and waiting to be inserted (uploads). Neither inserted yet nor
+	// still to be checked, so it has its own place in the sum below.
+	Approved int `json:"approved"`
+}
+
+// Sum is every address of the job by what became of it: Inserted + Rejected + AlreadyInCRM +
+// Suppressed + Cancelled + everything still waiting (Staged, UnknownRetrying and Approved). It
+// equals Total at every stage of a job, and NotChecked is part of Inserted.
+func (c EmailValidationCounts) Sum() int {
+	return c.Inserted + c.Rejected + c.AlreadyInCRM + c.Suppressed + c.Cancelled + c.Staged + c.UnknownRetrying + c.Approved
 }
 
 // Counts reads the job's counters.
@@ -284,7 +298,8 @@ func (j *EmailValidationJob) Counts() EmailValidationCounts {
 		Cancelled:        j.Cancelled,
 		Inserted:         passed + j.NotChecked - j.Approved,
 		AlreadyInCRM:     j.AlreadyInCRM,
-		Suppressed:       j.RejectReasons[EmailValidationReasonSuppressed],
+		Suppressed:       j.Suppressed,
+		Approved:         j.Approved,
 	}
 }
 
@@ -411,7 +426,7 @@ type EmailValidationRowView struct {
 
 // OutcomeOf is the outcome word of a row in the report and the feed: passed, rejected, or
 // pending / cancelled while it is undecided; a row added without a check is "added, not checked".
-func EmailValidationOutcomeOf(state, result string) string {
+func EmailValidationOutcomeOf(state, result, reasonCode string) string {
 	if (state == EmailValidationRowPassed || state == EmailValidationRowApproved) && result == EmailValidationResultNotChecked {
 		return "added, not checked"
 	}
@@ -421,7 +436,11 @@ func EmailValidationOutcomeOf(state, result string) string {
 	case EmailValidationRowRejected:
 		return "rejected"
 	case EmailValidationRowSkipped:
-		return "skipped"
+		// Each of the two kinds of skipped row has its own outcome word.
+		if reasonCode == EmailValidationReasonSuppressed {
+			return "suppressed"
+		}
+		return "already in CRM"
 	case EmailValidationRowCancelled:
 		return "cancelled"
 	default:
@@ -508,7 +527,10 @@ type EmailValidationTotals struct {
 	NotChecked       int `json:"not_checked"`
 	// AlreadyInCRM counts the addresses left alone because they were contacts already.
 	AlreadyInCRM int `json:"already_in_crm"`
-	Rejected     int `json:"rejected"`
+	// Suppressed counts the addresses refused because they are on the suppression list; they are
+	// not part of Rejected, nor of its reasons.
+	Suppressed int `json:"suppressed"`
+	Rejected   int `json:"rejected"`
 	// RejectsByReason maps a reason code to its count.
 	RejectsByReason map[string]int `json:"rejects_by_reason"`
 	// ByDay is one entry per day with anything checked, newest first.
@@ -523,6 +545,7 @@ type EmailValidationDayTotals struct {
 	SkippedDelivered int    `json:"skipped_delivered"`
 	NotChecked       int    `json:"not_checked"`
 	AlreadyInCRM     int    `json:"already_in_crm"`
+	Suppressed       int    `json:"suppressed"`
 	Rejected         int    `json:"rejected"`
 }
 

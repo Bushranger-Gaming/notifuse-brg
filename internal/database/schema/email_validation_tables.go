@@ -90,9 +90,12 @@ func EmailValidationTableDefinitions() []string {
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_feed ON email_validation_rows (job_id, checked_at DESC, id DESC) WHERE checked_at IS NOT NULL`,
 		// The duplicate check at staging: is this address already in a job. A row that was left
 		// alone because the address is already a contact (skipped) does not hold the address: it
-		// was never staged for a check.
+		// was never staged for a check. One refused because it is on the suppression list (also
+		// skipped, reason code suppressed) does hold it, so the same file sent twice leaves no
+		// second job.
 		`DROP INDEX IF EXISTS idx_email_validation_rows_email`,
-		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_email_held ON email_validation_rows (email) WHERE state NOT IN ('cancelled', 'skipped')`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_email_held`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_email_hold ON email_validation_rows (email) WHERE state NOT IN ('cancelled', 'skipped') OR reason_code = 'suppressed'`,
 		`CREATE TABLE IF NOT EXISTS email_validation_state (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	day DATE,
@@ -146,6 +149,9 @@ func EmailValidationTableDefinitions() []string {
 		// new state.
 		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS existing_contacts TEXT NOT NULL DEFAULT 'skip'`,
 		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_already_in_crm INTEGER NOT NULL DEFAULT 0`,
+		// Round 5: the addresses on the suppression list are counted apart from rejected, like the
+		// contacts already in the CRM: row state skipped, reason code suppressed, this counter.
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_suppressed INTEGER NOT NULL DEFAULT 0`,
 		// The undecided addresses of the job per provider group (staged, waiting and retry rows),
 		// kept with the other counters so the ETA of a job is served from this row and never from
 		// a count over its rows. A staged row carries the group its domain name tells; the rules

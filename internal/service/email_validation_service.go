@@ -540,7 +540,8 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 		case row.RejectedCode != "":
 			result.Unusable++
 		case suppressed[row.Email] != "":
-			row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonSuppressed, suppressionReason(suppressed[row.Email])
+			// Left alone and counted apart from rejected, like a contact already in the CRM.
+			row.SkippedCode, row.SkippedReason, row.Contact = domain.EmailValidationReasonSuppressed, suppressionReason(suppressed[row.Email]), nil
 			result.Suppressed++
 		case mode == domain.ExistingContactsSkip && kind == domain.EmailValidationJobUpload && hasKey(knownContacts, row.Email):
 			row.SkippedCode, row.SkippedReason, row.Contact = domain.EmailValidationReasonAlreadyContact, alreadyContactReason, nil
@@ -1344,6 +1345,9 @@ func (s *EmailValidationService) Totals(ctx context.Context, workspaceID string,
 		case "already_in_crm":
 			totals.AlreadyInCRM += cell.N
 			day.AlreadyInCRM += cell.N
+		case "suppressed":
+			totals.Suppressed += cell.N
+			day.Suppressed += cell.N
 		case "rejected":
 			totals.Rejected += cell.N
 			day.Rejected += cell.N

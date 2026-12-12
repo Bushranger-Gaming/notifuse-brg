@@ -62,6 +62,10 @@ func (c *evChecker) CheckEmailsWith(_ context.Context, _ string, emails []string
 			r = addresscheck.Result{Email: email, Status: addresscheck.StatusValid, Source: addresscheck.SourceDeliveryHistory}
 		case strings.HasPrefix(email, "bad"):
 			r = addresscheck.Result{Email: email, Status: addresscheck.StatusInvalid, ReasonCode: addresscheck.ReasonDisposable, Reason: "The domain is a disposable email service", Source: addresscheck.SourceImportRules}
+		case strings.HasPrefix(email, "onlist"):
+			// On the suppression list, which the rules stage reads at its own turn (a check job
+			// looks nothing up at staging).
+			r = addresscheck.Result{Email: email, Status: addresscheck.StatusInvalid, ReasonCode: addresscheck.ReasonSuppressedBounced, Reason: "on the suppression list", Source: addresscheck.SourceImportRules}
 		case strings.HasPrefix(email, "slip"):
 			r.Suggestion = strings.Replace(email, "@example.test", "@gmail.com", 1)
 		}
