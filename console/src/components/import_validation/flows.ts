@@ -50,7 +50,10 @@ export function flowsForImport(
     let certain = false
     switch (trigger.event_kind) {
       case 'list.subscribed':
-        if (chosen) (kind = 'joins_list'), (certain = true)
+        if (chosen) {
+          kind = 'joins_list'
+          certain = true
+        }
         break
       case 'contact.created':
         kind = 'contact_created'

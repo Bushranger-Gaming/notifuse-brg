@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Modal, Select, message } from 'antd'
+import { App, Modal, Select, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { ArrowLeft } from 'lucide-react'
@@ -51,6 +51,9 @@ export function NewImportPage() {
   const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId' })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  // The hook, not the static Modal: the confirmation then wears the console's theme.
+  const { modal: appModal } = App.useApp()
+  const confirm = typeof appModal.confirm === 'function' ? appModal.confirm : Modal.confirm
   const { workspaces } = useAuth()
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId)
   const timezone = useWorkspaceTimezone(workspaceId)
@@ -143,6 +146,7 @@ export function NewImportPage() {
   const updatesExisting = mode === 'warm' || existing === 'update'
   const flows = flowsQuery.data ? flowsForImport(flowsQuery.data, listIds, { updatesExisting }) : null
   const flowsFailed = flowsQuery.isError
+  const several = listIds.length > 1
   const listNames = new Map((lists ?? []).map((list) => [list.id, list.name]))
 
   // The server's words about a failed test, said in plain words; what it said stays with the server.
@@ -227,7 +231,7 @@ export function NewImportPage() {
     }
     const starts = flows.starts.map((flow) => flow.name).join(', ')
     const names = flows.mayStart.map((flow) => flow.name).join(', ')
-    Modal.confirm({
+    confirm({
       title: t`Start this import?`,
       width: 520,
       content: (
@@ -350,7 +354,9 @@ export function NewImportPage() {
                 {t`Add to list`}
               </h2>
               <p className="!m-0 text-xs leading-[18px] text-[#5f6775]">
-                {t`Contacts that pass are added to this list. Rejected addresses are not added anywhere.`}
+                {several
+                  ? t`Contacts that pass are added to these lists. Rejected addresses are not added anywhere.`
+                  : t`Contacts that pass are added to this list. Rejected addresses are not added anywhere.`}
               </p>
             </div>
             <Select
@@ -379,7 +385,7 @@ export function NewImportPage() {
             onConfirmedBlindChange={setBlindConfirmed}
           />
 
-          {mode === 'cold' ? <ExistingContactsChoice value={existing} onChange={setExisting} /> : null}
+          {mode === 'cold' ? <ExistingContactsChoice value={existing} onChange={setExisting} several={several} /> : null}
 
           {file && !problem ? (
             <section className="flex flex-col gap-3" aria-labelledby="import-match-heading">
@@ -399,7 +405,7 @@ export function NewImportPage() {
             <h2 id="import-mode-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
               {t`How to check the addresses`}
             </h2>
-            <ModeCards mode={mode} onChange={setMode} />
+            <ModeCards mode={mode} onChange={setMode} several={several} />
           </section>
         </div>
 

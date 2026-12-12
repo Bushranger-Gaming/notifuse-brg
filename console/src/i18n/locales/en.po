@@ -91,27 +91,27 @@ msgid "{0, plural, one {# contact} other {# contacts}}"
 msgstr "{0, plural, one {# contact} other {# contacts}}"
 
 #. placeholder {0}: jobs.length
-#: src/components/import_validation/ImportsTab.tsx:493
+#: src/components/import_validation/ImportsTab.tsx:495
 msgid "{0, plural, one {# import} other {# imports}}"
 msgstr "{0, plural, one {# import} other {# imports}}"
 
 #. placeholder {0}: split.already_in_crm ?? 0
-#: src/components/import_validation/BeforeYouStart.tsx:207
+#: src/components/import_validation/BeforeYouStart.tsx:212
 msgid "{0, plural, one {# person is already in the CRM and is skipped.} other {# people are already in the CRM and are skipped.}}"
 msgstr "{0, plural, one {# person is already in the CRM and is skipped.} other {# people are already in the CRM and are skipped.}}"
 
 #. placeholder {0}: split.already_in_crm ?? 0
-#: src/components/import_validation/BeforeYouStart.tsx:211
+#: src/components/import_validation/BeforeYouStart.tsx:216
 msgid "{0, plural, one {# person is already in the CRM and is updated.} other {# people are already in the CRM and are updated.}}"
 msgstr "{0, plural, one {# person is already in the CRM and is updated.} other {# people are already in the CRM and are updated.}}"
 
 #. placeholder {0}: split.suppressed ?? 0
-#: src/components/import_validation/BeforeYouStart.tsx:219
+#: src/components/import_validation/BeforeYouStart.tsx:224
 msgid "{0, plural, one {# person is suppressed and is refused before any check.} other {# people are suppressed and are refused before any check.}}"
 msgstr "{0, plural, one {# person is suppressed and is refused before any check.} other {# people are suppressed and are refused before any check.}}"
 
 #. placeholder {0}: split.unusable
-#: src/components/import_validation/BeforeYouStart.tsx:227
+#: src/components/import_validation/BeforeYouStart.tsx:232
 msgid "{0, plural, one {# row has no usable address and is rejected.} other {# rows have no usable address and are rejected.}}"
 msgstr "{0, plural, one {# row has no usable address and is rejected.} other {# rows have no usable address and are rejected.}}"
 
@@ -450,8 +450,8 @@ msgstr "{days} d {hours} h"
 msgid "{done, plural, one {Contact re-enabled on # list} other {Contact re-enabled on # lists}}"
 msgstr "{done, plural, one {Contact re-enabled on # list} other {Contact re-enabled on # lists}}"
 
-#: src/components/import_validation/ImportsTab.tsx:318
-#: src/components/import_validation/ImportsTab.tsx:371
+#: src/components/import_validation/ImportsTab.tsx:320
+#: src/components/import_validation/ImportsTab.tsx:373
 msgid "{elapsed} so far"
 msgstr "{elapsed} so far"
 
@@ -496,7 +496,7 @@ msgid "{jobName} has the same content as an import started on {when}."
 msgstr "{jobName} has the same content as an import started on {when}."
 
 #: src/components/import_validation/ImportsTab.tsx:137
-#: src/components/import_validation/ImportsTab.tsx:393
+#: src/components/import_validation/ImportsTab.tsx:395
 msgid "{kept} kept in the list"
 msgstr "{kept} kept in the list"
 
@@ -626,11 +626,11 @@ msgstr "{rowCount, plural, one {# address read} other {# addresses read}}"
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# row} other {# rows}}"
 
-#: src/components/import_validation/BeforeYouStart.tsx:198
+#: src/components/import_validation/BeforeYouStart.tsx:203
 msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
 msgstr "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
 
-#: src/components/import_validation/ImportsTab.tsx:500
+#: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
 msgstr "{running} running"
 
@@ -658,11 +658,11 @@ msgstr "{selectedCount, plural, one {This will permanently delete # contact. Thi
 msgid "{share}% tracked"
 msgstr "{share}% tracked"
 
-#: src/components/import_validation/BeforeYouStart.tsx:191
+#: src/components/import_validation/BeforeYouStart.tsx:196
 msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
 msgstr "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
 
-#: src/components/import_validation/NewImportPage.tsx:291
+#: src/components/import_validation/NewImportPage.tsx:295
 msgid "{toStage, plural, one {Start import (# address)} other {Start import (# addresses)}}"
 msgstr "{toStage, plural, one {Start import (# address)} other {Start import (# addresses)}}"
 
@@ -1290,8 +1290,8 @@ msgstr "Add tier"
 
 #: src/components/contacts/BulkActionsBar.tsx:92
 #: src/components/contacts/BulkActionsBar.tsx:134
-#: src/components/import_validation/NewImportPage.tsx:350
-#: src/components/import_validation/NewImportPage.tsx:360
+#: src/components/import_validation/NewImportPage.tsx:354
+#: src/components/import_validation/NewImportPage.tsx:366
 #: src/pages/ContactsPage.tsx:312
 msgid "Add to list"
 msgstr "Add to list"
@@ -1344,7 +1344,7 @@ msgstr "Addresses"
 msgid "Addresses already in an import"
 msgstr "Addresses already in an import"
 
-#: src/components/import_validation/ImportsTab.tsx:530
+#: src/components/import_validation/ImportsTab.tsx:532
 msgid "Addresses are never listed here. Totals and reasons only; the full report and the rejected file are downloads. A running import shows its addresses in its live feed."
 msgstr "Addresses are never listed here. Totals and reasons only; the full report and the rejected file are downloads. A running import shows its addresses in its live feed."
 
@@ -1352,7 +1352,7 @@ msgstr "Addresses are never listed here. Totals and reasons only; the full repor
 msgid "Adds a signed identity to the links of tracked emails, so a recipient who clicks one is recognised on landing without any code on your site. Their visit is then tied to their contact record — timeline entries, goals and automation enrolments. Unlike identify(), which your own server calls, this one is minted by Notifuse for every recipient of every tracked send, which is why it is off by default."
 msgstr "Adds a signed identity to the links of tracked emails, so a recipient who clicks one is recognised on landing without any code on your site. Their visit is then tied to their contact record — timeline entries, goals and automation enrolments. Unlike identify(), which your own server calls, this one is minted by Notifuse for every recipient of every tracked send, which is why it is off by default."
 
-#: src/components/import_validation/ModeCards.tsx:103
+#: src/components/import_validation/ModeCards.tsx:107
 msgid "Adds every row as it does today, with no checks. Use it for people who signed up or already got mail from you."
 msgstr "Adds every row as it does today, with no checks. Use it for people who signed up or already got mail from you."
 
@@ -1525,7 +1525,7 @@ msgstr "Allowed domains"
 msgid "Allowed email domains"
 msgstr "Allowed email domains"
 
-#: src/components/import_validation/ModeCards.tsx:77
+#: src/components/import_validation/ModeCards.tsx:81
 msgid "Already delivered"
 msgstr "Already delivered"
 
@@ -1533,8 +1533,8 @@ msgstr "Already delivered"
 msgid "Already delivered addresses skip the probe; the rest are checked again."
 msgstr "Already delivered addresses skip the probe; the rest are checked again."
 
-#: src/components/import_validation/ImportsTab.tsx:212
-#: src/components/import_validation/ImportsTab.tsx:416
+#: src/components/import_validation/ImportsTab.tsx:214
+#: src/components/import_validation/ImportsTab.tsx:418
 msgid "Already in CRM"
 msgstr "Already in CRM"
 
@@ -1588,7 +1588,7 @@ msgstr "An address that is not a contact yet becomes one, carrying the country, 
 msgid "An address the probe could not judge is tried once more after this long (30 to 1440)"
 msgstr "An address the probe could not judge is tried once more after this long (30 to 1440)"
 
-#: src/components/import_validation/ModeCards.tsx:78
+#: src/components/import_validation/ModeCards.tsx:82
 msgid "An address with a past delivery skips the probe and passes."
 msgstr "An address with a past delivery skips the probe and passes."
 
@@ -2337,8 +2337,8 @@ msgstr "before date"
 msgid "Before User Created Hook"
 msgstr "Before User Created Hook"
 
-#: src/components/import_validation/BeforeYouStart.tsx:157
-#: src/components/import_validation/BeforeYouStart.tsx:161
+#: src/components/import_validation/BeforeYouStart.tsx:162
+#: src/components/import_validation/BeforeYouStart.tsx:166
 msgid "Before you start"
 msgstr "Before you start"
 
@@ -2834,7 +2834,7 @@ msgstr "Button Size"
 msgid "Buy a licence"
 msgstr "Buy a licence"
 
-#: src/components/import_validation/ImportsTab.tsx:259
+#: src/components/import_validation/ImportsTab.tsx:261
 msgid "By"
 msgstr "By"
 
@@ -2903,7 +2903,7 @@ msgstr "Campaigns"
 #: src/components/file_manager/fileManager.tsx:959
 #: src/components/file_manager/fileManager.tsx:1027
 #: src/components/file_manager/fileManager.tsx:1137
-#: src/components/import_validation/NewImportPage.tsx:248
+#: src/components/import_validation/NewImportPage.tsx:252
 #: src/components/segment/button_upsert.tsx:418
 #: src/components/segment/input_dimension_filters.tsx:179
 #: src/components/segment/input_event_property_filters.tsx:130
@@ -3188,11 +3188,15 @@ msgstr "Check a list is coming next"
 msgid "Check for Updates"
 msgstr "Check for Updates"
 
+#: src/components/import_validation/BeforeYouStart.tsx:154
+msgid "Check its address in Email validation settings, or choose Warm / known to add the addresses without checks."
+msgstr "Check its address in Email validation settings, or choose Warm / known to add the addresses without checks."
+
 #: src/components/contacts/EmailCheck.tsx:99
 msgid "Checked {checkedAt}"
 msgstr "Checked {checkedAt}"
 
-#: src/components/import_validation/NewImportPage.tsx:271
+#: src/components/import_validation/NewImportPage.tsx:275
 msgid "Checking the file against earlier imports."
 msgstr "Checking the file against earlier imports."
 
@@ -3201,15 +3205,15 @@ msgstr "Checking the file against earlier imports."
 msgid "Checking the validator"
 msgstr "Checking the validator"
 
-#: src/components/import_validation/NewImportPage.tsx:268
+#: src/components/import_validation/NewImportPage.tsx:272
 msgid "Checking the validator."
 msgstr "Checking the validator."
 
-#: src/components/import_validation/NewImportPage.tsx:258
+#: src/components/import_validation/NewImportPage.tsx:262
 msgid "Choose a file or paste addresses to start."
 msgstr "Choose a file or paste addresses to start."
 
-#: src/components/import_validation/NewImportPage.tsx:361
+#: src/components/import_validation/NewImportPage.tsx:367
 msgid "Choose a list"
 msgstr "Choose a list"
 
@@ -3467,21 +3471,21 @@ msgstr "Code (MJML)"
 msgid "Code Editor"
 msgstr "Code Editor"
 
-#: src/components/import_validation/ImportsTab.tsx:307
-#: src/components/import_validation/ImportsTab.tsx:403
-#: src/components/import_validation/ModeCards.tsx:54
+#: src/components/import_validation/ImportsTab.tsx:309
+#: src/components/import_validation/ImportsTab.tsx:405
+#: src/components/import_validation/ModeCards.tsx:56
 msgid "Cold (verified)"
 msgstr "Cold (verified)"
 
-#: src/components/import_validation/BeforeYouStart.tsx:146
+#: src/components/import_validation/BeforeYouStart.tsx:149
 msgid "Cold (verified) cannot start: no email validation is set up"
 msgstr "Cold (verified) cannot start: no email validation is set up"
 
-#: src/components/import_validation/BeforeYouStart.tsx:149
+#: src/components/import_validation/BeforeYouStart.tsx:153
 msgid "Cold (verified) cannot start: Reacher did not answer the last test"
 msgstr "Cold (verified) cannot start: Reacher did not answer the last test"
 
-#: src/components/import_validation/BeforeYouStart.tsx:143
+#: src/components/import_validation/BeforeYouStart.tsx:145
 msgid "Cold (verified) cannot start: the validator is switched off"
 msgstr "Cold (verified) cannot start: the validator is switched off"
 
@@ -3761,7 +3765,7 @@ msgstr "Confirm"
 msgid "Confirm a contact exists and list everything it is subscribed to (also needs Lists read)"
 msgstr "Confirm a contact exists and list everything it is subscribed to (also needs Lists read)"
 
-#: src/components/import_validation/NewImportPage.tsx:286
+#: src/components/import_validation/NewImportPage.tsx:290
 msgid "Confirm above that you want to start without seeing the flows."
 msgstr "Confirm above that you want to start without seeing the flows."
 
@@ -3923,7 +3927,11 @@ msgstr "Contacts matching these conditions follow the 'Yes' path. Others follow 
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 
-#: src/components/import_validation/NewImportPage.tsx:353
+#: src/components/import_validation/NewImportPage.tsx:358
+msgid "Contacts that pass are added to these lists. Rejected addresses are not added anywhere."
+msgstr "Contacts that pass are added to these lists. Rejected addresses are not added anywhere."
+
+#: src/components/import_validation/NewImportPage.tsx:359
 msgid "Contacts that pass are added to this list. Rejected addresses are not added anywhere."
 msgstr "Contacts that pass are added to this list. Rejected addresses are not added anywhere."
 
@@ -5354,7 +5362,7 @@ msgstr "Description when shared on social media (og:description)"
 msgid "Desktop view (100%)"
 msgstr "Desktop view (100%)"
 
-#: src/components/import_validation/BeforeYouStart.tsx:176
+#: src/components/import_validation/BeforeYouStart.tsx:181
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:180
 msgid "Details"
 msgstr "Details"
@@ -5583,11 +5591,11 @@ msgstr "Download failed emails (.csv)"
 msgid "Download file"
 msgstr "Download file"
 
-#: src/components/import_validation/ImportsTab.tsx:161
+#: src/components/import_validation/ImportsTab.tsx:163
 msgid "Download the partial report of {name}"
 msgstr "Download the partial report of {name}"
 
-#: src/components/import_validation/ImportsTab.tsx:161
+#: src/components/import_validation/ImportsTab.tsx:163
 msgid "Download the report of {name}"
 msgstr "Download the report of {name}"
 
@@ -5621,7 +5629,7 @@ msgstr "Drag to move this block in the tree"
 msgid "Drop files here to upload"
 msgstr "Drop files here to upload"
 
-#: src/components/import_validation/ImportsTab.tsx:271
+#: src/components/import_validation/ImportsTab.tsx:273
 msgid "Duration"
 msgstr "Duration"
 
@@ -6173,7 +6181,7 @@ msgstr "Email validation"
 msgid "Email validation integration saved successfully"
 msgstr "Email validation integration saved successfully"
 
-#: src/components/import_validation/BeforeYouStart.tsx:182
+#: src/components/import_validation/BeforeYouStart.tsx:187
 msgid "Email validation settings"
 msgstr "Email validation settings"
 
@@ -6697,13 +6705,17 @@ msgstr "Events"
 msgid "Every \"set\" operation needs a value"
 msgstr "Every \"set\" operation needs a value"
 
-#: src/components/import_validation/NewImportPage.tsx:277
+#: src/components/import_validation/NewImportPage.tsx:281
 msgid "Every address is already in an import. Choose Import all anyway to check them again."
 msgstr "Every address is already in an import. Choose Import all anyway to check them again."
 
-#: src/components/import_validation/ModeCards.tsx:56
+#: src/components/import_validation/ModeCards.tsx:60
 msgid "Every address is checked before it goes into the list. Slower: it runs at the validator's pace."
 msgstr "Every address is checked before it goes into the list. Slower: it runs at the validator's pace."
+
+#: src/components/import_validation/ModeCards.tsx:59
+msgid "Every address is checked before it goes into the lists. Slower: it runs at the validator's pace."
+msgstr "Every address is checked before it goes into the lists. Slower: it runs at the validator's pace."
 
 #: src/components/settings/WebAnalyticsSettings.tsx:266
 msgid "Every domain"
@@ -7518,7 +7530,7 @@ msgstr "field: {0}"
 
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1166
 #: src/components/import_validation/ImportFileStep.tsx:115
-#: src/components/import_validation/ImportsTab.tsx:256
+#: src/components/import_validation/ImportsTab.tsx:258
 msgid "File"
 msgstr "File"
 
@@ -7677,7 +7689,7 @@ msgstr "First values"
 msgid "Fix the endpoint, then switch this webhook back on to resume deliveries."
 msgstr "Fix the endpoint, then switch this webhook back on to resume deliveries."
 
-#: src/components/import_validation/NewImportPage.tsx:261
+#: src/components/import_validation/NewImportPage.tsx:265
 msgid "Fix the file above to start."
 msgstr "Fix the file above to start."
 
@@ -7811,7 +7823,7 @@ msgstr "Found {0} email addresses"
 msgid "Found unsaved changes from {0}"
 msgstr "Found unsaved changes from {0}"
 
-#: src/components/import_validation/ModeCards.tsx:68
+#: src/components/import_validation/ModeCards.tsx:72
 msgid "Free rules"
 msgstr "Free rules"
 
@@ -8277,8 +8289,8 @@ msgstr "How long to wait before proceeding to the next step"
 msgid "How many soft bounces within the window make a contact count as bounced."
 msgstr "How many soft bounces within the window make a contact count as bounced."
 
-#: src/components/import_validation/ModeCards.tsx:37
-#: src/components/import_validation/NewImportPage.tsx:400
+#: src/components/import_validation/ModeCards.tsx:39
+#: src/components/import_validation/NewImportPage.tsx:406
 msgid "How to check the addresses"
 msgstr "How to check the addresses"
 
@@ -8493,7 +8505,7 @@ msgstr "Implicit TLS (SMTPS)"
 
 #: src/components/contacts/TrackingConsent.tsx:66
 #: src/components/email_builder/MjmlCodeEditor.tsx:633
-#: src/components/import_validation/ImportsTab.tsx:245
+#: src/components/import_validation/ImportsTab.tsx:247
 #: src/components/templates/ImportExportButton.tsx:387
 #: src/pages/ContactsPage.tsx:1292
 msgid "Import"
@@ -8576,7 +8588,7 @@ msgstr "Import only the {newText} new addresses"
 msgid "Import rules"
 msgstr "Import rules"
 
-#: src/components/import_validation/NewImportPage.tsx:212
+#: src/components/import_validation/NewImportPage.tsx:216
 msgid "Import started: {name}"
 msgstr "Import started: {name}"
 
@@ -8620,9 +8632,9 @@ msgstr "Imported Fonts"
 msgid "Importing files..."
 msgstr "Importing files..."
 
-#: src/components/import_validation/ImportsTab.tsx:237
+#: src/components/import_validation/ImportsTab.tsx:239
 #: src/components/import_validation/ImportValidationLayout.tsx:73
-#: src/components/import_validation/NewImportPage.tsx:307
+#: src/components/import_validation/NewImportPage.tsx:311
 msgid "Imports"
 msgstr "Imports"
 
@@ -8733,7 +8745,7 @@ msgstr "Insert Emoji"
 msgid "Insert Link"
 msgstr "Insert Link"
 
-#: src/components/import_validation/ModeCards.tsx:74
+#: src/components/import_validation/ModeCards.tsx:78
 msgid "Inserted or rejected"
 msgstr "Inserted or rejected"
 
@@ -9385,7 +9397,7 @@ msgstr "Liquid block - Click to add MJML + Liquid content"
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
 #: src/components/deliverability/SuppressedTable.tsx:208
-#: src/components/import_validation/ImportsTab.tsx:260
+#: src/components/import_validation/ImportsTab.tsx:262
 #: src/components/messages/MessageHistoryTable.tsx:183
 #: src/components/messages/MessageHistoryTable.tsx:310
 #: src/components/messages/MessageHistoryTable.tsx:324
@@ -9699,7 +9711,7 @@ msgstr "Look up a contact's complete record by email address"
 msgid "Look up a contact's complete record by your own external ID"
 msgstr "Look up a contact's complete record by your own external ID"
 
-#: src/components/import_validation/NewImportPage.tsx:283
+#: src/components/import_validation/NewImportPage.tsx:287
 msgid "Looking up the flows that start from these lists."
 msgstr "Looking up the flows that start from these lists."
 
@@ -9727,7 +9739,7 @@ msgstr "Magic code sent to your email"
 msgid "Mailbox not verified yet"
 msgstr "Mailbox not verified yet"
 
-#: src/components/import_validation/ModeCards.tsx:71
+#: src/components/import_validation/ModeCards.tsx:75
 msgid "Mailbox probe"
 msgstr "Mailbox probe"
 
@@ -9827,11 +9839,11 @@ msgstr "Marketing Emails"
 msgid "Marketing Provider"
 msgstr "Marketing Provider"
 
-#: src/components/import_validation/NewImportPage.tsx:388
+#: src/components/import_validation/NewImportPage.tsx:394
 msgid "Match columns"
 msgstr "Match columns"
 
-#: src/components/import_validation/NewImportPage.tsx:391
+#: src/components/import_validation/NewImportPage.tsx:397
 msgid "Match your CSV columns to contact fields. Email is required."
 msgstr "Match your CSV columns to contact fields. Email is required."
 
@@ -9881,7 +9893,7 @@ msgid "Maximum range is 2 years. Dates are read in {timezone}."
 msgstr "Maximum range is 2 years. Dates are read in {timezone}."
 
 #: src/components/import_validation/FlowsPreview.tsx:126
-#: src/components/import_validation/NewImportPage.tsx:242
+#: src/components/import_validation/NewImportPage.tsx:246
 msgid "May also start: {names}. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly."
 msgstr "May also start: {names}. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly."
 
@@ -10126,7 +10138,7 @@ msgstr "Mobile Breakpoint"
 msgid "Mobile view (400px)"
 msgstr "Mobile view (400px)"
 
-#: src/components/import_validation/ImportsTab.tsx:261
+#: src/components/import_validation/ImportsTab.tsx:263
 msgid "Mode"
 msgstr "Mode"
 
@@ -10285,7 +10297,7 @@ msgstr "New conversation"
 msgid "New folder"
 msgstr "New folder"
 
-#: src/components/import_validation/NewImportPage.tsx:309
+#: src/components/import_validation/NewImportPage.tsx:313
 msgid "New import"
 msgstr "New import"
 
@@ -10336,7 +10348,7 @@ msgid "Next"
 msgstr "Next"
 
 #: src/components/import_validation/ImportsTab.tsx:132
-#: src/components/import_validation/ImportsTab.tsx:399
+#: src/components/import_validation/ImportsTab.tsx:401
 msgid "Next check {nextCheck}"
 msgstr "Next check {nextCheck}"
 
@@ -10651,7 +10663,7 @@ msgstr "No HTML content to export"
 msgid "No icon found"
 msgstr "No icon found"
 
-#: src/components/import_validation/ImportsTab.tsx:508
+#: src/components/import_validation/ImportsTab.tsx:510
 msgid "No imports yet. Use Import contacts to start one."
 msgstr "No imports yet. Use Import contacts to start one."
 
@@ -10956,8 +10968,8 @@ msgstr "Not all visitors come with the same intent. This rate should be interpre
 msgid "Not assigned"
 msgstr "Not assigned"
 
-#: src/components/import_validation/ImportsTab.tsx:211
-#: src/components/import_validation/ImportsTab.tsx:413
+#: src/components/import_validation/ImportsTab.tsx:213
+#: src/components/import_validation/ImportsTab.tsx:415
 msgid "Not checked"
 msgstr "Not checked"
 
@@ -11611,7 +11623,7 @@ msgstr "Pageviews"
 msgid "Parent Frame"
 msgstr "Parent Frame"
 
-#: src/components/import_validation/ImportsTab.tsx:164
+#: src/components/import_validation/ImportsTab.tsx:166
 msgid "Partial report (CSV)"
 msgstr "Partial report (CSV)"
 
@@ -11624,8 +11636,8 @@ msgstr "Partition {0} of {partitionTotal}"
 msgid "Partitions already rewritten keep their new values."
 msgstr "Partitions already rewritten keep their new values."
 
-#: src/components/import_validation/ImportsTab.tsx:263
-#: src/components/import_validation/ImportsTab.tsx:409
+#: src/components/import_validation/ImportsTab.tsx:265
+#: src/components/import_validation/ImportsTab.tsx:411
 msgid "Passed"
 msgstr "Passed"
 
@@ -11661,7 +11673,7 @@ msgstr "Paste this URL into the API URL field when you connect your Notifuse acc
 msgid "Paste YouTube URL..."
 msgstr "Paste YouTube URL..."
 
-#: src/components/import_validation/NewImportPage.tsx:74
+#: src/components/import_validation/NewImportPage.tsx:77
 msgid "Pasted addresses"
 msgstr "Pasted addresses"
 
@@ -11740,7 +11752,7 @@ msgstr "Pending confirmation"
 msgid "Pending invitations"
 msgstr "Pending invitations"
 
-#: src/components/import_validation/ExistingContactsChoice.tsx:32
+#: src/components/import_validation/ExistingContactsChoice.tsx:34
 msgid "People already in the CRM"
 msgstr "People already in the CRM"
 
@@ -12491,7 +12503,7 @@ msgid "Progress"
 msgstr "Progress"
 
 #: src/components/import_validation/ImportsTab.tsx:129
-#: src/components/import_validation/ImportsTab.tsx:389
+#: src/components/import_validation/ImportsTab.tsx:391
 msgid "Progress of {name}"
 msgstr "Progress of {name}"
 
@@ -12661,7 +12673,7 @@ msgstr "Re-register"
 msgid "Reachable. Test address: {address} is {status}"
 msgstr "Reachable. Test address: {address} is {status}"
 
-#: src/components/import_validation/ModeCards.tsx:72
+#: src/components/import_validation/ModeCards.tsx:76
 msgid "Reacher asks the mail server, within the limits set in Email validation settings."
 msgstr "Reacher asks the mail server, within the limits set in Email validation settings."
 
@@ -13062,8 +13074,8 @@ msgstr "Reject Disposable Email"
 msgid "Reject Disposable Email Addresses"
 msgstr "Reject Disposable Email Addresses"
 
-#: src/components/import_validation/ImportsTab.tsx:264
-#: src/components/import_validation/ImportsTab.tsx:410
+#: src/components/import_validation/ImportsTab.tsx:266
+#: src/components/import_validation/ImportsTab.tsx:412
 msgid "Rejected"
 msgstr "Rejected"
 
@@ -13221,8 +13233,8 @@ msgstr "Reply-To"
 msgid "Report — {dimensions}"
 msgstr "Report — {dimensions}"
 
-#: src/components/import_validation/ImportsTab.tsx:164
-#: src/components/import_validation/ImportsTab.tsx:273
+#: src/components/import_validation/ImportsTab.tsx:166
+#: src/components/import_validation/ImportsTab.tsx:275
 msgid "Report (CSV)"
 msgstr "Report (CSV)"
 
@@ -13622,7 +13634,7 @@ msgstr "S3 secret key"
 msgid "safe"
 msgstr "safe"
 
-#: src/components/import_validation/ModeCards.tsx:75
+#: src/components/import_validation/ModeCards.tsx:79
 msgid "Safe and risky addresses are inserted. Invalid ones are rejected with the reason. Unknown is retried once, then rejected. Addresses at a mail provider we cannot check, such as Yahoo, are added and marked not checked."
 msgstr "Safe and risky addresses are inserted. Invalid ones are rejected with the reason. Unknown is retried once, then rejected. Addresses at a mail provider we cannot check, such as Yahoo, are added and marked not checked."
 
@@ -14678,6 +14690,10 @@ msgstr "Set height"
 msgid "Set HTML Content"
 msgstr "Set HTML Content"
 
+#: src/components/import_validation/BeforeYouStart.tsx:150
+msgid "Set it up in Email validation settings, or choose Warm / known to add the addresses without checks."
+msgstr "Set it up in Email validation settings, or choose Warm / known to add the addresses without checks."
+
 #: src/components/email_builder/blocks/MjButtonBlock.tsx:179
 #: src/components/email_builder/blocks/MjImageBlock.tsx:62
 msgid "Set link"
@@ -14912,15 +14928,15 @@ msgstr "Single sign-on requires a Notifuse {tier} licence."
 msgid "Size"
 msgstr "Size"
 
-#: src/components/import_validation/ExistingContactsChoice.tsx:37
+#: src/components/import_validation/ExistingContactsChoice.tsx:39
 msgid "Skip them (recommended)"
 msgstr "Skip them (recommended)"
 
 #: src/components/contacts/BulkActionProgressModal.tsx:102
 #: src/components/contacts/BulkActionProgressModal.tsx:140
 #: src/components/contacts/BulkUpdateDrawer.tsx:727
-#: src/components/import_validation/ImportsTab.tsx:265
-#: src/components/import_validation/ImportsTab.tsx:411
+#: src/components/import_validation/ImportsTab.tsx:267
+#: src/components/import_validation/ImportsTab.tsx:413
 msgid "Skipped"
 msgstr "Skipped"
 
@@ -15188,8 +15204,8 @@ msgstr "SQL Arguments:"
 msgid "SSO (OpenID Connect)"
 msgstr "SSO (OpenID Connect)"
 
-#: src/components/import_validation/ImportsTab.tsx:262
-#: src/components/import_validation/ImportsTab.tsx:408
+#: src/components/import_validation/ImportsTab.tsx:264
+#: src/components/import_validation/ImportsTab.tsx:410
 msgid "Staged"
 msgstr "Staged"
 
@@ -15217,8 +15233,8 @@ msgstr "Start date cannot be in the future"
 msgid "Start Fresh"
 msgstr "Start Fresh"
 
-#: src/components/import_validation/NewImportPage.tsx:247
-#: src/components/import_validation/NewImportPage.tsx:295
+#: src/components/import_validation/NewImportPage.tsx:251
+#: src/components/import_validation/NewImportPage.tsx:299
 msgid "Start import"
 msgstr "Start import"
 
@@ -15227,7 +15243,7 @@ msgstr "Start import"
 msgid "Start New"
 msgstr "Start New"
 
-#: src/components/import_validation/NewImportPage.tsx:231
+#: src/components/import_validation/NewImportPage.tsx:235
 msgid "Start this import?"
 msgstr "Start this import?"
 
@@ -15239,15 +15255,15 @@ msgstr "Start Time"
 msgid "Start typing..."
 msgstr "Start typing..."
 
-#: src/components/import_validation/BeforeYouStart.tsx:150
+#: src/components/import_validation/BeforeYouStart.tsx:155
 msgid "Start unlocks as soon as a test connection succeeds."
 msgstr "Start unlocks as soon as a test connection succeeds."
 
-#: src/components/import_validation/BeforeYouStart.tsx:144
+#: src/components/import_validation/BeforeYouStart.tsx:147
 msgid "Start unlocks as soon as the validator is on and a test succeeds."
 msgstr "Start unlocks as soon as the validator is on and a test succeeds."
 
-#: src/components/import_validation/BeforeYouStart.tsx:147
+#: src/components/import_validation/BeforeYouStart.tsx:151
 msgid "Start unlocks as soon as the validator is set up and a test succeeds."
 msgstr "Start unlocks as soon as the validator is set up and a test succeeds."
 
@@ -15268,7 +15284,7 @@ msgstr "Start writing..."
 msgid "started"
 msgstr "started"
 
-#: src/components/import_validation/ImportsTab.tsx:258
+#: src/components/import_validation/ImportsTab.tsx:260
 #: src/pages/BroadcastsPage.tsx:1241
 msgid "Started"
 msgstr "Started"
@@ -15309,7 +15325,7 @@ msgstr "Stats for {0}"
 #: src/components/contacts/ContactDetailsDrawer.tsx:1197
 #: src/components/deliverability/SuppressedTable.tsx:214
 #: src/components/deliverability/SuppressedTable.tsx:253
-#: src/components/import_validation/ImportsTab.tsx:257
+#: src/components/import_validation/ImportsTab.tsx:259
 #: src/components/messages/MessageHistoryTab.tsx:572
 #: src/components/settings/Integrations.tsx:2013
 #: src/components/settings/LicenseSettings.tsx:149
@@ -15557,8 +15573,8 @@ msgstr "Supported Languages"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Supports reply_to, cc, bcc, and attachments"
 
-#: src/components/import_validation/ImportsTab.tsx:213
-#: src/components/import_validation/ImportsTab.tsx:419
+#: src/components/import_validation/ImportsTab.tsx:215
+#: src/components/import_validation/ImportsTab.tsx:421
 msgid "Suppressed"
 msgstr "Suppressed"
 
@@ -15578,7 +15594,7 @@ msgstr "Suppressed: hard bounce"
 msgid "Suppression lifted"
 msgstr "Suppression lifted"
 
-#: src/components/import_validation/BeforeYouStart.tsx:248
+#: src/components/import_validation/BeforeYouStart.tsx:146
 msgid "Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks."
 msgstr "Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks."
 
@@ -15594,7 +15610,7 @@ msgstr "Switch to Preview mode to see the breakpoint effects. The edit mode show
 msgid "Switched off in Email validation settings."
 msgstr "Switched off in Email validation settings."
 
-#: src/components/import_validation/ModeCards.tsx:69
+#: src/components/import_validation/ModeCards.tsx:73
 msgid "Syntax, disposable, role address, typo, no mail server. Invalid addresses stop here."
 msgstr "Syntax, disposable, role address, typo, no mail server. Invalid addresses stop here."
 
@@ -15858,7 +15874,7 @@ msgstr "Test all rules"
 msgid "Test Completed"
 msgstr "Test Completed"
 
-#: src/components/import_validation/BeforeYouStart.tsx:252
+#: src/components/import_validation/BeforeYouStart.tsx:257
 #: src/components/integrations/EmailValidationIntegration.tsx:338
 msgid "Test connection"
 msgstr "Test connection"
@@ -16140,11 +16156,11 @@ msgstr "The export failed. Please try again."
 msgid "The failed-emails file and the error list cover only the rows processed from row {0} of the uploaded file on: the addresses of earlier rows are not kept between sessions."
 msgstr "The failed-emails file and the error list cover only the rows processed from row {0} of the uploaded file on: the addresses of earlier rows are not kept between sessions."
 
-#: src/components/import_validation/NewImportPage.tsx:343
+#: src/components/import_validation/NewImportPage.tsx:347
 msgid "The file could not be checked against earlier imports: {dryRunMessage}"
 msgstr "The file could not be checked against earlier imports: {dryRunMessage}"
 
-#: src/components/import_validation/NewImportPage.tsx:274
+#: src/components/import_validation/NewImportPage.tsx:278
 msgid "The file could not be checked against earlier imports."
 msgstr "The file could not be checked against earlier imports."
 
@@ -16165,11 +16181,11 @@ msgstr "The generated email has issues that prevent it from rendering:"
 msgid "The hostname your server identifies itself as when connecting to the SMTP server. Defaults to the SMTP host value if empty."
 msgstr "The hostname your server identifies itself as when connecting to the SMTP server. Defaults to the SMTP host value if empty."
 
-#: src/components/import_validation/BeforeYouStart.tsx:259
+#: src/components/import_validation/BeforeYouStart.tsx:264
 msgid "The import could not be started"
 msgstr "The import could not be started"
 
-#: src/components/import_validation/ImportsTab.tsx:475
+#: src/components/import_validation/ImportsTab.tsx:477
 msgid "The imports could not be loaded"
 msgstr "The imports could not be loaded"
 
@@ -16256,7 +16272,7 @@ msgstr "The progress saved by the earlier session had no complete counts, so the
 msgid "The provider refused {0} recipients and every retry was used up. Open the logs to see why, then retry them."
 msgstr "The provider refused {0} recipients and every retry was used up. Open the logs to see why, then retry them."
 
-#: src/components/import_validation/ImportsTab.tsx:457
+#: src/components/import_validation/ImportsTab.tsx:459
 msgid "The report could not be downloaded"
 msgstr "The report could not be downloaded"
 
@@ -16284,7 +16300,7 @@ msgstr "The selected file"
 msgid "The sending rules could not be loaded."
 msgstr "The sending rules could not be loaded."
 
-#: src/components/import_validation/NewImportPage.tsx:215
+#: src/components/import_validation/NewImportPage.tsx:219
 msgid "The server did not accept the import."
 msgstr "The server did not accept the import."
 
@@ -16304,7 +16320,7 @@ msgstr "The SSO button stays hidden on the sign-in page until a licence covering
 msgid "The status to assign when adding to the list"
 msgstr "The status to assign when adding to the list"
 
-#: src/components/import_validation/NewImportPage.tsx:177
+#: src/components/import_validation/NewImportPage.tsx:181
 msgid "The test could not be run."
 msgstr "The test could not be run."
 
@@ -16328,12 +16344,12 @@ msgstr "The URL to send the POST request to"
 msgid "The user_metadata field in Supabase will be saved to this custom JSON field"
 msgstr "The user_metadata field in Supabase will be saved to this custom JSON field"
 
-#: src/components/import_validation/NewImportPage.tsx:171
+#: src/components/import_validation/NewImportPage.tsx:175
 msgid "The validator answered."
 msgstr "The validator answered."
 
 #: src/components/import_validation/BeforeYouStart.tsx:103
-#: src/components/import_validation/NewImportPage.tsx:156
+#: src/components/import_validation/NewImportPage.tsx:160
 msgid "The validator did not answer"
 msgstr "The validator did not answer"
 
@@ -16342,12 +16358,12 @@ msgstr "The validator did not answer"
 #~ msgstr "The validator did not answer."
 
 #: src/components/import_validation/BeforeYouStart.tsx:101
-#: src/components/import_validation/NewImportPage.tsx:154
+#: src/components/import_validation/NewImportPage.tsx:158
 msgid "The validator refused the access token"
 msgstr "The validator refused the access token"
 
 #: src/components/import_validation/BeforeYouStart.tsx:99
-#: src/components/import_validation/NewImportPage.tsx:152
+#: src/components/import_validation/NewImportPage.tsx:156
 msgid "The validator's address can't be reached"
 msgstr "The validator's address can't be reached"
 
@@ -16355,7 +16371,7 @@ msgstr "The validator's address can't be reached"
 msgid "The validator's status could not be read"
 msgstr "The validator's status could not be read"
 
-#: src/components/import_validation/NewImportPage.tsx:265
+#: src/components/import_validation/NewImportPage.tsx:269
 msgid "The validator's status could not be read."
 msgstr "The validator's status could not be read."
 
@@ -16440,7 +16456,7 @@ msgstr "These contacts will be removed from the selected list. This is a true re
 msgid "These contacts will be subscribed to the selected list (status: active)."
 msgstr "These contacts will be subscribed to the selected list (status: active)."
 
-#: src/components/import_validation/NewImportPage.tsx:237
+#: src/components/import_validation/NewImportPage.tsx:241
 msgid "These live flows start for the people this import adds: {starts}. People will get emails because of it."
 msgstr "These live flows start for the people this import adds: {starts}. People will get emails because of it."
 
@@ -16452,17 +16468,25 @@ msgstr "These parameters are automatically added to the URL of the broadcast. Th
 msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
 msgstr "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
 
-#: src/components/import_validation/ExistingContactsChoice.tsx:38
+#: src/components/import_validation/ExistingContactsChoice.tsx:42
 msgid "They are left alone: not checked, not changed and not added to the list. Only new people are checked."
 msgstr "They are left alone: not checked, not changed and not added to the list. Only new people are checked."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:41
+msgid "They are left alone: not checked, not changed and not added to the lists. Only new people are checked."
+msgstr "They are left alone: not checked, not changed and not added to the lists. Only new people are checked."
 
 #: src/components/deliverability/SuppressedTable.tsx:178
 msgid "They go back to pending on this list until they confirm their subscription."
 msgstr "They go back to pending on this list until they confirm their subscription."
 
-#: src/components/import_validation/ExistingContactsChoice.tsx:43
+#: src/components/import_validation/ExistingContactsChoice.tsx:49
 msgid "They go through the same steps as new people: checked, updated from the file and added to the list."
 msgstr "They go through the same steps as new people: checked, updated from the file and added to the list."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:48
+msgid "They go through the same steps as new people: checked, updated from the file and added to the lists."
+msgstr "They go through the same steps as new people: checked, updated from the file and added to the lists."
 
 #: src/pages/BroadcastsPage.tsx:739
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
@@ -16634,11 +16658,11 @@ msgstr "This ID will be used in URLs and API requests. It can only contain lower
 msgid "This ID will be used when triggering the notification via API"
 msgstr "This ID will be used when triggering the notification via API"
 
-#: src/components/import_validation/BeforeYouStart.tsx:189
+#: src/components/import_validation/BeforeYouStart.tsx:194
 msgid "This import"
 msgstr "This import"
 
-#: src/components/import_validation/BeforeYouStart.tsx:282
+#: src/components/import_validation/BeforeYouStart.tsx:287
 msgid "This import runs in this browser tab. Keep it open until it finishes."
 msgstr "This import runs in this browser tab. Keep it open until it finishes."
 
@@ -17191,7 +17215,7 @@ msgstr "Total: {total}%"
 msgid "Total: {total}%. The weights must add up to 100%."
 msgstr "Total: {total}%. The weights must add up to 100%."
 
-#: src/components/import_validation/ImportsTab.tsx:250
+#: src/components/import_validation/ImportsTab.tsx:252
 msgid "Totals"
 msgstr "Totals"
 
@@ -17314,7 +17338,7 @@ msgstr "Trigger on specific field changes"
 #~ msgstr "Try adjusting your search or status filter"
 
 #: src/components/import_validation/FlowsPreview.tsx:75
-#: src/components/import_validation/ImportsTab.tsx:478
+#: src/components/import_validation/ImportsTab.tsx:480
 #: src/components/settings/SenderDomainsSettings.tsx:208
 #: src/components/settings/SendingRulesSettings.tsx:180
 msgid "Try again"
@@ -17652,7 +17676,7 @@ msgstr "Update segment"
 msgid "Update Status"
 msgstr "Update Status"
 
-#: src/components/import_validation/ExistingContactsChoice.tsx:42
+#: src/components/import_validation/ExistingContactsChoice.tsx:46
 msgid "Update them"
 msgstr "Update them"
 
@@ -17685,7 +17709,7 @@ msgstr "Updated At"
 msgid "Upload"
 msgstr "Upload"
 
-#: src/components/import_validation/NewImportPage.tsx:311
+#: src/components/import_validation/NewImportPage.tsx:315
 msgid "Upload a CSV or paste addresses, choose the list, match the columns and decide how the addresses are checked."
 msgstr "Upload a CSV or paste addresses, choose the list, match the columns and decide how the addresses are checked."
 
@@ -17948,7 +17972,7 @@ msgstr "Validation status"
 msgid "Validation status is coming next"
 msgstr "Validation status is coming next"
 
-#: src/components/import_validation/BeforeYouStart.tsx:166
+#: src/components/import_validation/BeforeYouStart.tsx:171
 msgid "Validator"
 msgstr "Validator"
 
@@ -18183,11 +18207,11 @@ msgstr "Warm"
 msgid "Warm (ramp finished)"
 msgstr "Warm (ramp finished)"
 
-#: src/components/import_validation/ModeCards.tsx:101
+#: src/components/import_validation/ModeCards.tsx:105
 msgid "Warm / known"
 msgstr "Warm / known"
 
-#: src/components/import_validation/BeforeYouStart.tsx:239
+#: src/components/import_validation/BeforeYouStart.tsx:244
 msgid "Warm / known adds the rows as they are read, in this browser, with no checks. Keep this tab open until it finishes."
 msgstr "Warm / known adds the rows as they are read, in this browser, with no checks. Keep this tab open until it finishes."
 
@@ -18412,7 +18436,7 @@ msgstr "Welcome to my blog where I share insights about..."
 msgid "What gets exported"
 msgstr "What gets exported"
 
-#: src/components/import_validation/ModeCards.tsx:65
+#: src/components/import_validation/ModeCards.tsx:69
 msgid "What happens to each address"
 msgstr "What happens to each address"
 
@@ -18834,7 +18858,7 @@ msgstr "Yes, Select Winner"
 msgid "Yesterday"
 msgstr "Yesterday"
 
-#: src/components/import_validation/BeforeYouStart.tsx:281
+#: src/components/import_validation/BeforeYouStart.tsx:286
 msgid "You can close this page. The import keeps running and shows under Imports."
 msgstr "You can close this page. The import keeps running and shows under Imports."
 

@@ -143,18 +143,20 @@ function StatusCell({ job, timezone }: StatusCellProps) {
 
 interface ReportButtonProps {
   job: EmailValidationJob
+  /** The table's small button (24px, 12px text); the cards keep the full-size one. */
+  compact?: boolean
   onDownload: (job: EmailValidationJob) => Promise<void>
   busy: boolean
 }
 
-function ReportButton({ job, onDownload, busy }: ReportButtonProps) {
+function ReportButton({ job, onDownload, busy, compact }: ReportButtonProps) {
   const { t } = useLingui()
   const partial = isActive(job)
   const name = job.name
   return (
     <Button
-      size="small"
-      className="!h-6 !px-[7px] !text-xs"
+      size={compact ? 'small' : 'middle'}
+      className={compact ? '!h-6 !px-[7px] !text-xs' : undefined}
       loading={busy}
       onClick={() => void onDownload(job)}
       aria-label={
@@ -255,20 +257,20 @@ function ImportsTable({
           <tr>
             <th className={`${HEAD} ${PIN_LEFT} ${leftShadow} ${HEAD_RULE}`}>{t`File`}</th>
             <th className={`${HEAD} ${HEAD_RULE} w-[176px]`}>{t`Status`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[104px]`}>{t`Started`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[98px]`}>{t`Started`}</th>
             <th className={`${HEAD} ${HEAD_RULE} w-[64px]`}>{t`By`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[120px]`}>{t`List`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[108px]`}>{t`List`}</th>
             <th className={`${HEAD} ${HEAD_RULE} ${MODE_COLUMN} w-[110px]`}>{t`Mode`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[64px]`}>{t`Staged`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[64px]`}>{t`Passed`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[68px]`}>{t`Rejected`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[68px]`}>{t`Skipped`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Staged`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Passed`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[64px]`}>{t`Rejected`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Skipped`}</th>
             {optional.map((figure) => (
               <th key={figure} className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[96px]`}>
                 {optionalLabel[figure]}
               </th>
             ))}
-            <th className={`${HEAD} ${HEAD_RULE} w-[100px]`}>{t`Duration`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[120px]`}>{t`Duration`}</th>
             <th className={`${PIN_RIGHT} ${rightShadow} ${HEAD_RULE}`}>
               <span className="sr-only">{t`Report (CSV)`}</span>
             </th>
@@ -300,7 +302,7 @@ function ImportsTable({
                   </span>
                 </td>
                 <td className={`${CELL} ${row}`}>
-                  <span className="block max-w-[104px] truncate" title={list}>
+                  <span className="block max-w-[92px] truncate" title={list}>
                     {list}
                   </span>
                 </td>
@@ -318,7 +320,7 @@ function ImportsTable({
                   {ms === null ? NO_DATA : isActive(job) ? t`${elapsed} so far` : elapsed}
                 </td>
                 <td className={`${CELL} ${row} ${PIN_RIGHT} ${rightShadow} text-right`}>
-                  <ReportButton job={job} onDownload={onDownload} busy={downloading === job.id} />
+                  <ReportButton compact job={job} onDownload={onDownload} busy={downloading === job.id} />
                 </td>
               </tr>
             )

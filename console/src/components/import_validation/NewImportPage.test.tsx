@@ -354,7 +354,7 @@ describe('NewImportPage: a validator that cannot take the import', () => {
 
     const blocked = await screen.findByTestId('notice-start-blocked')
     expect(blocked).toHaveTextContent('Cold (verified) cannot start: the validator is switched off')
-    expect(blocked).toHaveTextContent('or choose Warm / known to add the addresses without checks')
+    expect(blocked).toHaveTextContent('Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks')
     expect(screen.getByTestId('validator-block')).toHaveTextContent('Reacher is switched off')
     expect(screen.getByTestId('start-import')).toBeDisabled()
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Start unlocks as soon as the validator is on and a test succeeds.')
@@ -366,7 +366,11 @@ describe('NewImportPage: a validator that cannot take the import', () => {
     renderPage(status({ reachable: false, last_test: { at: '2026-12-11T04:11:00Z', ok: false, error: 'Unreachable' } }))
     await chooseFile()
 
-    expect(await screen.findByTestId('notice-start-blocked')).toHaveTextContent('Cold (verified) cannot start: Reacher did not answer the last test')
+    const unreachableNotice = await screen.findByTestId('notice-start-blocked')
+    expect(unreachableNotice).toHaveTextContent('Cold (verified) cannot start: Reacher did not answer the last test')
+    // Switching on is not the advice for a test that failed: look at the address.
+    expect(unreachableNotice).toHaveTextContent('Check its address in Email validation settings, or choose Warm / known to add the addresses without checks.')
+    expect(unreachableNotice).not.toHaveTextContent('Switch it on')
     expect(screen.getByTestId('validator-block')).toHaveTextContent('Reacher is not answering')
     // Said in plain words; the server's own words are behind Details.
     expect(screen.getByTestId('validator-block')).toHaveTextContent("Last test: The validator's address can't be reached")
@@ -430,7 +434,9 @@ describe('NewImportPage: a validator that cannot take the import', () => {
     renderPage(status({ configured: false, on: false, reachable: undefined, last_test: undefined }))
     await chooseFile()
 
-    expect(await screen.findByTestId('notice-start-blocked')).toHaveTextContent('Cold (verified) cannot start: no email validation is set up')
+    const notSetUp = await screen.findByTestId('notice-start-blocked')
+    expect(notSetUp).toHaveTextContent('Cold (verified) cannot start: no email validation is set up')
+    expect(notSetUp).toHaveTextContent('Set it up in Email validation settings, or choose Warm / known')
     expect(screen.getByTestId('start-import')).toBeDisabled()
   })
 
@@ -610,6 +616,24 @@ describe('NewImportPage: the flows an import starts', () => {
 
     await waitFor(() => expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(1))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('says "this list" for one list and "these lists" once several are chosen, everywhere the page speaks of it', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+
+    expect(screen.getByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).toBeInTheDocument()
+    expect(screen.getByTestId('existing-contacts')).toHaveTextContent('not added to the list.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the list.')
+
+    await chooseLists(user, 'Kanga players')
+
+    expect(screen.getByText('Contacts that pass are added to these lists. Rejected addresses are not added anywhere.')).toBeInTheDocument()
+    expect(screen.getByTestId('existing-contacts')).toHaveTextContent('not added to the lists.')
+    expect(screen.getByTestId('existing-contacts')).toHaveTextContent('added to the lists.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the lists.')
+    expect(screen.queryByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).not.toBeInTheDocument()
   })
 
   it('subscribes the people who pass to every chosen list in one request', async () => {

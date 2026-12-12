@@ -137,16 +137,21 @@ export function BeforeYouStart({
 
   const blocked = cold && validator !== 'ok' && validator !== 'loading' && !statusFailed
   let blockedTitle = ''
+  // What to do depends on why it is blocked: switch it on, set it up, or look at its address.
+  let blockedAdvice = ''
   let unlocks = ''
   if (blocked) {
     if (validator === 'off') {
       blockedTitle = t`Cold (verified) cannot start: the validator is switched off`
+      blockedAdvice = t`Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks.`
       unlocks = t`Start unlocks as soon as the validator is on and a test succeeds.`
     } else if (validator === 'not_configured') {
       blockedTitle = t`Cold (verified) cannot start: no email validation is set up`
+      blockedAdvice = t`Set it up in Email validation settings, or choose Warm / known to add the addresses without checks.`
       unlocks = t`Start unlocks as soon as the validator is set up and a test succeeds.`
     } else {
       blockedTitle = t`Cold (verified) cannot start: Reacher did not answer the last test`
+      blockedAdvice = t`Check its address in Email validation settings, or choose Warm / known to add the addresses without checks.`
       unlocks = t`Start unlocks as soon as a test connection succeeds.`
     }
   }
@@ -245,7 +250,7 @@ export function BeforeYouStart({
       {blocked ? (
         <>
           <Notice tone="error" title={blockedTitle} data-testid="notice-start-blocked">
-            {t`Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks.`}
+            {blockedAdvice}
           </Notice>
           {canTest ? (
             <Button block loading={testing} onClick={onTestConnection} data-testid="test-connection">
