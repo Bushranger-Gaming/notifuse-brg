@@ -52,6 +52,21 @@ func (mr *MockContactRepositoryMockRecorder) BulkUpsertContacts(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkUpsertContacts", reflect.TypeOf((*MockContactRepository)(nil).BulkUpsertContacts), arg0, arg1, arg2)
 }
 
+// BulkUpsertContactsProtected mocks base method.
+func (m *MockContactRepository) BulkUpsertContactsProtected(ctx context.Context, workspaceID string, contacts []*domain.Contact, checks []domain.EmailCheckWrite, protection domain.ContactProtection) ([]domain.BulkUpsertResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BulkUpsertContactsProtected", ctx, workspaceID, contacts, checks, protection)
+	ret0, _ := ret[0].([]domain.BulkUpsertResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BulkUpsertContactsProtected indicates an expected call of BulkUpsertContactsProtected.
+func (mr *MockContactRepositoryMockRecorder) BulkUpsertContactsProtected(ctx, workspaceID, contacts, checks, protection interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkUpsertContactsProtected", reflect.TypeOf((*MockContactRepository)(nil).BulkUpsertContactsProtected), ctx, workspaceID, contacts, checks, protection)
+}
+
 // BulkUpsertContactsChecked mocks base method.
 func (m *MockContactRepository) BulkUpsertContactsChecked(arg0 context.Context, arg1 string, arg2 []*domain.Contact, arg3 []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
 	m.ctrl.T.Helper()
