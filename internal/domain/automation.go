@@ -1348,6 +1348,10 @@ type AutomationService interface {
 	// ListNovuWorkflows lists the Novu workflows of the CRM bridge that a novu_message node can
 	// send through. It returns *NovuBridgeUnavailableError when the bridge cannot answer.
 	ListNovuWorkflows(ctx context.Context, workspaceID string) ([]NovuWorkflow, error)
+
+	// EnrolMissed enrols the people who joined a flow's list while it was paused, as a paced
+	// background run, or counts them (Preview), or steers the run (pause, resume, stop, status).
+	EnrolMissed(ctx context.Context, req *EnrolMissedRequest) (*EnrolMissedResult, error)
 }
 
 // HTTP Request/Response types for automation API

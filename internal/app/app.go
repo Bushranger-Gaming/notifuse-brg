@@ -139,6 +139,8 @@ type App struct {
 	webhookSubscriptionRepo       domain.WebhookSubscriptionRepository
 	webhookDeliveryRepo           domain.WebhookDeliveryRepository
 	automationRepo                domain.AutomationRepository
+	enrolMissedRepo               domain.EnrolMissedRepository
+	enrolMissedRunRepo            domain.EnrolMissedRunRepository
 	emailQueueRepo                domain.EmailQueueRepository
 	integrationHealth             *integrationhealth.Recorder
 	webAnalyticsRepo              domain.WebAnalyticsRepository
@@ -637,6 +639,8 @@ func (a *App) InitRepositories() error {
 	queryBuilder := service.NewQueryBuilder()
 	triggerGenerator := service.NewAutomationTriggerGenerator(queryBuilder)
 	a.automationRepo = repository.NewAutomationRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRepo = repository.NewEnrolMissedRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRunRepo = repository.NewEnrolMissedRunRepository(a.taskRepo)
 
 	// Initialize email queue repository
 	a.emailQueueRepo = repository.NewEmailQueueRepository(a.workspaceRepo)
@@ -1241,6 +1245,15 @@ func (a *App) InitServices() error {
 		a.logger,
 	))
 
+	// Enrolment of the members who joined a flow's list while it was paused
+	// (automations.enrolMissed).
+	a.taskService.RegisterProcessor(service.NewEnrolMissedProcessor(
+		a.enrolMissedRepo,
+		a.automationRepo,
+		a.taskRepo,
+		a.logger,
+	))
+
 	// Initialize webhook subscription service (before demo service so it can create subscriptions)
 	a.webhookSubscriptionService = service.NewWebhookSubscriptionService(
 		a.webhookSubscriptionRepo,
@@ -1264,6 +1277,7 @@ func (a *App) InitServices() error {
 	// automation executor sends through (see below).
 	a.novuBridge = newNovuBridge(a.config, service.NovuBridgeTimeout)
 	a.automationService.SetNovuBridge(a.novuBridge)
+	a.automationService.SetEnrolMissed(a.enrolMissedRepo, a.enrolMissedRunRepo)
 	if !a.novuBridge.Configured() && (a.config.NovuBridge.URL != "" || a.config.NovuBridge.Secret != "") {
 		a.logger.Warn("BRG_NOVU_BRIDGE_URL and BRG_NOVU_BRIDGE_SECRET must both be set: automation novu_message nodes cannot send until they are")
 	}
