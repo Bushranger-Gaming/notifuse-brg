@@ -190,4 +190,30 @@ func TestEnrolMissedAPI(t *testing.T) {
 		assert.Equal(t, domain.MaxEnrolMissedPerHour, state.EnrolMissed.PerHour)
 		assert.GreaterOrEqual(t, state.EnrolMissed.Enrolled, int64(1))
 	})
+
+	t.Run("the call is audited with the numbers and no address", func(t *testing.T) {
+		h.newList()
+		id, _, emails := h.pausedFlow("once", 3, cutoff)
+		status, _ := h.enrolMissedCall(map[string]interface{}{"automation_id": id, "joined_after": cutoffText, "preview": true})
+		require.Equal(t, http.StatusOK, status)
+
+		page := listAuditLogs(t, h.suite.APIClient, map[string]string{"workspace_id": h.workspaceID, "actions": "automations.enrolMissed"})
+		var row *domain.AuditLog
+		for _, candidate := range page.Logs {
+			if candidate.TargetID == id {
+				row = candidate
+				break
+			}
+		}
+		require.NotNil(t, row, "an audit row for the call")
+		assert.EqualValues(t, 3, row.Metadata["would_enter"])
+		assert.EqualValues(t, 0, row.Metadata["already_in_flow"])
+		assert.Equal(t, true, row.Metadata["preview"])
+		assert.Equal(t, cutoffText, row.Metadata["joined_after"])
+		raw, err := json.Marshal(row)
+		require.NoError(t, err)
+		for _, email := range emails {
+			assert.NotContains(t, string(raw), email)
+		}
+	})
 }
