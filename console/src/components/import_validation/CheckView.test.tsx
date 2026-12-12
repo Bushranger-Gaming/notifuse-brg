@@ -315,11 +315,28 @@ describe('CheckView: the results', () => {
     await waitFor(() => expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['rejected'] }))
   })
 
-  it('calls the Passed group Passed and not checked while the check has people who were not checked: the server keeps them as passed', async () => {
+  it('splits the Passed group in two while the check has people who were not checked: the server keeps them as passed, and the result tells them apart', async () => {
     renderView(jobPoll({ counts: counts({ total: 10, checked: 10, passed_safe: 4, rejected: 1, not_checked: 5 }) }))
 
     await screen.findByTestId('rows-table')
-    expect(Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)).toEqual(['All', 'Passed and not checked', 'Rejected'])
+    expect(Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)).toEqual(['All', 'Passed', 'Not checked', 'Rejected'])
+
+    await userEvent.click(screen.getByText('Passed', { selector: '.ant-segmented-item-label' }))
+    await waitFor(() =>
+      expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['passed'], results: ['safe', 'risky', 'delivered'] })
+    )
+
+    await userEvent.click(screen.getByText('Not checked', { selector: '.ant-segmented-item-label' }))
+    await waitFor(() =>
+      expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: [], results: ['not_checked'] })
+    )
+  })
+
+  it('has no Not checked group for a check where everybody was checked', async () => {
+    renderView(jobPoll({ counts: counts({ total: 10, checked: 10, passed_safe: 8, rejected: 2 }) }))
+
+    await screen.findByTestId('rows-table')
+    expect(Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)).not.toContain('Not checked')
   })
 
   it('keeps the filter in a box of its own that scrolls, so its longest words never widen the page, and every option is still an option', async () => {
@@ -330,11 +347,13 @@ describe('CheckView: the results', () => {
     // On a narrow screen the group is wider than the card: it scrolls inside this box, which never grows past its card.
     expect(box).toHaveClass('overflow-x-auto', 'max-w-full', 'min-w-0')
     const options = within(box).getAllByRole('radio')
-    expect(options).toHaveLength(4)
+    expect(options).toHaveLength(5)
     // By keyboard: the arrow keys walk the options, so the one that is out of sight is reachable and is brought into view.
     options[0].focus()
     await userEvent.keyboard('{ArrowRight}')
-    await waitFor(() => expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['passed', 'approved'] }))
+    await waitFor(() =>
+      expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['passed'], results: ['safe', 'risky', 'delivered'] })
+    )
   })
 
   it('offers only the groups that have something: no Waiting or Cancelled for a clean finish', async () => {
@@ -573,6 +592,26 @@ describe('CheckView: a check that waits', () => {
     expect(screen.getByTestId('check-state')).toHaveTextContent('Queued behind earlier work')
     expect(notice).toHaveTextContent('Queued behind earlier work')
     expect(notice).toHaveTextContent('120 addresses of earlier checks and imports are checked first.')
+  })
+
+  it('says a provider is asked slowly, in the same line as the import page', async () => {
+    renderView(
+      jobPoll(
+        {},
+        runningCheck({
+          eta: {
+            rows_ahead: 0,
+            seconds_per_probe: 15,
+            pending_by_group: { microsoft: 7451 },
+            seconds_between_checks: { microsoft: 180 }
+          }
+        })
+      )
+    )
+
+    expect(await screen.findByTestId('slow-microsoft')).toHaveTextContent(
+      'Microsoft is asked slowly: 1 check every 3 minutes. 7451 people are waiting for it.'
+    )
   })
 
   it('links the integration settings when the validator is the reason', async () => {

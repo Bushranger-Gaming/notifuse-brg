@@ -62,16 +62,17 @@ export interface CheckEmailListRequest {
 export const checkEmailList = (req: CheckEmailListRequest): Promise<EmailValidationStageResult> =>
   api.post<EmailValidationStageResult>('/api/emailValidation.check', req)
 
-/** A page of a job's rows in order; `states` narrows them to those row states. */
+/** A page of a job's rows in order; `states` narrows them to those row states, `results` to those results (safe, risky, delivered, not_checked). */
 export const listEmailValidationJobRows = async (
   workspaceId: string,
   jobId: string,
-  options: { afterId?: number; limit?: number; states?: string[] } = {}
+  options: { afterId?: number; limit?: number; states?: string[]; results?: string[] } = {}
 ): Promise<EmailValidationRowsPage> => {
   const params = new URLSearchParams({ workspace_id: workspaceId, job_id: jobId })
   if (options.afterId) params.set('after_id', String(options.afterId))
   if (options.limit) params.set('limit', String(options.limit))
   if (options.states && options.states.length > 0) params.set('state', options.states.join(','))
+  if (options.results && options.results.length > 0) params.set('result', options.results.join(','))
   const page = await api.get<Partial<EmailValidationRowsPage>>(`/api/emailValidation.jobRows?${params}`)
   return { rows: page.rows ?? [], next_after_id: page.next_after_id ?? 0 }
 }

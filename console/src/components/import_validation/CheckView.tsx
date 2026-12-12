@@ -245,11 +245,11 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
 
   const filterOptions: Array<{ value: RowFilter; label: string }> = [
     { value: 'all', label: t`All` },
-    // The server keeps a not-checked address as passed (its result says it was not checked): while the check has some,
-    // the group says both.
-    { value: 'passed', label: figures.notChecked > 0 ? t`Passed and not checked` : t`Passed` },
+    { value: 'passed', label: t`Passed` },
     { value: 'rejected', label: t`Rejected` }
   ]
+  // The server keeps a not-checked address as passed (its result says it was not checked): they are a group of their own.
+  if (figures.notChecked > 0) filterOptions.splice(2, 0, { value: 'notChecked', label: t`Not checked` })
   if (leftAlone > 0) filterOptions.push({ value: 'leftAlone', label: t`Left alone` })
   if (active || figures.undecided > 0) filterOptions.push({ value: 'waiting', label: t`Waiting` })
   if (figures.cancelled > 0) filterOptions.push({ value: 'cancelled', label: t`Cancelled` })

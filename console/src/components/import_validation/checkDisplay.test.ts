@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { FILTER_STATES, blocklistVerdict, capacityPercent, isWords } from './checkDisplay'
+import { FILTER_RESULTS, FILTER_STATES, blocklistVerdict, capacityPercent, isWords } from './checkDisplay'
 
 // What a row is, how the bar is drawn, the rejects by reason and the figures are the import page's own
 // (`job/jobPage.ts`, with its tests): a check reads them from the same place. What is left here is what only
@@ -46,10 +46,18 @@ describe('isWords', () => {
 describe('the groups of the results', () => {
   it('map to the row states the server filters by', () => {
     expect(FILTER_STATES.all).toEqual([])
-    expect(FILTER_STATES.passed).toEqual(['passed', 'approved'])
+    expect(FILTER_STATES.passed).toEqual(['passed'])
+    expect(FILTER_STATES.notChecked).toEqual([])
     expect(FILTER_STATES.rejected).toEqual(['rejected'])
     expect(FILTER_STATES.leftAlone).toEqual(['skipped'])
     expect(FILTER_STATES.waiting).toEqual(['staged', 'waiting', 'retry'])
     expect(FILTER_STATES.cancelled).toEqual(['cancelled'])
+  })
+
+  it('tell the passed rows from the not-checked ones by their result, since the server keeps both as passed', () => {
+    expect(FILTER_RESULTS.passed).toEqual(['safe', 'risky', 'delivered'])
+    expect(FILTER_RESULTS.notChecked).toEqual(['not_checked'])
+    expect(FILTER_RESULTS.all).toBeUndefined()
+    expect(FILTER_RESULTS.rejected).toBeUndefined()
   })
 })
