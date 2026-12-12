@@ -47,6 +47,11 @@ type SenderWarmupEngine struct {
 	logger        logger.Logger
 	now           func() time.Time
 
+	// schedules is each workspace's sending day as the last pass saw it, so the loop can run
+	// its pass at the moment of a reset itself (the night pause holds a warming domain until
+	// its day is judged, and five minutes of that hold is five minutes of a short day).
+	schedules map[string]domain.SendingDaySchedule
+
 	mu      sync.Mutex
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -81,12 +86,23 @@ func (e *SenderWarmupEngine) Start(ctx context.Context) {
 		defer close(done)
 		ticker := time.NewTicker(SenderWarmupEngineInterval)
 		defer ticker.Stop()
+		// The reset timer: a pass runs at the moment a workspace's sending day turns, not
+		// at the next tick of the interval — up to five minutes later, which the night
+		// pause turns into five minutes a warming domain is held for a judgement already
+		// due. Rearmed after every pass; a pass the timer and the ticker both call for is
+		// safe, every step of it is idempotent.
+		resetTimer := time.NewTimer(e.untilNextReset(e.now()))
+		defer resetTimer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
 				e.RunAll(ctx)
+				e.armReset(resetTimer)
+			case <-resetTimer.C:
+				e.RunAll(ctx)
+				e.armReset(resetTimer)
 			}
 		}
 	}()
@@ -114,16 +130,57 @@ func (e *SenderWarmupEngine) RunAll(ctx context.Context) {
 		}
 		return
 	}
+	schedules := make(map[string]domain.SendingDaySchedule, len(workspaces))
 	now := e.now()
 	for _, workspace := range workspaces {
 		if ctx.Err() != nil {
 			return
 		}
+		schedules[workspace.ID] = workspace.Settings.EffectiveSendingRules().SendingDay()
 		if err := e.RunWorkspace(ctx, workspace.ID, now); err != nil && ctx.Err() == nil {
 			e.logger.WithField("workspace_id", workspace.ID).WithField("error", err.Error()).
 				Warn("Sender warm-up: a pass over the workspace failed")
 		}
 	}
+	e.mu.Lock()
+	e.schedules = schedules
+	e.mu.Unlock()
+}
+
+// untilNextReset is how long it is until the earliest next turn of a sending day the engine
+// knows of: one of the workspaces' own resets, or the default when none is known yet (the
+// first pass has not run, or it listed no workspace).
+func (e *SenderWarmupEngine) untilNextReset(now time.Time) time.Duration {
+	e.mu.Lock()
+	schedules := e.schedules
+	e.mu.Unlock()
+	next := time.Time{}
+	for _, schedule := range schedules {
+		at := schedule.NextDayStart(now)
+		if next.IsZero() || at.Before(next) {
+			next = at
+		}
+	}
+	if next.IsZero() {
+		schedule := domain.DefaultSendingRules().SendingDay()
+		next = schedule.NextDayStart(now)
+	}
+	wait := next.Sub(now)
+	if wait < time.Second {
+		return time.Second
+	}
+	return wait
+}
+
+// armReset points the reset timer at the next turn of a sending day.
+func (e *SenderWarmupEngine) armReset(timer *time.Timer) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(e.untilNextReset(e.now()))
 }
 
 // RunWorkspace runs one pass over one workspace at the moment given. The moment is a
