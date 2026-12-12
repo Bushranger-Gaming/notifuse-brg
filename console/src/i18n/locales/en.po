@@ -1170,11 +1170,18 @@ msgstr "We don't receive delivery results for this domain yet, so its limit stay
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
 msgstr "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
 
-#. placeholder {0}: view.todays_cap.toLocaleString()
-#. placeholder {1}: note.reason
+#: src/components/settings/WarmupPanel.tsx:564
+msgid "That reaches the {threshold}% stop: the domain stops at the next check, within minutes."
+msgstr "That reaches the {threshold}% stop: the domain stops at the next check, within minutes."
+
+#. placeholder {0}: note.reason
+#: src/components/settings/WarmupPanel.tsx:421
+msgid "The limit stayed the same: {0}"
+msgstr "The limit stayed the same: {0}"
+
 #: src/components/settings/WarmupPanel.tsx:422
-msgid "Stayed at {0}: {1}"
-msgstr "Stayed at {0}: {1}"
+msgid "The limit stayed the same."
+msgstr "The limit stayed the same."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

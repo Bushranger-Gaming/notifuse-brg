@@ -222,7 +222,7 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
 
       {/* Off, the scale stays in sight, greyed: what switching it on would do. */}
       <ConfigProvider componentDisabled={!switchedOn || !canManage}>
-        <div className={switchedOn ? undefined : 'opacity-50'} data-testid="warmup-scale">
+        <div className={switchedOn ? undefined : 'opacity-60 [&_input]:!text-gray-600'} data-testid="warmup-scale">
           {showNumbers && view.feedback_missing && (
             <div
               className="mb-3 rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2 text-[#ad4e00]"
@@ -417,9 +417,9 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
               {note?.kind === 'held' && (
                 <div className={`mt-3 ${HELP}`} data-testid="tomorrow-note">
                   <p className="!m-0">
-                    {view.todays_cap === undefined
-                      ? note.reason
-                      : t`Stayed at ${view.todays_cap.toLocaleString()}: ${note.reason}`}
+                    {note.reason
+                      ? t`The limit stayed the same: ${note.reason}`
+                      : t`The limit stayed the same.`}
                   </p>
                   {note.clean !== undefined && note.bad !== undefined && (
                     <p className="!m-0">
@@ -559,7 +559,10 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
       const second =
         rate < threshold
           ? t`That is under the ${threshold}% stop.`
-          : t`The stop only counts once the domain has sent ${BOUNCE_GATE_MIN_SENDS} emails that day.`
+          : (view.sent_today ?? 0) >= BOUNCE_GATE_MIN_SENDS
+            ? // The engine looks every few minutes: the domain is over, and not stopped yet.
+              t`That reaches the ${threshold}% stop: the domain stops at the next check, within minutes.`
+            : t`The stop only counts once the domain has sent ${BOUNCE_GATE_MIN_SENDS} emails that day.`
       detail = `${first} ${second}`
     }
     return (

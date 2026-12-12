@@ -1170,11 +1170,18 @@ msgstr "Non riceviamo ancora i risultati di consegna di questo dominio, quindi i
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
 msgstr "Senza di esso, questo dominio continua a inviare anche quando il {threshold}% o più delle sue email va in bounce. Gmail e Microsoft possono poi bloccare il dominio, e ogni flusso che invia da esso."
 
-#. placeholder {0}: view.todays_cap.toLocaleString()
-#. placeholder {1}: note.reason
+#: src/components/settings/WarmupPanel.tsx:564
+msgid "That reaches the {threshold}% stop: the domain stops at the next check, within minutes."
+msgstr "Ha raggiunto lo stop al {threshold}%: il dominio si ferma al prossimo controllo, entro pochi minuti."
+
+#. placeholder {0}: note.reason
+#: src/components/settings/WarmupPanel.tsx:421
+msgid "The limit stayed the same: {0}"
+msgstr "Il limite è rimasto uguale: {0}"
+
 #: src/components/settings/WarmupPanel.tsx:422
-msgid "Stayed at {0}: {1}"
-msgstr "Rimasto a {0}: {1}"
+msgid "The limit stayed the same."
+msgstr "Il limite è rimasto uguale."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

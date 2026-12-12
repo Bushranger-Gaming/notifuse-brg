@@ -1170,11 +1170,18 @@ msgstr "このドメインの配信結果をまだ受信していないため、
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
 msgstr "これをオフにすると、メールの {threshold}% 以上がバウンスしても、このドメインは送信を続けます。Gmail や Microsoft にドメインがブロックされ、そこから送信するすべてのフローも止まる可能性があります。"
 
-#. placeholder {0}: view.todays_cap.toLocaleString()
-#. placeholder {1}: note.reason
+#: src/components/settings/WarmupPanel.tsx:564
+msgid "That reaches the {threshold}% stop: the domain stops at the next check, within minutes."
+msgstr "{threshold}% の停止基準に達しています。数分以内の次回チェックでこのドメインは停止します。"
+
+#. placeholder {0}: note.reason
+#: src/components/settings/WarmupPanel.tsx:421
+msgid "The limit stayed the same: {0}"
+msgstr "上限は変わりませんでした: {0}"
+
 #: src/components/settings/WarmupPanel.tsx:422
-msgid "Stayed at {0}: {1}"
-msgstr "{0} のまま: {1}"
+msgid "The limit stayed the same."
+msgstr "上限は変わりませんでした。"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

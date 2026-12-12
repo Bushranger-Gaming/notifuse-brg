@@ -373,7 +373,7 @@ describe('the warm-up card: a day that stayed the same', () => {
     )
     const note = await screen.findByTestId('tomorrow-note')
     expect(note).toHaveTextContent(
-      'Stayed at 500: 28 of 500 sent; the limit grows once 50% of it is used'
+      'The limit stayed the same: 28 of 500 sent; the limit grows once 50% of it is used'
     )
     expect(note).toHaveTextContent('if today goes well')
     expect(screen.getByTestId('warmup-progress')).toHaveTextContent('Day 1 of 14')
@@ -396,6 +396,13 @@ describe('the stop card', () => {
     expect(status).toHaveTextContent(
       '1.6% bounced so far today (26 of 1,640). That is under the 5% stop.'
     )
+  })
+
+  it('says the stop is about to come when the share is over it and the engine has not looked yet', async () => {
+    await openDrawer(makeView({ hard_bounce_rate_today: 6.2, hard_bounced_today: 80, sent_today: 1290 }))
+    const status = await screen.findByTestId('bounce-status')
+    expect(status).toHaveTextContent('That reaches the 5% stop: the domain stops at the next check, within minutes.')
+    expect(status).not.toHaveTextContent('only counts once')
   })
 
   it('draws a bar to twice the threshold, green below it, with the threshold marked', async () => {

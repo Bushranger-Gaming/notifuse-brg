@@ -203,7 +203,7 @@ export function tomorrowsLimit(
 
 export type TomorrowNote =
   | { kind: 'bad_day'; limit: number }
-  | { kind: 'held'; reason: string; clean?: number; bad?: number }
+  | { kind: 'held'; reason?: string; clean?: number; bad?: number }
   | { kind: 'both'; clean: number; bad: number }
 
 /**
@@ -224,9 +224,8 @@ export function tomorrowNote(
   }
   const judged = lastJudgedDay(view.history)
   // The log of the day only says "held at day 1"; why is the engine's last reason.
-  const reason = view.last_reason || judged?.happened
-  if (judged?.outcome === 'held' && reason) {
-    return { kind: 'held', reason, clean: view.tomorrows_cap_if_clean, bad: view.tomorrows_cap_if_bad }
+  if (judged?.outcome === 'held') {
+    return { kind: 'held', reason: view.last_reason || undefined, clean: view.tomorrows_cap_if_clean, bad: view.tomorrows_cap_if_bad }
   }
   if (view.tomorrows_cap_if_clean === undefined || view.tomorrows_cap_if_bad === undefined) {
     return undefined
