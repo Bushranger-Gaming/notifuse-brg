@@ -38,22 +38,9 @@ msgstr "- cancel·lat"
 msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# domini} other {# dominis}}"
 
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:172
-msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
-msgstr "{0} torna a enviar de seguida, incloent-hi els correus en espera. El límit diari i la resta de regles continuen aplicant-se."
-
-#: src/components/settings/SenderDomainsSettings.tsx:536
-msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
-msgstr "{aboveGateCount} per sobre del llindar de rebots del {BOUNCE_GATE_PERCENT}%"
-
 #: src/components/settings/SenderDomainsSettings.tsx:529
 msgid "{heldCount} held"
 msgstr "{heldCount} retingut(s)"
-
-#: src/components/settings/SenderDomainsSettings.tsx:580
-msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
-msgstr "Un domini retingut no envia difusions ni automatitzacions. Un altre remitent del grup pren el relleu; si tots els remitents estan retinguts, els correus esperen fins que n'alliberin un. Els correus transaccionals no es retenen."
 
 #: src/components/settings/SenderDomainStateControls.tsx:49
 msgid "active"
@@ -67,15 +54,6 @@ msgstr "Abans de cada enviament, les comprovacions s'executen en aquest ordre: s
 #: src/components/settings/SenderDomainsSettings.tsx:403
 msgid "Bounce %"
 msgstr "Rebots %"
-
-#: src/components/settings/SenderDomainsSettings.tsx:577
-msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
-msgstr "Rebots % es torna vermell per sobre de {BOUNCE_GATE_PERCENT}%, un cop un domini ha enviat {BOUNCE_GATE_MIN_SENDS} correus. \"Cap límit definit\" vol dir que el domini envia sense límit diari propi."
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:173
-msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
-msgstr "Les difusions i automatitzacions deixen d'enviar des de {0} fins que s'alliberi. Els correus que ja esperaven surten després de l'alliberament. Els correus transaccionals continuen sortint."
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 msgid "by {by} · {day}"
@@ -258,6 +236,515 @@ msgstr "Ara {before} correus al dia. Després de desar: {after}."
 #: src/components/settings/SenderDomainsSettings.tsx:507
 msgid "Now no cap. After saving: {after} emails a day."
 msgstr "Ara sense límit. Després de desar: {after} correus al dia."
+
+#. placeholder {0}: forecast.cancelled
+#: src/components/settings/ReleaseNumbers.tsx:61
+msgid "{0, plural, one {# email is cancelled: the player excluded themselves or the account is disabled. This is counted across the whole queue.} other {# emails are cancelled: the players excluded themselves or their accounts are disabled. This is counted across the whole queue.}}"
+msgstr "{0, plural, one {# correu es cancel·la: el jugador s'ha autoexclòs o el compte està desactivat. Es compta a tota la cua.} other {# correus es cancel·len: els jugadors s'han autoexclòs o els seus comptes estan desactivats. Es compta a tota la cua.}}"
+
+#. placeholder {0}: forecast.goingOut
+#: src/components/settings/ReleaseNumbers.tsx:54
+msgid "{0, plural, one {# waiting email goes out, within the daily limits.} other {# waiting emails go out, within the daily limits.}}"
+msgstr "{0, plural, one {# correu en espera surt, dins dels límits diaris.} other {# correus en espera surten, dins dels límits diaris.}}"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:184
+msgid "{0} starts sending again at once. Waiting emails go out, except those of players who excluded themselves or whose account is disabled: they are cancelled. Its daily cap and the other rules still apply."
+msgstr "{0} torna a enviar de seguida. Els correus en espera surten, excepte els de jugadors que s'han autoexclòs o que tenen el compte desactivat: aquests es cancel·len. El límit diari i la resta de regles continuen aplicant-se."
+
+#: src/components/settings/SenderDomainsSettings.tsx:619
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. A release first cancels the waiting emails of players who excluded themselves or whose account is disabled. Transactional emails are not held."
+msgstr "Un domini retingut no envia difusions ni automatitzacions. Un altre remitent del grup pren el relleu; si tots els remitents estan retinguts, els correus esperen fins que n'alliberin un. Un alliberament cancel·la primer els correus en espera dels jugadors que s'han autoexclòs o que tenen el compte desactivat. Els correus transaccionals no es retenen."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:185
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release, except those of players who have excluded themselves by then or whose account is disabled. Transactional emails still go out."
+msgstr "Les difusions i automatitzacions deixen d'enviar des de {0} fins que s'alliberi. Els correus que ja esperaven surten després de l'alliberament, excepte els de jugadors que llavors s'hagin autoexclòs o que tinguin el compte desactivat. Els correus transaccionals continuen sortint."
+
+#: src/components/settings/ReleaseNumbers.tsx:40
+msgid "Counting the waiting emails..."
+msgstr "Comptant els correus en espera..."
+
+#: src/components/settings/SenderDomainsSettings.tsx:514
+msgid "Now 0 emails a day. After saving: {after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled."
+msgstr "Ara 0 correus al dia. Després de desar: {after}. Els correus en espera comencen a sortir, excepte els de jugadors que s'han autoexclòs o el compte del qual està desactivat: aquests es cancel·len."
+
+#: src/components/settings/ReleaseNumbers.tsx:47
+msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
+msgstr "No s'han pogut comptar els correus en espera. Els correus de jugadors que s'han autoexclòs o el compte del qual està desactivat es cancel·len igualment primer."
+
+#: src/components/settings/SenderDomainsSettings.tsx:575
+msgid "{atGateCount} at the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{atGateCount} al llindar de rebots del {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:616
+msgid "Bounce % turns red at {BOUNCE_GATE_PERCENT}% or more, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Rebots % es torna vermell a partir de {BOUNCE_GATE_PERCENT}%, un cop un domini ha enviat {BOUNCE_GATE_MIN_SENDS} correus. \"Cap límit definit\" vol dir que el domini envia sense límit diari propi."
+
+#: src/components/settings/SenderDomainsSettings.tsx:536
+msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{aboveGateCount} per sobre del llindar de rebots del {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:577
+msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Rebots % es torna vermell per sobre de {BOUNCE_GATE_PERCENT}%, un cop un domini ha enviat {BOUNCE_GATE_MIN_SENDS} correus. \"Cap límit definit\" vol dir que el domini envia sense límit diari propi."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:172
+msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
+msgstr "{0} torna a enviar de seguida, incloent-hi els correus en espera. El límit diari i la resta de regles continuen aplicant-se."
+
+#: src/components/settings/SenderDomainsSettings.tsx:580
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
+msgstr "Un domini retingut no envia difusions ni automatitzacions. Un altre remitent del grup pren el relleu; si tots els remitents estan retinguts, els correus esperen fins que n'alliberin un. Els correus transaccionals no es retenen."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:173
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
+msgstr "Les difusions i automatitzacions deixen d'enviar des de {0} fins que s'alliberi. Els correus que ja esperaven surten després de l'alliberament. Els correus transaccionals continuen sortint."
+
+#. placeholder {0}: domains.length - 1
+#: src/components/settings/EmailSendingTable.tsx:909
+msgid " +{0} more"
+msgstr " +{0} més"
+
+#. placeholder {0}: answer.waiting
+#: src/components/settings/EmailSendingTable.tsx:610
+msgid "{0, plural, one {# email is waiting.} other {# emails are waiting.}}"
+msgstr "{0, plural, one {# correu està en espera.} other {# correus estan en espera.}}"
+
+#. placeholder {0}: integrations.length
+#. placeholder {0}: otherIntegrations.length
+#. placeholder {0}: rows.length
+#: src/components/settings/EmailSendingTable.tsx:388
+#: src/components/settings/EmailValidationTable.tsx:240
+#: src/components/settings/Integrations.tsx:2588
+msgid "{0, plural, one {# integration} other {# integrations}}"
+msgstr "{0, plural, one {# integració} other {# integracions}}"
+
+#. placeholder {0}: active.length
+#: src/components/settings/EmailSendingTable.tsx:779
+msgid "{0} · until {until}"
+msgstr "{0} · fins {until}"
+
+#. placeholder {0}: row.sent.toLocaleString()
+#. placeholder {1}: row.cap.perDay.toLocaleString()
+#: src/components/settings/EmailSendingTable.tsx:805
+msgid "{0} / {1}"
+msgstr "{0} / {1}"
+
+#. placeholder {0}: throttle.max_per_window.toLocaleString()
+#: src/components/settings/EmailSendingTable.tsx:884
+msgid "{0} / {minutes} min"
+msgstr "{0} / {minutes} min"
+
+#. placeholder {0}: shared.domain
+#. placeholder {1}: shared.otherName
+#: src/components/settings/EmailSendingTable.tsx:823
+msgid "{0} also sends from {1}; this counts both."
+msgstr "{0} també envia des de {1}; això compta per a tots dos."
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:608
+msgid "{0} is off."
+msgstr "{0} està desactivat."
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:599
+msgid "{0} is on."
+msgstr "{0} està activat."
+
+#. placeholder {0}: result.duration_ms.toLocaleString()
+#: src/components/settings/EmailValidationTable.tsx:319
+msgid "{0} ms"
+msgstr "{0} ms"
+
+#. placeholder {0}: row.heldCount
+#. placeholder {1}: row.views.length
+#: src/components/settings/EmailSendingTable.tsx:723
+msgid "{0} of {1} domains"
+msgstr "{0} de {1} dominis"
+
+#. placeholder {0}: row.sent.toLocaleString()
+#: src/components/settings/EmailSendingTable.tsx:800
+msgid "{0} sent"
+msgstr "{0} enviats"
+
+#. placeholder {0}: view.last_24h.sent.toLocaleString()
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:198
+msgid "{0} sent in 24 hours"
+msgstr "{0} enviats en 24 hores"
+
+#. placeholder {0}: cap.perDay.toLocaleString()
+#. placeholder {0}: view.daily_cap.toLocaleString()
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:196
+#: src/components/settings/EmailSendingTable.tsx:863
+msgid "{0}/day"
+msgstr "{0}/dia"
+
+#: src/components/settings/EmailSendingTable.tsx:601
+msgid "{cancelled, plural, one {# waiting email was cancelled: the player excluded themselves or the account is disabled.} other {# waiting emails were cancelled: the players excluded themselves or their accounts are disabled.}}"
+msgstr "{cancelled, plural, one {# correu en espera s'ha cancel·lat: el jugador s'ha autoexclòs o el compte està desactivat.} other {# correus en espera s'han cancel·lat: els jugadors s'han autoexclòs o els seus comptes estan desactivats.}}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:111
+msgid "{prefix} · {since}"
+msgstr "{prefix} · {since}"
+
+#: src/components/settings/EmailSendingTable.tsx:400
+msgid "{switchedOff} switched off"
+msgstr "{switchedOff} desactivat(s)"
+
+#: src/components/settings/EmailSendingTable.tsx:393
+msgid "{withAHeldSender} with a held sender"
+msgstr "{withAHeldSender} amb un remitent retingut"
+
+#: src/components/settings/EmailSendingTable.tsx:846
+msgid "0 now · held"
+msgstr "0 ara · retingut"
+
+#: src/components/settings/EmailSendingTable.tsx:854
+msgid "0 now · switched off"
+msgstr "0 ara · desactivat"
+
+#: src/components/settings/EmailSendingTable.tsx:447
+msgid "A held sender is skipped and the pool uses the next one."
+msgstr "Un remitent retingut s'omet i el grup usa el següent."
+
+#: src/components/settings/EmailValidationTable.tsx:334
+msgid "Access token rejected · {duration}"
+msgstr "Token d'accés rebutjat · {duration}"
+
+#: src/components/settings/EmailValidationTable.tsx:253
+msgid "Add Reacher"
+msgstr "Afegeix Reacher"
+
+#: src/components/settings/EmailSendingTable.tsx:168
+msgid "All marketing emails (broadcasts, campaigns) will be sent through {providerName} from now on."
+msgstr "A partir d'ara, tots els correus de màrqueting (difusions, campanyes) s'enviaran a través de {providerName}."
+
+#: src/components/settings/EmailSendingTable.tsx:182
+msgid "All transactional emails (notifications, password resets, etc.) will be sent through {providerName} from now on."
+msgstr "A partir d'ara, tots els correus transaccionals (notificacions, restabliments de contrasenya, etc.) s'enviaran a través de {providerName}."
+
+#: src/components/settings/EmailSendingTable.tsx:750
+msgid "Bounces and complaints are not reported"
+msgstr "Els rebots i les queixes no es notifiquen"
+
+#: src/components/settings/EmailValidationTable.tsx:358
+msgid "Could not reach the probe"
+msgstr "No s'ha pogut contactar amb la sonda"
+
+#: src/components/settings/settingsTable.tsx:54
+msgid "Could not read"
+msgstr "No s'ha pogut llegir"
+
+#. placeholder {0}: integration.name
+#. placeholder {0}: row.integration.name
+#: src/components/settings/EmailSendingTable.tsx:372
+#: src/components/settings/EmailValidationTable.tsx:227
+msgid "Details of {0}"
+msgstr "Detalls de {0}"
+
+#: src/components/settings/EmailSendingTable.tsx:860
+msgid "domain cap"
+msgstr "límit del domini"
+
+#: src/components/settings/EmailSendingTable.tsx:662
+msgid "e.g. Provider is accepting mail again"
+msgstr "p. ex. El proveïdor torna a acceptar correu"
+
+#: src/components/settings/EmailSendingTable.tsx:662
+msgid "e.g. Provider is refusing mail"
+msgstr "p. ex. El proveïdor rebutja correu"
+
+#. placeholder {0}: integration.name
+#. placeholder {0}: row.integration.name
+#: src/components/settings/EmailSendingTable.tsx:353
+#: src/components/settings/EmailValidationTable.tsx:218
+msgid "Edit {0}"
+msgstr "Edita {0}"
+
+#: src/components/settings/EmailSendingTable.tsx:305
+#: src/components/settings/EmailSendingTable.tsx:979
+msgid "Effective cap"
+msgstr "Límit efectiu"
+
+#. placeholder {0}: emailIntegrations.length
+#: src/components/settings/Integrations.tsx:2548
+msgid "Email sending ({0})"
+msgstr "Enviament de correu ({0})"
+
+#. placeholder {0}: validationIntegrations.length
+#: src/components/settings/Integrations.tsx:2568
+msgid "Email validation ({0})"
+msgstr "Validació de correu ({0})"
+
+#: src/components/settings/EmailSendingTable.tsx:592
+#: src/components/settings/EmailValidationTable.tsx:103
+msgid "Failed to switch the integration"
+msgstr "No s'ha pogut canviar la integració"
+
+#: src/components/settings/EmailSendingTable.tsx:274
+#: src/components/settings/EmailSendingTable.tsx:977
+msgid "Health"
+msgstr "Estat"
+
+#: src/components/settings/EmailSendingTable.tsx:801
+msgid "held, not sending"
+msgstr "retingut, no envia"
+
+#: src/components/settings/EmailSendingTable.tsx:885
+msgid "in total"
+msgstr "en total"
+
+#: src/components/settings/EmailValidationTable.tsx:189
+#: src/components/settings/EmailValidationTable.tsx:421
+msgid "Last test"
+msgstr "Última prova"
+
+#. placeholder {0}: row.integration.name
+#: src/components/settings/EmailSendingTable.tsx:361
+#: src/components/settings/EmailSendingTable.tsx:996
+msgid "More for {0}"
+msgstr "Més per a {0}"
+
+#: src/components/settings/EmailValidationTable.tsx:301
+msgid "No endpoint"
+msgstr "Cap punt final"
+
+#: src/components/settings/EmailSendingTable.tsx:700
+#: src/components/settings/EmailSendingTable.tsx:904
+msgid "No senders"
+msgstr "Cap remitent"
+
+#: src/components/settings/EmailSendingTable.tsx:409
+msgid "No sending integration yet. Add one to send emails."
+msgstr "Encara no hi ha cap integració d'enviament. Afegeix-ne una per enviar correus."
+
+#: src/components/settings/EmailValidationTable.tsx:247
+msgid "No validation integration yet"
+msgstr "Encara no hi ha cap integració de validació"
+
+#: src/components/settings/EmailSendingTable.tsx:741
+msgid "Not reported by SMTP"
+msgstr "No ho notifica SMTP"
+
+#: src/components/settings/EmailValidationTable.tsx:308
+msgid "Not tested yet"
+msgstr "Encara no s'ha provat"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:652
+msgid "Nothing is sent through {0} until it is switched on again. Broadcast and automation emails wait in the queue. Transactional emails, sign-up confirmations and test emails through it are refused with an error."
+msgstr "No s'envia res a través de {0} fins que no es torni a activar. Els correus de difusió i d'automatització esperen a la cua. Els correus transaccionals, les confirmacions de registre i els correus de prova que hi passin es rebutgen amb un error."
+
+#: src/components/settings/EmailValidationTable.tsx:324
+msgid "OK · {duration}"
+msgstr "OK · {duration}"
+
+#. placeholder {0}: otherIntegrations.length
+#: src/components/settings/Integrations.tsx:2583
+msgid "Other ({0})"
+msgstr "Altres ({0})"
+
+#: src/components/settings/EmailValidationTable.tsx:154
+#: src/components/settings/EmailValidationTable.tsx:412
+msgid "Pace / min"
+msgstr "Ritme / min"
+
+#: src/components/settings/EmailSendingTable.tsx:885
+msgid "per destination"
+msgstr "per destinació"
+
+#: src/components/settings/EmailSendingTable.tsx:318
+#: src/components/settings/EmailSendingTable.tsx:980
+msgid "Rate / min"
+msgstr "Taxa / min"
+
+#: src/components/settings/EmailSendingTable.tsx:860
+msgid "rate limit"
+msgstr "límit de taxa"
+
+#: src/components/settings/EmailSendingTable.tsx:192
+msgid "Re-register webhooks"
+msgstr "Torna a registrar els webhooks"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:309
+msgid "Reading the webhook status..."
+msgstr "Llegint l'estat dels webhooks..."
+
+#: src/components/settings/EmailSendingTable.tsx:192
+msgid "Register webhooks"
+msgstr "Registra els webhooks"
+
+#: src/components/settings/EmailSendingTable.tsx:754
+msgid "Reports bounces"
+msgstr "Informa de rebots"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:82
+#: src/components/settings/EmailSendingTable.tsx:266
+#: src/components/settings/EmailSendingTable.tsx:974
+msgid "Sender state"
+msgstr "Estat del remitent"
+
+#: src/components/settings/EmailSendingTable.tsx:298
+#: src/components/settings/EmailSendingTable.tsx:978
+msgid "Sent / cap"
+msgstr "Enviats / límit"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:630
+#: src/components/settings/EmailValidationTable.tsx:140
+#: src/components/settings/EmailValidationTable.tsx:146
+#: src/components/settings/EmailValidationTable.tsx:404
+msgid "Switch {0}"
+msgstr "Canvia {0}"
+
+#: src/components/settings/EmailSendingTable.tsx:645
+#: src/components/settings/EmailValidationTable.tsx:112
+msgid "Switch off"
+msgstr "Desactiva"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:638
+#: src/components/settings/EmailValidationTable.tsx:108
+msgid "Switch off {0}?"
+msgstr "Desactivar {0}?"
+
+#: src/components/settings/EmailSendingTable.tsx:645
+#: src/components/settings/EmailValidationTable.tsx:112
+msgid "Switch on"
+msgstr "Activa"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:638
+#: src/components/settings/EmailValidationTable.tsx:108
+msgid "Switch on {0}?"
+msgstr "Activar {0}?"
+
+#: src/components/settings/EmailSendingTable.tsx:693
+msgid "switched off"
+msgstr "desactivat"
+
+#: src/components/settings/EmailSendingTable.tsx:801
+msgid "switched off, not sending"
+msgstr "desactivat, no envia"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailValidationTable.tsx:209
+msgid "Test connection for {0}"
+msgstr "Prova la connexió de {0}"
+
+#: src/components/settings/EmailValidationTable.tsx:313
+msgid "Testing..."
+msgstr "Provant..."
+
+#: src/components/settings/EmailSendingTable.tsx:619
+msgid "The switch is saved, but the page could not be refreshed. Reload it."
+msgstr "El canvi s'ha desat, però no s'ha pogut actualitzar la pàgina. Torna-la a carregar."
+
+#: src/components/settings/EmailSendingTable.tsx:860
+msgid "throttle"
+msgstr "limitació"
+
+#: src/components/settings/EmailValidationTable.tsx:346
+msgid "Unreachable · {duration}"
+msgstr "Inaccessible · {duration}"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:124
+#: src/components/settings/EmailSendingTable.tsx:164
+msgid "Use for marketing"
+msgstr "Usa per a màrqueting"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:140
+#: src/components/settings/EmailSendingTable.tsx:178
+msgid "Use for transactional"
+msgstr "Usa per a transaccional"
+
+#: src/components/settings/EmailValidationTable.tsx:249
+msgid "Validation checks an address before it is mailed. Add Reacher to ask the mail server whether a mailbox exists."
+msgstr "La validació comprova una adreça abans d'enviar-hi correu. Afegeix Reacher per preguntar al servidor de correu si existeix la bústia."
+
+#: src/components/settings/EmailValidationTable.tsx:110
+msgid "Verified uploads check addresses again before a contact is inserted."
+msgstr "Les càrregues verificades tornen a comprovar les adreces abans d'inserir un contacte."
+
+#: src/components/settings/EmailValidationTable.tsx:111
+msgid "Verified uploads wait and nothing is inserted unchecked."
+msgstr "Les càrregues verificades esperen i no s'insereix res sense comprovar."
+
+#: src/components/settings/EmailSendingTable.tsx:651
+msgid "Waiting emails start going out at once, except those of players who excluded themselves or whose account is disabled: they are cancelled. Daily caps and the other rules still apply."
+msgstr "Els correus en espera comencen a sortir de seguida, excepte els de jugadors que s'han autoexclòs o el compte del qual està desactivat: aquests es cancel·len. Els límits diaris i les altres regles continuen aplicant-se."
+
+#: src/components/settings/EmailSendingTable.tsx:749
+msgid "Webhooks not registered"
+msgstr "Webhooks no registrats"
+
+#: src/components/settings/EmailSendingTable.tsx:847
+msgid "When released: {back}/day"
+msgstr "En alliberar-se: {back}/dia"
+
+#: src/components/settings/EmailSendingTable.tsx:855
+msgid "When switched on: {back}/day"
+msgstr "En activar-se: {back}/dia"
+
+#: src/components/settings/EmailSendingTable.tsx:418
+msgid "held senders could not be read"
+msgstr "no s'han pogut llegir els remitents retinguts"
+
+#: src/components/settings/EmailSendingTable.tsx:774
+msgid "Not every bounce and complaint is reported"
+msgstr "No s'informa de tots els rebots i queixes"
+
+#: src/components/settings/EmailValidationTable.tsx:151
+#: src/components/settings/EmailValidationTable.tsx:423
+msgid "Not set up"
+msgstr "Sense configurar"
+
+#: src/components/settings/Integrations.tsx:318
+msgid "Only an owner sees this"
+msgstr "Només ho veu un propietari"
+
+#: src/components/settings/EmailSendingTable.tsx:861
+msgid "shared with {others}"
+msgstr "compartit amb {others}"
+
+#: src/components/settings/EmailSendingTable.tsx:155
+msgid "The provider does not report every bounce and complaint yet. Open the integration to see which."
+msgstr "El proveïdor encara no informa de tots els rebots i queixes. Obre la integració per veure quins."
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:73
+msgid "This integration is switched off"
+msgstr "Aquesta integració està desactivada"
+
+#: src/components/settings/EmailValidationTable.tsx:96
+msgid "This integration was deleted. Reload the page."
+msgstr "Aquesta integració s'ha eliminat. Torna a carregar la pàgina."
+
+#: src/components/settings/EmailSendingTable.tsx:650
+msgid "This is the integration your marketing emails use. Broadcasts and automations without a sender of their own will wait."
+msgstr "És la integració que fan servir els teus correus de màrqueting. Les difusions i automatitzacions sense remitent propi esperaran."
+
+#: src/components/settings/EmailSendingTable.tsx:645
+msgid "This is the integration your transactional emails use. Password resets and sign-up confirmations will fail until it is on again or another one is chosen."
+msgstr "És la integració que fan servir els teus correus transaccionals. Els restabliments de contrasenya i les confirmacions de registre fallaran fins que es torni a activar o se'n triï una altra."
+
+#: src/components/settings/EmailSendingTable.tsx:178
+msgid "Use for marketing (switch it on first)"
+msgstr "Fes servir per a màrqueting (activa-la primer)"
+
+#: src/components/settings/EmailSendingTable.tsx:193
+msgid "Use for transactional (switch it on first)"
+msgstr "Fes servir per a transaccional (activa-la primer)"
+
+#: src/components/settings/EmailSendingTable.tsx:773
+msgid "Webhooks incomplete"
+msgstr "Webhooks incomplets"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:359
+msgid "Not reported by the provider. Register again to ask for it."
+msgstr "El proveïdor no n'informa. Torna a registrar per demanar-ho."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
