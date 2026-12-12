@@ -603,6 +603,11 @@ type CreateBroadcastRequest struct {
 	Metadata      MapOfAny              `json:"metadata,omitempty"`
 	DataFeed      *DataFeedSettings     `json:"data_feed,omitempty"`
 	TrackingMode  string                `json:"tracking_mode,omitempty"`
+	// NightPause is the broadcast's own night pause, written in the same transaction as
+	// the broadcast itself (a new broadcast has no id for nightPause.set yet). A null
+	// counts as omitted; "follow" writes no setting, so the broadcast follows the levels
+	// above.
+	NightPause *NightPauseSetting `json:"night_pause,omitempty"`
 
 	// Written by UnmarshalJSON only. A request assembled in Go has no wire body to read
 	// presence from, so it keeps the exclude_unsubscribed value it was given.
@@ -634,6 +639,10 @@ func (r *CreateBroadcastRequest) UnmarshalJSON(data []byte) error {
 		}
 	}
 	r.audienceExcludeUnsubscribedOmitted = jsonKeyOmitted(audience, "exclude_unsubscribed")
+	// A null night_pause counts as omitted: there is no setting a null could have meant.
+	if jsonKeyOmitted(sent, "night_pause") {
+		r.NightPause = nil
+	}
 
 	return nil
 }
@@ -674,6 +683,12 @@ func (r *CreateBroadcastRequest) Validate() (*Broadcast, error) {
 		return nil, err
 	}
 
+	if r.NightPause != nil {
+		if err := r.NightPause.Validate(); err != nil {
+			return nil, fmt.Errorf("night_pause: %w", err)
+		}
+	}
+
 	return broadcast, nil
 }
 
@@ -710,6 +725,9 @@ type UpdateBroadcastRequest struct {
 	DataFeed      *DataFeedSettings     `json:"data_feed,omitempty"`
 	// TrackingMode is a patch: nil leaves the stored mode alone.
 	TrackingMode *string `json:"tracking_mode,omitempty"`
+	// NightPause is a patch: nil leaves the stored setting alone; "follow" removes it.
+	// Written in the same transaction as the broadcast.
+	NightPause *NightPauseSetting `json:"night_pause,omitempty"`
 
 	// Written by UnmarshalJSON only. A request assembled in Go has no wire body to read
 	// presence from, so these stay false and every field is applied — what a caller
@@ -765,6 +783,12 @@ func (r *UpdateBroadcastRequest) UnmarshalJSON(data []byte) error {
 	r.audienceListOmitted = jsonKeyOmitted(audience, "list")
 	r.audienceSegmentsOmitted = jsonKeyOmitted(audience, "segments")
 	r.audienceExcludeUnsubscribedOmitted = jsonKeyOmitted(audience, "exclude_unsubscribed")
+
+	// A null night_pause counts as omitted: "leave it as it is" is what a null can only
+	// have meant, and "follow" is the explicit word for removing the setting.
+	if jsonKeyOmitted(sent, "night_pause") {
+		r.NightPause = nil
+	}
 
 	return nil
 }
@@ -884,6 +908,12 @@ func (r *UpdateBroadcastRequest) Validate(existingBroadcast *Broadcast) (*Broadc
 	}
 
 	existingBroadcast.UpdatedAt = time.Now().UTC()
+
+	if r.NightPause != nil {
+		if err := r.NightPause.Validate(); err != nil {
+			return nil, fmt.Errorf("night_pause: %w", err)
+		}
+	}
 
 	if err := existingBroadcast.Validate(); err != nil {
 		return nil, err

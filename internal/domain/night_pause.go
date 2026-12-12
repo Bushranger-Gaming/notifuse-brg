@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -346,6 +347,12 @@ type NightPauseRepository interface {
 	Upsert(ctx context.Context, workspaceID string, row NightPauseRow) error
 	// Delete removes one level's own setting, so the level follows the one above.
 	Delete(ctx context.Context, workspaceID, kind, ref string) error
+	// UpsertTx is Upsert inside a transaction the caller opened on the workspace database:
+	// the write a broadcasts.create or broadcasts.update carries in the same transaction as
+	// the broadcast itself.
+	UpsertTx(ctx context.Context, tx *sql.Tx, row NightPauseRow) error
+	// DeleteTx is Delete inside a transaction the caller opened on the workspace database.
+	DeleteTx(ctx context.Context, tx *sql.Tx, kind, ref string) error
 }
 
 // SetNightPauseRequest is the body of nightPause.set: one level's own setting. Mode

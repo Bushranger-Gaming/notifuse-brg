@@ -174,6 +174,128 @@ func TestNightPauseAPI(t *testing.T) {
 		}
 	})
 
+	t.Run("broadcasts.create and broadcasts.update write the night pause with the broadcast", func(t *testing.T) {
+		mailingList, err := factory.CreateList(workspace.ID)
+		require.NoError(t, err)
+
+		create := func(body map[string]interface{}) (int, map[string]interface{}) {
+			resp, err := client.Post("/api/broadcasts.create", body)
+			require.NoError(t, err)
+			raw, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			var answer map[string]interface{}
+			require.NoError(t, json.Unmarshal(raw, &answer), string(raw))
+			return resp.StatusCode, answer
+		}
+		update := func(body map[string]interface{}) (int, map[string]interface{}) {
+			resp, err := client.Post("/api/broadcasts.update", body)
+			require.NoError(t, err)
+			raw, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			var answer map[string]interface{}
+			require.NoError(t, json.Unmarshal(raw, &answer), string(raw))
+			return resp.StatusCode, answer
+		}
+		listed := func() map[string]map[string]interface{} {
+			resp, err := client.Get("/api/nightPause.list", map[string]string{"workspace_id": workspace.ID})
+			require.NoError(t, err)
+			raw, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+			var answer struct {
+				Items []struct {
+					Type       string                 `json:"type"`
+					ID         string                 `json:"id"`
+					NightPause map[string]interface{} `json:"night_pause"`
+				} `json:"items"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &answer), string(raw))
+			byID := map[string]map[string]interface{}{}
+			for _, item := range answer.Items {
+				if item.Type == "broadcast" {
+					byID[item.ID] = item.NightPause
+				}
+			}
+			return byID
+		}
+
+		// A broadcast is born with its own hours, in the same transaction.
+		code, answer := create(map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"name":         "Born at night",
+			"audience":     map[string]interface{}{"list": mailingList.ID},
+			"night_pause":  map[string]interface{}{"mode": "hours", "from": "02:00", "to": "05:00"},
+		})
+		require.Equal(t, http.StatusCreated, code, "%v", answer)
+		born := answer["broadcast"].(map[string]interface{})["id"].(string)
+		assert.Equal(t, map[string]interface{}{"mode": "hours", "from": "02:00", "to": "05:00"}, listed()[born])
+
+		// An update that does not name the key keeps the setting.
+		code, _ = update(map[string]interface{}{
+			"workspace_id": workspace.ID, "id": born, "name": "Renamed at night",
+			"audience": map[string]interface{}{"list": mailingList.ID},
+		})
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, map[string]interface{}{"mode": "hours", "from": "02:00", "to": "05:00"}, listed()[born])
+
+		// follow removes it.
+		code, _ = update(map[string]interface{}{
+			"workspace_id": workspace.ID, "id": born, "name": "Renamed at night",
+			"audience":    map[string]interface{}{"list": mailingList.ID},
+			"night_pause": map[string]interface{}{"mode": "follow"},
+		})
+		require.Equal(t, http.StatusOK, code)
+		assert.NotContains(t, listed(), born, "follow removed the broadcast's own setting")
+
+		// A bad night_pause writes no broadcast.
+		before := listed()
+		code, answer = create(map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"name":         "Never born",
+			"audience":     map[string]interface{}{"list": mailingList.ID},
+			"night_pause":  map[string]interface{}{"mode": "hours", "from": "03:00", "to": "03:00"},
+		})
+		assert.Equal(t, http.StatusBadRequest, code, "%v", answer)
+		assert.Equal(t, before, listed(), "no broadcast and no setting were written")
+	})
+
+	t.Run("automations.create ignores a night_pause field in its body", func(t *testing.T) {
+		resp, err := client.Post("/api/automations.create", map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"automation": map[string]interface{}{
+				"id":           "night-ignored-flow",
+				"workspace_id": workspace.ID,
+				"name":         "Ignored pause",
+				"status":       "draft",
+				"trigger":      map[string]interface{}{"event_kind": "contact.created", "frequency": "once"},
+				"nodes":        []interface{}{},
+				// The field a broadcast takes; a flow's setting is written only by
+				// nightPause.set (and by the Welcome default at creation).
+				"night_pause": map[string]interface{}{"mode": "never"},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+		defer resp.Body.Close()
+
+		listResp, err := client.Get("/api/nightPause.list", map[string]string{"workspace_id": workspace.ID})
+		require.NoError(t, err)
+		raw, err := io.ReadAll(listResp.Body)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, listResp.StatusCode, string(raw))
+		var answer struct {
+			Items []struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			} `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &answer))
+		for _, item := range answer.Items {
+			assert.NotEqual(t, "automation/night-ignored-flow", item.Type+"/"+item.ID,
+				"a flow's night pause is written only by nightPause.set")
+		}
+	})
+
 	t.Run("the list answers the workspace rule and the levels with their own", func(t *testing.T) {
 		code, _ := set(map[string]interface{}{
 			"workspace_id": workspace.ID,

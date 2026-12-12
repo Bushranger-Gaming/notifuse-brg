@@ -85,7 +85,7 @@ func (s *BroadcastService) SetTaskService(taskService domain.TaskService) {
 func (s *BroadcastService) CreateBroadcast(ctx context.Context, request *domain.CreateBroadcastRequest) (*domain.Broadcast, error) {
 	// Authenticate user for workspace
 	var err error
-	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, request.WorkspaceID)
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, request.WorkspaceID)
 	if err != nil {
 		s.logger.Error("Failed to authenticate user for workspace")
 		return nil, fmt.Errorf("failed to authenticate user: %w", err)
@@ -135,8 +135,23 @@ func (s *BroadcastService) CreateBroadcast(ctx context.Context, request *domain.
 		broadcast.Status = domain.BroadcastStatusScheduled
 	}
 
-	// Persist the broadcast
-	err = s.repo.CreateBroadcast(ctx, broadcast)
+	// Persist the broadcast, with its own night pause in the same transaction when the
+	// request wrote one (a new broadcast has no id for nightPause.set yet). A "follow" on a
+	// new broadcast writes no setting — there is nothing to remove yet — so it is the same
+	// as leaving the key out. A failed write of either leaves neither: one transaction.
+	if request.NightPause != nil && request.NightPause.Mode != domain.NightPauseModeFollow {
+		if s.nightPauseRepo == nil {
+			return nil, domain.NewValidationError("night_pause: the night pause is not set up")
+		}
+		err = s.repo.WithTransaction(ctx, broadcast.WorkspaceID, func(tx *sql.Tx) error {
+			if err := s.repo.CreateBroadcastTx(ctx, tx, broadcast); err != nil {
+				return err
+			}
+			return s.writeNightPauseTx(ctx, tx, broadcast.ID, request.NightPause, userID(user))
+		})
+	} else {
+		err = s.repo.CreateBroadcast(ctx, broadcast)
+	}
 	if err != nil {
 		s.logger.Error("Failed to create broadcast in repository")
 		return nil, err
@@ -145,6 +160,32 @@ func (s *BroadcastService) CreateBroadcast(ctx context.Context, request *domain.
 	s.logger.Info("Broadcast created successfully")
 
 	return broadcast, nil
+}
+
+// writeNightPauseTx writes one broadcast's own night pause inside the caller's transaction:
+// "hours" or "never" upserts the row, "follow" removes it so the broadcast follows the
+// levels above. The caller has validated the setting.
+func (s *BroadcastService) writeNightPauseTx(ctx context.Context, tx *sql.Tx, broadcastID string, setting *domain.NightPauseSetting, updatedBy string) error {
+	if setting.Mode == domain.NightPauseModeFollow {
+		return s.nightPauseRepo.DeleteTx(ctx, tx, domain.NightPauseKindBroadcast, broadcastID)
+	}
+	row := domain.NightPauseRow{
+		Kind: domain.NightPauseKindBroadcast, Ref: broadcastID,
+		Mode: setting.Mode, UpdatedAt: time.Now().UTC(), UpdatedBy: updatedBy,
+	}
+	if setting.Mode == domain.NightPauseModeHours {
+		row.From = &setting.From
+		row.To = &setting.To
+	}
+	return s.nightPauseRepo.UpsertTx(ctx, tx, row)
+}
+
+// userID names the user for a row's updated_by, empty for a system caller.
+func userID(user *domain.User) string {
+	if user == nil {
+		return ""
+	}
+	return user.ID
 }
 
 // validateVariationSenders checks that the sender a variation overrides its template's with
@@ -339,7 +380,7 @@ func (s *BroadcastService) GetBroadcast(ctx context.Context, workspaceID, broadc
 func (s *BroadcastService) UpdateBroadcast(ctx context.Context, request *domain.UpdateBroadcastRequest) (*domain.Broadcast, error) {
 	// Authenticate user for workspace
 	var err error
-	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, request.WorkspaceID)
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, request.WorkspaceID)
 	if err != nil {
 		s.logger.WithField("broadcast_id", request.ID).Error("Failed to authenticate user for workspace")
 		return nil, fmt.Errorf("failed to authenticate user: %w", err)
@@ -379,8 +420,22 @@ func (s *BroadcastService) UpdateBroadcast(ctx context.Context, request *domain.
 	// Set the updated time
 	updatedBroadcast.UpdatedAt = time.Now().UTC()
 
-	// Persist the changes
-	err = s.repo.UpdateBroadcast(ctx, updatedBroadcast)
+	// Persist the changes, with the night pause the request named in the same
+	// transaction: a key left out keeps the stored setting, "follow" removes it, and a
+	// failed write of either leaves neither.
+	if request.NightPause != nil {
+		if s.nightPauseRepo == nil {
+			return nil, domain.NewValidationError("night_pause: the night pause is not set up")
+		}
+		err = s.repo.WithTransaction(ctx, updatedBroadcast.WorkspaceID, func(tx *sql.Tx) error {
+			if err := s.repo.UpdateBroadcastTx(ctx, tx, updatedBroadcast); err != nil {
+				return err
+			}
+			return s.writeNightPauseTx(ctx, tx, updatedBroadcast.ID, request.NightPause, userID(user))
+		})
+	} else {
+		err = s.repo.UpdateBroadcast(ctx, updatedBroadcast)
+	}
 	if err != nil {
 		s.logger.Error("Failed to update broadcast in repository")
 		return nil, err

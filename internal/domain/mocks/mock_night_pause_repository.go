@@ -6,6 +6,7 @@ package mocks
 
 import (
 	context "context"
+	sql "database/sql"
 	reflect "reflect"
 
 	domain "github.com/Notifuse/notifuse/internal/domain"
@@ -33,6 +34,34 @@ func NewMockNightPauseRepository(ctrl *gomock.Controller) *MockNightPauseReposit
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockNightPauseRepository) EXPECT() *MockNightPauseRepositoryMockRecorder {
 	return m.recorder
+}
+
+// Delete mocks base method.
+func (m *MockNightPauseRepository) Delete(arg0 context.Context, arg1, arg2, arg3 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Delete", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Delete indicates an expected call of Delete.
+func (mr *MockNightPauseRepositoryMockRecorder) Delete(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockNightPauseRepository)(nil).Delete), arg0, arg1, arg2, arg3)
+}
+
+// DeleteTx mocks base method.
+func (m *MockNightPauseRepository) DeleteTx(arg0 context.Context, arg1 *sql.Tx, arg2, arg3 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteTx", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteTx indicates an expected call of DeleteTx.
+func (mr *MockNightPauseRepositoryMockRecorder) DeleteTx(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteTx", reflect.TypeOf((*MockNightPauseRepository)(nil).DeleteTx), arg0, arg1, arg2, arg3)
 }
 
 // List mocks base method.
@@ -64,16 +93,16 @@ func (mr *MockNightPauseRepositoryMockRecorder) Upsert(arg0, arg1, arg2 interfac
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Upsert", reflect.TypeOf((*MockNightPauseRepository)(nil).Upsert), arg0, arg1, arg2)
 }
 
-// Delete mocks base method.
-func (m *MockNightPauseRepository) Delete(arg0 context.Context, arg1, arg2, arg3 string) error {
+// UpsertTx mocks base method.
+func (m *MockNightPauseRepository) UpsertTx(arg0 context.Context, arg1 *sql.Tx, arg2 domain.NightPauseRow) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Delete", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "UpsertTx", arg0, arg1, arg2)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// Delete indicates an expected call of Delete.
-func (mr *MockNightPauseRepositoryMockRecorder) Delete(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+// UpsertTx indicates an expected call of UpsertTx.
+func (mr *MockNightPauseRepositoryMockRecorder) UpsertTx(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockNightPauseRepository)(nil).Delete), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertTx", reflect.TypeOf((*MockNightPauseRepository)(nil).UpsertTx), arg0, arg1, arg2)
 }

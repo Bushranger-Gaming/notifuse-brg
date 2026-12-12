@@ -61,6 +61,22 @@ func (r *NightPauseRepository) List(ctx context.Context, workspaceID string) ([]
 // Upsert writes one level's own setting. mode is "hours" (from and to both set) or "never"
 // (both nil); anything else is refused here rather than written half.
 func (r *NightPauseRepository) Upsert(ctx context.Context, workspaceID string, row domain.NightPauseRow) error {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	return r.upsert(ctx, db, row)
+}
+
+// UpsertTx is Upsert inside a transaction the caller opened on the workspace database.
+func (r *NightPauseRepository) UpsertTx(ctx context.Context, tx *sql.Tx, row domain.NightPauseRow) error {
+	return r.upsert(ctx, tx, row)
+}
+
+// upsert writes the row through whichever executor it is given.
+func (r *NightPauseRepository) upsert(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...interface{}) (sql.Result, error)
+}, row domain.NightPauseRow) error {
 	switch row.Mode {
 	case domain.NightPauseModeNever:
 		row.From, row.To = nil, nil
@@ -75,12 +91,7 @@ func (r *NightPauseRepository) Upsert(ctx context.Context, workspaceID string, r
 		row.UpdatedAt = time.Now().UTC()
 	}
 
-	db, err := r.getDB(ctx, workspaceID)
-	if err != nil {
-		return fmt.Errorf("failed to get workspace connection: %w", err)
-	}
-
-	_, err = db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 		INSERT INTO night_pauses (kind, ref, mode, from_time, to_time, updated_at, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (kind, ref) DO UPDATE SET
@@ -99,7 +110,19 @@ func (r *NightPauseRepository) Delete(ctx context.Context, workspaceID, kind, re
 	if err != nil {
 		return fmt.Errorf("failed to get workspace connection: %w", err)
 	}
-	_, err = db.ExecContext(ctx, `DELETE FROM night_pauses WHERE kind = $1 AND ref = $2`, kind, ref)
+	return r.delete(ctx, db, kind, ref)
+}
+
+// DeleteTx is Delete inside a transaction the caller opened on the workspace database.
+func (r *NightPauseRepository) DeleteTx(ctx context.Context, tx *sql.Tx, kind, ref string) error {
+	return r.delete(ctx, tx, kind, ref)
+}
+
+// delete removes the row through whichever executor it is given.
+func (r *NightPauseRepository) delete(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...interface{}) (sql.Result, error)
+}, kind, ref string) error {
+	_, err := exec.ExecContext(ctx, `DELETE FROM night_pauses WHERE kind = $1 AND ref = $2`, kind, ref)
 	if err != nil {
 		return fmt.Errorf("failed to delete the night pause setting: %w", err)
 	}
