@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -289,6 +290,9 @@ type EmailQueueWorker struct {
 
 	// inFlight counts the rows dispatched and not yet done, for the shutdown log.
 	inFlight atomic.Int64
+	// unconfirmed counts, for each workspace and integration, the emails the server received in
+	// full and never confirmed (emailerror.ErrUnconfirmed), each of which a retry may repeat.
+	unconfirmed sync.Map // map[string]*atomic.Int64
 
 	// Callbacks for progress tracking
 	onEmailSent   EmailSentCallback
@@ -536,6 +540,13 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
+		// A switched-off integration gets no lane: nothing of it is fetched, claimed,
+		// failed or counted as an attempt, and its rows wait as they are until it is
+		// switched back on. A row the switch caught mid-claim is this lane's to finish:
+		// it is sent, or released by the checks below it, never failed for the switch.
+		if !integration.SendingEnabled() {
+			continue
+		}
 		lanes.Add(1)
 		go func(integration *domain.Integration) {
 			defer lanes.Done()
@@ -543,8 +554,9 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 		}(integration)
 	}
 
-	// The pass runs against the integrations of this round, so no row a lane of this
-	// round is sending can be taken for an orphan.
+	// The pass runs against every email integration of this round, switched off ones
+	// included: an integration that is off is not missing, and a row waiting for its
+	// switch is not an orphan to fail or rebind — it belongs where it is.
 	w.processOrphans(workspace, integrations)
 
 	lanes.Wait()
@@ -970,6 +982,13 @@ passes:
 
 // fetchLaneRows fetches up to limit due rows of the integration, leaving out the rows of the
 // destination groups, and of the sender domains, that have no place left in the round.
+//
+// The sender-domain exclusion matches the From address the queue row carries, so it cannot hold
+// back a row with no From address of its own — one that lets the provider use its default sender,
+// whose resolved sender's domain can have spent its cap: the SQL sees no domain where that row
+// is. Such a row is still refused by the round's own per-row check (entrySenderDomain reads
+// through the provider's sender, not the payload), which puts it back and lets the rows behind it
+// go out, so it costs one place in one round, not the window.
 func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string) ([]*domain.EmailQueueEntry, error) {
 	if len(excludedDomains) > 0 {
 		return w.queueRepo.FetchPendingForIntegrationExcludingSenderDomains(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains)
@@ -1365,17 +1384,31 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 			return nil
 		}
 
+		// The server had the whole message and never answered: the retry can deliver it twice.
+		// Counted and said each time, so that how often it happens can be read.
+		if errors.Is(err, emailerror.ErrUnconfirmed) {
+			w.logger.WithFields(map[string]interface{}{
+				"entry_id":          entry.ID,
+				"message_id":        entry.MessageID,
+				"workspace_id":      workspace.ID,
+				"integration_id":    integration.ID,
+				"unconfirmed_total": w.countUnconfirmed(workspace.ID, integration.ID),
+			}).Warn("The mail server never confirmed an email it had received in full; the retry may deliver it twice")
+		}
+
 		// Classify the error
 		classifiedErr := w.errorClassifier.Classify(err, integration.EmailProvider.Kind)
 
-		// Log the classification for debugging
+		// Log the classification for debugging. The original error is redacted: a
+		// server's own refusal may name the recipient, and the log is not where the
+		// address goes — the queue row keeps it.
 		w.logger.WithFields(map[string]interface{}{
 			"entry_id":    entry.ID,
 			"error_type":  classifiedErr.Type,
 			"provider":    classifiedErr.Provider,
 			"http_status": classifiedErr.HTTPStatus,
 			"retryable":   classifiedErr.Retryable,
-			"original":    err.Error(),
+			"original":    redactEmailAddresses(err.Error()),
 		}).Debug("Classified send error")
 
 		// A refusal for the sending pace slows the integration down and gives the email
@@ -1684,6 +1717,13 @@ func (w *EmailQueueWorker) logReleaseFailure(integrationID string, entry *domain
 	}).Error("Failed to release a claimed email that was not sent")
 }
 
+// countUnconfirmed counts one more send of the integration that the server never confirmed, and
+// answers how many there have been since the worker was built.
+func (w *EmailQueueWorker) countUnconfirmed(workspaceID, integrationID string) int64 {
+	total, _ := w.unconfirmed.LoadOrStore(workspaceID+"/"+integrationID, new(atomic.Int64))
+	return total.(*atomic.Int64).Add(1)
+}
+
 // onceAnHour reports whether key was not seen in the last hour, and records that it is seen
 // now. The entries of the past hour are all that is read: the others are dropped when the map
 // grows.
@@ -1765,7 +1805,7 @@ func (w *EmailQueueWorker) releaseThrottled(workspace *domain.Workspace, integra
 	w.logger.WithFields(map[string]interface{}{
 		"entry_id":   entry.ID,
 		"message_id": entry.MessageID,
-		"error":      sendErr.Error(),
+		"error":      redactEmailAddresses(sendErr.Error()),
 	}).Debug("Provider refused the email for its pace; it will be sent again more slowly")
 }
 
@@ -1794,10 +1834,9 @@ func (w *EmailQueueWorker) settleFailure(workspace *domain.Workspace, integratio
 	logFields := map[string]interface{}{
 		"entry_id":     entry.ID,
 		"message_id":   entry.MessageID,
-		"recipient":    entry.ContactEmail,
 		"attempts":     entry.Attempts,
 		"max_attempts": entry.MaxAttempts,
-		"error":        sendErr.Error(),
+		"error":        redactEmailAddresses(sendErr.Error()),
 		"is_permanent": isPermanent,
 	}
 	if classifiedErr != nil {
@@ -2084,6 +2123,18 @@ func shortError(err error) string {
 		return text[:limit]
 	}
 	return text
+}
+
+// emailAddressPattern matches an email address where an error message may carry one:
+// a server's own refusal often quotes the recipient it refused ("RCPT TO rejected
+// for name@domain with code 550").
+var emailAddressPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+
+// redactEmailAddresses replaces the email addresses in a message with a marker, for
+// the logs: the queue row keeps the address, and everything the worker needs from
+// the error — its stage, its code, its classification — survives without it.
+func redactEmailAddresses(message string) string {
+	return emailAddressPattern.ReplaceAllString(message, "[address redacted]")
 }
 
 // cleanupTerminallyFailed sweeps abandoned entries past the retention window. It runs

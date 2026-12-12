@@ -1,5 +1,7 @@
 package emailerror
 
+import "errors"
+
 // ErrorType classifies email sending errors for circuit breaker decisions
 type ErrorType string
 
@@ -40,6 +42,12 @@ type ClassifiedError struct {
 	// quota is never rate limited, since slowing down does not bring a quota back.
 	RateLimited bool
 }
+
+// ErrUnconfirmed marks a send whose whole message reached the server and whose acceptance was
+// never answered: a timeout or a dropped connection after the message's end. The email may have
+// been taken, so a retry of it can arrive twice. It is wrapped in the send's error, and is still
+// classified by that error's own words.
+var ErrUnconfirmed = errors.New("the server never confirmed the message")
 
 // Error implements the error interface
 func (e *ClassifiedError) Error() string {

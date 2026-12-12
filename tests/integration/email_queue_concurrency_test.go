@@ -182,7 +182,7 @@ func TestEmailQueueConcurrentSending(t *testing.T) {
 func mailpitDeliveries(t *testing.T, subject string) map[string]int {
 	t.Helper()
 	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Get("http://localhost:8025/api/v1/messages?limit=10000")
+	resp, err := client.Get(testutil.MailpitAPIURL() + "/api/v1/messages?limit=10000")
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 

@@ -1079,7 +1079,7 @@ type MailpitMessagesResponse struct {
 func CheckMailpitForRecipients(t *testing.T, subject string, expectedRecipients []string, timeout time.Duration) (map[string]bool, error) {
 	deadline := time.Now().Add(timeout)
 	pollInterval := 500 * time.Millisecond
-	mailpitURL := "http://localhost:8025/api/v1/messages"
+	mailpitURL := MailpitAPIURL() + "/api/v1/messages"
 
 	results := make(map[string]bool)
 	for _, recipient := range expectedRecipients {
@@ -1176,7 +1176,7 @@ func extractEmailFromHeader(header string) string {
 // ClearMailpitMessages deletes all messages from Mailpit
 func ClearMailpitMessages(t *testing.T) error {
 	httpClient := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest("DELETE", "http://localhost:8025/api/v1/messages", nil)
+	req, err := http.NewRequest("DELETE", MailpitAPIURL()+"/api/v1/messages", nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
@@ -1200,7 +1200,7 @@ func GetMailpitMessage(t *testing.T, messageID string) (*MailpitMessage, error) 
 	httpClient := &http.Client{Timeout: 5 * time.Second}
 
 	// Fetch message details
-	resp, err := httpClient.Get(fmt.Sprintf("http://localhost:8025/api/v1/message/%s", messageID))
+	resp, err := httpClient.Get(fmt.Sprintf("%s/api/v1/message/%s", MailpitAPIURL(), messageID))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get message from Mailpit: %w", err)
 	}
@@ -1216,7 +1216,7 @@ func GetMailpitMessage(t *testing.T, messageID string) (*MailpitMessage, error) 
 	}
 
 	// Fetch headers from separate endpoint (Mailpit requires this)
-	headersResp, err := httpClient.Get(fmt.Sprintf("http://localhost:8025/api/v1/message/%s/headers", messageID))
+	headersResp, err := httpClient.Get(fmt.Sprintf("%s/api/v1/message/%s/headers", MailpitAPIURL(), messageID))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get headers from Mailpit: %w", err)
 	}
@@ -1242,7 +1242,7 @@ func GetMailpitMessage(t *testing.T, messageID string) (*MailpitMessage, error) 
 // This is used to assert on the on-the-wire MIME structure (e.g. multipart/related).
 func GetMailpitMessageRaw(t *testing.T, messageID string) (string, error) {
 	httpClient := &http.Client{Timeout: 5 * time.Second}
-	resp, err := httpClient.Get(fmt.Sprintf("http://localhost:8025/api/v1/message/%s/raw", messageID))
+	resp, err := httpClient.Get(fmt.Sprintf("%s/api/v1/message/%s/raw", MailpitAPIURL(), messageID))
 	if err != nil {
 		return "", fmt.Errorf("failed to get raw message from Mailpit: %w", err)
 	}
@@ -1268,7 +1268,7 @@ func WaitForMailpitMessageByRecipient(t *testing.T, recipientEmail string, timeo
 	pollInterval := 500 * time.Millisecond
 
 	for time.Now().Before(deadline) {
-		resp, err := httpClient.Get("http://localhost:8025/api/v1/messages")
+		resp, err := httpClient.Get(MailpitAPIURL() + "/api/v1/messages")
 		if err != nil {
 			t.Logf("Failed to connect to Mailpit: %v", err)
 			time.Sleep(pollInterval)
@@ -1318,7 +1318,7 @@ func GetMailpitMessageCount(t *testing.T, subject string) (int, error) {
 
 	// Use the search API to find messages by subject
 	// Mailpit supports search queries in the format: subject:"text"
-	searchURL := fmt.Sprintf("http://localhost:8025/api/v1/search?query=subject:%s", subject)
+	searchURL := fmt.Sprintf("%s/api/v1/search?query=subject:%s", MailpitAPIURL(), subject)
 	resp, err := httpClient.Get(searchURL)
 	if err != nil {
 		return 0, fmt.Errorf("failed to search Mailpit: %w", err)
@@ -1343,7 +1343,7 @@ func getMailpitMessageCountByListing(t *testing.T, subject string) (int, error) 
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 
 	// Get all messages with high limit
-	mailpitURL := "http://localhost:8025/api/v1/messages?limit=10000"
+	mailpitURL := MailpitAPIURL() + "/api/v1/messages?limit=10000"
 	resp, err := httpClient.Get(mailpitURL)
 	if err != nil {
 		return 0, fmt.Errorf("failed to list Mailpit messages: %w", err)
@@ -1371,7 +1371,7 @@ func GetAllMailpitRecipients(t *testing.T, subject string) (map[string]bool, err
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 
 	// Get all messages with high limit to capture all broadcast emails
-	mailpitURL := "http://localhost:8025/api/v1/messages?limit=10000"
+	mailpitURL := MailpitAPIURL() + "/api/v1/messages?limit=10000"
 	resp, err := httpClient.Get(mailpitURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Mailpit messages: %w", err)
@@ -1408,7 +1408,7 @@ func GetAllMailpitRecipients(t *testing.T, subject string) (map[string]bool, err
 func GetMailpitMessagesByRecipient(t *testing.T, subject string) (map[string][]*MailpitMessage, error) {
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 
-	resp, err := httpClient.Get("http://localhost:8025/api/v1/messages?limit=10000")
+	resp, err := httpClient.Get(MailpitAPIURL() + "/api/v1/messages?limit=10000")
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Mailpit messages: %w", err)
 	}
@@ -1483,7 +1483,7 @@ func WaitForMailpitMessagesFast(t *testing.T, subject string, timeout time.Durat
 	deadline := time.Now().Add(timeout)
 	pollInterval := 200 * time.Millisecond
 	httpClient := &http.Client{Timeout: 5 * time.Second}
-	mailpitURL := "http://localhost:8025/api/v1/messages"
+	mailpitURL := MailpitAPIURL() + "/api/v1/messages"
 
 	for time.Now().Before(deadline) {
 		resp, err := httpClient.Get(mailpitURL)

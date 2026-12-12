@@ -114,8 +114,8 @@ func NewServerManager(appFactory func(*config.Config) AppInterface, dbManager *D
 		Database: *dbManager.GetConfig(),
 		Security: security,
 		SMTP: config.SMTPConfig{
-			Host:      "localhost",
-			Port:      1025,
+			Host:      TestSMTPHost(),
+			Port:      TestSMTPPort(),
 			FromEmail: "test@example.com",
 			FromName:  "Test Notifuse",
 		},
