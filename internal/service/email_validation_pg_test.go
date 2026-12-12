@@ -826,8 +826,19 @@ func TestEmailValidationWorker_TwoWorkersAreSingleFlight(t *testing.T) {
 
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
 	assert.Equal(t, int32(1), atomic.LoadInt32(&b.probe.maxLive), "never two port-25 probes in flight")
-	times := b.probe.times()
-	require.Len(t, times, 5, "each row probed exactly once")
+	require.Len(t, b.probe.times(), 5, "each row probed exactly once")
+	// The ceiling is measured on the starts the gate itself recorded: the time a probe's request
+	// reaches the fixture a few milliseconds later is jitter, not the pace.
+	rows, err := b.db.Query(`SELECT started_at FROM email_validation_pace_starts WHERE lane = 'port25' ORDER BY started_at`)
+	require.NoError(t, err)
+	var times []time.Time
+	for rows.Next() {
+		var at time.Time
+		require.NoError(t, rows.Scan(&at))
+		times = append(times, at)
+	}
+	require.NoError(t, rows.Close())
+	require.GreaterOrEqual(t, len(times), 5)
 	for i := range times {
 		within := 0
 		for j := range times {

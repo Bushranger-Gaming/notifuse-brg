@@ -418,6 +418,7 @@ func TestEmailValidationLists_AFailedListWriteLeavesNothingAndTheRowApproved(t *
 	assert.Equal(t, 0, job.Counts().Inserted)
 	assertJobIdentity(t, b, res.JobID)
 	assert.NotContains(t, b.log.text(), "delivered-a@example.test", "no address in a log")
+	assert.Contains(t, b.log.text(), "database error 22001", "the log names the cause: the code and the condition")
 
 	b.exec(`UPDATE email_validation_jobs SET list_ids = ARRAY['list1', 'list2'] WHERE id = $1`, res.JobID)
 	done := b.finish(res.JobID)

@@ -1196,7 +1196,8 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	// insert fails, or the commit does, nothing of it is kept and every row stays approved.
 	outcomes, err := insert(tx, claimed)
 	if err != nil {
-		return 0, err
+		// A database refusal is named by its code, never by the values it was given (an address).
+		return 0, dbCause(err)
 	}
 	now := at.UTC()
 	decisions := make([]domain.EmailValidationDecision, 0, len(claimed))
@@ -1219,10 +1220,10 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 		})
 	}
 	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions); err != nil {
-		return 0, err
+		return 0, dbCause(err)
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, dbCause(err)
 	}
 	return len(claimed), nil
 }
