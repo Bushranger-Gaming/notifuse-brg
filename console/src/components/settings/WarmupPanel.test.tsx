@@ -1240,3 +1240,27 @@ describe('what the daily stop can see', () => {
     expect(await status()).toHaveTextContent('Emails sent through postal are left out of the stop.')
   })
 })
+
+describe('the limit per minute on the integration', () => {
+  const held = {
+    binding_limit: 'provider_rate',
+    binding_limit_text: "About 1,440 a day today, held by the provider's rate limit"
+  }
+
+  it('is named when it is lower than the limit of the warm-up', async () => {
+    await openDrawer(makeView(held))
+    expect(screen.getByTestId('held-by-rate')).toHaveTextContent(
+      'Held back by the limit per minute on the integration (about 1,440 a day).'
+    )
+  })
+
+  it('is named for a domain without warm-up too, and without a number the server did not send', async () => {
+    await openDrawer(makeView({ ...held, warmup_enabled: false, binding_limit_text: undefined }))
+    expect(screen.getByTestId('held-by-rate')).toHaveTextContent(/^Held back by the limit per minute on the integration\.$/)
+  })
+
+  it('is not named when another limit holds the domain', async () => {
+    await openDrawer(makeView({ binding_limit: 'warmup_cap', binding_limit_text: "About 2,971 a day today, held by the warm-up's limit (day 12)" }))
+    expect(screen.queryByTestId('held-by-rate')).not.toBeInTheDocument()
+  })
+})

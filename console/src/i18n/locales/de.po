@@ -1232,6 +1232,15 @@ msgstr "E-Mails über {0} zählen nicht für den Stopp."
 msgid "No result per email from: {silent}."
 msgstr "Kein Ergebnis je E-Mail von: {silent}."
 
+#. placeholder {0}: heldByRate.perDay.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration (about {0} a day)."
+msgstr "Gebremst durch das Limit pro Minute der Integration (etwa {0} pro Tag)."
+
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration."
+msgstr "Gebremst durch das Limit pro Minute der Integration."
+
 #: src/components/settings/WarmupPanel.tsx
 msgid "Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected."
 msgstr "Für diese Domain meldet niemand Zustellergebnisse, deshalb kann der Stopp nicht greifen und die Domain ist nicht geschützt."

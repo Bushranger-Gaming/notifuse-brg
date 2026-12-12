@@ -1232,6 +1232,15 @@ msgstr "Els correus enviats per {0} no compten per a l'aturada."
 msgid "No result per email from: {silent}."
 msgstr "Cap resultat per correu de: {silent}."
 
+#. placeholder {0}: heldByRate.perDay.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration (about {0} a day)."
+msgstr "Frenat pel límit per minut de la integració (uns {0} al dia)."
+
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration."
+msgstr "Frenat pel límit per minut de la integració."
+
 #: src/components/settings/WarmupPanel.tsx
 msgid "Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected."
 msgstr "Ningú no informa dels resultats de lliurament d'aquest domini, de manera que l'aturada no pot funcionar i el domini no està protegit."

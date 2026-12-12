@@ -443,3 +443,16 @@ export function warmupColumn(
 /** Whether `value` is a whole number of at least `min`. */
 export const isWholeFrom = (value: number | null | undefined, min: number): boolean =>
   typeof value === 'number' && Number.isInteger(value) && value >= min
+
+/**
+ * Whether the limit per minute on the integration is what holds the domain back today, lower than its
+ * own limit. `perDay` is the server's estimate of what that allows in a day, read from its sentence
+ * (it sends the number nowhere else); a sentence without one leaves it out.
+ */
+export function heldByIntegrationRate(
+  view: Pick<SenderDomainView, 'binding_limit' | 'binding_limit_text'>
+): { perDay?: number } | undefined {
+  if (view.binding_limit !== 'provider_rate') return undefined
+  const found = /(\d[\d,]*) a day/.exec(view.binding_limit_text ?? '')
+  return found ? { perDay: Number(found[1].replace(/,/g, '')) } : {}
+}

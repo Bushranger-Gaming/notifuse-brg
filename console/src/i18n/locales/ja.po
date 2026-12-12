@@ -1232,6 +1232,15 @@ msgstr "{0} から送信したメールは停止の計算に含まれません�
 msgid "No result per email from: {silent}."
 msgstr "メールごとの結果の報告なし: {silent}。"
 
+#. placeholder {0}: heldByRate.perDay.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration (about {0} a day)."
+msgstr "連携の1分あたりの上限によって抑えられています (1日約{0}通)。"
+
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration."
+msgstr "連携の1分あたりの上限によって抑えられています。"
+
 #: src/components/settings/WarmupPanel.tsx
 msgid "Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected."
 msgstr "このドメインの配信結果がどこからも報告されないため、停止は機能せず、このドメインは保護されていません。"

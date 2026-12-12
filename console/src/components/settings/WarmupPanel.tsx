@@ -25,6 +25,7 @@ import {
   endsToday,
   stopApplies,
   formatPercent,
+  heldByIntegrationRate,
   historyBars,
   isPercentIn,
   isStoppedToday,
@@ -123,6 +124,8 @@ function WarmupCard({ view, timezone, canManage, capField, sendingDay }: WarmupP
   const showNumbers = Boolean(view.warmup_enabled) && switchedOn
   const note = showNumbers ? tomorrowNote(view) : undefined
   const tomorrow = tomorrowsLimit(view)
+  // Said of what is in force: not while the switch stands at something not saved yet.
+  const heldByRate = Boolean(view.warmup_enabled) === switchedOn ? heldByIntegrationRate(view) : undefined
   const rows = stepRows(steps)
   const faults: StepFaults[] = validateSteps(steps)
 
@@ -436,6 +439,13 @@ function WarmupCard({ view, timezone, canManage, capField, sendingDay }: WarmupP
             </>
           )}
         </>
+      )}
+      {heldByRate && (
+        <p className="!mb-0 !mt-3 text-[#ad4e00]" data-testid="held-by-rate">
+          {heldByRate.perDay === undefined
+            ? t`Held back by the limit per minute on the integration.`
+            : t`Held back by the limit per minute on the integration (about ${heldByRate.perDay.toLocaleString()} a day).`}
+        </p>
       )}
     </section>
   )

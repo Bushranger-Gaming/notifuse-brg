@@ -1232,6 +1232,15 @@ msgstr "Emails sent through {0} are left out of the stop."
 msgid "No result per email from: {silent}."
 msgstr "No result per email from: {silent}."
 
+#. placeholder {0}: heldByRate.perDay.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration (about {0} a day)."
+msgstr "Held back by the limit per minute on the integration (about {0} a day)."
+
+#: src/components/settings/WarmupPanel.tsx
+msgid "Held back by the limit per minute on the integration."
+msgstr "Held back by the limit per minute on the integration."
+
 #: src/components/settings/WarmupPanel.tsx
 msgid "Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected."
 msgstr "Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected."
