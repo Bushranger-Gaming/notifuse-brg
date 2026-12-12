@@ -21,7 +21,7 @@ SenderDomain:
     warmup_day:
       type: integer
       minimum: 0
-      description: Which day of the warm-up the domain is on, from 1. There is no last day: the scale grows forever.
+      description: "Which day of the warm-up the domain is on, from 1. There is no last day: the scale grows forever."
     warmup_status:
       type: string
       enum: [warming, held, stepped_back, warm, 'off']
