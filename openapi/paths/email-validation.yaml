@@ -169,8 +169,11 @@
     summary: One job's status (cheap, meant to be polled every few seconds)
     description: |
       The job's counters (`total`, `staged`, `checked`, `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`
-      (with `suppressed` inside it), `already_in_crm`, `unknown_retrying`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by
-      reason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `groups`) and the validator's summary. Two primary-key reads and no count over rows.
+      (never holding the suppressed or the already-contact addresses), `already_in_crm`, `suppressed`, `unknown_retrying`, `approved`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by
+      reason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `groups`) and the validator's summary (`probes_today` beside the
+      integration's `daily_cap`, null when it has none). Two primary-key reads and no count over rows. For every job, at every stage:
+      `total = inserted + rejected + already_in_crm + suppressed + cancelled + staged + unknown_retrying + approved`; `not_checked` is part of `inserted`.
+      A failed reachability call marks the validator unreachable for at most 15 minutes and any success after it (a worker probe, a successful Test connection) clears it at once.
     operationId: getEmailValidationJob
     tags: [Email validation]
     security:
@@ -196,6 +199,7 @@
                     reachable: {type: boolean}
                     last_error: {type: string}
                     probes_today: {type: integer}
+                    daily_cap: {type: integer, nullable: true, description: The integration's cap of probes a day; null when it has none}
                     daily_capacity: {type: integer}
                     pace_per_minute: {type: integer}
       '404':
@@ -260,9 +264,10 @@
   get:
     summary: Download the CSV report of a job
     description: |
-      One line per address: `email, outcome` (passed, rejected, cancelled or pending), `reason` (in words), `checked_at`, then `reason_code`, `result`
+      One line per address: `email, outcome` (passed, added, not checked, rejected, already in CRM, suppressed, cancelled or pending), `reason` (in words), `checked_at`, then `reason_code`, `result`
       (safe, risky or delivered), `suggestion` (the corrected address of a typo) and `stage` (rules or probe). A cell that would run as a spreadsheet
-      formula is quoted with a leading apostrophe.
+      formula is quoted with a leading apostrophe. `only=rejected` keeps the same columns and only the rejected rows (the addresses left alone as already
+      contacts or suppressed are not in it); any other value is a 400.
     operationId: downloadEmailValidationReport
     tags: [Email validation]
     security:
@@ -270,6 +275,7 @@
     parameters:
       - {name: workspace_id, in: query, required: true, schema: {type: string}}
       - {name: job_id, in: query, required: true, schema: {type: string}}
+      - {name: only, in: query, required: false, schema: {type: string, enum: [rejected]}, description: Only the rejected rows}
     responses:
       '200':
         description: The report
@@ -304,8 +310,9 @@
                 skipped_delivered: {type: integer}
                 not_checked: {type: integer, description: Added without a mailbox check; never part of passed}
                 already_in_crm: {type: integer, description: Left alone because the address was already a contact}
+                suppressed: {type: integer, description: Refused because the address is on the suppression list; not part of rejected}
                 rejected: {type: integer}
-                rejects_by_reason: {type: object, additionalProperties: {type: integer}, description: 'Includes suppressed (the address is on the suppression list)'}
+                rejects_by_reason: {type: object, additionalProperties: {type: integer}, description: 'Never holds suppressed or already_contact'}
                 by_day: {type: array, items: {type: object}}
 
 /api/emailValidation.pauseJob:
@@ -376,7 +383,7 @@ components:
       state: {type: string}
       outcome: {type: string, enum: [passed, 'added, not checked', rejected, skipped, cancelled, pending], description: 'skipped is an address that was already a contact (reason_code already_contact)'}
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
-      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed, already_contact, not_imported, invalid_contact, syntax'}
+      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, invalid_contact, syntax'}
       reason: {type: string}
       detail: {type: string, description: The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)}
       suggestion: {type: string}
@@ -408,7 +415,8 @@ components:
           skipped_delivered: {type: integer}
           not_checked: {type: integer}
           rejected: {type: integer}
-          suppressed: {type: integer, description: Refused because the address is on the suppression list; also counted in rejected}
+          suppressed: {type: integer, description: Refused because the address is on the suppression list; counted apart from rejected}
+          approved: {type: integer, description: Decided to pass and waiting to be inserted}
           already_in_crm: {type: integer, description: Left alone because the address was already a contact; not part of checked or passed}
           unknown_retrying: {type: integer}
           cancelled: {type: integer}

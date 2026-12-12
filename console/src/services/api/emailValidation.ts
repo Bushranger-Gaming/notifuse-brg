@@ -86,12 +86,18 @@ export interface EmailValidationCounts {
   /** Added without a mailbox check (the provider's method is off). Part of inserted, never of passed. */
   not_checked: number
   rejected: number
-  /** Refused because the address is on the suppression list; also counted in rejected. */
+  /** Refused because the address is on the suppression list; counted apart from rejected. */
   suppressed: number
   /** Left alone because the address was a contact already; not part of checked or passed. */
   already_in_crm: number
   unknown_retrying: number
+  /** Decided to pass and waiting to be inserted. */
+  approved: number
   cancelled: number
+  /**
+   * Passed and not-checked rows written to the contacts. For every job, at every stage:
+   * total = inserted + rejected + already_in_crm + suppressed + cancelled + staged + unknown_retrying + approved.
+   */
   inserted: number
 }
 

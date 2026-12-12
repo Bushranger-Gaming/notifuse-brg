@@ -8356,7 +8356,7 @@
     "/api/emailValidation.job": {
       "get": {
         "summary": "One job's status (cheap, meant to be polled every few seconds)",
-        "description": "The job's counters (`total`, `staged`, `checked`, `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`\n(with `suppressed` inside it), `already_in_crm`, `unknown_retrying`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by\nreason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `groups`) and the validator's summary. Two primary-key reads and no count over rows.\n",
+        "description": "The job's counters (`total`, `staged`, `checked`, `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`\n(never holding the suppressed or the already-contact addresses), `already_in_crm`, `suppressed`, `unknown_retrying`, `approved`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by\nreason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `groups`) and the validator's summary (`probes_today` beside the\nintegration's `daily_cap`, null when it has none). Two primary-key reads and no count over rows. For every job, at every stage:\n`total = inserted + rejected + already_in_crm + suppressed + cancelled + staged + unknown_retrying + approved`; `not_checked` is part of `inserted`.\nA failed reachability call marks the validator unreachable for at most 15 minutes and any success after it (a worker probe, a successful Test connection) clears it at once.\n",
         "operationId": "getEmailValidationJob",
         "tags": [
           "Email validation"
@@ -8412,6 +8412,11 @@
                         },
                         "probes_today": {
                           "type": "integer"
+                        },
+                        "daily_cap": {
+                          "type": "integer",
+                          "nullable": true,
+                          "description": "The integration's cap of probes a day; null when it has none"
                         },
                         "daily_capacity": {
                           "type": "integer"
@@ -8568,7 +8573,7 @@
     "/api/emailValidation.jobReport": {
       "get": {
         "summary": "Download the CSV report of a job",
-        "description": "One line per address: `email, outcome` (passed, rejected, cancelled or pending), `reason` (in words), `checked_at`, then `reason_code`, `result`\n(safe, risky or delivered), `suggestion` (the corrected address of a typo) and `stage` (rules or probe). A cell that would run as a spreadsheet\nformula is quoted with a leading apostrophe.\n",
+        "description": "One line per address: `email, outcome` (passed, added, not checked, rejected, already in CRM, suppressed, cancelled or pending), `reason` (in words), `checked_at`, then `reason_code`, `result`\n(safe, risky or delivered), `suggestion` (the corrected address of a typo) and `stage` (rules or probe). A cell that would run as a spreadsheet\nformula is quoted with a leading apostrophe. `only=rejected` keeps the same columns and only the rejected rows (the addresses left alone as already\ncontacts or suppressed are not in it); any other value is a 400.\n",
         "operationId": "downloadEmailValidationReport",
         "tags": [
           "Email validation"
@@ -8594,6 +8599,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rejected"
+              ]
+            },
+            "description": "Only the rejected rows"
           }
         ],
         "responses": {
@@ -8673,6 +8690,10 @@
                       "type": "integer",
                       "description": "Left alone because the address was already a contact"
                     },
+                    "suppressed": {
+                      "type": "integer",
+                      "description": "Refused because the address is on the suppression list; not part of rejected"
+                    },
                     "rejected": {
                       "type": "integer"
                     },
@@ -8681,7 +8702,7 @@
                       "additionalProperties": {
                         "type": "integer"
                       },
-                      "description": "Includes suppressed (the address is on the suppression list)"
+                      "description": "Never holds suppressed or already_contact"
                     },
                     "by_day": {
                       "type": "array",
@@ -16141,7 +16162,7 @@
           },
           "reason_code": {
             "type": "string",
-            "description": "Among others: invalid, unknown, not_checked, accepts_all, suppressed, already_contact, not_imported, invalid_contact, syntax"
+            "description": "Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, invalid_contact, syntax"
           },
           "reason": {
             "type": "string"
@@ -16271,7 +16292,7 @@
               },
               "suppressed": {
                 "type": "integer",
-                "description": "Refused because the address is on the suppression list; also counted in rejected"
+                "description": "Refused because the address is on the suppression list; counted apart from rejected"
               },
               "already_in_crm": {
                 "type": "integer",
@@ -16279,6 +16300,10 @@
               },
               "unknown_retrying": {
                 "type": "integer"
+              },
+              "approved": {
+                "type": "integer",
+                "description": "Decided to pass and waiting to be inserted"
               },
               "cancelled": {
                 "type": "integer"
