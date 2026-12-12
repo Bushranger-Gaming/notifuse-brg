@@ -1247,6 +1247,16 @@ func csvSafe(value string) string {
 // for what is not decided), reason, checked_at, then the reason code, the result, the suggestion
 // and the stage. It returns the file name to offer.
 func (s *EmailValidationService) Report(ctx context.Context, workspaceID, jobID string, w io.Writer) (string, error) {
+	return s.ReportOnly(ctx, workspaceID, jobID, "", w)
+}
+
+// ReportOnly is Report narrowed to one outcome. Only "rejected" is known: the same columns, the
+// rejected rows alone (the addresses left alone because they are contacts or suppressed are their
+// own outcomes and are not in it).
+func (s *EmailValidationService) ReportOnly(ctx context.Context, workspaceID, jobID, only string, w io.Writer) (string, error) {
+	if only != "" && only != domain.EmailValidationRowRejected {
+		return "", domain.ValidationError{Message: "only must be rejected, or left out"}
+	}
 	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
 	if err != nil {
 		return "", err
@@ -1260,6 +1270,9 @@ func (s *EmailValidationService) Report(ctx context.Context, workspaceID, jobID 
 		return "", err
 	}
 	err = s.repo.StreamRows(ctx, workspaceID, jobID, func(row domain.EmailValidationRowView) error {
+		if only != "" && row.State != only {
+			return nil
+		}
 		checked := ""
 		if row.CheckedAt != nil {
 			checked = row.CheckedAt.UTC().Format(time.RFC3339)
@@ -1277,6 +1290,9 @@ func (s *EmailValidationService) Report(ctx context.Context, workspaceID, jobID 
 	name := strings.NewReplacer(" ", "-", "/", "-", "\\", "-", "\"", "", ":", "-").Replace(strings.ToLower(strings.TrimSpace(job.Name)))
 	if name == "" {
 		name = job.ID
+	}
+	if only != "" {
+		name += "-" + only
 	}
 	return fmt.Sprintf("email-validation-%s.csv", name), out.Error()
 }

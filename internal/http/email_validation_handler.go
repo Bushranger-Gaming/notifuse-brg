@@ -232,7 +232,8 @@ func (h *EmailValidationHandler) handleFeed(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]interface{}{"feed": feed})
 }
 
-// GET /api/emailValidation.jobReport?workspace_id=...&job_id=... downloads the job's CSV report.
+// GET /api/emailValidation.jobReport?workspace_id=...&job_id=... downloads the job's CSV report;
+// &only=rejected narrows it to the rejected rows, with the same columns.
 func (h *EmailValidationHandler) handleJobReport(w http.ResponseWriter, r *http.Request) {
 	workspaceID, jobID, ok := workspaceAndJob(w, r, true)
 	if !ok {
@@ -240,7 +241,13 @@ func (h *EmailValidationHandler) handleJobReport(w http.ResponseWriter, r *http.
 	}
 	// Built whole before the first byte is sent: a failure is then a status, not a truncated file.
 	var body bytes.Buffer
-	name, err := h.service.Report(r.Context(), workspaceID, jobID, &body)
+	var name string
+	var err error
+	if only := r.URL.Query().Get("only"); only != "" {
+		name, err = h.service.ReportOnly(r.Context(), workspaceID, jobID, only, &body)
+	} else {
+		name, err = h.service.Report(r.Context(), workspaceID, jobID, &body)
+	}
 	if err != nil {
 		h.fail(w, err, "build the report")
 		return

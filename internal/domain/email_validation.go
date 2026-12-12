@@ -38,6 +38,9 @@ type EmailValidationService interface {
 	CancelJob(ctx context.Context, workspaceID, jobID string) error
 	// Report writes the job's CSV report and returns the file name to offer.
 	Report(ctx context.Context, workspaceID, jobID string, w io.Writer) (string, error)
+	// ReportOnly is Report narrowed to one outcome: only "rejected" is known (same columns, only
+	// the rejected rows; the addresses left alone, as already contacts or suppressed, are not in it).
+	ReportOnly(ctx context.Context, workspaceID, jobID, only string, w io.Writer) (string, error)
 	// Totals is the roll-up of the last N days.
 	Totals(ctx context.Context, workspaceID string, days int) (*EmailValidationTotals, error)
 }

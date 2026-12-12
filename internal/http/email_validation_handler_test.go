@@ -132,6 +132,22 @@ func TestEmailValidationHandler_ReportIsACSVDownload(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "outcome", "a failed report sends no half file")
 }
 
+func TestEmailValidationHandler_ReportOnlyRejected(t *testing.T) {
+	service, h := setupEmailValidationHandlerTest(t)
+	service.EXPECT().ReportOnly(gomock.Any(), "ws1", "j1", "rejected", gomock.Any()).DoAndReturn(func(_ context.Context, _, _, _ string, w io.Writer) (string, error) {
+		_, _ = w.Write([]byte("email,outcome\nb@example.test,rejected\n"))
+		return "email-validation-x-rejected.csv", nil
+	})
+	rec := evGet(h.handleJobReport, "workspace_id=ws1&job_id=j1&only=rejected")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, `attachment; filename="email-validation-x-rejected.csv"`, rec.Header().Get("Content-Disposition"))
+	assert.Contains(t, rec.Body.String(), "b@example.test,rejected")
+
+	service.EXPECT().ReportOnly(gomock.Any(), "ws1", "j1", "other", gomock.Any()).Return("", domain.ValidationError{Message: "only must be rejected, or left out"})
+	rec = evGet(h.handleJobReport, "workspace_id=ws1&job_id=j1&only=other")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
 func TestEmailValidationHandler_CheckAndJobActions(t *testing.T) {
 	service, h := setupEmailValidationHandlerTest(t)
 

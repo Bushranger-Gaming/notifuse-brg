@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -185,4 +186,33 @@ func TestEmailValidation_TheJobAnswerCarriesTheDailyCap(t *testing.T) {
 	raw, err = json.Marshal(status.Validator)
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `"daily_cap":null`, "present and null, not left out")
+}
+
+// C4: the report takes only=rejected: the same columns, the rejected rows alone.
+func TestEmailValidation_TheReportTakesOnlyRejected(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	done := b.upload("mixed", "delivered70@example.test", "bad1@example.test", "invalid1@example.test", "safe3@example.test")
+	b.run(20, 20*time.Second, func() bool { return b.job(done.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(done.JobID).State)
+
+	var all strings.Builder
+	_, err := b.svc.Report(b.ctx, evWS, done.JobID, &all)
+	require.NoError(t, err)
+	require.Len(t, strings.Split(strings.TrimSpace(all.String()), "\n"), 5, "the whole report: a header and four rows")
+
+	var only strings.Builder
+	name, err := b.svc.ReportOnly(b.ctx, evWS, done.JobID, "rejected", &only)
+	require.NoError(t, err)
+	assert.Equal(t, "email-validation-mixed-rejected.csv", name)
+	lines := strings.Split(strings.TrimSpace(only.String()), "\n")
+	assert.Equal(t, "email,outcome,reason,checked_at,reason_code,result,suggestion,stage", lines[0], "the same columns")
+	require.Len(t, lines, 3)
+	for _, line := range lines[1:] {
+		assert.Contains(t, line, ",rejected,")
+	}
+	assert.NotContains(t, only.String(), "delivered70@example.test")
+	assert.NotContains(t, only.String(), "safe3@example.test")
+
+	_, err = b.svc.ReportOnly(b.ctx, evWS, done.JobID, "everything", &strings.Builder{})
+	require.Error(t, err, "only the one word is known")
 }
