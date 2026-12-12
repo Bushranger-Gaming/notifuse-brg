@@ -143,6 +143,9 @@ func EmailValidationTableDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_at TIMESTAMPTZ`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_ok BOOLEAN`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS no_answer_streak INTEGER NOT NULL DEFAULT 0`,
+		// Round 6: when the worker last saw the probe's IP listed (zen.spamhaus.org); empty while it is
+		// not. While it is set no new address is asked.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS ip_listed_at TIMESTAMPTZ`,
 		// Round 4: what an upload does with an address that is already a contact (skip by default),
 		// the count of the ones it left alone, and the row state they end in (skipped). The rows'
 		// state CHECK of an earlier state of this branch is replaced once, only when it lacks the

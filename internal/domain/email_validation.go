@@ -195,6 +195,11 @@ const (
 	EmailValidationWaitingValidatorOff         = "validator_off"
 	EmailValidationWaitingValidatorUnreachable = "validator_unreachable"
 	EmailValidationWaitingDailyCap             = "daily_cap"
+	// EmailValidationWaitingProbeIPListed: zen.spamhaus.org lists the probe's IP; nothing new is asked.
+	EmailValidationWaitingProbeIPListed = "probe_ip_listed"
+	// EmailValidationWaitingControlInbox: the last control check failed less than five minutes ago;
+	// nothing new is asked until they have passed.
+	EmailValidationWaitingControlInbox = "control_inbox_failed"
 	EmailValidationWaitingQueued               = "queued"
 	EmailValidationWaitingPaused               = "paused"
 	// EmailValidationWaitingCheckingRules: the free rules of the job are still running (nothing
@@ -376,6 +381,11 @@ type EmailValidationValidatorSummary struct {
 	// Blocked says the worker stopped asking on purpose and why (an answer came back by a
 	// method that was not chosen): only a person's successful Test connection clears it.
 	Blocked string `json:"blocked,omitempty"`
+	// Hold says why nothing new is asked right now though the validator is on: probe_ip_listed
+	// (zen.spamhaus.org lists the probe's IP) or control_inbox_failed (the last control check
+	// failed). HoldUntil is when the control inbox is tried again.
+	Hold      string     `json:"hold,omitempty"`
+	HoldUntil *time.Time `json:"hold_until,omitempty"`
 	// LastTest is the last Test connection.
 	LastTest *EmailValidationLastTest `json:"last_test,omitempty"`
 	// ProbesToday counts the probes started today (the workspace's day) against DailyCapacity.
@@ -707,6 +717,8 @@ type EmailValidationGate struct {
 	// CanaryAt/CanaryOK: when the control inbox last answered and what it said.
 	CanaryAt *time.Time
 	CanaryOK *bool
+	// IPListedAt is when the worker last saw the probe's IP on zen.spamhaus.org; nil while it is not.
+	IPListedAt *time.Time
 	// NoAnswerStreak is the probe attempts in a row that gave no answer (Build B's STREAK rule:
 	// after five, the control inbox is asked before anything else is).
 	NoAnswerStreak int
@@ -823,6 +835,8 @@ type EmailValidationRepository interface {
 	// call back (when refund) to the day's count: the checker's own gate said "not now" (HTTP 429),
 	// so no second check may start in the lane before the wait is over. Nothing sleeps for it.
 	HoldProbeSlot(ctx context.Context, workspaceID, token string, until time.Time, refund bool) error
+	// SetIPListed records that the probe's IP is listed (at) or is not (nil).
+	SetIPListed(ctx context.Context, workspaceID string, at *time.Time) error
 	// AbortProbeSlot returns a slot that found no row to probe, leaving the pace and the count as they were.
 	AbortProbeSlot(ctx context.Context, workspaceID, token string, previous EmailValidationGate) error
 	GateState(ctx context.Context, workspaceID, day string) (EmailValidationGate, error)
@@ -864,4 +878,20 @@ type EmailValidationPace struct {
 	// the lane may start).
 	Port25FreeAt *time.Time
 	WebFreeAt    *time.Time
+}
+
+// EmailValidationControlRetryAfter is how long after a failed control check nothing new is asked.
+const EmailValidationControlRetryAfter = 5 * time.Minute
+
+// ControlFailedUntil is when the hold of a failed control check ends; nil when the last control
+// check did not fail, or the five minutes are over.
+func (g EmailValidationGate) ControlFailedUntil(now time.Time) *time.Time {
+	if g.CanaryOK == nil || *g.CanaryOK || g.CanaryAt == nil {
+		return nil
+	}
+	until := g.CanaryAt.Add(EmailValidationControlRetryAfter)
+	if !until.After(now) {
+		return nil
+	}
+	return &until
 }

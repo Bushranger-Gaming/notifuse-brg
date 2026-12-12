@@ -1381,7 +1381,7 @@ func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testin
 		b.run(6, 30*time.Second, nil)
 		row := b.rowState(res.JobID, "invalid1@example.test")
 		assert.Equal(t, domain.EmailValidationRowWaiting, row.State)
-		assert.Contains(t, row.LastError, "zen.spamhaus.org")
+		assert.Zero(t, b.probe.count(), "a listed IP is not asked from at all: nothing new is asked while it is listed")
 	})
 
 	t.Run("a control inbox that does not answer safe holds the invalid back", func(t *testing.T) {

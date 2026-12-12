@@ -1338,16 +1338,16 @@ func readGate(ctx context.Context, q interface {
 }, forUpdate bool) (domain.EmailValidationGate, error) {
 	var g domain.EmailValidationGate
 	var day, lastErr, testStatus, testErr, blocked sql.NullString
-	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt sql.NullTime
+	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt sql.NullTime
 	var testOK, canaryOK sql.NullBool
 	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, web_in_flight_until, last_success_at,
 		last_error, last_error_at, last_test_at, last_test_ok, last_test_status, last_test_error,
-		blocked_reason, blocked_at, canary_at, canary_ok, no_answer_streak FROM email_validation_state WHERE id = 1`
+		blocked_reason, blocked_at, canary_at, canary_ok, no_answer_streak, ip_listed_at FROM email_validation_state WHERE id = 1`
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
 	if err := q.QueryRowContext(ctx, query).Scan(&day, &g.ProbesToday, &started, &inFlight, &webInFlight, &success, &lastErr, &errAt,
-		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak); err != nil {
+		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak, &listedAt); err != nil {
 		return g, err
 	}
 	g.Day = day.String
@@ -1387,6 +1387,10 @@ func readGate(ctx context.Context, q interface {
 	if canaryOK.Valid {
 		v := canaryOK.Bool
 		g.CanaryOK = &v
+	}
+	if listedAt.Valid {
+		t := listedAt.Time
+		g.IPListedAt = &t
 	}
 	return g, nil
 }
@@ -1641,6 +1645,20 @@ func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID,
 	}
 	_, err = db.ExecContext(ctx, `
 		UPDATE email_validation_state SET blocked_reason = $1, blocked_at = $2 WHERE id = 1`, reasonArg, atArg)
+	return err
+}
+
+// SetIPListed records that the probe's IP is listed (at), or clears it (nil).
+func (r *emailValidationRepository) SetIPListed(ctx context.Context, workspaceID string, at *time.Time) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	var arg interface{}
+	if at != nil {
+		arg = at.UTC()
+	}
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET ip_listed_at = $1 WHERE id = 1`, arg)
 	return err
 }
 

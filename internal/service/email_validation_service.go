@@ -973,10 +973,27 @@ func (v *validatorView) checkable(counts map[string]int) (map[string]int, int) {
 	return out, skipped
 }
 
+// hold says why nothing new is asked though the validator is on: zen.spamhaus.org lists the
+// probe's IP, or the last control check failed less than five minutes ago (until says when it is
+// tried again). Empty when neither holds.
+func (v *validatorView) hold() (reason string, until *time.Time) {
+	if v.gate.IPListedAt != nil {
+		return domain.EmailValidationWaitingProbeIPListed, nil
+	}
+	if until := v.gate.ControlFailedUntil(v.now); until != nil {
+		return domain.EmailValidationWaitingControlInbox, until
+	}
+	return "", nil
+}
+
 // down reports whether the validator cannot ask anything now: the integration is off or missing, a
-// fault stopped the worker, or the last calls to it failed. No start or finish time is promised then.
+// fault stopped the worker, the last calls to it failed, or the worker holds back for a listed IP
+// or a failed control check. No start or finish time is promised then.
 func (v *validatorView) down() bool {
 	settings := v.vc.settings
+	if reason, _ := v.hold(); reason != "" {
+		return true
+	}
 	return settings == nil || !settings.Ready() || v.gate.BlockedReason != "" || v.unreachable()
 }
 
@@ -1016,6 +1033,8 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
 	case v.unreachable():
 		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
+	case need > 0 && v.holdReason() != "":
+		timing.waiting = v.holdReason()
 	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && need > 0:
 		timing.waiting = domain.EmailValidationWaitingDailyCap
 	case ahead > 0 && need > 0:
@@ -1073,6 +1092,11 @@ func (v *validatorView) groupFinish(group string, n, ahead, need int, start time
 	return &finish
 }
 
+func (v *validatorView) holdReason() string {
+	reason, _ := v.hold()
+	return reason
+}
+
 func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 	summary := domain.EmailValidationValidatorSummary{ProbesToday: v.gate.ProbesToday}
 	if settings := v.vc.settings; settings != nil {
@@ -1102,6 +1126,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 		}
 	}
 	summary.Blocked = g.BlockedReason
+	summary.Hold, summary.HoldUntil = v.hold()
 	summary.LastTest = g.LastTest
 	return summary
 }

@@ -450,6 +450,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) HoldProbeSlot(arg0, arg1, a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HoldProbeSlot", reflect.TypeOf((*MockEmailValidationRepository)(nil).HoldProbeSlot), arg0, arg1, arg2, arg3, arg4)
 }
 
+// SetIPListed mocks base method.
+func (m *MockEmailValidationRepository) SetIPListed(arg0 context.Context, arg1 string, arg2 *time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetIPListed", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetIPListed indicates an expected call of SetIPListed.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetIPListed(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetIPListed", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetIPListed), arg0, arg1, arg2)
+}
+
 // ReleaseProbeSlot mocks base method.
 func (m *MockEmailValidationRepository) ReleaseProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 bool) error {
 	m.ctrl.T.Helper()

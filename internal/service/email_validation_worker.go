@@ -453,6 +453,25 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 	if gate.BlockedReason != "" {
 		return nil // a fault that stops the worker; the status says why, the rows wait
 	}
+	// A control check that failed less than five minutes ago: an "invalid" could not be acted on,
+	// so no new address is asked until they are over. The status says why.
+	if gate.ControlFailedUntil(now) != nil {
+		return nil
+	}
+	snapshot, err := w.repo.PaceSnapshot(ctx, workspaceID, now)
+	if err != nil {
+		return err
+	}
+	skip := w.skipGroupsAtLimit(settings, snapshot)
+	has, err := w.repo.HasProbeWork(ctx, workspaceID, now, lane, skip)
+	if err != nil || !has {
+		return err
+	}
+	// While zen.spamhaus.org lists the probe's IP nothing new is asked: an "invalid" could not be
+	// acted on, and a listed IP should be quiet.
+	if w.probeIPListed(ctx, workspaceID, vc, gate, now) {
+		return nil
+	}
 	// After five checks in a row without an answer, the control inbox is asked before anything
 	// else is (Build B's STREAK rule), unless it answered safe within its fresh minutes: if it
 	// does not answer safe, nothing is asked now. Not being able to ask it now (no slot) is no
@@ -468,19 +487,36 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 			return nil
 		}
 	}
-	snapshot, err := w.repo.PaceSnapshot(ctx, workspaceID, now)
-	if err != nil {
-		return err
-	}
-	skip := w.skipGroupsAtLimit(settings, snapshot)
-	has, err := w.repo.HasProbeWork(ctx, workspaceID, now, lane, skip)
-	if err != nil || !has {
-		return err
-	}
 	_, err = w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		return w.probeRow(ctx, workspaceID, vc, lane, row)
 	})
 	return err
+}
+
+// probeIPListed reports whether zen.spamhaus.org lists the probe's IP, and keeps what it saw in
+// the gate so the status of every job can say so. An answer that cannot tell leaves what was
+// known before as it was.
+func (w *EmailValidationWorker) probeIPListed(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, now time.Time) bool {
+	ip := vc.settings.ProbeIP
+	if ip == "" {
+		ip = DefaultProbeIP
+	}
+	verdict := w.service.zenVerdict(ctx, ip)
+	switch {
+	case verdict.Listed != nil && *verdict.Listed:
+		if err := w.repo.SetIPListed(ctx, workspaceID, &now); err != nil {
+			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the listed probe IP")
+		}
+		return true
+	case verdict.CantTell || verdict.Listed == nil:
+		return gate.IPListedAt != nil
+	}
+	if gate.IPListedAt != nil {
+		if err := w.repo.SetIPListed(ctx, workspaceID, nil); err != nil {
+			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not clear the listed probe IP")
+		}
+	}
+	return false
 }
 
 // probeRow asks the probe about one claimed row of one lane: it takes the lane's slot, asks,

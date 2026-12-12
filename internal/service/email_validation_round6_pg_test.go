@@ -125,3 +125,60 @@ func TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere(t *testing.T) 
 	assert.Equal(t, 2, b.probe.askedFor("ratelong1@example.test"), "the same address, not the next of the file")
 	assert.Equal(t, 0, b.probe.askedFor("safe2@example.test"))
 }
+
+// D5: while zen.spamhaus.org lists the probe's IP no new address is asked, and the status and
+// waiting_reason say why; when the list lets go the rows go on.
+func TestEmailValidationD5_AListedProbeIPIsNotAskedFrom(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.svc.SetDNSBLResolver(evResolver{
+		"2.0.0.127.zen.spamhaus.org":    {"127.0.0.2"},
+		"238.64.7.187.zen.spamhaus.org": {"127.0.0.4"}, // the probe's own IP, listed
+	})
+	res := b.upload("listed", "safe1@gmail.com", "safe2@example.test")
+	b.run(10, 20*time.Second, nil)
+	assert.Zero(t, b.probe.count(), "not one address was asked while the IP is listed")
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingProbeIPListed, status.Job.WaitingReason)
+	assert.Equal(t, domain.EmailValidationWaitingProbeIPListed, status.Validator.Hold)
+	assert.Nil(t, status.Job.ETA.NextStartAt, "no start is promised while it is listed")
+
+	// The list lets go (its answers are kept for five minutes): the rows go on.
+	b.svc.SetDNSBLResolver(&evDNSBL{})
+	b.clock.Advance(6 * time.Minute)
+	b.run(40, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
+	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Empty(t, status.Validator.Hold)
+}
+
+// D5: a control check that failed less than five minutes ago holds every new address back (an
+// "invalid" could not be acted on), and after the five minutes the asking goes on.
+func TestEmailValidationD5_AFailedControlCheckHoldsFiveMinutes(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.ControlAddress = "invalid9@example.test" // the control inbox answers invalid
+	b := newEvBed(t, "UTC", settings)
+	res := b.upload("control", "invalid1@example.test", "safe1@gmail.com", "safe2@example.test")
+
+	b.run(2, 20*time.Second, nil) // the invalid is asked, the control inbox does not answer safe
+	require.Equal(t, 1, b.probe.askedFor("invalid1@example.test"))
+	require.Equal(t, 1, b.probe.askedFor("invalid9@example.test"))
+	failedAt := b.clock.Now()
+	asked := b.probe.count()
+
+	for b.clock.Now().Sub(failedAt) < 4*time.Minute {
+		b.run(1, 20*time.Second, nil)
+	}
+	assert.Equal(t, asked, b.probe.count(), "nothing new is asked within the five minutes")
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingControlInbox, status.Job.WaitingReason)
+	assert.Equal(t, domain.EmailValidationWaitingControlInbox, status.Validator.Hold)
+	require.NotNil(t, status.Validator.HoldUntil)
+	assert.Nil(t, status.Job.ETA.NextStartAt)
+
+	b.clock.Advance(2 * time.Minute)
+	b.run(2, 20*time.Second, nil)
+	assert.Greater(t, b.probe.count(), asked, "after the five minutes it asks again")
+}
