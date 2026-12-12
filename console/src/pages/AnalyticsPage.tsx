@@ -1,65 +1,33 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Segmented, Select, Space } from 'antd'
-import dayjs from 'dayjs'
 import { useAuth } from '../contexts/AuthContext'
 import { AnalyticsDashboard } from '../components/analytics/AnalyticsDashboard'
+import { dashboardTimeRange, type DashboardPeriod } from '../components/analytics/dashboardRange'
 import { TIMEZONE_OPTIONS } from '../lib/timezones'
-import { getBrowserTimezone } from '../lib/timezoneNormalizer'
+import { useSessionTimezone } from '../hooks/useWorkspaceTimezone'
 import { useLingui } from '@lingui/react/macro'
-
-type TimePeriod = '7D' | '14D' | '30D' | '90D'
 
 export function AnalyticsPage() {
   const { t } = useLingui()
   const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId' })
   const { workspaces } = useAuth()
 
-  const [selectedPeriod, setSelectedPeriod] = useState<TimePeriod>('14D')
-  const [selectedTimezone, setSelectedTimezone] = useState<string>('')
+  const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>('14D')
+  // The dashboard opens on the workspace's own timezone; a pick lasts until the page is reloaded
+  const { timezone: selectedTimezone, setTimezone } = useSessionTimezone(workspaceId)
 
   const workspace = workspaces.find((w) => w.id === workspaceId)
 
-  // Get browser timezone on component mount (normalized to canonical IANA name)
-  useEffect(() => {
-    const browserTimezone = getBrowserTimezone()
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedTimezone(browserTimezone)
-  }, [])
+  // Days are counted on the wall clock of the selected timezone, not of the browser
+  const timeRange = dashboardTimeRange(selectedPeriod, selectedTimezone)
 
-  // Calculate time range based on selected period
-  const getTimeRangeFromPeriod = (period: TimePeriod): [string, string] => {
-    const endDate = dayjs().add(1, 'day') // Use tomorrow instead of today
-    let startDate: dayjs.Dayjs
-
-    switch (period) {
-      case '7D':
-        startDate = endDate.subtract(7, 'days')
-        break
-      case '14D':
-        startDate = endDate.subtract(14, 'days')
-        break
-      case '30D':
-        startDate = endDate.subtract(30, 'days')
-        break
-      case '90D':
-        startDate = endDate.subtract(90, 'days')
-        break
-      default:
-        startDate = endDate.subtract(30, 'days')
-    }
-
-    return [startDate.format('YYYY-MM-DD'), endDate.format('YYYY-MM-DD')]
-  }
-
-  const timeRange = getTimeRangeFromPeriod(selectedPeriod)
-
-  const handlePeriodChange = (value: TimePeriod) => {
+  const handlePeriodChange = (value: DashboardPeriod) => {
     setSelectedPeriod(value)
   }
 
   const handleTimezoneChange = (value: string) => {
-    setSelectedTimezone(value)
+    setTimezone(value)
   }
 
   if (!workspace) {

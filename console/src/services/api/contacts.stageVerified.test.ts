@@ -38,7 +38,8 @@ describe('contactsApi.stageVerifiedImport', () => {
       email_check: 'verified',
       verified_name: undefined,
       dry_run: true,
-      import_all_anyway: undefined
+      import_all_anyway: undefined,
+      existing_contacts: undefined
     })
   })
 
@@ -59,6 +60,14 @@ describe('contactsApi.stageVerifiedImport', () => {
       import_all_anyway: true,
       dry_run: undefined
     })
+  })
+
+  it('sends what to do with people already in the CRM, so a server that knows the field acts on it', async () => {
+    vi.mocked(api.post).mockResolvedValue({ operations: [], rejected: [], verified: stageResult })
+
+    await contactsApi.stageVerifiedImport({ workspace_id: 'ws1', contacts: [{ email: 'qa+a@example.test' }], existing_contacts: 'update' })
+
+    expect(vi.mocked(api.post).mock.calls[0][1]).toMatchObject({ existing_contacts: 'update' })
   })
 
   it('fails loudly when the server answers without the job, as a server that predates the mode would', async () => {

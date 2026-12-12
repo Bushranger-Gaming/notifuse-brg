@@ -3,6 +3,7 @@ import { render, screen, act, waitFor } from '@testing-library/react'
 import { AuthProvider, useAuth } from '../contexts/AuthContext'
 import { ReactNode } from 'react'
 import { authService } from '../services/api/auth'
+import { getSessionTimezone, setSessionTimezone } from '../lib/workspaceTimezone'
 
 // Mock localStorage
 const localStorageMock = (() => {
@@ -177,5 +178,39 @@ describe('AuthContext', () => {
 
     // Restore console.error
     console.error = originalConsoleError
+  })
+
+  it('clears session timezone picks when another account signs in', async () => {
+    // The map is module-global: a pick made while one account was signed in must not
+    // survive into the next account's session, even for a workspace id both can open
+    setSessionTimezone('workspace1', 'Australia/Brisbane')
+    expect(getSessionTimezone('workspace1')).toBe('Australia/Brisbane')
+
+    render(<TestComponent />, { wrapper })
+    await waitFor(() => {
+      expect(screen.getByTestId('loading')).toHaveTextContent('Not Loading')
+    })
+
+    await act(async () => {
+      screen.getByTestId('signin').click()
+    })
+
+    expect(getSessionTimezone('workspace1')).toBeUndefined()
+  })
+
+  it('clears session timezone picks when the token has expired', async () => {
+    setSessionTimezone('workspace1', 'Australia/Brisbane')
+
+    // checkAuth's failure path is an expired token: the identity is lost mid-visit
+    vi.mocked(authService.getCurrentUser).mockRejectedValueOnce(new Error('expired'))
+
+    localStorageMock.setItem('auth_token', 'expired-token')
+    render(<TestComponent />, { wrapper })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loading')).toHaveTextContent('Not Loading')
+    })
+
+    expect(getSessionTimezone('workspace1')).toBeUndefined()
   })
 })

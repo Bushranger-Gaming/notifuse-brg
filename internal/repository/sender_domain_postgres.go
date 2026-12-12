@@ -28,7 +28,8 @@ func NewSenderDomainRepository(workspaceRepo domain.WorkspaceRepository) *Sender
 // senderDomainColumns is every column of sender_domains, in the order the scans read them.
 const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmup_gates_enabled,
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
-	blocklist_checked_at, vendor_info, updated_at, updated_by`
+	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
+	updated_at, updated_by`
 
 func scanSenderDomain(scanner interface {
 	Scan(dest ...interface{}) error
@@ -50,11 +51,20 @@ func scanSenderDomain(scanner interface {
 		&record.BlocklistSince,
 		&record.BlocklistCheckedAt,
 		&vendorInfo,
+		&record.State,
+		&record.StateReason,
+		&record.StateSince,
+		&record.StateBy,
 		&record.UpdatedAt,
 		&record.UpdatedBy,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if record.State == "" {
+		// The column's default is active; the rows the state columns were added to came
+		// through as active, and so does a record that has not been written since.
+		record.State = domain.SenderDomainStateActive
 	}
 	record.VendorInfo = json.RawMessage(vendorInfo)
 	return record, nil
@@ -124,7 +134,12 @@ func lockSenderDomain(ctx context.Context, tx sqlTx, name string) (*domain.Sende
 
 // patchedColumns lists the columns the request names, with what it writes into each: the
 // request's own fields and no others. Column names are fixed here, never taken from a caller.
-func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, values []interface{}) {
+// The state columns are written whole from the candidate the request makes of the record
+// (req.AppliedTo), because the state moves two ways: by the State the request names, and
+// by the blocklist verdict it names — a listing holds the domain, a delisting releases
+// the hold the listing made — and the second is a change to columns the request never
+// named.
+func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain) (columns []string, values []interface{}) {
 	set := func(column string, value interface{}) {
 		columns = append(columns, column)
 		values = append(values, value)
@@ -159,6 +174,16 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, va
 	if req.BlocklistCheckedAt != nil {
 		set("blocklist_checked_at", *req.BlocklistCheckedAt)
 	}
+	if req.State != nil || req.BlocklistStatus != nil {
+		// One of the two ways the state moves was named, so all four of its columns are
+		// written together: a state without its reason, since and by is half a hold. The
+		// values are the candidate's, which is the record under the lock with the state
+		// move the request makes of it.
+		set("state", candidate.State)
+		set("state_reason", candidate.StateReason)
+		set("state_since", candidate.StateSince)
+		set("state_by", candidate.StateBy)
+	}
 	if len(req.VendorInfo) > 0 {
 		set("vendor_info", []byte(req.VendorInfo))
 	}
@@ -174,52 +199,91 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, va
 // seed cap in the same transaction; a request the record refuses (its warm-up target) rolls
 // that back, so a refusal leaves nothing behind. It answers the record as it was before the
 // write (nil when there was none) and as it is committed.
-func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, req *domain.UpdateSenderDomainRequest, now time.Time, updatedBy string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+//
+// A write the request releases held mail with (domain.ReleasesHeldMail: a held_* state to
+// active, a cap raised from 0) cancels first, in this same transaction, the queued emails
+// the cancel_on_release rule blocks — the whole queue, not only this domain's rows — so that
+// a player who self-excluded or was disabled while the mail waited is not mailed by the
+// release itself. The cancelling comes before the release write and fails it: a hold is left
+// as it was rather than released over a cancelling that did not happen. A preview request
+// (req.Preview) runs everything up to the numbers a release answers and writes nothing: no
+// record is created, nothing cancelled, and the record answered is the one the request would
+// make, not one committed.
+func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, req *domain.UpdateSenderDomainRequest, rules domain.CancelOnReleaseRule, now time.Time, updatedBy string) (*domain.SenderDomain, *domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to get workspace connection: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to begin the sender domain update: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to begin the sender domain update: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	name := domain.NormalizeSenderDomain(req.Domain)
 	before, err := lockSenderDomain(ctx, tx, name)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, domain.SenderDomainReleaseCounts{}, err
 	}
-	if before == nil {
+	if before == nil && !req.Preview {
 		// Created here, at the seed cap, and held by this transaction until it ends. When
 		// another transaction created the row between the read and this insert, the insert does
-		// nothing and the row it made is the one to lock and read.
+		// nothing and the row it made is the one to lock and read. A preview writes nothing,
+		// so it creates nothing either: it answers the record the request would make of none.
 		created, err := tx.ExecContext(ctx,
 			`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by)
 				VALUES ($1, $2, $3, $4)
 				ON CONFLICT (domain) DO NOTHING`,
 			name, domain.SenderDomainSeedDailyCap, now, updatedBy)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create the sender domain: %w", err)
+			return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to create the sender domain: %w", err)
 		}
 		if n, err := created.RowsAffected(); err == nil && n == 0 {
 			if before, err = lockSenderDomain(ctx, tx, name); err != nil {
-				return nil, nil, err
+				return nil, nil, domain.SenderDomainReleaseCounts{}, err
 			}
 			if before == nil {
-				return nil, nil, fmt.Errorf("the sender domain %s vanished while it was being updated", name)
+				return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("the sender domain %s vanished while it was being updated", name)
 			}
 		}
+	}
+
+	// Who may write the state, judged on the record as it is under the lock: a person releases
+	// or overwrites only a manual hold, the controllers' holds are changed by API keys only.
+	if err := req.CheckStateWriter(before); err != nil {
+		return nil, nil, domain.SenderDomainReleaseCounts{}, err
 	}
 
 	// What the request would make of the record under the lock, checked before it is written.
 	candidate := req.AppliedTo(before, now, updatedBy)
 	if err := req.CheckWarmupTarget(&candidate); err != nil {
-		return nil, nil, err
+		return nil, nil, domain.SenderDomainReleaseCounts{}, err
 	}
 
-	columns, values := patchedColumns(req)
+	// Before anything the request holds is let go, the queued emails of the contacts the
+	// workspace's cancel_on_release rule blocks are cancelled — here, inside the transaction,
+	// so the cancel and the release land together or not at all. A preview answers the same
+	// numbers and cancels nothing.
+	release := domain.SenderDomainReleaseCounts{}
+	if domain.ReleasesHeldMail(before, &candidate) {
+		if req.Preview {
+			release, err = countExcludedForRelease(ctx, tx, rules)
+		} else {
+			release, err = cancelExcludedContacts(ctx, tx, rules)
+		}
+		if err != nil {
+			return nil, nil, domain.SenderDomainReleaseCounts{}, err
+		}
+		if release.ReleasedWaiting, err = countDomainWaitingUnblocked(ctx, tx, rules, name); err != nil {
+			return nil, nil, domain.SenderDomainReleaseCounts{}, err
+		}
+	}
+	if req.Preview {
+		return before, &candidate, release, nil
+	}
+
+	columns, values := patchedColumns(req, &candidate)
 	args := []interface{}{name}
 	assignments := make([]string, 0, len(columns)+2)
 	for i, column := range columns {
@@ -234,12 +298,12 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		`UPDATE sender_domains SET `+strings.Join(assignments, ", ")+
 			` WHERE domain = $1 RETURNING `+senderDomainColumns, args...))
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to update the sender domain: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to update the sender domain: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, nil, fmt.Errorf("failed to commit the sender domain update: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to commit the sender domain update: %w", err)
 	}
-	return before, after, nil
+	return before, after, release, nil
 }
 
 // DailyCaps returns the cap of every domain that has a record.
@@ -450,4 +514,56 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 		times[name] = append(times[name], sentAt)
 	}
 	return times, rows.Err()
+}
+
+// SendCountsSince returns how many messages each of the domains given sent from the given moment
+// on: SendTimesSince's reading (the queue's messages, by the domain of the From address their
+// channel options carry, across every integration) as one COUNT for each domain instead of one row
+// for each message, which is all the pool pick asks. A domain that sent nothing is absent from the
+// answer. The sent_at index carries the range, and the database counts what it filters, so what
+// comes back is as many numbers as there are domains asked about, never as many rows as the caps
+// let through in a day. The OFFSET 0 keeps the From domain, a regular expression over the stored
+// address, to one evaluation per message of the window: without it the planner folds the inner
+// select into the outer one and evaluates the expression again for the filter and the grouping.
+func (r *SenderDomainRepository) SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error) {
+	counts := make(map[string]int, len(domains))
+	if len(domains) == 0 {
+		return counts, nil
+	}
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	lowered := make([]string, len(domains))
+	for i, name := range domains {
+		lowered[i] = domain.NormalizeSenderDomain(name)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT sender_domain, COUNT(*)
+		FROM (
+			SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain
+			FROM message_history
+			WHERE sent_at >= $1
+				AND channel = 'email'
+				AND (broadcast_id IS NOT NULL OR automation_id IS NOT NULL)
+			OFFSET 0
+		) sends
+		WHERE sender_domain = ANY($2)
+		GROUP BY sender_domain
+	`, since, pq.Array(lowered))
+	if err != nil {
+		return nil, fmt.Errorf("failed to count the sender domain sends: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var name string
+		var count int
+		if err := rows.Scan(&name, &count); err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain's send count: %w", err)
+		}
+		counts[name] = count
+	}
+	return counts, rows.Err()
 }

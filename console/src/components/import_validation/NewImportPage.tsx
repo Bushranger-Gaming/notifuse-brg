@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Select, message } from 'antd'
+import { App, Modal, Select, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { ArrowLeft } from 'lucide-react'
@@ -9,7 +9,7 @@ import { useDebounce } from 'use-debounce'
 import { useAuth } from '../../contexts/AuthContext'
 import { contactsApi } from '../../services/api/contacts'
 import { testEmailValidationConnection } from '../../services/api/emailValidation'
-import type { EmailValidationJobRef } from '../../services/api/emailValidation'
+import type { EmailValidationJobRef, ExistingContactsMode } from '../../services/api/emailValidation'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { useContactsCsvUpload } from '../contacts/ContactsCsvUploadProvider'
 import { mapRowToContact } from '../contacts/csvRows'
@@ -17,9 +17,13 @@ import { useContactFields } from '../contacts/useContactFields'
 import { BeforeYouStart } from './BeforeYouStart'
 import { DuplicateNotices } from './DuplicateNotices'
 import { ImportFileStep, type FileSource } from './ImportFileStep'
+import { ExistingContactsChoice } from './ExistingContactsChoice'
+import { FlowsPreview } from './FlowsPreview'
 import { MatchColumns } from './MatchColumns'
 import { ModeCards, type ImportMode } from './ModeCards'
 import { importQueryKeys, useImportJobs, useImportLists, useValidatorStatus } from './hooks'
+import { flowsForImport, startsLiveFlows, type ImportFlows } from './flows'
+import { useWorkspaceFlows } from './useWorkspaceFlows'
 import {
   addressesOf,
   autoMapColumns,
@@ -28,13 +32,13 @@ import {
   type FileProblem,
   type ImportFile
 } from './importFile'
-import { rowsAhead, validatorState } from './jobDisplay'
+import { classifyValidatorProblem, rowsAhead, validatorState } from './jobDisplay'
 
-/** The address of an earlier import. Until the job page exists, that is the history it is listed in. */
+/** The page of an earlier import. */
 function useJobTarget(workspaceId: string) {
   const navigate = useNavigate()
-  return (_job: EmailValidationJobRef) =>
-    navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
+  return (job: EmailValidationJobRef) =>
+    navigate({ to: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId', params: { workspaceId, jobId: job.id } })
 }
 
 /**
@@ -47,6 +51,9 @@ export function NewImportPage() {
   const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId' })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  // The hook, not the static Modal: the confirmation then wears the console's theme.
+  const { modal: appModal } = App.useApp()
+  const confirm = typeof appModal.confirm === 'function' ? appModal.confirm : Modal.confirm
   const { workspaces } = useAuth()
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId)
   const timezone = useWorkspaceTimezone(workspaceId)
@@ -57,6 +64,7 @@ export function NewImportPage() {
   const { data: lists } = useImportLists(workspaceId)
   const statusQuery = useValidatorStatus(workspaceId)
   const { data: jobs } = useImportJobs(workspaceId)
+  const flowsQuery = useWorkspaceFlows(workspaceId)
   const validator = validatorState(statusQuery.data)
 
   const [source, setSource] = useState<FileSource>('upload')
@@ -77,9 +85,29 @@ export function NewImportPage() {
   const [mappings, setMappings] = useState<Record<string, string>>({})
   const [mode, setMode] = useState<ImportMode>('cold')
   const [importAll, setImportAll] = useState(false)
+  // People already in the CRM: left alone unless asked.
+  const [existing, setExisting] = useState<ExistingContactsMode>('skip')
+  const [blindConfirmed, setBlindConfirmed] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
+  // Set before anything else when Start is pressed and cleared when the press is over (the confirmation
+  // included), so two clicks in the same tick can never send two imports.
+  const busy = useRef(false)
+  const [checkingFlows, setCheckingFlows] = useState(false)
+  // Alive while the page is: the confirmation and what is done after an answer come back are tied to it.
+  const alive = useRef(true)
+  const confirmation = useRef<{ destroy: () => void } | null>(null)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      // The browser's Back button, or any other way out, closes the question: it must not stay
+      // open over another page with an OK that still starts this import.
+      alive.current = false
+      confirmation.current?.destroy()
+      confirmation.current = null
+    }
+  }, [])
 
   // A file read, or a list pasted, is matched to the contact fields on its own to begin with.
   const fileId = file?.id
@@ -107,19 +135,26 @@ export function NewImportPage() {
     }
   }
 
+  // "Start without seeing the flows" is for the moment the flows could not be read. Once they have
+  // been read, it is spent: a later failure asks again.
+  useEffect(() => {
+    setBlindConfirmed(false)
+  }, [flowsQuery.dataUpdatedAt])
+
   const emailColumn = mappings.email
   const noEmailColumn = Boolean(file) && !emailColumn && !problem
 
   // The split "N new / M already in a job / same file", asked before anything is staged. Only the
   // addresses travel: the dry run stages nothing and does not need the other columns.
   const dryRun = useQuery({
-    queryKey: ['import-dry-run', workspaceId, file?.id, emailColumn],
+    queryKey: ['import-dry-run', workspaceId, file?.id, emailColumn, existing],
     enabled: mode === 'cold' && Boolean(file) && Boolean(emailColumn) && !problem,
     queryFn: () =>
       contactsApi.stageVerifiedImport({
         workspace_id: workspaceId,
         contacts: addressesOf(file as ImportFile, emailColumn).map((email) => ({ email })),
-        dry_run: true
+        dry_run: true,
+        existing_contacts: existing
       }),
     staleTime: Infinity,
     gcTime: 0,
@@ -129,7 +164,29 @@ export function NewImportPage() {
   const toStage = split ? (importAll ? split.new_rows + split.already_in_job : split.new_rows) : null
 
   const dryRunMessage = dryRun.error instanceof Error ? dryRun.error.message : ''
+  // A warm import, and a cold one that updates people already in the CRM, write to existing
+  // contacts too: flows triggered by a contact being updated may start for them. So does a cold
+  // import on a server that does not count the people already in the CRM (the answer has no
+  // already_in_crm): such a server does not skip them either, whatever was chosen.
+  const serverSkipsExisting = split !== undefined && split.already_in_crm !== undefined
+  const updatesExisting = mode === 'warm' || existing === 'update' || !serverSkipsExisting
+  const flows = flowsQuery.data ? flowsForImport(flowsQuery.data, listIds, { updatesExisting }) : null
+  const flowsFailed = flowsQuery.isError
+  const several = listIds.length > 1
+  const noList = listIds.length === 0
   const listNames = new Map((lists ?? []).map((list) => [list.id, list.name]))
+
+  // The server's words about a failed test, said in plain words; what it said stays with the server.
+  const plainProblem = (raw: string | undefined): string => {
+    switch (classifyValidatorProblem(raw)) {
+      case 'unreachable':
+        return t`The validator's address can't be reached`
+      case 'refused':
+        return t`The validator refused the access token`
+      default:
+        return raw || t`The validator did not answer`
+    }
+  }
 
   const testConnection = async () => {
     setTesting(true)
@@ -144,7 +201,7 @@ export function NewImportPage() {
       if (result.reachable) {
         message.success(t`The validator answered.`)
       } else {
-        message.error(result.error || t`The validator did not answer.`)
+        message.error(plainProblem(result.error))
       }
       await queryClient.invalidateQueries({ queryKey: importQueryKeys.status(workspaceId) })
     } catch (failure) {
@@ -154,7 +211,7 @@ export function NewImportPage() {
     }
   }
 
-  const start = async () => {
+  const performStart = async () => {
     if (!file || !emailColumn) return
     setStartError(null)
     if (mode === 'warm') {
@@ -164,7 +221,8 @@ export function NewImportPage() {
         headers: file.headers,
         rows: file.rows,
         mappings,
-        listIds
+        listIds,
+        isPaste: file.source === 'paste'
       })
       return
     }
@@ -178,16 +236,100 @@ export function NewImportPage() {
         contacts,
         subscribe_to_lists: listIds.length > 0 ? listIds : undefined,
         name: file.source === 'upload' ? file.name : undefined,
-        import_all_anyway: importAll
+        import_all_anyway: importAll,
+        existing_contacts: existing
       })
       await queryClient.invalidateQueries({ queryKey: importQueryKeys.jobs(workspaceId) })
       const name = result.job?.name ?? file.name
       message.success(t`Import started: ${name}`)
-      await navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
+      // The import has started either way; the page takes the person to its own page (or, when every address
+      // was already in a job and nothing was staged, to the history) only if they are still on it.
+      const jobId = result.job?.id || result.job_id
+      if (alive.current) {
+        await (jobId
+          ? navigate({ to: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId', params: { workspaceId, jobId } })
+          : navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } }))
+      }
     } catch (failure) {
       setStartError(failure instanceof Error ? failure.message : t`The server did not accept the import.`)
     } finally {
       setStarting(false)
+    }
+  }
+
+  // The flows as they are now: the answer on the page can be an hour old, and somebody may have
+  // switched a flow on since. Null when they could not be read.
+  const readFlowsAgain = async (): Promise<ImportFlows | null> => {
+    const answer = await flowsQuery.refetch()
+    if (answer.isError || !answer.data) return null
+    return flowsForImport(answer.data, listIds, { updatesExisting })
+  }
+
+  // The last word before people can get emails because of this import: the live flows it starts,
+  // named again, from a fresh read of the automations. Said only when there are some; flows that
+  // cannot be read are handled by the tick box above.
+  const confirmThenStart = (fresh: ImportFlows) => {
+    const starts = fresh.starts.map((flow) => flow.name).join(', ')
+    const names = fresh.mayStart.map((flow) => flow.name).join(', ')
+    let pressed = false
+    confirmation.current = confirm({
+      title: t`Start this import?`,
+      width: 520,
+      content: (
+        <div className="flex flex-col gap-2">
+          {fresh.starts.length > 0 ? (
+            <p className="!m-0 text-sm font-medium" data-testid="confirm-live">
+              {t`These live flows start for the people this import adds: ${starts}. People will get emails because of it.`}
+            </p>
+          ) : null}
+          {fresh.mayStart.length > 0 ? (
+            <p className="!m-0 text-sm" data-testid="confirm-may">
+              {t`May also start: ${names}. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly.`}
+            </p>
+          ) : null}
+        </div>
+      ),
+      okText: t`Start import`,
+      cancelText: t`Cancel`,
+      onOk: async () => {
+        if (pressed || !alive.current) return
+        pressed = true
+        try {
+          await performStart()
+        } finally {
+          busy.current = false
+        }
+      },
+      onCancel: () => {
+        busy.current = false
+      }
+    })
+  }
+
+  const start = async () => {
+    if (busy.current) return
+    busy.current = true
+    let handedOver = false
+    setCheckingFlows(true)
+    try {
+      const fresh = await readFlowsAgain()
+      // The page was left while the flows were read: nothing is asked and nothing starts.
+      if (!alive.current) return
+      if (!fresh && !blindConfirmed) {
+        // The flows cannot be read now: the page says so above and asks for the tick box.
+        return
+      }
+      if (fresh && startsLiveFlows(fresh)) {
+        handedOver = true
+        confirmThenStart(fresh)
+        return
+      }
+      await performStart()
+      // A start made without seeing the flows used up the tick.
+      if (!fresh && alive.current) setBlindConfirmed(false)
+    } finally {
+      setCheckingFlows(false)
+      if (!handedOver) busy.current = false
     }
   }
 
@@ -216,6 +358,15 @@ export function NewImportPage() {
     } else if (toStage === 0) {
       startDisabled = true
       startHint = t`Every address is already in an import. Choose Import all anyway to check them again.`
+    }
+  }
+  if (!startDisabled) {
+    if (flowsQuery.isLoading) {
+      startDisabled = true
+      startHint = t`Looking up the flows that start from these lists.`
+    } else if (flowsFailed && !blindConfirmed) {
+      startDisabled = true
+      startHint = t`Confirm above that you want to start without seeing the flows.`
     }
   }
   const startLabel =
@@ -282,7 +433,11 @@ export function NewImportPage() {
                 {t`Add to list`}
               </h2>
               <p className="!m-0 text-xs leading-[18px] text-[#5f6775]">
-                {t`Contacts that pass are added to this list. Rejected addresses are not added anywhere.`}
+                {noList
+                  ? t`Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere.`
+                  : several
+                    ? t`Contacts that pass are added to these lists. Rejected addresses are not added anywhere.`
+                    : t`Contacts that pass are added to this list. Rejected addresses are not added anywhere.`}
               </p>
             </div>
             <Select
@@ -299,6 +454,19 @@ export function NewImportPage() {
               data-testid="list-select"
             />
           </section>
+
+          <FlowsPreview
+            mode={mode}
+            listNames={listNames}
+            loading={flowsQuery.isLoading}
+            failed={flowsFailed}
+            onRetry={() => void flowsQuery.refetch()}
+            flows={flows}
+            confirmedBlind={blindConfirmed}
+            onConfirmedBlindChange={setBlindConfirmed}
+          />
+
+          {mode === 'cold' ? <ExistingContactsChoice value={existing} onChange={setExisting} several={several} noList={noList} /> : null}
 
           {file && !problem ? (
             <section className="flex flex-col gap-3" aria-labelledby="import-match-heading">
@@ -318,7 +486,7 @@ export function NewImportPage() {
             <h2 id="import-mode-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
               {t`How to check the addresses`}
             </h2>
-            <ModeCards mode={mode} onChange={setMode} />
+            <ModeCards mode={mode} onChange={setMode} several={several} noList={noList} />
           </section>
         </div>
 
@@ -329,11 +497,12 @@ export function NewImportPage() {
           statusFailed={statusQuery.isError}
           validator={validator}
           split={split}
+          existing={existing}
           toStage={toStage}
           rowsAhead={rowsAhead(jobs ?? [])}
           testing={testing}
           onTestConnection={() => void testConnection()}
-          starting={starting}
+          starting={starting || checkingFlows}
           startLabel={startLabel}
           startDisabled={startDisabled}
           startHint={startHint}

@@ -27,6 +27,8 @@ export function jobStatus(job: Pick<EmailValidationJob, 'state' | 'waiting_reaso
       return { kind: 'paused' }
     default:
       if (job.waiting_reason === 'paused') return { kind: 'paused' }
+      // The free rules are running: the job moves, it is not waiting for anything.
+      if (job.waiting_reason === 'checking_rules') return { kind: 'running' }
       return job.waiting_reason ? { kind: 'waiting', reason: job.waiting_reason } : { kind: 'running' }
   }
 }
@@ -41,7 +43,8 @@ export function nextCheckAt(
   const status = jobStatus(job)
   if (status.kind !== 'waiting') return undefined
   if (status.reason === 'validator_off' || status.reason === 'validator_unreachable') return undefined
-  return job.eta?.next_start_at
+  // The server sends null while the validator is down: no time to show.
+  return job.eta?.next_start_at || undefined
 }
 
 /** True while the job still has work the server is doing or waiting to do. */
@@ -73,6 +76,10 @@ export interface JobTotals {
   skipped: number
   /** Added without a mailbox check: the checker cannot judge the provider. 0 when the server sends none. */
   notChecked: number
+  /** People already in the CRM, left alone. 0 when the server sends none. */
+  alreadyInCrm: number
+  /** People refused before any check because they are suppressed. 0 when the server sends none. */
+  suppressed: number
   /** What is in the list so far: passed, skipped and not checked. */
   added: number
 }
@@ -87,8 +94,22 @@ export function jobTotals(counts: EmailValidationJobCounts): JobTotals {
     rejected: counts.rejected ?? 0,
     skipped,
     notChecked,
+    alreadyInCrm: counts.already_in_crm ?? 0,
+    suppressed: counts.suppressed ?? 0,
     added: counts.inserted ?? passed + skipped + notChecked
   }
+}
+
+/** The figures the history shows only for the jobs that have one, each with the column it gets. */
+export type OptionalFigure = 'notChecked' | 'alreadyInCrm' | 'suppressed'
+
+/** Which of the optional figures any of the jobs has: a column shows only then. */
+export function optionalFigures(jobs: ReadonlyArray<Pick<EmailValidationJob, 'counts'>>): OptionalFigure[] {
+  const found: OptionalFigure[] = []
+  if (jobs.some((job) => (job.counts.not_checked ?? 0) > 0)) found.push('notChecked')
+  if (jobs.some((job) => (job.counts.already_in_crm ?? 0) > 0)) found.push('alreadyInCrm')
+  if (jobs.some((job) => (job.counts.suppressed ?? 0) > 0)) found.push('suppressed')
+  return found
 }
 
 /** True when any of the jobs has contacts added without a check: the column shows only then. */
@@ -169,4 +190,21 @@ export function validatorState(status: EmailValidationStatusBlock | undefined): 
 /** True when a cold import can start. A status still loading does not block: the page waits for it. */
 export function canStartCold(state: ValidatorState): boolean {
   return state === 'ok'
+}
+
+/** What went wrong with the validator, as far as its words tell. */
+export type ValidatorProblem = 'unreachable' | 'refused' | 'other'
+
+/**
+ * Sorts the server's own words about a failed test or a failed reachability call into the few
+ * things a person can act on. The words themselves (a resolver's "no such host", a refused token)
+ * are for a Details control, not for the page.
+ */
+export function classifyValidatorProblem(raw: string | undefined): ValidatorProblem {
+  const text = (raw ?? '').toLowerCase()
+  if (/access token|token rejected|forbidden|unauthori[sz]ed|\b40[13]\b/.test(text)) return 'refused'
+  if (/dial tcp|no such host|could not be reached|unreachable|connection refused|timed out|timeout|deadline|lookup/.test(text)) {
+    return 'unreachable'
+  }
+  return 'other'
 }

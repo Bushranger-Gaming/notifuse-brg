@@ -1087,6 +1087,10 @@ func (a *App) InitServices() error {
 		true, // useQueueSender - use queue-based message sender for broadcasts
 	)
 
+	// A broadcast's sender pools leave out the senders whose sender domain is held: the queue
+	// worker would hold their rows back anyway, and the other senders share the volume.
+	broadcastFactory.SetSenderDomainRepo(a.senderDomainRepo)
+
 	// Register the broadcast factory with the task service
 	broadcastFactory.RegisterWithTaskService(a.taskService)
 
@@ -1402,9 +1406,6 @@ func (a *App) InitServices() error {
 	)
 	// Enable the stop-on-reply just-in-time guard for automation sends.
 	a.emailQueueWorker.SetAutomationRepo(a.automationRepo)
-	// Enable the send-time eligibility check (sending_rules.send_time_eligibility): the
-	// contact's current flags are re-read right before each provider send.
-	a.emailQueueWorker.SetContactRepo(a.contactRepo)
 	// Enable the per-sender-domain daily caps of the sender_domains records: every send
 	// counts against the cap of the domain its From address leaves from.
 	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
@@ -1459,6 +1460,10 @@ func (a *App) InitServices() error {
 		a.emailQueueRepo,
 		a.contactTimelineRepo,
 		a.messageHistoryRepo,
+		// The email steps of the automations pick their pools' senders against the
+		// sender domains' state and caps (the queue worker's own repository, so a hold
+		// stops the mail both would send).
+		a.senderDomainRepo,
 		a.logger,
 		a.config.APIEndpoint,
 		// Webhook nodes post to a URL whoever holds automations:write typed, so they

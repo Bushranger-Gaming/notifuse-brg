@@ -70,6 +70,8 @@ export type EmailValidationWaitingReason =
   | 'daily_cap'
   | 'queued'
   | 'paused'
+  // The free rules are still running: normal progress, not a problem.
+  | 'checking_rules'
   | (string & {})
 
 export interface EmailValidationJobCounts {
@@ -97,18 +99,25 @@ export interface EmailValidationJobCounts {
    * Counted inside `inserted`, never inside `passed`. A server that does not send it yet means 0.
    */
   not_checked?: number
+  /**
+   * People who were already in the CRM and were left alone (the default): not checked, not changed,
+   * not added. A server that does not send it yet means 0.
+   */
+  already_in_crm?: number
+  /** People refused before any check because they are suppressed. A server that does not send it yet means 0. */
+  suppressed?: number
 }
 
 export interface EmailValidationJobEta {
   /** The addresses of earlier jobs that are probed first. */
   rows_ahead: number
   seconds_per_probe: number
-  /** When the job's next probe can start; absent when nothing waits for one or the validator cannot run. */
-  next_start_at?: string
-  /** When the last probe of the job is expected to start. */
-  finish_at?: string
+  /** When the job's next probe can start; absent or null when nothing waits for one or the validator cannot run. */
+  next_start_at?: string | null
+  /** When the last probe of the job is expected to start; absent or null while the validator is down. */
+  finish_at?: string | null
   /** The next workspace-timezone midnight, when the daily count starts again. */
-  cap_resets_at?: string
+  cap_resets_at?: string | null
 }
 
 export interface EmailValidationJob {
@@ -174,6 +183,9 @@ export interface EmailValidationStatusBlock {
   timezone: string
 }
 
+/** What a cold import does with people who are already in the CRM. */
+export type ExistingContactsMode = 'skip' | 'update'
+
 export interface EmailValidationJobRef {
   id: string
   name: string
@@ -198,6 +210,10 @@ export interface EmailValidationStageResult {
   duplicates_in_file: number
   /** Staged as rejected at once: no usable address or contact fields. */
   unusable: number
+  /** People already in the CRM: skipped, or updated when `existing_contacts` is "update". 0 until the server sends it. */
+  already_in_crm?: number
+  /** People refused before any check because they are suppressed. 0 until the server sends it. */
+  suppressed?: number
   /** The earlier upload with the same content hash. */
   same_file_job?: EmailValidationJobRef
   job?: EmailValidationJob

@@ -15,7 +15,8 @@ export function SettingsSectionHeader({
   return (
     <>
       <div className="text-2xl font-medium mb-2">{title}</div>
-      <div className="text-gray-500">{description}</div>
+      {/* A reading width of its own: a table page is as wide as the window. */}
+      <div className="max-w-[720px] text-gray-500">{description}</div>
 
       <Divider className={className ? `mb-12 ${className}` : 'mb-12'} />
     </>

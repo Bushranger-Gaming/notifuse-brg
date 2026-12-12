@@ -9,6 +9,7 @@ import { TIMEZONE_OPTIONS } from '../../lib/timezones'
 import { Workspace } from '../../services/api/types'
 import dayjs from '../../lib/dayjs'
 import { formatValue as sharedFormatValue } from '../../utils/formatters'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import type { FieldType } from './fieldTypes'
 
 const { TextArea } = Input
@@ -156,7 +157,7 @@ export function InlineEditableField({
       }
     }
 
-    return sharedFormatValue(value, workspace.settings.timezone)
+    return sharedFormatValue(value, resolveWorkspaceTimezone(workspace.settings.timezone))
   }
 
   // Render the appropriate input based on field type

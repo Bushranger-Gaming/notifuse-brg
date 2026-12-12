@@ -2,12 +2,14 @@ import { describe, it, expect } from 'vitest'
 import {
   anyNotChecked,
   canStartCold,
+  classifyValidatorProblem,
   isActive,
   jobDurationMs,
   jobProgressPercent,
   jobStatus,
   jobTotals,
   nextCheckAt,
+  optionalFigures,
   rowsAhead,
   splitDuration,
   startedByName,
@@ -34,6 +36,14 @@ describe('jobStatus', () => {
     })
   })
 
+  it('reads checking_rules, the free rules at work, as a job that runs and not one that waits', () => {
+    expect(jobStatus(job({ state: 'running', waiting_reason: 'checking_rules' }))).toEqual({ kind: 'running' })
+  })
+
+  it('reads a waiting reason it does not know as plain waiting', () => {
+    expect(jobStatus(job({ state: 'running', waiting_reason: 'something_new' }))).toEqual({ kind: 'waiting', reason: 'something_new' })
+  })
+
   it('reads the waiting reason "paused" as the paused state', () => {
     expect(jobStatus(job({ state: 'running', waiting_reason: 'paused' }))).toEqual({ kind: 'paused' })
   })
@@ -45,6 +55,11 @@ describe('nextCheckAt', () => {
   it('is the server\'s next start of a job that waits for the daily cap or for its turn', () => {
     expect(nextCheckAt(job({ state: 'running', waiting_reason: 'daily_cap', eta }))).toBe(eta.next_start_at)
     expect(nextCheckAt(job({ state: 'running', waiting_reason: 'queued', eta }))).toBe(eta.next_start_at)
+  })
+
+  it('names none when the server sends no time, null, as it does while the validator is down', () => {
+    expect(nextCheckAt(job({ state: 'running', waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null } }))).toBeUndefined()
+    expect(nextCheckAt(job({ state: 'running', waiting_reason: 'queued', eta: { rows_ahead: 0, seconds_per_probe: 15 } }))).toBeUndefined()
   })
 
   it('names none for a validator that is off or not answering, or for a job that is not waiting', () => {
@@ -93,6 +108,22 @@ describe('jobTotals', () => {
     expect(totals.notChecked).toBe(6)
     expect(totals.passed).toBe(10)
     expect(totals.added).toBe(16)
+  })
+})
+
+describe('optionalFigures', () => {
+  it('lists the figures some job has, in the order the columns come, and none for jobs that have none', () => {
+    expect(optionalFigures([job(), job({ counts: counts({ not_checked: 0, already_in_crm: 0 }) })])).toEqual([])
+    expect(
+      optionalFigures([job({ counts: counts({ suppressed: 2 }) }), job({ counts: counts({ not_checked: 5 }) }), job({ counts: counts({ already_in_crm: 1 }) })])
+    ).toEqual(['notChecked', 'alreadyInCrm', 'suppressed'])
+  })
+
+  it('reads the new counts as 0 when the server sends none', () => {
+    const totals = jobTotals(counts({ total: 10 }))
+    expect(totals.alreadyInCrm).toBe(0)
+    expect(totals.suppressed).toBe(0)
+    expect(jobTotals(counts({ already_in_crm: 3, suppressed: 4 }))).toMatchObject({ alreadyInCrm: 3, suppressed: 4 })
   })
 })
 
@@ -169,5 +200,23 @@ describe('validatorState', () => {
     const failed = { at: '2026-12-11T04:11:00Z', ok: false, error: 'Unreachable' }
     expect(validatorState(status({ reachable: undefined, last_test: failed }))).toBe('test_failed')
     expect(validatorState(status({ reachable: true, last_test: failed }))).toBe('ok')
+  })
+})
+
+describe('classifyValidatorProblem', () => {
+  it('reads a resolver or connection failure as an address that cannot be reached', () => {
+    expect(classifyValidatorProblem('the probe could not be reached: dial tcp: lookup validator.invalid on 127.0.0.11:53: no such host')).toBe('unreachable')
+    expect(classifyValidatorProblem('Unreachable')).toBe('unreachable')
+    expect(classifyValidatorProblem('context deadline exceeded')).toBe('unreachable')
+  })
+
+  it('reads a refused token as a refusal, before anything else in the same words', () => {
+    expect(classifyValidatorProblem('Access token rejected')).toBe('refused')
+    expect(classifyValidatorProblem('the endpoint answered 403 Forbidden')).toBe('refused')
+  })
+
+  it('leaves what it does not know as other', () => {
+    expect(classifyValidatorProblem('something odd')).toBe('other')
+    expect(classifyValidatorProblem(undefined)).toBe('other')
   })
 })

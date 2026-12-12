@@ -6,6 +6,10 @@ export type ImportMode = 'cold' | 'warm'
 interface ModeCardsProps {
   mode: ImportMode
   onChange: (mode: ImportMode) => void
+  /** More than one list is chosen: the text says "the lists". */
+  several?: boolean
+  /** No list is chosen: the text says the address goes into the CRM. */
+  noList?: boolean
 }
 
 function Step({ index, title, children }: { index: number; title: string; children: ReactNode }) {
@@ -29,7 +33,7 @@ function Step({ index, title, children }: { index: number; title: string; childr
  * How the addresses are checked: Cold (verified), which checks every address before it goes into
  * the list, or Warm / known, which adds every row as the console always did, with no checks.
  */
-export function ModeCards({ mode, onChange }: ModeCardsProps) {
+export function ModeCards({ mode, onChange, several = false, noList = false }: ModeCardsProps) {
   const { t } = useLingui()
   const name = useId()
   const cold = mode === 'cold'
@@ -53,7 +57,11 @@ export function ModeCards({ mode, onChange }: ModeCardsProps) {
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="text-sm font-medium leading-[22px] text-[#1e1e1e]">{t`Cold (verified)`}</span>
             <span className="text-xs leading-[18px] text-[#4b5563]">
-              {t`Every address is checked before it goes into the list. Slower: it runs at the validator's pace.`}
+              {noList
+                ? t`Every address is checked before it is added to the CRM. Slower: it runs at the validator's pace.`
+                : several
+                  ? t`Every address is checked before it goes into the lists. Slower: it runs at the validator's pace.`
+                  : t`Every address is checked before it goes into the list. Slower: it runs at the validator's pace.`}
             </span>
           </div>
         </div>

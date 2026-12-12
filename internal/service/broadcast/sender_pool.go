@@ -48,6 +48,11 @@ type batchSenderPools struct {
 	router        domain.SenderRouter
 	broadcast     *domain.Broadcast
 	pools         map[string]*batchPool
+
+	// held is the sender domains whose state holds their senders, read once for the batch the
+	// first time a pool is resolved (heldSenderDomains); heldRead says it was.
+	held     map[string]struct{}
+	heldRead bool
 }
 
 // batchPool is one variation's pool as the batch uses it.
@@ -82,7 +87,7 @@ func (s *queueMessageSender) randomIntn() func(n int) int {
 }
 
 // pool returns the resolved pool of the variation that sends templateID, or nil when it has none.
-func (b *batchSenderPools) pool(templateID string) *batchPool {
+func (b *batchSenderPools) pool(ctx context.Context, templateID string) *batchPool {
 	if existing, ok := b.pools[templateID]; ok {
 		return existing
 	}
@@ -91,11 +96,95 @@ func (b *batchSenderPools) pool(templateID string) *batchPool {
 		b.pools[templateID] = nil
 		return nil
 	}
-	resolved := domain.ResolveSenderPoolRoutes(config, b.router, b.emailProvider, b.integrationID)
+	if !b.heldRead {
+		b.held, b.heldRead = b.sender.heldSenderDomains(ctx, b.workspaceID), true
+	}
+	resolved := b.sender.resolvePoolOutsideHeldDomains(b.workspaceID, b.broadcast.ID, templateID, config, b.router, b.emailProvider, b.integrationID, b.held)
 	pool := &batchPool{resolved: resolved, scope: domain.BroadcastSenderPoolScope(b.broadcast.ID, templateID)}
 	b.pools[templateID] = pool
-	warnSenderPool(b.sender.logger, &b.sender.blockedSenderWarned, b.workspaceID, b.broadcast.ID, templateID, resolved)
 	return pool
+}
+
+// heldSenderDomains reads which sender domains of the workspace are held by their state, once for
+// a batch: the sender domain records are a tiny table, and a hold that lands during a batch is the
+// queue worker's to catch (it leaves a held domain's rows in the queue). It is nil without the
+// repository, and when the read fails, which is said and not fatal: a pool then picks as it did
+// before the state existed, and the worker still holds the rows back.
+func (s *queueMessageSender) heldSenderDomains(ctx context.Context, workspaceID string) map[string]struct{} {
+	if s.senderDomainRepo == nil {
+		return nil
+	}
+	records, err := s.senderDomainRepo.List(ctx, workspaceID)
+	if err != nil {
+		s.logger.WithFields(map[string]interface{}{
+			"workspace_id": workspaceID,
+			"error":        err.Error(),
+		}).Warn("Failed to read the sender domains: this batch's sender pools leave no held domain's sender out")
+		return nil
+	}
+	held := map[string]struct{}{}
+	for i := range records {
+		if records[i].SenderDomainHeld() {
+			held[domain.NormalizeSenderDomain(records[i].Domain)] = struct{}{}
+		}
+	}
+	return held
+}
+
+// resolvePoolOutsideHeldDomains resolves a pool against the integrations of a send, leaving out the
+// senders whose sender domain is held: their volume is shared among the pool's other senders in
+// proportion to the weights, as for a sender that cannot send marketing email. A pool whose every
+// sender that could send is on a held domain is resolved as if nothing were held: its rows are queued
+// as ever and wait in the queue — the worker never fetches a held domain's rows — until a domain is
+// released, never failed and never moved to the template's sender, which can sit on a held domain
+// itself.
+func (s *queueMessageSender) resolvePoolOutsideHeldDomains(workspaceID, broadcastID, templateID string, pool *domain.SenderPool, router domain.SenderRouter, provider *domain.EmailProvider, integrationID string, held map[string]struct{}) *domain.ResolvedSenderPool {
+	resolved := domain.ResolveSenderPoolRoutes(pool, router, provider, integrationID)
+	// What is wrong with the pool itself (a sender that is gone, one an integration too
+	// transactional for marketing owns) is said of the pool as the routes resolve it, before any
+	// hold: a held domain's sender is skipped for its own reason, said below.
+	warnSenderPool(s.logger, &s.blockedSenderWarned, workspaceID, broadcastID, templateID, resolved)
+	if len(held) == 0 {
+		return resolved
+	}
+	heldSender := func(senderID string) bool {
+		route, err := router.ResolveSenderRoute(provider, integrationID, senderID, "")
+		if err != nil {
+			return false
+		}
+		_, isHeld := held[domain.SenderDomainOfEmail(route.Sender.Email)]
+		return isHeld
+	}
+	outside := domain.ResolveSenderPool(pool, func(senderID string) bool {
+		return resolved.Has(senderID) && !heldSender(senderID)
+	})
+	if outside.LiveCount() == resolved.LiveCount() {
+		return resolved
+	}
+	if outside.LiveCount() == 0 {
+		if s.blockedSenderWarned.First(workspaceID + "/" + broadcastID + "/" + templateID + "/pool-all-held") {
+			s.logger.WithFields(map[string]interface{}{
+				"broadcast_id": broadcastID,
+				"workspace_id": workspaceID,
+				"template_id":  templateID,
+			}).Warn("Every sender of the sender pool is on a held sender domain: its rows are queued and wait in the queue until a domain is released")
+		}
+		return resolved
+	}
+	for _, entry := range pool.Senders {
+		if !resolved.Has(entry.SenderID) || outside.Has(entry.SenderID) {
+			continue
+		}
+		if s.blockedSenderWarned.First(workspaceID + "/" + broadcastID + "/" + templateID + "/pool-held/" + entry.SenderID) {
+			s.logger.WithFields(map[string]interface{}{
+				"broadcast_id": broadcastID,
+				"workspace_id": workspaceID,
+				"template_id":  templateID,
+				"sender_id":    entry.SenderID,
+			}).Warn("Sender of the sender pool is on a held sender domain, skipping it and sharing its volume among the others")
+		}
+	}
+	return outside
 }
 
 // noTurnTaken is what a pick that took no turn gives back.
@@ -107,7 +196,7 @@ func noTurnTaken() {}
 // When the pick took a turn from a sequential pool, giveBackTurn returns it: the caller calls it when
 // the recipient's row cannot be built, so that the turn goes to the next row.
 func (b *batchSenderPools) senderFor(ctx context.Context, templateID, email string) (senderID string, giveBackTurn func(), err error) {
-	pool := b.pool(templateID)
+	pool := b.pool(ctx, templateID)
 	if pool == nil {
 		return b.broadcast.SenderIDForTemplate(templateID), noTurnTaken, nil
 	}
@@ -186,8 +275,7 @@ func (s *queueMessageSender) poolSenderFor(ctx context.Context, workspaceID, int
 	if config == nil {
 		return broadcast.SenderIDForTemplate(templateID), nil, nil
 	}
-	resolved := domain.ResolveSenderPoolRoutes(config, router, emailProvider, integrationID)
-	warnSenderPool(s.logger, &s.blockedSenderWarned, workspaceID, broadcast.ID, templateID, resolved)
+	resolved := s.resolvePoolOutsideHeldDomains(workspaceID, broadcast.ID, templateID, config, router, emailProvider, integrationID, s.heldSenderDomains(ctx, workspaceID))
 	scope := domain.BroadcastSenderPoolScope(broadcast.ID, templateID)
 	var turn *domain.SenderPoolMove
 	picked, err := resolved.Choose(workspaceID, email, func() (int64, error) {

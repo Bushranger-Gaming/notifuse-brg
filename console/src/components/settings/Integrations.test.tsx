@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { App, message } from 'antd'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Integrations } from './Integrations'
 import { LicenseContext, UNKNOWN_LICENSE } from '../../contexts/licenseState'
 import type { Entitlements } from '../../types/license'
@@ -97,25 +98,40 @@ const entitlementsFor = (features: Entitlements['features']): Entitlements => ({
 // App.useApp(), whose default context is an empty object, and calls it from an async handler
 // invoked as a floating promise — so without a provider the TypeError surfaces as an
 // unattributed unhandled rejection and the test still reports green.
+// The sender domain records the integration card's sender block asks for (the state of
+// each sender's domain): answered empty, which says every one of them sends as it
+// always did.
+vi.mock('../../services/api/senderDomains', () => ({
+  senderDomainService: {
+    list: vi.fn(),
+    update: vi.fn()
+  }
+}))
+
 const renderIntegrations = ({
   integrations = [],
   isOwner = true,
   licensedFor
 }: RenderOptions = {}) => {
   let rerender: (ui: React.ReactElement) => void = () => {}
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+  })
   const tree = (workspace: Workspace) => (
-    <I18nProvider i18n={i18n}>
-      <App>
-        <LicenseContext.Provider
-          value={{
-            ...UNKNOWN_LICENSE,
-            entitlements: licensedFor ? entitlementsFor(licensedFor) : null
-          }}
-        >
-          <Integrations workspace={workspace} onSave={onSave} loading={false} isOwner={isOwner} />
-        </LicenseContext.Provider>
-      </App>
-    </I18nProvider>
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider i18n={i18n}>
+        <App>
+          <LicenseContext.Provider
+            value={{
+              ...UNKNOWN_LICENSE,
+              entitlements: licensedFor ? entitlementsFor(licensedFor) : null
+            }}
+          >
+            <Integrations workspace={workspace} onSave={onSave} loading={false} isOwner={isOwner} />
+          </LicenseContext.Provider>
+        </App>
+      </I18nProvider>
+    </QueryClientProvider>
   )
   // Mirrors WorkspaceSettingsPage: onSave swaps the workspace prop, which re-renders Integrations.
   // A bare vi.fn() here would mean the refresh never re-enters the component, so any test claiming
@@ -1162,7 +1178,9 @@ describe('Integrations — senders on the card', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((header) => header.textContent)
-    ).toEqual(['Sender', 'Leaves through', 'Used for'])
+    // The state column came with the sender state: it is the fourth column the card's
+    // sender table has.
+    ).toEqual(['Sender', 'Leaves through', 'Used for', 'State'])
     const rows = bodyRowsOf(table)
     expect(rows).toHaveLength(3)
 

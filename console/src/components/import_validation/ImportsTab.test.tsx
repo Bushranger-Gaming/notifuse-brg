@@ -161,6 +161,52 @@ describe('ImportsTab', () => {
     expect(screen.getByText('Paused')).toBeInTheDocument()
   })
 
+  it('shows a job whose free rules are running as Running with its progress, never as waiting', async () => {
+    renderTab([
+      job({
+        id: 'rules',
+        name: 'rules.csv',
+        state: 'running',
+        waiting_reason: 'checking_rules',
+        finished_at: undefined,
+        counts: counts({ total: 100, staged: 60, checked: 40 }),
+        eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null }
+      })
+    ])
+
+    expect(await screen.findByText('Running')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Progress of rules.csv' })).toHaveAttribute('aria-valuenow', '40')
+    expect(screen.queryByText(/^Waiting/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Next check/)).not.toBeInTheDocument()
+  })
+
+  it('says Waiting, and nothing more, for a reason it does not know, and shows no time the server left null', async () => {
+    renderTab([
+      job({
+        id: 'odd',
+        name: 'odd.csv',
+        state: 'running',
+        waiting_reason: 'something_new',
+        finished_at: undefined,
+        counts: counts({ total: 10, staged: 10 }),
+        eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null }
+      }),
+      job({
+        id: 'cap-null',
+        name: 'cap-null.csv',
+        state: 'running',
+        waiting_reason: 'daily_cap',
+        finished_at: undefined,
+        counts: counts({ total: 10, staged: 10 }),
+        eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null }
+      })
+    ])
+
+    expect(await screen.findByText('Waiting')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for the daily cap')).toBeInTheDocument()
+    expect(screen.queryByText(/Next check/)).not.toBeInTheDocument()
+  })
+
   it('shows a Not checked figure only for an import that has one, and the column only when one does', async () => {
     const { unmount } = renderTab([RUNNING, FINISHED])
     await screen.findByText('cold-batch-3.csv')
@@ -181,6 +227,33 @@ describe('ImportsTab', () => {
     expect(screen.getByText('6')).toBeInTheDocument()
     // It is its own figure: Passed stays at the probe's passes.
     expect(screen.getByText('30')).toBeInTheDocument()
+  })
+
+  it('shows Already in CRM and Suppressed as their own figures, only when the server counts some', async () => {
+    renderTab([
+      FINISHED,
+      job({
+        id: 'skippy',
+        name: 'with-crm.csv',
+        counts: counts({ total: 100, checked: 100, passed: 40, passed_safe: 40, rejected: 5, already_in_crm: 41, suppressed: 14, inserted: 40 })
+      })
+    ])
+    await screen.findByText('with-crm.csv')
+
+    expect(screen.getAllByText('Already in CRM').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Suppressed').length).toBeGreaterThan(0)
+    expect(screen.getByText('41')).toBeInTheDocument()
+    expect(screen.getByText('14')).toBeInTheDocument()
+    // Not checked has none anywhere, so it has no column.
+    expect(screen.queryByText('Not checked')).not.toBeInTheDocument()
+  })
+
+  it('has none of the optional columns when the server counts none of them', async () => {
+    renderTab([FINISHED, RUNNING])
+    await screen.findByText('cold-batch-3.csv')
+    for (const label of ['Already in CRM', 'Suppressed', 'Not checked']) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
+    }
   })
 
   it('counts the imports and the running ones', async () => {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
 )
 
 //go:generate mockgen -destination mocks/mock_sender_domain_repository.go -package mocks github.com/Notifuse/notifuse/internal/domain SenderDomainRepository
@@ -55,6 +57,46 @@ const (
 	SenderDomainBlocklistClear  = "clear"
 )
 
+// Sender domain states: whether the domain may send at all, and who holds it. Any held_*
+// state makes the domain's senders ineligible (CheckSenderEligibility); active is the only
+// state a domain sends in. The word after held_ names who holds it — the warm-up gate, a
+// blocklist listing, or a person — because a hold's reason is only actionable if whoever
+// lifts it can see it was theirs.
+const (
+	SenderDomainStateActive        = "active"
+	SenderDomainStateHeldGate      = "held_gate"
+	SenderDomainStateHeldBlocklist = "held_blocklist"
+	SenderDomainStateHeldManual    = "held_manual"
+)
+
+// SenderDomainStates is every state a sender domain can be in.
+var SenderDomainStates = []string{
+	SenderDomainStateActive,
+	SenderDomainStateHeldGate,
+	SenderDomainStateHeldBlocklist,
+	SenderDomainStateHeldManual,
+}
+
+// knownSenderDomainState reports whether the word is one of the states.
+func knownSenderDomainState(state string) bool {
+	for _, known := range SenderDomainStates {
+		if state == known {
+			return true
+		}
+	}
+	return false
+}
+
+// SenderDomainHeld reports whether the domain is held by its state: anything that is not
+// active. The CHECK constraint on the column keeps the words to the four states, so a word
+// nobody knows holds rather than sends — a held domain's senders are not eligible to send
+// (CheckSenderEligibility): a send already queued on one waits in the queue until the
+// domain is released, and a pool pick falls back to the pool's other senders. The state
+// itself says who holds it.
+func (r *SenderDomain) SenderDomainHeld() bool {
+	return r.State != SenderDomainStateActive
+}
+
 // SenderDomain is one sending domain's pace and health. The warm-up and blocklist fields
 // are NULL until the controller that owns them writes the first value; a domain with no
 // record at all sends as it always did, uncapped by this table.
@@ -79,10 +121,25 @@ type SenderDomain struct {
 	// BlocklistStatus, BlocklistSince and BlocklistCheckedAt are the domain checkers'
 	// verdict, when it was reached, and when it was last looked at. Written by the
 	// blocklist check through the same route, read-only in the console: nobody "edits"
-	// a listing.
+	// a listing. A listing holds the domain's senders: through the same route, it sets
+	// State to held_blocklist — only where the state is active, never over a hold
+	// another holder made, and never on the domain of a big mail provider
+	// (addresscheck.IsMailProvider) — and a delisting releases the hold the listing made,
+	// back to active. A domain whose other hold is released while the verdict still says listed
+	// lands in held_blocklist, not active: a listed domain does not send.
 	BlocklistStatus    *string    `json:"blocklist_status,omitempty"`
 	BlocklistSince     *time.Time `json:"blocklist_since,omitempty"`
 	BlocklistCheckedAt *time.Time `json:"blocklist_checked_at,omitempty"`
+	// State is whether the domain may send: active, or held by whoever its word names.
+	// State is active until someone holds it; the migration's column default carries that.
+	State string `json:"state"`
+	// StateReason is why the domain is held, in plain words; StateSince is when the
+	// current state began, and StateBy names the caller that wrote it: a user id or an
+	// API key id. A reason is required for a manual hold, so the release knows what it
+	// released; released domains carry no reason.
+	StateReason *string    `json:"state_reason,omitempty"`
+	StateSince  *time.Time `json:"state_since,omitempty"`
+	StateBy     string     `json:"state_by"`
 	// VendorInfo is what the provider's own API says about the domain (UniOne's limits,
 	// for example), refreshed by the sync. Read-only everywhere in this app.
 	VendorInfo json.RawMessage `json:"vendor_info,omitempty"`
@@ -90,6 +147,46 @@ type SenderDomain struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// UpdatedBy names the caller that wrote the record last: a user id or an API key id.
 	UpdatedBy string `json:"updated_by"`
+}
+
+// SenderDomainReleaseCounts is what a release of held mail answers: what may now go, and
+// what the release cancelled before any of it went. Numbers only, never an address — in
+// the response, the audit row and the logs alike. All are zero for a write that is
+// not a release (nothing was held, or the record the request makes still holds the mail,
+// as a release that lands in held_blocklist does).
+type SenderDomainReleaseCounts struct {
+	// ReleasedWaiting is how many of the domain's queued emails may now go: its waiting
+	// rows (pending or failed) the cancel_on_release rule does not block.
+	ReleasedWaiting int64 `json:"released_waiting"`
+	// Cancelled is how many queued emails the release cancelled in all. A player who is both
+	// self-excluded and disabled is one email here and one in each of the two counts below,
+	// which therefore must not be added up.
+	Cancelled int64 `json:"cancelled"`
+	// CancelledSelfExcluded is how many queued emails the release cancelled on the rule's
+	// first check — the self-exclusion flag by default — across the whole queue, not only
+	// the released domain's rows.
+	CancelledSelfExcluded int64 `json:"cancelled_self_excluded"`
+	// CancelledDisabled is how many the rule's second check cancelled — the disabled-account
+	// flag by default. A row both checks block is counted here and above, as Ops' own
+	// cancel script counts it.
+	CancelledDisabled int64 `json:"cancelled_disabled"`
+	// AlreadyGoingOut is how many of the blocked contacts' queued emails were mid-send when
+	// the release came: processing rows are never touched, and the answer says so.
+	AlreadyGoingOut int64 `json:"already_going_out"`
+}
+
+// ReleasesHeldMail reports whether the change from before to after lets waiting mail go:
+// the domain was held by its state or stopped by a cap of 0, and the record the change
+// makes of it is active with a cap to send under. A record that did not exist (before is
+// nil) held no mail — a domain without one sends as it always did — and a change that
+// leaves the domain held, or its cap at 0, releases nothing however much else it changed.
+func ReleasesHeldMail(before, after *SenderDomain) bool {
+	if before == nil || after == nil {
+		return false
+	}
+	held := before.SenderDomainHeld() || before.DailyCap == 0
+	sending := after.State == SenderDomainStateActive && after.DailyCap > 0
+	return held && sending
 }
 
 // SenderDomainStats is a domain's sends of one window, read from message_history.
@@ -214,6 +311,14 @@ type UpdateSenderDomainRequest struct {
 	WarmupStartDate    *time.Time `json:"warmup_start_date,omitempty"`
 	LastReason         *string    `json:"last_reason,omitempty"`
 
+	// State and StateReason hold the domain: held_manual with a reason, or active to
+	// release it. The console's Hold button answers these two; held_gate and
+	// held_blocklist are the controllers' words, refused to every caller but an API key
+	// (the same guard the blocklist verdicts have), and a blocklist listing writes
+	// held_blocklist itself through the fields below.
+	State       *string `json:"state,omitempty"`
+	StateReason *string `json:"state_reason,omitempty"`
+
 	// WarmupTargetCap bounds DailyCap while the domain's warm-up is on. It is not
 	// stored: the ramp's numbers live with the warm-up controller until they move into
 	// the sending rules, so the caller that knows the target (the controller) passes it
@@ -224,12 +329,27 @@ type UpdateSenderDomainRequest struct {
 	BlocklistSince     *time.Time      `json:"blocklist_since,omitempty"`
 	BlocklistCheckedAt *time.Time      `json:"blocklist_checked_at,omitempty"`
 	VendorInfo         json.RawMessage `json:"vendor_info,omitempty"`
+
+	// ByAPIKey says the caller is an API key (a controller), not a person in the console. The
+	// service sets it from the caller it authenticated; it is never read from the request body.
+	// CheckStateWriter reads it under the row's lock.
+	ByAPIKey bool `json:"-"`
+
+	// Preview says the request is asking what a release would do, not doing it: the same
+	// numbers a release answers (SenderDomainReleaseCounts), with nothing written — not the
+	// record, not the cancelling, not an audit row. The console's release dialog reads it
+	// before it offers the button. A request that is not a release answers zeroes.
+	Preview bool `json:"preview,omitempty"`
 }
 
 // WritableOnlyByAPIKey reports whether the request touches a field the console may not
-// write: the blocklist verdicts and the vendor's own view of the domain.
+// write: the blocklist verdicts and the vendor's own view of the domain, and the states
+// only a controller writes (held_gate is the warm-up gate's, held_blocklist the domain
+// check's; a blocklist listing writes it through the verdict, not through the state).
 func (r *UpdateSenderDomainRequest) WritableOnlyByAPIKey() bool {
-	return r.BlocklistStatus != nil || r.BlocklistSince != nil ||
+	controllerState := r.State != nil &&
+		(*r.State == SenderDomainStateHeldGate || *r.State == SenderDomainStateHeldBlocklist)
+	return controllerState || r.BlocklistStatus != nil || r.BlocklistSince != nil ||
 		r.BlocklistCheckedAt != nil || len(r.VendorInfo) > 0
 }
 
@@ -259,6 +379,23 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	}
 	if r.LastReason != nil && utf8.RuneCountInString(strings.TrimSpace(*r.LastReason)) > MaxSenderDomainReason {
 		return fmt.Errorf("last_reason must be at most %d characters", MaxSenderDomainReason)
+	}
+	if r.State != nil && !knownSenderDomainState(*r.State) {
+		return fmt.Errorf("state must be one of %s", strings.Join(SenderDomainStates, ", "))
+	}
+	// The reason's length is checked whenever one is present, not only beside a State: the
+	// domain check sends a listing's reason with its verdict and no state of its own.
+	if r.StateReason != nil && utf8.RuneCountInString(strings.TrimSpace(*r.StateReason)) > MaxSenderDomainReason {
+		return fmt.Errorf("state_reason must be at most %d characters", MaxSenderDomainReason)
+	}
+	if r.State != nil {
+		if *r.State == SenderDomainStateHeldManual &&
+			(r.StateReason == nil || strings.TrimSpace(*r.StateReason) == "") {
+			// A hold without a reason cannot be released by anyone who did not make it:
+			// the console's Hold button asks for one, and the route refuses to hold
+			// without it.
+			return fmt.Errorf("state_reason is required to hold a sender domain")
+		}
 	}
 	if len(r.VendorInfo) > 0 && !json.Valid(r.VendorInfo) {
 		return fmt.Errorf("vendor_info must be valid JSON")
@@ -300,6 +437,16 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.BlocklistSince = existing.BlocklistSince
 		record.BlocklistCheckedAt = existing.BlocklistCheckedAt
 		record.VendorInfo = existing.VendorInfo
+		record.State = existing.State
+		record.StateReason = existing.StateReason
+		record.StateSince = existing.StateSince
+		record.StateBy = existing.StateBy
+	}
+	if record.State == "" {
+		// A record that does not exist yet, or one written before states did, sends as
+		// active: that is the column's default, and what a held word must always be
+		// measured against.
+		record.State = SenderDomainStateActive
 	}
 	if r.DailyCap != nil {
 		record.DailyCap = *r.DailyCap
@@ -332,6 +479,73 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	if r.BlocklistCheckedAt != nil {
 		record.BlocklistCheckedAt = r.BlocklistCheckedAt
 	}
+	// The state an explicit State request asks for is written first: a person's hold or
+	// release is their own, whatever else the request carries.
+	if r.State != nil {
+		record.State = *r.State
+		record.StateReason = nil
+		// Only a hold keeps its reason on the record: a release's own reason is audited with
+		// the request (the audit row's metadata), and the released domain carries none.
+		if r.StateReason != nil && *r.State != SenderDomainStateActive {
+			if reason := strings.TrimSpace(*r.StateReason); reason != "" {
+				record.StateReason = &reason
+			}
+		}
+		record.StateSince = &now
+		record.StateBy = updatedBy
+	}
+	// A listing never holds the domain of a big mail provider (gmail.com, outlook.com,
+	// bigpond.com): the listing is recorded, and the domain goes on sending. Holding a
+	// domain millions share over one listing would stop our own mail for somebody else's.
+	listingHolds := !addresscheck.IsMailProvider(record.Domain)
+	listed := r.BlocklistStatus != nil && *r.BlocklistStatus == SenderDomainBlocklistListed
+	if listed && listingHolds && record.State == SenderDomainStateActive {
+		// The verdict holds the domain's senders, but it never lifts another holder's
+		// hand: a listing sets held_blocklist only where the state is active, so a manual
+		// hold (or a gate's) rides a listing out untouched, and a repeated listed write
+		// finds its own hold already down and moves nothing — the since, by and reason of
+		// the hold the first listing made stay as they are. The domain is held either way
+		// while the listing stands: whoever releases the other hold lands in held_blocklist,
+		// not active, below.
+		record.State = SenderDomainStateHeldBlocklist
+		// The listing's own reason comes with its verdict; a request that also names a state
+		// of its own has used its reason for that state.
+		reason := ""
+		if r.StateReason != nil && r.State == nil {
+			reason = strings.TrimSpace(*r.StateReason)
+		}
+		if reason == "" {
+			reason = "listed on a domain blocklist"
+		}
+		record.StateReason = &reason
+		record.StateSince = &now
+		record.StateBy = updatedBy
+	} else if r.BlocklistStatus != nil && !listed && record.State == SenderDomainStateHeldBlocklist {
+		// A delisting releases the hold the listing made, no other, and only to active:
+		// a manual or gate hold survives a delisting, because the listing never made it.
+		record.State = SenderDomainStateActive
+		record.StateReason = nil
+		record.StateSince = &now
+		record.StateBy = updatedBy
+	}
+	if r.State != nil && *r.State == SenderDomainStateActive && record.State == SenderDomainStateActive &&
+		listingHolds && record.BlocklistStatus != nil && *record.BlocklistStatus == SenderDomainBlocklistListed {
+		// A release that lands while the verdict still says listed does not send: the
+		// domain goes to held_blocklist — the hold the listing made, with its own words —
+		// whoever the release released (a person letting go of a manual hold, the gate of
+		// its own). The verdict itself is written above the state, so a release that
+		// clears it in the same request has already made BlocklistStatus clear here. A listing's
+		// own hold, released and re-made in one write, keeps its reason, since and by.
+		record.State = SenderDomainStateHeldBlocklist
+		if existing != nil && existing.State == SenderDomainStateHeldBlocklist {
+			record.StateReason, record.StateSince, record.StateBy = existing.StateReason, existing.StateSince, existing.StateBy
+		} else {
+			reason := "listed on a domain blocklist"
+			record.StateReason = &reason
+			record.StateSince = &now
+			record.StateBy = updatedBy
+		}
+	}
 	if len(r.VendorInfo) > 0 {
 		record.VendorInfo = r.VendorInfo
 	}
@@ -352,6 +566,43 @@ func (r *UpdateSenderDomainRequest) CheckWarmupTarget(record *SenderDomain) erro
 	return nil
 }
 
+// stateHolderWords names, for the refusal a person gets, who holds each controller state and so
+// who lets it go.
+var stateHolderWords = map[string]string{
+	SenderDomainStateHeldGate:      "the warm-up gate, which releases it when the domain passes its gate",
+	SenderDomainStateHeldBlocklist: "a blocklist listing, which is released when the domain checkers delist the domain",
+}
+
+// CheckStateWriter refuses the request's state write when the caller may not make it on the
+// record as it is under the row's lock: a person in the console may release or overwrite only
+// a manual hold (held_manual) or a domain that is not held at all — held_gate and held_blocklist
+// are the controllers' holds, changed by API keys only — and every caller releasing a held
+// domain says why, so the release is as audited as the hold. A request that names no State
+// writes no state and is never refused here. existing is nil for a domain with no record, which
+// is active.
+func (r *UpdateSenderDomainRequest) CheckStateWriter(existing *SenderDomain) error {
+	if r.State == nil {
+		return nil
+	}
+	current := SenderDomainStateActive
+	if existing != nil && existing.State != "" {
+		current = existing.State
+	}
+	if holder, controllers := stateHolderWords[current]; controllers && !r.ByAPIKey {
+		return NewPermissionError(
+			PermissionResourceBroadcasts,
+			PermissionTypeWrite,
+			"This domain is held by "+holder+". Only an API key can release or change that hold, not the console.",
+		)
+	}
+	// A preview releases nothing, and is asked before the person has typed a reason.
+	if !r.Preview && *r.State == SenderDomainStateActive && current != SenderDomainStateActive &&
+		(r.StateReason == nil || strings.TrimSpace(*r.StateReason) == "") {
+		return NewValidationError("state_reason is required to release a sender domain: the release is audited with its reason")
+	}
+	return nil
+}
+
 // SenderDomainRepository reads and writes the workspace's sender_domains table.
 type SenderDomainRepository interface {
 	// List returns every stored record, by domain.
@@ -367,7 +618,14 @@ type SenderDomainRepository interface {
 	// is checked against the record it would make, under the lock. It answers the record as it
 	// was just before (nil when there was none) and as it is committed, which is what the audit
 	// log records.
-	Patch(ctx context.Context, workspaceID string, req *UpdateSenderDomainRequest, now time.Time, updatedBy string) (before, after *SenderDomain, err error)
+	//
+	// A write the change releases held mail (ReleasesHeldMail) first cancels, in the same
+	// transaction, the queued emails the cancel_on_release rule blocks — the whole queue, not
+	// only the domain's rows — and answers what that did under release. A cancelling that
+	// fails fails the whole write: the hold stays as it was. A preview request (req.Preview)
+	// runs everything up to the numbers, writes nothing, and answers the record the request
+	// would make.
+	Patch(ctx context.Context, workspaceID string, req *UpdateSenderDomainRequest, rules CancelOnReleaseRule, now time.Time, updatedBy string) (before, after *SenderDomain, release SenderDomainReleaseCounts, err error)
 	// DailyCaps returns the cap of every domain that has a record. A domain absent from
 	// the answer sends as it always did.
 	DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error)
@@ -379,6 +637,13 @@ type SenderDomainRepository interface {
 	// It is what the destination throttle starts a domain's day from after a restart: its
 	// history is kept in memory, and a day is longer than a process lives.
 	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error)
+	// SendCountsSince is SendTimesSince as counts, not rows: how many messages each of the
+	// domains given sent from the given moment on, by the same reading (the queue's messages,
+	// by the domain of the From address), one number for each domain that sent any, a COUNT
+	// grouped by domain in the database. It is what the pool pick asks of the day's sends, which
+	// needs how many and never when — a domain with a cap of 480 would otherwise cost the pick
+	// 480 rows a read.
+	SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error)
 	// StatsSince returns each domain's sends from the given moment on, read from
 	// message_history by the From address of its messages.
 	StatsSince(ctx context.Context, workspaceID string, since time.Time) (map[string]SenderDomainStats, error)
@@ -392,6 +657,8 @@ type SenderDomainService interface {
 	List(ctx context.Context, workspaceID string) ([]SenderDomainView, error)
 	// Update writes the request's fields of one domain and answers the record now in
 	// force. The blocklist fields and vendor_info are refused unless the caller is an
-	// API key.
-	Update(ctx context.Context, req UpdateSenderDomainRequest) (*SenderDomain, error)
+	// API key. A write that releases held mail also cancels, inside it, the queued emails
+	// the workspace's cancel_on_release rule blocks, and answers what that did under
+	// release; a preview request answers the same numbers and writes nothing.
+	Update(ctx context.Context, req UpdateSenderDomainRequest) (*SenderDomain, SenderDomainReleaseCounts, error)
 }
