@@ -963,10 +963,6 @@ msgstr "1回"
 msgid "Reason (required)"
 msgstr "理由 (必須)"
 
-#: src/components/settings/WarmupPanel.tsx:643
-msgid "Saved in the audit log"
-msgstr "監査ログに保存されます"
-
 #: src/components/settings/WarmupPanel.tsx:657
 msgid "Saved with your name. At least {MIN_REASON_LENGTH} characters."
 msgstr "名前付きで保存されます。{MIN_REASON_LENGTH} 文字以上で入力してください。"
@@ -1049,10 +1045,6 @@ msgstr "オフ: {why}"
 #: src/components/settings/WarmupPanel.tsx:534
 msgid "That is under the {threshold}% stop."
 msgstr "{threshold}% の停止基準を下回っています。"
-
-#: src/components/settings/WarmupPanel.tsx:644
-msgid "The change is recorded with your name and the time, and shown on the domain."
-msgstr "この変更は、あなたの名前と時刻とともに記録され、ドメインに表示されます。"
 
 #: src/components/settings/WarmupPanel.tsx:189
 msgid "The cut is a number from 0 to {MAX_BAD_DAY_CUT_PCT}"
@@ -1182,6 +1174,14 @@ msgstr "上限は変わりませんでした: {0}"
 #: src/components/settings/WarmupPanel.tsx:422
 msgid "The limit stayed the same."
 msgstr "上限は変わりませんでした。"
+
+#: src/components/settings/WarmupPanel.tsx:678
+msgid "Shown on the domain while the stop is off"
+msgstr "停止機能がオフの間、ドメインに表示されます"
+
+#: src/components/settings/WarmupPanel.tsx:679
+msgid "Your reason is saved with your name and the time."
+msgstr "理由はあなたの名前と時刻とともに保存されます。"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

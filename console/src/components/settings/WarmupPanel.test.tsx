@@ -868,9 +868,9 @@ describe('the confirmation of the stop', () => {
         'Without it, this domain keeps sending even when 5% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it.'
       )
     ).toBeInTheDocument()
-    expect(screen.getByText('Saved in the audit log')).toBeInTheDocument()
+    expect(screen.getByText('Shown on the domain while the stop is off')).toBeInTheDocument()
     expect(
-      screen.getByText('The change is recorded with your name and the time, and shown on the domain.')
+      screen.getByText('Your reason is saved with your name and the time.')
     ).toBeInTheDocument()
     expect(screen.getByText('Saved with your name. At least 10 characters.')).toBeInTheDocument()
     expect(

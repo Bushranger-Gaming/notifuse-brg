@@ -675,8 +675,8 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
           type="warning"
           showIcon
           className="!mb-4"
-          title={t`Saved in the audit log`}
-          description={t`The change is recorded with your name and the time, and shown on the domain.`}
+          title={t`Shown on the domain while the stop is off`}
+          description={t`Your reason is saved with your name and the time.`}
         />
         <label className="mb-1 block" htmlFor="bounce-stop-off-reason">
           {t`Reason (required)`}

@@ -963,10 +963,6 @@ msgstr "una vegada"
 msgid "Reason (required)"
 msgstr "Motiu (obligatori)"
 
-#: src/components/settings/WarmupPanel.tsx:643
-msgid "Saved in the audit log"
-msgstr "Desat al registre d'auditoria"
-
 #: src/components/settings/WarmupPanel.tsx:657
 msgid "Saved with your name. At least {MIN_REASON_LENGTH} characters."
 msgstr "Desat amb el vostre nom. Almenys {MIN_REASON_LENGTH} caràcters."
@@ -1049,10 +1045,6 @@ msgstr "Desactivat: {why}"
 #: src/components/settings/WarmupPanel.tsx:534
 msgid "That is under the {threshold}% stop."
 msgstr "Això és per sota de l'aturada del {threshold}%."
-
-#: src/components/settings/WarmupPanel.tsx:644
-msgid "The change is recorded with your name and the time, and shown on the domain."
-msgstr "El canvi es registra amb el vostre nom i l'hora, i es mostra al domini."
 
 #: src/components/settings/WarmupPanel.tsx:189
 msgid "The cut is a number from 0 to {MAX_BAD_DAY_CUT_PCT}"
@@ -1182,6 +1174,14 @@ msgstr "El límit s'ha mantingut igual: {0}"
 #: src/components/settings/WarmupPanel.tsx:422
 msgid "The limit stayed the same."
 msgstr "El límit s'ha mantingut igual."
+
+#: src/components/settings/WarmupPanel.tsx:678
+msgid "Shown on the domain while the stop is off"
+msgstr "Es mostra al domini mentre l'aturada està desactivada"
+
+#: src/components/settings/WarmupPanel.tsx:679
+msgid "Your reason is saved with your name and the time."
+msgstr "El vostre motiu es desa amb el vostre nom i l'hora."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

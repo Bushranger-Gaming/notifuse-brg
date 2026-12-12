@@ -963,10 +963,6 @@ msgstr "une fois"
 msgid "Reason (required)"
 msgstr "Motif (obligatoire)"
 
-#: src/components/settings/WarmupPanel.tsx:643
-msgid "Saved in the audit log"
-msgstr "Enregistré dans le journal d'audit"
-
 #: src/components/settings/WarmupPanel.tsx:657
 msgid "Saved with your name. At least {MIN_REASON_LENGTH} characters."
 msgstr "Enregistré avec votre nom. Au moins {MIN_REASON_LENGTH} caractères."
@@ -1049,10 +1045,6 @@ msgstr "Désactivé : {why}"
 #: src/components/settings/WarmupPanel.tsx:534
 msgid "That is under the {threshold}% stop."
 msgstr "C'est en dessous de l'arrêt à {threshold}%."
-
-#: src/components/settings/WarmupPanel.tsx:644
-msgid "The change is recorded with your name and the time, and shown on the domain."
-msgstr "Le changement est enregistré avec votre nom et l'heure, et affiché sur le domaine."
 
 #: src/components/settings/WarmupPanel.tsx:189
 msgid "The cut is a number from 0 to {MAX_BAD_DAY_CUT_PCT}"
@@ -1182,6 +1174,14 @@ msgstr "La limite est restée la même : {0}"
 #: src/components/settings/WarmupPanel.tsx:422
 msgid "The limit stayed the same."
 msgstr "La limite est restée la même."
+
+#: src/components/settings/WarmupPanel.tsx:678
+msgid "Shown on the domain while the stop is off"
+msgstr "Affiché sur le domaine tant que l'arrêt est désactivé"
+
+#: src/components/settings/WarmupPanel.tsx:679
+msgid "Your reason is saved with your name and the time."
+msgstr "Votre motif est enregistré avec votre nom et l'heure."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
