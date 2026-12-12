@@ -169,6 +169,10 @@ const (
 	EmailValidationReasonInvalid = "invalid"
 	// EmailValidationReasonUnknown: the probe could not tell, twice.
 	EmailValidationReasonUnknown = "unknown"
+	// EmailValidationReasonNoAnswer: the checker gave no answer about this address, twice (its
+	// check timed out, the probe could not reach the mail server or its browser crashed, with the
+	// checker itself proven good by the control inbox): the group's unknown policy ended it.
+	EmailValidationReasonNoAnswer = "no_answer"
 	// EmailValidationReasonNotChecked: the address was added without a mailbox check, and the
 	// reason says why in words ("we can't check Yahoo mailboxes").
 	EmailValidationReasonNotChecked = "not_checked"
@@ -195,16 +199,21 @@ const (
 	EmailValidationWaitingValidatorOff         = "validator_off"
 	EmailValidationWaitingValidatorUnreachable = "validator_unreachable"
 	EmailValidationWaitingDailyCap             = "daily_cap"
-	// EmailValidationWaitingProbeIPListed: zen.spamhaus.org lists the probe's IP; nothing new is asked.
-	EmailValidationWaitingProbeIPListed = "probe_ip_listed"
-	// EmailValidationWaitingControlInbox: the last control check failed less than five minutes ago;
-	// nothing new is asked until they have passed.
-	EmailValidationWaitingControlInbox = "control_inbox_failed"
 	EmailValidationWaitingQueued               = "queued"
 	EmailValidationWaitingPaused               = "paused"
 	// EmailValidationWaitingCheckingRules: the free rules of the job are still running (nothing
 	// waits on the validator yet).
 	EmailValidationWaitingCheckingRules = "checking_rules"
+	// EmailValidationWaitingRetry: every address still to check waits for its time (a retry, or
+	// an answer the trust guard doubted); the job's next start says when.
+	EmailValidationWaitingRetry = "waiting_for_retry"
+
+	// EmailValidationWaitingProbeIPListed: zen.spamhaus.org lists the probe's IP; nothing new is asked.
+	EmailValidationWaitingProbeIPListed = "probe_ip_listed"
+
+	// EmailValidationWaitingControlInbox: the last control check failed less than five minutes ago;
+	// nothing new is asked until they have passed.
+	EmailValidationWaitingControlInbox = "control_inbox_failed"
 )
 
 // EmailValidationJob is a job as stored.
@@ -653,6 +662,8 @@ type EmailValidationClaimedRow struct {
 	Result     string
 	ReasonCode string
 	Attempts   int
+	// Doubts is how many times the trust guard doubted this row's "invalid".
+	Doubts     int
 	Suggestion string
 }
 
@@ -688,8 +699,11 @@ type EmailValidationDecision struct {
 	ProviderGroup string
 	Lane          string
 	Attempts      int
-	RetryAt       *time.Time
-	LastError     string
+	// Doubts is the row's count of doubted "invalid" answers; RetryAt on a waiting row is the
+	// time it is not asked before.
+	Doubts    int
+	RetryAt   *time.Time
+	LastError string
 	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
 	ClearResult bool
 	CheckedAt   time.Time
@@ -717,6 +731,9 @@ type EmailValidationGate struct {
 	// CanaryAt/CanaryOK: when the control inbox last answered and what it said.
 	CanaryAt *time.Time
 	CanaryOK *bool
+	// CanaryWanted: a control check is owed (an answer needed the control inbox and no slot was to
+	// be had), so the lane's next slot goes to it before any address.
+	CanaryWanted bool
 	// IPListedAt is when the worker last saw the probe's IP on zen.spamhaus.org; nil while it is not.
 	IPListedAt *time.Time
 	// NoAnswerStreak is the probe attempts in a row that gave no answer (Build B's STREAK rule:
@@ -835,6 +852,12 @@ type EmailValidationRepository interface {
 	// call back (when refund) to the day's count: the checker's own gate said "not now" (HTTP 429),
 	// so no second check may start in the lane before the wait is over. Nothing sleeps for it.
 	HoldProbeSlot(ctx context.Context, workspaceID, token string, until time.Time, refund bool) error
+	// SetCanaryWanted records that a control check is owed (or no longer).
+	SetCanaryWanted(ctx context.Context, workspaceID string, wanted bool) error
+	// ProbeTimes says whether a row of the job is due for a probe now (a waiting row with no time
+	// or one that has come, a retry whose time has come), and the earliest time a row that is not
+	// due yet waits for (nil when none).
+	ProbeTimes(ctx context.Context, workspaceID, jobID string, now time.Time) (due bool, next *time.Time, err error)
 	// SetIPListed records that the probe's IP is listed (at) or is not (nil).
 	SetIPListed(ctx context.Context, workspaceID string, at *time.Time) error
 	// AbortProbeSlot returns a slot that found no row to probe, leaving the pace and the count as they were.

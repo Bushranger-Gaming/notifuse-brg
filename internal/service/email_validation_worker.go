@@ -52,6 +52,9 @@ const (
 	emailValidationBrakeMin    = 5
 	emailValidationBrakeShare  = 0.4
 	emailValidationStreak      = 5
+	// A doubted "invalid" is asked again after 15 minutes, doubling to at most 6 hours.
+	emailValidationDoubtFirst = 15 * time.Minute
+	emailValidationDoubtMax   = 6 * time.Hour
 	// emailValidationBlockedMessage is the fault that stops the worker until a person's Test
 	// connection succeeds (which clears it).
 	emailValidationBlockedMessage = "the probe answered by a verification method that was not chosen; run Test connection to clear this"
@@ -476,7 +479,7 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 	// else is (Build B's STREAK rule), unless it answered safe within its fresh minutes: if it
 	// does not answer safe, nothing is asked now. Not being able to ask it now (no slot) is no
 	// answer and is recorded nowhere.
-	if gate.NoAnswerStreak >= emailValidationStreak {
+	if gate.NoAnswerStreak >= emailValidationStreak || gate.CanaryWanted {
 		switch w.control(ctx, workspaceID, vc) {
 		case controlNotSafe:
 			if err := w.repo.RecordProbeResult(ctx, workspaceID, now, "the probe cannot reach a known-good mailbox"); err != nil {
@@ -485,6 +488,12 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 			return nil
 		case controlNotAsked:
 			return nil
+		default:
+			if gate.CanaryWanted {
+				if err := w.repo.SetCanaryWanted(ctx, workspaceID, false); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	_, err = w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
@@ -522,6 +531,19 @@ func (w *EmailValidationWorker) probeIPListed(ctx context.Context, workspaceID s
 // probeRow asks the probe about one claimed row of one lane: it takes the lane's slot, asks,
 // and decides. An empty decision leaves the row exactly as it was, with only the last error on
 // it if there was one - a fault is never a verdict.
+//
+// What an answer that is not a verdict comes to is told apart in three cases, never one:
+//   - no answer ABOUT THIS ADDRESS (its own check timed out, 524 or 504, the probe could not reach
+//     the mail server, its browser crashed) while the checker is proven good (the control inbox
+//     answered safe within its fresh minutes, or does now): it is the row's try. The first time
+//     the row goes to retry after the integration's wait, the second time its group's unknown
+//     policy ends it with reason "no answer".
+//   - the CHECKER ITSELF is down or refuses us (not reachable, a 5xx other than 524 and 504,
+//     access refused, or the control inbox does not answer safe): no try is used, nothing ends,
+//     the row keeps its place and the lane waits.
+//   - an "invalid" IN DOUBT (the block list can't tell, the group's brake): the row keeps its
+//     state and its tries and is not asked before a time that doubles from 15 minutes to 6 hours.
+//     Never a reject on a doubted answer, and the rows behind it go on.
 func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string, vc *validationContext, lane string, row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 	settings := vc.settings
 	group := row.ProviderGroup
@@ -590,14 +612,20 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			logged.Error("Email validation stopped: " + emailValidationBlockedMessage)
 			return domain.EmailValidationDecision{}, nil
 		}
+		if errors.Is(probeErr, reacher.ErrTimedOut) {
+			// This address's own check did not answer in time (the call's deadline, or 524/504
+			// cut it): not proof the checker is down. The check counted: it reached a mail server.
+			release(false)
+			return w.noAnswer(ctx, workspaceID, vc, lane, group, row, "the check of this address timed out")
+		}
+		// The checker is down or refuses us: no try is used, nothing ends, the row keeps its place
+		// (no address, no token in the text) and asks again at the lane's next slot.
 		_, text, _ := classifyProbeError(probeErr)
-		release(!errors.Is(probeErr, reacher.ErrTimedOut))
+		release(true)
 		if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), text); recordErr != nil {
 			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
 		}
 		w.service.noteReachability(workspaceID, settings, false, text)
-		w.noteNoAnswer(ctx, workspaceID, vc)
-		// The row is left as it is, with the failure on it (no address, no token in the text).
 		return domain.EmailValidationDecision{LastError: text}, nil
 	}
 	if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), ""); recordErr != nil {
@@ -607,13 +635,13 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 
 	if res.ProberTrouble != "" {
 		// The probe could not judge (its browser crashed, or it could not reach the mailbox's
-		// server): never a verdict in any group and never a use of the retry.
+		// server): never a verdict in any group.
 		text := "the probe's browser failed"
 		if res.ProberTrouble == reacher.ProberTroubleNoConnect {
 			text = "the probe could not reach the mail server"
 		}
-		w.noteNoAnswer(ctx, workspaceID, vc)
-		return domain.EmailValidationDecision{LastError: text}, nil
+		release(false)
+		return w.noAnswer(ctx, workspaceID, vc, lane, group, row, text)
 	}
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
@@ -623,7 +651,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	d := domain.EmailValidationDecision{
 		Stage: domain.EmailValidationStageProbe, Detail: res.Detail(), Suggestion: res.Suggestion,
 		Attempts: row.Attempts + 1, CheckedAt: at, Day: vc.day(at),
-		ProviderGroup: group, Lane: lane,
+		ProviderGroup: group, Lane: lane, Doubts: row.Doubts,
 	}
 	switch res.Outcome {
 	case reacher.OutcomeSafe:
@@ -642,54 +670,108 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		if res.Skipped() {
 			// No mailbox was asked (the checker found no mail server for the domain, or could
 			// not parse the address). Our own DNS check - the rules stage's, which sent this row
-			// on - said the domain takes mail, so the row may not be rejected on it: it waits
-			// and is asked again later, without using up its retry.
-			d.State = domain.EmailValidationRowRetry
-			retryAt := at.Add(time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute)
-			// CheckedAt stays: the time of this try is what the live feed shows for a retry.
-			d.RetryAt = &retryAt
-			d.Reason = "The checker asked no mailbox about this address; it will be tried again"
-			break
+			// on - said the domain takes mail, so the row may not be rejected on it: no answer
+			// about this address, the row's try. The checker itself answered, so it needs no
+			// proof; the second time the group's unknown policy ends it.
+			return w.noAnswerDecision(settings, row, group, lane, at, vc.day(at), "The checker asked no mailbox about this address"), nil
 		}
 		// The guard may need the control inbox, which takes a probe slot of its own: this
 		// probe's slot is given back first (the check itself is done and counted), so the lane is
 		// free for it. Releasing twice is harmless - the token no longer names a lease.
 		release(false)
-		why, stop, counted, err := w.doubt(ctx, workspaceID, vc, group)
+		verdict, why, err := w.doubt(ctx, workspaceID, vc, group)
 		if err != nil {
 			return domain.EmailValidationDecision{}, err
 		}
-		if stop {
-			return domain.EmailValidationDecision{LastError: why}, nil
-		}
-		if why != "" {
-			// "Invalid" is acted on only when the whole guard holds: the row waits as could not
-			// be checked, with the reason, and nothing is inserted.
-			if counted {
-				w.noteNoAnswer(ctx, workspaceID, vc)
+		switch verdict {
+		case doubtListed, doubtControlNotAsked, doubtControlNotSafe:
+			// The probe box, not the address: the row keeps its place and its tries, nothing is
+			// decided, and the lane waits (a listed IP and a failed control check each hold the
+			// asking, see probeLane). A control check that could not be asked for just now is owed.
+			if verdict == doubtControlNotAsked {
+				if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+					return domain.EmailValidationDecision{}, err
+				}
 			}
 			return domain.EmailValidationDecision{LastError: "could not be checked: " + why}, nil
+		case doubtInDoubt:
+			// "Invalid" is acted on only when the whole guard holds: the row keeps its state and
+			// its tries and is asked again later, never rejected on it.
+			retryAt := at.Add(emailValidationDoubtWait(row.Doubts))
+			return domain.EmailValidationDecision{
+				State: row.State, Attempts: row.Attempts, Doubts: row.Doubts + 1, RetryAt: &retryAt,
+				LastError: "could not be checked: " + why, ProviderGroup: group, Lane: lane,
+			}, nil
 		}
 		d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInvalid, invalidReason(res)
 	default:
 		// A real unknown of a group the checker can judge: the group's own policy says whether
 		// the one retry ends in a reject or in an address added as not checked.
-		rejected := settings.UnknownPolicyOf(group) == domain.EmailValidationUnknownRejectAfterRetry
-		if row.Attempts == 0 {
-			retryAt := at.Add(time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute)
-			d.State, d.RetryAt = domain.EmailValidationRowRetry, &retryAt
-			d.Reason = "The mail server gave no answer; asking again later"
-			break
-		}
-		if rejected {
-			d.State, d.ReasonCode = domain.EmailValidationRowRejected, domain.EmailValidationReasonUnknown
-			d.Reason = "The mail server gave no answer twice"
-			break
-		}
-		d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
-		d.Reason = "The checker could not judge this mailbox, so it was added without a check"
+		d = w.unknownDecision(settings, row, d, at, "The mail server gave no answer", domain.EmailValidationReasonUnknown)
 	}
 	return d, nil
+}
+
+// emailValidationDoubtWait is how long a row whose "invalid" was doubted for the nth time waits:
+// 15 minutes, doubling, at most 6 hours.
+func emailValidationDoubtWait(doubts int) time.Duration {
+	wait := emailValidationDoubtFirst
+	for i := 0; i < doubts && wait < emailValidationDoubtMax; i++ {
+		wait *= 2
+	}
+	if wait > emailValidationDoubtMax {
+		wait = emailValidationDoubtMax
+	}
+	return wait
+}
+
+// unknownDecision is how an answer that was not one ends a row's try: the first time the row waits
+// for its retry (after the integration's wait), the second time its group's unknown policy ends
+// it - rejected under rejectCode, or added as not checked. what names the cause in words.
+func (w *EmailValidationWorker) unknownDecision(settings *domain.EmailValidationSettings, row domain.EmailValidationClaimedRow, d domain.EmailValidationDecision, at time.Time, what, rejectCode string) domain.EmailValidationDecision {
+	d.Attempts = row.Attempts + 1
+	if row.Attempts == 0 {
+		retryAt := at.Add(time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute)
+		d.State, d.RetryAt = domain.EmailValidationRowRetry, &retryAt
+		d.Reason = what + "; it will be asked again later"
+		return d
+	}
+	if settings.UnknownPolicyOf(d.ProviderGroup) == domain.EmailValidationUnknownRejectAfterRetry {
+		d.State, d.ReasonCode = domain.EmailValidationRowRejected, rejectCode
+		d.Reason = what + " twice"
+		return d
+	}
+	d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
+	d.Reason = what + " twice, so it was added without a check"
+	return d
+}
+
+// noAnswerDecision is the decision for an address nothing answered for: one retry after the
+// integration's wait, then the group's unknown policy, with reason "no answer".
+func (w *EmailValidationWorker) noAnswerDecision(settings *domain.EmailValidationSettings, row domain.EmailValidationClaimedRow, group, lane string, at time.Time, day, what string) domain.EmailValidationDecision {
+	d := domain.EmailValidationDecision{
+		Stage: domain.EmailValidationStageProbe, CheckedAt: at, Day: day, ProviderGroup: group, Lane: lane, Doubts: row.Doubts,
+	}
+	return w.unknownDecision(settings, row, d, at, what, domain.EmailValidationReasonNoAnswer)
+}
+
+// noAnswer is what a check that gave no answer about its address comes to: the checker is proved
+// good first, with the control inbox (fresh, or asked now). Only then is it the row's try; if the
+// control inbox does not answer safe the checker is not trusted just now, no try is used and
+// nothing ends; if it could not be asked for just now, the same, and the check is owed.
+func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string) (domain.EmailValidationDecision, error) {
+	switch w.control(ctx, workspaceID, vc) {
+	case controlNotAsked:
+		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+			return domain.EmailValidationDecision{}, err
+		}
+		return domain.EmailValidationDecision{LastError: what + "; the control inbox could not be asked just now"}, nil
+	case controlNotSafe:
+		return domain.EmailValidationDecision{LastError: what + "; the control inbox did not answer safe, so the checker is not trusted just now"}, nil
+	}
+	w.noteNoAnswer(ctx, workspaceID, vc)
+	at := w.now()
+	return w.noAnswerDecision(vc.settings, row, group, lane, at, vc.day(at), "The checker gave no answer about this address"), nil
 }
 
 // noteNoAnswer records a probe attempt without an answer; the streak it answers is what asks
@@ -700,15 +782,28 @@ func (w *EmailValidationWorker) noteNoAnswer(ctx context.Context, workspaceID st
 	}
 }
 
+// doubtVerdict is what the trust guard made of an "invalid" answer.
+type doubtVerdict int
+
+const (
+	// doubtNone: the whole guard holds, the invalid may be acted on.
+	doubtNone doubtVerdict = iota
+	// doubtInDoubt: the block list can't tell, or the group's brake holds: the answer is not acted on.
+	doubtInDoubt
+	// doubtListed: zen.spamhaus.org lists the probe's IP.
+	doubtListed
+	// doubtControlNotAsked: the control inbox could not be asked just now (no slot).
+	doubtControlNotAsked
+	// doubtControlNotSafe: the control inbox was asked and did not answer safe.
+	doubtControlNotSafe
+)
+
 // doubt is the trust guard of an "invalid" answer (Build B's doubt, crm_smtp_probe.py lines
 // 770-788, with the final numbers of rule 10): an invalid may be acted on only when ALL hold -
 // zen.spamhaus.org gives a definite all-clear for the probe's IP, the control inbox answered
 // safe within the last 15 minutes, and the group's last answers are not mostly invalid. It
-// answers why not ("" when the invalid may be acted on); stop is a fault of the probe box (the
-// IP is listed): the worker leaves the rest of this pass alone. counted is whether the reason is
-// a check that was asked and got no good answer (the control inbox said something else than
-// safe): a control inbox that could not be asked just now (no slot) is none.
-func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, vc *validationContext, group string) (why string, stop, counted bool, err error) {
+// says which of them did not, and why in words ("" when the invalid may be acted on).
+func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, vc *validationContext, group string) (doubtVerdict, string, error) {
 	settings := vc.settings
 	ip := settings.ProbeIP
 	if ip == "" {
@@ -717,24 +812,24 @@ func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, v
 	verdict := w.service.zenVerdict(ctx, ip)
 	switch {
 	case verdict.Listed != nil && *verdict.Listed:
-		return "the probe's IP is listed on zen.spamhaus.org", true, false, nil
+		return doubtListed, "the probe's IP is listed on zen.spamhaus.org", nil
 	case verdict.CantTell || verdict.Listed == nil:
-		return "the block list gave no usable answer for the probe's IP", false, false, nil
+		return doubtInDoubt, "the block list gave no usable answer for the probe's IP", nil
 	}
 	switch w.control(ctx, workspaceID, vc) {
 	case controlNotAsked:
-		return "the control inbox could not be asked just now", false, false, nil
+		return doubtControlNotAsked, "the control inbox could not be asked just now", nil
 	case controlNotSafe:
-		return "the control inbox did not answer safe", false, true, nil
+		return doubtControlNotSafe, "the control inbox did not answer safe", nil
 	}
 	answers, invalid, err := w.repo.GroupAnswerWindow(ctx, workspaceID, group, emailValidationBrakeWindow)
 	if err != nil {
-		return "", false, false, err
+		return doubtNone, "", err
 	}
 	if invalid >= emailValidationBrakeMin && float64(invalid) >= emailValidationBrakeShare*float64(answers) {
-		return fmt.Sprintf("too many invalid answers for %s addresses (%d of the last %d)", emailValidationGroupWord(group), invalid, answers), false, false, nil
+		return doubtInDoubt, fmt.Sprintf("too many invalid answers for %s addresses (%d of the last %d)", emailValidationGroupWord(group), invalid, answers), nil
 	}
-	return "", false, false, nil
+	return doubtNone, "", nil
 }
 
 // controlAnswer is what asking for the control inbox came to.

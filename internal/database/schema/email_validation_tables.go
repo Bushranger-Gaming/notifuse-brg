@@ -146,6 +146,12 @@ func EmailValidationTableDefinitions() []string {
 		// Round 6: when the worker last saw the probe's IP listed (zen.spamhaus.org); empty while it is
 		// not. While it is set no new address is asked.
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS ip_listed_at TIMESTAMPTZ`,
+		// Round 6: how many times the trust guard doubted this row's "invalid" (the time it waits
+		// before it is asked again doubles with each, from 15 minutes to at most 6 hours; the wait
+		// itself is retry_at, on a waiting row too), and a control check the worker owes: an
+		// "invalid" or a check without an answer needed the control inbox and found no slot.
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS doubts INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_wanted BOOLEAN NOT NULL DEFAULT FALSE`,
 		// Round 4: what an upload does with an address that is already a contact (skip by default),
 		// the count of the ones it left alone, and the row state they end in (skipped). The rows'
 		// state CHECK of an earlier state of this branch is replaced once, only when it lacks the

@@ -1001,7 +1001,7 @@ func (v *validatorView) down() bool {
 // each provider group at its own pace (the ones the free rules have not decided yet are counted as
 // if they would ask: the most it can take). While the validator is down there is no next start and
 // no finish time, never "now".
-func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[string]int) *jobTiming {
+func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[string]int, times *probeTimes) *jobTiming {
 	timing := &jobTiming{}
 	settings := v.vc.settings
 	if job.State == domain.EmailValidationJobPaused {
@@ -1037,6 +1037,8 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		timing.waiting = v.holdReason()
 	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && need > 0:
 		timing.waiting = domain.EmailValidationWaitingDailyCap
+	case need > 0 && times.gated():
+		timing.waiting = domain.EmailValidationWaitingRetry
 	case ahead > 0 && need > 0:
 		timing.waiting = domain.EmailValidationWaitingQueued
 	}
@@ -1061,8 +1063,15 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	}
 	if need > 0 && !v.down() {
 		next := v.nextStart(pending)
+		// Every address still to ask waits for its own time (a retry, a doubted answer): nothing
+		// starts before the first of them comes due, and everything after is that much later.
+		var shift time.Duration
+		if times.gated() && times.next.After(next) {
+			shift = times.next.Sub(next)
+			next = *times.next
+		}
 		eta.NextStartAt = &next
-		finish := v.finishTime(ahead, pending)
+		finish := v.finishTime(ahead, pending).Add(shift)
 		if finish.Before(next) {
 			finish = next
 		}
@@ -1076,6 +1085,16 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	timing.eta = eta
 	return timing
 }
+
+// probeTimes is what a job's rows say about time: whether one is due for a probe now, and the
+// first moment one that is not becomes due.
+type probeTimes struct {
+	due  bool
+	next *time.Time
+}
+
+// gated reports that nothing of the job can be asked yet: no row is due and one waits for its time.
+func (t *probeTimes) gated() bool { return t != nil && !t.due && t.next != nil }
 
 // groupFinish is when the group's own addresses of the job are expected to have all started: its
 // pace, with the rows of earlier jobs ahead of them in proportion to the group's share.
@@ -1165,13 +1184,21 @@ func (s *EmailValidationService) ListJobs(ctx context.Context, workspaceID, kind
 func (s *EmailValidationService) timingOf(ctx context.Context, workspaceID string, view *validatorView, job *domain.EmailValidationJob) (*jobTiming, error) {
 	switch job.State {
 	case domain.EmailValidationJobPaused:
-		return view.timing(job, nil), nil
+		return view.timing(job, nil, nil), nil
 	case domain.EmailValidationJobRunning:
 		ahead, err := s.repo.PendingAhead(ctx, workspaceID, job)
 		if err != nil {
 			return nil, err
 		}
-		return view.timing(job, ahead), nil
+		var times *probeTimes
+		if job.Waiting+job.Retry > 0 {
+			due, next, err := s.repo.ProbeTimes(ctx, workspaceID, job.ID, view.now)
+			if err != nil {
+				return nil, err
+			}
+			times = &probeTimes{due: due, next: next}
+		}
+		return view.timing(job, ahead, times), nil
 	}
 	return nil, nil
 }

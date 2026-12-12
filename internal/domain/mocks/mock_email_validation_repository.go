@@ -464,6 +464,36 @@ func (mr *MockEmailValidationRepositoryMockRecorder) SetIPListed(arg0, arg1, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetIPListed", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetIPListed), arg0, arg1, arg2)
 }
 
+// SetCanaryWanted mocks base method.
+func (m *MockEmailValidationRepository) SetCanaryWanted(arg0 context.Context, arg1 string, arg2 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetCanaryWanted", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetCanaryWanted indicates an expected call of SetCanaryWanted.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetCanaryWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetCanaryWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetCanaryWanted), arg0, arg1, arg2)
+}
+
+// ProbeTimes mocks base method.
+func (m *MockEmailValidationRepository) ProbeTimes(arg0 context.Context, arg1, arg2 string, arg3 time.Time) (bool, *time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProbeTimes", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(*time.Time)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ProbeTimes indicates an expected call of ProbeTimes.
+func (mr *MockEmailValidationRepositoryMockRecorder) ProbeTimes(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProbeTimes", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProbeTimes), arg0, arg1, arg2, arg3)
+}
+
 // ReleaseProbeSlot mocks base method.
 func (m *MockEmailValidationRepository) ReleaseProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 bool) error {
 	m.ctrl.T.Helper()

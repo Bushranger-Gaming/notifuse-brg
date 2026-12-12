@@ -5,6 +5,7 @@ package service_test
 // the control inbox. The probe is the fixture server of email_validation_pg_test.go.
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -181,4 +182,172 @@ func TestEmailValidationD5_AFailedControlCheckHoldsFiveMinutes(t *testing.T) {
 	b.clock.Advance(2 * time.Minute)
 	b.run(2, 20*time.Second, nil)
 	assert.Greater(t, b.probe.count(), asked, "after the five minutes it asks again")
+}
+
+func (b *evBed) rowRaw(jobID, email string) (state string, attempts, doubts int, retryAt *time.Time, code string) {
+	b.t.Helper()
+	var at sql.NullTime
+	var reason sql.NullString
+	require.NoError(b.t, b.db.QueryRow(`SELECT state, attempts, doubts, retry_at, reason_code FROM email_validation_rows WHERE job_id = $1 AND email = $2`, jobID, email).
+		Scan(&state, &attempts, &doubts, &at, &reason))
+	if at.Valid {
+		t := at.Time
+		retryAt = &t
+	}
+	return state, attempts, doubts, retryAt, reason.String
+}
+
+func evAllGroupsSettings() domain.EmailValidationSettings {
+	settings := evBrowserSettings()
+	settings.Groups[domain.EmailValidationGroupYahoo] = &domain.EmailValidationGroupSettings{Method: domain.EmailValidationMethodSMTP, PacePerMinute: 2}
+	return settings
+}
+
+// D1: ONE address that never gets an answer, first in the file, with people of every provider
+// group behind it. Everyone else is reached; that one is asked, goes to retry after the
+// integration's wait, is asked once more and ends by its group's unknown policy as "no answer".
+func TestEmailValidationD1_OneAddressWithoutAnAnswerStopsNobodyBehindIt(t *testing.T) {
+	b := newEvBed(t, "UTC", evAllGroupsSettings())
+	others := []string{"safe1@gmail.com", "safe1@icloud.com", "msbrowser1@hotmail.com", "safe1@yahoo.com", "safe1@example.test"}
+	res := b.upload("no answer", append([]string{"noanswer1@gmail.com"}, others...)...)
+	passed := func() bool {
+		n := 0
+		for _, e := range others {
+			if b.rowState(res.JobID, e).State == domain.EmailValidationRowPassed {
+				n++
+			}
+		}
+		return n == len(others)
+	}
+	b.run(80, 20*time.Second, passed)
+	require.True(t, passed(), "everyone behind the address was reached: %+v", b.job(res.JobID).Counts())
+	state, attempts, _, retryAt, _ := b.rowRaw(res.JobID, "noanswer1@gmail.com")
+	assert.Equal(t, domain.EmailValidationRowRetry, state, "the first no answer is the row's try: it goes to retry")
+	assert.Equal(t, 1, attempts)
+	require.NotNil(t, retryAt)
+	assert.Equal(t, 1, b.probe.askedFor("noanswer1@gmail.com"), "asked once, not at every slot")
+	assert.Equal(t, domain.EmailValidationJobRunning, b.job(res.JobID).State, "a job with a row waiting on a time is not finished")
+
+	// After the integration's wait it is asked once more, and then it ends: no answer.
+	b.clock.Advance(31 * time.Minute)
+	b.run(20, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	state, attempts, _, _, code := b.rowRaw(res.JobID, "noanswer1@gmail.com")
+	assert.Equal(t, domain.EmailValidationRowRejected, state)
+	assert.Equal(t, domain.EmailValidationReasonNoAnswer, code)
+	assert.Equal(t, 2, attempts)
+	assert.Equal(t, 2, b.probe.askedFor("noanswer1@gmail.com"), "one try and one retry, no more")
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
+	assert.Equal(t, 1, b.job(res.JobID).Counts().Rejected)
+}
+
+// D1: an address the checker answered nothing for ends by its group's policy: added as not
+// checked where the policy says so.
+func TestEmailValidationD1_NoAnswerEndsByTheGroupsPolicy(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.Groups = map[string]*domain.EmailValidationGroupSettings{
+		domain.EmailValidationGroupOther: {UnknownPolicy: domain.EmailValidationUnknownNotChecked},
+	}
+	b := newEvBed(t, "UTC", settings)
+	res := b.upload("policy", "noanswer1@example.test")
+	b.run(10, 20*time.Second, nil)
+	b.clock.Advance(31 * time.Minute)
+	b.run(10, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	row := b.rowState(res.JobID, "noanswer1@example.test")
+	assert.Equal(t, domain.EmailValidationRowPassed, row.State)
+	assert.Equal(t, domain.EmailValidationResultNotChecked, row.Result)
+	assert.Equal(t, 2, b.probe.askedFor("noanswer1@example.test"))
+}
+
+// D1: a checker that is down or refuses us uses up no row's try and ends no row; the row keeps
+// its place and everything goes on by itself when the checker is back.
+func TestEmailValidationD1_ADownCheckerUsesNoTryAndEndsNothing(t *testing.T) {
+	b, flaky, jobID := evFlakyBed(t)
+	for i := 0; i < 20; i++ {
+		b.clock.Advance(40 * time.Second)
+		b.worker.ProcessWorkspace(b.ctx, b.ws)
+	}
+	for _, e := range []string{"safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test"} {
+		state, attempts, _, retryAt, _ := b.rowRaw(jobID, e)
+		assert.Equal(t, domain.EmailValidationRowWaiting, state)
+		assert.Zero(t, attempts, "no try used while the checker is down")
+		assert.Nil(t, retryAt)
+	}
+	flaky.setUp(true)
+	b.run(40, 40*time.Second, func() bool { return b.job(jobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(jobID).State, "when the checker is back everything goes on by itself")
+	assert.Equal(t, 4, b.job(jobID).Counts().Passed)
+}
+
+// D1: when the control inbox does not answer safe the checker is not proven good: a check without
+// an answer is not the row's try, nothing ends, and when the control inbox is good again it is.
+func TestEmailValidationD1_NoAnswerWithoutAProvenCheckerIsNoTry(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.ControlAddress = "invalid9@example.test"
+	b := newEvBed(t, "UTC", settings)
+	res := b.upload("unproven", "noanswer1@example.test")
+	for i := 0; i < 4; i++ {
+		b.run(2, 20*time.Second, nil)
+		b.clock.Advance(6 * time.Minute)
+	}
+	state, attempts, _, _, _ := b.rowRaw(res.JobID, "noanswer1@example.test")
+	assert.Equal(t, domain.EmailValidationRowWaiting, state)
+	assert.Zero(t, attempts, "the control inbox did not answer safe: no try used, nothing ended")
+	assert.GreaterOrEqual(t, b.probe.askedFor("noanswer1@example.test"), 2)
+
+	b.ws.Integrations[0].EmailValidationSettings.ControlAddress = "safe9@example.test"
+	b.run(4, 20*time.Second, nil)
+	state, attempts, _, _, _ = b.rowRaw(res.JobID, "noanswer1@example.test")
+	assert.Equal(t, domain.EmailValidationRowRetry, state, "the checker is proven good: now it is the row's try")
+	assert.Equal(t, 1, attempts)
+}
+
+// D1: an "invalid" in doubt keeps the row's state and tries, gets a time it is not asked before
+// (15 minutes, doubling to at most 6 hours), is never a reject, and the next row of its group goes.
+func TestEmailValidationD1_ADoubtedInvalidWaitsOnATimeAndLetsTheNextRowGo(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	// The block list gives no usable answer: every invalid is in doubt.
+	b.svc.SetDNSBLResolver(evResolver{})
+	res := b.upload("doubt", "invalid1@example.test", "safe1@example.test")
+	b.run(8, 20*time.Second, func() bool {
+		return b.rowState(res.JobID, "safe1@example.test").State == domain.EmailValidationRowPassed
+	})
+	assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, "safe1@example.test").State, "the next row of its group was reached")
+	state, attempts, doubts, retryAt, _ := b.rowRaw(res.JobID, "invalid1@example.test")
+	assert.Equal(t, domain.EmailValidationRowWaiting, state, "its state is kept")
+	assert.Zero(t, attempts, "its tries are kept")
+	assert.Equal(t, 1, doubts)
+	require.NotNil(t, retryAt)
+	assert.WithinDuration(t, b.clock.Now().Add(15*time.Minute), *retryAt, time.Minute)
+	assert.Equal(t, 1, b.probe.askedFor("invalid1@example.test"), "not asked at every slot")
+	assert.Equal(t, domain.EmailValidationJobRunning, b.job(res.JobID).State, "a row waiting on a time keeps the job open")
+
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingRetry, status.Job.WaitingReason)
+	require.NotNil(t, status.Job.ETA)
+	require.NotNil(t, status.Job.ETA.NextStartAt)
+	assert.WithinDuration(t, *retryAt, *status.Job.ETA.NextStartAt, time.Second, "the next start honours the time")
+
+	// The wait doubles each time, to at most six hours.
+	waits := []time.Duration{}
+	for i := 0; i < 7; i++ {
+		_, _, _, at, _ := b.rowRaw(res.JobID, "invalid1@example.test")
+		b.clock.Advance(at.Sub(b.clock.Now()) + time.Second)
+		b.run(3, 20*time.Second, nil)
+		_, _, d, next, _ := b.rowRaw(res.JobID, "invalid1@example.test")
+		require.Equal(t, i+2, d)
+		waits = append(waits, next.Sub(b.clock.Now()).Round(10*time.Minute))
+	}
+	for i, want := range []time.Duration{30, 60, 120, 240, 360, 360, 360} {
+		assert.InDelta(t, (want * time.Minute).Minutes(), waits[i].Minutes(), 61, "doubling: wait %d", i+2)
+	}
+	state, attempts, _, _, _ = b.rowRaw(res.JobID, "invalid1@example.test")
+	assert.Equal(t, domain.EmailValidationRowWaiting, state, "never a reject on a doubted answer")
+	assert.Zero(t, attempts)
+
+	// The block list answers again: the invalid is acted on.
+	b.svc.SetDNSBLResolver(&evDNSBL{})
+	b.clock.Advance(7 * time.Hour)
+	b.run(6, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid1@example.test").State)
 }

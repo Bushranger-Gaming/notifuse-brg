@@ -864,12 +864,12 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, COALESCE(r.suggestion, '')`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, '')`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Suggestion); err != nil {
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion); err != nil {
 		return c, err
 	}
 	c.Contact = contact
@@ -969,10 +969,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				reason = COALESCE(NULLIF($5, ''), reason), detail = COALESCE(NULLIF($6, ''), detail),
 				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
 				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at),
-				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane)`+contactClause+`
+				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane), doubts = $16`+contactClause+`
 			WHERE id = $1`,
 			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt,
-			nullable(d.ProviderGroup), nullable(d.Lane), d.ClearResult); err != nil {
+			nullable(d.ProviderGroup), nullable(d.Lane), d.ClearResult, d.Doubts); err != nil {
 			return fmt.Errorf("failed to write a decision: %w", err)
 		}
 
@@ -1248,7 +1248,9 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 
 // emailValidationProbeRow is the shape of a row that may be probed next: a row waiting for a
 // probe, or a retry whose time has come.
-const emailValidationProbeRow = `(r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $1)) AND r.lane = $2`
+// A waiting row may carry a time it is not asked before (retry_at: the trust guard doubted its
+// "invalid"); the row is due when that time has come, or when it has none.
+const emailValidationProbeRow = `((r.state = 'waiting' AND (r.retry_at IS NULL OR r.retry_at <= $1)) OR (r.state = 'retry' AND r.retry_at <= $1)) AND r.lane = $2`
 
 func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (bool, error) {
 	db, err := r.db(ctx, workspaceID)
@@ -1302,7 +1304,7 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 	for _, jobID := range jobIDs {
 		row := tx.QueryRowContext(ctx, `
 			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE r.job_id = $1 AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $2)) AND r.lane = $3`+groupClause+`
+			WHERE r.job_id = $1 AND ((r.state = 'waiting' AND (r.retry_at IS NULL OR r.retry_at <= $2)) OR (r.state = 'retry' AND r.retry_at <= $2)) AND r.lane = $3`+groupClause+`
 			ORDER BY r.row_number, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, jobID, now, lane)
 		c, err := scanClaimed(row)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1342,12 +1344,12 @@ func readGate(ctx context.Context, q interface {
 	var testOK, canaryOK sql.NullBool
 	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, web_in_flight_until, last_success_at,
 		last_error, last_error_at, last_test_at, last_test_ok, last_test_status, last_test_error,
-		blocked_reason, blocked_at, canary_at, canary_ok, no_answer_streak, ip_listed_at FROM email_validation_state WHERE id = 1`
+		blocked_reason, blocked_at, canary_at, canary_ok, no_answer_streak, ip_listed_at, canary_wanted FROM email_validation_state WHERE id = 1`
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
 	if err := q.QueryRowContext(ctx, query).Scan(&day, &g.ProbesToday, &started, &inFlight, &webInFlight, &success, &lastErr, &errAt,
-		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak, &listedAt); err != nil {
+		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak, &listedAt, &g.CanaryWanted); err != nil {
 		return g, err
 	}
 	g.Day = day.String
@@ -1648,6 +1650,40 @@ func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID,
 	return err
 }
 
+// SetCanaryWanted records that a control check is owed (or no longer).
+func (r *emailValidationRepository) SetCanaryWanted(ctx context.Context, workspaceID string, wanted bool) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_wanted = $1 WHERE id = 1`, wanted)
+	return err
+}
+
+// ProbeTimes answers whether a row of the job is due for a probe, and when the first of the rows
+// that is not due yet becomes so: the two facts the job's waiting reason and next start need.
+func (r *emailValidationRepository) ProbeTimes(ctx context.Context, workspaceID, jobID string, now time.Time) (bool, *time.Time, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, nil, err
+	}
+	var due bool
+	var next sql.NullTime
+	err = db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM email_validation_rows r WHERE r.job_id = $1
+		               AND ((r.state = 'waiting' AND (r.retry_at IS NULL OR r.retry_at <= $2)) OR (r.state = 'retry' AND r.retry_at <= $2))),
+		       (SELECT MIN(r.retry_at) FROM email_validation_rows r WHERE r.job_id = $1 AND r.state IN ('waiting', 'retry') AND r.retry_at > $2)`,
+		jobID, now.UTC()).Scan(&due, &next)
+	if err != nil {
+		return false, nil, fmt.Errorf("failed to read the times of the job's rows: %w", err)
+	}
+	if next.Valid {
+		t := next.Time
+		return due, &t, nil
+	}
+	return due, nil, nil
+}
+
 // SetIPListed records that the probe's IP is listed (at), or clears it (nil).
 func (r *emailValidationRepository) SetIPListed(ctx context.Context, workspaceID string, at *time.Time) error {
 	db, err := r.db(ctx, workspaceID)
@@ -1668,7 +1704,7 @@ func (r *emailValidationRepository) RecordCanary(ctx context.Context, workspaceI
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2 WHERE id = 1`, at, ok)
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2, canary_wanted = FALSE WHERE id = 1`, at, ok)
 	return err
 }
 
