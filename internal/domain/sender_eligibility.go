@@ -67,7 +67,8 @@ type SenderEligibility struct {
 //   - the record's state: any held_* word holds the domain's senders, whoever held it
 //     (a person, the warm-up gate, a blocklist listing) — nothing else about the domain
 //     can put a send through while it is on;
-//   - the domain's effective daily cap, one number for every integration its senders sit
+//   - the domain's effective daily cap (SenderDomain.EffectiveDailyCap: the warm-up's
+//     curve while the warm-up is on, daily_cap when it is off), one number for every integration its senders sit
 //     on, counted by the day's sends: sentToday is what the day already holds, which the
 //     callers read from the same counting the cap is enforced by (v52's domain bucket of
 //     the destination throttle, seeded from message_history after a restart), never a
@@ -83,18 +84,22 @@ func CheckSenderEligibility(record *SenderDomain, sentToday int, ctxt SenderSend
 	if record == nil {
 		return SenderEligibility{Eligible: true}
 	}
-	answer := SenderEligibility{DailyCap: record.DailyCap, SentToday: sentToday}
+	// The cap is the record's effective one: the warm-up's today while the warm-up is on
+	// (daily_cap is ignored then), daily_cap when it is off. The same number the worker's day
+	// bucket is built from, so the answer and the enforcement cannot differ.
+	dailyCap := record.EffectiveDailyCap()
+	answer := SenderEligibility{DailyCap: dailyCap, SentToday: sentToday}
 	if held := record.SenderDomainHeld(); held {
 		answer.Reason = fmt.Sprintf("sender domain held (%s): %s", record.State, stateReasonOf(record))
 		return answer
 	}
-	if record.DailyCap <= 0 {
+	if dailyCap <= 0 {
 		answer.Reason = "sender domain's day cap is 0: its mail waits until the cap is raised"
 		return answer
 	}
-	answer.RoomToday = record.DailyCap - sentToday
+	answer.RoomToday = dailyCap - sentToday
 	if answer.RoomToday <= 0 {
-		answer.Reason = fmt.Sprintf("sender domain's day cap spent: %d sent of %d today", sentToday, record.DailyCap)
+		answer.Reason = fmt.Sprintf("sender domain's day cap spent: %d sent of %d today", sentToday, dailyCap)
 		return answer
 	}
 	answer.Eligible = true

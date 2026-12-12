@@ -26,6 +26,11 @@ const (
 	DeliveryEventBounceHard DeliveryEventType = "bounce_hard"
 	DeliveryEventBounceSoft DeliveryEventType = "bounce_soft"
 	DeliveryEventComplaint  DeliveryEventType = "complaint"
+	// DeliveryEventDeferred is "not now": the receiving server put the message off and the
+	// provider tries again. It is stored for the sender warm-up, which reads a domain's
+	// deferrals and block codes from it, and it changes nothing else: not the message, the
+	// contact or its lists, and no timeline entry, outgoing webhook or flow follows from it.
+	DeliveryEventDeferred DeliveryEventType = "deferred"
 )
 
 // MaxDeliveryEventsPerBatch is the most events one ingest request accepts.
@@ -125,7 +130,7 @@ func (e *DeliveryEventIngest) InvalidReason() string {
 		return "invalid sent_from"
 	}
 	switch e.Type {
-	case DeliveryEventDelivered, DeliveryEventBounceHard, DeliveryEventBounceSoft, DeliveryEventComplaint:
+	case DeliveryEventDelivered, DeliveryEventBounceHard, DeliveryEventBounceSoft, DeliveryEventComplaint, DeliveryEventDeferred:
 	default:
 		return "invalid type"
 	}

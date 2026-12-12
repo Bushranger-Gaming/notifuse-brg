@@ -129,6 +129,7 @@ type App struct {
 	transactionalNotificationRepo domain.TransactionalNotificationRepository
 	messageHistoryRepo            domain.MessageHistoryRepository
 	senderDomainRepo              domain.SenderDomainRepository
+	senderWarmupRepo              domain.SenderWarmupRepository
 	inboundWebhookEventRepo       domain.InboundWebhookEventRepository
 	telemetryRepo                 domain.TelemetryRepository
 	analyticsRepo                 domain.AnalyticsRepository
@@ -215,6 +216,9 @@ type App struct {
 	integrationSlowdownService *service.IntegrationSlowdownService
 	// senderDomainService reads and writes the workspace's sender domain records
 	senderDomainService *service.SenderDomainService
+	// senderWarmupEngine judges the warming domains once a sending day, stops a domain whose
+	// hard bounces of the day reach its threshold and sets it sending again when the day turns
+	senderWarmupEngine *service.SenderWarmupEngine
 	// emailValidationService is the email validation API and its mailbox probe client
 	emailValidationService *service.EmailValidationService
 	// emailValidationRepo and emailValidationWorker run the verified (cold) uploads and "check a list"
@@ -626,6 +630,7 @@ func (a *App) InitRepositories() error {
 	a.transactionalNotificationRepo = repository.NewTransactionalNotificationRepository(a.workspaceRepo)
 	a.messageHistoryRepo = repository.NewMessageHistoryRepository(a.workspaceRepo)
 	a.senderDomainRepo = repository.NewSenderDomainRepository(a.workspaceRepo)
+	a.senderWarmupRepo = repository.NewSenderWarmupRepository(a.workspaceRepo)
 	a.inboundWebhookEventRepo = repository.NewInboundWebhookEventRepository(a.workspaceRepo)
 	a.telemetryRepo = repository.NewTelemetryRepository(a.workspaceRepo, a.logger)
 	a.analyticsRepo = repository.NewAnalyticsRepository(a.workspaceRepo, a.logger, a.config.AnalyticsWorkMem)
@@ -932,6 +937,8 @@ func (a *App) InitServices() error {
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
 	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
+	a.senderDomainService.SetWarmupRepo(a.senderWarmupRepo)
+	a.senderWarmupEngine = service.NewSenderWarmupEngine(a.workspaceRepo, a.senderDomainRepo, a.senderWarmupRepo, a.logger)
 	a.emailValidationRepo = repository.NewEmailValidationRepository(a.workspaceRepo)
 	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.emailValidationRepo, a.listRepo, a.logger)
 	// The verified (cold) mode of contacts.import stages through it; its worker checks the rows
@@ -2005,6 +2012,13 @@ func (a *App) Start() error {
 		}()
 	}
 
+	// Start the sender warm-up engine with the task scheduler: it looks at every workspace every
+	// five minutes, so a domain whose bounces reach its threshold stops within minutes, and one
+	// stopped yesterday is sending again just after the sending day turns.
+	if a.config.TaskScheduler.Enabled && a.senderWarmupEngine != nil {
+		a.senderWarmupEngine.Start(a.GetShutdownContext())
+	}
+
 	// Start daily telemetry scheduler
 	if a.telemetryService != nil {
 		ctx := context.Background()
@@ -2136,6 +2150,11 @@ func (a *App) Shutdown(ctx context.Context) error {
 	// Stop task scheduler first (before stopping server)
 	if a.taskScheduler != nil {
 		a.taskScheduler.Stop()
+	}
+
+	// Stop the sender warm-up engine
+	if a.senderWarmupEngine != nil {
+		a.senderWarmupEngine.Stop()
 	}
 
 	// Stop automation scheduler

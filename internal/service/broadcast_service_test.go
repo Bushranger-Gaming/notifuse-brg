@@ -312,6 +312,8 @@ func TestBroadcastService_SendToIndividual_Success(t *testing.T) {
 			assert.Equal(t, b.Audience.List, *msg.ListID)
 			require.NotNil(t, msg.ChannelOptions)
 			assert.Equal(t, "from@example.com", msg.ChannelOptions.FromAddress)
+			assert.Equal(t, "mkt", msg.ChannelOptions.IntegrationID,
+				"the history names the integration the test send left through")
 		},
 	).Return(nil)
 

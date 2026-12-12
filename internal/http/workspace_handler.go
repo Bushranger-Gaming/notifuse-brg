@@ -602,7 +602,8 @@ func (h *WorkspaceHandler) handleGetSendingRules(w http.ResponseWriter, r *http.
 	})
 }
 
-// POST /api/workspaces.updateSendingRules replaces the workspace's sending rules. Owners only.
+// POST /api/workspaces.updateSendingRules saves the workspace's sending rules: a rule the body names is
+// replaced whole, one it leaves out stays as it is. Owners only.
 func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -622,6 +623,13 @@ func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *ht
 	rules, err := h.workspaceService.UpdateSendingRules(r.Context(), req.WorkspaceID, req.SendingRules)
 	if err != nil {
 		if writeStaleCredential(w, err) {
+			return
+		}
+		// A change of the sending day's reset while the last one is still taking over is the
+		// caller's to read, not a fault of the server.
+		var invalid domain.ValidationError
+		if errors.As(err, &invalid) {
+			WriteJSONError(w, invalid.Message, http.StatusBadRequest)
 			return
 		}
 		if writeServiceError(w, err, "Failed to update sending rules") {

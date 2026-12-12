@@ -2924,6 +2924,8 @@ func TestTransactionalNotificationService_TestTemplate_WithChannelOptions(t *tes
 			assert.Equal(t, []string{"cc@example.com"}, message.ChannelOptions.CC)
 			assert.Equal(t, []string{"bcc@example.com"}, message.ChannelOptions.BCC)
 			assert.Equal(t, "reply@example.com", message.ChannelOptions.ReplyTo)
+			assert.Equal(t, integrationID, message.ChannelOptions.IntegrationID,
+				"the history names the integration the test email left through")
 			return nil
 		})
 

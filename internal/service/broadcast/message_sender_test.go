@@ -498,6 +498,8 @@ func TestSendBatch(t *testing.T) {
 		assert.Equal(t, "list-1", *msg.ListID)
 		require.NotNil(t, msg.ChannelOptions)
 		assert.Equal(t, "sender@example.com", msg.ChannelOptions.FromAddress)
+		assert.Equal(t, "test-integration-id", msg.ChannelOptions.IntegrationID,
+			"the history names the integration the broadcast email left through")
 	}).Return(nil).Times(2)
 
 	// Create message sender

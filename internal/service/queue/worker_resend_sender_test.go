@@ -103,3 +103,54 @@ func TestEmailQueueWorker_ResendMarksTheHistoryWithTheSenderOfThisAttempt(t *tes
 			"the Message-ID the reply is matched by is the one of the From this attempt goes out from")
 	})
 }
+
+// Every write of an email's history row names the integration the email left through, and a
+// message sent again names the integration of THIS attempt — the queue row's own, which a move
+// to the integration that owns the From can have made another than the failed attempt's.
+func TestEmailQueueWorker_HistoryNamesTheIntegrationOfThisAttempt(t *testing.T) {
+	twoSESWays := func() *domain.Workspace {
+		return &domain.Workspace{ID: "ws-1", Integrations: []domain.Integration{
+			emailIntegration("ses-1", domain.EmailProviderKindSES, 6000),
+			emailIntegration("ses-2", domain.EmailProviderKindSES, 6000),
+		}}
+	}
+
+	t.Run("a first send records the integration that sends it", func(t *testing.T) {
+		rows := sesRows(1)
+		f := newRoundTwoFixture(t, DefaultWorkerConfig(), twoSESWays(), rows...)
+		f.sends(nil)
+
+		within(t, 5*time.Second, func() { f.w.processWorkspace(f.workspace) })
+
+		f.history.mu.Lock()
+		defer f.history.mu.Unlock()
+		require.Len(t, f.history.writes, 1)
+		require.NotNil(t, f.history.writes[0].ChannelOptions)
+		assert.Equal(t, "ses-1", f.history.writes[0].ChannelOptions.IntegrationID)
+	})
+
+	t.Run("a resend through another integration records that one, not the first try's", func(t *testing.T) {
+		rows := sesRows(1)
+		id := rows[0].MessageID
+		// The row was queued on ses-1, failed, and moved to ses-2 — the integration that owns
+		// its From — before this attempt.
+		rows[0].IntegrationID = "ses-2"
+		f := newRoundTwoFixture(t, DefaultWorkerConfig(), twoSESWays(), rows...)
+		f.resender.failed[id] = true
+		f.sends(nil)
+
+		within(t, 5*time.Second, func() { f.w.processWorkspace(f.workspace) })
+
+		f.resender.mu.Lock()
+		marked := f.resender.options[0]
+		f.resender.mu.Unlock()
+		require.NotNil(t, marked)
+		assert.Equal(t, "ses-2", marked.IntegrationID, "the mark names the integration of this attempt")
+
+		f.history.mu.Lock()
+		defer f.history.mu.Unlock()
+		require.Len(t, f.history.writes, 1)
+		require.NotNil(t, f.history.writes[0].ChannelOptions)
+		assert.Equal(t, "ses-2", f.history.writes[0].ChannelOptions.IntegrationID)
+	})
+}

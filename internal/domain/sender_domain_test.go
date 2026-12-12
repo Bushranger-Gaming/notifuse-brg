@@ -440,6 +440,9 @@ func TestReleasesHeldMail(t *testing.T) {
 	domain := func(state string, cap int) *SenderDomain {
 		return &SenderDomain{Domain: "mail.example.com", State: state, DailyCap: cap}
 	}
+	warming := func(cap int) *SenderDomain {
+		return &SenderDomain{Domain: "mail.example.com", State: SenderDomainStateActive, DailyCap: cap, WarmupEnabled: true, WarmupStartCap: 500}
+	}
 	active, held, blocklisted := SenderDomainStateActive, SenderDomainStateHeldManual, SenderDomainStateHeldBlocklist
 
 	tests := []struct {
@@ -455,6 +458,8 @@ func TestReleasesHeldMail(t *testing.T) {
 		{"a cap raised from 100 to 200", domain(active, 100), domain(active, 200), false},
 		{"a cap lowered to 0", domain(active, 480), domain(active, 0), false},
 		{"a hold where nothing was held", domain(active, 480), domain(held, 480), false},
+		{"a cap of 0 with the warm-up switched on", domain(active, 0), warming(0), true},
+		{"a warming domain whose plain cap is raised from 0", warming(0), warming(480), false},
 		{"a first record of a domain that had none", nil, domain(active, 480), false},
 		{"a record made nil", domain(held, 480), nil, false},
 	}

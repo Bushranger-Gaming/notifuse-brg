@@ -538,14 +538,17 @@ func (w *EmailQueueWorker) processAllWorkspaces() {
 func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	integrations := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
 
-	// The caps of the workspace's sender domains, read once a round and shared by its
-	// lanes. A read that fails enforces nothing and says so: the caps are a limit on top
-	// of the integration's own, not a safety check that must fail closed.
-	domainCaps := w.senderDomainCaps(workspace)
-
-	// The records themselves — the state each domain is in — read once a round the same
-	// way, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState).
+	// The records themselves — the state each domain is in, and its warm-up — read once a
+	// round, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState),
+	// and for the caps below.
 	domainRecords := w.senderDomainRecords(workspace)
+
+	// The caps of the workspace's sender domains, read once a round and shared by its
+	// lanes: a domain's daily_cap, or the warm-up's point of the day for a domain whose
+	// warm-up is on (the same number the eligibility function answers from). A read that
+	// fails enforces nothing and says so: the caps are a limit on top of the integration's
+	// own, not a safety check that must fail closed.
+	domainCaps := w.senderDomainCaps(workspace)
 
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
@@ -589,6 +592,10 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[str
 		}
 		return nil
 	}
+	// A domain whose warm-up is on is held to the warm-up's cap of the day, never to its
+	// daily_cap: DailyCaps itself answers the effective cap (the rounded warm-up limit while the
+	// warm-up is on), so this bucket needs none of the separately read records to get it right,
+	// and a records read that fails does not turn a warming domain back to daily_cap.
 
 	var unseeded []string
 	for name := range caps {
@@ -712,6 +719,15 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// taken for a round that cannot send it.
 	throttleKey := workspace.ID + "/" + integration.ID
 	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, domainCaps, w.destThrottle.now())
+	if policy != nil {
+		// A domain whose warm-up is on paces itself: ceil(today's cap / 96) in a 15-minute
+		// window of its own, whatever per-window total the integration was hand-set to.
+		for name, record := range domainRecords {
+			if record.WarmupEnabled {
+				policy.warm(name, domainCaps[name])
+			}
+		}
+	}
 	var fullGroups []domain.DestinationGroup
 	var fullDomains []string
 	if policy != nil {
@@ -2003,12 +2019,15 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 // provider is given (the request carries Payload.FromName), so it is recorded whenever the row has
 // one, and a name set by the email's own options stays when the row has none. Until then only that
 // option was recorded, so a row sent with the sender's name and no option had no from_name at all.
+// The integration is the one that sends THIS attempt — the row's own, so a resend through another
+// integration records that one and not the first try's.
 func historyChannelOptions(entry *domain.EmailQueueEntry) *domain.ChannelOptions {
 	options := entry.Payload.EmailOptions.ToChannelOptions()
 	if options == nil {
 		options = &domain.ChannelOptions{}
 	}
 	options.FromAddress = entry.Payload.FromAddress
+	options.IntegrationID = entry.IntegrationID
 	if entry.Payload.FromName != "" {
 		fromName := entry.Payload.FromName
 		options.FromName = &fromName
