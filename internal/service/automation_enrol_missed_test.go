@@ -26,6 +26,8 @@ type fakeEnrolRepo struct {
 	enrolled []string
 	counts   domain.EnrolMissedCounts
 	enrolErr error
+	// broken is the people whose own enrolment always fails.
+	broken   map[string]bool
 	lastSpec domain.EnrolMissedSpec
 }
 
@@ -52,6 +54,9 @@ func (f *fakeEnrolRepo) Enrol(_ context.Context, _ string, _ domain.EnrolMissedS
 	defer f.mu.Unlock()
 	if f.enrolErr != nil {
 		return false, f.enrolErr
+	}
+	if f.broken[email] {
+		return false, errors.New("this one always fails")
 	}
 	if f.declined[email] {
 		return false, nil
@@ -496,6 +501,20 @@ func TestEnrolMissedProcessor(t *testing.T) {
 		assert.False(t, done)
 		require.NotNil(t, task.NextRunAfter)
 		assert.True(t, task.NextRunAfter.After(now))
+	})
+
+	t.Run("a person whose enrolment always fails does not hold up the ones behind", func(t *testing.T) {
+		now := start
+		list := people(3)
+		enrol := &fakeEnrolRepo{pending: append([]string(nil), list...), broken: map[string]bool{list[0]: true}}
+		proc := newProcessorTest(t, listTriggerAutomation(domain.AutomationStatusLive), enrol, &fakeTaskStore{}, &now)
+		task := newRunTask(250)
+		for pass := 0; pass < 2; pass++ {
+			_, err := proc.Process(ctx, task, now.Add(time.Hour))
+			require.NoError(t, err)
+			now = now.Add(20 * time.Second)
+		}
+		assert.Equal(t, []string{list[1], list[2]}, enrol.enrolled)
 	})
 
 	t.Run("a declined person is counted and the next one is enrolled", func(t *testing.T) {

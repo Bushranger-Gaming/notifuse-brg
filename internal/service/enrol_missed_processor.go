@@ -172,19 +172,25 @@ func (p *EnrolMissedProcessor) Process(ctx context.Context, task *domain.Task, t
 			break
 		}
 
-		entered := false
+		entered, failed := false, 0
 		for _, email := range batch {
+			// Each failure can have waited for a lock, so the time left is looked at again.
+			if failed > 0 && timeoutAt.Sub(p.now()) < enrolMissedMargin {
+				break
+			}
 			ok, err := p.repo.Enrol(ctx, task.WorkspaceID, spec, email)
 			if err != nil {
 				if ctx.Err() != nil {
 					return false, ctx.Err()
 				}
-				// Not the person's fault and no reason to fail the run: try again shortly. The
+				// No reason to fail the run, and none to hold up the people behind: the next in
+				// the batch is tried, and this person is picked again later. An error that is
+				// everybody's (a dropped connection) fails the whole batch, and the run waits. The
 				// address is not logged.
+				failed++
 				p.logger.WithField("workspace_id", task.WorkspaceID).WithField("task_id", task.ID).
-					Warn("Enrol missed: an enrolment failed, trying again shortly")
-				p.deferTo(task, state, p.now().Add(enrolMissedErrorWait), "Retrying after an error")
-				return false, nil
+					Warn("Enrol missed: an enrolment failed, trying the next person")
+				continue
 			}
 			if ok {
 				state.Enrolled++
@@ -194,6 +200,10 @@ func (p *EnrolMissedProcessor) Process(ctx context.Context, task *domain.Task, t
 			// Declined at the last check: they got in by another route, or the flow is no longer
 			// live. They are not selected again once they are in; count each decline once.
 			state.Refused++
+		}
+		if !entered && failed > 0 {
+			p.deferTo(task, state, p.now().Add(enrolMissedErrorWait), "Retrying after an error")
+			return false, nil
 		}
 		if !entered {
 			// The whole batch was declined, which only happens when the flow changed between the
