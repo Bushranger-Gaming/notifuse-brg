@@ -16,7 +16,7 @@ import {
   BOUNCE_GATE_PERCENT,
   bouncePercent,
   dayOf,
-  isAboveBounceGate,
+  isAtBounceGate,
   isSenderDomainHeld,
   timeIfToday,
   writerName
@@ -158,7 +158,7 @@ function BounceCell({ view }: { view: SenderDomainView }) {
     return <span className={`whitespace-nowrap ${MUTED}`}>{t`No sends`}</span>
   }
   const text = `${percent.toFixed(1)}%`
-  return isAboveBounceGate(view) ? (
+  return isAtBounceGate(view) ? (
     <Tag color="red" className="!m-0">
       {text}
     </Tag>
@@ -332,7 +332,7 @@ export function SenderDomainsSettings({
   const domains = useMemo(() => data?.sender_domains ?? [], [data])
   const editing = domains.find((view) => view.domain === editingDomain) ?? null
   const heldCount = domains.filter(isSenderDomainHeld).length
-  const aboveGateCount = domains.filter(isAboveBounceGate).length
+  const atGateCount = domains.filter(isAtBounceGate).length
 
   // The warm-up statuses the server accepts, with the words the warm-up controller uses.
   const warmupStatusOptions = [
@@ -509,7 +509,10 @@ export function SenderDomainsSettings({
     }
     if (typedCap === openedWith?.daily_cap) return null
     const before = editing.daily_cap.toLocaleString()
-    return t`Now ${before} emails a day. After saving: ${after}.`
+    // The server treats a cap raised from 0 as a release of the mail that waited behind it.
+    return editing.daily_cap === 0
+      ? t`Now 0 emails a day. After saving: ${after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled.`
+      : t`Now ${before} emails a day. After saving: ${after}.`
   }
 
   const poolKindLabel = (pool: SenderDomainPool) =>
@@ -565,11 +568,11 @@ export function SenderDomainsSettings({
               <span className="text-[#ad4e00]">{t`${heldCount} held`}</span>
             </>
           )}
-          {aboveGateCount > 0 && (
+          {atGateCount > 0 && (
             <>
               <span aria-hidden="true">·</span>
               <span className="text-[#cf1322]">
-                {t`${aboveGateCount} above the ${BOUNCE_GATE_PERCENT}% bounce gate`}
+                {t`${atGateCount} at the ${BOUNCE_GATE_PERCENT}% bounce gate`}
               </span>
             </>
           )}
@@ -610,10 +613,10 @@ export function SenderDomainsSettings({
           <InfoCircleOutlined className="mt-0.5" />
           <div className="space-y-1">
             <p className="!m-0">
-              {t`Bounce % turns red above ${BOUNCE_GATE_PERCENT}%, once a domain has sent ${BOUNCE_GATE_MIN_SENDS} emails. "No cap set" means the domain sends without a daily limit of its own.`}
+              {t`Bounce % turns red at ${BOUNCE_GATE_PERCENT}% or more, once a domain has sent ${BOUNCE_GATE_MIN_SENDS} emails. "No cap set" means the domain sends without a daily limit of its own.`}
             </p>
             <p className="!m-0">
-              {t`A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held.`}
+              {t`A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. A release first cancels the waiting emails of players who excluded themselves or whose account is disabled. Transactional emails are not held.`}
             </p>
             <p className="!m-0">
               {t`Before each send the checks run in this order: suppression, list status, sender state, sender pool, daily cap, provider speed limit.`}

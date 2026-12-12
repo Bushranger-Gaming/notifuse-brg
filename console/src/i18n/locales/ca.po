@@ -38,22 +38,9 @@ msgstr "- cancel·lat"
 msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# domini} other {# dominis}}"
 
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:172
-msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
-msgstr "{0} torna a enviar de seguida, incloent-hi els correus en espera. El límit diari i la resta de regles continuen aplicant-se."
-
-#: src/components/settings/SenderDomainsSettings.tsx:536
-msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
-msgstr "{aboveGateCount} per sobre del llindar de rebots del {BOUNCE_GATE_PERCENT}%"
-
 #: src/components/settings/SenderDomainsSettings.tsx:529
 msgid "{heldCount} held"
 msgstr "{heldCount} retingut(s)"
-
-#: src/components/settings/SenderDomainsSettings.tsx:580
-msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
-msgstr "Un domini retingut no envia difusions ni automatitzacions. Un altre remitent del grup pren el relleu; si tots els remitents estan retinguts, els correus esperen fins que n'alliberin un. Els correus transaccionals no es retenen."
 
 #: src/components/settings/SenderDomainStateControls.tsx:49
 msgid "active"
@@ -67,15 +54,6 @@ msgstr "Abans de cada enviament, les comprovacions s'executen en aquest ordre: s
 #: src/components/settings/SenderDomainsSettings.tsx:403
 msgid "Bounce %"
 msgstr "Rebots %"
-
-#: src/components/settings/SenderDomainsSettings.tsx:577
-msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
-msgstr "Rebots % es torna vermell per sobre de {BOUNCE_GATE_PERCENT}%, un cop un domini ha enviat {BOUNCE_GATE_MIN_SENDS} correus. \"Cap límit definit\" vol dir que el domini envia sense límit diari propi."
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:173
-msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
-msgstr "Les difusions i automatitzacions deixen d'enviar des de {0} fins que s'alliberi. Els correus que ja esperaven surten després de l'alliberament. Els correus transaccionals continuen sortint."
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 msgid "by {by} · {day}"
@@ -258,6 +236,50 @@ msgstr "Ara {before} correus al dia. Després de desar: {after}."
 #: src/components/settings/SenderDomainsSettings.tsx:507
 msgid "Now no cap. After saving: {after} emails a day."
 msgstr "Ara sense límit. Després de desar: {after} correus al dia."
+
+#. placeholder {0}: forecast.cancelled
+#: src/components/settings/ReleaseNumbers.tsx:61
+msgid "{0, plural, one {# email is cancelled: the player excluded themselves or the account is disabled. This is counted across the whole queue.} other {# emails are cancelled: the players excluded themselves or their accounts are disabled. This is counted across the whole queue.}}"
+msgstr "{0, plural, one {# correu es cancel·la: el jugador s'ha autoexclòs o el compte està desactivat. Es compta a tota la cua.} other {# correus es cancel·len: els jugadors s'han autoexclòs o els seus comptes estan desactivats. Es compta a tota la cua.}}"
+
+#. placeholder {0}: forecast.goingOut
+#: src/components/settings/ReleaseNumbers.tsx:54
+msgid "{0, plural, one {# waiting email goes out, within the daily limits.} other {# waiting emails go out, within the daily limits.}}"
+msgstr "{0, plural, one {# correu en espera surt, dins dels límits diaris.} other {# correus en espera surten, dins dels límits diaris.}}"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:184
+msgid "{0} starts sending again at once. Waiting emails go out, except those of players who excluded themselves or whose account is disabled: they are cancelled. Its daily cap and the other rules still apply."
+msgstr "{0} torna a enviar de seguida. Els correus en espera surten, excepte els de jugadors que s'han autoexclòs o que tenen el compte desactivat: aquests es cancel·len. El límit diari i la resta de regles continuen aplicant-se."
+
+#: src/components/settings/SenderDomainsSettings.tsx:619
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. A release first cancels the waiting emails of players who excluded themselves or whose account is disabled. Transactional emails are not held."
+msgstr "Un domini retingut no envia difusions ni automatitzacions. Un altre remitent del grup pren el relleu; si tots els remitents estan retinguts, els correus esperen fins que n'alliberin un. Un alliberament cancel·la primer els correus en espera dels jugadors que s'han autoexclòs o que tenen el compte desactivat. Els correus transaccionals no es retenen."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:185
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release, except those of players who have excluded themselves by then or whose account is disabled. Transactional emails still go out."
+msgstr "Les difusions i automatitzacions deixen d'enviar des de {0} fins que s'alliberi. Els correus que ja esperaven surten després de l'alliberament, excepte els de jugadors que llavors s'hagin autoexclòs o que tinguin el compte desactivat. Els correus transaccionals continuen sortint."
+
+#: src/components/settings/ReleaseNumbers.tsx:40
+msgid "Counting the waiting emails..."
+msgstr "Comptant els correus en espera..."
+
+#: src/components/settings/SenderDomainsSettings.tsx:514
+msgid "Now 0 emails a day. After saving: {after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled."
+msgstr "Ara 0 correus al dia. Després de desar: {after}. Els correus en espera comencen a sortir, excepte els de jugadors que s'han autoexclòs o el compte del qual està desactivat: aquests es cancel·len."
+
+#: src/components/settings/ReleaseNumbers.tsx:47
+msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
+msgstr "No s'han pogut comptar els correus en espera. Els correus de jugadors que s'han autoexclòs o el compte del qual està desactivat es cancel·len igualment primer."
+
+#: src/components/settings/SenderDomainsSettings.tsx:575
+msgid "{atGateCount} at the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{atGateCount} al llindar de rebots del {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:616
+msgid "Bounce % turns red at {BOUNCE_GATE_PERCENT}% or more, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Rebots % es torna vermell a partir de {BOUNCE_GATE_PERCENT}%, un cop un domini ha enviat {BOUNCE_GATE_MIN_SENDS} correus. \"Cap límit definit\" vol dir que el domini envia sense límit diari propi."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
