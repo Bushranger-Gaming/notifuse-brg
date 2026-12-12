@@ -1,0 +1,87 @@
+import { useEffect, useRef } from 'react'
+import { Button, Modal } from 'antd'
+import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
+import { joinNames, useProviderName } from '../import_validation/job/labels'
+import type { Provider } from './providerChoices'
+import { waitingAt, type Waiting } from './useWaitingPeople'
+
+interface ProviderOffQuestionProps {
+  /** The providers whose people would be added: Off newly chosen, and somebody waiting or the number not known. */
+  providers: Provider[]
+  waiting: Waiting
+  /** Nothing is saved; the form stays as it is. */
+  onCancel: () => void
+  /** Save with Off as chosen. */
+  onSwitchOff: () => void
+  /** Save with Pause for these providers instead. */
+  onPause: () => void
+}
+
+/**
+ * The question Save asks when Off is newly chosen and people are waiting (or how many is not known): what happens to
+ * them, and Pause as the way to stop asking without adding anybody. While the number loads, Switch off waits. Both
+ * providers Off: one question that names both, each with its own number. Focus is trapped while it is open and goes
+ * back to the button that opened it.
+ */
+export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff, onPause }: ProviderOffQuestionProps) {
+  const { t, i18n } = useLingui()
+  const nameOf = useProviderName()
+  const names = joinNames(providers.map(nameOf), i18n.locale)
+  const several = providers.length > 1
+
+  // Focus goes back to what had it when the question opened (the Save button), however the question is answered.
+  const opener = useRef(document.activeElement)
+  useEffect(() => () => (opener.current as HTMLElement | null)?.focus?.(), [])
+
+  return (
+    <Modal
+      open
+      title={t`Switch ${names} off?`}
+      onCancel={onCancel}
+      width={480}
+      centered
+      destroyOnHidden
+      footer={
+        // The same order for the keyboard everywhere; on a narrow screen Pause instead stands on top and Cancel last.
+        <div className="flex flex-col-reverse gap-2 min-[520px]:flex-row min-[520px]:justify-end [&_.ant-btn]:!ms-0">
+          <Button onClick={onCancel}>{t`Cancel`}</Button>
+          <Button danger disabled={waiting.kind === 'loading'} onClick={onSwitchOff}>
+            {t`Switch ${names} off`}
+          </Button>
+          <Button type="primary" onClick={onPause}>
+            {t`Pause instead`}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm leading-[22px] text-[#4b5563]" data-testid="providers-question">
+        {providers.map((provider) => {
+          const name = nameOf(provider)
+          const people = waitingAt(waiting, provider)
+          return (
+            <div key={provider} className="flex flex-col gap-3">
+              {several ? <p className="!m-0 font-medium text-[#1e1e1e]">{name}</p> : null}
+              <p className="!m-0">
+                {waiting.kind === 'loading'
+                  ? t`Counting the waiting people…`
+                  : people === null
+                    ? t`We couldn't read how many people are waiting. All of them are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.`
+                    : t`${plural(people, {
+                        one: '# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.',
+                        other: '# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.'
+                      })}`}
+              </p>
+              <p className="!m-0">{t`If you only want to stop asking ${name}, pause it. Then everybody waits and nobody is added.`}</p>
+              <p className="!m-0">
+                {provider === 'yahoo'
+                  ? t`Set back to Pause within five minutes, and the people still waiting are not added.`
+                  : t`Set back to Check within five minutes, and the people still waiting are checked after all.`}
+              </p>
+            </div>
+          )
+        })}
+      </div>
+    </Modal>
+  )
+}
