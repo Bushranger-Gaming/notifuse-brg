@@ -383,7 +383,7 @@ msgstr "{credentialVariableList} には、連絡先のメール HMAC が含ま�
 msgid "{done, plural, one {Contact re-enabled on # list} other {Contact re-enabled on # lists}}"
 msgstr "{done, plural, other {連絡先を#件のリストで再有効化しました}}"
 
-#: src/components/settings/SendingRulesSettings.tsx:161
+#: src/components/settings/SendingRulesSettings.tsx:150
 msgid "{emailIntegrations, plural, one {This sets the rate limit and throttle of # email integration to the values saved above. Its senders, credentials and active slowdowns are not changed.} other {This sets the rate limit and throttle of # email integrations to the values saved above. Their senders, credentials and active slowdowns are not changed.}}"
 msgstr "{emailIntegrations, plural, one {メール連携#件のレート制限とスロットルを、上で保存した値に設定します。送信者、認証情報、有効な速度低下は変更されません。} other {メール連携#件のレート制限とスロットルを、上で保存した値に設定します。送信者、認証情報、有効な速度低下は変更されません。}}"
 
@@ -632,7 +632,7 @@ msgstr "0件のコンタクト"
 msgid "0 opens out of 0 recipients"
 msgstr "0人中0回開封"
 
-#: src/components/settings/SendingRulesSettings.tsx:496
+#: src/components/settings/SendingRulesSettings.tsx:484
 msgid "0.25 keeps a quarter of the provider's normal limit while the slowdown lasts. From 0.05 to 1."
 msgstr "0.25 は、速度低下の間、プロバイダーの通常の上限の4分の1を維持します。0.05〜1。"
 
@@ -741,7 +741,7 @@ msgstr "この通知の目的の簡単な説明"
 msgid "A bulk action is already running"
 msgstr "一括操作がすでに実行中です"
 
-#: src/components/settings/SendingRulesSettings.tsx:379
+#: src/components/settings/SendingRulesSettings.tsx:367
 msgid "A contact who soft bounces too often is treated as bounced. Read by the CRM sync every run."
 msgstr "ソフトバウンスが多すぎるコンタクトはバウンスとして扱われます。CRM同期が実行のたびに読み取ります。"
 
@@ -754,15 +754,15 @@ msgid "A count of past activity includes the event that fires the automation, so
 msgstr "過去のアクティビティのカウントには、オートメーションを起動するイベント自体も含まれます。そのため「開封3回以上」は3回目の開封で登録されます。"
 
 #: src/components/settings/SendingRulesSettings.tsx:579
-msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
-msgstr "空のフィールドは「次の場合のみ送信」のチェックに失敗するため、メールはブロックされます。"
+#~ msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
+#~ msgstr "空のフィールドは「次の場合のみ送信」のチェックに失敗するため、メールはブロックされます。"
 
 #: src/components/settings/SenderDomainsSettings.tsx:208
 #: src/components/settings/SenderDomainStateControls.tsx:126
 msgid "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
 msgstr "保留中のドメインの差出人は何も送信しません。プールは別の差出人を選び、差出人がすべて保留中のジャーニーは、ひとつでも解放されるまで待機します。キューのメールはそのまま待機し、ドメインが解放された時点で送信されます。トランザクションメールは保留されません。"
 
-#: src/components/settings/SendingRulesSettings.tsx:616
+#: src/components/settings/SendingRulesSettings.tsx:549
 msgid "A new email integration starts with these values when its request does not set its own. Read by Notifuse when the integration is created."
 msgstr "新しいメール連携は、リクエストで独自の値が指定されていない場合、これらの値で開始されます。連携の作成時にNotifuseが読み取ります。"
 
@@ -1240,11 +1240,11 @@ msgstr "AIアシスタントが設定されていません"
 msgid "AI Blog Assistant"
 msgstr "AIブログアシスタント"
 
-#: src/components/settings/SendingRulesSettings.tsx:435
+#: src/components/settings/SendingRulesSettings.tsx:423
 msgid "Alert at a bounce rate of"
 msgstr "アラートを出すバウンス率"
 
-#: src/components/settings/SendingRulesSettings.tsx:422
+#: src/components/settings/SendingRulesSettings.tsx:410
 msgid "Alerts"
 msgstr "アラート"
 
@@ -1596,8 +1596,8 @@ msgstr "Apple"
 
 #. placeholder {0}: sources.map(sourceText).join(', ')
 #: src/components/settings/SendingRulesSettings.tsx:576
-msgid "Applies to {0}"
-msgstr "{0}に適用"
+#~ msgid "Applies to {0}"
+#~ msgstr "{0}に適用"
 
 #: src/components/settings/SystemSettingsDrawer.tsx:721
 msgid "Applies to every workspace that has not set its own retention, and to deployment-level entries such as sign-ins. 0 keeps every entry forever."
@@ -1609,7 +1609,7 @@ msgstr "独自の保持期間を設定していないすべてのワークスペ
 
 #: src/components/messages/MessageHistoryTab.tsx:540
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:244
-#: src/components/settings/SendingRulesSettings.tsx:225
+#: src/components/settings/SendingRulesSettings.tsx:213
 #: src/components/web_analytics/explore/MinSessionsInput.tsx:47
 #: src/components/web_analytics/toolbar.tsx:118
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:312
@@ -1626,11 +1626,11 @@ msgstr "適用して再コンパイル"
 msgid "Apply filter"
 msgstr "フィルターを適用"
 
-#: src/components/settings/SendingRulesSettings.tsx:231
+#: src/components/settings/SendingRulesSettings.tsx:219
 msgid "Apply to all email integrations"
 msgstr "すべてのメール連携に適用"
 
-#: src/components/settings/SendingRulesSettings.tsx:223
+#: src/components/settings/SendingRulesSettings.tsx:211
 msgid "Apply to all email integrations?"
 msgstr "すべてのメール連携に適用しますか？"
 
@@ -1790,7 +1790,7 @@ msgstr "最大"
 msgid "At most {maxActivityFields} activity fields can be set."
 msgstr "設定できるアクティビティフィールドは最大 {maxActivityFields} 個です。"
 
-#: src/components/settings/SendingRulesSettings.tsx:519
+#: src/components/settings/SendingRulesSettings.tsx:507
 msgid "At most 1440, which is 24 hours."
 msgstr "最大1440（24時間）です。"
 
@@ -1930,7 +1930,7 @@ msgstr "勝者を自動送信"
 msgid "Auto-subscribe to Lists"
 msgstr "リストへ自動登録"
 
-#: src/components/settings/SendingRulesSettings.tsx:474
+#: src/components/settings/SendingRulesSettings.tsx:462
 msgid "Automatic slowdown"
 msgstr "自動速度低下"
 
@@ -1980,8 +1980,8 @@ msgid "Automation:"
 msgstr "オートメーション:"
 
 #: src/components/settings/SendingRulesSettings.tsx:554
-msgid "automations"
-msgstr "オートメーション"
+#~ msgid "automations"
+#~ msgstr "オートメーション"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
 #: src/layouts/WorkspaceLayout.tsx:447
@@ -2204,8 +2204,8 @@ msgstr "ブロックタイプ:"
 
 #. placeholder {0}: check.field
 #: src/components/settings/SendingRulesSettings.tsx:548
-msgid "Blocked when {0} is {values}"
-msgstr "{0}が{values}の場合はブロック"
+#~ msgid "Blocked when {0} is {values}"
+#~ msgstr "{0}が{values}の場合はブロック"
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 #: src/components/settings/SenderDomainsSettings.tsx:320
@@ -2350,7 +2350,7 @@ msgstr "バウンス診断:"
 msgid "Bounce email"
 msgstr "バウンスメール"
 
-#: src/components/settings/SendingRulesSettings.tsx:373
+#: src/components/settings/SendingRulesSettings.tsx:361
 msgid "Bounce handling"
 msgstr "バウンスの処理"
 
@@ -2536,8 +2536,8 @@ msgid "Broadcast updated successfully"
 msgstr "ブロードキャストを更新しました"
 
 #: src/components/settings/SendingRulesSettings.tsx:553
-msgid "broadcasts"
-msgstr "ブロードキャスト"
+#~ msgid "broadcasts"
+#~ msgstr "ブロードキャスト"
 
 #: src/components/analytics/EmailMetricsChart.tsx:298
 #: src/components/settings/PermissionsMatrix.tsx:136
@@ -2729,7 +2729,7 @@ msgstr "キャンペーン"
 #: src/components/settings/Integrations.tsx:3261
 #: src/components/settings/Integrations.tsx:3297
 #: src/components/settings/SenderDomainsSettings.tsx:230
-#: src/components/settings/SendingRulesSettings.tsx:226
+#: src/components/settings/SendingRulesSettings.tsx:214
 #: src/components/settings/SystemSettingsDrawer.tsx:176
 #: src/components/settings/WebhookCard.tsx:430
 #: src/components/settings/WebhookCard.tsx:450
@@ -2999,7 +2999,7 @@ msgstr "更新する保存済みブロックを選択"
 msgid "Choose a starting point for your new theme. You can customize everything later."
 msgstr "新しいテーマの出発点を選択してください。後ですべてカスタマイズできます。"
 
-#: src/components/settings/SendingRulesSettings.tsx:725
+#: src/components/settings/SendingRulesSettings.tsx:658
 msgid "Choose a window size"
 msgstr "ウィンドウのサイズを選択してください"
 
@@ -3357,11 +3357,11 @@ msgstr "苦情"
 #~ msgid "Complaint rate"
 #~ msgstr "苦情率"
 
-#: src/components/settings/SendingRulesSettings.tsx:317
+#: src/components/settings/SendingRulesSettings.tsx:305
 msgid "Complaint rate: amber from"
 msgstr "苦情率：オレンジにする値"
 
-#: src/components/settings/SendingRulesSettings.tsx:325
+#: src/components/settings/SendingRulesSettings.tsx:313
 msgid "Complaint rate: red from"
 msgstr "苦情率：赤にする値"
 
@@ -4576,7 +4576,7 @@ msgstr "カスタム文字列フィールド"
 msgid "Daily"
 msgstr "日次"
 
-#: src/components/settings/SendingRulesSettings.tsx:425
+#: src/components/settings/SendingRulesSettings.tsx:413
 msgid "Daily bounce rate alert"
 msgstr "日次バウンス率アラート"
 
@@ -4687,7 +4687,7 @@ msgstr "デフォルト（APIエンドポイント）"
 msgid "Default Attributes"
 msgstr "デフォルト属性"
 
-#: src/components/settings/SendingRulesSettings.tsx:614
+#: src/components/settings/SendingRulesSettings.tsx:547
 msgid "Default for new integrations"
 msgstr "新しい連携のデフォルト"
 
@@ -5016,7 +5016,7 @@ msgstr "このWebhookを削除すると、これを作成したZapが動作し�
 msgid "Deliverability"
 msgstr "配信到達性"
 
-#: src/components/settings/SendingRulesSettings.tsx:310
+#: src/components/settings/SendingRulesSettings.tsx:298
 msgid "Deliverability page colours"
 msgstr "配信到達性ページの色"
 
@@ -5468,7 +5468,7 @@ msgid "Each figure is a count and its share of the emails sent. A rate is marked
 msgstr "各数値は件数と、送信したメールに占める割合です。苦情が{complaintAmber}%以上、またはハードバウンスが{hardBounceAmber}%以上で「やや高い」、{complaintRed}%以上または{hardBounceRed}%以上で「高」と表示します。この基準は「送信ルール」で設定します。"
 
 #: src/components/settings/DestinationThrottleFields.tsx:95
-#: src/components/settings/SendingRulesSettings.tsx:644
+#: src/components/settings/SendingRulesSettings.tsx:577
 msgid "Each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) gets a limit of its own inside the maximum above, which caps every destination combined. Recommended for deliverability."
 msgstr "受信側の各プロバイダー(Gmail、Microsoft、Yahoo、Apple、その他)には、上の最大値の中に独自の上限が与えられ、その最大値が全宛先の合計を制限します。到達率のために推奨されます。"
 
@@ -5987,7 +5987,7 @@ msgid "Enable this rule?"
 msgstr "このルールを有効にしますか？"
 
 #: src/components/settings/DestinationThrottleFields.tsx:50
-#: src/components/settings/SendingRulesSettings.tsx:632
+#: src/components/settings/SendingRulesSettings.tsx:565
 msgid "Enable throttling"
 msgstr "スロットルを有効にする"
 
@@ -6084,20 +6084,20 @@ msgstr "この連携の名前を入力"
 msgid "Enter a name for your workspace"
 msgstr "ワークスペース名を入力"
 
-#: src/components/settings/SendingRulesSettings.tsx:305
+#: src/components/settings/SendingRulesSettings.tsx:293
 msgid "Enter a number above 0"
 msgstr "0より大きい数値を入力してください"
 
-#: src/components/settings/SendingRulesSettings.tsx:437
-#: src/components/settings/SendingRulesSettings.tsx:489
+#: src/components/settings/SendingRulesSettings.tsx:425
+#: src/components/settings/SendingRulesSettings.tsx:477
 msgid "Enter a number above 0, at most 100"
 msgstr "0より大きく100以下の数値を入力してください"
 
-#: src/components/settings/SendingRulesSettings.tsx:301
+#: src/components/settings/SendingRulesSettings.tsx:289
 msgid "Enter a number above the amber one, at most 100"
 msgstr "オレンジの値より大きく100以下の数値を入力してください"
 
-#: src/components/settings/SendingRulesSettings.tsx:504
+#: src/components/settings/SendingRulesSettings.tsx:492
 msgid "Enter a number from 0.05 to 1"
 msgstr "0.05〜1の数値を入力してください"
 
@@ -6105,26 +6105,26 @@ msgstr "0.05〜1の数値を入力してください"
 msgid "Enter a unique alphanumeric ID"
 msgstr "一意の英数字IDを入力"
 
-#: src/components/settings/SendingRulesSettings.tsx:449
+#: src/components/settings/SendingRulesSettings.tsx:437
 msgid "Enter a whole number from 1 to 10,000,000"
 msgstr "1〜10,000,000の整数を入力してください"
 
-#: src/components/settings/SendingRulesSettings.tsx:392
+#: src/components/settings/SendingRulesSettings.tsx:380
 msgid "Enter a whole number from 1 to 100"
 msgstr "1〜100の整数を入力してください"
 
-#: src/components/settings/SendingRulesSettings.tsx:524
+#: src/components/settings/SendingRulesSettings.tsx:512
 msgid "Enter a whole number from 1 to 1440"
 msgstr "1〜1440の整数を入力してください"
 
-#: src/components/settings/SendingRulesSettings.tsx:406
+#: src/components/settings/SendingRulesSettings.tsx:394
 msgid "Enter a whole number from 1 to 365"
 msgstr "1〜365の整数を入力してください"
 
 #: src/components/settings/DestinationThrottleFields.tsx:68
-#: src/components/settings/SendingRulesSettings.tsx:624
-#: src/components/settings/SendingRulesSettings.tsx:660
-#: src/components/settings/SendingRulesSettings.tsx:698
+#: src/components/settings/SendingRulesSettings.tsx:557
+#: src/components/settings/SendingRulesSettings.tsx:593
+#: src/components/settings/SendingRulesSettings.tsx:631
 msgid "Enter a whole number of at least 1"
 msgstr "1以上の整数を入力してください"
 
@@ -6453,7 +6453,7 @@ msgstr "毎回"
 msgid "Everyone signs in with a login code in the meantime; nobody is locked out."
 msgstr ""
 
-#: src/components/settings/SendingRulesSettings.tsx:171
+#: src/components/settings/SendingRulesSettings.tsx:160
 msgid "Everything about how this workspace sends and watches its mail that can be tuned, in one place. Changes take effect as soon as they are saved."
 msgstr "このワークスペースのメール送信と監視について調整できる項目を1か所にまとめています。変更は保存するとすぐに反映されます。"
 
@@ -6482,7 +6482,7 @@ msgstr "配信停止者を除外"
 msgid "Exclude unsubscribed recipients"
 msgstr "購読解除した受信者を除外"
 
-#: src/components/settings/SendingRulesSettings.tsx:218
+#: src/components/settings/SendingRulesSettings.tsx:206
 msgid "Existing email integrations"
 msgstr "既存のメール連携"
 
@@ -6654,7 +6654,7 @@ msgstr "オートメーションの有効化に失敗しました"
 msgid "Failed to add to list: {error}"
 msgstr "リストへの追加に失敗しました: {error}"
 
-#: src/components/settings/SendingRulesSettings.tsx:153
+#: src/components/settings/SendingRulesSettings.tsx:142
 msgid "Failed to apply the default throttle"
 msgstr "デフォルトのスロットルの適用に失敗しました"
 
@@ -7034,7 +7034,7 @@ msgstr "テンプレートブロックの保存に失敗しました"
 msgid "Failed to save the retention"
 msgstr "保持期間を保存できませんでした"
 
-#: src/components/settings/SendingRulesSettings.tsx:126
+#: src/components/settings/SendingRulesSettings.tsx:116
 msgid "Failed to save the sending rules"
 msgstr "送信ルールの保存に失敗しました"
 
@@ -7388,7 +7388,7 @@ msgstr "名"
 msgid "Fix the endpoint, then switch this webhook back on to resume deliveries."
 msgstr "エンドポイントを修正してから、このWebhookを再度有効にすると配信が再開します。"
 
-#: src/components/settings/SendingRulesSettings.tsx:104
+#: src/components/settings/SendingRulesSettings.tsx:97
 msgid "Fix the highlighted fields before saving"
 msgstr "保存する前に、強調表示されたフィールドを修正してください"
 
@@ -7783,11 +7783,11 @@ msgstr "発生"
 #~ msgid "Hard bounce rate"
 #~ msgstr "ハードバウンス率"
 
-#: src/components/settings/SendingRulesSettings.tsx:333
+#: src/components/settings/SendingRulesSettings.tsx:321
 msgid "Hard bounce rate: amber from"
 msgstr "ハードバウンス率：オレンジにする値"
 
-#: src/components/settings/SendingRulesSettings.tsx:341
+#: src/components/settings/SendingRulesSettings.tsx:329
 msgid "Hard bounce rate: red from"
 msgstr "ハードバウンス率：赤にする値"
 
@@ -7973,7 +7973,7 @@ msgstr "仕組み:"
 msgid "How long to wait before proceeding to the next step"
 msgstr "次のステップに進むまでの待機時間"
 
-#: src/components/settings/SendingRulesSettings.tsx:387
+#: src/components/settings/SendingRulesSettings.tsx:375
 msgid "How many soft bounces within the window make a contact count as bounced."
 msgstr "ウィンドウ内にソフトバウンスが何回あると、そのコンタクトをバウンスとして扱うか。"
 
@@ -8689,11 +8689,11 @@ msgstr "35〜140文字に収めてください"
 msgid "Keep it concise and descriptive"
 msgstr "簡潔で説明的に保ってください"
 
-#: src/components/settings/SendingRulesSettings.tsx:495
+#: src/components/settings/SendingRulesSettings.tsx:483
 msgid "Keep this share of the limit"
 msgstr "上限のこの割合を維持"
 
-#: src/components/settings/SendingRulesSettings.tsx:444
+#: src/components/settings/SendingRulesSettings.tsx:432
 msgid "Keeps a handful of sends from raising the alert."
 msgstr "わずかな送信数でアラートが出るのを防ぎます。"
 
@@ -8934,7 +8934,7 @@ msgid "Lighter"
 msgstr "ライター"
 
 #: src/components/settings/DestinationThrottleFields.tsx:108
-#: src/components/settings/SendingRulesSettings.tsx:676
+#: src/components/settings/SendingRulesSettings.tsx:609
 msgid "Limit per destination"
 msgstr "宛先ごとの上限"
 
@@ -9485,7 +9485,7 @@ msgid "Maximum 20 attachments allowed"
 msgstr "添付ファイルは最大20個まで"
 
 #: src/components/settings/DestinationThrottleFields.tsx:59
-#: src/components/settings/SendingRulesSettings.tsx:651
+#: src/components/settings/SendingRulesSettings.tsx:584
 msgid "Maximum emails per window"
 msgstr "ウィンドウあたりの最大メール数"
 
@@ -10091,8 +10091,8 @@ msgid "No chart data"
 msgstr "チャートのデータがありません"
 
 #: src/components/settings/SendingRulesSettings.tsx:583
-msgid "No checks are configured. They are written through the workspaces.updateSendingRules API."
-msgstr "チェックは設定されていません。チェックは workspaces.updateSendingRules API を通じて書き込まれます。"
+#~ msgid "No checks are configured. They are written through the workspaces.updateSendingRules API."
+#~ msgstr "チェックは設定されていません。チェックは workspaces.updateSendingRules API を通じて書き込まれます。"
 
 #: src/pages/WebAnalyticsLivePage.tsx:161
 msgid "No city data"
@@ -10823,7 +10823,7 @@ msgstr "1 つの送信者"
 msgid "Only a workspace owner can view or rotate the signing secret"
 msgstr "署名シークレットを閲覧またはローテーションできるのはワークスペースのオーナーのみです"
 
-#: src/components/settings/SendingRulesSettings.tsx:443
+#: src/components/settings/SendingRulesSettings.tsx:431
 msgid "Only after this many emails sent"
 msgstr "この数のメールを送信した後のみ"
 
@@ -10876,7 +10876,7 @@ msgstr "小文字の英数字、アンダースコア、ハイフンのみ使用
 msgid "Only one breakpoint per email template is allowed"
 msgstr "メールテンプレートごとに1つのブレークポイントのみ許可されています"
 
-#: src/components/settings/SendingRulesSettings.tsx:179
+#: src/components/settings/SendingRulesSettings.tsx:168
 msgid "Only workspace owners can change the sending rules. You can see what is in force."
 msgstr "送信ルールを変更できるのはワークスペースオーナーのみです。現在有効な内容は確認できます。"
 
@@ -11045,7 +11045,7 @@ msgid "Optional bearer token"
 msgstr "任意のBearerトークン"
 
 #: src/components/settings/DestinationThrottleFields.tsx:110
-#: src/components/settings/SendingRulesSettings.tsx:678
+#: src/components/settings/SendingRulesSettings.tsx:611
 msgid "Optional. A destination left empty uses the maximum above."
 msgstr "任意。空欄の宛先は上記の最大数を使用します。"
 
@@ -11289,7 +11289,7 @@ msgid "Pending invitations"
 msgstr "保留中の招待"
 
 #: src/components/settings/DestinationThrottleFields.tsx:92
-#: src/components/settings/SendingRulesSettings.tsx:641
+#: src/components/settings/SendingRulesSettings.tsx:574
 msgid "Per destination"
 msgstr "宛先ごと"
 
@@ -11314,7 +11314,7 @@ msgstr "受信者別フィードURL"
 msgid "Per-recipient feed URL is required when enabled"
 msgstr "有効時は受信者別フィードのURLが必須です"
 
-#: src/components/settings/SendingRulesSettings.tsx:436
+#: src/components/settings/SendingRulesSettings.tsx:424
 msgid "Percent of the day's emails that bounced."
 msgstr "その日のメールのうち、バウンスした割合（%）。"
 
@@ -12103,7 +12103,7 @@ msgstr "プッシュ"
 msgid "Queued emails will not be sent. In-flight sends will complete."
 msgstr "キューに入っているメールは送信されません。送信中のものは完了します。"
 
-#: src/components/settings/SendingRulesSettings.tsx:428
+#: src/components/settings/SendingRulesSettings.tsx:416
 msgid "Raises an alert when a day's bounce rate reaches the rate below. Read by the CRM sync every run, which sends the alert to Telegram."
 msgstr "1日のバウンス率が下の値に達するとアラートを出します。CRM同期が実行のたびに読み取り、アラートをTelegramに送信します。"
 
@@ -12115,7 +12115,7 @@ msgstr "ランダム"
 msgid "Random - picks at random in proportion to the weights"
 msgstr "ランダム - 重みに比例してランダムに選択します"
 
-#: src/components/settings/SendingRulesSettings.tsx:621
+#: src/components/settings/SendingRulesSettings.tsx:554
 msgid "Rate limit (emails per minute)"
 msgstr "レート制限（1分あたりのメール数）"
 
@@ -12152,8 +12152,8 @@ msgid "Raw Payload:"
 msgstr "生のペイロード:"
 
 #: src/components/settings/SendingRulesSettings.tsx:562
-msgid "Re-check eligibility when a queued email is sent"
-msgstr "キュー内のメールを送信するときに適格性を再確認する"
+#~ msgid "Re-check eligibility when a queued email is sent"
+#~ msgstr "キュー内のメールを送信するときに適格性を再確認する"
 
 #: src/components/deliverability/SuppressedTable.tsx:181
 #: src/components/deliverability/SuppressedTable.tsx:190
@@ -12222,7 +12222,7 @@ msgstr "インテグレーションの同期タスクの状態と進捗を読み
 #~ msgid "Read and write"
 #~ msgstr ""
 
-#: src/components/settings/SendingRulesSettings.tsx:312
+#: src/components/settings/SendingRulesSettings.tsx:300
 msgid "Read by the Deliverability page. A day's rate, in percent of the emails sent, turns amber at the first number and red at the second."
 msgstr "配信到達性ページが読み取ります。1日の率（送信メールに対する割合）が、最初の値でオレンジ、2番目の値で赤になります。"
 
@@ -12351,8 +12351,8 @@ msgid "Reading Time"
 msgstr "読了時間"
 
 #: src/components/settings/SendingRulesSettings.tsx:565
-msgid "Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API."
-msgstr "送信の時点でコンタクトの現在のフィールドを読み取り、チェックに失敗した場合はメールをブロックします。キューに入れた後に自己排除したプレイヤーにはメールが届きません。チェック自体はAPIで設定します。"
+#~ msgid "Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API."
+#~ msgstr "送信の時点でコンタクトの現在のフィールドを読み取り、チェックに失敗した場合はメールをブロックします。キューに入れた後に自己排除したプレイヤーにはメールが届きません。チェック自体はAPIで設定します。"
 
 #: src/components/templates/ImportExportButton.tsx:423
 msgid "Ready to send"
@@ -12831,7 +12831,7 @@ msgstr "書式をリセット"
 msgid "reset the filter"
 msgstr "フィルターをリセット"
 
-#: src/components/settings/SendingRulesSettings.tsx:262
+#: src/components/settings/SendingRulesSettings.tsx:250
 msgid "Reset to defaults"
 msgstr "デフォルトに戻す"
 
@@ -13169,7 +13169,7 @@ msgstr "サンドボックスモード"
 #: src/components/settings/Integrations.tsx:3268
 #: src/components/settings/Integrations.tsx:3304
 #: src/components/settings/SenderDomainsSettings.tsx:232
-#: src/components/settings/SendingRulesSettings.tsx:259
+#: src/components/settings/SendingRulesSettings.tsx:247
 #: src/components/settings/SystemSettingsDrawer.tsx:245
 #: src/components/settings/WebhooksSettings.tsx:253
 #: src/components/templates/CreateTemplateDrawer.tsx:734
@@ -13229,7 +13229,7 @@ msgstr "テーマを保存"
 msgid "Save user metadata to this custom JSON field (Optional)"
 msgstr "ユーザーメタデータをこのカスタムJSONフィールドに保存（オプション）"
 
-#: src/components/settings/SendingRulesSettings.tsx:236
+#: src/components/settings/SendingRulesSettings.tsx:224
 msgid "Save your changes first: this applies what is saved."
 msgstr "先に変更を保存してください。適用されるのは保存済みの内容です。"
 
@@ -13887,8 +13887,8 @@ msgid "Send transactional notifications using SMTP bridge. Perfect for integrati
 msgstr "SMTPリレーを使用してトランザクション通知を送信。既存のメールシステムやSMTPをサポートするアプリケーションとの統合に最適です。"
 
 #: src/components/settings/SendingRulesSettings.tsx:559
-msgid "Send-time eligibility"
-msgstr "送信時の適格性"
+#~ msgid "Send-time eligibility"
+#~ msgstr "送信時の適格性"
 
 #: src/components/automations/AutomationsTable.tsx:326
 #: src/components/automations/config/EmailConfigForm.tsx:264
@@ -13954,12 +13954,12 @@ msgstr "メールを送信中..."
 msgid "Sending has been paused. You can resume at any time."
 msgstr "送信は一時停止されています。いつでも再開できます。"
 
-#: src/components/settings/SendingRulesSettings.tsx:170
+#: src/components/settings/SendingRulesSettings.tsx:159
 #: src/components/settings/SettingsSidebar.tsx:93
 msgid "Sending rules"
 msgstr "送信ルール"
 
-#: src/components/settings/SendingRulesSettings.tsx:124
+#: src/components/settings/SendingRulesSettings.tsx:114
 msgid "Sending rules saved"
 msgstr "送信ルールを保存しました"
 
@@ -14016,8 +14016,8 @@ msgstr "送信元"
 
 #. placeholder {0}: check.field
 #: src/components/settings/SendingRulesSettings.tsx:549
-msgid "Sent only when {0} is {values}"
-msgstr "{0}が{values}の場合のみ送信"
+#~ msgid "Sent only when {0} is {values}"
+#~ msgstr "{0}が{values}の場合のみ送信"
 
 #: src/components/seo/SEOSettingsForm.tsx:30
 #: src/components/seo/SEOSettingsForm.tsx:144
@@ -14278,7 +14278,7 @@ msgstr "セットアップ完了！"
 msgid "Share link"
 msgstr "共有リンク"
 
-#: src/components/settings/SendingRulesSettings.tsx:488
+#: src/components/settings/SendingRulesSettings.tsx:476
 msgid "Share of a provider's sends in the last 15 minutes that were refused with a 421 or another rate-limit soft bounce."
 msgstr "直近15分間のプロバイダー宛て送信のうち、421またはその他のレート制限によるソフトバウンスで拒否された割合。"
 
@@ -14354,7 +14354,7 @@ msgstr "サインイン"
 msgid "Sign in with SSO"
 msgstr "SSOでサインイン"
 
-#: src/components/settings/SendingRulesSettings.tsx:458
+#: src/components/settings/SendingRulesSettings.tsx:446
 msgid "Sign-up alert"
 msgstr "サインアップアラート"
 
@@ -14420,11 +14420,11 @@ msgstr "スキップ"
 msgid "Slash Commands"
 msgstr "スラッシュコマンド"
 
-#: src/components/settings/SendingRulesSettings.tsx:477
+#: src/components/settings/SendingRulesSettings.tsx:465
 msgid "Slow a provider down automatically"
 msgstr "プロバイダーを自動的に減速"
 
-#: src/components/settings/SendingRulesSettings.tsx:487
+#: src/components/settings/SendingRulesSettings.tsx:475
 msgid "Slow down at a refusal rate of"
 msgstr "減速する拒否率"
 
@@ -14436,7 +14436,7 @@ msgstr "速度低下を解除しました"
 msgid "Slowdown cleared, but the integration list could not be refreshed"
 msgstr "速度低下を解除しましたが、連携の一覧を更新できませんでした"
 
-#: src/components/settings/SendingRulesSettings.tsx:518
+#: src/components/settings/SendingRulesSettings.tsx:506
 msgid "Slowdown lasts (minutes)"
 msgstr "速度低下の継続時間（分）"
 
@@ -14599,7 +14599,7 @@ msgstr "ソーシャルシェアタイトル"
 #~ msgid "Soft bounce rate"
 #~ msgstr "ソフトバウンス率"
 
-#: src/components/settings/SendingRulesSettings.tsx:386
+#: src/components/settings/SendingRulesSettings.tsx:374
 #: src/pages/DeliverabilityPage.tsx:154
 msgid "Soft bounces"
 msgstr "ソフトバウンス"
@@ -14651,7 +14651,7 @@ msgstr "間隔"
 msgid "Spacer Attributes"
 msgstr "スペーサー属性"
 
-#: src/components/settings/SendingRulesSettings.tsx:742
+#: src/components/settings/SendingRulesSettings.tsx:675
 msgid "Spaces sends out with random gaps instead of sending a window's quota at once."
 msgstr "ウィンドウの送信枠を一度に送らず、ランダムな間隔を空けて送信します。"
 
@@ -14668,7 +14668,7 @@ msgid "Split evenly"
 msgstr "均等に分割"
 
 #: src/components/settings/DestinationThrottleFields.tsx:134
-#: src/components/settings/SendingRulesSettings.tsx:740
+#: src/components/settings/SendingRulesSettings.tsx:673
 msgid "Spread randomly"
 msgstr "ランダムに分散"
 
@@ -15655,7 +15655,7 @@ msgstr "アプリ内メッセージとWebプッシュを送信するNovuワー�
 msgid "The outbound message log: every email the workspace sent, its delivery status, and the engagement counted against it."
 msgstr "送信メッセージのログ: ワークスペースが送信したすべてのメール、その配信ステータス、およびそれに対して計上されたエンゲージメント。"
 
-#: src/components/settings/SendingRulesSettings.tsx:622
+#: src/components/settings/SendingRulesSettings.tsx:555
 msgid "The per-minute rate limit a new email integration starts with. The throttle below applies on top of it."
 msgstr "新しいメール連携が開始時に持つ1分あたりのレート制限です。下のスロットルはこれに加えて適用されます。"
 
@@ -15693,7 +15693,7 @@ msgstr "セグメントが更新されました！"
 msgid "The selected file"
 msgstr "選択したファイル"
 
-#: src/components/settings/SendingRulesSettings.tsx:188
+#: src/components/settings/SendingRulesSettings.tsx:177
 msgid "The sending rules could not be loaded."
 msgstr "送信ルールを読み込めませんでした。"
 
@@ -15701,7 +15701,7 @@ msgstr "送信ルールを読み込めませんでした。"
 msgid "The site refuses to be displayed inside another page, which is a common security setting. Open it in a new tab to see it."
 msgstr "このサイトは他のページ内での表示を拒否しています。これは一般的なセキュリティ設定です。表示するには新しいタブで開いてください。"
 
-#: src/components/settings/SendingRulesSettings.tsx:401
+#: src/components/settings/SendingRulesSettings.tsx:389
 msgid "The soft bounces are counted over this many days."
 msgstr "ソフトバウンスは、この日数の間で数えられます。"
 
@@ -16182,7 +16182,7 @@ msgstr "このワークスペース"
 msgid "This workspace does not track contacts whose consent is unknown, so only recipients who agreed to tracking count in the test results."
 msgstr "このワークスペースは同意が不明な連絡先をトラッキングしないため、テスト結果に含まれるのはトラッキングに同意した受信者のみです。"
 
-#: src/components/settings/SendingRulesSettings.tsx:241
+#: src/components/settings/SendingRulesSettings.tsx:229
 msgid "This workspace has no email integrations yet."
 msgstr "このワークスペースにはまだメール連携がありません。"
 
@@ -16607,7 +16607,7 @@ msgstr ""
 msgid "Transparent"
 msgstr "透明"
 
-#: src/components/settings/SendingRulesSettings.tsx:376
+#: src/components/settings/SendingRulesSettings.tsx:364
 msgid "Treat repeated soft bounces as a bounce"
 msgstr "繰り返されるソフトバウンスをバウンスとして扱う"
 
@@ -16636,7 +16636,7 @@ msgstr "特定のフィールド変更でトリガー"
 #~ msgstr "検索条件やステータスフィルターを調整してみてください"
 
 #: src/components/settings/SenderDomainsSettings.tsx:203
-#: src/components/settings/SendingRulesSettings.tsx:191
+#: src/components/settings/SendingRulesSettings.tsx:180
 msgid "Try again"
 msgstr "再試行"
 
@@ -16673,7 +16673,7 @@ msgstr "ブログの有効・無効を切り替え、そのタイトル、SEO、
 msgid "Turn web analytics on or off and change its allowed domains, filters, custom dimension labels and email-link identification"
 msgstr "Webアナリティクスの有効・無効を切り替え、許可するドメイン、フィルター、カスタムディメンションのラベル、メールリンクによる識別を変更する"
 
-#: src/components/settings/SendingRulesSettings.tsx:460
+#: src/components/settings/SendingRulesSettings.tsx:448
 msgid "Turns the sign-up alert on or off. Read by the CRM sync every run."
 msgstr "サインアップアラートのオン/オフを切り替えます。CRM同期が実行のたびに読み取ります。"
 
@@ -16980,7 +16980,7 @@ msgstr "更新済み"
 msgid "Updated"
 msgstr "更新済み"
 
-#: src/components/settings/SendingRulesSettings.tsx:147
+#: src/components/settings/SendingRulesSettings.tsx:136
 msgid "Updated {updated} of {total} email integrations"
 msgstr "{total}件のメール連携のうち{updated}件を更新しました"
 
@@ -17673,7 +17673,7 @@ msgstr "この送信者の用途"
 msgid "When"
 msgstr "日時"
 
-#: src/components/settings/SendingRulesSettings.tsx:480
+#: src/components/settings/SendingRulesSettings.tsx:468
 msgid "When a receiving provider (Gmail, Microsoft, Yahoo, Apple or other) starts refusing mail, its sends are slowed through the slowdown API. Read by the CRM sync every run."
 msgstr "受信側のプロバイダー（Gmail、Microsoft、Yahoo、Apple、その他）がメールを拒否し始めると、速度低下APIを通じてそのプロバイダー宛ての送信が減速されます。CRM同期が実行のたびに読み取ります。"
 
@@ -17795,12 +17795,12 @@ msgstr "削除されます"
 msgid "Will resume from row {0}"
 msgstr "行 {0} から再開します"
 
-#: src/components/settings/SendingRulesSettings.tsx:400
+#: src/components/settings/SendingRulesSettings.tsx:388
 msgid "Window (days)"
 msgstr "ウィンドウ（日）"
 
 #: src/components/settings/DestinationThrottleFields.tsx:78
-#: src/components/settings/SendingRulesSettings.tsx:716
+#: src/components/settings/SendingRulesSettings.tsx:649
 msgid "Window size"
 msgstr "ウィンドウのサイズ"
 
@@ -17960,7 +17960,7 @@ msgstr "書き込みには、完全な削除と一括上書きが含まれます
 msgid "Write MJML markup with Liquid template tags. This content is injected directly into the email and processed by the Liquid engine before MJML compilation. Use for-loops, conditionals, and variables to generate dynamic structural content."
 msgstr "Liquidのテンプレートタグを使ってMJMLマークアップを記述します。このコンテンツはメールに直接挿入され、MJMLのコンパイル前にLiquidエンジンによって処理されます。for ループ、条件分岐、変数を使って、動的な構造コンテンツを生成できます。"
 
-#: src/components/settings/SendingRulesSettings.tsx:220
+#: src/components/settings/SendingRulesSettings.tsx:208
 msgid "Writes the rate limit and throttle saved above to every email integration this workspace already has. Their senders, credentials and active slowdowns are kept."
 msgstr "上で保存したレート制限とスロットルを、このワークスペースにある既存のすべてのメール連携に書き込みます。送信者、認証情報、有効な速度低下は保持されます。"
 

@@ -1406,9 +1406,6 @@ func (a *App) InitServices() error {
 	)
 	// Enable the stop-on-reply just-in-time guard for automation sends.
 	a.emailQueueWorker.SetAutomationRepo(a.automationRepo)
-	// Enable the send-time eligibility check (sending_rules.send_time_eligibility): the
-	// contact's current flags are re-read right before each provider send.
-	a.emailQueueWorker.SetContactRepo(a.contactRepo)
 	// Enable the per-sender-domain daily caps of the sender_domains records: every send
 	// counts against the cap of the domain its From address leaves from.
 	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
