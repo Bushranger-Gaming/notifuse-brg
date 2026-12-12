@@ -1079,6 +1079,10 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 		summary.On = settings.Ready()
 		summary.DailyCapacity = settings.DailyCapacity()
 		summary.PacePerMinute = settings.EffectivePacePerMinute()
+		if settings.DailyCap > 0 {
+			cap := settings.DailyCap
+			summary.DailyCap = &cap
+		}
 	}
 	if v.reachable != nil {
 		ok, at := v.reachable.ok, v.reachable.at

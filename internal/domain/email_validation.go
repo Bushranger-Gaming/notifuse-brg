@@ -363,6 +363,9 @@ type EmailValidationValidatorSummary struct {
 	// ProbesToday counts the probes started today (the workspace's day) against DailyCapacity.
 	ProbesToday   int `json:"probes_today"`
 	DailyCapacity int `json:"daily_capacity"`
+	// DailyCap is the integration's cap of probes a day, beside ProbesToday; null when the
+	// integration has none.
+	DailyCap *int `json:"daily_cap"`
 	// PacePerMinute is the pace in force.
 	PacePerMinute int `json:"pace_per_minute"`
 }

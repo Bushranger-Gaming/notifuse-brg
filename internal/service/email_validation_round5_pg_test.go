@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -150,9 +151,38 @@ func TestEmailValidation_TheLiveFeedHoldsRowsWaitingForTheirRetry(t *testing.T) 
 	assert.True(t, feed[0].CheckedAt.After(*retry.CheckedAt) || feed[0].Email == retry.Email)
 
 	// The retry decides the row: it leaves the state and its time becomes the decision's.
-	b.run(200, 30*time.Second, func() bool { return b.rowState(res.JobID, "unknown1@example.test").State != domain.EmailValidationRowRetry })
+	b.run(200, 30*time.Second, func() bool {
+		return b.rowState(res.JobID, "unknown1@example.test").State != domain.EmailValidationRowRetry
+	})
 	decided := b.rowState(res.JobID, "unknown1@example.test")
 	assert.NotEqual(t, domain.EmailValidationRowRetry, decided.State)
 	require.NotNil(t, decided.CheckedAt)
 	assert.True(t, decided.CheckedAt.After(*retry.CheckedAt))
+}
+
+// C3: the job answer carries daily_cap beside probes_today: the integration's cap, null when it
+// has none.
+func TestEmailValidation_TheJobAnswerCarriesTheDailyCap(t *testing.T) {
+	capped := defaultEvSettings()
+	capped.DailyCap = 40
+	b := newEvBed(t, "UTC", capped)
+	res := b.upload("capped", "safe1@example.test")
+	b.run(4, 20*time.Second, nil)
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	require.NotNil(t, status.Validator.DailyCap)
+	assert.Equal(t, 40, *status.Validator.DailyCap)
+	assert.GreaterOrEqual(t, status.Validator.ProbesToday, 1)
+	raw, err := json.Marshal(status.Validator)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"daily_cap":40`)
+
+	open := newEvBed(t, "UTC", defaultEvSettings())
+	res = open.upload("uncapped", "safe1@example.test")
+	status, err = open.svc.GetJob(open.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Nil(t, status.Validator.DailyCap)
+	raw, err = json.Marshal(status.Validator)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"daily_cap":null`, "present and null, not left out")
 }
