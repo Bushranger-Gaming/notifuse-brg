@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Alert, App, Button, Drawer, Form, InputNumber, Select, Table, Tag, Tooltip } from 'antd'
 import { useLingui } from '@lingui/react/macro'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { formatDateInTimezone } from '../../lib/workspaceTimezone'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { useSenderDomains, useUpdateSenderDomain } from '../../hooks/useSenderDomains'
 import type { SenderDomainPool, SenderDomainView } from '../../services/api/senderDomains'
@@ -28,7 +30,8 @@ const formValuesOf = (view: SenderDomainView): SenderDomainFormValues => ({
   warmup_hold: view.warmup_hold
 })
 
-const dateOf = (raw: string | undefined): string => (raw ? new Date(raw).toLocaleDateString() : '—')
+const dateOf = (raw: string | undefined, timezone: string): string =>
+  raw ? formatDateInTimezone(raw, timezone) : '—'
 
 /**
  * Settings, Sender domains: one row per sending domain of the workspace — its daily cap, its
@@ -38,6 +41,8 @@ const dateOf = (raw: string | undefined): string => (raw ? new Date(raw).toLocal
  */
 export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsSettingsProps) {
   const { t } = useLingui()
+  // Dates read on the workspace's clock, never the browser's
+  const timezone = useWorkspaceTimezone(workspaceId)
   const { message } = App.useApp()
   const { data, isLoading, isError, refetch } = useSenderDomains(workspaceId)
   const update = useUpdateSenderDomain(workspaceId)
@@ -338,9 +343,9 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
               <div>
                 {t`Blocklist`}:{' '}
                 {editing.blocklist_status === 'listed'
-                  ? t`Listed since ${dateOf(editing.blocklist_since)}`
+                  ? t`Listed since ${dateOf(editing.blocklist_since, timezone)}`
                   : editing.blocklist_status === 'clear'
-                    ? t`Clear (checked ${dateOf(editing.blocklist_checked_at)})`
+                    ? t`Clear (checked ${dateOf(editing.blocklist_checked_at, timezone)})`
                     : t`Not checked yet`}
               </div>
               <div className="flex items-center gap-2">
@@ -358,7 +363,7 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
                   : JSON.stringify(editing.vendor_info, null, 2)}
               </div>
               <div>
-                {t`Last written`}: {dateOf(editing.updated_at)} ({editing.updated_by || t`migration`})
+                {t`Last written`}: {dateOf(editing.updated_at, timezone)} ({editing.updated_by || t`migration`})
               </div>
             </div>
           </>

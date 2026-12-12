@@ -1,0 +1,397 @@
+import React, { useEffect, useState } from 'react'
+import { Alert, Button, Form, Input, InputNumber, Switch, message } from 'antd'
+import { useLingui } from '@lingui/react/macro'
+import { Integration, Workspace } from '../../services/api/types'
+import type { EmailValidationSettings } from '../../services/api/workspace'
+import {
+  testEmailValidationConnection,
+  type TestEmailValidationRequest,
+  type TestEmailValidationResult
+} from '../../services/api/emailValidation'
+
+interface EmailValidationIntegrationProps {
+  integration?: Integration
+  workspace: Workspace
+  onSave: (integration: Integration) => Promise<void>
+  isOwner: boolean
+  formRef?: React.RefObject<{ submit: () => void } | null>
+}
+
+// What a new integration starts with. The pace and the retry delay are the server's own defaults
+// (internal/domain/email_validation_integration.go), which an unset value means on the wire, so
+// the form shows the number that is in force instead of an empty box.
+const DEFAULT_NAME = 'Email validation'
+const DEFAULT_PACE_PER_MINUTE = 4
+const MAX_PACE_PER_MINUTE = 60
+const DEFAULT_DAILY_CAP = 5000
+const MAX_DAILY_CAP = 1000000
+const DEFAULT_UNKNOWN_RETRY_MINUTES = 30
+const MAX_UNKNOWN_RETRY_MINUTES = 24 * 60
+
+// Key of the hint the server returns for the stored secret (Integration.credential_hints).
+const SECRET_HINT_KEY = 'email_validation.access_client_secret'
+
+// The fields Test connection reads. A change to any of them makes an earlier answer stale.
+const CONNECTION_FIELDS = ['endpoint_url', 'access_client_id', 'access_client_secret'] as const
+
+interface FormValues {
+  name?: string
+  endpoint_url?: string
+  access_client_id?: string
+  access_client_secret?: string
+  enabled?: boolean
+  pace_per_minute?: number | null
+  daily_cap?: number | null
+  unknown_retry_minutes?: number | null
+  typo_suggestions?: boolean
+  disposable_check?: boolean
+}
+
+type TestState =
+  | { kind: 'idle' }
+  | { kind: 'running' }
+  | { kind: 'result'; result: TestEmailValidationResult }
+  | { kind: 'error'; message: string }
+
+/** The trimmed text, or undefined when there is none: what a request leaves out. */
+const filled = (value: string | undefined): string | undefined => {
+  const trimmed = (value ?? '').trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProps> = ({
+  integration,
+  workspace,
+  onSave,
+  isOwner,
+  formRef
+}) => {
+  const { t } = useLingui()
+  const [form] = Form.useForm<FormValues>()
+  const [test, setTest] = useState<TestState>({ kind: 'idle' })
+
+  // Expose form instance to parent via ref
+  useEffect(() => {
+    if (formRef) {
+      ;(formRef as React.MutableRefObject<{ submit: () => void } | null>).current = form
+    }
+  }, [form, formRef])
+
+  useEffect(() => {
+    const settings = integration?.email_validation_settings
+    if (integration && settings) {
+      form.setFieldsValue({
+        name: integration.name,
+        endpoint_url: settings.endpoint_url || '',
+        access_client_id: settings.access_client_id || '',
+        // The server never returns the secret, so the box starts empty and blank means keep.
+        access_client_secret: '',
+        enabled: settings.enabled,
+        // Zero on the wire means "the default", which is the number in force.
+        pace_per_minute: settings.pace_per_minute || DEFAULT_PACE_PER_MINUTE,
+        // Zero is a real choice here (only the pace limits), so it is shown as it is.
+        daily_cap: settings.daily_cap ?? 0,
+        unknown_retry_minutes: settings.unknown_retry_minutes || DEFAULT_UNKNOWN_RETRY_MINUTES,
+        // Absent means on.
+        typo_suggestions: settings.typo_suggestions ?? true,
+        disposable_check: settings.disposable_check ?? true
+      })
+    } else {
+      form.setFieldsValue({
+        name: DEFAULT_NAME,
+        endpoint_url: '',
+        access_client_id: '',
+        access_client_secret: '',
+        enabled: true,
+        pace_per_minute: DEFAULT_PACE_PER_MINUTE,
+        daily_cap: DEFAULT_DAILY_CAP,
+        unknown_retry_minutes: DEFAULT_UNKNOWN_RETRY_MINUTES,
+        typo_suggestions: true,
+        disposable_check: true
+      })
+    }
+  }, [integration, form])
+
+  const storedClientId = integration?.email_validation_settings?.access_client_id?.trim() ?? ''
+  const secretHint = integration?.credential_hints?.[SECRET_HINT_KEY]
+  // A client id is only ever stored together with its secret, so either one says there is one.
+  const hasStoredSecret = Boolean(integration) && (Boolean(secretHint) || storedClientId !== '')
+
+  const handleSave = async (values: FormValues) => {
+    if (!isOwner) {
+      message.error(t`Only workspace owners can modify integrations`)
+      return
+    }
+
+    try {
+      const stored = integration?.email_validation_settings
+      const clientId = filled(values.access_client_id)
+      const secret = filled(values.access_client_secret)
+
+      const settings: EmailValidationSettings = {
+        ...(stored?.provider ? { provider: stored.provider } : {}),
+        endpoint_url: (values.endpoint_url ?? '').trim(),
+        ...(clientId ? { access_client_id: clientId } : {}),
+        // Only when typed. A blank secret on update is how the server is told to keep the stored
+        // one, and the console has nothing else to send in its place.
+        ...(secret ? { access_client_secret: secret } : {}),
+        enabled: values.enabled ?? true,
+        pace_per_minute: values.pace_per_minute ?? DEFAULT_PACE_PER_MINUTE,
+        daily_cap: values.daily_cap ?? DEFAULT_DAILY_CAP,
+        unknown_retry_minutes: values.unknown_retry_minutes ?? DEFAULT_UNKNOWN_RETRY_MINUTES,
+        typo_suggestions: values.typo_suggestions ?? true,
+        disposable_check: values.disposable_check ?? true
+      }
+
+      const integrationData: Integration = {
+        id: integration?.id || `int_${Date.now()}`,
+        name: filled(values.name) ?? DEFAULT_NAME,
+        type: 'email_validation',
+        email_validation_settings: settings,
+        created_at: integration?.created_at || new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }
+
+      await onSave(integrationData)
+    } catch (error) {
+      console.error('Failed to save email validation integration:', error)
+      message.error(t`Failed to save integration`)
+    }
+  }
+
+  const handleTestConnection = async () => {
+    if (!isOwner) return
+
+    // The same checks as Save, for the three fields the test reads: a test that the server would
+    // answer with a 400 or with a refused token it was always going to send is not worth a probe.
+    try {
+      await form.validateFields([...CONNECTION_FIELDS])
+    } catch {
+      return
+    }
+
+    const values = form.getFieldsValue([...CONNECTION_FIELDS])
+    const endpoint = filled(values.endpoint_url)
+    const clientId = filled(values.access_client_id)
+    const secret = filled(values.access_client_secret)
+
+    // What was typed is sent as typed; whatever is blank falls back, on the server, to the stored
+    // integration, so the stored secret never has to reach the browser to be tested.
+    const request: TestEmailValidationRequest = {
+      workspace_id: workspace.id,
+      ...(integration ? { integration_id: integration.id } : {}),
+      ...(endpoint ? { endpoint_url: endpoint } : {}),
+      ...(clientId ? { access_client_id: clientId } : {}),
+      ...(secret ? { access_client_secret: secret } : {})
+    }
+
+    setTest({ kind: 'running' })
+    try {
+      setTest({ kind: 'result', result: await testEmailValidationConnection(request) })
+    } catch (error) {
+      // The request itself failed (no answer, a session that ended, a refusal of the route):
+      // the server's own verdicts, even the bad ones, come back as a result above.
+      setTest({
+        kind: 'error',
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : t`The connection test could not be run`
+      })
+    }
+  }
+
+  const statusWord = (status: string | undefined): string => {
+    switch (status) {
+      case 'safe':
+        return t`safe`
+      case 'risky':
+        return t`risky`
+      case 'invalid':
+        return t`invalid`
+      case 'unknown':
+        return t`unknown`
+      default:
+        return status || t`unknown`
+    }
+  }
+
+  const renderTestOutcome = (): React.ReactNode => {
+    if (test.kind === 'error') {
+      return <Alert type="error" showIcon title={test.message} className="mt-3" />
+    }
+    if (test.kind !== 'result') return null
+
+    const { result } = test
+    const address = result.test_address
+    if (result.reachable) {
+      const status = statusWord(result.status)
+      const version = result.reacher_version
+      return (
+        <Alert
+          type="success"
+          showIcon
+          title={t`Reachable. Test address: ${address} is ${status}`}
+          description={version ? t`Probe version: ${version}` : undefined}
+          className="mt-3"
+        />
+      )
+    }
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title={result.error || t`The connection test failed`}
+        description={address ? t`Test address: ${address}` : undefined}
+        className="mt-3"
+      />
+    )
+  }
+
+  const testing = test.kind === 'running'
+
+  return (
+    <Form<FormValues>
+      form={form}
+      layout="vertical"
+      onFinish={handleSave}
+      disabled={!isOwner}
+      onValuesChange={(changed) => {
+        // An answer about the endpoint and token that were typed says nothing about new ones.
+        if (CONNECTION_FIELDS.some((field) => field in changed)) {
+          setTest((current) => (current.kind === 'running' ? current : { kind: 'idle' }))
+        }
+      }}
+    >
+      <Form.Item
+        label={t`Integration Name`}
+        name="name"
+        rules={[{ required: true, message: t`Please enter integration name` }]}
+      >
+        <Input placeholder={t`Email validation`} />
+      </Form.Item>
+
+      <Form.Item
+        label={t`Endpoint URL`}
+        name="endpoint_url"
+        rules={[
+          { required: true, whitespace: true, message: t`Please enter the endpoint URL` },
+          {
+            // Whitespace around it is allowed: it is trimmed on the way out, as the server does.
+            pattern: /^\s*https?:\/\/\S+\s*$/i,
+            message: t`The endpoint URL must start with http:// or https://`
+          }
+        ]}
+      >
+        <Input placeholder="https://validator-api.brgdesk.com" />
+      </Form.Item>
+
+      <Form.Item
+        label={t`Cloudflare Access client id`}
+        name="access_client_id"
+        rules={[
+          {
+            validator: (_rule, value?: string) => {
+              if (!filled(value) && filled(form.getFieldValue('access_client_secret'))) {
+                return Promise.reject(new Error(t`Enter the client id that goes with this secret`))
+              }
+              return Promise.resolve()
+            }
+          }
+        ]}
+      >
+        <Input autoComplete="off" />
+      </Form.Item>
+
+      <Form.Item
+        label={t`Cloudflare Access client secret`}
+        name="access_client_secret"
+        extra={
+          hasStoredSecret
+            ? t`Leave blank to keep the stored secret`
+            : t`Leave the client id and the secret blank if the endpoint is not behind Cloudflare Access`
+        }
+        rules={[
+          {
+            validator: (_rule, value?: string) => {
+              const id = filled(form.getFieldValue('access_client_id'))
+              if (!id || filled(value)) return Promise.resolve()
+              // Blank keeps the stored secret, which belongs to the stored client id only: a
+              // different id with no secret typed would go out with the old token's secret.
+              if (hasStoredSecret && id === storedClientId) return Promise.resolve()
+              return Promise.reject(new Error(t`Enter the secret that goes with this client id`))
+            }
+          }
+        ]}
+      >
+        <Input.Password
+          autoComplete="new-password"
+          placeholder={secretHint ? `••••••••${secretHint}` : undefined}
+        />
+      </Form.Item>
+
+      {isOwner && (
+        <div className="mb-6">
+          <Button onClick={handleTestConnection} loading={testing}>
+            {testing
+              ? t`Testing the connection: a probe can take up to 90 seconds`
+              : t`Test connection`}
+          </Button>
+          <div aria-live="polite">{renderTestOutcome()}</div>
+        </div>
+      )}
+
+      <Form.Item label={t`Enabled`} name="enabled" valuePropName="checked">
+        <Switch />
+      </Form.Item>
+
+      <Form.Item
+        label={t`Pace per minute`}
+        name="pace_per_minute"
+        extra={t`Probes started per minute, one at a time (1 to 60)`}
+        rules={[{ required: true, message: t`Please enter a number` }]}
+      >
+        <InputNumber min={1} max={MAX_PACE_PER_MINUTE} precision={0} style={{ width: 160 }} />
+      </Form.Item>
+
+      <Form.Item
+        label={t`Daily cap`}
+        name="daily_cap"
+        extra={t`Probes started per day. 0 means only the pace limits`}
+        rules={[{ required: true, message: t`Please enter a number` }]}
+      >
+        <InputNumber min={0} max={MAX_DAILY_CAP} precision={0} style={{ width: 160 }} />
+      </Form.Item>
+
+      <Form.Item
+        label={t`Retry delay for unknown results, in minutes`}
+        name="unknown_retry_minutes"
+        extra={t`An address the probe could not judge is tried once more after this long (30 to 1440)`}
+        rules={[{ required: true, message: t`Please enter a number` }]}
+      >
+        <InputNumber
+          min={DEFAULT_UNKNOWN_RETRY_MINUTES}
+          max={MAX_UNKNOWN_RETRY_MINUTES}
+          precision={0}
+          style={{ width: 160 }}
+        />
+      </Form.Item>
+
+      <Form.Item label={t`Typo suggestions`} name="typo_suggestions" valuePropName="checked">
+        <Switch />
+      </Form.Item>
+
+      <Form.Item label={t`Disposable-domain check`} name="disposable_check" valuePropName="checked">
+        <Switch />
+      </Form.Item>
+
+      <Alert
+        title={t`What this does`}
+        description={t`Verified uploads and Check a list ask a mailbox probe about an address before the contact is inserted. With the integration switched off, verified uploads wait and nothing is inserted unchecked.`}
+        type="info"
+        showIcon
+        className="mt-4"
+      />
+    </Form>
+  )
+}

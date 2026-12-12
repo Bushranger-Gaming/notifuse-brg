@@ -388,6 +388,81 @@ func (in BounceInput) StoredReason() string {
 	return TruncateUTF8(fmt.Sprintf("%s %s %s", in.Type, in.Subtype, in.Diagnostic), 255)
 }
 
+// BounceCountsTowardSuppression says whether one stored bounce counts toward the
+// consecutive-soft-bounce threshold that suppresses an address: only a bounce whose class
+// suppresses the contact does — a bad-address bounce, or a reason nobody recognises — while a
+// sender-side rejection (a blocklist, a DMARC refusal, a refused sender address) and a content
+// rejection never do, whatever their number, because they are not about the mailbox. Such a
+// bounce also breaks no streak: the count's "consecutive" stays "since the last successful
+// delivery", the only reset a player's address knows. The count reads this at count time from
+// the stored reason, through the one classifier home, so the ingest's ruling and the count's
+// cannot disagree.
+func BounceCountsTowardSuppression(reason string) bool {
+	_, behaviour := ClassifyBounceReason(reason)
+	return behaviour.Suppress
+}
+
+// BounceInput is the classifier input of a stored bounce event: the event's own bounce
+// fields under the provider kind it is judged as. It is the one construction of that input —
+// the ingest classifies with it (applyStoredEvents), and the soft-bounce count classifies with
+// it too, so the two can never disagree about a bounce.
+func (event *InboundWebhookEvent) BounceInput(provider EmailProviderKind) BounceInput {
+	return BounceInput{
+		Provider:   provider,
+		Type:       event.BounceType,
+		Subtype:    event.BounceCategory,
+		Diagnostic: event.BounceDiagnostic,
+	}
+}
+
+// BounceStoredReason is the reason text of a stored bounce event: the same construction the
+// message stores (BounceInput.StoredReason of the event's own fields), so the soft-bounce
+// count classifies at count time exactly the text the ingest classified.
+func (event *InboundWebhookEvent) BounceStoredReason() string {
+	return event.BounceInput("").StoredReason()
+}
+
+// BounceProviderKind is the provider kind a stored bounce event of this source is classified
+// with. A built-in provider's webhook rows carry that provider's own source, one per provider
+// kind; every other source falls to SMTP. The delivery-events sync also stores its rows under
+// the sync provider's own name, and one of those names is a built-in source — ses — so the
+// source alone cannot tell a sync row from a webhook row: InboundWebhookEvent.BounceProviderKind
+// resolves that by the event's integration_id, and is what a stored row's bounce is judged with.
+func (source WebhookSource) BounceProviderKind() EmailProviderKind {
+	switch source {
+	case WebhookSourceSES:
+		return EmailProviderKindSES
+	case WebhookSourcePostmark:
+		return EmailProviderKindPostmark
+	case WebhookSourceMailgun:
+		return EmailProviderKindMailgun
+	case WebhookSourceSparkPost:
+		return EmailProviderKindSparkPost
+	case WebhookSourceMailjet:
+		return EmailProviderKindMailjet
+	case WebhookSourceSendGrid:
+		return EmailProviderKindSendGrid
+	default:
+		return EmailProviderKindSMTP
+	}
+}
+
+// BounceProviderKind is the provider kind this stored bounce event is classified with: the
+// kind its source maps to (WebhookSource.BounceProviderKind), unless the event came through
+// the delivery-events sync — IntegrationID carries WebhookIntegrationDeliveryEvents — in
+// which case SMTP, the kind that ingest applies its effects with, whatever the source names.
+// The integration_id is the only honest tell: the sync stores its rows under the provider's
+// own name, and ses is both a sync provider and the built-in SES webhook's source, so the
+// source alone would judge an ingested ses bounce as SES and read its ingest's
+// hardbounce/softbounce typing as the webhook's Transient/Permanent — a hard bounce would
+// land in the soft count.
+func (event *InboundWebhookEvent) BounceProviderKind() EmailProviderKind {
+	if event.IntegrationID == WebhookIntegrationDeliveryEvents {
+		return EmailProviderKindSMTP
+	}
+	return event.Source.BounceProviderKind()
+}
+
 // BounceVerdict is everything the code learns from one bounce event.
 type BounceVerdict struct {
 	// Classification is how permanent the bounce is, from the provider's own fields.

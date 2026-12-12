@@ -11,6 +11,11 @@ import type { SenderDomainView } from '../../services/api/senderDomains'
 
 i18n.loadAndActivate({ locale: 'en', messages: {} })
 
+// The page reads the workspace list for its timezone; no auth flows are under test here.
+vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [] })
+}))
+
 vi.mock('../../services/api/senderDomains', () => ({
   senderDomainService: {
     list: vi.fn(),

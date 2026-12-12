@@ -4,7 +4,7 @@ import { faBullseye, faChartLine } from '@fortawesome/free-solid-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { useLingui } from '@lingui/react/macro'
 import { useRouter } from '@tanstack/react-router'
-import { getBrowserTimezone } from '../../lib/timezoneNormalizer'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { Broadcast } from '../../services/api/broadcast'
 import { UserPermissions, Workspace } from '../../services/api/workspace'
 import {
@@ -72,7 +72,7 @@ export function BroadcastAnalyticsLinks({
           content,
           startedAt: broadcast.started_at,
           completedAt: broadcast.completed_at,
-          timezone: workspace.settings?.timezone || getBrowserTimezone() || 'UTC'
+          timezone: resolveWorkspaceTimezone(workspace.settings?.timezone)
         })
       : null
 

@@ -30,6 +30,12 @@ vi.mock('../templates/TemplateSelectorInput', () => ({
   )
 }))
 
+// The drawer's global-feed settings read the workspace list for their timezone; no auth
+// flows are under test here.
+vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [] })
+}))
+
 vi.mock('../../services/api/broadcast', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/api/broadcast')>()
   return {

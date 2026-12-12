@@ -1537,3 +1537,145 @@ describe('Integrations — a new email integration starts from the sending rules
   })
 
 })
+
+const emailValidationIntegration = {
+  id: 'int_ev_1',
+  name: 'Probe',
+  type: 'email_validation',
+  email_validation_settings: {
+    provider: 'reacher',
+    endpoint_url: 'https://validator-api.example.com',
+    access_client_id: 'cf-client-1',
+    enabled: true,
+    pace_per_minute: 6,
+    daily_cap: 0,
+    unknown_retry_minutes: 60
+  },
+  credential_hints: { 'email_validation.access_client_secret': 'wxyz' },
+  created_at: '2026-08-01T10:00:00Z',
+  updated_at: '2026-08-01T10:00:00Z'
+} as unknown as Integration
+
+describe('Integrations — email validation', () => {
+  it('offers email validation in the empty-state catalogue', async () => {
+    renderIntegrations()
+
+    expect(await screen.findByText('Email validation')).toBeInTheDocument()
+  })
+
+  it('offers it in the Add Integration dropdown while the workspace has none', async () => {
+    const user = userEvent.setup()
+    renderIntegrations({ integrations: [zapierIntegration] })
+
+    await user.click(screen.getByRole('button', { name: /Add Integration/ }))
+
+    expect(await screen.findByRole('menuitem', { name: /Email validation/ })).toBeInTheDocument()
+  })
+
+  it('leaves it out of the Add Integration dropdown once the workspace has one', async () => {
+    // One probe a workspace: the server refuses a second, so the console does not offer it.
+    const user = userEvent.setup()
+    renderIntegrations({ integrations: [emailValidationIntegration, zapierIntegration] })
+
+    await user.click(screen.getByRole('button', { name: /Add Integration/ }))
+
+    expect(await screen.findByRole('menuitem', { name: /Zapier/ })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /Email validation/ })).not.toBeInTheDocument()
+  })
+
+  it('renders the card with the endpoint, the status and the pace', async () => {
+    renderIntegrations({ integrations: [emailValidationIntegration] })
+
+    expect(await screen.findByText('Probe')).toBeInTheDocument()
+    expect(screen.getByText('https://validator-api.example.com')).toBeInTheDocument()
+    expect(screen.getByText('Enabled')).toBeInTheDocument()
+    expect(screen.getByText('Pace per minute').closest('tr')).toHaveTextContent('6')
+    expect(screen.getByText('Daily cap').closest('tr')).toHaveTextContent('No daily cap')
+    expect(screen.getByText('Cloudflare Access').closest('tr')).toHaveTextContent('Configured')
+  })
+
+  it('shows a disabled probe as disabled', async () => {
+    const disabled = {
+      ...emailValidationIntegration,
+      email_validation_settings: {
+        ...emailValidationIntegration.email_validation_settings,
+        enabled: false
+      }
+    } as Integration
+    renderIntegrations({ integrations: [disabled] })
+
+    expect(await screen.findByText('Disabled')).toBeInTheDocument()
+    expect(screen.queryByText('Enabled')).not.toBeInTheDocument()
+  })
+
+  it('falls back to the generic card when the record carries no settings', async () => {
+    const settingsless = { ...emailValidationIntegration, email_validation_settings: undefined }
+    renderIntegrations({ integrations: [settingsless as unknown as Integration] })
+
+    expect(await screen.findByText('Type: email_validation')).toBeInTheDocument()
+  })
+
+  it('shows a member the card without Edit or Delete', async () => {
+    const { container } = renderIntegrations({
+      integrations: [emailValidationIntegration],
+      isOwner: false
+    })
+
+    expect(await screen.findByText('https://validator-api.example.com')).toBeInTheDocument()
+    expect(container.querySelector('[data-icon="pen-to-square"]')).toBeNull()
+    expect(container.querySelector('[data-icon="trash-can"]')).toBeNull()
+  })
+
+  it('creates the integration from the empty-state catalogue and refreshes the workspace', async () => {
+    const user = userEvent.setup()
+    vi.mocked(workspaceService.createIntegration).mockResolvedValue({ integration_id: 'int_new' })
+    const { onSave } = renderIntegrations()
+
+    await user.click(await screen.findByText('Email validation'))
+    await user.type(await screen.findByLabelText('Endpoint URL'), 'https://validator-api.example.com')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(workspaceService.createIntegration).toHaveBeenCalledWith({
+        workspace_id: 'ws1',
+        name: 'Email validation',
+        type: 'email_validation',
+        email_validation_settings: {
+          endpoint_url: 'https://validator-api.example.com',
+          enabled: true,
+          pace_per_minute: 4,
+          daily_cap: 5000,
+          unknown_retry_minutes: 30,
+          typo_suggestions: true,
+          disposable_check: true
+        }
+      })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(workspaceService.get).toHaveBeenCalledWith('ws1')
+  })
+
+  it('updates the integration from its card, with no secret when none was typed', async () => {
+    const user = userEvent.setup()
+    vi.mocked(workspaceService.updateIntegration).mockResolvedValue({ status: 'success' })
+    const { container } = renderIntegrations({ integrations: [emailValidationIntegration] })
+
+    await user.click(
+      container.querySelector('[data-icon="pen-to-square"]')?.closest('button') as HTMLElement
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText('Endpoint URL')).toHaveValue('https://validator-api.example.com')
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1))
+    const request = vi.mocked(workspaceService.updateIntegration).mock.calls[0][0]
+    expect(request).toMatchObject({ workspace_id: 'ws1', integration_id: 'int_ev_1', name: 'Probe' })
+    expect(request.email_validation_settings).toMatchObject({
+      endpoint_url: 'https://validator-api.example.com',
+      access_client_id: 'cf-client-1',
+      pace_per_minute: 6
+    })
+    expect(request.email_validation_settings).not.toHaveProperty('access_client_secret')
+  })
+})
