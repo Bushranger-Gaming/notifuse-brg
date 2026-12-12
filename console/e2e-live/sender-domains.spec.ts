@@ -126,6 +126,8 @@ for (const viewport of WIDTHS) {
         const table = await page.locator('.ant-table-wrapper').boundingBox()
         expect(Math.abs(table!.width - (viewport.width - 500 - 48))).toBeLessThanOrEqual(4)
         // The pinned columns hide what scrolls behind them.
+        // Under the pointer too: antd repaints the cells of a hovered row.
+        await page.locator('tr.ant-table-row').first().hover()
         const pinned = await page
           .locator('.ant-table-cell-fix')
           .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor))
