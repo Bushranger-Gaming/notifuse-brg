@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/Notifuse/notifuse/config"
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
@@ -89,25 +90,13 @@ func v56WorkspaceStatements() []string {
 					AND conrelid = 'sender_domains'::regclass
 			) THEN
 				ALTER TABLE sender_domains ADD CONSTRAINT sender_domains_feedback_source_check
-					CHECK (feedback_source IS NULL OR feedback_source IN ('unione_events', 'provider_events', 'message_history'));
+					CHECK (feedback_source IS NULL OR feedback_source IN ('delivery_events', 'message_history'));
 			END IF;
 		END $$`,
 		v56SenderDomainLogDDL,
-		// A log table an earlier build of this migration made holds the three kinds only: the
-		// engine's choice of a feedback source is logged as a fourth.
-		`DO $$
-		BEGIN
-			IF EXISTS (
-				SELECT 1 FROM pg_constraint
-				WHERE conname = 'sender_domain_log_kind_check'
-					AND conrelid = 'sender_domain_log'::regclass
-					AND pg_get_constraintdef(oid) NOT LIKE '%feedback_source%'
-			) THEN
-				ALTER TABLE sender_domain_log DROP CONSTRAINT sender_domain_log_kind_check;
-				ALTER TABLE sender_domain_log ADD CONSTRAINT sender_domain_log_kind_check
-					CHECK (kind IN ('judgement', 'stop', 'resume', 'feedback_source'));
-			END IF;
-		END $$`,
+		// The delivery events of type "deferred" are kept for the warm-up and write no timeline
+		// entry. Only the function is replaced: the events table is not locked.
+		schema.TrackInboundWebhookEventChangesFunction(),
 	}
 }
 
@@ -117,7 +106,7 @@ func v56WorkspaceStatements() []string {
 const v56SenderDomainLogDDL = `CREATE TABLE IF NOT EXISTS sender_domain_log (
 			domain TEXT NOT NULL,
 			day DATE NOT NULL,
-			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume', 'feedback_source')),
+			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume')),
 			outcome TEXT NOT NULL DEFAULT '',
 			detail TEXT NOT NULL DEFAULT '',
 			day_before INTEGER,

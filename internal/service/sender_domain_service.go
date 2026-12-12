@@ -246,6 +246,17 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 			days, entries = read, log
 		}
 	}
+	// What arrived of the providers' results: the warm-up judges a domain's days by it.
+	var feedback map[string]domain.SenderFeedbackSeen
+	if s.warmupRepo != nil {
+		seen, err := s.warmupRepo.FeedbackSeen(ctx, workspaceID, now.Add(-domain.SenderResultsLookback), now)
+		if err != nil {
+			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).
+				Warn("Failed to read what delivery events arrived for the sender domains: the page shows none")
+		} else {
+			feedback = seen
+		}
+	}
 	logsByDomain := make(map[string][]domain.SenderDomainLogEntry)
 	for _, entry := range entries {
 		logsByDomain[entry.Domain] = append(logsByDomain[entry.Domain], entry)
@@ -278,7 +289,11 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 		if view.WarmupEnabled {
 			growth := view.SenderDomain.NextGrowthPct()
 			view.NextGrowthPct = &growth
-			view.FeedbackMissing = view.FeedbackSource == nil || *view.FeedbackSource == ""
+		}
+		if feedback != nil {
+			seen := feedback[view.Domain]
+			view.Feedback = &seen
+			view.FeedbackMissing = seen.Missing() && view.FeedbackSourceName() == domain.SenderFeedbackDeliveryEvents
 		}
 		var used []domain.EmailProvider
 		for _, use := range view.Integrations {

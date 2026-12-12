@@ -105,7 +105,7 @@ type warmupRig struct {
 // setSkipPlatforms saves the platforms the 5% stop leaves out, as an owner's save would.
 func (r *warmupRig) setSkipPlatforms(platforms []string) {
 	r.t.Helper()
-	rules := domain.DefaultSendingRules()
+	rules := r.rules.Clone()
 	rules.BounceStopSkipPlatforms = platforms
 	r.rules = &rules
 }
@@ -113,7 +113,7 @@ func (r *warmupRig) setSkipPlatforms(platforms []string) {
 // setReset saves a new sending day reset at `now`, as workspaces.updateSendingRules does.
 func (r *warmupRig) setReset(reset string, now time.Time) {
 	r.t.Helper()
-	next := domain.DefaultSendingRules()
+	next := r.rules.Clone()
 	next.SendingDayResetUTC = reset
 	saved, err := r.rules.WithChange(next, now)
 	require.NoError(r.t, err)
@@ -126,6 +126,9 @@ func newWarmupRig(t *testing.T) *warmupRig {
 	repo := NewSenderWarmupRepository(domains.workspaceRepo)
 	log := newRecordingLogger()
 	defaults := domain.DefaultSendingRules()
+	// These tests count in plain UTC days; the default day, from 22:00 UTC, has its own
+	// (TestWarmTheFirstDayOnTheEngine).
+	defaults.SendingDayResetUTC = "00:00"
 	rig := &warmupRig{
 		t: t, db: db, domains: domains, repo: repo, log: log, rules: &defaults,
 		engine: service.NewSenderWarmupEngine(domains.workspaceRepo, domains, repo, log),
@@ -269,24 +272,22 @@ func (r *warmupRig) sendsReported(name string, n, bounced int, sentAt time.Time,
 	}
 }
 
-func (r *warmupRig) createEventTables() {
+// event writes one delivery event about a message, as the intake stores it.
+func (r *warmupRig) event(messageID, kind, answer string, at time.Time) {
 	r.t.Helper()
-	for _, ddl := range []string{
-		`CREATE TABLE unione_events (event_id TEXT, job_id TEXT, email TEXT, from_email TEXT, status TEXT,
-			destination_response TEXT, event_time TIMESTAMPTZ)`,
-		`CREATE TABLE provider_events (event_id TEXT, provider TEXT, message_ref TEXT, email TEXT, from_email TEXT, status TEXT,
-			destination_response TEXT, event_time TIMESTAMPTZ)`,
-	} {
-		_, err := r.db.Exec(ddl)
-		require.NoError(r.t, err)
-	}
+	_, err := r.db.Exec(`INSERT INTO inbound_webhook_events (id, type, source, integration_id, recipient_email, message_id,
+			timestamp, raw_payload, bounce_type, bounce_diagnostic, created_at)
+		VALUES (gen_random_uuid(), $1::text, 'unione', 'delivery-events', 'r@example.net', $2, $3, '{}',
+			CASE WHEN $1::text = 'bounce' THEN 'softbounce' END, $4, $3)`, kind, messageID, at, answer)
+	require.NoError(r.t, err)
 }
 
-func (r *warmupRig) unioneEvent(job, email, from, status, response string, at time.Time) {
+// sentMessage writes one message of the domain and answers its id.
+func (r *warmupRig) sentMessage(name string, at time.Time) string {
 	r.t.Helper()
-	_, err := r.db.Exec(`INSERT INTO unione_events (event_id, job_id, email, from_email, status, destination_response, event_time)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, uuid.New().String(), job, email, from, status, response, at)
-	require.NoError(r.t, err)
+	id := uuid.New().String()
+	r.insert(message{id: id, from: "news@" + name, sentAt: at})
+	return id
 }
 
 func intp(v int) *int           { return &v }
@@ -474,122 +475,173 @@ func TestWarmJudgementIsMadeOnceADayWithManyWorkers(t *testing.T) {
 }
 
 // The judgement reads deferrals and blocks from the domain's declared source only.
-func TestWarmFeedbackSourceIsTheDeclaredOne(t *testing.T) {
+func TestWarmFeedbackIsReadFromTheDeliveryEvents(t *testing.T) {
 	yesterday := utc(2026, 12, 11, 12, 0)
 	now := utc(2026, 12, 12, 0, 20)
 	name := "mail.example.com"
 	from := "news@" + name
+	// day 5, and no source named: the delivery events.
+	warming := func(req *domain.UpdateSenderDomainRequest) {
+		warmingFromMessageHistory(5)(req)
+		req.FeedbackSource = nil
+	}
 
-	t.Run("a declared event source with no rows on a day with sends can't tell: hold, never clean", func(t *testing.T) {
+	t.Run("no event at all on a day with sends can't tell: hold, never clean", func(t *testing.T) {
 		rig := newWarmupRig(t)
-		rig.createEventTables()
-		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
-			warmingFromMessageHistory(5)(req)
-			req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents)
-		})
-		rig.sends(name, 100, 0, yesterday)
+		rig.setUp(name, warming)
+		rig.sends(name, 700, 0, yesterday)
 
 		rig.run(now)
 
 		record := rig.record(name)
 		assert.Equal(t, 5, *record.WarmupDay)
 		assert.Equal(t, domain.SenderWarmupStatusHeld, *record.WarmupStatus)
-		assert.Contains(t, *record.LastReason, "health unreadable: no delivery feedback reached unione_events for 100 sends")
+		assert.Contains(t, *record.LastReason, "health unreadable: no delivery feedback arrived for 700 sends")
 	})
 
-	t.Run("the same day with the source alive grows, and a deferral retried eight times is one message", func(t *testing.T) {
+	t.Run("another domain's events, and those about another day's messages, are no news of this day", func(t *testing.T) {
 		rig := newWarmupRig(t)
-		rig.createEventTables()
-		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
-			warmingFromMessageHistory(5)(req)
-			req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents)
-		})
+		rig.setUp(name, warming)
 		rig.sends(name, 700, 0, yesterday)
-		rig.unioneEvent("job-0", "a@example.net", from, "delivered", "", yesterday)
+		rig.event(rig.sentMessage("other.example.org", yesterday), "delivered", "", yesterday)
+		rig.event(rig.sentMessage(name, yesterday.Add(-24*time.Hour)), "delivered", "", yesterday)
+
+		rig.run(now)
+
+		assert.Contains(t, *rig.record(name).LastReason, "no delivery feedback arrived for 700 sends")
+	})
+
+	t.Run("the same day with events arriving grows, and a deferral retried eight times is one message", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warming)
+		rig.sends(name, 698, 0, yesterday)
+		rig.event(rig.sentMessage(name, yesterday), "delivered", "", yesterday)
+		retried := rig.sentMessage(name, yesterday)
 		for retry := 0; retry < 8; retry++ {
-			rig.unioneEvent("job-1", "b@example.net", from, "deferred", "421 4.7.0 try later", yesterday.Add(time.Duration(retry)*time.Minute))
+			rig.event(retried, "deferred", "421 4.7.0 try later", yesterday.Add(time.Duration(retry)*time.Minute))
 		}
 
 		rig.run(now)
 
 		record := rig.record(name)
-		assert.Equal(t, 6, *record.WarmupDay, "8 events of one message are 1% deferred, a clean day")
-		assert.Contains(t, *record.LastReason, "1% deferred")
+		assert.Equal(t, 6, *record.WarmupDay, "8 events of one message are one deferral, a clean day")
+		feedback, err := rig.repo.Feedback(context.Background(), senderDomainPGWorkspace, name, domain.SenderFeedbackDeliveryEvents, utc(2026, 12, 11, 0, 0), utc(2026, 12, 12, 0, 0))
+		require.NoError(t, err)
+		assert.Equal(t, domain.SenderDayFeedback{Deferred: 1, Rows: 9}, feedback)
 	})
 
-	t.Run("deferrals are read from the declared source only: message_history's failed sends do not count against unione_events", func(t *testing.T) {
+	t.Run("a tenth put off is a bad day, also the soft bounces whose answer is a not-now", func(t *testing.T) {
 		rig := newWarmupRig(t)
-		rig.createEventTables()
-		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
-			warmingFromMessageHistory(5)(req)
-			req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents)
-		})
+		rig.setUp(name, warming)
+		rig.sends(name, 60, 0, yesterday)
+		for i := 0; i < 20; i++ {
+			rig.event(rig.sentMessage(name, yesterday), "deferred", "451 try again", yesterday)
+			rig.event(rig.sentMessage(name, yesterday), "bounce", "err_will_retry: 452 4.3.1 no room now", yesterday)
+		}
+
+		rig.run(now)
+
+		record := rig.record(name)
+		assert.Equal(t, 916, record.EffectiveDailyCap(), "1221 cut 25%")
+		assert.Contains(t, *record.LastReason, "40% deferrals")
+	})
+
+	t.Run("a message that hard bounced in the end is a bounce, not a deferral too", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		at := yesterday.Add(time.Hour)
+		rig.insert(message{id: "m-1", from: from, sentAt: yesterday, bouncedAt: &at})
+		rig.event("m-1", "bounce", "451 try again", yesterday)
+		feedback, err := rig.repo.Feedback(context.Background(), senderDomainPGWorkspace, name, domain.SenderFeedbackDeliveryEvents, utc(2026, 12, 11, 0, 0), utc(2026, 12, 12, 0, 0))
+		require.NoError(t, err)
+		assert.Equal(t, domain.SenderDayFeedback{Rows: 1}, feedback)
+	})
+
+	t.Run("an event that arrives after the reset is the day's its message was sent on", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		id := rig.sentMessage(name, utc(2026, 12, 11, 23, 59))
+		rig.event(id, "deferred", "421 4.7.0 try later", utc(2026, 12, 12, 0, 10))
+		day := func(d int) domain.SenderDayFeedback {
+			feedback, err := rig.repo.Feedback(context.Background(), senderDomainPGWorkspace, name, domain.SenderFeedbackDeliveryEvents, utc(2026, 12, d, 0, 0), utc(2026, 12, d+1, 0, 0))
+			require.NoError(t, err)
+			return feedback
+		}
+		assert.Equal(t, 1, day(11).Deferred)
+		assert.Equal(t, 0, day(12).Rows)
+	})
+
+	t.Run("our own failed sends do not count against the delivery events", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warming)
 		for i := 0; i < 700; i++ {
 			rig.insert(message{from: from, sentAt: yesterday.Add(time.Duration(i) * time.Second), failed: i < 40, statusInfo: "451 4.7.1 try again later"})
 		}
-		rig.unioneEvent("job-0", "a@example.net", from, "delivered", "", yesterday)
+		rig.event(rig.sentMessage(name, yesterday), "delivered", "", yesterday)
 
 		rig.run(now)
 
 		assert.Equal(t, 6, *rig.record(name).WarmupDay, "40 failed 4xx sends in message_history are not this domain's source")
 	})
 
-	t.Run("and a message_history source reads those failed sends, and ignores event tables", func(t *testing.T) {
+	t.Run("and a message_history source reads those failed sends, and ignores the events", func(t *testing.T) {
 		rig := newWarmupRig(t)
-		rig.createEventTables()
 		rig.setUp(name, warmingFromMessageHistory(5))
-		for i := 0; i < 100; i++ {
+		for i := 0; i < 99; i++ {
 			rig.insert(message{from: from, sentAt: yesterday.Add(time.Duration(i) * time.Second), failed: i < 40, statusInfo: "451 4.7.1 try again later"})
 		}
-		rig.unioneEvent("job-0", "a@example.net", from, "delivered", "", yesterday)
+		rig.event(rig.sentMessage(name, yesterday), "delivered", "", yesterday)
 
 		rig.run(now)
 
 		record := rig.record(name)
-		assert.Equal(t, 6, *record.WarmupDay, "40% deferred is a bad day: the day moves on, the limit is cut")
 		assert.Equal(t, 916, record.EffectiveDailyCap(), "1221 cut 25%")
 		assert.Contains(t, *record.LastReason, "40% deferrals")
 	})
 
-	t.Run("block codes are read from the source: one message with 4.7.650 is not a clean day", func(t *testing.T) {
-		rig := newWarmupRig(t)
-		rig.createEventTables()
-		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
-			warmingFromMessageHistory(5)(req)
-			req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents)
-		})
-		rig.sends(name, 100, 0, yesterday)
-		rig.unioneEvent("job-0", "a@example.net", from, "delivered", "", yesterday)
-		rig.unioneEvent("job-1", "b@example.net", from, "soft_bounced", "550 5.7.26 unauthenticated sender", yesterday)
+	t.Run("one message answered with a block code is not a clean day", func(t *testing.T) {
+		for _, kind := range []string{"bounce", "deferred"} {
+			rig := newWarmupRig(t)
+			rig.setUp(name, warming)
+			rig.sends(name, 99, 0, yesterday)
+			rig.event(rig.sentMessage(name, yesterday), kind, "550 5.7.26 unauthenticated sender", yesterday)
 
-		rig.run(now)
+			rig.run(now)
 
-		record := rig.record(name)
-		assert.Equal(t, 5, *record.WarmupDay)
-		assert.Contains(t, *record.LastReason, "1 block-code message (clean needs zero)")
+			record := rig.record(name)
+			assert.Equal(t, 5, *record.WarmupDay, kind)
+			assert.Contains(t, *record.LastReason, "1 block-code message (clean needs zero)", kind)
+		}
 	})
+}
 
-	t.Run("no feedback source declared, or a table that is not there, holds", func(t *testing.T) {
-		rig := newWarmupRig(t)
-		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
-			warmingFromMessageHistory(5)(req)
-			req.FeedbackSource = nil
-		})
-		rig.sends(name, 100, 0, yesterday)
-		rig.run(now)
-		assert.Equal(t, 5, *rig.record(name).WarmupDay)
-		assert.Contains(t, *rig.record(name).LastReason, "no feedback source is declared")
+// What arrived in the last days, for the page and the check before a release.
+func TestWarmFeedbackSeenCountsMessagesPerDomain(t *testing.T) {
+	rig := newWarmupRig(t)
+	at := utc(2026, 12, 11, 12, 0)
+	rig.sends("quiet.example.org", 3, 0, at)
+	both := rig.sentMessage("mail.example.com", at)
+	rig.event(both, "deferred", "421 later", at.Add(time.Minute))
+	rig.event(both, "deferred", "421 later", at.Add(2*time.Minute))
+	rig.event(both, "delivered", "", at.Add(time.Hour))
+	rig.event(rig.sentMessage("mail.example.com", at), "bounce", "452 full", at)
+	rig.sentMessage("mail.example.com", at)
+	rig.event(rig.sentMessage("mail.example.com", at.Add(-96*time.Hour)), "delivered", "", at)
+	rig.insert(message{from: "news@mail.example.com", sentAt: at, failed: true}) // never went out
 
-		other := newWarmupRig(t) // an event source declared, and no such table in the database
-		other.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
-			warmingFromMessageHistory(5)(req)
-			req.FeedbackSource = strp(domain.SenderFeedbackProviderEvents)
-		})
-		other.sends(name, 100, 0, yesterday)
-		other.run(now)
-		assert.Equal(t, 5, *other.record(name).WarmupDay)
-		assert.Contains(t, *other.record(name).LastReason, "provider_events feedback could not be read")
-	})
+	seen, err := rig.repo.FeedbackSeen(context.Background(), senderDomainPGWorkspace, at.Add(-72*time.Hour), at.Add(24*time.Hour))
+	require.NoError(t, err)
+
+	mail := seen["mail.example.com"]
+	require.NotNil(t, mail.LastEventAt)
+	assert.True(t, mail.LastEventAt.Equal(at.Add(time.Hour)))
+	require.NotNil(t, mail.LastSentAt)
+	assert.True(t, mail.LastSentAt.Equal(at))
+	mail.LastEventAt, mail.LastSentAt = nil, nil
+	assert.Equal(t, domain.SenderFeedbackSeen{Sent: 3, Reported: 2, Delivered: 1, Bounced: 1, Deferred: 1}, mail)
+	assert.False(t, mail.Missing())
+	assert.Equal(t, 3, seen["quiet.example.org"].Sent)
+	assert.Nil(t, seen["quiet.example.org"].LastEventAt)
+	assert.True(t, seen["quiet.example.org"].Missing())
+	assert.False(t, seen["nothing.example.org"].Missing(), "a domain that sent nothing misses nothing")
 }
 
 // The day is a domain's own messages: a message with no From address is no domain's, and never

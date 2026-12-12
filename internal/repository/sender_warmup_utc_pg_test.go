@@ -505,3 +505,51 @@ func TestWarmDailyCapsAnswersTheEffectiveCap(t *testing.T) {
 		assert.Equal(t, rig.record(name).EffectiveDailyCap(), cap, "%s: SQL and EffectiveDailyCap agree", name)
 	}
 }
+
+// The box's own gate counted its day from 00:00 UTC; the engine's day runs from 22:00 UTC (08:00 in
+// Brisbane) from its very first pass, with no change of the reset to settle. On the day of the
+// switch no sender gets a second full limit, and none loses what it bounced before.
+func TestWarmTheFirstDayOnTheEngine(t *testing.T) {
+	name := "mail.example.com"
+	setUp := func(t *testing.T) *warmupRig {
+		rig := newWarmupRig(t)
+		rules := domain.DefaultSendingRules()
+		rig.rules = &rules
+		require.Equal(t, "22:00", rules.SendingDayResetUTC)
+		return rig
+	}
+
+	t.Run("what bounced before the engine started still stops the domain, until 22:00 UTC", func(t *testing.T) {
+		rig := setUp(t)
+		rig.setUp(name, warmingFromMessageHistory(5))
+		// Sent before the release, the first of it before midnight: 60 of the evening, 60 of the morning.
+		rig.sends(name, 60, 3, dec(11, 22, 30, 0))
+		rig.sends(name, 60, 3, dec(12, 9, 0, 0))
+
+		rig.run(dec(12, 14, 0, 0)) // the engine's first pass
+
+		assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "6 of 120: neither half alone would be 5% of 100")
+		rig.run(dec(12, 21, 59, 59))
+		assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
+		rig.run(dec(12, 22, 0, 0))
+		assert.Equal(t, domain.SenderDomainStateActive, rig.stateOf0(name))
+		assert.Equal(t, 916, rig.record(name).EffectiveDailyCap(), "a bad day: 1221 cut 25%")
+	})
+
+	t.Run("the limit counts 24 hours back, whenever the day turns", func(t *testing.T) {
+		rig := setUp(t)
+		rig.setUp(name, warmingFromMessageHistory(1))
+		rig.spread(name, 480, dec(12, 1, 0, 0), dec(12, 13, 0, 0))
+		room := func(now time.Time) int {
+			counts, err := rig.domains.SendCountsSince(context.Background(), senderDomainPGWorkspace, []string{name}, now.Add(-24*time.Hour))
+			require.NoError(t, err)
+			return rig.record(name).EffectiveDailyCap() - counts[name]
+		}
+		rig.run(dec(12, 14, 0, 0))
+		assert.Equal(t, 20, room(dec(12, 14, 0, 0)))
+		rig.run(dec(12, 22, 5, 0))
+		grown := rig.record(name).EffectiveDailyCap()
+		assert.Equal(t, 625, grown, "a clean day that used its limit")
+		assert.Equal(t, 625-480, room(dec(12, 22, 5, 0)), "the new day does not bring a second full limit")
+	})
+}

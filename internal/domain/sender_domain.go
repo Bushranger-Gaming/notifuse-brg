@@ -171,7 +171,7 @@ type SenderDomain struct {
 	// it is used or shown.
 	WarmupCap *float64 `json:"warmup_cap,omitempty"`
 	// FeedbackSource is where the day's deferrals and block codes are read from: one of
-	// SenderFeedbackSources. Nil means none is declared, and a day cannot be judged.
+	// SenderFeedbackSources. Nil is delivery_events (FeedbackSourceName).
 	FeedbackSource *string `json:"feedback_source,omitempty"`
 	// BounceStopEnabled is the domain's own word on the 5% stop: true (it applies), false (it
 	// never applies, also when the workspace stops all sender domains) or null, which follows
@@ -339,9 +339,13 @@ type SenderDomainView struct {
 	// hard bounces, the rate it reads, and what it leaves out. Absent when the day could not be
 	// read; SentToday and HardBouncedToday stay all mail whatever this says.
 	BounceStopToday *SenderBounceStopToday `json:"bounce_stop_today,omitempty"`
-	// FeedbackMissing is true for a warming domain that has no feedback source and none the
-	// engine could find in its events of the last 14 days: its days are held until a person
-	// names one or events arrive.
+	// Feedback is what the delivery events say of the domain's messages of the last three days.
+	// Absent when it could not be read. It is there for every domain, also before its warm-up is
+	// switched on: the check before a release reads it.
+	Feedback *SenderFeedbackSeen `json:"feedback,omitempty"`
+	// FeedbackMissing is true when the domain sent mail in the last three days and not one
+	// delivery event about it arrived, while its days are read from the delivery events: with the
+	// warm-up on every such day is held, the limit never grows.
 	FeedbackMissing bool `json:"feedback_missing"`
 	// SentToday and HardBouncedToday are the numbers behind that rate: the messages sent on
 	// the current sending day and how many of them hard bounced, read with the rate in one

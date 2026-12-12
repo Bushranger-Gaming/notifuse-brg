@@ -417,10 +417,9 @@ func TestWarmStopDayIsABadDayWhenTheFeedbackCannotBeRead(t *testing.T) {
 	yesterday := utc(2026, 12, 11, 12, 0)
 
 	rig := newWarmupRig(t)
-	rig.createEventTables()
 	rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
 		warmingFromMessageHistory(5)(req)
-		req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents) // and no event ever arrives
+		req.FeedbackSource = strp(domain.SenderFeedbackDeliveryEvents) // and no event ever arrives
 	})
 	rig.sends(name, 100, 6, yesterday)
 	rig.run(utc(2026, 12, 11, 13, 0))

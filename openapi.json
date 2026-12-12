@@ -15952,11 +15952,10 @@
           "feedback_source": {
             "type": "string",
             "enum": [
-              "unione_events",
-              "provider_events",
+              "delivery_events",
               "message_history"
             ],
-            "description": "Where the day's deferrals and block codes are read from when the warm-up judges it: the domain's declared source and no other. A domain with none declared cannot be judged, and its day holds. A declared event source that holds no row on a day with sends holds the day too."
+            "description": "Where the day's deferrals and block codes are read from when the warm-up judges it. `delivery_events` (also when absent): the workspace's own delivery events, which the providers' webhooks and `messages.ingestDeliveryEvents` fill, whichever provider sent. `message_history`: our own failed sends; a person chooses it, for they show no provider's deferrals. A day with sends and not one delivery event is held: no news is not a clean day."
           },
           "bounce_stop_enabled": {
             "type": "boolean",
@@ -16157,7 +16156,41 @@
               },
               "feedback_missing": {
                 "type": "boolean",
-                "description": "True for a warming domain that has no feedback_source and none the engine could find: it looks, every pass, for where this domain's events of the last 14 days arrived (unione_events, then provider_events) and stores that one; with none found the days are held until a person names one or events arrive. It never falls back to message_history by itself."
+                "description": "True when the domain sent mail in the last three days and not one delivery event about it arrived, while its days are read from the delivery events: with the warm-up on, every such day is held and the limit never grows."
+              },
+              "feedback": {
+                "type": "object",
+                "description": "What the delivery events say of the messages the domain sent in the last three days. Every number counts messages, not events. There for every domain, also before its warm-up is switched on: the check before a release. Absent when it could not be read.",
+                "properties": {
+                  "sent": {
+                    "type": "integer",
+                    "description": "The messages that went out."
+                  },
+                  "reported": {
+                    "type": "integer",
+                    "description": "Those with at least one delivery event."
+                  },
+                  "delivered": {
+                    "type": "integer"
+                  },
+                  "bounced": {
+                    "type": "integer"
+                  },
+                  "deferred": {
+                    "type": "integer",
+                    "description": "Those a server put off at least once; a message put off and then delivered is in both."
+                  },
+                  "last_sent_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the newest of those messages was sent."
+                  },
+                  "last_event_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The newest of those events. Long before last_sent_at: they stopped arriving."
+                  }
+                }
               },
               "sent_today": {
                 "type": "integer",
@@ -16369,8 +16402,7 @@
           "feedback_source": {
             "type": "string",
             "enum": [
-              "unione_events",
-              "provider_events",
+              "delivery_events",
               "message_history"
             ]
           },
@@ -16454,9 +16486,9 @@
           "sending_day_reset_utc": {
             "type": "string",
             "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
-            "default": "00:00",
-            "example": "06:30",
-            "description": "The moment the sending day turns, \"HH:MM\" in UTC. It is UTC, never the workspace's time zone. The 5% stop, the bounce count behind it,\na warming sender domain's day number, its daily judgement, the half-used rule, the 14 days of history and the \"today\" of\n`senderDomains.list` all run on this one day, from one reset to the next; a stopped domain sends again at the reset, after the\nday that ended has been judged and the new limit set. The daily cap itself stays a sliding 24 hours.\nA change counts from the next reset of the one in force: the running day ends where it always would, so no day is judged twice,\nnone is skipped, and a running stop is not released early. A second change is refused until the first has taken over.\n"
+            "default": "22:00",
+            "example": "22:00",
+            "description": "The moment the sending day turns, \"HH:MM\" in UTC. It is UTC, never the workspace's time zone; the default is 08:00 in Brisbane. The 5% stop, the bounce count behind it,\na warming sender domain's day number, its daily judgement, the half-used rule, the 14 days of history and the \"today\" of\n`senderDomains.list` all run on this one day, from one reset to the next; a stopped domain sends again at the reset, after the\nday that ended has been judged and the new limit set. The daily cap itself stays a sliding 24 hours.\nA change counts from the next reset of the one in force: the running day ends where it always would, so no day is judged twice,\nnone is skipped, and a running stop is not released early. A second change is refused until the first has taken over.\n"
           },
           "bounce_stop_scope": {
             "type": "string",

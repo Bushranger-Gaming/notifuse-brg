@@ -157,6 +157,6 @@ func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
 	// The feedback source is held to its three words.
 	_, err = db.ExecContext(ctx, `UPDATE sender_domains SET feedback_source = 'a csv' WHERE domain = 'plain.example.com'`)
 	assert.Error(t, err)
-	_, err = db.ExecContext(ctx, `UPDATE sender_domains SET feedback_source = 'unione_events' WHERE domain = 'plain.example.com'`)
+	_, err = db.ExecContext(ctx, `UPDATE sender_domains SET feedback_source = 'delivery_events' WHERE domain = 'plain.example.com'`)
 	assert.NoError(t, err)
 }

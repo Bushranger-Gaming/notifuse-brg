@@ -157,10 +157,10 @@ SendingRules:
     sending_day_reset_utc:
       type: string
       pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-      default: "00:00"
-      example: "06:30"
+      default: "22:00"
+      example: "22:00"
       description: |
-        The moment the sending day turns, "HH:MM" in UTC. It is UTC, never the workspace's time zone. The 5% stop, the bounce count behind it,
+        The moment the sending day turns, "HH:MM" in UTC. It is UTC, never the workspace's time zone; the default is 08:00 in Brisbane. The 5% stop, the bounce count behind it,
         a warming sender domain's day number, its daily judgement, the half-used rule, the 14 days of history and the "today" of
         `senderDomains.list` all run on this one day, from one reset to the next; a stopped domain sends again at the reset, after the
         day that ended has been judged and the new limit set. The daily cap itself stays a sliding 24 hours.

@@ -242,10 +242,10 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		assert.Equal(t, "06:30", answer.SendingDayResetUTC)
 		change := updated.Settings.SendingRules.SendingDayResetChange
 		require.NotNil(t, change)
-		assert.Equal(t, "00:00", change.PreviousUTC)
+		assert.Equal(t, "22:00", change.PreviousUTC)
 		assert.True(t, change.EffectiveFrom.After(before), "from the next reset, not from now")
 		assert.False(t, change.EffectiveFrom.After(before.Add(24*time.Hour+time.Minute)))
-		assert.Equal(t, 0, change.EffectiveFrom.Hour()+change.EffectiveFrom.Minute(), "the next reset of the old 00:00")
+		assert.Equal(t, "22:00", change.EffectiveFrom.Format("15:04"), "the next reset of the old 22:00")
 	})
 
 	t.Run("a second change while the first is still taking over is refused", func(t *testing.T) {

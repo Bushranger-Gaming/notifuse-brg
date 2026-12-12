@@ -32,7 +32,7 @@ const defaultSendingRulesJSON = `{
 			"group_limits": {"gmail": 15, "microsoft": 20, "yahoo": 10, "apple": 20, "other": 50}
 		}
 	},
-	"sending_day_reset_utc": "00:00",
+	"sending_day_reset_utc": "22:00",
 	"bounce_stop_scope": "all",
 	"bounce_stop_skip_platforms": [],
 	"cancel_on_release": {"rules": [

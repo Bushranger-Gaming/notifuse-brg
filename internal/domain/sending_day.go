@@ -8,19 +8,25 @@ import (
 // The sending day. The 5% stop, the bounce count behind it, a warming domain's day number, its
 // judgement, the half-used rule, the page's history and the API's "today" all run on ONE day: from
 // the workspace's reset time to the next. The reset is `sending_day_reset_utc` in the sending
-// rules, "HH:MM" in UTC, 00:00 by default; it is never the workspace's time zone.
+// rules, "HH:MM" in UTC, 22:00 by default (08:00 in Brisbane, which has no summer time: Adrian,
+// 12 Dec 2026); it is never the workspace's time zone.
 //
 // The daily cap itself is not part of this: it stays v52's sliding 24 hours.
 
-// SendingDayResetDefaultUTC is the moment the sending day turns by default: midnight UTC.
-const SendingDayResetDefaultUTC = "00:00"
+// SendingDayResetDefaultUTC is the moment the sending day turns by default: 08:00 in Brisbane. It
+// is the default, and not a change somebody saves, so that no workspace lives through the long
+// first day a change of the reset brings (firstDayEnd).
+const SendingDayResetDefaultUTC = "22:00"
+
+// sendingDayResetDefault is the same moment as the offset from UTC midnight.
+const sendingDayResetDefault = 22 * time.Hour
 
 // ParseSendingDayResetUTC reads the reset time, "HH:MM" in UTC, as the offset from UTC
 // midnight the day begins at. An empty value is the default; anything but two digits, a colon
 // and two digits that make a real time of day is refused.
 func ParseSendingDayResetUTC(v string) (time.Duration, error) {
 	if v == "" {
-		return 0, nil
+		return sendingDayResetDefault, nil
 	}
 	if len(v) != 5 || v[2] != ':' {
 		return 0, fmt.Errorf("must be HH:MM (UTC), for example 06:30")
@@ -65,7 +71,7 @@ type SendingDaySchedule struct {
 func (r SendingRules) SendingDay() SendingDaySchedule {
 	reset, err := ParseSendingDayResetUTC(r.SendingDayResetUTC)
 	if err != nil {
-		reset = 0
+		reset = sendingDayResetDefault
 	}
 	schedule := SendingDaySchedule{Reset: reset}
 	if r.SendingDayResetChange != nil {

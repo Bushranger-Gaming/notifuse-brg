@@ -178,10 +178,10 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 			assert.Contains(t, rec.Body.String(), "sending_day_reset_utc", bad)
 		}
 
-		// Left out, it is the default: 00:00.
+		// Left out, it is the default: 22:00.
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
 			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
-				assert.Equal(t, "00:00", rules.SendingDayResetUTC)
+				assert.Equal(t, "22:00", rules.SendingDayResetUTC)
 				return rules, nil
 			})
 		rec = httptest.NewRecorder()

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ func utcAt(month time.Month, day, hour, minute, second int) time.Time {
 }
 
 func TestSendingDayIsTheUTCDay(t *testing.T) {
-	schedule := DefaultSendingRules().SendingDay()
+	schedule := utcDayRules().SendingDay()
 	cases := []struct {
 		at    time.Time
 		start time.Time
@@ -33,7 +34,7 @@ func TestSendingDayIsTheUTCDay(t *testing.T) {
 }
 
 func TestSendingDayResetTime(t *testing.T) {
-	rules := DefaultSendingRules()
+	rules := utcDayRules()
 	rules.SendingDayResetUTC = "06:30"
 	require.NoError(t, rules.Validate())
 	schedule := rules.SendingDay()
@@ -46,23 +47,23 @@ func TestSendingDayResetTime(t *testing.T) {
 
 func TestSendingDayResetValidation(t *testing.T) {
 	for _, good := range []string{"", "00:00", "06:30", "23:59"} {
-		rules := DefaultSendingRules()
+		rules := utcDayRules()
 		rules.SendingDayResetUTC = good
 		assert.NoError(t, rules.Validate(), good)
 	}
 	for _, bad := range []string{"24:00", "6:30", "06:60", "0630", "midnight", "06:30:00", "6", "-1:00", "06:3"} {
-		rules := DefaultSendingRules()
+		rules := utcDayRules()
 		rules.SendingDayResetUTC = bad
 		assert.Error(t, rules.Validate(), bad)
 	}
-	assert.Equal(t, "00:00", DefaultSendingRules().SendingDayResetUTC)
+	assert.Equal(t, "22:00", DefaultSendingRules().SendingDayResetUTC, "08:00 in Brisbane")
 }
 
 // A change counts from the next reset: the running day ends where the OLD reset ends it, no day
 // is judged twice and none is skipped, and a day that is under way is never cut short.
 func TestSendingDayResetChangeCountsFromTheNextReset(t *testing.T) {
-	old := DefaultSendingRules()
-	next := DefaultSendingRules()
+	old := utcDayRules()
+	next := utcDayRules()
 	next.SendingDayResetUTC = "06:30"
 	now := utcAt(12, 12, 10, 0, 0)
 	saved, err := old.WithChange(next, now)
@@ -105,7 +106,7 @@ func TestSendingDayResetChangeCountsFromTheNextReset(t *testing.T) {
 
 	// A second change waits until the first has finished taking over; saving the same reset
 	// again changes nothing.
-	again := DefaultSendingRules()
+	again := utcDayRules()
 	again.SendingDayResetUTC = "12:00"
 	_, err = saved.WithChange(again, utcAt(12, 13, 9, 0, 0))
 	assert.Error(t, err)
@@ -119,17 +120,17 @@ func TestSendingDayResetChangeCountsFromTheNextReset(t *testing.T) {
 	assert.Equal(t, "06:30", done.SendingDayResetChange.PreviousUTC)
 	assert.Equal(t, utcAt(12, 15, 6, 30, 0), done.SendingDayResetChange.EffectiveFrom)
 	// A client's own change record is never believed.
-	forged := DefaultSendingRules()
+	forged := utcDayRules()
 	forged.SendingDayResetChange = &SendingDayResetChange{PreviousUTC: "09:00", EffectiveFrom: utcAt(1, 1, 0, 0, 0)}
-	clean, err := DefaultSendingRules().WithChange(forged, now)
+	clean, err := utcDayRules().WithChange(forged, now)
 	require.NoError(t, err)
 	assert.Nil(t, clean.SendingDayResetChange)
 }
 
 func TestSendingDayResetChangeToAnEarlierTime(t *testing.T) {
-	old := DefaultSendingRules()
+	old := utcDayRules()
 	old.SendingDayResetUTC = "06:30"
-	next := DefaultSendingRules()
+	next := utcDayRules()
 	saved, err := old.WithChange(next, utcAt(12, 12, 10, 0, 0))
 	require.NoError(t, err)
 	schedule := saved.SendingDay()
@@ -142,6 +143,30 @@ func TestSendingDayResetChangeToAnEarlierTime(t *testing.T) {
 }
 
 func TestSendingDayStartsWalkBack(t *testing.T) {
-	starts := DefaultSendingRules().SendingDay().DayStarts(utcAt(12, 12, 9, 0, 0), 3)
+	starts := utcDayRules().SendingDay().DayStarts(utcAt(12, 12, 9, 0, 0), 3)
 	assert.Equal(t, []time.Time{utcAt(12, 10, 0, 0, 0), utcAt(12, 11, 0, 0, 0), utcAt(12, 12, 0, 0, 0)}, starts)
+}
+
+// utcDayRules are the rules with the day from 00:00 UTC, which these tests count in.
+func utcDayRules() SendingRules {
+	rules := DefaultSendingRules()
+	rules.SendingDayResetUTC = "00:00"
+	return rules
+}
+
+// The day turns at 22:00 UTC from the first moment, also for a workspace whose saved rules are older
+// than the setting: nothing changes over, so there is no long first day.
+func TestSendingDayDefaultNeedsNoChangeOver(t *testing.T) {
+	var saved SendingRules
+	require.NoError(t, json.Unmarshal([]byte(`{"signup_alert": {"enabled": false}}`), &saved))
+	assert.Equal(t, "22:00", saved.SendingDayResetUTC)
+	now := utcAt(12, 12, 14, 0, 0)
+	for name, rules := range map[string]SendingRules{"never saved": DefaultSendingRules(), "saved before the setting": saved, "empty": {}} {
+		schedule := rules.SendingDay()
+		assert.Equal(t, utcAt(12, 11, 22, 0, 0), schedule.DayStart(now), name)
+		assert.Equal(t, utcAt(12, 12, 22, 0, 0), schedule.NextDayStart(now), name)
+	}
+	again, err := saved.WithChange(DefaultSendingRules(), now)
+	require.NoError(t, err)
+	assert.Nil(t, again.SendingDayResetChange, "saving the default over it is no change")
 }

@@ -37,7 +37,7 @@ func TestSendingDayResetRoutes(t *testing.T) {
 			Defaults     map[string]interface{} `json:"defaults"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &body))
-		assert.Equal(t, "00:00", body.Defaults["sending_day_reset_utc"])
+		assert.Equal(t, "22:00", body.Defaults["sending_day_reset_utc"])
 		return body.SendingRules
 	}
 	save := func(t *testing.T, doc map[string]interface{}) (int, string) {
@@ -49,9 +49,9 @@ func TestSendingDayResetRoutes(t *testing.T) {
 		return resp.StatusCode, string(raw)
 	}
 
-	t.Run("a workspace that never saved them runs on 00:00 UTC", func(t *testing.T) {
+	t.Run("a workspace that never saved them runs on 22:00 UTC, 08:00 in Brisbane", func(t *testing.T) {
 		current := rules(t)
-		assert.Equal(t, "00:00", current["sending_day_reset_utc"])
+		assert.Equal(t, "22:00", current["sending_day_reset_utc"])
 		assert.NotContains(t, current, "sending_day_reset_change")
 	})
 
@@ -76,7 +76,7 @@ func TestSendingDayResetRoutes(t *testing.T) {
 		assert.Equal(t, "06:30", current["sending_day_reset_utc"])
 		change, ok := current["sending_day_reset_change"].(map[string]interface{})
 		require.True(t, ok, "the server records a change that is taking over")
-		assert.Equal(t, "00:00", change["previous_utc"])
+		assert.Equal(t, "22:00", change["previous_utc"])
 		from, err := time.Parse(time.RFC3339, change["effective_from"].(string))
 		require.NoError(t, err)
 		assert.True(t, from.After(before), "from the next reset of the old one")

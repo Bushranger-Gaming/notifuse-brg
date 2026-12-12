@@ -24,8 +24,6 @@ const (
 	SenderWarmupEventSteppedBack = "stepped_back"
 	SenderWarmupEventStopped     = "stopped_for_today"
 	SenderWarmupEventResumed     = "sending_again"
-	// SenderWarmupEventFeedbackSource is the engine choosing a new domain's feedback source.
-	SenderWarmupEventFeedbackSource = "feedback_source_chosen"
 )
 
 // SenderWarmupEngine is the loop that moves the sender domains' warm-up and holds them on a bad
@@ -37,8 +35,8 @@ const (
 //     again today.
 //  2. Once a sending day, a domain whose warm-up is on is judged on the day before (the rules of
 //     crm_warmup.py's decide(): a clean day grows, a moderate miss holds, a bad day steps back
-//     one, day 1 cannot step back), reading its deferrals and block codes from the feedback source
-//     the domain declares and from no other.
+//     one, day 1 cannot step back), reading its deferrals and block codes from the workspace's
+//     delivery events, or from the source the domain names.
 //  3. A domain whose hard bounces of today have reached its threshold, with at least the minimum
 //     volume sent, is held in held_gate with the reason in plain words. A stop never changes the
 //     warm-up day, and never touches a hold someone else made.
@@ -130,7 +128,7 @@ func (e *SenderWarmupEngine) RunAll(ctx context.Context) {
 
 // RunWorkspace runs one pass over one workspace at the moment given. The moment is a
 // parameter, so a test's simulated clock drives the day. The day is the UTC sending day the
-// workspace's sending rules name (sending_day_reset_utc, "HH:MM", midnight UTC by default):
+// workspace's sending rules name (sending_day_reset_utc, "HH:MM", 22:00 UTC by default):
 // from one reset to the next, never the workspace's time zone. At the reset, in one
 // transaction per domain, the day that ended is judged, the new limit is set, and only then
 // the 5% stop is released: a release never goes out on the old limit, and a judging that
@@ -144,12 +142,6 @@ func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID strin
 	day := sendingDayOf(schedule, now)
 
 	records, err := e.domains.List(ctx, workspaceID)
-	if err != nil {
-		return err
-	}
-	// A warming domain that has no feedback source yet gets the one its events arrive in.
-	e.chooseFeedbackSources(ctx, workspaceID, records, day, now)
-	records, err = e.domains.List(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -178,50 +170,6 @@ func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID strin
 		}
 	}
 	return nil
-}
-
-// SenderFeedbackLookback is how far back the engine looks for where a new domain's events
-// arrive, when it has to choose its feedback source.
-const SenderFeedbackLookback = 14 * 24 * time.Hour
-
-// chooseFeedbackSources gives every warming domain that has no feedback source the one its own
-// events of the last 14 days arrived in (unione_events, then provider_events), stored as the
-// engine's write. When none is found the domain keeps none: its days are held, and
-// senderDomains.list says so (feedback_missing). It never falls back to message_history: our own
-// failures do not show a provider's deferrals. A failure only logs: the next pass looks again.
-func (e *SenderWarmupEngine) chooseFeedbackSources(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time) {
-	for i := range records {
-		record := &records[i]
-		if !record.WarmupEnabled || (record.FeedbackSource != nil && *record.FeedbackSource != "") {
-			continue
-		}
-		name := domain.NormalizeSenderDomain(record.Domain)
-		source, err := e.warmup.DetectFeedbackSource(ctx, workspaceID, name, now.Add(-SenderFeedbackLookback), now)
-		if err != nil {
-			e.logger.WithField("workspace_id", workspaceID).WithField("domain", name).WithField("error", err.Error()).
-				Warn("Sender warm-up: could not look for the domain's feedback source")
-			continue
-		}
-		if source == "" {
-			continue
-		}
-		entry := domain.SenderDomainLogEntry{
-			Domain: name, Day: day.start, Kind: domain.SenderLogKindFeedbackSource, Outcome: source,
-			Detail: fmt.Sprintf("feedback source set to %s: this domain's events of the last 14 days arrived there", source),
-		}
-		set, err := e.warmup.SetFeedbackSource(ctx, workspaceID, entry, source, now)
-		if err != nil {
-			e.logger.WithField("workspace_id", workspaceID).WithField("domain", name).WithField("error", err.Error()).
-				Warn("Sender warm-up: could not store the domain's feedback source")
-			continue
-		}
-		if set {
-			e.logger.WithFields(map[string]interface{}{
-				"event": "sender_domain_warmup", "change": SenderWarmupEventFeedbackSource,
-				"workspace_id": workspaceID, "domain": name, "feedback_source": source,
-			}).Info("Sender domain feedback source chosen")
-		}
-	}
 }
 
 // sendingDay is the day a pass looks at: where it began, where it ends, and the day before it
@@ -431,7 +379,8 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 }
 
 // healthOf reads one domain's day: its sends and bounces from the day's counts, its deferrals and
-// block codes from the domain's declared feedback source and from no other. A day that cannot be
+// block codes from the domain's feedback source (the delivery events, unless it names another) and
+// from no other. A day that cannot be
 // read says why and holds: no data is never a clean day.
 func (e *SenderWarmupEngine) healthOf(ctx context.Context, workspaceID string, record *domain.SenderDomain,
 	counts map[string]domain.SenderDayCounts, from, to time.Time) domain.SenderDayHealth {
@@ -443,11 +392,7 @@ func (e *SenderWarmupEngine) healthOf(ctx context.Context, workspaceID string, r
 		// are neither this domain's sends nor its clean mail.
 		UnknownSender: counts[""].Sent,
 	}
-	if record.FeedbackSource == nil || *record.FeedbackSource == "" {
-		health.Unreadable = "no feedback source is declared for this domain"
-		return health
-	}
-	source := *record.FeedbackSource
+	source := record.FeedbackSourceName()
 	feedback, err := e.warmup.Feedback(ctx, workspaceID, name, source, from, to)
 	if err != nil {
 		e.logger.WithField("workspace_id", workspaceID).WithField("domain", name).WithField("error", err.Error()).
@@ -456,9 +401,9 @@ func (e *SenderWarmupEngine) healthOf(ctx context.Context, workspaceID string, r
 		return health
 	}
 	if source != domain.SenderFeedbackMessageHistory && feedback.Rows == 0 && day.Sent > 0 {
-		// The declared event source holds not one row of the day's sends: the feedback is not
-		// arriving, and a day with no news is not a clean day.
-		health.Unreadable = fmt.Sprintf("no delivery feedback reached %s for %d sends", source, day.Sent)
+		// Not one delivery event about the day's sends: the feedback is not arriving, and a day
+		// with no news is not a clean day.
+		health.Unreadable = fmt.Sprintf("no delivery feedback arrived for %d sends", day.Sent)
 		return health
 	}
 	health.Deferred, health.Blocked, health.Refused = feedback.Deferred, feedback.Blocked, feedback.Refused

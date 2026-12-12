@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -17,6 +18,13 @@ type fakeWarmupHistory struct {
 	days    map[string]map[string]domain.SenderDayCounts
 	entries []domain.SenderDomainLogEntry
 	results map[string]domain.SenderIntegrationResults
+	// feedback is what the delivery events say; feedbackErr that they could not be read.
+	feedback    map[string]domain.SenderFeedbackSeen
+	feedbackErr error
+}
+
+func (f *fakeWarmupHistory) FeedbackSeen(context.Context, string, time.Time, time.Time) (map[string]domain.SenderFeedbackSeen, error) {
+	return f.feedback, f.feedbackErr
 }
 
 func (f *fakeWarmupHistory) IntegrationResults(context.Context, string, time.Time, time.Time) (map[string]domain.SenderIntegrationResults, error) {
@@ -170,7 +178,7 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Nil(t, resumes(t, held(domain.SenderDomainStateHeldGate, &yesterday, &yesterday), nil))
 
 		// A reset of 06:30: the stop of 08:00 on the 11th belongs to the day that began at 06:30.
-		rules := domain.DefaultSendingRules()
+		rules := utcDayRules()
 		rules.SendingDayResetUTC = "06:30"
 		got = resumes(t, held(domain.SenderDomainStateHeldGate, &stoppedAt, &stoppedAt), func(f *senderDomainFixture) {
 			f.workspace.Settings.SendingRules = &rules
@@ -233,7 +241,7 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		build := func(scope string) map[string]domain.SenderDomainView {
 			f := newSenderDomainFixture(t)
 			f.workspace = senderDomainWorkspace() // mail.example.com (a record), shop.example.org (none)
-			rules := domain.DefaultSendingRules()
+			rules := utcDayRules()
 			rules.BounceStopScope = scope
 			f.workspace.Settings.SendingRules = &rules
 			f.records = map[string]*domain.SenderDomain{"mail.example.com": {Domain: "mail.example.com", DailyCap: 480, State: domain.SenderDomainStateActive}}
@@ -264,7 +272,7 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		off := false
 		f = newSenderDomainFixture(t)
 		f.workspace = senderDomainWorkspace()
-		rules := domain.DefaultSendingRules()
+		rules := utcDayRules()
 		rules.BounceStopScope = domain.BounceStopScopeAll
 		f.workspace.Settings.SendingRules = &rules
 		never := warmingRecordOfDay("mail.example.com", 3)
@@ -276,15 +284,22 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Nil(t, viewOf(views, "shop.example.org").BounceStopEnabled, "the word of a domain with no record is null")
 	})
 
-	t.Run("a warming domain with no feedback source says so", func(t *testing.T) {
+	t.Run("a domain that sent and of which nothing was reported says so", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.workspace = senderDomainWorkspace()
 		missing := warmingRecordOfDay("mail.example.com", 6)
 		declared := warmingRecordOfDay("other.example.org", 6)
-		source := domain.SenderFeedbackUnioneEvents
+		source := domain.SenderFeedbackMessageHistory
 		declared.FeedbackSource = &source
 		off := &domain.SenderDomain{Domain: "off.example.net", DailyCap: 480, State: domain.SenderDomainStateActive}
 		f.records = map[string]*domain.SenderDomain{missing.Domain: missing, declared.Domain: declared, off.Domain: off}
+
+		at := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+		f.service.warmupRepo = &fakeWarmupHistory{feedback: map[string]domain.SenderFeedbackSeen{
+			missing.Domain:  {Sent: 40},
+			declared.Domain: {Sent: 40},
+			off.Domain:      {Sent: 40, Reported: 39, Delivered: 38, Deferred: 3, LastEventAt: &at},
+		}}
 
 		views := list(t, f)
 
@@ -293,8 +308,16 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 			byName[view.Domain] = view
 		}
 		assert.True(t, byName["mail.example.com"].FeedbackMissing)
-		assert.False(t, byName["other.example.org"].FeedbackMissing)
-		assert.False(t, byName["off.example.net"].FeedbackMissing, "no warm-up, nothing to read")
+		assert.False(t, byName["other.example.org"].FeedbackMissing, "its days are not read from the delivery events")
+		assert.False(t, byName["off.example.net"].FeedbackMissing)
+		require.NotNil(t, byName["off.example.net"].Feedback, "also before its warm-up is on: the check before a release")
+		assert.Equal(t, 3, byName["off.example.net"].Feedback.Deferred)
+
+		f.service.warmupRepo = &fakeWarmupHistory{feedbackErr: errors.New("down")}
+		for _, view := range list(t, f) {
+			assert.Nil(t, view.Feedback, "unreadable is not the same as nothing arrived")
+			assert.False(t, view.FeedbackMissing)
+		}
 	})
 
 	t.Run("without the warm-up's storage the history is 14 empty days", func(t *testing.T) {
@@ -329,7 +352,7 @@ func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
 	start := 400
 	until := 8
 	steps := []domain.WarmupStep{{UntilDay: &until, GrowthPct: 20}, {UntilDay: nil, GrowthPct: 3}}
-	source := domain.SenderFeedbackUnioneEvents
+	source := domain.SenderFeedbackDeliveryEvents
 	record, _, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
 		WorkspaceID: senderDomainWorkspaceID, Domain: "mail.example.com",
 		WarmupEnabled: &enabled, WarmupStartCap: &start, WarmupSteps: steps,
@@ -392,7 +415,7 @@ func TestSenderDomainServiceListDescribesWhatTheStopCounts(t *testing.T) {
 		t.Helper()
 		f := newSenderDomainFixture(t)
 		sender := []domain.EmailSender{domain.NewEmailSender("news@"+name, "News")}
-		rules := domain.DefaultSendingRules()
+		rules := utcDayRules()
 		rules.BounceStopSkipPlatforms = skip
 		f.workspace = &domain.Workspace{ID: senderDomainWorkspaceID, Name: "Kanga", Settings: domain.WorkspaceSettings{SendingRules: &rules}, Integrations: domain.Integrations{
 			{ID: "postal", Name: "Postal one", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Platform: &postal, Senders: sender}},
@@ -469,7 +492,7 @@ func TestSenderDomainServiceListDescribesWhatTheStopCounts(t *testing.T) {
 func TestSenderDomainServiceListNamesTheSkippedPlatform(t *testing.T) {
 	postal := domain.MailPlatformPostal
 	f := newSenderDomainFixture(t)
-	rules := domain.DefaultSendingRules()
+	rules := utcDayRules()
 	rules.BounceStopSkipPlatforms = []string{postal}
 	f.workspace = &domain.Workspace{ID: senderDomainWorkspaceID, Name: "Kanga", Settings: domain.WorkspaceSettings{SendingRules: &rules}, Integrations: domain.Integrations{
 		{ID: "postal", Name: "Postal", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Platform: &postal, Senders: []domain.EmailSender{domain.NewEmailSender("news@mail.example.com", "News")}}},

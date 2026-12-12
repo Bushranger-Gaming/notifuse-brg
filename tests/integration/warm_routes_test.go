@@ -46,13 +46,13 @@ func TestSenderDomainWarmupRoutes(t *testing.T) {
 				{"until_day": 14, "growth_pct": 10},
 				{"until_day": nil, "growth_pct": 3},
 			},
-			"feedback_source": "unione_events", "daily_cap": 99999,
+			"feedback_source": "delivery_events", "daily_cap": 99999,
 		})
 		require.Equal(t, http.StatusOK, status, body)
 		record := body["sender_domain"].(map[string]interface{})
 		assert.Equal(t, true, record["warmup_enabled"])
 		assert.Equal(t, float64(1), record["warmup_day"])
-		assert.Equal(t, "unione_events", record["feedback_source"])
+		assert.Equal(t, "delivery_events", record["feedback_source"])
 
 		view := f.list(t)[0]
 		require.NotNil(t, view.WarmupStatus)

@@ -135,23 +135,69 @@ func (r *SenderWarmupRepository) IntegrationResults(ctx context.Context, workspa
 	return results, rows.Err()
 }
 
-// eventTableOf maps a declared feedback source to the table and the SQL of its message key. The
-// two event tables are the provider feedback the CRM's sync keeps: a UniOne job is one message
-// (job_id and the recipient), and another provider's message is its message_ref and the recipient
-// (a row with no message_ref counts as a message of its own).
-var eventSources = map[string]struct{ table, message string }{
-	domain.SenderFeedbackUnioneEvents: {
-		"unione_events", `job_id || '|' || lower(email)`,
-	},
-	domain.SenderFeedbackProviderEvents: {
-		"provider_events", `CASE WHEN coalesce(message_ref, '') <> '' THEN message_ref || '|' || lower(email) ELSE provider || '|' || event_id END`,
-	},
+// feedbackSQL reads, for one domain, what the delivery events say of the messages it sent in
+// [$1, $2). An event is the day's its message was SENT on, however late it arrived, and belongs to
+// the domain of that message's own From address. Every count is of messages: one that was put off
+// eight times is one deferral. A soft bounce whose answer is a "not now" is a deferral too, unless
+// the message hard bounced in the end (message_history holds that once).
+var feedbackSQL = `
+	SELECT
+		COUNT(DISTINCT mh.id) FILTER (WHERE e.type = 'deferred'
+			OR (e.type = 'bounce' AND mh.bounced_at IS NULL AND coalesce(e.bounce_diagnostic, '') ~ '` + senderWarmupDeferralPattern + `')),
+		COUNT(DISTINCT mh.id) FILTER (WHERE e.type IN ('deferred', 'bounce')
+			AND coalesce(e.bounce_diagnostic, '') ~ '` + domain.SenderWarmupBlockCodePattern + `'),
+		COUNT(*)
+	FROM message_history mh
+	JOIN inbound_webhook_events e ON e.message_id = mh.id
+	WHERE mh.sent_at >= $1 AND mh.sent_at < $2 AND mh.channel = 'email'
+		AND e.type IN ('delivered', 'bounce', 'complaint', 'deferred')
+		AND ` + senderDomainOfSQL("mh.channel_options->>'from_address'") + ` = $3`
+
+// feedbackSeenSQL reads the same for every domain at once, with the messages nobody reported on.
+var feedbackSeenSQL = `
+	WITH told AS (
+		SELECT e.message_id, bool_or(e.type = 'delivered') AS delivered, bool_or(e.type = 'bounce') AS bounced,
+			bool_or(e.type = 'deferred') AS deferred, MAX(e.timestamp) AS last_event_at
+		FROM inbound_webhook_events e
+		WHERE e.timestamp >= $1 AND e.type IN ('delivered', 'bounce', 'complaint', 'deferred')
+		GROUP BY e.message_id
+	)
+	SELECT ` + senderDomainOfSQL("mh.channel_options->>'from_address'") + ` AS sender_domain,
+		COUNT(*), COUNT(told.message_id), COUNT(*) FILTER (WHERE told.delivered), COUNT(*) FILTER (WHERE told.bounced),
+		COUNT(*) FILTER (WHERE told.deferred), MAX(mh.sent_at), MAX(told.last_event_at)
+	FROM message_history mh
+	LEFT JOIN told ON told.message_id = mh.id
+	WHERE mh.sent_at >= $1 AND mh.sent_at < $2 AND mh.channel = 'email' AND ` + messageWentOutSQL + `
+	GROUP BY sender_domain`
+
+// FeedbackSeen answers, for every domain, what the delivery events said of its messages of
+// [from, to).
+func (r *SenderWarmupRepository) FeedbackSeen(ctx context.Context, workspaceID string, from, to time.Time) (map[string]domain.SenderFeedbackSeen, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	rows, err := db.QueryContext(ctx, feedbackSeenSQL, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read what the delivery events say: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	seen := make(map[string]domain.SenderFeedbackSeen)
+	for rows.Next() {
+		var name string
+		var one domain.SenderFeedbackSeen
+		if err := rows.Scan(&name, &one.Sent, &one.Reported, &one.Delivered, &one.Bounced, &one.Deferred, &one.LastSentAt, &one.LastEventAt); err != nil {
+			return nil, fmt.Errorf("failed to read a domain's delivery events: %w", err)
+		}
+		seen[name] = one
+	}
+	return seen, rows.Err()
 }
 
-// Feedback reads one domain's deferrals and block codes for [from, to) from the declared source
-// and from no other: a message with a deferral counts once however many retries the provider
-// reported, a bounce is not read here at all (message_history holds it once), and a source that
-// cannot be read is an error, which the caller judges as an unreadable day.
+// Feedback reads one domain's deferrals and block codes of the messages it sent in [from, to),
+// from the source given and from no other. A bounce itself is not counted here (message_history
+// holds it once), and a source that cannot be read is an error, which the caller judges as an
+// unreadable day.
 func (r *SenderWarmupRepository) Feedback(ctx context.Context, workspaceID, name, source string, from, to time.Time) (domain.SenderDayFeedback, error) {
 	var feedback domain.SenderDayFeedback
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
@@ -180,109 +226,13 @@ func (r *SenderWarmupRepository) Feedback(ctx context.Context, workspaceID, name
 		return feedback, nil
 	}
 
-	one, ok := eventSources[source]
-	if !ok {
+	if source != domain.SenderFeedbackDeliveryEvents {
 		return feedback, fmt.Errorf("unknown feedback source %q", source)
 	}
-	var present bool
-	if err := db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, one.table).Scan(&present); err != nil {
-		return feedback, fmt.Errorf("failed to look for the event table %s: %w", one.table, err)
-	}
-	if !present {
-		return feedback, fmt.Errorf("the event table %s does not exist", one.table)
-	}
-	// The domain is read from the event's From address by the same rule as a message's.
-	err = db.QueryRowContext(ctx, `
-		WITH ev AS (
-			SELECT event_time, status, coalesce(destination_response, '') AS response, `+one.message+` AS msg
-			FROM `+one.table+`
-			WHERE `+senderDomainOfSQL("from_email")+` = $3 AND event_time >= $1 AND event_time < $2
-		)
-		SELECT
-			COUNT(DISTINCT msg) FILTER (WHERE status = 'deferred'
-				OR (status = 'soft_bounced' AND response ~ '`+senderWarmupDeferralPattern+`')),
-			COUNT(DISTINCT msg) FILTER (WHERE status IN ('hard_bounced', 'soft_bounced', 'spam', 'deferred')
-				AND response ~ '`+domain.SenderWarmupBlockCodePattern+`'),
-			COUNT(*)
-		FROM ev
-	`, from, to, name).Scan(&feedback.Deferred, &feedback.Blocked, &feedback.Rows)
-	if err != nil {
-		return domain.SenderDayFeedback{}, fmt.Errorf("failed to read %s: %w", one.table, err)
+	if err := db.QueryRowContext(ctx, feedbackSQL, from, to, name).Scan(&feedback.Deferred, &feedback.Blocked, &feedback.Rows); err != nil {
+		return domain.SenderDayFeedback{}, fmt.Errorf("failed to read the delivery events of %s: %w", name, err)
 	}
 	return feedback, nil
-}
-
-// feedbackSourceOrder is the order the sources are looked at when the engine picks one for a
-// domain: the event tables only. message_history is never picked: it holds our own failures,
-// which show no provider's deferrals, so it is declared by a person or not at all.
-var feedbackSourceOrder = []string{domain.SenderFeedbackUnioneEvents, domain.SenderFeedbackProviderEvents}
-
-// DetectFeedbackSource answers where the domain's events of [since, until) arrived: the first
-// of unione_events and provider_events that holds one, or "" when neither does (a table that
-// does not exist holds none).
-func (r *SenderWarmupRepository) DetectFeedbackSource(ctx context.Context, workspaceID, name string, since, until time.Time) (string, error) {
-	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
-	if err != nil {
-		return "", fmt.Errorf("failed to get workspace connection: %w", err)
-	}
-	name = domain.NormalizeSenderDomain(name)
-	for _, source := range feedbackSourceOrder {
-		one := eventSources[source]
-		var present bool
-		if err := db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, one.table).Scan(&present); err != nil {
-			return "", fmt.Errorf("failed to look for the event table %s: %w", one.table, err)
-		}
-		if !present {
-			continue
-		}
-		var found bool
-		if err := db.QueryRowContext(ctx, `
-			SELECT EXISTS (
-				SELECT 1 FROM `+one.table+`
-				WHERE `+senderDomainOfSQL("from_email")+` = $1 AND event_time >= $2 AND event_time < $3
-			)`, name, since, until).Scan(&found); err != nil {
-			return "", fmt.Errorf("failed to look for the events of %s in %s: %w", name, one.table, err)
-		}
-		if found {
-			return source, nil
-		}
-	}
-	return "", nil
-}
-
-// SetFeedbackSource stores the source the engine chose for a warming domain that has none,
-// as the engine's write: updated_by names the engine, and the log keeps a row of kind
-// feedback_source with what was chosen and why. It changes the record only where no source is
-// set yet, so a person's choice made in between is never overwritten, and it reports whether
-// this call wrote it.
-func (r *SenderWarmupRepository) SetFeedbackSource(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, source string, now time.Time) (bool, error) {
-	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
-	if err != nil {
-		return false, fmt.Errorf("failed to get workspace connection: %w", err)
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("failed to begin the feedback source write: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	set, err := tx.ExecContext(ctx, `
-		UPDATE sender_domains SET feedback_source = $2, updated_at = $3, updated_by = $4
-		WHERE domain = $1 AND warmup_enabled AND COALESCE(feedback_source, '') = ''`,
-		domain.NormalizeSenderDomain(entry.Domain), source, now, engineActor)
-	if err != nil {
-		return false, fmt.Errorf("failed to store the feedback source: %w", err)
-	}
-	if n, err := set.RowsAffected(); err != nil || n != 1 {
-		return false, err
-	}
-	entry.Kind = domain.SenderLogKindFeedbackSource
-	if _, err := insertLog(ctx, tx, entry, now, true); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("failed to commit the feedback source write: %w", err)
-	}
-	return true, nil
 }
 
 // Judged reports whether the domain's judgement of the sending day has been made.

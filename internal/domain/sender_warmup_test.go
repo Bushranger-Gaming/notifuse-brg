@@ -428,7 +428,7 @@ func TestUpdateSenderDomainRequestWarmupSettings(t *testing.T) {
 	})
 
 	t.Run("switching it on starts at day 1 and the start limit", func(t *testing.T) {
-		req := UpdateSenderDomainRequest{Domain: "mail.example.com", WarmupEnabled: boolPtr(true), FeedbackSource: strPtr(SenderFeedbackUnioneEvents)}
+		req := UpdateSenderDomainRequest{Domain: "mail.example.com", WarmupEnabled: boolPtr(true), FeedbackSource: strPtr(SenderFeedbackDeliveryEvents)}
 		record := req.AppliedTo(nil, now, "u")
 		assert.True(t, record.WarmupEnabled)
 		require.NotNil(t, record.WarmupDay)
@@ -438,7 +438,7 @@ func TestUpdateSenderDomainRequestWarmupSettings(t *testing.T) {
 		assert.Equal(t, SenderWarmupStatusWarming, *record.WarmupStatus)
 		assert.Nil(t, record.WarmupCap, "NULL is the start limit")
 		assert.Equal(t, 500, record.EffectiveDailyCap())
-		assert.Equal(t, SenderFeedbackUnioneEvents, *record.FeedbackSource)
+		assert.Equal(t, SenderFeedbackDeliveryEvents, *record.FeedbackSource)
 	})
 
 	t.Run("a takeover names both the day and the limit", func(t *testing.T) {

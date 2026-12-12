@@ -1,8 +1,7 @@
 package repository
 
-// Three guards of the warm-up engine that hold only when something goes wrong or someone is
-// quicker: a judging that fails, a person's edit between the reading and the write, and a
-// person's choice of the feedback source.
+// Two guards of the warm-up engine that hold only when something goes wrong or someone is
+// quicker: a judging that fails, and a person's edit between the reading and the write.
 
 import (
 	"context"
@@ -67,17 +66,4 @@ func TestWarmAPersonsEditDuringTheJudgingStands(t *testing.T) {
 	judged, err := rig.repo.Judged(context.Background(), senderDomainPGWorkspace, name, dec(12, 0, 0, 0))
 	require.NoError(t, err)
 	assert.False(t, judged, "the claim went with it: the next pass judges from the new limit")
-}
-
-// The engine picks a feedback source only where none is set: one a person chose while the engine was
-// looking is never overwritten.
-func TestWarmAPersonsFeedbackSourceIsNeverOverwritten(t *testing.T) {
-	name := "mail.example.com"
-	rig := newWarmupRig(t)
-	rig.setUp(name, warmingFromMessageHistory(5)) // the person chose message_history
-	entry := domain.SenderDomainLogEntry{Domain: name, Day: dec(12, 0, 0, 0), Outcome: domain.SenderFeedbackUnioneEvents}
-	set, err := rig.repo.SetFeedbackSource(context.Background(), senderDomainPGWorkspace, entry, domain.SenderFeedbackUnioneEvents, dec(12, 0, 5, 0))
-	require.NoError(t, err)
-	assert.False(t, set)
-	assert.Equal(t, domain.SenderFeedbackMessageHistory, *rig.record(name).FeedbackSource)
 }
