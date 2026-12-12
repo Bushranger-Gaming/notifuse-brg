@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Notifuse/notifuse/pkg/crypto"
 )
@@ -91,6 +92,10 @@ type EmailValidationGroupSettings struct {
 	// PacePerMinute is the most checks of this group started in a minute; zero means the default
 	// (2), and 0 for yahoo is how the group is switched off entirely... use Method off for that.
 	PacePerMinute int `json:"pace_per_minute,omitempty"`
+	// SecondsBetweenChecks is the pace of a group that is asked less than once a minute: at least
+	// this many seconds between two starts (60 to 3600). When it is set PacePerMinute is ignored;
+	// nil (a save that leaves it out keeps the stored one) and 0 mean PacePerMinute decides.
+	SecondsBetweenChecks *int `json:"seconds_between_checks,omitempty"`
 	// SafeProvesMailbox: whether a "safe" answer proves the mailbox exists. True for gmail, apple
 	// and microsoft (Ops' control of 12 Dec: right 12 of 12); false for everyone else, whose
 	// servers accept every address and bounce later - a safe answer there is recorded as risky.
@@ -103,6 +108,14 @@ type EmailValidationGroupSettings struct {
 	// default) or not_checked. It does not change what the Microsoft lane's stop counts.
 	UnknownPagePolicy string `json:"unknown_page_policy,omitempty"`
 }
+
+// The bounds of SecondsBetweenChecks. The starts of a group are kept for EmailValidationMaxPaceWindow,
+// so the longest gap is never forgotten, not over a restart either.
+const (
+	EmailValidationMinSecondsBetweenChecks = 60
+	EmailValidationMaxSecondsBetweenChecks = 3600
+	EmailValidationMaxPaceWindow           = EmailValidationMaxSecondsBetweenChecks * time.Second
+)
 
 // groupsEditable are the groups whose method is a real choice; every other group is always smtp.
 var groupsEditable = map[string]bool{
@@ -201,6 +214,7 @@ func (s *EmailValidationSettings) GroupSettings(group string) *EmailValidationGr
 	if stored.PacePerMinute > 0 {
 		out.PacePerMinute = stored.PacePerMinute
 	}
+	out.SecondsBetweenChecks = stored.SecondsBetweenChecks
 	if out.Method != EmailValidationMethodOff && out.PacePerMinute <= 0 {
 		// Yahoo ships off with a pace of 0: switched on without a pace of its own it runs at the
 		// default, or its addresses would wait for ever for a check that is never allowed.
@@ -238,12 +252,57 @@ func (s *EmailValidationSettings) LaneOf(group string) string {
 	return EmailValidationLanePort25
 }
 
-// GroupPaceOf is the group's pace in force (checks per minute; 0 means the group is not asked).
+// GroupPaceOf is the group's pace in force: how many checks may start in its window (GroupWindowOf,
+// one minute unless the group is asked more slowly than that); 0 means the group is not asked.
 func (s *EmailValidationSettings) GroupPaceOf(group string) int {
 	if s == nil {
 		return 0
 	}
-	return s.GroupSettings(group).PacePerMinute
+	settings := s.GroupSettings(group)
+	if settings.PacePerMinute > 0 && settings.slow() {
+		return 1
+	}
+	return settings.PacePerMinute
+}
+
+// slow reports whether the group is paced by SecondsBetweenChecks.
+func (g *EmailValidationGroupSettings) slow() bool {
+	return g.SecondsBetweenChecks != nil && *g.SecondsBetweenChecks > 0
+}
+
+// GroupWindowOf is the rolling window the group's pace counts in: a minute, or the group's own
+// seconds between two checks.
+func (s *EmailValidationSettings) GroupWindowOf(group string) time.Duration {
+	if s != nil {
+		if settings := s.GroupSettings(group); settings.slow() {
+			return time.Duration(*settings.SecondsBetweenChecks) * time.Second
+		}
+	}
+	return time.Minute
+}
+
+// EmailValidationPaceControl is the name the starts of our own checks (the control inbox, Test
+// connection) are kept under when their provider is asked less than once a minute.
+const EmailValidationPaceControl = "control"
+
+// ControlPaceGroup is the group a check of our own inbox is paced and kept under: its provider's, or
+// one of its own when that provider is asked less than once a minute. Such a check is not held by the
+// slow pace, and it must not use it up either: after it no address of the provider would be asked for
+// the whole window.
+func (s *EmailValidationSettings) ControlPaceGroup(group string) string {
+	if s.GroupWindowOf(group) > time.Minute {
+		return EmailValidationPaceControl
+	}
+	return group
+}
+
+// GroupWindows is GroupWindowOf of every provider group.
+func (s *EmailValidationSettings) GroupWindows() map[string]time.Duration {
+	windows := make(map[string]time.Duration, len(EmailValidationGroupsInOrder))
+	for _, group := range EmailValidationGroupsInOrder {
+		windows[group] = s.GroupWindowOf(group)
+	}
+	return windows
 }
 
 // SafeProvesMailboxOf reports whether a "safe" answer of the group proves the mailbox.
@@ -323,6 +382,9 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		}
 		if now.PacePerMinute == 0 {
 			now.PacePerMinute = old.PacePerMinute
+		}
+		if now.SecondsBetweenChecks == nil {
+			now.SecondsBetweenChecks = old.SecondsBetweenChecks
 		}
 		if now.SafeProvesMailbox == nil {
 			now.SafeProvesMailbox = old.SafeProvesMailbox
@@ -533,6 +595,11 @@ func (s *EmailValidationSettings) validateShape() error {
 		}
 		if stored.PacePerMinute < 0 || stored.PacePerMinute > EmailValidationMaxGroupPacePerMinute {
 			return fmt.Errorf("the pace of provider group %s must be between 0 and %d", group, EmailValidationMaxGroupPacePerMinute)
+		}
+		if seconds := stored.SecondsBetweenChecks; seconds != nil && *seconds != 0 &&
+			(*seconds < EmailValidationMinSecondsBetweenChecks || *seconds > EmailValidationMaxSecondsBetweenChecks) {
+			return fmt.Errorf("the seconds between two checks of provider group %s must be between %d and %d, or 0 to use its pace per minute",
+				group, EmailValidationMinSecondsBetweenChecks, EmailValidationMaxSecondsBetweenChecks)
 		}
 		switch stored.UnknownPolicy {
 		case "", EmailValidationUnknownRejectAfterRetry, EmailValidationUnknownNotChecked:
