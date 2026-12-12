@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { isArchiveFile } from './archiveFile'
+import { ARCHIVE_HEADERS, archiveRows } from './archiveExport'
 
 const file = (headers: string[], ...rows: string[][]) => ({ headers, rows })
 
@@ -29,5 +30,17 @@ describe('isArchiveFile', () => {
     expect(isArchiveFile(file([...template].reverse().map((name) => name.toLowerCase()), template.map(() => 'x')))).toBe(true)
     expect(isArchiveFile(file(template.slice(1), template.slice(1).map(() => 'x')))).toBe(false)
     expect(isArchiveFile(file([...template.slice(0, 13), 'Notes'], template.map(() => 'x')))).toBe(false)
+  })
+
+  it('knows the archive\'s own export, whichever of its columns are hidden', () => {
+    for (const column of ['AgeAtDataEnd', 'BalanceAtDataEnd ($)', 'SelfExcludedEver', 'OnBothBrands']) {
+      expect(isArchiveFile(file(['EmailNormalized', column], ['qa+a@example.test', 'x'])), column).toBe(true)
+    }
+    expect(isArchiveFile(file(['Email', 'PrimaryBrand', 'DepositCount'], ['qa+a@example.test', 'x', '1']))).toBe(true)
+    expect(isArchiveFile(file(['Email', 'Brands', 'Deposit count'], ['qa+a@example.test', 'x', '1']))).toBe(true)
+    expect(isArchiveFile(file(['EmailNormalized', 'FirstName', 'Surname', 'Marketable'], ['qa+a@example.test', 'Ava', 'Reed', 'true']))).toBe(false)
+    expect(isArchiveFile(file(['Email', 'Brands'], ['qa+a@example.test', 'x']))).toBe(false)
+    expect(isArchiveFile(file(['Email', 'DepositCount'], ['qa+a@example.test', '1']))).toBe(false)
+    expect(isArchiveFile({ headers: ARCHIVE_HEADERS, rows: archiveRows(2) })).toBe(true)
   })
 })

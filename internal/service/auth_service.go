@@ -208,7 +208,7 @@ func (s *AuthService) VerifyUserSession(ctx context.Context, userID, sessionID s
 	}
 	if err != nil {
 		if s.logger != nil {
-			s.logger.WithField("user_id", userID).WithField("session_id", sessionID).WithField("error", err.Error()).Error("Failed to query session")
+			logger.Failure(ctx, s.logger.WithField("user_id", userID).WithField("session_id", sessionID).WithField("error", err.Error()), "Failed to query session")
 		}
 		return nil, err
 	}
@@ -232,7 +232,7 @@ func (s *AuthService) VerifyUserSession(ctx context.Context, userID, sessionID s
 	}
 	if err != nil {
 		if s.logger != nil {
-			s.logger.WithField("user_id", userID).WithField("error", err.Error()).Error("Failed to query user")
+			logger.Failure(ctx, s.logger.WithField("user_id", userID).WithField("error", err.Error()), "Failed to query user")
 		}
 		return nil, err
 	}
