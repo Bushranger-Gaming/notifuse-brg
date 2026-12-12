@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Segmented, Upload, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
@@ -12,6 +12,8 @@ import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { Notice } from './Notice'
 import { StatusDot } from './ValidatorStatusChip'
+import { ProblemDetails } from './ProblemDetails'
+import { usePlainProblem } from './validatorProblem'
 import { SettingsLink } from './CheckParts'
 import { checkQueryKeys } from './checkHooks'
 import {
@@ -103,6 +105,7 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
 
   const statusQuery = useValidatorStatus(workspaceId)
   const validator = validatorState(statusQuery.data)
+  const plainProblem = usePlainProblem()
 
   const [source, setSource] = useState<Source>('paste')
   const [pasteText, setPasteText] = useState('')
@@ -153,6 +156,9 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
   const split = input && !activeProblem ? dryRun.data : undefined
   const dryRunMessage = dryRun.error instanceof Error ? dryRun.error.message : ''
 
+  // Set before anything else when Start is pressed: two clicks in the same tick would otherwise both
+  // see an idle button (the loading state arrives one render later) and start two checks.
+  const startPressed = useRef(false)
   const start = useMutation({
     mutationFn: () => {
       const label = name.trim() || (input?.source === 'upload' ? input.name : undefined)
@@ -161,6 +167,7 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: checkQueryKeys.jobs(workspaceId) })
       if (!result.job_id) {
+        startPressed.current = false
         setStartError(t`There was no address to check.`)
         return
       }
@@ -169,6 +176,7 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
       onOpen(result.job_id)
     },
     onError: (failure) => {
+      startPressed.current = false
       setStartError(failure instanceof Error ? failure.message : t`The server did not accept the check.`)
     }
   })
@@ -196,21 +204,24 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
 
   let validatorTitle: string
   let validatorDetail: string | null = null
+  // The server's own words about a failure: kept behind a Details control, never on the page.
+  let validatorRaw: string | null = null
   if (statusQuery.isError) {
     validatorTitle = t`The validator's status could not be read`
   } else if (validator === 'loading') {
     validatorTitle = t`Checking the validator`
   } else if (validator === 'ok') {
-    validatorTitle = t`Reacher is on and reachable`
+    validatorTitle = t`On and answering`
   } else if (validator === 'off') {
-    validatorTitle = t`Reacher is switched off`
+    validatorTitle = t`Switched off`
     validatorDetail = t`Switched off in Email validation settings.`
   } else if (validator === 'not_configured') {
-    validatorTitle = t`Reacher is not set up`
+    validatorTitle = t`Not set up`
     validatorDetail = t`No email validation is set up in Email validation settings.`
   } else {
-    validatorTitle = t`Reacher is not answering`
-    validatorDetail = statusQuery.data?.reachable_error ?? null
+    validatorTitle = t`Not answering`
+    validatorRaw = statusQuery.data?.reachable_error || statusQuery.data?.last_test?.error || null
+    validatorDetail = validatorRaw ? plainProblem(validatorRaw) : null
   }
   const validatorBlocked = !statusQuery.isError && validator !== 'ok' && validator !== 'loading'
 
@@ -344,11 +355,12 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
               <span className="text-sm font-medium leading-[22px] text-[#1e1e1e]">{validatorTitle}</span>
             </div>
             {validatorDetail ? <span className="text-xs leading-[18px] text-[#5f6775]">{validatorDetail}</span> : null}
+            <ProblemDetails raw={validatorRaw} testId="check-validator-details" />
             <SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>
           </div>
 
           {validatorBlocked ? (
-            <Notice tone="warn" title={t`The checker is not available now`} data-testid="notice-check-validator">
+            <Notice tone="warn" title={t`The validator is not available now`} data-testid="notice-check-validator">
               {t`The free rules still decide what they can. A mailbox check waits, and starts by itself when the validator answers.`}
             </Notice>
           ) : null}
@@ -421,6 +433,8 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
             loading={start.isPending}
             disabled={startDisabled}
             onClick={() => {
+              if (startPressed.current) return
+              startPressed.current = true
               setStartError(null)
               start.mutate()
             }}

@@ -9,6 +9,8 @@ import { formatCount, formatPercent } from '../../lib/format'
 import { Notice } from './Notice'
 import { Card, Figure, SettingsLink } from './CheckParts'
 import { StatusDot } from './ValidatorStatusChip'
+import { ProblemDetails } from './ProblemDetails'
+import { usePlainProblem } from './validatorProblem'
 import { blocklistVerdict, capacityPercent, rejectLines, type BlocklistVerdict } from './checkDisplay'
 import { useValidationTotals } from './checkHooks'
 import { useReasonWords } from './checkWords'
@@ -42,7 +44,7 @@ function Line({ label, children, testId }: { label: string; children: ReactNode;
   )
 }
 
-function CheckerCard({
+function ValidatorCard({
   workspaceId,
   status,
   when
@@ -52,6 +54,7 @@ function CheckerCard({
   when: (value: string | undefined) => string
 }) {
   const { t } = useLingui()
+  const plainProblem = usePlainProblem()
   const state = validatorState(status)
   let title: string
   switch (state) {
@@ -73,16 +76,23 @@ function CheckerCard({
   const asked = when(status.checked_at)
   const lastSuccess = when(status.last_success_at)
   const version = status.reacher_version ?? ''
-  const reason = state === 'unreachable' ? status.reachable_error : undefined
+  // The server's own words about why it does not answer stay behind Details; the page says it plainly.
+  const rawProblem =
+    state === 'unreachable' ? status.reachable_error : state === 'test_failed' ? status.last_test?.error : undefined
   return (
-    <Card title={t`Checker`} description={t`The mailbox checker that every check and every cold import asks.`} testId="status-checker">
+    <Card title={t`Validator`} description={t`The validator that every check and every cold import asks.`} testId="status-validator">
       <div className="flex items-center gap-2">
         <StatusDot state={state} />
-        <span className="text-base font-medium leading-6 text-[#1e1e1e]" data-testid="checker-state">
+        <span className="text-base font-medium leading-6 text-[#1e1e1e]" data-testid="validator-state">
           {title}
         </span>
       </div>
-      {reason ? <p className="!m-0 text-xs leading-[18px] text-[#4b5563]">{reason}</p> : null}
+      {rawProblem ? (
+        <div className="flex flex-col gap-1" data-testid="validator-problem">
+          <p className="!m-0 text-xs leading-[18px] text-[#4b5563]">{plainProblem(rawProblem)}</p>
+          <ProblemDetails raw={rawProblem} testId="validator-problem-details" />
+        </div>
+      ) : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {version ? <Line label={t`Version`}>{version}</Line> : null}
         {asked ? <Line label={t`Asked`}>{asked}</Line> : null}
@@ -106,8 +116,8 @@ function BlocklistCard({ status }: { status: EmailValidationStatusBlock }) {
   const address = status.probe_ip ?? ''
   return (
     <Card
-      title={t`Checker's server on block lists`}
-      description={t`Whether the server the checker connects from is on a public block list.`}
+      title={t`The validator's server on block lists`}
+      description={t`Whether the server the validator connects from is on a public block list.`}
       testId="status-blocklists"
     >
       {address ? (
@@ -187,7 +197,7 @@ function TodayCard({
         </div>
       ) : (
         <p className="!m-0 text-xs leading-[18px] text-[#5f6775]" data-testid="today-no-capacity">
-          {t`There is no capacity to measure against: the checker is not set up or is switched off.`}
+          {t`There is no capacity to measure against: the validator is not set up or is switched off.`}
         </p>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -215,19 +225,23 @@ function LastCard({
   when: (value: string | undefined) => string
 }) {
   const { t } = useLingui()
+  const plainProblem = usePlainProblem()
   const lastTest = status.last_test
   const errorWhen = when(status.last_error_at)
   const testWhen = when(lastTest?.at)
   const lastError = status.last_error ?? ''
   const testStatus = lastTest?.status ?? ''
-  const testError = lastTest?.error || t`failed`
+  // What went wrong is said in plain words; the server's own words are behind Details.
+  const problem = lastTest && !lastTest.ok ? plainProblem(lastTest.error) : ''
+  const lastErrorPlain = lastError ? plainProblem(lastError) : ''
   return (
     <Card title={t`Last error and last test`} description={t`What went wrong most recently, and how the last connection test ended.`} testId="status-last">
       <Line label={t`Last error`} testId="last-error">
         {lastError ? (
           <span className="flex flex-col gap-0.5">
-            <span className="break-words">{lastError}</span>
+            <span className="break-words">{lastErrorPlain}</span>
             {errorWhen ? <span className="text-xs text-[#5f6775]">{errorWhen}</span> : null}
+            <ProblemDetails raw={lastError} testId="last-error-details" />
           </span>
         ) : (
           <span className="flex items-center gap-2">
@@ -246,9 +260,10 @@ function LastCard({
                 ? testStatus
                   ? t`Passed · ${testStatus}`
                   : t`Passed`
-                : t`Failed: ${testError}`}
+                : t`Failed: ${problem}`}
             </span>
             {testWhen ? <span className="text-xs text-[#5f6775]">{testWhen}</span> : null}
+            {!lastTest.ok ? <ProblemDetails raw={lastTest.error} testId="last-test-details" /> : null}
           </span>
         ) : (
           <span className="flex items-center gap-2">
@@ -363,7 +378,7 @@ function TotalsCard({ workspaceId }: { workspaceId: string }) {
 }
 
 /**
- * The Validation status tab: whether the checker is on and answering, whether its server is on a
+ * The Validation status tab: whether the validator is on and answering, whether its server is on a
  * block list, how much of today it has used, its last error and last connection test, and what it
  * decided over the last 30 days. It holds no address. The connection test itself is in the
  * integration's settings, which this page links to. Read when the tab opens and when asked, never
@@ -394,7 +409,7 @@ export function ValidationStatusTab() {
     <div className="flex flex-col gap-4" data-testid="validation-status-tab">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="!m-0 max-w-[720px] text-sm leading-[22px] text-[#5f6775]">
-          {t`Whether the checker is on and answering, how much of today it has used, and what it decided in the last 30 days.`}
+          {t`Whether the validator is on and answering, how much of today it has used, and what it decided in the last 30 days.`}
         </p>
         <Button
           size="small"
@@ -429,7 +444,7 @@ export function ValidationStatusTab() {
         </Notice>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <CheckerCard workspaceId={workspaceId} status={status} when={when} />
+          <ValidatorCard workspaceId={workspaceId} status={status} when={when} />
           <BlocklistCard status={status} />
           <TodayCard status={status} when={when} />
           <LastCard workspaceId={workspaceId} status={status} when={when} />

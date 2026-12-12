@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { message } from 'antd'
@@ -64,12 +64,12 @@ describe('NewCheck: the form before anything is read', () => {
     expect(screen.getByTestId('check-split')).toHaveTextContent('Nothing read yet.')
     // Pasting is the first way in, with a labelled box.
     expect(screen.getByRole('textbox', { name: 'Addresses' })).toHaveAttribute('placeholder', 'One address per line')
-    await screen.findByText('Reacher is on and reachable')
+    await screen.findByText('On and answering')
   })
 
   it('asks the server nothing before there is a list', async () => {
     renderCheck()
-    await screen.findByText('Reacher is on and reachable')
+    await screen.findByText('On and answering')
 
     expect(check).not.toHaveBeenCalled()
   })
@@ -200,9 +200,9 @@ describe('NewCheck: an uploaded file', () => {
 
 describe('NewCheck: the validator', () => {
   it.each([
-    ['switched off', status({ on: false }), 'Reacher is switched off'],
-    ['not set up', status({ configured: false, on: false }), 'Reacher is not set up'],
-    ['not answering', status({ reachable: false, reachable_error: 'the probe could not be reached' }), 'Reacher is not answering']
+    ['switched off', status({ on: false }), 'Switched off'],
+    ['not set up', status({ configured: false, on: false }), 'Not set up'],
+    ['not answering', status({ reachable: false, reachable_error: 'the probe could not be reached' }), 'Not answering']
   ])('warns when it is %s, and still lets a check start: it waits', async (_name, block, title) => {
     check.mockResolvedValue(stageResult())
     renderCheck(block)
@@ -214,16 +214,41 @@ describe('NewCheck: the validator', () => {
     expect(screen.getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
   })
 
-  it('says the reason it is not answering, in the server words', async () => {
-    renderCheck(status({ reachable: false, reachable_error: 'the probe could not be reached' }))
+  it('says why it is not answering in plain words, with the server words behind Details', async () => {
+    const raw = 'the probe could not be reached: dial tcp: lookup validator.invalid on 127.0.0.11:53: no such host'
+    renderCheck(status({ reachable: false, reachable_error: raw }))
 
-    expect(await screen.findByText('the probe could not be reached')).toBeInTheDocument()
+    const block = await screen.findByTestId('check-validator')
+    await screen.findByText("The validator's address can't be reached")
+    const details = within(block).getByTestId('check-validator-details')
+    expect(details.tagName).toBe('DETAILS')
+    expect(details).toHaveTextContent(raw)
+    // Outside Details the page never shows what the resolver said.
+    const clone = block.cloneNode(true) as HTMLElement
+    clone.querySelectorAll('details').forEach((node) => node.remove())
+    expect(clone.textContent).not.toContain('dial tcp')
+    expect(clone.textContent).not.toContain('no such host')
+  })
+
+  it('says a refused token as a refusal', async () => {
+    renderCheck(status({ reachable: false, reachable_error: 'Access token rejected' }))
+
+    expect(await screen.findByText('The validator refused the access token')).toBeInTheDocument()
+  })
+
+  it('says validator in its titles and sentences, never checker or Reacher', async () => {
+    renderCheck(status({ on: false }))
+
+    await screen.findByText('Switched off')
+    const panel = screen.getByTestId('check-panel').textContent ?? ''
+    expect(panel).toContain('The validator is not available now')
+    expect(panel).not.toMatch(/checker|Reacher/i)
   })
 
   it('shows no warning when it is on and answering', async () => {
     renderCheck()
 
-    await screen.findByText('Reacher is on and reachable')
+    await screen.findByText('On and answering')
     expect(screen.queryByTestId('notice-check-validator')).not.toBeInTheDocument()
   })
 
@@ -277,6 +302,38 @@ describe('NewCheck: starting', () => {
     expect(screen.getByText('You do not have access to this workspace')).toBeInTheDocument()
     expect(onOpen).not.toHaveBeenCalled()
     expect(screen.getByTestId('start-check')).toBeEnabled()
+  })
+
+  it('starts one check when Start is pressed twice in the same tick', async () => {
+    check.mockResolvedValueOnce(stageResult({ new_rows: 3, duplicates_in_file: 0 }))
+    check.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ ...stageResult({ dry_run: false }), job_id: 'check-new', job: checkJob({ id: 'check-new' }) }), 50))
+    )
+    renderCheck()
+    await paste()
+    const button = screen.getByTestId('start-check')
+
+    // Both clicks land before React has drawn the loading state.
+    fireEvent.click(button)
+    fireEvent.click(button)
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1))
+    const starts = check.mock.calls.filter(([request]) => !(request as { dry_run?: boolean }).dry_run)
+    expect(starts).toHaveLength(1)
+  })
+
+  it('lets Start be pressed again after the server refused the check', async () => {
+    check.mockResolvedValueOnce(stageResult())
+    check.mockRejectedValueOnce(new Error('You do not have access to this workspace'))
+    check.mockResolvedValueOnce({ ...stageResult({ dry_run: false }), job_id: 'check-new', job: checkJob({ id: 'check-new' }) })
+    renderCheck()
+    await paste()
+
+    await userEvent.click(screen.getByTestId('start-check'))
+    await screen.findByText('You do not have access to this workspace')
+    await userEvent.click(screen.getByTestId('start-check'))
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('check-new'))
   })
 
   it('says so when the server staged nothing', async () => {

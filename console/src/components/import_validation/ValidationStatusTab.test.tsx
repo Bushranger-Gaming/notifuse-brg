@@ -57,12 +57,21 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('ValidationStatusTab: the checker', () => {
+const RAW = 'the probe could not be reached: dial tcp: lookup validator.invalid on 127.0.0.11:53: no such host'
+
+/** What a block says on the page itself: its text with every Details control taken out. */
+function textOutsideDetails(element: HTMLElement): string {
+  const clone = element.cloneNode(true) as HTMLElement
+  clone.querySelectorAll('details').forEach((node) => node.remove())
+  return clone.textContent ?? ''
+}
+
+describe('ValidationStatusTab: the validator', () => {
   it('says it is on and answering, with its version and when it last worked', async () => {
     renderStatus(status({ reacher_version: '0.11.2', checked_at: '2026-12-12T01:58:00Z', last_success_at: '2026-12-12T01:30:00Z', dnsbl: LISTS }))
 
-    expect(await screen.findByTestId('checker-state')).toHaveTextContent('On and answering')
-    const card = screen.getByTestId('status-checker')
+    expect(await screen.findByTestId('validator-state')).toHaveTextContent('On and answering')
+    const card = screen.getByTestId('status-validator')
     expect(card).toHaveTextContent('0.11.2')
     // 01:58 UTC is 11:58 in Brisbane, still today there.
     expect(card).toHaveTextContent('today 11:58')
@@ -77,14 +86,49 @@ describe('ValidationStatusTab: the checker', () => {
   ])('says so when it is %s', async (_name, block, title) => {
     renderStatus(block)
 
-    expect(await screen.findByTestId('checker-state')).toHaveTextContent(title)
+    expect(await screen.findByTestId('validator-state')).toHaveTextContent(title)
   })
 
-  it('gives the reason in the server words when it is not answering', async () => {
+  it('says in plain words why it is not answering, and keeps the server words behind Details', async () => {
+    renderStatus(status({ reachable: false, reachable_error: RAW }))
+
+    await screen.findByTestId('validator-state')
+    const problem = screen.getByTestId('validator-problem')
+    expect(textOutsideDetails(problem)).toBe("The validator's address can't be reached")
+    const details = within(problem).getByTestId('validator-problem-details')
+    expect(details.tagName).toBe('DETAILS')
+    expect(details).toHaveTextContent(RAW)
+  })
+
+  it('says a refused token as a refusal', async () => {
     renderStatus(status({ reachable: false, reachable_error: 'Access token rejected' }))
 
-    await screen.findByTestId('checker-state')
-    expect(screen.getByTestId('status-checker')).toHaveTextContent('Access token rejected')
+    const problem = await screen.findByTestId('validator-problem')
+    expect(textOutsideDetails(problem)).toBe('The validator refused the access token')
+  })
+
+  it('says what it can of a failed last test while it has not been asked since', async () => {
+    renderStatus(status({ reachable: undefined, last_test: { at: '2026-12-12T01:00:00Z', ok: false, error: RAW } }))
+
+    const problem = await screen.findByTestId('validator-problem')
+    expect(textOutsideDetails(problem)).toBe("The validator's address can't be reached")
+  })
+
+  it('names no problem when it answers', async () => {
+    renderStatus(status())
+
+    await screen.findByTestId('validator-state')
+    expect(screen.queryByTestId('validator-problem')).not.toBeInTheDocument()
+  })
+
+  it('says validator in every title and sentence, never checker', async () => {
+    renderStatus(status({ dnsbl: [{ zone: 'zen.spamhaus.org', listed: false, cant_tell: true }], daily_capacity: 0, probes_today: 0 }))
+
+    await screen.findByTestId('validator-state')
+    const page = screen.getByTestId('validation-status-tab').textContent ?? ''
+    expect(page).toContain("The validator's server on block lists")
+    expect(page).toContain('Whether the validator is on and answering')
+    expect(page).not.toMatch(/checker/i)
   })
 
   it('says no check has succeeded yet, when none has', async () => {
@@ -96,9 +140,9 @@ describe('ValidationStatusTab: the checker', () => {
   it('links the integration settings, where the connection test lives, and builds no test of its own', async () => {
     renderStatus(status())
 
-    await screen.findByTestId('status-checker')
+    await screen.findByTestId('status-validator')
     expect(within(screen.getByTestId('status-last')).getByRole('link', { name: /Test the connection in Email validation settings/ })).toBeInTheDocument()
-    expect(within(screen.getByTestId('status-checker')).getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
+    expect(within(screen.getByTestId('status-validator')).getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /test connection/i })).not.toBeInTheDocument()
   })
 })
@@ -183,13 +227,23 @@ describe("ValidationStatusTab: today's checks", () => {
 })
 
 describe('ValidationStatusTab: the last error and the last test', () => {
-  it('shows the last error in the server words with the time it happened', async () => {
-    renderStatus(status({ last_error: 'the probe could not be reached', last_error_at: '2026-12-11T04:00:00Z' }))
+  it('says the last error in plain words with the time it happened, and keeps the server words behind Details', async () => {
+    renderStatus(status({ last_error: RAW, last_error_at: '2026-12-11T04:00:00Z' }))
 
     const line = await screen.findByTestId('last-error')
-    expect(line).toHaveTextContent('the probe could not be reached')
+    expect(textOutsideDetails(line)).toContain("The validator's address can't be reached")
+    expect(textOutsideDetails(line)).not.toContain('dial tcp')
+    expect(within(line).getByTestId('last-error-details')).toHaveTextContent(RAW)
     // 04:00 UTC on 11 Dec is 14:00 in Brisbane, yesterday there.
     expect(line).toHaveTextContent('11 Dec, 14:00')
+  })
+
+  it('has a plain sentence even for an error it does not know', async () => {
+    renderStatus(status({ last_error: 'unexpected status 500', last_error_at: '2026-12-11T04:00:00Z' }))
+
+    const line = await screen.findByTestId('last-error')
+    expect(textOutsideDetails(line)).toContain('The validator did not answer')
+    expect(within(line).getByTestId('last-error-details')).toHaveTextContent('unexpected status 500')
   })
 
   it('says no error was recorded, when there is none', async () => {
@@ -206,10 +260,19 @@ describe('ValidationStatusTab: the last error and the last test', () => {
     expect(line).toHaveTextContent('today 11:02')
   })
 
-  it('shows a last test that failed, with the reason', async () => {
+  it('shows a last test that failed with the reason in plain words, and the server words behind Details', async () => {
     renderStatus(status({ last_test: { at: '2026-12-12T01:02:00Z', ok: false, error: 'Access token rejected' } }))
 
-    expect(await screen.findByTestId('last-test')).toHaveTextContent('Failed: Access token rejected')
+    const line = await screen.findByTestId('last-test')
+    expect(textOutsideDetails(line)).toContain('Failed: The validator refused the access token')
+    expect(within(line).getByTestId('last-test-details')).toHaveTextContent('Access token rejected')
+  })
+
+  it('shows no Details for a last test that passed', async () => {
+    renderStatus(status({ last_test: { at: '2026-12-12T01:02:00Z', ok: true, status: 'safe' } }))
+
+    const line = await screen.findByTestId('last-test')
+    expect(within(line).queryByTestId('last-test-details')).not.toBeInTheDocument()
   })
 
   it('says the test never ran, when it did not', async () => {
@@ -280,7 +343,7 @@ describe('ValidationStatusTab: the last 30 days', () => {
 
     const alert = await screen.findByText('The totals could not be loaded')
     expect(alert).toBeInTheDocument()
-    expect(screen.getByTestId('checker-state')).toHaveTextContent('On and answering')
+    expect(screen.getByTestId('validator-state')).toHaveTextContent('On and answering')
     getTotals.mockResolvedValue(totals())
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByTestId('totals-passed')).toBeInTheDocument()
@@ -295,7 +358,7 @@ describe('ValidationStatusTab: loading and failing', () => {
     expect(box).toHaveTextContent("The validator's status could not be read")
     expect(box).toHaveTextContent('Failed to read the validator status')
     expect(await screen.findByTestId('totals-passed')).toBeInTheDocument()
-    expect(screen.queryByTestId('status-checker')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('status-validator')).not.toBeInTheDocument()
   })
 
   it('shows a skeleton while the status is read', () => {
@@ -314,7 +377,7 @@ describe('ValidationStatusTab: loading and failing', () => {
 
   it('reads both again when Refresh is pressed, and never on a timer', async () => {
     renderStatus(status())
-    await screen.findByTestId('checker-state')
+    await screen.findByTestId('validator-state')
     const statusReads = getStatus.mock.calls.length
     const totalsReads = getTotals.mock.calls.length
 

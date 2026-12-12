@@ -6,7 +6,7 @@ import { message } from 'antd'
 import { CheckView } from './CheckView'
 import { counts } from './fixtures'
 import { POLL_MS } from './hooks'
-import { checkJob, jobPoll, row, runningCheck, sampleRows } from './checkFixtures'
+import { checkJob, jobPoll, row, runningCheck, sampleRows, skippedRows } from './checkFixtures'
 import type { EmailValidationJobStatus, EmailValidationRow } from '../../services/api/emailValidationChecks'
 
 const getJob = vi.fn()
@@ -37,6 +37,11 @@ vi.mock('../../services/api/emailValidationChecks', () => ({
 }))
 vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
 vi.mock('../../lib/download', () => ({ downloadBlob: (...args: unknown[]) => downloadBlob(...args) }))
+
+/** True when a row's result has the neutral grey dot: no green for a pass, no red for a reject. */
+function neutralDot(element: HTMLElement): boolean {
+  return element.querySelector('[class*="bfbfbf"]') !== null && element.querySelector('[class*="52c41a"]') === null
+}
 
 function setHidden(hidden: boolean) {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
@@ -182,11 +187,45 @@ describe('CheckView: the results', () => {
     expect(text(1)).toBe('11 Dec, 22:03qa+risky0002@example.testMailbox probePassed · riskyCatch-all domain: the mailbox cannot be confirmed')
     expect(text(2)).toBe('11 Dec, 22:03qa+delivered0003@example.testDelivery historyAlready deliveredAlready delivered, passes without a mailbox check')
     expect(text(3)).toContain('not-an-address-4Free rulesRejectedThe email address is not valid')
-    expect(text(5)).toBe('11 Dec, 22:03qa+yahoo0006@example.testFree rulesNot checkedThe checker cannot judge this provider')
+    expect(text(5)).toBe('11 Dec, 22:03qa+yahoo0006@example.testFree rulesNot checkedThe validator cannot judge this provider')
     expect(text(6)).toBe('–qa+wait0007@example.test–WaitingWaiting for its turn')
     expect(text(7)).toContain('qa+retry0008@example.test–RetryingMailbox not verified yet; asked again later')
     expect(text(8)).toBe('–qa+gone0009@example.test–Cancelled–')
     expect(screen.getByTestId('rows-shown')).toHaveTextContent('Showing 9 addresses')
+  })
+
+  it('says a skipped row is already in the CRM or not to be mailed, with a neutral dot, and never as a delivery', async () => {
+    renderView(jobPoll(), skippedRows())
+
+    const rows = await screen.findAllByTestId('check-result-row')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].textContent).toContain('qa+crm0021@example.test–SkippedAlready in the CRM')
+    expect(rows[0].textContent).not.toContain('delivered')
+    expect(neutralDot(rows[0])).toBe(true)
+    expect(rows[1].textContent).toContain('qa+mute0022@example.test–SkippedNot to be mailed (unsubscribed, complained or bounced)')
+    expect(rows[1].textContent).not.toContain('delivered')
+    expect(neutralDot(rows[1])).toBe(true)
+  })
+
+  it('calls only a skipped row with neither reason Already delivered', async () => {
+    renderView(jobPoll(), skippedRows())
+
+    const rows = await screen.findAllByTestId('check-result-row')
+    expect(rows[2].textContent).toContain('qa+sent0023@example.test')
+    expect(rows[2].textContent).toContain('Already delivered')
+    expect(rows[2].textContent).toContain('Delivery history')
+    expect(neutralDot(rows[2])).toBe(true)
+  })
+
+  it('says the same on a narrow screen', async () => {
+    narrow = true
+    renderView(jobPoll(), skippedRows())
+
+    const cards = await screen.findAllByTestId('check-row-card')
+    expect(cards[0]).toHaveTextContent('Skipped')
+    expect(cards[0]).toHaveTextContent('Already in the CRM')
+    expect(cards[1]).toHaveTextContent('Not to be mailed (unsubscribed, complained or bounced)')
+    expect(cards[2]).toHaveTextContent('Already delivered')
   })
 
   it('offers the corrected address of a typo', async () => {
@@ -295,7 +334,7 @@ describe('CheckView: a check that runs', () => {
     ['the validator is off', { waiting_reason: 'validator_off' }],
     ['the validator is not answering', { waiting_reason: 'validator_unreachable' }],
     ['the check is paused', { state: 'paused' as const }]
-  ])('names no finish when %s: the server\'s estimate assumes a checker that works', async (_name, overrides) => {
+  ])('names no finish when %s: the server\'s estimate assumes a validator that works', async (_name, overrides) => {
     renderView(jobPoll({}, runningCheck(overrides)))
 
     await screen.findByTestId('check-counts')

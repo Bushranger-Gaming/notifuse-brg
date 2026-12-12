@@ -245,7 +245,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
   const finished = job.finished_at ? formatDayAndClock(job.finished_at, timezone) : ''
   const nextStart = nextCheckAt(job)
   const nextCheck = nextStart ? formatDayAndClock(nextStart, timezone) : ''
-  // The server's estimate of the finish assumes the checker works: with it off or not answering, or the
+  // The server's estimate of the finish assumes the validator works: with it off or not answering, or the
   // check paused, there is no finish to name.
   const noEstimate =
     status.kind === 'paused' ||
