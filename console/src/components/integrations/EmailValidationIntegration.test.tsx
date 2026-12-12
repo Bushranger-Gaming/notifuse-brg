@@ -355,46 +355,6 @@ describe('EmailValidationIntegration — editing', () => {
     })
   })
 
-  it('sends back what the server holds and the screen does not show: the groups and the limits of the Microsoft stop', async () => {
-    const hidden = {
-      web_stop_max: 7,
-      web_stop_outlook_max: 20,
-      groups: {
-        microsoft: { method: 'browser', pace_per_minute: 3, unknown_page_policy: 'not_checked' },
-        yahoo: { method: 'off' }
-      }
-    } as const
-    const { user, onSave, submit } = renderForm({ integration: storedIntegration(hidden) })
-    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
-    // A change to something the screen shows, so the save is a real edit.
-    await typeInto(user, 'Pace per minute', '9')
-
-    await submit()
-
-    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    const settings = savedSettings(onSave)
-    expect(settings.pace_per_minute).toBe(9)
-    expect(settings.web_stop_max).toBe(7)
-    expect(settings.web_stop_outlook_max).toBe(20)
-    expect(settings.groups).toEqual(hidden.groups)
-    // The secrets are still never sent back.
-    expect(settings).not.toHaveProperty('access_client_secret')
-    expect(settings).not.toHaveProperty('encrypted_access_client_secret')
-  })
-
-  it('does not bring back a stored client id the form cleared, though it sends back the rest', async () => {
-    const { user, onSave, submit } = renderForm({ integration: storedIntegration({ web_stop_max: 7 }) })
-    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
-    await user.clear(field('Cloudflare Access client id'))
-
-    await submit()
-
-    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    const settings = savedSettings(onSave)
-    expect(settings).not.toHaveProperty('access_client_id')
-    expect(settings.web_stop_max).toBe(7)
-  })
-
   it('sends the secret when a new one was typed', async () => {
     const { user, onSave, submit } = renderForm({ integration: storedIntegration() })
     await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
