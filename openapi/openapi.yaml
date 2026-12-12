@@ -212,6 +212,8 @@ paths:
     $ref: './paths/email-validation.yaml#/~1api~1emailValidation.resumeJob'
   /api/emailValidation.cancelJob:
     $ref: './paths/email-validation.yaml#/~1api~1emailValidation.cancelJob'
+  /api/emailValidation.restartMicrosoftLane:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.restartMicrosoftLane'
   /subscribe:
     $ref: './paths/subscribe.yaml#/~1subscribe'
   /api/lists.subscribe:

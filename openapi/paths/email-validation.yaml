@@ -93,6 +93,7 @@
                 cap_resets_at: {type: string, format: date-time}
                 timezone: {type: string}
                 last_error: {type: string}
+                microsoft_lane: {$ref: '#/components/LaneStop'}
                 last_success_at: {type: string, format: date-time}
                 last_test:
                   type: object
@@ -141,7 +142,7 @@
     description: |
       Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,
       the most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,
-      `queued`, `paused`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider
+      `queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider
       group, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`.
     operationId: listEmailValidationJobs
     tags: [Email validation]
@@ -198,6 +199,9 @@
                     "on": {type: boolean}
                     reachable: {type: boolean}
                     last_error: {type: string}
+                    hold: {type: string, enum: [probe_ip_listed, control_inbox_failed], description: 'Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe''s IP, or the last control check failed less than five minutes ago'}
+                    hold_until: {type: string, format: date-time, description: When the control inbox is tried again (control_inbox_failed)}
+                    microsoft_lane: {$ref: '#/components/LaneStop'}
                     probes_today: {type: integer}
                     daily_cap: {type: integer, nullable: true, description: The integration's cap of probes a day; null when it has none}
                     daily_capacity: {type: integer}
@@ -367,7 +371,49 @@
       '404': {description: No such job}
       '409': {description: The job already ended}
 
+/api/emailValidation.restartMicrosoftLane:
+  post:
+    summary: Start the Microsoft lane again
+    description: |
+      The Microsoft (web) lane stops itself when more than 3 of its last 30 checks got no answer (a timeout, a browser crash, an unreachable mail server;
+      a 429 and a checker that is down do not count), like the box script's brake. It stays stopped, also after a restart of the server, until a workspace
+      owner starts it again here: port 25 goes on, the Microsoft addresses wait and nothing about them is decided, and the job stays open with
+      `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) says since when and how many ("4 of the last 22"). Only a workspace owner may
+      (an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after
+      this moment count. A successful Test connection does not start it.
+    operationId: restartEmailValidationMicrosoftLane
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [workspace_id, reason]
+            properties:
+              workspace_id: {type: string}
+              reason: {type: string, minLength: 10}
+    responses:
+      '200': {description: Started again}
+      '400': {description: The reason is shorter than 10 characters}
+      '403': {description: Not a workspace owner, or an API key}
+      '409': {description: The lane is not stopped}
+
 components:
+  LaneStop:
+    type: object
+    description: The Microsoft (web) lane's brake; absent while it never stopped
+    properties:
+      stopped: {type: boolean}
+      since: {type: string, format: date-time}
+      silent: {type: integer, description: Checks without an answer it stopped with}
+      of: {type: integer, description: Of this many of the lane's last checks (at most 30)}
+      text: {type: string, description: 'For example "4 of the last 22 checks got no answer"'}
+      restarted_at: {type: string, format: date-time}
+      restarted_by: {type: string}
+      restart_reason: {type: string}
   JobAction:
     type: object
     required: [workspace_id, job_id]
@@ -383,7 +429,7 @@ components:
       state: {type: string}
       outcome: {type: string, enum: [passed, 'added, not checked', rejected, skipped, cancelled, pending], description: 'skipped is an address that was already a contact (reason_code already_contact)'}
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
-      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, invalid_contact, syntax'}
+      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), invalid_contact, syntax'}
       reason: {type: string}
       detail: {type: string, description: The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)}
       suggestion: {type: string}
@@ -398,7 +444,7 @@ components:
       kind: {type: string, enum: [upload, check]}
       name: {type: string}
       state: {type: string, enum: [running, paused, cancelled, finished]}
-      waiting_reason: {type: string, enum: [checking_rules, validator_off, validator_unreachable, daily_cap, queued, paused], description: Why a running job is not moving; absent when it is}
+      waiting_reason: {type: string, enum: [checking_rules, validator_off, validator_unreachable, daily_cap, queued, paused, probe_ip_listed, control_inbox_failed, microsoft_stopped, waiting_for_retry], description: 'Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe''s IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft''s and the Microsoft lane stopped itself (an owner starts it again). waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when'}
       list_ids: {type: array, items: {type: string}, description: Every list the job subscribes a passed contact to, all of them or none}
       existing_contacts: {type: string, enum: [skip, update], description: What the upload does with an address that is already a contact}
       created_at: {type: string, format: date-time}

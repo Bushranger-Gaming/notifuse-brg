@@ -8198,6 +8198,9 @@
                     "last_error": {
                       "type": "string"
                     },
+                    "microsoft_lane": {
+                      "$ref": "#/components/schemas/EmailValidationLaneStop"
+                    },
                     "last_success_at": {
                       "type": "string",
                       "format": "date-time"
@@ -8291,7 +8294,7 @@
     "/api/emailValidation.jobs": {
       "get": {
         "summary": "The upload and check history",
-        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`.\n",
+        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`.\n",
         "operationId": "listEmailValidationJobs",
         "tags": [
           "Email validation"
@@ -8409,6 +8412,22 @@
                         },
                         "last_error": {
                           "type": "string"
+                        },
+                        "hold": {
+                          "type": "string",
+                          "enum": [
+                            "probe_ip_listed",
+                            "control_inbox_failed"
+                          ],
+                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, or the last control check failed less than five minutes ago"
+                        },
+                        "hold_until": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "When the control inbox is tried again (control_inbox_failed)"
+                        },
+                        "microsoft_lane": {
+                          "$ref": "#/components/schemas/EmailValidationLaneStop"
                         },
                         "probes_today": {
                           "type": "integer"
@@ -8820,6 +8839,58 @@
           },
           "409": {
             "description": "The job already ended"
+          }
+        }
+      }
+    },
+    "/api/emailValidation.restartMicrosoftLane": {
+      "post": {
+        "summary": "Start the Microsoft lane again",
+        "description": "The Microsoft (web) lane stops itself when more than 3 of its last 30 checks got no answer (a timeout, a browser crash, an unreachable mail server;\na 429 and a checker that is down do not count), like the box script's brake. It stays stopped, also after a restart of the server, until a workspace\nowner starts it again here: port 25 goes on, the Microsoft addresses wait and nothing about them is decided, and the job stays open with\n`waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) says since when and how many (\"4 of the last 22\"). Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count. A successful Test connection does not start it.\n",
+        "operationId": "restartEmailValidationMicrosoftLane",
+        "tags": [
+          "Email validation"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "workspace_id",
+                  "reason"
+                ],
+                "properties": {
+                  "workspace_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 10
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Started again"
+          },
+          "400": {
+            "description": "The reason is shorter than 10 characters"
+          },
+          "403": {
+            "description": "Not a workspace owner, or an API key"
+          },
+          "409": {
+            "description": "The lane is not stopped"
           }
         }
       }
@@ -16162,7 +16233,7 @@
           },
           "reason_code": {
             "type": "string",
-            "description": "Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, invalid_contact, syntax"
+            "description": "Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), invalid_contact, syntax"
           },
           "reason": {
             "type": "string"
@@ -16232,9 +16303,13 @@
               "validator_unreachable",
               "daily_cap",
               "queued",
-              "paused"
+              "paused",
+              "probe_ip_listed",
+              "control_inbox_failed",
+              "microsoft_stopped",
+              "waiting_for_retry"
             ],
-            "description": "Why a running job is not moving; absent when it is"
+            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
           },
           "list_ids": {
             "type": "array",
@@ -16607,6 +16682,41 @@
             "type": "integer",
             "description": "How many of the blocked contacts' queued emails were mid-send when the release came — processing rows are never touched.",
             "example": 1
+          }
+        }
+      },
+      "EmailValidationLaneStop": {
+        "type": "object",
+        "description": "The Microsoft (web) lane's brake; absent while it never stopped",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "silent": {
+            "type": "integer",
+            "description": "Checks without an answer it stopped with"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Of this many of the lane's last checks (at most 30)"
+          },
+          "text": {
+            "type": "string",
+            "description": "For example \"4 of the last 22 checks got no answer\""
+          },
+          "restarted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "restarted_by": {
+            "type": "string"
+          },
+          "restart_reason": {
+            "type": "string"
           }
         }
       }

@@ -71,6 +71,38 @@ export type EmailValidationWaitingReason =
   | 'daily_cap'
   | 'queued'
   | 'paused'
+  /** zen.spamhaus.org lists the probe's IP: nothing new is asked while it does. */
+  | 'probe_ip_listed'
+  /** The last control check failed less than five minutes ago: nothing new is asked yet. */
+  | 'control_inbox_failed'
+  /** Everything left is Microsoft's and the Microsoft lane stopped itself: an owner starts it again. */
+  | 'microsoft_stopped'
+  /** Every address left waits for its time (a retry, or an answer the trust guard doubted). */
+  | 'waiting_for_retry'
+
+/**
+ * The Microsoft (web) lane's brake, in the status and in a job's `validator`: it stops when more than
+ * 3 of its last 30 checks got no answer, stays stopped until a workspace owner starts it again.
+ */
+export interface EmailValidationLaneStop {
+  stopped: boolean
+  since?: string
+  /** Checks without an answer it stopped with, of `of` of the lane's last checks. */
+  silent?: number
+  of?: number
+  /** For example "4 of the last 22 checks got no answer". */
+  text?: string
+  restarted_at?: string
+  restarted_by?: string
+  restart_reason?: string
+}
+
+/** Starts the Microsoft lane again (workspace owners only, never an API key; a reason of 10+ characters). */
+export const restartMicrosoftLane = (workspaceId: string, reason: string): Promise<{ success: boolean }> =>
+  api.post<{ success: boolean }>('/api/emailValidation.restartMicrosoftLane', {
+    workspace_id: workspaceId,
+    reason
+  })
 
 /** The progress of a job, in the words of the page. */
 export interface EmailValidationCounts {
