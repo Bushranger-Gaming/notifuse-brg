@@ -7,7 +7,7 @@ import { calls, pausedPoll, renderPage, resetKit, withJob } from './jobPageKit'
 
 vi.mock('@tanstack/react-router', async () => {
   const kit = await import('./jobPageMocks')
-  return { useParams: () => ({ workspaceId: 'ws1', jobId: 'job-1' }), Link: kit.routerLink }
+  return { useParams: () => ({ workspaceId: 'ws1', jobId: kit.env.jobId }), Link: kit.routerLink }
 })
 vi.mock('../../../contexts/AuthContext', async () => {
   const kit = await import('./jobPageMocks')

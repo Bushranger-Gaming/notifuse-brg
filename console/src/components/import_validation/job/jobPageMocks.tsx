@@ -15,10 +15,12 @@ export const calls = {
   downloadBlob: vi.fn()
 }
 
-export const env = { narrow: false }
+/** `jobId` is the import the router says the page is on: a test moves it to go from one import to another. */
+export const env = { narrow: false, jobId: 'job-1' }
 
 export function resetKit() {
   env.narrow = false
+  env.jobId = 'job-1'
   for (const fn of Object.values(calls)) fn.mockReset()
   // 11 Dec, 19:46 UTC: 05:46 on 12 Dec in the workspace's zone (Brisbane), whatever the browser's.
   vi.useFakeTimers({ toFake: ['Date'] })

@@ -77,7 +77,7 @@ msgid "(original: {0})"
 msgstr "(Original: {0})"
 
 #. placeholder {0}: figures.undecided
-#: src/components/import_validation/job/JobSummary.tsx:210
+#: src/components/import_validation/job/JobSummary.tsx:213
 msgid "{0, plural, one {# address is still waiting for its check.} other {# addresses are still waiting for their check.}}"
 msgstr "{0, plural, one {# Adresse wartet noch auf ihre Prüfung.} other {# Adressen warten noch auf ihre Prüfung.}}"
 
@@ -578,7 +578,7 @@ msgstr "{pageviews} Seiten"
 msgid "{pending, plural, one {# list is back as pending: the contact still has to confirm their subscription} other {# lists are back as pending: the contact still has to confirm their subscription}}"
 msgstr "{pending, plural, one {# Liste ist wieder ausstehend: Der Kontakt muss sein Abonnement noch bestätigen} other {# Listen sind wieder ausstehend: Der Kontakt muss sein Abonnement noch bestätigen}}"
 
-#: src/components/import_validation/job/JobSummary.tsx:254
+#: src/components/import_validation/job/JobSummary.tsx:257
 msgid "{percent} percent checked"
 msgstr "{percent} Prozent geprüft"
 
@@ -662,7 +662,11 @@ msgstr "{toStage, plural, one {Import starten (# Adresse)} other {Import starten
 msgid "{totalSeconds}s"
 msgstr "{totalSeconds} Sek."
 
-#: src/components/import_validation/job/JobSettings.tsx:25
+#: src/components/import_validation/job/JobSettings.tsx:30
+msgid "{used} of {cap}, all imports together"
+msgstr "{used} von {cap}, alle Importe zusammen"
+
+#: src/components/import_validation/job/JobSettings.tsx:30
 msgid "{used} used, all imports together"
 msgstr "{used} verbraucht, alle Importe zusammen"
 
@@ -3276,7 +3280,7 @@ msgstr "Validator wird geprüft"
 msgid "Checking the validator."
 msgstr "Validator wird geprüft."
 
-#: src/components/import_validation/job/JobSettings.tsx:25
+#: src/components/import_validation/job/JobSettings.tsx:29
 msgid "Checks today"
 msgstr "Prüfungen heute"
 
@@ -6907,7 +6911,7 @@ msgstr "Ausstiege"
 msgid "Expand"
 msgstr "Erweitern"
 
-#: src/components/import_validation/job/JobSummary.tsx:202
+#: src/components/import_validation/job/JobSummary.tsx:205
 msgid "Expected to finish by {at} ({timezone}), at the latest."
 msgstr "Voraussichtlich spätestens am {at} ({timezone}) fertig."
 
@@ -9108,7 +9112,7 @@ msgstr "Issuer-URL ist erforderlich"
 msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
 msgstr "Er wurde möglicherweise entfernt, oder der Link ist falsch. Gehen Sie zurück zu Importe, um den gewünschten zu finden."
 
-#: src/components/import_validation/job/JobPage.tsx:196
+#: src/components/import_validation/job/JobPage.tsx:203
 msgid "It tries again every few seconds."
 msgstr "Es wird alle paar Sekunden erneut versucht."
 
@@ -12710,14 +12714,14 @@ msgstr "Verarbeitung pausiert"
 msgid "Processing was stopped before completion."
 msgstr "Die Verarbeitung wurde vor dem Abschluss gestoppt."
 
-#: src/components/import_validation/job/JobSummary.tsx:220
+#: src/components/import_validation/job/JobSummary.tsx:223
 #: src/pages/BroadcastsPage.tsx:578
 msgid "Progress"
 msgstr "Fortschritt"
 
 #: src/components/import_validation/ImportsTab.tsx:143
 #: src/components/import_validation/ImportsTab.tsx:394
-#: src/components/import_validation/job/JobSummary.tsx:235
+#: src/components/import_validation/job/JobSummary.tsx:238
 msgid "Progress of {name}"
 msgstr "Fortschritt von {name}"
 
@@ -13698,7 +13702,6 @@ msgstr "Fehlgeschlagene Empfänger erneut versuchen?"
 msgid "Retry the recipients the provider refused"
 msgstr "Die vom Anbieter abgelehnten Empfänger erneut versuchen"
 
-#: src/components/import_validation/job/LiveFeed.tsx:38
 #: src/components/import_validation/job/LiveFeed.tsx:107
 msgid "Retrying"
 msgstr "Neuer Versuch"
@@ -15012,7 +15015,7 @@ msgstr "Einstellungen"
 #~ msgid "Settings › Authentication is the system settings panel on the workspace picker, section “SSO (OpenID Connect)”. Saving it restarts the server."
 #~ msgstr ""
 
-#: src/components/import_validation/job/JobSettings.tsx:32
+#: src/components/import_validation/job/JobSettings.tsx:38
 msgid "Settings of this import"
 msgstr "Einstellungen dieses Imports"
 
@@ -15097,7 +15100,7 @@ msgstr "Mehr anzeigen ({0} verbleibend)"
 #~ msgid "Show the endpoints this permission gates"
 #~ msgstr ""
 
-#: src/components/import_validation/job/JobPage.tsx:195
+#: src/components/import_validation/job/JobPage.tsx:202
 msgid "Showing the numbers from {lastRead}."
 msgstr "Angezeigt werden die Zahlen von {lastRead}."
 
@@ -15539,7 +15542,7 @@ msgid "started"
 msgstr "gestartet"
 
 #: src/components/import_validation/ImportsTab.tsx:263
-#: src/components/import_validation/job/JobSettings.tsx:27
+#: src/components/import_validation/job/JobSettings.tsx:33
 #: src/pages/BroadcastsPage.tsx:1236
 msgid "Started"
 msgstr "Gestartet"
@@ -16468,7 +16471,7 @@ msgstr "Der Import konnte nicht gestartet werden"
 msgid "The import goes on by itself as soon as the validator answers. The people already added stay in the list."
 msgstr "Der Import läuft von selbst weiter, sobald der Validator antwortet. Die bereits hinzugefügten Kontakte bleiben in der Liste."
 
-#: src/components/import_validation/job/JobPage.tsx:145
+#: src/components/import_validation/job/JobPage.tsx:152
 msgid "The import is not in a state where that applies any more. The page now shows where it stands."
 msgstr "Der Import befindet sich nicht mehr in einem Zustand, in dem das möglich ist. Die Seite zeigt jetzt den aktuellen Stand."
 
@@ -16489,7 +16492,7 @@ msgstr "Der Schlüssel ist unter Einstellungen → Team als {0} aufgeführt, wo 
 msgid "The last backfill failed"
 msgstr "Die letzte Nacherfassung ist fehlgeschlagen"
 
-#: src/components/import_validation/job/JobPage.tsx:187
+#: src/components/import_validation/job/JobPage.tsx:194
 msgid "The latest numbers could not be read"
 msgstr "Die neuesten Zahlen konnten nicht gelesen werden"
 
@@ -16545,7 +16548,7 @@ msgstr "Die meisten E-Mails, die diese Domäne in beliebigen 24 Stunden senden d
 #~ msgid "The name {prefix} is already taken on this Notifuse installation. Please pick another one."
 #~ msgstr "Der Name {prefix} ist in dieser Notifuse-Installation bereits vergeben. Bitte wählen Sie einen anderen."
 
-#: src/components/import_validation/job/JobSummary.tsx:206
+#: src/components/import_validation/job/JobSummary.tsx:209
 msgid "The next check can start at {at} ({timezone})."
 msgstr "Die nächste Prüfung kann am {at} ({timezone}) beginnen."
 
@@ -16612,7 +16615,7 @@ msgstr "Die ausgewählte Datei"
 msgid "The sending rules could not be loaded."
 msgstr "Die Versandregeln konnten nicht geladen werden."
 
-#: src/components/import_validation/job/JobPage.tsx:148
+#: src/components/import_validation/job/JobPage.tsx:155
 msgid "The server did not accept it."
 msgstr "Der Server hat es nicht akzeptiert."
 
@@ -16620,7 +16623,7 @@ msgstr "Der Server hat es nicht akzeptiert."
 msgid "The server did not accept the import."
 msgstr "Der Server hat den Import nicht angenommen."
 
-#: src/components/import_validation/job/JobPage.tsx:201
+#: src/components/import_validation/job/JobPage.tsx:208
 msgid "The server did not answer."
 msgstr "Der Server hat nicht geantwortet."
 
@@ -16779,15 +16782,19 @@ msgstr "Diese Kontakte werden für die ausgewählte Liste angemeldet (Status: ac
 msgid "These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign."
 msgstr "Diese Parameter werden automatisch zur URL der Kampagne hinzugefügt. Sie werden von Web-Analyse-Tools verwendet, um die Leistung Ihrer Kampagne zu analysieren."
 
-#: src/components/import_validation/job/JobSummary.tsx:191
+#: src/components/import_validation/job/JobSummary.tsx:194
 msgid "These people must not be mailed again: they unsubscribed, complained or bounced. They were refused before any check."
 msgstr "Diese Personen dürfen nicht erneut angeschrieben werden: Sie haben sich abgemeldet, sich beschwert oder ihre Adresse hat Bounces verursacht. Sie wurden vor jeder Prüfung abgelehnt."
 
-#: src/components/import_validation/job/JobSummary.tsx:182
+#: src/components/import_validation/job/JobSummary.tsx:185
 msgid "These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked \"not checked\", and they are not counted as passed."
 msgstr "Diese Personen nutzen einen Mailanbieter, dessen Postfächer sich nicht prüfen lassen. Sie werden der Liste hinzugefügt und als „nicht geprüft“ markiert und nicht als bestanden gezählt."
 
-#: src/components/import_validation/job/JobSummary.tsx:186
+#: src/components/import_validation/job/JobSummary.tsx:184
+msgid "These people use a mail provider whose mailboxes cannot be checked. They are marked \"not checked\", and they are not counted as passed."
+msgstr "Diese Personen nutzen einen Mailanbieter, dessen Postfächer sich nicht prüfen lassen. Sie werden als „nicht geprüft“ markiert und nicht als bestanden gezählt."
+
+#: src/components/import_validation/job/JobSummary.tsx:189
 msgid "These people were already contacts. They were left alone: not checked, not changed and not added."
 msgstr "Diese Personen waren bereits Kontakte. Sie wurden unverändert gelassen: nicht geprüft, nicht geändert und nicht hinzugefügt."
 
@@ -17652,7 +17659,7 @@ msgstr "Bei bestimmten Feldänderungen auslösen"
 
 #: src/components/import_validation/ImportsTab.tsx:477
 #: src/components/import_validation/job/JobPage.tsx:81
-#: src/components/import_validation/job/JobPage.tsx:191
+#: src/components/import_validation/job/JobPage.tsx:198
 #: src/components/import_validation/job/LiveFeed.tsx:119
 #: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
@@ -17872,6 +17879,7 @@ msgid "Unknown status"
 msgstr "Unbekannter Status"
 
 #: src/components/import_validation/job/JobSummary.tsx:100
+#: src/components/import_validation/job/LiveFeed.tsx:38
 msgid "Unknown, retrying"
 msgstr "Unbekannt, neuer Versuch"
 

@@ -77,7 +77,7 @@ msgid "(original: {0})"
 msgstr "(original: {0})"
 
 #. placeholder {0}: figures.undecided
-#: src/components/import_validation/job/JobSummary.tsx:210
+#: src/components/import_validation/job/JobSummary.tsx:213
 msgid "{0, plural, one {# address is still waiting for its check.} other {# addresses are still waiting for their check.}}"
 msgstr "{0, plural, one {Encara hi ha # adreça esperant la seva comprovació.} other {Encara hi ha # adreces esperant la seva comprovació.}}"
 
@@ -578,7 +578,7 @@ msgstr "{pageviews} pàgines"
 msgid "{pending, plural, one {# list is back as pending: the contact still has to confirm their subscription} other {# lists are back as pending: the contact still has to confirm their subscription}}"
 msgstr "{pending, plural, one {# llista torna com a pendent: el contacte encara ha de confirmar la subscripció} other {# llistes tornen com a pendents: el contacte encara ha de confirmar la subscripció}}"
 
-#: src/components/import_validation/job/JobSummary.tsx:254
+#: src/components/import_validation/job/JobSummary.tsx:257
 msgid "{percent} percent checked"
 msgstr "{percent} per cent comprovat"
 
@@ -662,7 +662,11 @@ msgstr "{toStage, plural, one {Inicia la importació (# adreça)} other {Inicia 
 msgid "{totalSeconds}s"
 msgstr "{totalSeconds}s"
 
-#: src/components/import_validation/job/JobSettings.tsx:25
+#: src/components/import_validation/job/JobSettings.tsx:30
+msgid "{used} of {cap}, all imports together"
+msgstr "{used} de {cap}, totes les importacions juntes"
+
+#: src/components/import_validation/job/JobSettings.tsx:30
 msgid "{used} used, all imports together"
 msgstr "{used} utilitzades, totes les importacions juntes"
 
@@ -3276,7 +3280,7 @@ msgstr "Comprovant el validador"
 msgid "Checking the validator."
 msgstr "Comprovant el validador."
 
-#: src/components/import_validation/job/JobSettings.tsx:25
+#: src/components/import_validation/job/JobSettings.tsx:29
 msgid "Checks today"
 msgstr "Comprovacions d'avui"
 
@@ -6907,7 +6911,7 @@ msgstr "Sortides"
 msgid "Expand"
 msgstr "Expandir"
 
-#: src/components/import_validation/job/JobSummary.tsx:202
+#: src/components/import_validation/job/JobSummary.tsx:205
 msgid "Expected to finish by {at} ({timezone}), at the latest."
 msgstr "Previst que acabi el {at} ({timezone}) com a molt tard."
 
@@ -9108,7 +9112,7 @@ msgstr "L'URL de l'emissor és obligatori"
 msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
 msgstr "Potser s'ha eliminat o l'enllaç no és correcte. Torna a Importacions per trobar la que busques."
 
-#: src/components/import_validation/job/JobPage.tsx:196
+#: src/components/import_validation/job/JobPage.tsx:203
 msgid "It tries again every few seconds."
 msgstr "Ho torna a provar cada pocs segons."
 
@@ -12710,14 +12714,14 @@ msgstr "Processament pausat"
 msgid "Processing was stopped before completion."
 msgstr "El processament s'ha aturat abans de completar-se."
 
-#: src/components/import_validation/job/JobSummary.tsx:220
+#: src/components/import_validation/job/JobSummary.tsx:223
 #: src/pages/BroadcastsPage.tsx:578
 msgid "Progress"
 msgstr "Progrés"
 
 #: src/components/import_validation/ImportsTab.tsx:143
 #: src/components/import_validation/ImportsTab.tsx:394
-#: src/components/import_validation/job/JobSummary.tsx:235
+#: src/components/import_validation/job/JobSummary.tsx:238
 msgid "Progress of {name}"
 msgstr "Progrés de {name}"
 
@@ -13698,7 +13702,6 @@ msgstr "Voleu reintentar els destinataris amb error?"
 msgid "Retry the recipients the provider refused"
 msgstr "Reintenta els destinataris que el proveïdor ha rebutjat"
 
-#: src/components/import_validation/job/LiveFeed.tsx:38
 #: src/components/import_validation/job/LiveFeed.tsx:107
 msgid "Retrying"
 msgstr "Reintentant"
@@ -15012,7 +15015,7 @@ msgstr "Configuració"
 #~ msgid "Settings › Authentication is the system settings panel on the workspace picker, section “SSO (OpenID Connect)”. Saving it restarts the server."
 #~ msgstr ""
 
-#: src/components/import_validation/job/JobSettings.tsx:32
+#: src/components/import_validation/job/JobSettings.tsx:38
 msgid "Settings of this import"
 msgstr "Paràmetres d'aquesta importació"
 
@@ -15097,7 +15100,7 @@ msgstr "Mostrar més ({0} restants)"
 #~ msgid "Show the endpoints this permission gates"
 #~ msgstr ""
 
-#: src/components/import_validation/job/JobPage.tsx:195
+#: src/components/import_validation/job/JobPage.tsx:202
 msgid "Showing the numbers from {lastRead}."
 msgstr "Es mostren les xifres de les {lastRead}."
 
@@ -15539,7 +15542,7 @@ msgid "started"
 msgstr "Iniciat"
 
 #: src/components/import_validation/ImportsTab.tsx:263
-#: src/components/import_validation/job/JobSettings.tsx:27
+#: src/components/import_validation/job/JobSettings.tsx:33
 #: src/pages/BroadcastsPage.tsx:1236
 msgid "Started"
 msgstr "Iniciat"
@@ -16468,7 +16471,7 @@ msgstr "No s'ha pogut iniciar la importació"
 msgid "The import goes on by itself as soon as the validator answers. The people already added stay in the list."
 msgstr "La importació continua per si sola així que el validador respongui. Les persones ja afegides es queden a la llista."
 
-#: src/components/import_validation/job/JobPage.tsx:145
+#: src/components/import_validation/job/JobPage.tsx:152
 msgid "The import is not in a state where that applies any more. The page now shows where it stands."
 msgstr "La importació ja no és en un estat on s'hi pugui aplicar. La pàgina mostra ara com està."
 
@@ -16489,7 +16492,7 @@ msgstr "La clau apareix a Configuració → Equip com a {0}, on podeu ampliar-ne
 msgid "The last backfill failed"
 msgstr "El darrer reompliment ha fallat"
 
-#: src/components/import_validation/job/JobPage.tsx:187
+#: src/components/import_validation/job/JobPage.tsx:194
 msgid "The latest numbers could not be read"
 msgstr "No s'han pogut llegir les xifres més recents"
 
@@ -16545,7 +16548,7 @@ msgstr "El màxim de correus que aquest domini pot enviar en qualsevol 24 hores,
 #~ msgid "The name {prefix} is already taken on this Notifuse installation. Please pick another one."
 #~ msgstr "El nom {prefix} ja està ocupat en aquesta instal·lació de Notifuse. Trieu-ne un altre."
 
-#: src/components/import_validation/job/JobSummary.tsx:206
+#: src/components/import_validation/job/JobSummary.tsx:209
 msgid "The next check can start at {at} ({timezone})."
 msgstr "La propera comprovació pot començar el {at} ({timezone})."
 
@@ -16612,7 +16615,7 @@ msgstr "El fitxer seleccionat"
 msgid "The sending rules could not be loaded."
 msgstr "No s'han pogut carregar les regles d'enviament."
 
-#: src/components/import_validation/job/JobPage.tsx:148
+#: src/components/import_validation/job/JobPage.tsx:155
 msgid "The server did not accept it."
 msgstr "El servidor no ho ha acceptat."
 
@@ -16620,7 +16623,7 @@ msgstr "El servidor no ho ha acceptat."
 msgid "The server did not accept the import."
 msgstr "El servidor no ha acceptat la importació."
 
-#: src/components/import_validation/job/JobPage.tsx:201
+#: src/components/import_validation/job/JobPage.tsx:208
 msgid "The server did not answer."
 msgstr "El servidor no ha respost."
 
@@ -16779,15 +16782,19 @@ msgstr "Aquests contactes se subscriuran a la llista seleccionada (estat: actiu)
 msgid "These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign."
 msgstr "Aquests paràmetres s'afegeixen automàticament a l'URL de la difusió. S'utilitzen per eines d'anàlisi web per analitzar el rendiment de la vostra campanya."
 
-#: src/components/import_validation/job/JobSummary.tsx:191
+#: src/components/import_validation/job/JobSummary.tsx:194
 msgid "These people must not be mailed again: they unsubscribed, complained or bounced. They were refused before any check."
 msgstr "Aquestes persones no han de rebre més correus: s'han donat de baixa, s'han queixat o han rebotat. Es van rebutjar abans de qualsevol comprovació."
 
-#: src/components/import_validation/job/JobSummary.tsx:182
+#: src/components/import_validation/job/JobSummary.tsx:185
 msgid "These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked \"not checked\", and they are not counted as passed."
 msgstr "Aquestes persones fan servir un proveïdor de correu les bústies del qual no es poden comprovar. S'afegeixen a la llista i es marquen com a «sense comprovar», i no es compten com a aprovades."
 
-#: src/components/import_validation/job/JobSummary.tsx:186
+#: src/components/import_validation/job/JobSummary.tsx:184
+msgid "These people use a mail provider whose mailboxes cannot be checked. They are marked \"not checked\", and they are not counted as passed."
+msgstr "Aquestes persones fan servir un proveïdor de correu les bústies del qual no es poden comprovar. Es marquen com a «sense comprovar» i no es compten com a aprovades."
+
+#: src/components/import_validation/job/JobSummary.tsx:189
 msgid "These people were already contacts. They were left alone: not checked, not changed and not added."
 msgstr "Aquestes persones ja eren contactes. S'han deixat tal com eren: sense comprovar, sense canviar i sense afegir."
 
@@ -17652,7 +17659,7 @@ msgstr "Activar amb canvis de camp específics"
 
 #: src/components/import_validation/ImportsTab.tsx:477
 #: src/components/import_validation/job/JobPage.tsx:81
-#: src/components/import_validation/job/JobPage.tsx:191
+#: src/components/import_validation/job/JobPage.tsx:198
 #: src/components/import_validation/job/LiveFeed.tsx:119
 #: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
@@ -17872,6 +17879,7 @@ msgid "Unknown status"
 msgstr "Estat desconegut"
 
 #: src/components/import_validation/job/JobSummary.tsx:100
+#: src/components/import_validation/job/LiveFeed.tsx:38
 msgid "Unknown, retrying"
 msgstr "Desconegudes, reintentant"
 

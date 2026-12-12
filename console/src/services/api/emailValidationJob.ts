@@ -53,6 +53,8 @@ export interface EmailValidationValidatorSummary {
   last_test?: EmailValidationLastTest
   /** The probes started today (the workspace's day), across every import and check. */
   probes_today: number
+  /** The workspace's daily cap on checks; null (or absent) when it has none. */
+  daily_cap?: number | null
   daily_capacity: number
   pace_per_minute: number
 }

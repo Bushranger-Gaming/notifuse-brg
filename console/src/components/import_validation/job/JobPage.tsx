@@ -120,10 +120,17 @@ function OpenLists({ workspaceId, ids, names }: { workspaceId: string; ids: stri
  * shows the summary and the report. Addresses appear only in the live feed and the report.
  */
 export function JobPage() {
-  const { t, i18n } = useLingui()
   const { workspaceId, jobId } = useParams({
     from: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId'
   })
+  // The page of one import starts afresh for each id: browser Back or Forward from one import to another
+  // keeps this component, and with it an open "Cancel this import?" question, a pending action and an
+  // action error, which would then belong to the wrong import.
+  return <JobPageOf key={jobId} workspaceId={workspaceId} jobId={jobId} />
+}
+
+function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string }) {
+  const { t, i18n } = useLingui()
   const timezone = useWorkspaceTimezone(workspaceId)
   const query = useJobStatus(workspaceId, jobId)
   const job = query.data?.job

@@ -12,18 +12,21 @@ export { calls, env, resetKit } from './jobPageMocks'
 
 export function renderPage(
   answer?: EmailValidationJobStatus | Error,
-  feed: EmailValidationRow[] | Error = feedRows()
+  feed: EmailValidationRow[] | Error = feedRows(),
+  client: QueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 ) {
   if (answer instanceof Error) calls.getJob.mockRejectedValue(answer)
   else if (answer) calls.getJob.mockResolvedValue(answer)
   if (feed instanceof Error) calls.getFeed.mockRejectedValue(feed)
   else calls.getFeed.mockResolvedValue(feed)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const tree = (
     <QueryClientProvider client={client}>
       <JobPage />
     </QueryClientProvider>
   )
+  const view = render(tree)
+  // Renders the same tree again, as the router does when only the id in the address changes.
+  return { ...view, again: () => view.rerender(tree) }
 }
 
 export const withJob = (job: EmailValidationJob, validator = {}) => poll(job, validator)

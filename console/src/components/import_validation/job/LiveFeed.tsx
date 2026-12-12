@@ -35,7 +35,7 @@ function useResultLabel() {
       case 'rejected':
         return t`Rejected`
       case 'retry':
-        return t`Retrying`
+        return t`Unknown, retrying`
       case 'notChecked':
         return t`Added, not checked`
       default:

@@ -7,7 +7,7 @@ import { calls, env, filterOption, renderPage, resetKit, stat } from './jobPageK
 
 vi.mock('@tanstack/react-router', async () => {
   const kit = await import('./jobPageMocks')
-  return { useParams: () => ({ workspaceId: 'ws1', jobId: 'job-1' }), Link: kit.routerLink }
+  return { useParams: () => ({ workspaceId: 'ws1', jobId: kit.env.jobId }), Link: kit.routerLink }
 })
 vi.mock('../../../contexts/AuthContext', async () => {
   const kit = await import('./jobPageMocks')
@@ -120,6 +120,19 @@ describe('a running import', () => {
     expect(panel).not.toHaveTextContent(/Pace/)
   })
 
+  it('says how much of the daily cap is used when the server sends the cap, and what is used when it does not', async () => {
+    const view = renderPage(poll({}, { probes_today: 1384, daily_cap: 2000 }))
+    expect(await screen.findByTestId('job-settings')).toHaveTextContent('Checks today1,384 of 2,000, all imports together')
+    view.unmount()
+
+    for (const daily_cap of [null, 0, undefined]) {
+      calls.getJob.mockReset()
+      const again = renderPage(poll({}, { probes_today: 1384, daily_cap }))
+      expect(await screen.findByTestId('job-settings')).toHaveTextContent('Checks today1,384 used, all imports together')
+      again.unmount()
+    }
+  })
+
   it('names every list of the import', async () => {
     renderPage(poll({ list_ids: ['list-cold', 'list-players'] }))
 
@@ -197,7 +210,7 @@ describe('the live feed', () => {
 
   it('filters the entries: all, rejected, retrying', async () => {
     const user = userEvent.setup()
-    const retry = feedRow({ id: 11, email: 'qa+retry1@example.test', state: 'retry', outcome: 'pending', result: undefined, checked_at: undefined })
+    const retry = feedRow({ id: 11, email: 'qa+retry1@example.test', state: 'retry', outcome: 'pending', result: undefined, checked_at: '2026-12-11T19:40:05Z', attempts: 1 })
     renderPage(poll(), [...feedRows(), retry])
 
     await screen.findByTestId('feed-table')
@@ -210,7 +223,22 @@ describe('the live feed', () => {
     const retrying = within(screen.getByTestId('feed-table')).getAllByRole('row').slice(1)
     expect(retrying).toHaveLength(1)
     expect(retrying[0]).toHaveTextContent('qa+retry1@example.test')
-    expect(retrying[0]).toHaveTextContent('Retrying')
+    expect(retrying[0]).toHaveTextContent('Unknown, retrying')
+    // The time of its first try, on the workspace clock: 19:40:05 UTC is 05:40:05 in Brisbane.
+    expect(retrying[0]).toHaveTextContent('05:40:05')
+  })
+
+  it('reads a row waiting for its retry as Unknown, retrying with the time of its first try, in All as well', async () => {
+    const retry = feedRow({ id: 11, email: 'qa+retry1@example.test', state: 'retry', outcome: 'pending', result: undefined, checked_at: '2026-12-11T19:40:05Z', attempts: 1 })
+    renderPage(poll(), [...feedRows(), retry])
+
+    const table = await screen.findByTestId('feed-table')
+    const row = within(table).getAllByRole('row').find((item) => item.textContent?.includes('qa+retry1@example.test'))
+    expect(row).toBeDefined()
+    expect(row).toHaveTextContent('Unknown, retrying')
+    expect(row).toHaveTextContent('05:40:05')
+    expect(row).toHaveTextContent('Not answered yet; it is asked once more later')
+    expect(row).not.toHaveTextContent('Rejected')
   })
 
   it('says when nothing has been checked yet', async () => {
@@ -300,6 +328,21 @@ describe('why an import waits', () => {
     await waitFor(() => expect(message.success).toHaveBeenCalledWith('The validator answered. The import goes on by itself.'))
     // The job is read again after the test.
     await waitFor(() => expect(calls.getJob).toHaveBeenCalledTimes(2))
+  })
+
+  it('reads the job again at once after a successful test, so the red notice goes without waiting for the next read', async () => {
+    const user = userEvent.setup()
+    calls.testConnection.mockResolvedValue({ reachable: true, duration_ms: 90, test_address: 'qa@example.test' })
+    renderPage(poll({ waiting_reason: 'validator_unreachable' }, { reachable: false, last_error: 'Connection timed out after 10 s' }))
+
+    await screen.findByTestId('notice-validator-unreachable')
+    // The server now says it answers.
+    calls.getJob.mockResolvedValue(poll({}, { reachable: true }))
+    await user.click(screen.getByTestId('test-connection'))
+    await waitFor(() => expect(screen.queryByTestId('notice-validator-unreachable')).not.toBeInTheDocument())
+    expect(calls.getJob).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('job-state')).toHaveTextContent('Running')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('says why a test failed', async () => {

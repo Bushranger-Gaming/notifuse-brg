@@ -22,7 +22,13 @@ export function JobSettings({ job, validator, timezone, listsText }: JobSettings
   }
   if (validator?.configured) {
     const used = formatCount(validator.probes_today)
-    rows.push(['checks', t`Checks today`, t`${used} used, all imports together`])
+    // With a cap the line says how much of it is used; without one (null or missing) it says what is used.
+    const cap = typeof validator.daily_cap === 'number' && validator.daily_cap > 0 ? formatCount(validator.daily_cap) : ''
+    rows.push([
+      'checks',
+      t`Checks today`,
+      cap !== '' ? t`${used} of ${cap}, all imports together` : t`${used} used, all imports together`
+    ])
   }
   rows.push(['started', t`Started`, formatDayAndClock(job.created_at, timezone)])
 

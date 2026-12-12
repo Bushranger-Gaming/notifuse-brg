@@ -72,7 +72,7 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
   const percent = active
     ? jobProgressPercent(job)
     : figures.total > 0
-      ? Math.round(((check ? figures.passed + figures.skipped : figures.added) / figures.total) * 100)
+      ? Math.min(100, Math.max(0, Math.round(((check ? figures.passed + figures.skipped : figures.added) / figures.total) * 100)))
       : 0
 
   const total = formatCount(figures.total)
@@ -179,7 +179,10 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
   if (figures.notChecked > 0) {
     notes.push([
       'not-checked',
-      t`These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked "not checked", and they are not counted as passed.`
+      // A check adds nobody to any list: its sentence says so by not saying "added".
+      check
+        ? t`These people use a mail provider whose mailboxes cannot be checked. They are marked "not checked", and they are not counted as passed.`
+        : t`These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked "not checked", and they are not counted as passed.`
     ])
   }
   if (figures.alreadyInCrm > 0) {

@@ -9,7 +9,7 @@ import { calls, pausedPoll, renderPage, resetKit, stat, withJob } from './jobPag
 
 vi.mock('@tanstack/react-router', async () => {
   const kit = await import('./jobPageMocks')
-  return { useParams: () => ({ workspaceId: 'ws1', jobId: 'job-1' }), Link: kit.routerLink }
+  return { useParams: () => ({ workspaceId: 'ws1', jobId: kit.env.jobId }), Link: kit.routerLink }
 })
 vi.mock('../../../contexts/AuthContext', async () => {
   const kit = await import('./jobPageMocks')
@@ -137,6 +137,26 @@ describe('a finished import', () => {
     // Passed stays what the probe passed; the added number carries the not checked.
     expect(stat('passed')).toHaveTextContent('2,120')
     expect(screen.getByTestId('summary-heading')).toHaveTextContent('2,370 of 3,000 added to Kanga cold – Dec')
+  })
+
+  it('says in its note that a check adds nobody to a list, and a real import that it adds them', async () => {
+    const view = renderPage(withJob(finishedJob({ kind: 'check', counts: { ...finishedJob().counts, not_checked: 5 } })))
+    const note = await screen.findByTestId('not-checked-note')
+    expect(note).toHaveTextContent('These people use a mail provider whose mailboxes cannot be checked. They are marked "not checked", and they are not counted as passed.')
+    expect(note).not.toHaveTextContent(/added/i)
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(withJob(finishedJob({ counts: { ...finishedJob().counts, not_checked: 5, inserted: 2255 } })))
+    expect(await screen.findByTestId('not-checked-note')).toHaveTextContent('They are added to the list and marked "not checked"')
+  })
+
+  it('never shows more than 100 percent of an import added', async () => {
+    renderPage(withJob(finishedJob({ counts: counts({ total: 10, checked: 10, passed: 12, passed_safe: 12, inserted: 12 }), rejects: {} })))
+
+    expect(await screen.findByTestId('summary-percent')).toHaveTextContent('100%')
+    expect(screen.queryByText('120%')).not.toBeInTheDocument()
+    expect(screen.getByTestId('progress-bar')).toHaveAttribute('aria-valuenow', '100')
   })
 
   it('has no not checked number when there is none', async () => {
