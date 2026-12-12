@@ -1,0 +1,293 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { message } from 'antd'
+import { NewCheck } from './NewCheck'
+import { status } from './fixtures'
+import { checkJob, stageResult } from './checkFixtures'
+import type { EmailValidationStatusBlock } from '../../services/api/emailValidation'
+
+const check = vi.fn()
+const getStatus = vi.fn()
+const onOpen = vi.fn()
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a href="/settings">{children}</a>
+}))
+vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [{ id: 'ws1', settings: { timezone: 'Australia/Brisbane' } }] })
+}))
+vi.mock('../../services/api/emailValidation', () => ({
+  getEmailValidationStatus: (...args: unknown[]) => getStatus(...args),
+  listEmailValidationJobs: vi.fn()
+}))
+vi.mock('../../services/api/emailValidationChecks', () => ({
+  checkEmailList: (...args: unknown[]) => check(...args)
+}))
+vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
+
+const LIST = ['qa+one@example.test', 'qa+two@example.test', 'qa+three@example.test'].join('\n')
+
+function renderCheck(validator: EmailValidationStatusBlock | Error = status()) {
+  if (validator instanceof Error) getStatus.mockRejectedValue(validator)
+  else getStatus.mockResolvedValue(validator)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <NewCheck workspaceId="ws1" onOpen={onOpen} />
+    </QueryClientProvider>
+  )
+}
+
+/** Pastes a list and waits for the dry run to have answered. */
+async function paste(text = LIST) {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Addresses' }), { target: { value: text } })
+  await screen.findByTestId('check-new-count', undefined, { timeout: 4000 })
+}
+
+beforeEach(() => {
+  check.mockReset()
+  getStatus.mockReset()
+  onOpen.mockReset()
+  vi.mocked(message.success).mockClear()
+})
+
+describe('NewCheck: the form before anything is read', () => {
+  it('says plainly that nothing is added to any contact list, and cannot start yet', async () => {
+    renderCheck()
+
+    expect(screen.getByText(/Nothing is added to any contact list\./)).toBeInTheDocument()
+    expect(screen.getByTestId('notice-nothing-added')).toHaveTextContent('Nothing is added to any contact list')
+    expect(screen.getByTestId('start-check')).toBeDisabled()
+    expect(screen.getByTestId('start-check-hint')).toHaveTextContent('Paste addresses or choose a file to start.')
+    expect(screen.getByTestId('check-split')).toHaveTextContent('Nothing read yet.')
+    // Pasting is the first way in, with a labelled box.
+    expect(screen.getByRole('textbox', { name: 'Addresses' })).toHaveAttribute('placeholder', 'One address per line')
+    await screen.findByText('Reacher is on and reachable')
+  })
+
+  it('asks the server nothing before there is a list', async () => {
+    renderCheck()
+    await screen.findByText('Reacher is on and reachable')
+
+    expect(check).not.toHaveBeenCalled()
+  })
+})
+
+describe('NewCheck: a pasted list', () => {
+  it('asks the server for the split as a dry run, which stages nothing, and says how many will be checked', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 8, duplicates_in_file: 0, total_rows: 8 }))
+    renderCheck()
+    await paste()
+
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(check).toHaveBeenCalledWith({ workspace_id: 'ws1', csv: LIST, dry_run: true })
+    expect(screen.getByTestId('check-new-count')).toHaveTextContent('8 addresses will be checked')
+    expect(screen.getByTestId('start-check')).toBeEnabled()
+    expect(screen.getByTestId('start-check')).toHaveTextContent('Check 8 addresses')
+  })
+
+  it('says how many are repeated in the list and how many lines are left out', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 7, duplicates_in_file: 2, unusable: 1 }))
+    renderCheck()
+    await paste()
+
+    const split = screen.getByTestId('check-split')
+    expect(split).toHaveTextContent('2 addresses are repeated in your list and are checked once.')
+    expect(split).toHaveTextContent('1 line has no address and is left out.')
+  })
+
+  it('says how many are already being checked, when the server says so', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 5, already_in_job: 3 }))
+    renderCheck()
+    await paste()
+
+    expect(screen.getByTestId('check-already-in-job')).toHaveTextContent('3 addresses are already being checked and are left out.')
+  })
+
+  it('names an earlier check with the same content, offers to open it, and still lets the list be checked again', async () => {
+    check.mockResolvedValue(
+      stageResult({ same_file_job: { id: 'earlier', name: 'judge-leads-dec.csv', state: 'finished', created_at: '2026-12-08T11:40:00Z' } })
+    )
+    renderCheck()
+    await paste()
+
+    const notice = screen.getByTestId('notice-check-same-file')
+    expect(notice).toHaveTextContent('This list was already checked')
+    // 11:40 UTC on 8 Dec is 21:40 in Brisbane, the workspace's zone: still Tue 8 Dec.
+    expect(notice).toHaveTextContent('judge-leads-dec.csv has the same content as a check started on Tue 8 Dec. You can check it again.')
+    await userEvent.click(screen.getByTestId('open-same-check'))
+    expect(onOpen).toHaveBeenCalledWith('earlier')
+    expect(screen.getByTestId('start-check')).toBeEnabled()
+  })
+
+  it('cannot start when no address is new, and says so', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 0, total_rows: 0, duplicates_in_file: 0 }))
+    renderCheck()
+    await paste()
+
+    expect(screen.getByTestId('start-check')).toBeDisabled()
+    expect(screen.getByTestId('start-check-hint')).toHaveTextContent('There is no new address to check.')
+  })
+
+  it('says why the list could not be read, with the server words, and cannot start', async () => {
+    check.mockRejectedValue(new Error('a request carries at most 250000 addresses'))
+    renderCheck()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Addresses' }), { target: { value: LIST } })
+
+    const error = await screen.findByTestId('check-dry-run-error', undefined, { timeout: 4000 })
+    expect(error).toHaveTextContent('The list could not be read: a request carries at most 250000 addresses')
+    expect(screen.getByTestId('start-check')).toBeDisabled()
+  })
+
+  it('goes back to nothing read when the box is emptied', async () => {
+    check.mockResolvedValue(stageResult())
+    renderCheck()
+    await paste()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Addresses' }), { target: { value: '' } })
+    await waitFor(() => expect(screen.getByTestId('check-split')).toHaveTextContent('Nothing read yet.'), { timeout: 4000 })
+    expect(screen.getByTestId('start-check')).toBeDisabled()
+  })
+})
+
+describe('NewCheck: an uploaded file', () => {
+  async function chooseFile(file: File) {
+    await userEvent.click(screen.getByText('Upload CSV'))
+    const input = document.querySelector('input[type=file]') as HTMLInputElement
+    await userEvent.upload(input, file)
+  }
+
+  it('reads a CSV, shows its name and size, and sends its text for the dry run', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 3, duplicates_in_file: 0 }))
+    renderCheck()
+    const text = 'email,name\nqa+one@example.test,Ava\nqa+two@example.test,Noah\nqa+three@example.test,Mia\n'
+    await chooseFile(new File([text], 'judge-leads-dec.csv', { type: 'text/csv' }))
+
+    const chosen = await screen.findByTestId('check-file-chosen')
+    expect(chosen).toHaveTextContent('judge-leads-dec.csv')
+    await screen.findByTestId('check-new-count', undefined, { timeout: 4000 })
+    expect(check).toHaveBeenCalledWith({ workspace_id: 'ws1', csv: text, dry_run: true })
+    expect(screen.getByRole('button', { name: 'Replace file' })).toBeInTheDocument()
+  })
+
+  it('says what to do about an Excel file, and cannot start', async () => {
+    renderCheck()
+    await chooseFile(new File(['PK'], 'judge.xlsx', { type: 'application/vnd.ms-excel' }))
+
+    expect(await screen.findByTestId('check-problem-excel')).toHaveTextContent('judge.xlsx is an Excel file. Save it as CSV')
+    expect(screen.getByTestId('start-check')).toBeDisabled()
+    expect(screen.getByTestId('start-check-hint')).toHaveTextContent('Fix the file above to start.')
+    expect(check).not.toHaveBeenCalled()
+  })
+
+  it('says a file with no addresses is empty', async () => {
+    renderCheck()
+    await chooseFile(new File(['\n \n'], 'blank.csv', { type: 'text/csv' }))
+
+    expect(await screen.findByTestId('check-problem-empty')).toHaveTextContent('This file has no addresses')
+    expect(check).not.toHaveBeenCalled()
+  })
+
+  it('says a file that is not a CSV is not one', async () => {
+    renderCheck()
+    await chooseFile(new File(['%PDF'], 'list.pdf', { type: 'application/pdf' }))
+
+    expect(await screen.findByTestId('check-problem-not-csv')).toHaveTextContent('list.pdf is not a CSV file')
+  })
+})
+
+describe('NewCheck: the validator', () => {
+  it.each([
+    ['switched off', status({ on: false }), 'Reacher is switched off'],
+    ['not set up', status({ configured: false, on: false }), 'Reacher is not set up'],
+    ['not answering', status({ reachable: false, reachable_error: 'the probe could not be reached' }), 'Reacher is not answering']
+  ])('warns when it is %s, and still lets a check start: it waits', async (_name, block, title) => {
+    check.mockResolvedValue(stageResult())
+    renderCheck(block)
+    await screen.findByText(title)
+    await paste()
+
+    expect(screen.getByTestId('notice-check-validator')).toHaveTextContent('The free rules still decide what they can')
+    expect(screen.getByTestId('start-check')).toBeEnabled()
+    expect(screen.getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
+  })
+
+  it('says the reason it is not answering, in the server words', async () => {
+    renderCheck(status({ reachable: false, reachable_error: 'the probe could not be reached' }))
+
+    expect(await screen.findByText('the probe could not be reached')).toBeInTheDocument()
+  })
+
+  it('shows no warning when it is on and answering', async () => {
+    renderCheck()
+
+    await screen.findByText('Reacher is on and reachable')
+    expect(screen.queryByTestId('notice-check-validator')).not.toBeInTheDocument()
+  })
+
+  it('says its status could not be read, and does not block the check', async () => {
+    check.mockResolvedValue(stageResult())
+    renderCheck(new Error('Failed to fetch'))
+    await screen.findByText("The validator's status could not be read")
+    await paste()
+
+    expect(screen.queryByTestId('notice-check-validator')).not.toBeInTheDocument()
+    expect(screen.getByTestId('start-check')).toBeEnabled()
+  })
+})
+
+describe('NewCheck: starting', () => {
+  it('stages the list for real, without the dry run, and opens the check it started', async () => {
+    check.mockResolvedValueOnce(stageResult({ new_rows: 3, duplicates_in_file: 0 }))
+    check.mockResolvedValueOnce({ ...stageResult({ dry_run: false }), job_id: 'check-new', job: checkJob({ id: 'check-new', name: 'Check 2026-12-12 11:02' }) })
+    renderCheck()
+    await paste()
+
+    await userEvent.click(screen.getByTestId('start-check'))
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('check-new'))
+    expect(check).toHaveBeenLastCalledWith({ workspace_id: 'ws1', name: undefined, csv: LIST })
+    expect(message.success).toHaveBeenCalledWith('Check started: Check 2026-12-12 11:02')
+  })
+
+  it('names the check as the person typed, or else after the file', async () => {
+    check.mockResolvedValue({ ...stageResult({ dry_run: false }), job_id: 'check-new', job: checkJob({ id: 'check-new' }) })
+    renderCheck()
+    await paste()
+    await userEvent.type(screen.getByLabelText('Name (optional)'), '  Judge leads, December  ')
+
+    await userEvent.click(screen.getByTestId('start-check'))
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalled())
+    expect(check).toHaveBeenLastCalledWith({ workspace_id: 'ws1', name: 'Judge leads, December', csv: LIST })
+  })
+
+  it('says so, and stays, when the server does not accept the check', async () => {
+    check.mockResolvedValueOnce(stageResult())
+    check.mockRejectedValueOnce(new Error('You do not have access to this workspace'))
+    renderCheck()
+    await paste()
+
+    await userEvent.click(screen.getByTestId('start-check'))
+
+    const alert = await screen.findByText('The check could not be started')
+    expect(alert).toBeInTheDocument()
+    expect(screen.getByText('You do not have access to this workspace')).toBeInTheDocument()
+    expect(onOpen).not.toHaveBeenCalled()
+    expect(screen.getByTestId('start-check')).toBeEnabled()
+  })
+
+  it('says so when the server staged nothing', async () => {
+    check.mockResolvedValueOnce(stageResult())
+    check.mockResolvedValueOnce({ ...stageResult({ dry_run: false }), job_id: undefined })
+    renderCheck()
+    await paste()
+
+    await userEvent.click(screen.getByTestId('start-check'))
+
+    expect(await screen.findByText('There was no address to check.')).toBeInTheDocument()
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+})

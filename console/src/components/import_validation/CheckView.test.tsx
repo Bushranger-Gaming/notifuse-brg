@@ -1,0 +1,535 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { message } from 'antd'
+import { CheckView } from './CheckView'
+import { counts } from './fixtures'
+import { POLL_MS } from './hooks'
+import { checkJob, jobPoll, row, runningCheck, sampleRows } from './checkFixtures'
+import type { EmailValidationJobStatus, EmailValidationRow } from '../../services/api/emailValidationChecks'
+
+const getJob = vi.fn()
+const listRows = vi.fn()
+const change = vi.fn()
+const downloadReport = vi.fn()
+const downloadBlob = vi.fn()
+let narrow = false
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a href="/link">{children}</a>
+}))
+vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [{ id: 'ws1', settings: { timezone: 'Australia/Brisbane' } }] })
+}))
+vi.mock('../../hooks/useIsNarrow', () => ({ useIsNarrow: () => narrow }))
+vi.mock('../../services/api/emailValidation', () => ({
+  downloadEmailValidationReport: (...args: unknown[]) => downloadReport(...args),
+  listEmailValidationJobs: vi.fn(),
+  getEmailValidationStatus: vi.fn()
+}))
+vi.mock('../../services/api/emailValidationChecks', () => ({
+  getEmailValidationJob: (...args: unknown[]) => getJob(...args),
+  listEmailValidationJobRows: (...args: unknown[]) => listRows(...args),
+  changeEmailValidationJob: (...args: unknown[]) => change(...args),
+  getEmailValidationTotals: vi.fn(),
+  checkEmailList: vi.fn()
+}))
+vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
+vi.mock('../../lib/download', () => ({ downloadBlob: (...args: unknown[]) => downloadBlob(...args) }))
+
+function setHidden(hidden: boolean) {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+function renderView(poll: EmailValidationJobStatus | Error, rows: EmailValidationRow[] | Error = sampleRows()) {
+  if (poll instanceof Error) getJob.mockRejectedValue(poll)
+  else getJob.mockResolvedValue(poll)
+  if (rows instanceof Error) listRows.mockRejectedValue(rows)
+  else listRows.mockResolvedValue({ rows, next_after_id: rows.length ? rows[rows.length - 1].id : 0 })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <CheckView workspaceId="ws1" jobId="check-1" />
+    </QueryClientProvider>
+  )
+}
+
+beforeEach(() => {
+  narrow = false
+  getJob.mockReset()
+  listRows.mockReset()
+  change.mockReset()
+  downloadReport.mockReset()
+  downloadBlob.mockReset()
+  vi.mocked(message.error).mockClear()
+  setHidden(false)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  setHidden(false)
+})
+
+describe('CheckView: a finished check', () => {
+  it('names the check, says it is finished and when, and that nothing was added to any list', async () => {
+    renderView(jobPoll({ created_by: 'adrian@example.test' }))
+
+    expect(await screen.findByRole('heading', { name: 'judge-leads-dec.csv', level: 2 })).toBeInTheDocument()
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Finished')
+    // 12:02 UTC is 22:02 in Brisbane, whatever zone the browser is in.
+    expect(screen.getByTestId('check-meta')).toHaveTextContent('Check of a list · started Fri 11 Dec, 22:02 by adrian · finished Fri 11 Dec, 22:09')
+    expect(screen.getByTestId('check-counts')).toHaveTextContent('Nothing was added to any contact list.')
+  })
+
+  it('moves focus to the name so a screen reader starts there', async () => {
+    renderView(jobPoll())
+
+    const heading = await screen.findByRole('heading', { name: 'judge-leads-dec.csv' })
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
+  it('shows the counts: passed split into safe and risky, already delivered, rejected', async () => {
+    renderView(jobPoll())
+
+    await screen.findByTestId('check-counts')
+    expect(screen.getByRole('heading', { name: '40 addresses checked' })).toBeInTheDocument()
+    expect(screen.getByTestId('figure-total')).toHaveTextContent('40')
+    expect(screen.getByTestId('figure-passed')).toHaveTextContent('26')
+    expect(screen.getByTestId('figure-passed')).toHaveTextContent('22 safe · 4 risky')
+    expect(screen.getByTestId('figure-delivered')).toHaveTextContent('3')
+    expect(screen.getByTestId('figure-rejected')).toHaveTextContent('11')
+    expect(screen.queryByTestId('figure-waiting')).not.toBeInTheDocument()
+    const bar = screen.getByRole('progressbar', { name: 'Progress of judge-leads-dec.csv' })
+    expect(bar).toHaveAttribute('aria-valuenow', '100')
+  })
+
+  it('shows no Not checked figure when nobody was not checked, and one when someone was', async () => {
+    const { unmount } = renderView(jobPoll())
+    await screen.findByTestId('check-counts')
+    expect(screen.queryByTestId('figure-not-checked')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('not-checked-why')).not.toBeInTheDocument()
+    unmount()
+
+    renderView(jobPoll({ counts: counts({ total: 10, checked: 10, passed_safe: 4, rejected: 1, not_checked: 5 }) }))
+    const figure = await screen.findByTestId('figure-not-checked')
+    expect(figure).toHaveTextContent('Not checked')
+    expect(figure).toHaveTextContent('5')
+    expect(screen.getByTestId('not-checked-why')).toHaveTextContent('does not allow a mailbox check')
+  })
+
+  it('reads a counter the server does not send as 0', async () => {
+    const bare = { ...checkJob(), counts: { total: 12 } } as unknown as ReturnType<typeof checkJob>
+    renderView(jobPoll({}, bare))
+
+    await screen.findByTestId('check-counts')
+    expect(screen.getByTestId('figure-total')).toHaveTextContent('12')
+    expect(screen.getByTestId('figure-passed')).toHaveTextContent('0')
+    expect(screen.getByTestId('figure-rejected')).toHaveTextContent('0')
+  })
+
+  it('lists the rejects by reason in words, with the share of each, and marks a typo as fixable', async () => {
+    renderView(jobPoll())
+
+    const card = await screen.findByTestId('check-rejects')
+    expect(card).toHaveTextContent('11 of 40 rejected')
+    const lines = within(card).getAllByTestId('reject-line')
+    expect(lines.map((line) => line.textContent)).toEqual([
+      'Mailbox does not exist3 27%',
+      'Not a valid email address3 27%',
+      'Disposable email domain2 18%',
+      'Shared role address2 18%',
+      'The domain looks like a typofixable1 9.1%'
+    ])
+  })
+
+  it('has no rejects card for a check with no rejects', async () => {
+    renderView(jobPoll({ rejects: {} }))
+
+    await screen.findByTestId('check-counts')
+    expect(screen.queryByTestId('check-rejects')).not.toBeInTheDocument()
+  })
+
+  it('downloads the report with the name the server gave', async () => {
+    downloadReport.mockResolvedValue({ blob: new Blob(['email']), filename: 'judge-leads-dec-report.csv' })
+    renderView(jobPoll())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Download the report of judge-leads-dec.csv' }))
+
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'judge-leads-dec-report.csv'))
+    expect(downloadReport).toHaveBeenCalledWith('ws1', 'check-1')
+  })
+
+  it('has no Pause or Cancel for a check that has ended', async () => {
+    renderView(jobPoll())
+
+    await screen.findByTestId('check-counts')
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('cancel-check')).not.toBeInTheDocument()
+  })
+})
+
+describe('CheckView: the results', () => {
+  it('shows the addresses and what became of each, with the reason in words', async () => {
+    renderView(jobPoll())
+
+    const table = await screen.findByTestId('rows-table')
+    const rows = within(table).getAllByTestId('check-result-row')
+    expect(rows).toHaveLength(9)
+    const text = (i: number) => rows[i].textContent
+    // Time (the workspace's clock: 12:03 UTC is 22:03 in Brisbane), address, stage, result, reason.
+    expect(text(0)).toBe('11 Dec, 22:03qa+safe0001@example.testMailbox probePassed · safeMailbox exists')
+    expect(text(1)).toBe('11 Dec, 22:03qa+risky0002@example.testMailbox probePassed · riskyCatch-all domain: the mailbox cannot be confirmed')
+    expect(text(2)).toBe('11 Dec, 22:03qa+delivered0003@example.testDelivery historyAlready deliveredAlready delivered, passes without a mailbox check')
+    expect(text(3)).toContain('not-an-address-4Free rulesRejectedThe email address is not valid')
+    expect(text(5)).toBe('11 Dec, 22:03qa+yahoo0006@example.testFree rulesNot checkedThe checker cannot judge this provider')
+    expect(text(6)).toBe('–qa+wait0007@example.test–WaitingWaiting for its turn')
+    expect(text(7)).toContain('qa+retry0008@example.test–RetryingMailbox not verified yet; asked again later')
+    expect(text(8)).toBe('–qa+gone0009@example.test–Cancelled–')
+    expect(screen.getByTestId('rows-shown')).toHaveTextContent('Showing 9 addresses')
+  })
+
+  it('offers the corrected address of a typo', async () => {
+    renderView(jobPoll())
+
+    const suggestion = await screen.findByTestId('row-suggestion')
+    expect(suggestion).toHaveTextContent('Did you mean qa+typo0005@gmail.example.test?')
+  })
+
+  it('keeps every address out of the page outside the results', async () => {
+    renderView(jobPoll({ created_by: 'adrian@example.test' }))
+
+    await screen.findByTestId('rows-table')
+    const outside = ['check-counts', 'check-rejects', 'check-meta'].map((id) => screen.getByTestId(id).textContent).join(' ')
+    expect(outside).not.toContain('@')
+  })
+
+  it('narrows the rows to a group by asking the server for those states', async () => {
+    renderView(jobPoll())
+    await screen.findByTestId('rows-table')
+    expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: [] })
+
+    await userEvent.click(screen.getByText('Rejected', { selector: '.ant-segmented-item-label' }))
+
+    await waitFor(() => expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['rejected'] }))
+  })
+
+  it('offers only the groups that have something: no Waiting or Cancelled for a clean finish', async () => {
+    renderView(jobPoll())
+
+    await screen.findByTestId('rows-table')
+    const labels = Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)
+    expect(labels).toEqual(['All', 'Passed', 'Rejected'])
+  })
+
+  it('pages a long check, a page at a time, from where the last page ended', async () => {
+    const page = (from: number) => Array.from({ length: 100 }, (_, i) => row({ id: from + i, row: from + i, email: `qa+p${from + i}@example.test` }))
+    getJob.mockResolvedValue(jobPoll())
+    listRows.mockResolvedValueOnce({ rows: page(1), next_after_id: 100 })
+    listRows.mockResolvedValueOnce({ rows: page(101).slice(0, 30), next_after_id: 130 })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <CheckView workspaceId="ws1" jobId="check-1" />
+      </QueryClientProvider>
+    )
+
+    await screen.findByTestId('rows-table')
+    expect(screen.getByTestId('rows-shown')).toHaveTextContent('Showing 100 addresses')
+    await userEvent.click(screen.getByTestId('rows-more'))
+
+    await waitFor(() => expect(screen.getByTestId('rows-shown')).toHaveTextContent('Showing 130 addresses'))
+    expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 100, limit: 100, states: [] })
+    // The last page was short: there is no more to show.
+    expect(screen.queryByTestId('rows-more')).not.toBeInTheDocument()
+  })
+
+  it('says when a group has nothing in it', async () => {
+    renderView(jobPoll(), [])
+
+    expect(await screen.findByTestId('rows-empty')).toHaveTextContent('No addresses in this group yet.')
+  })
+
+  it('says it could not load the results, and tries again', async () => {
+    renderView(jobPoll(), new Error('Failed to read the rows'))
+
+    const alert = await screen.findByText('The results could not be loaded')
+    expect(alert).toBeInTheDocument()
+    expect(screen.getByText('Failed to read the rows')).toBeInTheDocument()
+    listRows.mockResolvedValue({ rows: sampleRows(), next_after_id: 9 })
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('rows-table')).toBeInTheDocument()
+  })
+
+  it('is a card for each address on a narrow screen', async () => {
+    narrow = true
+    renderView(jobPoll())
+
+    expect(await screen.findAllByTestId('check-row-card')).toHaveLength(9)
+    expect(screen.queryByTestId('rows-table')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('check-row-card')[3]).toHaveTextContent('not-an-address-4')
+  })
+})
+
+describe('CheckView: a check that runs', () => {
+  it('shows how far it is, and what is still to check', async () => {
+    renderView(jobPoll({}, runningCheck()))
+
+    expect(await screen.findByRole('heading', { name: '1,846 of 5,000 checked' })).toBeInTheDocument()
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Running')
+    expect(screen.getByText('37%')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Progress of cold-list.csv' })).toHaveAttribute('aria-valuenow', '37')
+    expect(screen.getByTestId('figure-waiting')).toHaveTextContent('3,154')
+    expect(screen.getByRole('button', { name: 'Download the partial report of cold-list.csv' })).toHaveTextContent('Partial report (CSV)')
+  })
+
+  it("shows only the server's estimate of the finish, in the workspace's zone, and no pace of its own", async () => {
+    renderView(jobPoll({}, runningCheck()))
+
+    // 22:00 UTC on 12 Dec is 08:00 on Sun 13 Dec in Brisbane.
+    expect(await screen.findByTestId('check-estimate')).toHaveTextContent('Estimated finish Sun 13 Dec, 08:00')
+    expect(screen.getByTestId('check-view').textContent).not.toMatch(/per minute|a minute|Sydney/i)
+  })
+
+  it.each([
+    ['the validator is off', { waiting_reason: 'validator_off' }],
+    ['the validator is not answering', { waiting_reason: 'validator_unreachable' }],
+    ['the check is paused', { state: 'paused' as const }]
+  ])('names no finish when %s: the server\'s estimate assumes a checker that works', async (_name, overrides) => {
+    renderView(jobPoll({}, runningCheck(overrides)))
+
+    await screen.findByTestId('check-counts')
+    expect(screen.queryByTestId('check-estimate')).not.toBeInTheDocument()
+  })
+
+  it('still names the finish while the daily cap or the queue holds it: the estimate counts them', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'daily_cap' })))
+
+    expect(await screen.findByTestId('check-estimate')).toHaveTextContent('Estimated finish Sun 13 Dec, 08:00')
+  })
+
+  it('shows no estimate when the server gave none', async () => {
+    renderView(jobPoll({}, runningCheck({ eta: undefined })))
+
+    await screen.findByTestId('check-counts')
+    expect(screen.queryByTestId('check-estimate')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('check-next')).not.toBeInTheDocument()
+  })
+
+  it('does not read the addresses until asked, then reads them, and again on Refresh', async () => {
+    renderView(jobPoll({}, runningCheck()))
+
+    await screen.findByTestId('results-on-request')
+    expect(listRows).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByTestId('show-results'))
+    await screen.findByTestId('rows-table')
+    expect(listRows).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByTestId('refresh-results'))
+    await waitFor(() => expect(listRows).toHaveBeenCalledTimes(2))
+  })
+
+  it('offers the Waiting group while it runs', async () => {
+    renderView(jobPoll({}, runningCheck()))
+
+    await screen.findByTestId('results-on-request')
+    const labels = Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)
+    expect(labels).toEqual(['All', 'Passed', 'Rejected', 'Waiting'])
+  })
+
+  it('pauses it', async () => {
+    change.mockResolvedValue({ success: true })
+    renderView(jobPoll({}, runningCheck()))
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause' }))
+
+    await waitFor(() => expect(change).toHaveBeenCalledWith('pause', 'ws1', 'check-1'))
+  })
+
+  it('asks before it cancels, and says what stays', async () => {
+    change.mockResolvedValue({ success: true })
+    renderView(jobPoll({}, runningCheck()))
+
+    await userEvent.click(await screen.findByTestId('cancel-check'))
+    expect(await screen.findByText('Cancel this check?')).toBeInTheDocument()
+    expect(screen.getByText(/Addresses not checked yet will never be checked\. The results so far and the report stay\./)).toBeInTheDocument()
+    expect(change).not.toHaveBeenCalled()
+
+    const buttons = screen.getAllByRole('button', { name: 'Cancel check' })
+    await userEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => expect(change).toHaveBeenCalledWith('cancel', 'ws1', 'check-1'))
+  })
+
+  it('keeps it running when the person says Keep running', async () => {
+    renderView(jobPoll({}, runningCheck()))
+
+    await userEvent.click(await screen.findByTestId('cancel-check'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep running' }))
+
+    expect(change).not.toHaveBeenCalled()
+  })
+
+  it('says so when the server refuses the change, and reads the check again', async () => {
+    change.mockRejectedValue(new Error('The job is not in a state this applies to'))
+    renderView(jobPoll({}, runningCheck()))
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause' }))
+
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('The job is not in a state this applies to'))
+    await waitFor(() => expect(getJob.mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('keeps the last numbers and says the refresh failed, when a later read fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    getJob.mockResolvedValueOnce(jobPoll({}, runningCheck()))
+    getJob.mockRejectedValue(new Error('Failed to fetch'))
+    listRows.mockResolvedValue({ rows: [], next_after_id: 0 })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <CheckView workspaceId="ws1" jobId="check-1" />
+      </QueryClientProvider>
+    )
+    await screen.findByRole('heading', { name: '1,846 of 5,000 checked' })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+    })
+
+    expect(await screen.findByTestId('check-refresh-failed')).toHaveTextContent('The numbers could not be refreshed')
+    expect(screen.getByRole('heading', { name: '1,846 of 5,000 checked' })).toBeInTheDocument()
+  })
+})
+
+describe('CheckView: a check that waits', () => {
+  it.each([
+    ['validator_off', 'Waiting: validator off', 'The validator is switched off', 'starts by itself when the validator is switched on'],
+    ['validator_unreachable', 'Waiting: validator not answering', 'The validator is not answering', 'tries again by itself when the validator answers'],
+    ['queued', 'Queued behind earlier work', 'Queued behind earlier work', 'Earlier checks and imports are checked first.'],
+    ['daily_cap', 'Waiting for the daily cap', 'The daily limit is reached', 'Checking goes on when the daily count starts again']
+  ])('says why when the reason is %s', async (reason, chip, title, body) => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: reason, eta: undefined })))
+
+    const notice = await screen.findByTestId('check-waiting')
+    expect(screen.getByTestId('check-state')).toHaveTextContent(chip)
+    expect(notice).toHaveTextContent(title)
+    expect(notice).toHaveTextContent(body)
+  })
+
+  it('links the integration settings when the validator is the reason', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'validator_unreachable', eta: undefined })))
+
+    const notice = await screen.findByTestId('check-waiting')
+    expect(within(notice).getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
+  })
+
+  it("names the server's time when the daily cap starts again, in the workspace's zone", async () => {
+    renderView(
+      jobPoll({}, runningCheck({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, cap_resets_at: '2026-12-12T14:00:00Z' } }))
+    )
+
+    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('Checking goes on at Sun 13 Dec, 00:00. Nothing is lost.')
+  })
+
+  it('says how many addresses of earlier work come first when it is queued', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'queued', eta: { rows_ahead: 120, seconds_per_probe: 15 } })))
+
+    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('120 addresses of earlier checks and imports are checked first.')
+  })
+
+  it('shows the next check only where the server gave a time for it', async () => {
+    renderView(
+      jobPoll({}, runningCheck({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' } }))
+    )
+    expect(await screen.findByTestId('check-next')).toHaveTextContent('Next check Sun 13 Dec, 00:00')
+  })
+
+  it('has no next check for a validator that is off: the server has none to name', async () => {
+    renderView(
+      jobPoll({}, runningCheck({ waiting_reason: 'validator_off', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T01:00:00Z' } }))
+    )
+
+    await screen.findByTestId('check-waiting')
+    expect(screen.queryByTestId('check-next')).not.toBeInTheDocument()
+  })
+
+  it('says it is paused, and resumes from the notice', async () => {
+    change.mockResolvedValue({ success: true })
+    renderView(jobPoll({}, runningCheck({ state: 'paused', eta: undefined })))
+
+    const notice = await screen.findByTestId('check-waiting')
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Paused')
+    expect(notice).toHaveTextContent('This check is paused')
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
+    await userEvent.click(within(notice).getByRole('button', { name: 'Resume' }))
+    await waitFor(() => expect(change).toHaveBeenCalledWith('resume', 'ws1', 'check-1'))
+  })
+})
+
+describe('CheckView: a cancelled check', () => {
+  it('says it was cancelled, keeps the results and the report, and offers the Cancelled group', async () => {
+    renderView(
+      jobPoll(
+        {
+          state: 'cancelled',
+          counts: counts({ total: 100, checked: 60, passed: 50, passed_safe: 45, passed_risky: 5, rejected: 10, cancelled: 40 })
+        },
+        checkJob()
+      )
+    )
+
+    await screen.findByTestId('rows-table')
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Cancelled')
+    expect(screen.getByRole('heading', { name: '60 of 100 checked' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download the report of judge-leads-dec.csv' })).toBeInTheDocument()
+    expect(screen.queryByTestId('cancel-check')).not.toBeInTheDocument()
+    const labels = Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)
+    expect(labels).toEqual(['All', 'Passed', 'Rejected', 'Cancelled'])
+  })
+})
+
+describe('CheckView: when the check cannot be shown', () => {
+  it('does not call an import a check: it says what it is and where imports are', async () => {
+    renderView(jobPoll({ kind: 'upload', name: 'cold-batch-dec.csv' }))
+
+    const box = await screen.findByTestId('check-wrong-kind')
+    expect(box).toHaveTextContent('This is an import, not a check')
+    expect(within(box).getByRole('link', { name: 'Open Imports' })).toBeInTheDocument()
+    expect(screen.queryByTestId('check-counts')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Nothing was added to any contact list/)).not.toBeInTheDocument()
+  })
+
+
+  it('says there is no such check, and how to get back', async () => {
+    renderView(Object.assign(new Error('Job not found'), { status: 404 }))
+
+    const box = await screen.findByTestId('check-not-found')
+    expect(box).toHaveTextContent('This check does not exist')
+    expect(within(box).getByRole('link', { name: 'Check a list' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it('says it could not load, with the server words, and tries again', async () => {
+    renderView(new Error('You do not have access to this workspace'))
+
+    const box = await screen.findByTestId('check-failed')
+    expect(box).toHaveTextContent('The check could not be loaded')
+    expect(box).toHaveTextContent('You do not have access to this workspace')
+    getJob.mockResolvedValue(jobPoll())
+    await userEvent.click(within(box).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('check-view')).toBeInTheDocument()
+  })
+
+  it('shows a skeleton while it loads, with the way back', async () => {
+    getJob.mockReturnValue(new Promise(() => undefined))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <CheckView workspaceId="ws1" jobId="check-1" />
+      </QueryClientProvider>
+    )
+
+    expect(screen.getByTestId('check-loading')).toHaveAttribute('aria-busy', 'true')
+    expect(within(screen.getByTestId('check-loading')).getByRole('link', { name: 'Check a list' })).toBeInTheDocument()
+  })
+})
