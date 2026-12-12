@@ -361,9 +361,36 @@ describe('NewImportPage: a validator that cannot take the import', () => {
 
     expect(await screen.findByTestId('notice-start-blocked')).toHaveTextContent('Cold (verified) cannot start: Reacher did not answer the last test')
     expect(screen.getByTestId('validator-block')).toHaveTextContent('Reacher is not answering')
-    expect(screen.getByTestId('validator-block')).toHaveTextContent('Last test: Unreachable')
+    // Said in plain words; the server's own words are behind Details.
+    expect(screen.getByTestId('validator-block')).toHaveTextContent("Last test: The validator's address can't be reached")
+    expect(screen.getByTestId('validator-details')).toHaveTextContent('Unreachable')
     expect(screen.getByTestId('start-import')).toBeDisabled()
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Start unlocks as soon as a test connection succeeds.')
+  })
+
+  it('says a refused token and a raw resolver error in plain words, and keeps the raw text behind Details', async () => {
+    const raw = 'the probe could not be reached: dial tcp: lookup validator.invalid on 127.0.0.11:53: no such host'
+    renderPage(status({ reachable: false, reachable_error: raw, last_test: undefined }))
+    await chooseFile()
+
+    const block = await screen.findByTestId('validator-block')
+    await waitFor(() => expect(block).toHaveTextContent("The validator's address can't be reached"))
+    // The raw text is in the page, behind a closed Details control, and not in the visible sentence.
+    const details = screen.getByTestId('validator-details')
+    expect(details.tagName).toBe('DETAILS')
+    expect(details).not.toHaveAttribute('open')
+    expect(details).toHaveTextContent('dial tcp')
+    const visible = block.cloneNode(true) as HTMLElement
+    visible.querySelector('details')?.remove()
+    expect(visible.textContent).not.toMatch(/dial tcp|no such host/)
+  })
+
+  it('says a refused access token in plain words', async () => {
+    renderPage(status({ reachable: undefined, last_test: { at: '2026-12-11T04:11:00Z', ok: false, error: 'Access token rejected' } }))
+    await chooseFile()
+
+    expect(await screen.findByTestId('validator-block')).toHaveTextContent('Last test: The validator refused the access token')
+    expect(screen.getByTestId('validator-details')).toHaveTextContent('Access token rejected')
   })
 
   it('tests the stored integration and reads the status again, so Start can unlock', async () => {
@@ -389,7 +416,7 @@ describe('NewImportPage: a validator that cannot take the import', () => {
 
     await user.click(await screen.findByTestId('test-connection'))
 
-    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Access token rejected'))
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('The validator refused the access token'))
   })
 
   it('says there is no validator set up when the workspace has no integration', async () => {

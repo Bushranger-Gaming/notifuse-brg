@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   anyNotChecked,
   canStartCold,
+  classifyValidatorProblem,
   isActive,
   jobDurationMs,
   jobProgressPercent,
@@ -169,5 +170,23 @@ describe('validatorState', () => {
     const failed = { at: '2026-12-11T04:11:00Z', ok: false, error: 'Unreachable' }
     expect(validatorState(status({ reachable: undefined, last_test: failed }))).toBe('test_failed')
     expect(validatorState(status({ reachable: true, last_test: failed }))).toBe('ok')
+  })
+})
+
+describe('classifyValidatorProblem', () => {
+  it('reads a resolver or connection failure as an address that cannot be reached', () => {
+    expect(classifyValidatorProblem('the probe could not be reached: dial tcp: lookup validator.invalid on 127.0.0.11:53: no such host')).toBe('unreachable')
+    expect(classifyValidatorProblem('Unreachable')).toBe('unreachable')
+    expect(classifyValidatorProblem('context deadline exceeded')).toBe('unreachable')
+  })
+
+  it('reads a refused token as a refusal, before anything else in the same words', () => {
+    expect(classifyValidatorProblem('Access token rejected')).toBe('refused')
+    expect(classifyValidatorProblem('the endpoint answered 403 Forbidden')).toBe('refused')
+  })
+
+  it('leaves what it does not know as other', () => {
+    expect(classifyValidatorProblem('something odd')).toBe('other')
+    expect(classifyValidatorProblem(undefined)).toBe('other')
   })
 })

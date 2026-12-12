@@ -153,6 +153,7 @@ function ReportButton({ job, onDownload, busy }: ReportButtonProps) {
   return (
     <Button
       size="small"
+      className="!h-6 !px-[7px] !text-xs"
       loading={busy}
       onClick={() => void onDownload(job)}
       aria-label={
@@ -180,6 +181,9 @@ const HEAD = 'h-9 px-2 text-left align-middle text-xs font-semibold leading-[18p
 const GROUP = 'h-6 px-2 text-left align-middle text-xs font-semibold leading-[18px] text-[#5f6775]'
 const HEAD_RULE = 'border-0 border-b border-solid border-[#e5e7eb]'
 const NUMBER = 'text-right tabular-nums'
+// The mode is the same on every row until warm imports have a record, so it gives way first: below
+// 1536px the numbers people come for (staged, passed, rejected, skipped) have the room.
+const MODE_COLUMN = 'hidden 2xl:table-cell'
 // Pinned cells are opaque, or the columns that scroll under them show through.
 const PIN_LEFT = 'sticky left-0 z-[2] bg-[#f9f9f9]'
 const PIN_RIGHT = 'sticky right-0 z-[2] bg-[#f9f9f9]'
@@ -231,29 +235,30 @@ function ImportsTable({
       <table className="w-full min-w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>
-            <th className={`${GROUP} w-[210px] ${PIN_LEFT} ${leftShadow}`}>
+            <th className={`${GROUP} w-[180px] ${PIN_LEFT} ${leftShadow}`}>
               {t`Import`}
             </th>
-            <th colSpan={5} />
-            <th colSpan={totalColumns} className={`${GROUP} !text-right`}>
+            <th colSpan={4} />
+            <th className={MODE_COLUMN} />
+            <th colSpan={totalColumns} className={GROUP}>
               {t`Totals`}
             </th>
             <th />
-            <th className={`${PIN_RIGHT} ${rightShadow} w-[150px]`} />
+            <th className={`${PIN_RIGHT} ${rightShadow} w-[128px]`} />
           </tr>
           <tr>
             <th className={`${HEAD} ${PIN_LEFT} ${leftShadow} ${HEAD_RULE}`}>{t`File`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[220px]`}>{t`Status`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[110px]`}>{t`Started`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[76px]`}>{t`By`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[150px]`}>{t`List`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[120px]`}>{t`Mode`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[72px]`}>{t`Staged`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[72px]`}>{t`Passed`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[76px]`}>{t`Rejected`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[76px]`}>{t`Skipped`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[176px]`}>{t`Status`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[104px]`}>{t`Started`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[64px]`}>{t`By`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[120px]`}>{t`List`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${MODE_COLUMN} w-[110px]`}>{t`Mode`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[64px]`}>{t`Staged`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[64px]`}>{t`Passed`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[68px]`}>{t`Rejected`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[68px]`}>{t`Skipped`}</th>
             {showNotChecked ? <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[96px]`}>{t`Not checked`}</th> : null}
-            <th className={`${HEAD} ${HEAD_RULE} w-[112px]`}>{t`Duration`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[100px]`}>{t`Duration`}</th>
             <th className={`${PIN_RIGHT} ${rightShadow} ${HEAD_RULE}`}>
               <span className="sr-only">{t`Report (CSV)`}</span>
             </th>
@@ -269,7 +274,7 @@ function ImportsTable({
             return (
               <tr key={job.id} className="group hover:bg-[#f9f9f9]">
                 <td className={`${CELL} ${row} ${PIN_LEFT} ${leftShadow} font-semibold`}>
-                  <span className="block max-w-[194px] truncate" title={job.name}>
+                  <span className="block max-w-[164px] truncate" title={job.name}>
                     {job.name}
                   </span>
                 </td>
@@ -280,16 +285,16 @@ function ImportsTable({
                   {formatStarted(job.created_at, context.timezone, new Date(context.now))}
                 </td>
                 <td className={`${CELL} ${row}`}>
-                  <span className="block max-w-[60px] truncate" title={job.created_by}>
+                  <span className="block max-w-[48px] truncate" title={job.created_by}>
                     {startedByName(job.created_by) || NO_DATA}
                   </span>
                 </td>
                 <td className={`${CELL} ${row}`}>
-                  <span className="block max-w-[134px] truncate" title={list}>
+                  <span className="block max-w-[104px] truncate" title={list}>
                     {list}
                   </span>
                 </td>
-                <td className={`${CELL} ${row} whitespace-nowrap`}>{t`Cold (verified)`}</td>
+                <td className={`${CELL} ${row} ${MODE_COLUMN} whitespace-nowrap`}>{t`Cold (verified)`}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.staged)}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.passed)}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.rejected)}</td>

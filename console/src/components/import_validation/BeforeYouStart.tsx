@@ -11,7 +11,7 @@ import type {
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { Notice } from './Notice'
 import { StatusDot } from './ValidatorStatusChip'
-import type { ValidatorState } from './jobDisplay'
+import { classifyValidatorProblem, type ValidatorState } from './jobDisplay'
 import type { ImportMode } from './ModeCards'
 import { formatClock, formatStarted, isSameDay } from './time'
 
@@ -89,8 +89,21 @@ export function BeforeYouStart({
       : formatStarted(lastTest.at, timezone)
   }
 
+  const plainProblem = (raw: string | undefined): string => {
+    switch (classifyValidatorProblem(raw)) {
+      case 'unreachable':
+        return t`The validator's address can't be reached`
+      case 'refused':
+        return t`The validator refused the access token`
+      default:
+        return t`The validator did not answer`
+    }
+  }
+
   let title: string
   let detail: string | null = null
+  // The server's own words about a failure: kept behind a Details control, never on the page.
+  let rawProblem: string | null = null
   if (statusFailed) {
     title = t`The validator's status could not be read`
   } else if (validator === 'loading') {
@@ -109,10 +122,12 @@ export function BeforeYouStart({
   } else {
     title = t`Reacher is not answering`
     if (lastTest && !lastTest.ok) {
-      const reason = lastTest.error || t`failed`
+      const reason = plainProblem(lastTest.error)
       detail = t`Last test: ${reason} · ${when}`
+      rawProblem = lastTest.error || null
     } else if (status?.reachable_error) {
-      detail = status.reachable_error
+      detail = plainProblem(status.reachable_error)
+      rawProblem = status.reachable_error
     }
   }
 
@@ -151,6 +166,14 @@ export function BeforeYouStart({
             </div>
             {detail ? (
               <span className="text-xs leading-[18px] text-[#5f6775]">{detail}</span>
+            ) : null}
+            {rawProblem ? (
+              <details className="text-xs leading-[18px] text-[#5f6775]" data-testid="validator-details">
+                <summary className="cursor-pointer text-[#7763f1]">{t`Details`}</summary>
+                <code className="mt-1 block break-words rounded bg-[#f3f4f6] px-2 py-1 text-[11px] leading-4 text-[#4b5563]">
+                  {rawProblem}
+                </code>
+              </details>
             ) : null}
             <SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>
           </div>

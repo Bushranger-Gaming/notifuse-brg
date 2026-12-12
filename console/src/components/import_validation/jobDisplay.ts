@@ -170,3 +170,20 @@ export function validatorState(status: EmailValidationStatusBlock | undefined): 
 export function canStartCold(state: ValidatorState): boolean {
   return state === 'ok'
 }
+
+/** What went wrong with the validator, as far as its words tell. */
+export type ValidatorProblem = 'unreachable' | 'refused' | 'other'
+
+/**
+ * Sorts the server's own words about a failed test or a failed reachability call into the few
+ * things a person can act on. The words themselves (a resolver's "no such host", a refused token)
+ * are for a Details control, not for the page.
+ */
+export function classifyValidatorProblem(raw: string | undefined): ValidatorProblem {
+  const text = (raw ?? '').toLowerCase()
+  if (/access token|token rejected|forbidden|unauthori[sz]ed|\b40[13]\b/.test(text)) return 'refused'
+  if (/dial tcp|no such host|could not be reached|unreachable|connection refused|timed out|timeout|deadline|lookup/.test(text)) {
+    return 'unreachable'
+  }
+  return 'other'
+}

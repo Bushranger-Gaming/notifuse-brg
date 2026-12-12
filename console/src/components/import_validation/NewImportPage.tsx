@@ -28,7 +28,7 @@ import {
   type FileProblem,
   type ImportFile
 } from './importFile'
-import { rowsAhead, validatorState } from './jobDisplay'
+import { classifyValidatorProblem, rowsAhead, validatorState } from './jobDisplay'
 
 /** The address of an earlier import. Until the job page exists, that is the history it is listed in. */
 function useJobTarget(workspaceId: string) {
@@ -131,6 +131,18 @@ export function NewImportPage() {
   const dryRunMessage = dryRun.error instanceof Error ? dryRun.error.message : ''
   const listNames = new Map((lists ?? []).map((list) => [list.id, list.name]))
 
+  // The server's words about a failed test, said in plain words; what it said stays with the server.
+  const plainProblem = (raw: string | undefined): string => {
+    switch (classifyValidatorProblem(raw)) {
+      case 'unreachable':
+        return t`The validator's address can't be reached`
+      case 'refused':
+        return t`The validator refused the access token`
+      default:
+        return raw || t`The validator did not answer`
+    }
+  }
+
   const testConnection = async () => {
     setTesting(true)
     try {
@@ -144,7 +156,7 @@ export function NewImportPage() {
       if (result.reachable) {
         message.success(t`The validator answered.`)
       } else {
-        message.error(result.error || t`The validator did not answer.`)
+        message.error(plainProblem(result.error))
       }
       await queryClient.invalidateQueries({ queryKey: importQueryKeys.status(workspaceId) })
     } catch (failure) {
