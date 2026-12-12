@@ -171,6 +171,7 @@ export function JobHeader({
             added={figures.added}
             undecided={figures.undecided}
             approved={figures.approved}
+            ready={figures.ready}
             lists={listsText}
             paused={job.state === 'paused'}
             busy={acting === 'cancel'}
