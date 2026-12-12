@@ -194,11 +194,46 @@ describe('SenderDomainsSettings — the drawer', () => {
       expect(senderDomainService.update).toHaveBeenCalledWith({
         workspace_id: 'ws1',
         domain: 'mail.example.com',
-        daily_cap: 600,
-        warmup_day: undefined,
-        warmup_status: undefined,
-        warmup_gates_enabled: undefined,
-        warmup_hold: undefined
+        daily_cap: 600
+      })
+    )
+  })
+
+  it('sends only what was changed, so the warm-up written meanwhile is not put back', async () => {
+    const warming = { warmup_day: 4, warmup_status: 'warming', warmup_gates_enabled: true }
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView(warming)] })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(warming) })
+    const user = await openDrawer()
+
+    const cap = screen.getByLabelText('Cap per day')
+    await user.clear(cap)
+    await user.type(cap, '600')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(senderDomainService.update).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(senderDomainService.update).mock.calls[0][0]).toStrictEqual({
+      workspace_id: 'ws1',
+      domain: 'mail.example.com',
+      daily_cap: 600
+    })
+  })
+
+  it('writes nothing when nothing was changed, and the shown cap when the domain has none yet', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView(), makeView({ domain: 'new.example.com', has_record: false })]
+    })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView() })
+    const user = await openDrawer()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Edit new.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(senderDomainService.update).toHaveBeenCalledWith({
+        workspace_id: 'ws1',
+        domain: 'new.example.com',
+        daily_cap: 480
       })
     )
   })

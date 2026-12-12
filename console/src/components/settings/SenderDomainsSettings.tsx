@@ -46,6 +46,27 @@ const formValuesOf = (view: SenderDomainView): SenderDomainFormValues => ({
   warmup_hold: view.warmup_hold
 })
 
+/**
+ * The fields a person changed since the drawer opened, and no other: the warm-up controller
+ * writes the same record each morning, and a save that repeated what the drawer was opened
+ * with would put its day back. An emptied field is left as it is on the server. A domain
+ * with no record sends its cap too, because the one shown is only a suggestion until saved.
+ */
+const changedFields = (
+  opened: SenderDomainFormValues,
+  values: SenderDomainFormValues,
+  hasRecord: boolean
+) =>
+  Object.fromEntries(
+    Object.entries(values).filter(
+      ([field, value]) =>
+        value !== undefined &&
+        value !== null &&
+        (value !== opened[field as keyof SenderDomainFormValues] ||
+          (field === 'daily_cap' && !hasRecord))
+    )
+  )
+
 const MUTED = 'text-gray-500'
 /** The line that opens a column group, as the design draws it. */
 const GROUP_EDGE = '!border-l !border-l-gray-100'
@@ -304,6 +325,7 @@ export function SenderDomainsSettings({
   // The name only: the drawer reads the record from the list, so a hold or a release made in
   // it shows there as soon as the list is read again.
   const [editingDomain, setEditingDomain] = useState<string | null>(null)
+  const [openedWith, setOpenedWith] = useState<SenderDomainFormValues | null>(null)
 
   const domains = useMemo(() => data?.sender_domains ?? [], [data])
   const editing = domains.find((view) => view.domain === editingDomain) ?? null
@@ -320,8 +342,10 @@ export function SenderDomainsSettings({
   ]
 
   const openDrawer = (view: SenderDomainView) => {
+    const values = formValuesOf(view)
     setEditingDomain(view.domain)
-    form.setFieldsValue(formValuesOf(view))
+    setOpenedWith(values)
+    form.setFieldsValue(values)
   }
 
   const closeDrawer = () => {
@@ -477,7 +501,7 @@ export function SenderDomainsSettings({
     pool.kind === 'automation' ? t`Automation` : t`Broadcast`
 
   const save = async () => {
-    if (!editing) return
+    if (!editing || !openedWith) return
     let values: SenderDomainFormValues
     try {
       values = await form.validateFields()
@@ -485,16 +509,13 @@ export function SenderDomainsSettings({
       // The refusal is already shown beside the field it names.
       return
     }
+    const changed = changedFields(openedWith, values, editing.has_record)
+    if (Object.keys(changed).length === 0) {
+      closeDrawer()
+      return
+    }
     try {
-      await update.mutateAsync({
-        domain: editing.domain,
-        // An undefined field is left as it is on the server; only what the form holds is sent.
-        daily_cap: values.daily_cap ?? undefined,
-        warmup_day: values.warmup_day ?? undefined,
-        warmup_status: values.warmup_status,
-        warmup_gates_enabled: values.warmup_gates_enabled,
-        warmup_hold: values.warmup_hold
-      })
+      await update.mutateAsync({ domain: editing.domain, ...changed })
       message.success(t`Sender domain updated`)
       closeDrawer()
     } catch (error) {
