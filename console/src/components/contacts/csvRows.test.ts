@@ -109,7 +109,25 @@ describe('mapRowToContact: language and country', () => {
   })
 
   it('leaves out a language or a country it cannot read, and keeps an empty cell empty', () => {
-    expect(mapRowToContact(['Klingon', 'Australia'], headers, mappings)).toEqual({})
+    expect(mapRowToContact(['Klingon', 'Atlantis'], headers, mappings)).toEqual({})
     expect(mapRowToContact(['', ''], headers, mappings)).toEqual({ language: null, country: null })
+  })
+
+  it('turns a country written out into its two letters, as the browser names countries in English', () => {
+    const code = (name: string) => mapRowToContact(['en', name], headers, mappings).country
+    expect(code('Australia')).toBe('AU')
+    expect(code(' new zealand ')).toBe('NZ')
+    expect(code('Germany')).toBe('DE')
+    expect(code('United States')).toBe('US')
+    expect(code('United Kingdom')).toBe('GB')
+    expect(code('UK')).toBe('GB')
+    expect(code('USA')).toBe('US')
+    expect(code('usa')).toBe('US')
+  })
+
+  it('leaves out a country it cannot read: a name that is not one, a region that is not its own code, an empty-looking name', () => {
+    for (const name of ['Atlantis', 'East Germany', 'Australia!', 'AUS']) {
+      expect(mapRowToContact(['en', name], headers, mappings), name).toEqual({ language: 'en' })
+    }
   })
 })
