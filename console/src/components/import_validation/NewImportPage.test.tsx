@@ -79,10 +79,12 @@ function split(overrides: Partial<EmailValidationStageResult> = {}): EmailValida
 }
 
 /** The server answers a dry run with the split and a real start with the job. */
-function answerStage(dry: EmailValidationStageResult = split()) {
-  stage.mockImplementation(async (params: { dry_run?: boolean; name?: string }) =>
+function answerStage(dry: EmailValidationStageResult = split(), all?: EmailValidationStageResult) {
+  stage.mockImplementation(async (params: { dry_run?: boolean; name?: string; import_all_anyway?: boolean }) =>
     params.dry_run
-      ? dry
+      ? params.import_all_anyway && all
+        ? all
+        : dry
       : { ...dry, dry_run: false, job_id: 'job-new', job: job({ id: 'job-new', name: params.name ?? 'Upload' }) }
   )
 }
@@ -149,8 +151,14 @@ describe('NewImportPage: the page', () => {
     expect(screen.getByText('Mailbox probe')).toBeInTheDocument()
     expect(screen.getByText('Inserted or rejected')).toBeInTheDocument()
     expect(screen.getByText('Already delivered')).toBeInTheDocument()
-    // Contacts at a provider the checker cannot judge are added, marked not checked.
-    expect(screen.getByText(/Addresses at a mail provider we cannot check, such as Yahoo, are added and marked not checked/)).toBeInTheDocument()
+    // True for every provider: an unknown answer is asked once more, then the person is rejected or, at some providers, added
+    // as not checked; at a provider whose checks are off everybody is added as not checked (Yahoo and Microsoft start that way).
+    const card = screen.getByTestId('mode-cold')
+    expect(card).toHaveTextContent('If it is still unknown, the person is rejected or, at some providers, added as not checked.')
+    expect(card).toHaveTextContent('At a provider whose checks are off, everybody is added as not checked.')
+    expect(card).toHaveTextContent('Yahoo and Microsoft start with their checks off.')
+    expect(card).not.toHaveTextContent('Unknown is retried once, then rejected')
+    expect(card).not.toHaveTextContent('Every address is checked')
     expect(container.textContent).not.toMatch(/per minute|an hour|Expected time|of checking/i)
   })
 })
@@ -187,7 +195,29 @@ describe('NewImportPage: reading a file', () => {
       dry_run: true,
       existing_contacts: 'skip'
     })
-    expect(await screen.findByTestId('this-import')).toHaveTextContent('3 addresses will be checked')
+    const panel = await screen.findByTestId('this-import')
+    // new_rows is everybody new, not everybody who will be asked at a provider: it is said as people, not as checks.
+    expect(screen.getByTestId('people-count')).toHaveTextContent('3 people are new.')
+    expect(panel).not.toHaveTextContent('will be checked')
+    expect(screen.getByTestId('split-provider-note')).toHaveTextContent(
+      'People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off.'
+    )
+    expect(screen.getByTestId('split-delivered-note')).toHaveTextContent('People we already delivered to need no check.')
+  })
+
+  it('says one new person with the singular, and leaves the notes about checks out when nobody is new', async () => {
+    answerStage(split({ total_rows: 1, new_rows: 1 }))
+    const { unmount } = renderPage()
+    await chooseFile()
+    expect(await screen.findByTestId('people-count')).toHaveTextContent('1 person is new.')
+    unmount()
+
+    stage.mockReset()
+    answerStage(split({ total_rows: 3, new_rows: 0, already_in_crm: 3 }))
+    renderPage()
+    await chooseFile()
+    expect(await screen.findByTestId('people-count')).toHaveTextContent('0 people are new.')
+    expect(screen.queryByTestId('split-provider-note')).not.toBeInTheDocument()
   })
 
   it('says a file with no rows, an Excel file and a file with no email column cannot be imported', async () => {
@@ -237,11 +267,86 @@ describe('NewImportPage: addresses an import already holds', () => {
     expect(notice).toHaveTextContent('4 of 5 addresses are already in an import')
     expect(screen.getByRole('radio', { name: /Import only the 1 new addresses/ })).toBeChecked()
     expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (1 address)')
-
-    await user.click(screen.getByRole('radio', { name: /Import all 5 anyway/ }))
-    expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (5 addresses)')
-    // The choice is made here; the server is not asked again for it.
+    expect(screen.getByTestId('people-count')).toHaveTextContent('1 person is new.')
     expect(stage).toHaveBeenCalledTimes(1)
+    expect(stage.mock.calls[0][0].import_all_anyway).toBeUndefined()
+
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    // Not new_rows + already_in_job (5): the server is asked again with the flag, and its answer is what the page says.
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(2))
+    expect(stage.mock.calls[1][0]).toMatchObject({ dry_run: true, import_all_anyway: true, existing_contacts: 'skip' })
+  })
+
+  it('shows the answer for Import all anyway, not new plus already in an import, and keeps both answers', async () => {
+    // Of the 4 an import holds, 1 is in the CRM now and 1 is suppressed: only 2 of them are imported again.
+    answerStage(
+      split({ total_rows: 5, new_rows: 1, already_in_job: 4 }),
+      split({ total_rows: 5, new_rows: 3, already_in_job: 0, already_in_crm: 1, suppressed: 1 })
+    )
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByTestId('notice-already-in-job')
+
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    await waitFor(() => expect(screen.getByTestId('people-count')).toHaveTextContent('3 people will be imported, those already in an import included.'))
+    expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (3 addresses)')
+    expect(screen.getByTestId('start-import')).not.toHaveTextContent('Start import (5 addresses)')
+    expect(screen.getByTestId('split-in-crm')).toHaveTextContent('1 person is already in the CRM and is skipped.')
+    expect(screen.getByTestId('split-suppressed')).toHaveTextContent('1 person is suppressed and is refused before any check.')
+    expect(stage).toHaveBeenCalledTimes(2)
+
+    // The choice put back, and made again: both answers are still there, nothing is asked a third time.
+    await user.click(screen.getByRole('radio', { name: /Import only the 1 new addresses/ }))
+    expect(screen.getByTestId('people-count')).toHaveTextContent('1 person is new.')
+    expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (1 address)')
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    expect(screen.getByTestId('people-count')).toHaveTextContent('3 people will be imported')
+    expect(stage).toHaveBeenCalledTimes(2)
+  })
+
+  it('makes Start wait while Import all anyway is counted, and says so when it could not be', async () => {
+    let finish: (value: EmailValidationStageResult) => void = () => {}
+    stage.mockImplementation((params: { dry_run?: boolean; import_all_anyway?: boolean }) =>
+      params.dry_run
+        ? params.import_all_anyway
+          ? new Promise<EmailValidationStageResult>((resolve) => (finish = resolve))
+          : Promise.resolve(split({ total_rows: 5, new_rows: 1, already_in_job: 4 }))
+        : Promise.resolve({ ...split(), dry_run: false, job_id: 'job-new', job: job({ id: 'job-new', name: 'x' }) })
+    )
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByTestId('notice-already-in-job')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeDisabled())
+    expect(screen.getByTestId('start-hint')).toHaveTextContent('Counting everyone for Import all anyway.')
+    // The numbers of the other choice are not left on the page as if they were this one's.
+    expect(screen.queryByTestId('people-count')).not.toBeInTheDocument()
+
+    finish(split({ total_rows: 5, new_rows: 4, already_in_job: 0, already_in_crm: 1 }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (4 addresses)')
+  })
+
+  it('says so, and leaves Start disabled, when Import all anyway could not be counted', async () => {
+    stage.mockImplementation(async (params: { dry_run?: boolean; import_all_anyway?: boolean }) => {
+      if (params.dry_run && params.import_all_anyway) throw new Error('The server did not answer')
+      return split({ total_rows: 5, new_rows: 1, already_in_job: 4 })
+    })
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByTestId('notice-already-in-job')
+
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    expect(await screen.findByTestId('dry-run-all-error')).toHaveTextContent('Import all anyway could not be counted: The server did not answer')
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+    expect(screen.getByTestId('start-hint')).toHaveTextContent('Import all anyway could not be counted.')
+
+    // The first choice still works.
+    await user.click(screen.getByRole('radio', { name: /Import only the 1 new addresses/ }))
+    expect(screen.queryByTestId('dry-run-all-error')).not.toBeInTheDocument()
+    expect(screen.getByTestId('start-import')).toBeEnabled()
   })
 
   it('says the file was already imported, and offers to open that import or import anyway', async () => {
@@ -253,7 +358,8 @@ describe('NewImportPage: addresses an import already holds', () => {
         new_rows: 0,
         already_in_job: 3,
         same_file_job: { id: 'earlier', name: 'cold-batch-3.csv', state: 'finished', created_at: '2026-12-09T22:00:00Z' }
-      })
+      }),
+      split({ new_rows: 3 })
     )
     renderPage()
     const user = await chooseFile()
@@ -262,10 +368,14 @@ describe('NewImportPage: addresses an import already holds', () => {
     expect(notice).toHaveTextContent('This file was already imported')
     await waitFor(() => expect(notice).toHaveTextContent('cold-batch-3.csv has the same content as an import started on Thu 10 Dec by adrian (2,250 added to Kanga cold – Dec).'))
     // Every address is already held: nothing to start until the person says otherwise.
+    await waitFor(() => expect(screen.getByTestId('start-hint')).toHaveTextContent('Nobody is left to import.'))
     expect(screen.getByTestId('start-import')).toBeDisabled()
+    expect(screen.getByTestId('start-hint')).toHaveTextContent(
+      'Nobody is left to import. 3 addresses are already in an import. Choose Import all anyway to send them through again.'
+    )
 
     await user.click(within(notice).getByRole('button', { name: 'Import anyway' }))
-    expect(screen.getByTestId('start-import')).toBeEnabled()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
     expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (3 addresses)')
 
     await user.click(within(notice).getByRole('button', { name: 'Open that import' }))
@@ -334,15 +444,18 @@ describe('NewImportPage: starting a cold import', () => {
 
   it('goes to the history when the server staged nothing, because every address was already in a job', async () => {
     const dry = split({ new_rows: 0, already_in_job: 3 })
-    stage.mockImplementation(async (params: { dry_run?: boolean }) => (params.dry_run ? dry : { ...dry, dry_run: false }))
+    stage.mockImplementation(async (params: { dry_run?: boolean; import_all_anyway?: boolean }) =>
+      params.dry_run ? (params.import_all_anyway ? split({ new_rows: 3 }) : dry) : { ...dry, dry_run: false }
+    )
     renderPage()
     const user = await chooseFile()
 
-    await user.click(await screen.findByRole('radio', { name: /Import all 3 anyway/ }))
+    await user.click(await screen.findByRole('radio', { name: /Import all anyway/ }))
     await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
     await user.click(screen.getByTestId('start-import'))
 
-    await waitFor(() => expect(stage).toHaveBeenCalledTimes(2))
+    // The dry run, the dry run with the flag, and the start.
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(3))
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId: 'ws1' } })
     )
@@ -350,14 +463,17 @@ describe('NewImportPage: starting a cold import', () => {
   })
 
   it('imports everything when asked to, and says so to the server', async () => {
-    answerStage(split({ total_rows: 5, new_rows: 1, already_in_job: 4 }))
+    answerStage(split({ total_rows: 5, new_rows: 1, already_in_job: 4 }), split({ total_rows: 5, new_rows: 5 }))
     renderPage()
     const user = await chooseFile()
-    await user.click(await screen.findByRole('radio', { name: /Import all 5 anyway/ }))
+    await user.click(await screen.findByRole('radio', { name: /Import all anyway/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
     await user.click(screen.getByTestId('start-import'))
 
-    await waitFor(() => expect(stage).toHaveBeenCalledTimes(2))
-    expect(stage.mock.calls[1][0].import_all_anyway).toBe(true)
+    // The dry run, the dry run with the flag, and the start.
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(3))
+    expect(stage.mock.calls[2][0].import_all_anyway).toBe(true)
+    expect(stage.mock.calls[2][0].dry_run).toBeUndefined()
   })
 
   it('shows what the server said when it does not take the import, and stays on the page', async () => {
@@ -651,14 +767,14 @@ describe('NewImportPage: the flows an import starts', () => {
 
     expect(screen.getByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).toBeInTheDocument()
     expect(screen.getByTestId('existing-contacts')).toHaveTextContent('not added to the list.')
-    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the list.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before they go into the list,')
 
     await chooseLists(user, 'Kanga players')
 
     expect(screen.getByText('Contacts that pass are added to these lists. Rejected addresses are not added anywhere.')).toBeInTheDocument()
     expect(screen.getByTestId('existing-contacts')).toHaveTextContent('not added to the lists.')
     expect(screen.getByTestId('existing-contacts')).toHaveTextContent('added to the lists.')
-    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the lists.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before they go into the lists,')
     expect(screen.queryByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).not.toBeInTheDocument()
   })
 
@@ -930,15 +1046,15 @@ describe('NewImportPage: no list chosen', () => {
     expect(screen.getByText('Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere.')).toBeInTheDocument()
     expect(screen.queryByText(/added to this list/)).not.toBeInTheDocument()
     const existing = screen.getByTestId('existing-contacts')
-    expect(existing).toHaveTextContent('They are left alone: not checked and not changed. Only new people are checked.')
-    expect(existing).toHaveTextContent('They go through the same steps as new people: checked and updated from the file.')
+    expect(existing).toHaveTextContent('They are left alone: not checked and not changed. Only new people go through the checks.')
+    expect(existing).toHaveTextContent('They go through the same steps as new people and are updated from the file.')
     expect(existing).not.toHaveTextContent(/the lists?\./)
-    expect(screen.getByTestId('mode-cold')).toHaveTextContent('Every address is checked before it is added to the CRM.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('Addresses are checked before they are added to the CRM, except at a provider whose checks are off: those people are added and marked not checked.')
 
     // A list is chosen: the texts are about it again.
     await chooseLists(user, 'Kanga cold – Dec')
     expect(screen.getByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).toBeInTheDocument()
-    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the list.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before they go into the list,')
   })
 })
 
@@ -1054,8 +1170,8 @@ describe('NewImportPage: people already in the CRM', () => {
 
     const choice = await screen.findByTestId('existing-contacts')
     expect(within(choice).getByRole('radio', { name: /Skip them \(recommended\)/ })).toBeChecked()
-    expect(choice).toHaveTextContent('They are left alone: not checked, not changed and not added to the list. Only new people are checked.')
-    expect(choice).toHaveTextContent('They go through the same steps as new people: checked, updated from the file and added to the list.')
+    expect(choice).toHaveTextContent('They are left alone: not checked, not changed and not added to the list. Only new people go through the checks.')
+    expect(choice).toHaveTextContent('They go through the same steps as new people, are updated from the file and added to the list.')
     await waitFor(() => expect(stage).toHaveBeenCalledTimes(1))
     expect(stage.mock.calls[0][0]).toMatchObject({ dry_run: true, existing_contacts: 'skip' })
   })
@@ -1139,5 +1255,70 @@ describe('NewImportPage: flows on a contact being updated', () => {
     await user.click(await screen.findByRole('radio', { name: /Update them/ }))
 
     expect(await screen.findByTestId('flows-may')).toHaveTextContent('May also start: On update.')
+  })
+})
+
+describe('NewImportPage: nobody is left to import', () => {
+  const hint = () => screen.getByTestId('start-hint')
+
+  it('names the real reason when everybody is already in the CRM, and what can be chosen', async () => {
+    answerStage(split({ total_rows: 3, new_rows: 0, already_in_crm: 3 }))
+    renderPage()
+    await chooseFile()
+
+    await waitFor(() =>
+      expect(hint()).toHaveTextContent('Nobody is left to import. 3 people are already in the CRM. Choose Update them to import the people already in the CRM.')
+    )
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+    expect(hint()).not.toHaveTextContent('already in an import')
+  })
+
+  it('names the real reason when everybody is suppressed', async () => {
+    answerStage(split({ total_rows: 3, new_rows: 0, suppressed: 3 }))
+    renderPage()
+    await chooseFile()
+
+    await waitFor(() => expect(hint()).toHaveTextContent('Nobody is left to import. 3 people are suppressed.'))
+    expect(hint()).not.toHaveTextContent('already in an import')
+    expect(hint()).not.toHaveTextContent('Choose')
+  })
+
+  it('names each reason of a mix, with its number, and the choices that apply', async () => {
+    answerStage(split({ total_rows: 11, new_rows: 0, already_in_job: 2, already_in_crm: 3, suppressed: 4, unusable: 1 }))
+    renderPage()
+    await chooseFile()
+
+    await waitFor(() =>
+      expect(hint()).toHaveTextContent(
+        'Nobody is left to import. 2 addresses are already in an import. 3 people are already in the CRM. 4 people are suppressed. 1 row has no usable address. Choose Import all anyway to send them through again. Choose Update them to import the people already in the CRM.'
+      )
+    )
+  })
+
+  it('does not offer Update them when it is already chosen, and says no usable address when that is all', async () => {
+    answerStage(split({ total_rows: 3, new_rows: 0, already_in_crm: 3 }))
+    renderPage()
+    const user = await chooseFile()
+    await waitFor(() => expect(hint()).toHaveTextContent('Choose Update them'))
+
+    await user.click(screen.getByRole('radio', { name: /Update them/ }))
+    await waitFor(() => expect(hint()).toHaveTextContent('Nobody is left to import. 3 people are already in the CRM.'))
+    expect(hint()).not.toHaveTextContent('Choose Update them')
+  })
+
+  it('says the reasons that are left after Import all anyway, from its own answer', async () => {
+    answerStage(
+      split({ total_rows: 5, new_rows: 0, already_in_job: 5 }),
+      split({ total_rows: 5, new_rows: 0, already_in_job: 0, already_in_crm: 2, suppressed: 3 })
+    )
+    renderPage()
+    const user = await chooseFile()
+    await user.click(await screen.findByRole('radio', { name: /Import all anyway/ }))
+
+    await waitFor(() =>
+      expect(hint()).toHaveTextContent('Nobody is left to import. 2 people are already in the CRM. 3 people are suppressed.')
+    )
+    expect(hint()).not.toHaveTextContent('already in an import')
+    expect(screen.getByTestId('start-import')).toBeDisabled()
   })
 })
