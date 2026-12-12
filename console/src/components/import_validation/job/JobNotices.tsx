@@ -16,6 +16,7 @@ import { usePlainProblem } from '../validatorProblem'
 import { formatClock, formatDayAndClock } from '../time'
 import { BrakesNotice } from './Brakes'
 import { MicrosoftRestartedLine, MicrosoftStopNotice } from './MicrosoftStop'
+import { SlowProviders } from './SlowProviders'
 import { isCheckingRules, jobEstimate, laneStopped, microsoftHeld, microsoftWaiting, onlyMicrosoftLeft } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
 
@@ -201,7 +202,8 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
 
 /**
  * What holds a part of a job that otherwise moves: a stop of the Microsoft checks (with the owner's way to start
- * them again) and a provider whose answers are not trusted for now. The import page and the check page both show it.
+ * them again), a provider whose answers are not trusted for now, and a provider that is asked slowly. The import page
+ * and the check page both show it.
  */
 export function JobHolds({ workspaceId, job, validator, timezone }: JobNoticesProps) {
   const lane = validator?.microsoft_lane
@@ -237,6 +239,7 @@ export function JobHolds({ workspaceId, job, validator, timezone }: JobNoticesPr
         />
       ) : null}
       {brakes.length > 0 ? <BrakesNotice brakes={brakes} timezone={timezone} /> : null}
+      <SlowProviders job={job} validator={validator} />
       {showRestarted && lane ? <MicrosoftRestartedLine lane={lane} timezone={timezone} lineRef={restartedLine} /> : null}
     </>
   )
