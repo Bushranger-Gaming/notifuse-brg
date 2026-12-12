@@ -136,7 +136,7 @@ export const SenderControl: React.FC<SenderControlProps> = ({
     return (
       <Select
         size="small"
-        className="mt-1"
+        className="!mt-1"
         style={{ width: 170 }}
         aria-label={t`Providers ${label} sends to`}
         value={providers}
@@ -184,7 +184,7 @@ export const SenderControl: React.FC<SenderControlProps> = ({
         <div className="text-xs text-gray-500">{modeHelp[current.mode]}</div>
 
         {hasSenders && (
-          <ul className="m-0 p-0 list-none space-y-1">
+          <ul className="m-0 p-0 list-none space-y-2">
             {current.senders.map((member) => {
               const label = senderLabel(member.sender_id)
               return (
