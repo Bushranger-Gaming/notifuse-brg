@@ -182,7 +182,10 @@ func TestEmailQueueWorker_NightPause_ASendInProgressFinishesAndAWaitingOneDoesNo
 	assert.Equal(t, domain.EmailQueueStatusPending, queued.Status)
 	assert.Zero(t, queued.Attempts)
 	require.NotNil(t, queued.NextRetryAt)
-	assert.True(t, queued.NextRetryAt.Equal(nightClockAt(8, 0, 0)))
+	// Due at once, not at the window's end: the next fetch leaves the row out by itself
+	// while the pause holds, so a change of the setting counts at once for it.
+	assert.True(t, queued.NextRetryAt.Equal(nightClockAt(4, 0, 0)),
+		"released due at once (the clock is 04:00), not until 08:00")
 }
 
 // A setting changed while the emails wait counts at once: the workspace's rule switched to
@@ -224,7 +227,7 @@ func TestEmailQueueWorker_NightPause_AHeldEmailUsesNoPlaceInTheWindow(t *testing
 	_, ok = l.w.destThrottle.Reserve(key, key, policy, group, "mail.example.com", l.clock.Now())
 	require.False(t, ok, "the one place of the window is held")
 
-	night, nightOK := l.w.nightPauseRound(workspace, nil)
+	night, nightOK := l.w.nightPauseRound(workspace, nil, time.Time{})
 	require.True(t, nightOK)
 	l.w.processReservedEntry(workspace, integration, entry, nil, night, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 
@@ -407,4 +410,145 @@ func TestEmailQueueWorker_NightPause_WarmingDomainPacesOverTheOpenWindows(t *tes
 	assert.Len(t, times, 500, "the day's cap, reached through the pause, and not one more")
 	assert.Equal(t, domain.WarmupWindowLimitIn(500, 68), mostIn(times, domain.SenderWarmupWindow),
 		"8 in 15 minutes: the day spread over the 68 open windows")
+}
+
+// A round that began before the reset read every warming domain as judged (the day before
+// had been). Its rows' tokens can still fall after the reset: the day turned inside the
+// round, and a row handed over then must not leave on yesterday's judgement. The round
+// keeps its day start and holds the rows of every warming domain that started before the
+// new day, until a round that began after the reset reads the judgement of it.
+func TestEmailQueueWorker_NightPause_TheResetInsideARoundHoldsTheWarmingDomainAgain(t *testing.T) {
+	// 22:00 UTC is the reset, and 08:00 Brisbane. The pause itself is off for this test
+	// (the control row is sent at 21:59 UTC, 07:59 Brisbane, inside the default window), so
+	// only the hold-until-judged can stop a row.
+	never := domain.DefaultSendingRules()
+	never.NightPause = domain.NightPauseRule{Mode: domain.NightPauseModeNever}
+	workspace := nightWorkspace()
+	workspace.Settings.SendingRules = &never
+	workspace.Integrations[0].EmailProvider.Senders = []domain.EmailSender{
+		{ID: "s1", Email: "news@warm.example.com", Name: "Warm", IsDefault: true},
+	}
+
+	judged := true
+	entry := nightRow("intg-1", "warm")
+	entry.Payload.FromAddress = "news@warm.example.com"
+	l := newNightLane(t, time.Date(2026, 12, 11, 21, 59, 58, 0, time.UTC), entry)
+
+	records := map[string]domain.SenderDomain{
+		"warm.example.com": {Domain: "warm.example.com", DailyCap: 500, State: domain.SenderDomainStateActive, WarmupEnabled: true, WarmupDayJudged: &judged},
+	}
+	night, nightOK := l.w.nightPauseRound(workspace, records, time.Date(2026, 12, 11, 21, 59, 58, 0, time.UTC))
+	require.True(t, nightOK)
+	require.Empty(t, night.unjudged, "yesterday was judged, so the round began holding nothing")
+
+	// The row's token falls after the reset.
+	l.clock.t = time.Date(2026, 12, 11, 22, 0, 5, 0, time.UTC)
+	integration := workspace.GetIntegrationByID("intg-1")
+	l.w.processReservedEntry(workspace, integration, entry, nil, night, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), DestinationSlot{})
+
+	assert.Empty(t, l.sent(), "the day turned inside the round: the row does not leave on yesterday's judgement")
+	queued := l.queue.find(entry.ID)
+	require.NotNil(t, queued)
+	assert.Zero(t, queued.Attempts)
+
+	// The same row before the reset goes out: the hold begins with the new day, not with
+	// the round.
+	early := nightRow("intg-1", "early")
+	early.Payload.FromAddress = "news@warm.example.com"
+	l2 := newNightLane(t, time.Date(2026, 12, 11, 21, 59, 0, 0, time.UTC), early)
+	night2, ok := l2.w.nightPauseRound(workspace, records, time.Date(2026, 12, 11, 21, 59, 0, 0, time.UTC))
+	require.True(t, ok)
+	l2.w.processReservedEntry(workspace, integration, early, nil, night2, nil, l2.w.rateLimiter.CurrentGeneration("intg-1"), DestinationSlot{})
+	assert.Equal(t, []string{"early@example.com"}, l2.sent())
+}
+
+// The records a failed read stands in for can be older than the reset: read before it and
+// used after it, their WarmupDayJudged speaks of the day before, so the warming domains they
+// carry count as not judged until a fresh read says otherwise.
+func TestEmailQueueWorker_NightPause_RecordsFromBeforeTheResetCountAsNotJudged(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	// The pause is off, so only the hold-until-judged can stop a row.
+	never := domain.DefaultSendingRules()
+	never.NightPause = domain.NightPauseRule{Mode: domain.NightPauseModeNever}
+	workspace := nightWorkspace()
+	workspace.Settings.SendingRules = &never
+	workspace.Integrations[0].EmailProvider.Senders = []domain.EmailSender{
+		{ID: "s1", Email: "news@warm.example.com", Name: "Warm", IsDefault: true},
+	}
+
+	judged, failing := true, false
+	senderRepo := mocks.NewMockSenderDomainRepository(ctrl)
+	senderRepo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).
+		DoAndReturn(func(context.Context, string, time.Time) ([]domain.SenderDomain, error) {
+			if failing {
+				return nil, errors.New("the records cannot be read")
+			}
+			return []domain.SenderDomain{
+				{Domain: "warm.example.com", DailyCap: 500, State: domain.SenderDomainStateActive, WarmupEnabled: true, WarmupDayJudged: &judged},
+			}, nil
+		}).AnyTimes()
+	senderRepo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"warm.example.com": 500}, nil).AnyTimes()
+	senderRepo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
+		Return(map[string][]time.Time{}, nil).AnyTimes()
+
+	entry := nightRow("intg-1", "warm")
+	entry.Payload.FromAddress = "news@warm.example.com"
+	l := newNightLane(t, time.Date(2026, 12, 11, 21, 55, 0, 0, time.UTC), entry)
+	l.w.SetSenderDomainRepo(senderRepo)
+
+	// Before the reset, with a good read: the domain was judged, the row goes out and the
+	// snapshot is taken.
+	l.round(t, workspace)
+	assert.Equal(t, []string{"warm@example.com"}, l.sent())
+
+	// After the reset the read fails: the snapshot (eight minutes old) stands in, and its
+	// judgement speaks of the day before, so the row is held.
+	next := nightRow("intg-1", "second")
+	next.Payload.FromAddress = "news@warm.example.com"
+	l.queue.mu.Lock()
+	l.queue.rows = append(l.queue.rows, next)
+	l.queue.mu.Unlock()
+	failing = true
+	l.clock.t = time.Date(2026, 12, 11, 22, 3, 0, 0, time.UTC)
+	l.round(t, workspace)
+	assert.Len(t, l.sent(), 1, "the stale snapshot's warming domain counts as not judged")
+	held := l.queue.find(next.ID)
+	require.NotNil(t, held)
+	assert.Zero(t, held.Attempts)
+
+	// A fresh read of the new day, judged: the row goes out.
+	failing = false
+	l.round(t, workspace)
+	assert.Equal(t, []string{"warm@example.com", "second@example.com"}, l.sent())
+}
+
+// A row the fetch cannot see — no From address in its payload, so no domain for the SQL to
+// read — waits when the pause holds it, but never until the end of the window: at most five
+// minutes, so an owner who lifts or shortens the pause is waited out in minutes. Its
+// attempts and its place in the queue stay as they are.
+func TestEmailQueueWorker_NightPause_ARowTheFetchCannotSeeWaitsMinutesNotTheWindow(t *testing.T) {
+	// No From address at all: the row lets the provider use its own default sender.
+	entry := mailRow("intg-1", "one@example.com")
+	l := newNightLane(t, nightClockAt(4, 0, 0), entry)
+	workspace := nightWorkspace()
+
+	l.round(t, workspace)
+	assert.Empty(t, l.sent())
+	queued := l.queue.find(entry.ID)
+	require.NotNil(t, queued)
+	assert.Equal(t, domain.EmailQueueStatusPending, queued.Status)
+	assert.Zero(t, queued.Attempts)
+	require.NotNil(t, queued.NextRetryAt)
+	assert.True(t, queued.NextRetryAt.Equal(nightClockAt(4, 5, 0)),
+		"the window ends at 08:00; the row is due again at 04:05, five minutes after it was held")
+
+	// Five minutes later the owner lifts the pause: the row goes out on the next round.
+	never := domain.DefaultSendingRules()
+	never.NightPause = domain.NightPauseRule{Mode: domain.NightPauseModeNever}
+	workspace.Settings.SendingRules = &never
+	l.clock.t = nightClockAt(4, 5, 0)
+	l.round(t, workspace)
+	assert.Equal(t, []string{"one@example.com"}, l.sent())
 }

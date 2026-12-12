@@ -556,13 +556,13 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// The records themselves — the state each domain is in, and its warm-up — read once a
 	// round, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState),
 	// and for the caps below.
-	domainRecords := w.senderDomainRecords(workspace)
+	domainRecords, recordsReadAt := w.senderDomainRecords(workspace)
 
 	// The night pause of the round: the settings read once (fail closed), the filter the
 	// fetch leaves the paused rows out with, and the warming domains whose day has not been
 	// judged yet. nil means no repo is wired; ok false means the table could not be read and
 	// no good read stands in, and the workspace's marketing mail waits out the round.
-	night, nightOK := w.nightPauseRound(workspace, domainRecords)
+	night, nightOK := w.nightPauseRound(workspace, domainRecords, recordsReadAt)
 
 	// The caps of the workspace's sender domains, read once a round and shared by its
 	// lanes: a domain's daily_cap, or the warm-up's point of the day for a domain whose
@@ -672,11 +672,12 @@ func (w *EmailQueueWorker) clock() time.Time {
 	return time.Now()
 }
 
-// senderDomainRecords reads the workspace's sender domain records, or nil. The records feed
-// two asks of the one eligibility function this round: the lane leaves the held domains'
-// rows out of its fetch, and each row's send asks the state of its sender's domain one
-// last time before the provider is called. They are keyed by the domain as a sender's From
-// is read (domain.NormalizeSenderDomain), whoever wrote the record's key.
+// senderDomainRecords reads the workspace's sender domain records, and the moment the read
+// it answers was taken (the zero time when there are none). The records feed two asks of
+// the one eligibility function this round: the lane leaves the held domains' rows out of
+// its fetch, and each row's send asks the state of its sender's domain one last time
+// before the provider is called. They are keyed by the domain as a sender's From is read
+// (domain.NormalizeSenderDomain), whoever wrote the record's key.
 //
 // The read also answers, in the one query, whether each warming domain's day has been
 // judged (ListForSending, one EXISTS for the whole list): a domain whose day has not been
@@ -684,18 +685,20 @@ func (w *EmailQueueWorker) clock() time.Time {
 // the daily step is done is part of the pause's deal, not of the warm-up's own gates.
 //
 // A read that fails does not lift the holds: the last good read of the workspace stands in for
-// it while it is younger than recordsSnapshotMaxAge, said at Warn. With none that young (the
-// first round after a start, or an outage that has gone on), the round sends as it did before the
-// state existed — enforcing no state — and says so at Error, exactly as the caps' read does.
-func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) map[string]domain.SenderDomain {
+// it while it is younger than recordsSnapshotMaxAge, said at Warn, and the moment answered
+// is the one that read was taken, so a snapshot from before the reset is not mistaken for
+// one of the new day. With none that young (the first round after a start, or an outage
+// that has gone on), the round sends as it did before the state existed — enforcing no
+// state — and says so at Error, exactly as the caps' read does.
+func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map[string]domain.SenderDomain, time.Time) {
 	if w.senderDomainRepo == nil {
-		return nil
+		return nil, time.Time{}
 	}
 	dayStart := workspace.Settings.EffectiveSendingRules().SendingDay().DayStart(w.clock())
 	records, err := w.senderDomainRepo.ListForSending(w.ctx, workspace.ID, dayStart)
 	if err != nil {
 		if w.ctx.Err() != nil {
-			return nil
+			return nil, time.Time{}
 		}
 		now := w.clock()
 		w.recordsMu.Lock()
@@ -707,25 +710,26 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) map[
 				"error":        err.Error(),
 				"snapshot_age": now.Sub(last.at).Round(time.Second).String(),
 			}).Warn("Failed to read the sender domain records: this round enforces the states of the last good read")
-			return last.records
+			return last.records, last.at
 		}
 		w.logger.WithFields(map[string]interface{}{
 			"workspace_id": workspace.ID,
 			"error":        err.Error(),
 		}).Error("Failed to read the sender domain records and no read from the last 10 minutes stands in: this round enforces no state")
-		return nil
+		return nil, time.Time{}
 	}
 	byDomain := make(map[string]domain.SenderDomain, len(records))
 	for _, record := range records {
 		byDomain[domain.NormalizeSenderDomain(record.Domain)] = record
 	}
+	readAt := w.clock()
 	w.recordsMu.Lock()
 	if w.recordsSnapshot == nil {
 		w.recordsSnapshot = make(map[string]recordsSnapshot)
 	}
-	w.recordsSnapshot[workspace.ID] = recordsSnapshot{at: w.clock(), records: byDomain}
+	w.recordsSnapshot[workspace.ID] = recordsSnapshot{at: readAt, records: byDomain}
 	w.recordsMu.Unlock()
-	return byDomain
+	return byDomain, readAt
 }
 
 // nightSnapshot is one workspace's night pause settings as the last successful read saw them.
@@ -749,7 +753,31 @@ type roundNight struct {
 	rules    domain.SendingRules
 	own      map[domain.NightPauseKey]domain.NightPauseRow
 	unjudged map[string]bool
+	// warming are the warming domains that started before the round's sending day (dayStart):
+	// the ones the hold-until-judged can apply to. A round that began before the reset and
+	// hands rows over after it sees the day turn (dayTurned) and holds these again, because
+	// their judgement of the new day cannot have reached a round built before it began.
+	warming  map[string]bool
+	dayStart time.Time
 	filter   *domain.NightPauseFetchFilter
+}
+
+// dayTurned says whether the sending day of now is another one than the round's: the reset
+// (22:00 UTC by default) fell inside the round, so rows it hands over from here on belong
+// to a day whose judgement the round never read.
+func (n *roundNight) dayTurned(now time.Time) bool {
+	return n.rules.SendingDay().DayStart(now).After(n.dayStart)
+}
+
+// warmupHold says whether the hold-until-judged applies to the domain at the moment given:
+// its day was not judged when the round read the records, or the day has turned since the
+// round began and the domain was warming before that day, so nothing of its judgement can
+// be known to this round.
+func (n *roundNight) warmupHold(name string, now time.Time) bool {
+	if n.unjudged[name] {
+		return true
+	}
+	return n.dayTurned(now) && n.warming[name]
 }
 
 // nightPauseRows reads the workspace's night pause settings, or reports that it cannot. A
@@ -795,8 +823,12 @@ func (w *EmailQueueWorker) nightPauseRows(workspace *domain.Workspace) ([]domain
 // nightPauseRound assembles what the round asks of the night pause: the rows, the sending
 // rules, the filter for the fetch, and the warming domains whose day has not been judged
 // (they send nothing marketing after the reset until the daily step of their own domain is
-// done; only the unjudged domain is held). It answers nil and true when no repo is wired.
-func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRecords map[string]domain.SenderDomain) (*roundNight, bool) {
+// done; only the unjudged domain is held). recordsReadAt is the moment the records were
+// read: when it falls on another sending day than the round's, the records speak of the
+// day before — a snapshot read before the reset and stood in for a read that failed after
+// it — so every warming domain of it counts as not judged.
+// It answers nil and true when no repo is wired.
+func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRecords map[string]domain.SenderDomain, recordsReadAt time.Time) (*roundNight, bool) {
 	rows, ok := w.nightPauseRows(workspace)
 	if !ok {
 		return nil, false
@@ -810,6 +842,7 @@ func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRe
 		rules:    rules,
 		own:      make(map[domain.NightPauseKey]domain.NightPauseRow, len(rows)),
 		unjudged: map[string]bool{},
+		warming:  map[string]bool{},
 		filter:   &domain.NightPauseFetchFilter{},
 	}
 	for _, row := range rows {
@@ -832,11 +865,14 @@ func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRe
 	night.filter.WorkspacePaused = holds
 
 	dayStart := rules.SendingDay().DayStart(now)
+	night.dayStart = dayStart
+	staleRead := !recordsReadAt.IsZero() && rules.SendingDay().DayStart(recordsReadAt).Before(dayStart)
 	for name, record := range domainRecords {
 		if !record.WarmupEnabled || !warmupStartedBeforeDay(&record, rules.SendingDay(), dayStart) {
 			continue
 		}
-		if record.WarmupDayJudged != nil && !*record.WarmupDayJudged {
+		night.warming[name] = true
+		if staleRead || (record.WarmupDayJudged != nil && !*record.WarmupDayJudged) {
 			night.unjudged[name] = true
 		}
 	}
@@ -1772,25 +1808,49 @@ func (w *EmailQueueWorker) checkSenderDomainState(workspace *domain.Workspace, i
 
 // checkNightPause is the queue worker's ask of the night pause, one last time before the
 // provider is called: does any level's setting hold this email's campaign or its sender's
-// domain at this moment. A row that is held is not sent: it is released with the queue's
-// retry delay replaced by the moment the window ends, its attempt returned, never failed
-// and never counted against the provider, so it goes out the moment the pause lifts. The
-// place it holds in the destination window goes back through the caller's defer, as for any
-// row that does not reach the provider: a paused email uses no place in any limit.
+// domain at this moment. A row that is held is not sent: it is released, its attempt
+// returned, never failed and never counted against the provider. The place it holds in the
+// destination window goes back through the caller's defer, as for any row that does not
+// reach the provider: a paused email uses no place in any limit, and its attempts and its
+// place in the queue stay as they are.
+//
+// When the row goes back is decided by what the next fetch can see on its own: a row whose
+// campaign or sender domain the fetch leaves out while the pause holds is due at once —
+// the fetch holds it, and a change of the setting counts at once instead of at the window's
+// end. Only a row without a From address (and not paused by its campaign's own rule), which
+// the fetch cannot see, waits, and never until the end of the pause: at most
+// nightPauseReleaseRetry, so an owner who lifts or shortens the window is waited out in
+// minutes, not hours.
 //
 // The same ask holds a row whose warming sender domain's day has not been judged yet:
 // nothing marketing of a warming domain leaves after the reset until the daily step of that
-// domain is done, and only that domain is held.
+// domain is done, and only that domain is held. A row the fetch can see is due at once;
+// one it cannot waits the minute of nightWarmupHoldRetry.
 func (w *EmailQueueWorker) checkNightPause(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, night *roundNight) bool {
 	if night == nil {
 		return true
 	}
+	now := w.clock()
 	name := entrySenderDomain(&integration.EmailProvider, entry)
-	state := domain.NightPauseInForce(w.clock(), night.rules.NightPause, night.own, campaignKindOf(entry.SourceType), entry.SourceID, name)
+	state := domain.NightPauseInForce(now, night.rules.NightPause, night.own, campaignKindOf(entry.SourceType), entry.SourceID, name)
 	if state.PausedNow {
-		resumes := w.clock()
+		resumes := now
 		if state.ResumesAt != nil {
 			resumes = *state.ResumesAt
+		}
+		// The fetch leaves out a row whose From is on a paused domain, and one whose
+		// campaign is paused by its own rule whatever its From; either is due at once.
+		// A row only the workspace's answer holds, with no From the fetch could read, waits
+		// for the window — but never longer than the retry below, so a change counts soon.
+		until := now
+		reason := "claim released: the night pause holds the email"
+		if !fetchSeesThePause(entry.Payload.FromAddress, state) {
+			if resumes.After(now.Add(nightPauseReleaseRetry)) {
+				until = now.Add(nightPauseReleaseRetry)
+			} else {
+				until = resumes
+			}
+			reason = "claim released: the night pause holds the email until " + until.UTC().Format(time.RFC3339)
 		}
 		// One line an hour for each campaign and domain the night holds, as the sender
 		// state does: a window that holds a whole queue would otherwise say it once a row.
@@ -1803,20 +1863,40 @@ func (w *EmailQueueWorker) checkNightPause(workspace *domain.Workspace, integrat
 				"sender_domain": name,
 				"source":        state.Source,
 				"resumes_at":    resumes.UTC().Format(time.RFC3339),
-			}).Info("Not sending a queued email: the night pause holds it, released until the window ends")
+				"due_again_at":  until.UTC().Format(time.RFC3339),
+			}).Info("Not sending a queued email: the night pause holds it")
 		}
-		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
-			"claim released: the night pause holds the email until "+resumes.UTC().Format(time.RFC3339),
-			resumes)
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry, reason, until)
 		return false
 	}
-	if night.unjudged[name] {
+	if night.warmupHold(name, now) {
+		until := now.Add(nightWarmupHoldRetry)
+		if entry.Payload.FromAddress != "" {
+			// The fetch leaves the unjudged domain's rows out on its own; this row is due
+			// at once and the fetch holds it.
+			until = now
+		}
 		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
 			"claim released: the day of the sender domain has not been judged yet",
-			w.clock().Add(nightWarmupHoldRetry))
+			until)
 		return false
 	}
 	return true
+}
+
+// nightPauseReleaseRetry is how long a row without a From address — one the fetch cannot
+// see, so the SQL exclusion cannot hold it — waits after the pause holds it: at most five
+// minutes, never until the end of the window, so an owner's change of the setting counts
+// within minutes for these rows too.
+const nightPauseReleaseRetry = 5 * time.Minute
+
+// fetchSeesThePause says whether the next fetch leaves this row out by itself: its From
+// address is in the payload (the SQL reads the domain off it, whatever sender the row
+// resolves to at the last moment), or its campaign is paused by its own rule, which the
+// fetch matches on the source alone. A row held only by the workspace's or a sender's
+// answer, with no From in its payload, is invisible to the fetch.
+func fetchSeesThePause(fromAddress string, state domain.NightPauseState) bool {
+	return fromAddress != "" || state.Source == domain.NightPauseSourceCampaign
 }
 
 // campaignKindOf names the campaign kind a queued row's source is: a broadcast or an
