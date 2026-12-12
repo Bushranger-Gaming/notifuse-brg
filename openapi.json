@@ -8201,6 +8201,9 @@
                     "microsoft_lane": {
                       "$ref": "#/components/schemas/EmailValidationLaneStop"
                     },
+                    "brakes": {
+                      "$ref": "#/components/schemas/EmailValidationBrakes"
+                    },
                     "last_success_at": {
                       "type": "string",
                       "format": "date-time"
@@ -8428,6 +8431,9 @@
                         },
                         "microsoft_lane": {
                           "$ref": "#/components/schemas/EmailValidationLaneStop"
+                        },
+                        "brakes": {
+                          "$ref": "#/components/schemas/EmailValidationBrakes"
                         },
                         "probes_today": {
                           "type": "integer"
@@ -16684,6 +16690,37 @@
             "type": "integer",
             "description": "How many of the blocked contacts' queued emails were mid-send when the release came — processing rows are never touched.",
             "example": 1
+          }
+        }
+      },
+      "EmailValidationBrakes": {
+        "type": "array",
+        "description": "One entry per provider group whose trust brake holds right now; an empty list when none does. The brake holds while at least 5 of the group's last 50 real answers (safe, risky, or rejected as invalid) were invalid and they are at least 40% of them: an \"invalid\" of that group is then not acted on, the row waits and is asked again later (15 minutes, doubling to at most 6 hours). `since` is when it began to hold; it clears when the window recovers.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "provider_group": {
+              "type": "string",
+              "enum": [
+                "gmail",
+                "apple",
+                "microsoft",
+                "yahoo",
+                "other"
+              ]
+            },
+            "invalid": {
+              "type": "integer",
+              "description": "Invalid answers among the window (\"21\" of \"21 of the last 50\")"
+            },
+            "of": {
+              "type": "integer",
+              "description": "The window's answers (at most 50)"
+            },
+            "since": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         }
       },

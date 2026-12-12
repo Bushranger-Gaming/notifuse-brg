@@ -173,6 +173,13 @@ func EmailValidationTableDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restarted_by TEXT`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restart_reason TEXT`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_since_check_id BIGINT NOT NULL DEFAULT 0`,
+		// Round 6: the provider groups whose trust brake holds right now ({group: {invalid, of,
+		// since}}), kept on the gate's row so the status reads it without counting rows; the worker
+		// moves it with every real answer it writes. The partial index serves that count: a group's
+		// last 50 real answers (safe, risky, rejected as invalid), newest first.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS brakes JSONB NOT NULL DEFAULT '{}'`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_answers ON email_validation_rows (provider_group, checked_at DESC, id DESC)
+	WHERE stage = 'probe' AND ((state IN ('approved', 'passed') AND result IN ('safe', 'risky')) OR (state = 'rejected' AND reason_code = 'invalid'))`,
 		// Round 4: what an upload does with an address that is already a contact (skip by default),
 		// the count of the ones it left alone, and the row state they end in (skipped). The rows'
 		// state CHECK of an earlier state of this branch is replaced once, only when it lacks the

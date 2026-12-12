@@ -48,9 +48,9 @@ const (
 	// 81). After STREAK (line 77) checks in a row without an answer the control inbox is asked
 	// before anything else is.
 	emailValidationCanaryFresh = 15 * time.Minute
-	emailValidationBrakeWindow = 50
-	emailValidationBrakeMin    = 5
-	emailValidationBrakeShare  = 0.4
+	emailValidationBrakeWindow = domain.EmailValidationBrakeWindow
+	emailValidationBrakeMin    = domain.EmailValidationBrakeMin
+	emailValidationBrakeShare  = domain.EmailValidationBrakeShare
 	emailValidationStreak      = 5
 	// emailValidationControlMinPace is the least the control check is given a minute, whatever its
 	// provider group's own pace.

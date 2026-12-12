@@ -522,3 +522,63 @@ func TestEmailValidationD15_ADoubtedInvalidEndsAfterSixDoubts(t *testing.T) {
 	assert.Equal(t, 60, job.Counts().Rejected)
 	assert.Empty(t, b.importer.emails(), "nobody is added, as not checked or otherwise")
 }
+
+// D16: the brake is seen on day one. Status and a job's validator carry `brakes`, one entry per
+// provider group whose brake holds right now ({provider_group, invalid, of, since}); the numbers
+// are the window's, `since` is when it began to hold and does not move while it holds, and the
+// entry goes away when the window recovers. The window is written by the worker alone.
+func TestEmailValidationD16_TheBrakeIsSeenWhileItHoldsAndGoesWhenTheWindowRecovers(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	status := func() *domain.EmailValidationStatus {
+		st, err := b.svc.Status(b.ctx, evWS)
+		require.NoError(t, err)
+		return st
+	}
+	require.NotNil(t, status().Brakes, "an empty list, never absent")
+	assert.Empty(t, status().Brakes)
+
+	res := b.upload("wave", "invalid1@example.test", "invalid2@example.test", "invalid3@example.test", "invalid4@example.test")
+	b.run(20, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	assert.Empty(t, status().Brakes, "four invalid answers do not hold the brake yet")
+
+	res = b.upload("wave 2", "invalid5@example.test", "invalid6@example.test")
+	b.run(20, 30*time.Second, nil)
+	require.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid5@example.test").State)
+	require.Equal(t, domain.EmailValidationRowWaiting, b.rowState(res.JobID, "invalid6@example.test").State, "the sixth is doubted")
+	brakes := status().Brakes
+	require.Len(t, brakes, 1)
+	assert.Equal(t, domain.EmailValidationGroupOther, brakes[0].ProviderGroup)
+	assert.Equal(t, 5, brakes[0].Invalid)
+	assert.Equal(t, 5, brakes[0].Of)
+	began := brakes[0].Since
+	assert.False(t, began.IsZero())
+	assert.False(t, began.After(b.clock.Now()))
+	answers, invalid, err := b.repo.GroupAnswerWindow(b.ctx, evWS, domain.EmailValidationGroupOther, domain.EmailValidationBrakeWindow)
+	require.NoError(t, err)
+	assert.Equal(t, []int{answers, invalid}, []int{brakes[0].Of, brakes[0].Invalid}, "the numbers are the window's")
+	job, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, brakes, job.Validator.Brakes, "a job's answer carries it too")
+
+	// Good answers come in: the window moves, the brake still holds (5 of 9), `since` stays.
+	b.upload("fine 1", "safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test")
+	b.run(40, 30*time.Second, nil)
+	brakes = status().Brakes
+	require.Len(t, brakes, 1)
+	assert.Equal(t, 5, brakes[0].Invalid)
+	assert.Equal(t, 9, brakes[0].Of)
+	assert.True(t, brakes[0].Since.Equal(began), "since is when it began to hold")
+
+	// More of them: the window recovers and the entry goes away.
+	more := make([]string, 12)
+	for i := range more {
+		more[i] = fmt.Sprintf("safe%d@example.test", 5+i)
+	}
+	b.upload("fine 2", more...)
+	b.run(80, 30*time.Second, nil)
+	assert.Empty(t, status().Brakes, "it goes away when the window recovers")
+	assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid6@example.test").State, "and the doubted one is then asked again and ended")
+	job, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Empty(t, job.Validator.Brakes)
+}

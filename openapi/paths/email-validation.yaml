@@ -94,6 +94,7 @@
                 timezone: {type: string}
                 last_error: {type: string}
                 microsoft_lane: {$ref: '#/components/LaneStop'}
+                brakes: {$ref: '#/components/Brakes'}
                 last_success_at: {type: string, format: date-time}
                 last_test:
                   type: object
@@ -202,6 +203,7 @@
                     hold: {type: string, enum: [probe_ip_listed, control_inbox_failed], description: 'Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe''s IP, or the last control check failed less than five minutes ago'}
                     hold_until: {type: string, format: date-time, description: When the control inbox is tried again (control_inbox_failed)}
                     microsoft_lane: {$ref: '#/components/LaneStop'}
+                    brakes: {$ref: '#/components/Brakes'}
                     probes_today: {type: integer}
                     daily_cap: {type: integer, nullable: true, description: The integration's cap of probes a day; null when it has none}
                     daily_capacity: {type: integer}
@@ -402,6 +404,19 @@
       '409': {description: The lane is not stopped}
 
 components:
+  Brakes:
+    type: array
+    description: >-
+      One entry per provider group whose trust brake holds right now; an empty list when none does. The brake holds while at least 5 of the group's last 50
+      real answers (safe, risky, or rejected as invalid) were invalid and they are at least 40% of them: an "invalid" of that group is then not acted on,
+      the row waits and is asked again later (15 minutes, doubling to at most 6 hours). `since` is when it began to hold; it clears when the window recovers.
+    items:
+      type: object
+      properties:
+        provider_group: {type: string, enum: [gmail, apple, microsoft, yahoo, other]}
+        invalid: {type: integer, description: Invalid answers among the window ("21" of "21 of the last 50")}
+        of: {type: integer, description: The window's answers (at most 50)}
+        since: {type: string, format: date-time}
   LaneStop:
     type: object
     description: The Microsoft (web) lane's brake; absent while it never stopped

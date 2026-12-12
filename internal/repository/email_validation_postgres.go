@@ -1036,6 +1036,26 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		}
 	}
 
+	// A real answer moves its group's window, so the group's trust brake is read again from the
+	// rows just written (this transaction sees them) and kept on the gate's row.
+	answered := map[string]time.Time{}
+	for _, d := range decisions {
+		if _, ok := claimed[d.RowID]; !ok || d.Stage != domain.EmailValidationStageProbe || d.ProviderGroup == "" {
+			continue
+		}
+		real := ((d.State == domain.EmailValidationRowApproved || d.State == domain.EmailValidationRowPassed) &&
+			(d.Result == domain.EmailValidationResultSafe || d.Result == domain.EmailValidationResultRisky)) ||
+			(d.State == domain.EmailValidationRowRejected && d.ReasonCode == domain.EmailValidationReasonInvalid)
+		if real {
+			answered[d.ProviderGroup] = d.CheckedAt
+		}
+	}
+	for group, at := range answered {
+		if err := refreshBrake(ctx, tx, group, at); err != nil {
+			return err
+		}
+	}
+
 	for jobID, d := range deltas {
 		rejects, err := json.Marshal(d.rejects)
 		if err != nil {
@@ -1422,18 +1442,20 @@ func readGate(ctx context.Context, q interface {
 	var day, lastErr, testStatus, testErr, blocked, restartedBy, restartReason sql.NullString
 	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, stoppedAt, restartedAt sql.NullTime
 	var testOK, canaryOK sql.NullBool
+	var brakesJSON []byte
 	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, web_in_flight_until, last_success_at,
 		last_error, last_error_at, last_test_at, last_test_ok, last_test_status, last_test_error,
 		blocked_reason, blocked_at, canary_at, canary_ok, no_answer_streak, ip_listed_at, canary_wanted,
-		web_stopped, web_stopped_at, web_stopped_silent, web_stopped_of, web_restarted_at, web_restarted_by, web_restart_reason FROM email_validation_state WHERE id = 1`
+		web_stopped, web_stopped_at, web_stopped_silent, web_stopped_of, web_restarted_at, web_restarted_by, web_restart_reason, brakes FROM email_validation_state WHERE id = 1`
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
 	if err := q.QueryRowContext(ctx, query).Scan(&day, &g.ProbesToday, &started, &inFlight, &webInFlight, &success, &lastErr, &errAt,
 		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak, &listedAt, &g.CanaryWanted,
-		&g.WebStopped, &stoppedAt, &g.WebStoppedSilent, &g.WebStoppedOf, &restartedAt, &restartedBy, &restartReason); err != nil {
+		&g.WebStopped, &stoppedAt, &g.WebStoppedSilent, &g.WebStoppedOf, &restartedAt, &restartedBy, &restartReason, &brakesJSON); err != nil {
 		return g, err
 	}
+	g.Brakes = parseBrakes(brakesJSON)
 	g.Day = day.String
 	if started.Valid {
 		t := started.Time
@@ -1711,6 +1733,61 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 
 func snapshotErr(rows *sql.Rows) error { return rows.Err() }
 
+// answerWindowSQL reads a group's last real answers: how many ($2 at most), and how many of them
+// were rejected as invalid. A real answer is what the checker said about the mailbox: safe or
+// risky (the row passed or was approved with that result) or invalid (the row was rejected with
+// reason code invalid and an empty result: that is how the worker writes a verdict). No answer,
+// unknown, a contact the database refuses (insert_failed) and an invalid in doubt (in_doubt) are
+// not answers. The predicate is the one of idx_email_validation_rows_answers.
+const answerWindowSQL = `
+	SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'rejected') FROM (
+		SELECT state FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'
+			AND ((state IN ('approved', 'passed') AND result IN ('safe', 'risky'))
+				OR (state = 'rejected' AND reason_code = 'invalid'))
+		ORDER BY checked_at DESC, id DESC LIMIT $2) recent`
+
+// brakeHolds is the trust brake's rule over a window.
+func brakeHolds(answers, invalid int) bool {
+	return invalid >= domain.EmailValidationBrakeMin && float64(invalid) >= domain.EmailValidationBrakeShare*float64(answers)
+}
+
+// refreshBrake reads the group's window again and keeps the brake on the gate's row: set, with
+// the moment it began to hold, while it holds; cleared when the window recovers.
+func refreshBrake(ctx context.Context, tx *sql.Tx, group string, at time.Time) error {
+	var answers, invalid int
+	if err := tx.QueryRowContext(ctx, answerWindowSQL, group, domain.EmailValidationBrakeWindow).Scan(&answers, &invalid); err != nil {
+		return fmt.Errorf("failed to read the group's answer window: %w", err)
+	}
+	if !brakeHolds(answers, invalid) {
+		_, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET brakes = brakes - $1::text WHERE id = 1 AND brakes ? $1::text`, group)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_state SET brakes = jsonb_set(brakes, ARRAY[$1::text],
+			jsonb_build_object('invalid', $2::int, 'of', $3::int, 'since', COALESCE(brakes -> $1::text -> 'since', to_jsonb($4::text)))) WHERE id = 1`,
+		group, invalid, answers, at.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+// parseBrakes reads the gate's brakes, in the order of the provider groups.
+func parseBrakes(raw []byte) []domain.EmailValidationBrake {
+	var stored map[string]struct {
+		Invalid int       `json:"invalid"`
+		Of      int       `json:"of"`
+		Since   time.Time `json:"since"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &stored) != nil {
+		return nil
+	}
+	var out []domain.EmailValidationBrake
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if b, ok := stored[group]; ok {
+			out = append(out, domain.EmailValidationBrake{ProviderGroup: group, Invalid: b.Invalid, Of: b.Of, Since: b.Since})
+		}
+	}
+	return out
+}
+
 // GroupAnswerWindow answers the group's last real probe answers and how many were invalid: the
 // share brake of the trust guard (Build B's BRAKE_WINDOW, crm_smtp_probe.py line 81). A real
 // answer is what the checker said about the mailbox: safe or risky (the row passed or was
@@ -1723,12 +1800,7 @@ func (r *emailValidationRepository) GroupAnswerWindow(ctx context.Context, works
 		return 0, 0, err
 	}
 	var answers, invalid int
-	err = db.QueryRowContext(ctx, `
-		SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'rejected') FROM (
-			SELECT state FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'
-				AND ((state IN ('approved', 'passed') AND result IN ('safe', 'risky'))
-					OR (state = 'rejected' AND reason_code = 'invalid'))
-			ORDER BY checked_at DESC, id DESC LIMIT $2) recent`, group, window).Scan(&answers, &invalid)
+	err = db.QueryRowContext(ctx, answerWindowSQL, group, window).Scan(&answers, &invalid)
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to read the group's answer window: %w", err)
 	}

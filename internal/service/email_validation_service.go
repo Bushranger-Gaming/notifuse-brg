@@ -1135,6 +1135,14 @@ func laneStopOf(g domain.EmailValidationGate) *domain.EmailValidationLaneStop {
 	return stop
 }
 
+// brakesOf is the groups whose trust brake holds right now; never nil, so the answer says [] when none does.
+func brakesOf(g domain.EmailValidationGate) []domain.EmailValidationBrake {
+	if len(g.Brakes) == 0 {
+		return []domain.EmailValidationBrake{}
+	}
+	return g.Brakes
+}
+
 // probeTimes is what a job's rows say about time: whether one is due for a probe now, and the
 // first moment one that is not becomes due.
 type probeTimes struct {
@@ -1196,6 +1204,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 	summary.Blocked = g.BlockedReason
 	summary.Hold, summary.HoldUntil = v.hold()
 	summary.MicrosoftLane = v.laneStop()
+	summary.Brakes = brakesOf(g)
 	summary.LastTest = g.LastTest
 	return summary
 }
@@ -1521,6 +1530,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 		status.LastError, status.LastErrorAt = gate.LastError, gate.LastErrorAt
 	}
 	status.MicrosoftLane = laneStopOf(gate)
+	status.Brakes = brakesOf(gate)
 	if gate.BlockedReason != "" {
 		status.Blocked = gate.BlockedReason
 		if status.LastError == "" {

@@ -167,6 +167,24 @@ const (
 	EmailValidationStageProbe = "probe"
 )
 
+// The trust brake of a provider group: when at least EmailValidationBrakeMin of the group's last
+// EmailValidationBrakeWindow real answers (safe, risky, or rejected as invalid) were invalid and
+// they are at least EmailValidationBrakeShare of them, an "invalid" of that group is not acted on.
+const (
+	EmailValidationBrakeWindow = 50
+	EmailValidationBrakeMin    = 5
+	EmailValidationBrakeShare  = 0.4
+)
+
+// EmailValidationBrake is one provider group whose trust brake holds right now: "21 of the last 50"
+// answers of the group were invalid, since the moment it began to hold.
+type EmailValidationBrake struct {
+	ProviderGroup string    `json:"provider_group"`
+	Invalid       int       `json:"invalid"`
+	Of            int       `json:"of"`
+	Since         time.Time `json:"since"`
+}
+
 // EmailValidationDoubtLimit is how many times an "invalid" answer may be doubted for the group's
 // brake before the row ends as in_doubt: its waits are 15 minutes doubling to 6 hours, so the
 // seventh asking, about 14 hours after the first, is the one that ends it.
@@ -423,6 +441,8 @@ type EmailValidationValidatorSummary struct {
 	HoldUntil *time.Time `json:"hold_until,omitempty"`
 	// MicrosoftLane is the brake of the Microsoft (web) lane; absent while it never stopped.
 	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
+	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
+	Brakes []EmailValidationBrake `json:"brakes"`
 	// LastTest is the last Test connection.
 	LastTest *EmailValidationLastTest `json:"last_test,omitempty"`
 	// ProbesToday counts the probes started today (the workspace's day) against DailyCapacity.
@@ -637,6 +657,8 @@ type EmailValidationStatus struct {
 	LastTest      *EmailValidationLastTest `json:"last_test,omitempty"`
 	// MicrosoftLane is the brake of the Microsoft (web) lane; absent while it never stopped.
 	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
+	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
+	Brakes []EmailValidationBrake `json:"brakes"`
 	// Timezone is the workspace's, the one the daily count resets in.
 	Timezone string `json:"timezone"`
 }
@@ -806,6 +828,9 @@ type EmailValidationGate struct {
 	WebRestartedAt   *time.Time
 	WebRestartedBy   string
 	WebRestartReason string
+	// Brakes are the provider groups whose trust brake holds right now, with the window's numbers
+	// at the answer that moved it and the moment the brake began to hold, in group order.
+	Brakes []EmailValidationBrake
 	// CanaryWanted: a control check is owed (an answer needed the control inbox and no slot was to
 	// be had), so the lane's next slot goes to it before any address.
 	CanaryWanted bool
