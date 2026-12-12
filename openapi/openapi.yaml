@@ -190,6 +190,10 @@ paths:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.list'
   /api/senderDomains.update:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.update'
+  /api/nightPause.set:
+    $ref: './paths/night-pause.yaml#/~1api~1nightPause.set'
+  /api/nightPause.list:
+    $ref: './paths/night-pause.yaml#/~1api~1nightPause.list'
   /api/emailValidation.testConnection:
     $ref: './paths/email-validation.yaml#/~1api~1emailValidation.testConnection'
   /api/emailValidation.status:
@@ -475,6 +479,12 @@ components:
       $ref: './components/schemas/sender-domains.yaml#/SenderDomain'
     SenderDomainStats:
       $ref: './components/schemas/sender-domains.yaml#/SenderDomainStats'
+    NightPauseRule:
+      $ref: './components/schemas/night-pause.yaml#/NightPauseRule'
+    NightPauseRow:
+      $ref: './components/schemas/night-pause.yaml#/NightPauseRow'
+    NightPauseInForce:
+      $ref: './components/schemas/night-pause.yaml#/NightPauseInForce'
     SenderDomainUse:
       $ref: './components/schemas/sender-domains.yaml#/SenderDomainUse'
     SenderDomainPool:

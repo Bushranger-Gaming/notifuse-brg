@@ -9390,6 +9390,151 @@
           }
         }
       }
+    },
+    "/api/nightPause.set": {
+      "post": {
+        "summary": "Write the night pause of one level",
+        "description": "Writes one level's own night pause — a flow (`kind: automation`), a broadcast (`kind: broadcast`) or a sender domain (`kind: sender`,\nthe normalised domain as id) — and answers what is in force for it now. `mode: follow` deletes the level's own setting, so it follows\nthe level above; `hours` writes the window (`from` may be later than `to`: the pause then runs over midnight; `from` equal to `to` is\nrefused); `never` writes that the level is never paused. A level's own hours are read in the workspace rule's time zone.\n\nThe permission is the one the level's own write needs: automations write for a flow, broadcasts write for a broadcast (which is also\nwhat `senderDomains.update` needs, and so what a sender domain's pause needs). A flow, a broadcast or a sender domain the workspace\nhas not got is a 404. Every write is recorded in the audit log.\n",
+        "operationId": "setNightPause",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNightPauseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What is in force for the level now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetNightPauseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - an unknown kind or mode, hours that are not times of day, or from equal to to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller cannot write the level's own page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found - no flow, broadcast or sender domain of that id in the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/nightPause.list": {
+      "get": {
+        "summary": "List the night pause settings that are the workspace's own",
+        "description": "Answers the workspace's own rule (the sending rule `night_pause`) with what it holds right now, and every level with a setting of\nits own that still sends: a flow that is not deleted, a broadcast that is not finished, a sender domain. Each with its type, id,\nname and its own setting.\n",
+        "operationId": "listNightPauses",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The workspace rule and every level with a setting of its own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NightPauseListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not a member of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -11814,6 +11959,31 @@
               "no_tracking"
             ],
             "description": "See `Broadcast.tracking_mode`."
+          },
+          "night_pause": {
+            "type": "object",
+            "description": "This broadcast's own night pause setting (a row of night_pauses). Absent when the broadcast follows the sender's and the workspace's. Answered by broadcasts.get and broadcasts.list; never stored.",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "hours",
+                  "never"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "description": "Where the broadcast's own window begins, for `hours`."
+              },
+              "to": {
+                "type": "string",
+                "description": "Where the broadcast's own window ends, for `hours`."
+              }
+            }
+          },
+          "night_pause_in_force": {
+            "type": "object",
+            "description": "The pause that holds this broadcast's emails, from its own setting or the workspace's: mode, from, to, source (`campaign` or `workspace`), `paused_now` and `resumes_at` (set only while it holds). The sender's level is not answered here: a broadcast sends from whatever domain each variation's sender is on."
           }
         }
       },
@@ -16092,6 +16262,31 @@
               "last_24h": {
                 "$ref": "#/components/schemas/SenderDomainStats"
               },
+              "night_pause": {
+                "type": "object",
+                "description": "This domain's own night pause setting (a row of night_pauses). Absent when the domain follows the workspace's.",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "hours",
+                      "never"
+                    ]
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "Where the domain's own window begins, for `hours`."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Where the domain's own window ends, for `hours`."
+                  }
+                }
+              },
+              "night_pause_in_force": {
+                "type": "object",
+                "description": "The pause that holds this domain's emails, from its own setting or the workspace's: mode, from, to, source (`sender` or `workspace`), `paused_now` and `resumes_at` (set only while it holds)."
+              },
               "todays_cap": {
                 "type": "integer",
                 "description": "The cap the domain is held to today: the exact warm-up limit rounded to the whole email while the warm-up is on, `daily_cap` otherwise."
@@ -16532,6 +16727,42 @@
               ]
             },
             "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
+          },
+          "night_pause": {
+            "type": "object",
+            "description": "The pause that holds the workspace's marketing mail (flows and broadcasts) at night. Three levels carry a setting — the campaign,\nthe sender domain, the workspace — and the most specific wins; a level without a setting of its own (a row of `night_pauses`,\nwritten by `nightPause.set`) follows the level above. Transactional mail, the SMTP bridge, system mail and test sends are never\npaused; mailbox checks and imports go on at night.\n",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "hours",
+                  "never"
+                ],
+                "default": "hours",
+                "example": "hours",
+                "description": "`hours` holds the mail inside the window; `never` pauses nothing."
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "default": "01:00",
+                "example": "01:00",
+                "description": "Where the window begins, \"HH:MM\". Paused at `from:00` exactly. May be later than `to`: the window then runs over midnight.\n`from` equal to `to` is refused.\n"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "default": "08:00",
+                "example": "08:00",
+                "description": "Where the window ends, \"HH:MM\". Open at `to:00` exactly."
+              },
+              "time_zone": {
+                "type": "string",
+                "default": "Australia/Brisbane",
+                "example": "Australia/Brisbane",
+                "description": "The IANA zone the hours are read in, also for a sender's or a campaign's own hours."
+              }
+            }
           }
         }
       },
@@ -17741,6 +17972,235 @@
           },
           "task_id": {
             "type": "string"
+          }
+        }
+      },
+      "NightPauseRule": {
+        "type": "object",
+        "description": "The pause that holds the workspace's marketing mail at night, the sending rule `night_pause`. Three levels carry a setting — the\ncampaign (a flow or a broadcast), the sender domain, the workspace — and the most specific wins; a level without a setting of its own\nfollows the level above. A level's own hours are read in this rule's time zone.\n",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hours",
+              "never"
+            ],
+            "default": "hours",
+            "example": "hours",
+            "description": "`hours` holds the mail inside the window; `never` pauses nothing."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "default": "01:00",
+            "example": "01:00",
+            "description": "Where the window begins, \"HH:MM\". Paused at `from:00` exactly. May be later than `to`: the window then runs over midnight.\n`from` equal to `to` is refused.\n"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "default": "08:00",
+            "example": "08:00",
+            "description": "Where the window ends, \"HH:MM\". Open at `to:00` exactly."
+          },
+          "time_zone": {
+            "type": "string",
+            "default": "Australia/Brisbane",
+            "example": "Australia/Brisbane",
+            "description": "The IANA zone the hours are read in. The sending day, the 5% stop and the warm-up never read it."
+          }
+        }
+      },
+      "NightPauseRow": {
+        "type": "object",
+        "description": "One level's own night pause setting, a row of the workspace's `night_pauses` table. A level whose id is not in the list follows the\nlevel above.\n",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sender",
+              "automation",
+              "broadcast"
+            ],
+            "description": "Which kind of level the setting belongs to."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The flow's or the broadcast's id, or the normalised sender domain."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hours",
+              "never"
+            ],
+            "description": "`hours` with `from` and `to`, or `never` with neither."
+          },
+          "from": {
+            "type": "string",
+            "description": "Where the level's own window begins, set for `hours`."
+          },
+          "to": {
+            "type": "string",
+            "description": "Where the level's own window ends, set for `hours`."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "description": "The user or API key that wrote the setting last."
+          }
+        }
+      },
+      "NightPauseInForce": {
+        "type": "object",
+        "description": "What night pause holds a send or a level right now: the setting in force, which level it came from, whether it holds, and when it\nlets go.\n",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hours",
+              "never"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "description": "The window in force, set for `hours`."
+          },
+          "to": {
+            "type": "string",
+            "description": "The window in force, set for `hours`."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "campaign",
+              "sender",
+              "workspace"
+            ],
+            "description": "Which level's setting is in force."
+          },
+          "paused_now": {
+            "type": "boolean",
+            "description": "Whether the clock is inside the window at the moment of the answer."
+          },
+          "resumes_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the window ends, set only while `paused_now` holds."
+          }
+        }
+      },
+      "SetNightPauseRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "kind",
+          "id",
+          "mode"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sender",
+              "automation",
+              "broadcast"
+            ],
+            "description": "Which kind of level the setting is written for."
+          },
+          "id": {
+            "type": "string",
+            "description": "The flow's or the broadcast's id, or the sender domain (normalised on the server)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "follow",
+              "hours",
+              "never"
+            ],
+            "description": "`follow` deletes the level's own setting; `hours` writes the window; `never` writes never."
+          },
+          "from": {
+            "type": "string",
+            "description": "Where the window begins, for `hours`."
+          },
+          "to": {
+            "type": "string",
+            "description": "Where the window ends, for `hours`."
+          }
+        }
+      },
+      "SetNightPauseResponse": {
+        "type": "object",
+        "properties": {
+          "night_pause_in_force": {
+            "$ref": "#/components/schemas/NightPauseInForce"
+          }
+        }
+      },
+      "NightPauseListResponse": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/NightPauseRule"
+              },
+              "in_force": {
+                "$ref": "#/components/schemas/NightPauseInForce"
+              }
+            }
+          },
+          "items": {
+            "type": "array",
+            "description": "Every level with a setting of its own that still sends.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "sender",
+                    "automation",
+                    "broadcast"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "night_pause": {
+                  "type": "object",
+                  "description": "The level's own setting; `mode: follow` never appears here, the level is simply not listed.",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "hours",
+                        "never"
+                      ]
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

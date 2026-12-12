@@ -409,6 +409,22 @@ CreateBroadcastRequest:
       type: string
       enum: [inherit, no_tracking]
       description: See `Broadcast.tracking_mode`.
+    night_pause:
+      type: object
+      description: "This broadcast's own night pause setting (a row of night_pauses). Absent when the broadcast follows the sender's and the workspace's. Answered by broadcasts.get and broadcasts.list; never stored."
+      properties:
+        mode:
+          type: string
+          enum: [hours, never]
+        from:
+          type: string
+          description: Where the broadcast's own window begins, for `hours`.
+        to:
+          type: string
+          description: Where the broadcast's own window ends, for `hours`.
+    night_pause_in_force:
+      type: object
+      description: "The pause that holds this broadcast's emails, from its own setting or the workspace's: mode, from, to, source (`campaign` or `workspace`), `paused_now` and `resumes_at` (set only while it holds). The sender's level is not answered here: a broadcast sends from whatever domain each variation's sender is on."
 
 UpdateBroadcastRequest:
   type: object
