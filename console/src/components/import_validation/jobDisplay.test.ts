@@ -36,6 +36,14 @@ describe('jobStatus', () => {
     })
   })
 
+  it('reads checking_rules, the free rules at work, as a job that runs and not one that waits', () => {
+    expect(jobStatus(job({ state: 'running', waiting_reason: 'checking_rules' }))).toEqual({ kind: 'running' })
+  })
+
+  it('reads a waiting reason it does not know as plain waiting', () => {
+    expect(jobStatus(job({ state: 'running', waiting_reason: 'something_new' }))).toEqual({ kind: 'waiting', reason: 'something_new' })
+  })
+
   it('reads the waiting reason "paused" as the paused state', () => {
     expect(jobStatus(job({ state: 'running', waiting_reason: 'paused' }))).toEqual({ kind: 'paused' })
   })
@@ -47,6 +55,11 @@ describe('nextCheckAt', () => {
   it('is the server\'s next start of a job that waits for the daily cap or for its turn', () => {
     expect(nextCheckAt(job({ state: 'running', waiting_reason: 'daily_cap', eta }))).toBe(eta.next_start_at)
     expect(nextCheckAt(job({ state: 'running', waiting_reason: 'queued', eta }))).toBe(eta.next_start_at)
+  })
+
+  it('names none when the server sends no time, null, as it does while the validator is down', () => {
+    expect(nextCheckAt(job({ state: 'running', waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null } }))).toBeUndefined()
+    expect(nextCheckAt(job({ state: 'running', waiting_reason: 'queued', eta: { rows_ahead: 0, seconds_per_probe: 15 } }))).toBeUndefined()
   })
 
   it('names none for a validator that is off or not answering, or for a job that is not waiting', () => {

@@ -161,6 +161,52 @@ describe('ImportsTab', () => {
     expect(screen.getByText('Paused')).toBeInTheDocument()
   })
 
+  it('shows a job whose free rules are running as Running with its progress, never as waiting', async () => {
+    renderTab([
+      job({
+        id: 'rules',
+        name: 'rules.csv',
+        state: 'running',
+        waiting_reason: 'checking_rules',
+        finished_at: undefined,
+        counts: counts({ total: 100, staged: 60, checked: 40 }),
+        eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null }
+      })
+    ])
+
+    expect(await screen.findByText('Running')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Progress of rules.csv' })).toHaveAttribute('aria-valuenow', '40')
+    expect(screen.queryByText(/^Waiting/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Next check/)).not.toBeInTheDocument()
+  })
+
+  it('says Waiting, and nothing more, for a reason it does not know, and shows no time the server left null', async () => {
+    renderTab([
+      job({
+        id: 'odd',
+        name: 'odd.csv',
+        state: 'running',
+        waiting_reason: 'something_new',
+        finished_at: undefined,
+        counts: counts({ total: 10, staged: 10 }),
+        eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null }
+      }),
+      job({
+        id: 'cap-null',
+        name: 'cap-null.csv',
+        state: 'running',
+        waiting_reason: 'daily_cap',
+        finished_at: undefined,
+        counts: counts({ total: 10, staged: 10 }),
+        eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null }
+      })
+    ])
+
+    expect(await screen.findByText('Waiting')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for the daily cap')).toBeInTheDocument()
+    expect(screen.queryByText(/Next check/)).not.toBeInTheDocument()
+  })
+
   it('shows a Not checked figure only for an import that has one, and the column only when one does', async () => {
     const { unmount } = renderTab([RUNNING, FINISHED])
     await screen.findByText('cold-batch-3.csv')

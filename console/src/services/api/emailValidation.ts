@@ -70,6 +70,8 @@ export type EmailValidationWaitingReason =
   | 'daily_cap'
   | 'queued'
   | 'paused'
+  // The free rules are still running: normal progress, not a problem.
+  | 'checking_rules'
   | (string & {})
 
 export interface EmailValidationJobCounts {
@@ -110,12 +112,12 @@ export interface EmailValidationJobEta {
   /** The addresses of earlier jobs that are probed first. */
   rows_ahead: number
   seconds_per_probe: number
-  /** When the job's next probe can start; absent when nothing waits for one or the validator cannot run. */
-  next_start_at?: string
-  /** When the last probe of the job is expected to start. */
-  finish_at?: string
+  /** When the job's next probe can start; absent or null when nothing waits for one or the validator cannot run. */
+  next_start_at?: string | null
+  /** When the last probe of the job is expected to start; absent or null while the validator is down. */
+  finish_at?: string | null
   /** The next workspace-timezone midnight, when the daily count starts again. */
-  cap_resets_at?: string
+  cap_resets_at?: string | null
 }
 
 export interface EmailValidationJob {
