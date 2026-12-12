@@ -746,6 +746,73 @@ msgstr "Webhook incompleti"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "Non segnalato dal provider. Registra di nuovo per richiederlo."
 
+#. placeholder {0}: row.count
+#: src/components/settings/SendingHealth.tsx:54
+msgid "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+msgstr "{0, plural, one {# errore in 1 h} other {# errori in 1 h}}"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "{at} · {errors}"
+msgstr "{at} · {errors}"
+
+#: src/components/settings/EmailSendingTable.tsx:425
+msgid "{withErrors} with an error"
+msgstr "{withErrors} con un errore"
+
+#: src/components/settings/SendingHealth.tsx:145
+msgid "Bounces"
+msgstr "Rimbalzi"
+
+#: src/components/settings/SendingHealth.tsx:157
+msgid "Counted since the server last started, {started}."
+msgstr "Conteggio dall'ultimo avvio del server, {started}."
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Emails refused"
+msgstr "Email rifiutate"
+
+#: src/components/settings/SendingHealth.tsx:133
+msgid "Emails waiting"
+msgstr "Email in attesa"
+
+#: src/components/settings/SendingHealth.tsx:130
+msgid "Errors in the last hour"
+msgstr "Errori nell'ultima ora"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last email refused"
+msgstr "Ultima email rifiutata"
+
+#: src/components/settings/SendingHealth.tsx:137
+msgid "Last error"
+msgstr "Ultimo errore"
+
+#: src/components/settings/SendingHealth.tsx:128
+msgid "Last send"
+msgstr "Ultimo invio"
+
+#: src/components/settings/SendingHealth.tsx:80
+#: src/components/settings/SendingHealth.tsx:98
+msgid "last send {at}"
+msgstr "ultimo invio {at}"
+
+#: src/components/settings/SendingHealth.tsx:80
+msgid "no sends since {since}"
+msgstr "nessun invio da {since}"
+
+#: src/components/settings/SendingHealth.tsx:102
+msgid "No sends since {since}"
+msgstr "Nessun invio da {since}"
+
+#: src/components/settings/SendingHealth.tsx:128
+#: src/components/settings/SendingHealth.tsx:131
+msgid "None since {started}"
+msgstr "Nessuno da {started}"
+
+#: src/components/settings/SendingHealth.tsx:79
+msgid "Webhooks could not be read"
+msgstr "Impossibile leggere i webhook"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

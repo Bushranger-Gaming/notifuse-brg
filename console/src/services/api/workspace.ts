@@ -392,6 +392,26 @@ export interface Integration {
   updated_at: string
 }
 
+/** What one email integration sent and failed to send since the server started. Times are UTC. */
+export interface IntegrationHealthEntry {
+  /** Every field but `waiting` is null until something reached the provider. */
+  last_sent_at: string | null
+  errors_last_hour: number | null
+  /** The provider's words, with every email address taken out by the server. */
+  last_error: string | null
+  last_error_class: string | null
+  last_error_at: string | null
+  /** The emails queued on the integration. */
+  waiting: number
+}
+
+export interface IntegrationHealthResponse {
+  /** When the server started: it counts in memory, so it knows nothing from before. */
+  since: string
+  /** By integration id; every email integration is there. */
+  integrations: Record<string, IntegrationHealthEntry>
+}
+
 export interface CreateWorkspaceRequest {
   id: string
   name: string
@@ -835,6 +855,11 @@ export const workspaceService = {
 
   updateIntegration: (data: UpdateIntegrationRequest) =>
     api.post<UpdateIntegrationResponse>('/api/workspaces.updateIntegration', data),
+
+  integrationHealth: (workspaceId: string) =>
+    api.get<IntegrationHealthResponse>(
+      `/api/workspaces.integrationHealth?workspace_id=${encodeURIComponent(workspaceId)}`
+    ),
 
   setIntegrationEnabled: (data: SetIntegrationEnabledRequest) =>
     api.post<SetIntegrationEnabledResponse>('/api/workspaces.setIntegrationEnabled', data),

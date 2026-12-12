@@ -746,6 +746,73 @@ msgstr "Webhooks incomplets"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "El proveïdor no n'informa. Torna a registrar per demanar-ho."
 
+#. placeholder {0}: row.count
+#: src/components/settings/SendingHealth.tsx:54
+msgid "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+msgstr "{0, plural, one {# error en 1 h} other {# errors en 1 h}}"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "{at} · {errors}"
+msgstr "{at} · {errors}"
+
+#: src/components/settings/EmailSendingTable.tsx:425
+msgid "{withErrors} with an error"
+msgstr "{withErrors} amb un error"
+
+#: src/components/settings/SendingHealth.tsx:145
+msgid "Bounces"
+msgstr "Rebots"
+
+#: src/components/settings/SendingHealth.tsx:157
+msgid "Counted since the server last started, {started}."
+msgstr "Comptat des de l'última arrencada del servidor, {started}."
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Emails refused"
+msgstr "Correus rebutjats"
+
+#: src/components/settings/SendingHealth.tsx:133
+msgid "Emails waiting"
+msgstr "Correus en espera"
+
+#: src/components/settings/SendingHealth.tsx:130
+msgid "Errors in the last hour"
+msgstr "Errors de l'última hora"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last email refused"
+msgstr "Últim correu rebutjat"
+
+#: src/components/settings/SendingHealth.tsx:137
+msgid "Last error"
+msgstr "Últim error"
+
+#: src/components/settings/SendingHealth.tsx:128
+msgid "Last send"
+msgstr "Últim enviament"
+
+#: src/components/settings/SendingHealth.tsx:80
+#: src/components/settings/SendingHealth.tsx:98
+msgid "last send {at}"
+msgstr "últim enviament {at}"
+
+#: src/components/settings/SendingHealth.tsx:80
+msgid "no sends since {since}"
+msgstr "cap enviament des de {since}"
+
+#: src/components/settings/SendingHealth.tsx:102
+msgid "No sends since {since}"
+msgstr "Cap enviament des de {since}"
+
+#: src/components/settings/SendingHealth.tsx:128
+#: src/components/settings/SendingHealth.tsx:131
+msgid "None since {started}"
+msgstr "Cap des de {started}"
+
+#: src/components/settings/SendingHealth.tsx:79
+msgid "Webhooks could not be read"
+msgstr "No s'han pogut llegir els webhooks"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
