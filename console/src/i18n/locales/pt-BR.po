@@ -19053,10 +19053,6 @@ msgstr "{days} d {hours} h"
 msgid "{elapsed} so far"
 msgstr "{elapsed} até agora"
 
-#: src/components/import_validation/MatchColumns.tsx:135
-msgid "{foldedCount, plural, one {# more column is not imported} other {# more columns are not imported}}"
-msgstr "{foldedCount, plural, one {# coluna a mais não é importada} other {# colunas a mais não são importadas}}"
-
 #: src/components/import_validation/ImportsTab.tsx:80
 msgid "{hours} h {paddedMinutes} m"
 msgstr "{hours} h {paddedMinutes} min"
@@ -19476,14 +19472,6 @@ msgstr "obrigatório"
 #: src/components/import_validation/BeforeYouStart.tsx:150
 msgid "Set it up in Email validation settings, or choose Warm / known to add the addresses without checks."
 msgstr "Configure-o nas configurações de validação de e-mail ou escolha Quente / conhecido para adicionar os endereços sem verificações."
-
-#: src/components/import_validation/MatchColumns.tsx:142
-msgid "Show all columns"
-msgstr "Mostrar todas as colunas"
-
-#: src/components/import_validation/MatchColumns.tsx:152
-msgid "Show fewer columns"
-msgstr "Mostrar menos colunas"
 
 #: src/components/import_validation/ExistingContactsChoice.tsx:39
 msgid "Skip them (recommended)"
@@ -21258,3 +21246,79 @@ msgstr "O último envio falhou"
 #: src/components/settings/SendingHealth.tsx:58
 msgid "Sends are failing"
 msgstr "Os envios estão falhando"
+
+#: src/components/import_validation/LeftOutNotice.tsx:25
+msgid "{count, plural, one {# person marked as self-excluded in the archive is left out} other {# people marked as self-excluded in the archive are left out}}"
+msgstr "{count, plural, one {# pessoa marcada como autoexcluída no arquivo fica de fora} other {# pessoas marcadas como autoexcluídas no arquivo ficam de fora}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:27
+msgid "{count, plural, one {# person recorded with an age under 18 in the archive is left out} other {# people recorded with an age under 18 in the archive are left out}}"
+msgstr "{count, plural, one {# pessoa com idade registrada abaixo de 18 anos no arquivo fica de fora} other {# pessoas com idade registrada abaixo de 18 anos no arquivo ficam de fora}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:29
+msgid "{count, plural, one {# person marked as disabled in the archive is left out} other {# people marked as disabled in the archive are left out}}"
+msgstr "{count, plural, one {# pessoa marcada como desativada no arquivo fica de fora} other {# pessoas marcadas como desativadas no arquivo ficam de fora}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:31
+msgid "{count, plural, one {# person flagged for fraud in the archive is left out} other {# people flagged for fraud in the archive are left out}}"
+msgstr "{count, plural, one {# pessoa marcada por fraude no arquivo fica de fora} other {# pessoas marcadas por fraude no arquivo ficam de fora}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:33
+msgid "{count, plural, one {# person marked as a test or demo account in the archive is left out} other {# people marked as a test or demo account in the archive are left out}}"
+msgstr "{count, plural, one {# pessoa marcada como conta de teste ou demo no arquivo fica de fora} other {# pessoas marcadas como conta de teste ou demo no arquivo ficam de fora}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:35
+msgid "{count, plural, one {# person marked as not marketable in the archive is left out} other {# people marked as not marketable in the archive are left out}}"
+msgstr "{count, plural, one {# pessoa marcada como não elegível para marketing no arquivo fica de fora} other {# pessoas marcadas como não elegíveis para marketing no arquivo ficam de fora}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:43
+msgid "{left} of {all} people is left out before anything is sent."
+msgstr "{left} de {all} pessoas fica de fora antes de enviar qualquer coisa."
+
+#: src/components/import_validation/LeftOutNotice.tsx:44
+msgid "{left} of {all} people are left out before anything is sent."
+msgstr "{left} de {all} pessoas ficam de fora antes de enviar qualquer coisa."
+
+#: src/components/import_validation/LeftOutNotice.tsx:41
+msgid "The only person in this file is left out before anything is sent."
+msgstr "A única pessoa deste arquivo fica de fora antes de enviar qualquer coisa."
+
+#: src/components/import_validation/NewImportPage.tsx:424
+msgid "Everybody in this file is left out, so nobody is left to import."
+msgstr "Todos neste arquivo ficam de fora, então não sobra ninguém para importar."
+
+#: src/components/import_validation/MatchColumns.tsx:154
+msgid "{foldedCount, plural, one {# column is not imported} other {# columns are not imported}}"
+msgstr "{foldedCount, plural, one {# coluna não é importada} other {# colunas não são importadas}}"
+
+#: src/components/import_validation/MatchColumns.tsx:165
+msgid "Show them"
+msgstr "Mostrá-las"
+
+#: src/components/import_validation/MatchColumns.tsx:165
+msgid "Hide them"
+msgstr "Ocultá-las"
+
+#: src/components/import_validation/MatchColumns.tsx:138
+msgid "Matched as last time."
+msgstr "Associado como da última vez."
+
+#: src/components/import_validation/MatchColumns.tsx:140
+msgid "Match again"
+msgstr "Associar novamente"
+
+#: src/components/import_validation/FixedValues.tsx:26
+msgid "Set for everybody in this file: {list}."
+msgstr "Definir para todos neste arquivo: {list}."
+
+#: src/components/import_validation/FixedValues.tsx:29
+msgid "The emails of a flow only go to people with these values."
+msgstr "Os e-mails de uma automação só vão para pessoas com esses valores."
+
+#: src/components/import_validation/FixedValues.tsx:29
+msgid "No flow will email these people: the values a flow needs are not set."
+msgstr "Nenhuma automação enviará e-mails a essas pessoas: os valores de que uma automação precisa não foram definidos."
+
+#: src/components/import_validation/FixedValues.tsx:33
+msgid "People already in the CRM are updated too, so these values replace theirs."
+msgstr "Pessoas que já estão no CRM também são atualizadas, então esses valores substituem os delas."

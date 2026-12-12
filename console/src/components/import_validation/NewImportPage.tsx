@@ -18,11 +18,16 @@ import { BeforeYouStart } from './BeforeYouStart'
 import { DuplicateNotices } from './DuplicateNotices'
 import { ImportFileStep, type FileSource } from './ImportFileStep'
 import { ExistingContactsChoice } from './ExistingContactsChoice'
+import { FixedValues } from './FixedValues'
 import { FlowsPreview } from './FlowsPreview'
+import { LeftOutNotice } from './LeftOutNotice'
 import { MatchColumns } from './MatchColumns'
 import { ModeCards, type ImportMode } from './ModeCards'
 import { importQueryKeys, useImportJobs, useImportLists, useValidatorStatus } from './hooks'
 import { flowsForImport, startsLiveFlows, type ImportFlows } from './flows'
+import { flowValuesMissing } from './fixedValues'
+import { leaveOut } from './leaveOut'
+import { rememberMatches, rememberedMatches } from './rememberedMatches'
 import { useWorkspaceFlows } from './useWorkspaceFlows'
 import {
   addressesOf,
@@ -84,6 +89,10 @@ export function NewImportPage() {
 
   const [listIds, setListIds] = useState<string[]>([])
   const [mappings, setMappings] = useState<Record<string, string>>({})
+  // The matching is the one a file with these headers ended with last time, not the page's own.
+  const [asBefore, setAsBefore] = useState(false)
+  // The values the flows need are set for everybody of a cold import, unless the person says no.
+  const [fixedOn, setFixedOn] = useState(true)
   const [mode, setMode] = useState<ImportMode>('cold')
   const [importAll, setImportAll] = useState(false)
   // People already in the CRM: left alone unless asked.
@@ -110,10 +119,27 @@ export function NewImportPage() {
     }
   }, [])
 
-  // A file read, or a list pasted, is matched to the contact fields on its own to begin with.
+  // The people the file is left with: who must not be mailed is left out before anything goes to the server.
+  const left = useMemo(() => (file ? leaveOut(file.headers, file.rows) : null), [file])
+  const people = useMemo(
+    () => (file && left ? (left.rows === file.rows ? file : { ...file, rows: left.rows }) : null),
+    [file, left]
+  )
+  const everybodyLeftOut = Boolean(left && left.total > 0 && left.rows.length === 0)
+
+  // A file read, or a list pasted, is matched to the contact fields on its own to begin with, or as the
+  // last file with the same headers ended up.
   const fileId = file?.id
+  const matchedBefore = (read: ImportFile, automatic: Record<string, string>) =>
+    read.source === 'upload' && read.headerRowFound
+      ? rememberedMatches(workspaceId, read.headers, new Set(fields.map((field) => field.key)), automatic)
+      : null
   useEffect(() => {
-    setMappings(file ? autoMapColumns(file, fields) : {})
+    const automatic = file ? autoMapColumns(file, fields) : {}
+    const before = file ? matchedBefore(file, automatic) : null
+    setMappings(before ?? automatic)
+    setAsBefore(Boolean(before))
+    setFixedOn(true)
     setImportAll(false)
     setStartError(null)
     // Matched again for a new file, not for a change of the labels the fields carry.
@@ -142,16 +168,24 @@ export function NewImportPage() {
     setBlindConfirmed(false)
   }, [flowsQuery.dataUpdatedAt])
 
+  const changeMappings = (next: Record<string, string>) => {
+    setMappings(next)
+    setAsBefore(false)
+  }
+  const matchAgain = () => {
+    if (file) changeMappings(autoMapColumns(file, fields))
+  }
+
   const emailColumn = mappings.email
   const noEmailColumn = Boolean(file) && !emailColumn && !problem
 
   // The split "N new / M already in a job / same file", asked before anything is staged. Only the
   // addresses travel: the dry run stages nothing and does not need the other columns.
-  const askable = mode === 'cold' && Boolean(file) && Boolean(emailColumn) && !problem
+  const askable = mode === 'cold' && Boolean(people?.rows.length) && Boolean(emailColumn) && !problem
   const askDryRun = (all: boolean) =>
     contactsApi.stageVerifiedImport({
       workspace_id: workspaceId,
-      contacts: addressesOf(file as ImportFile, emailColumn).map((email) => ({ email })),
+      contacts: addressesOf(people as ImportFile, emailColumn).map((email) => ({ email })),
       dry_run: true,
       existing_contacts: existing,
       ...(all ? { import_all_anyway: true } : {})
@@ -220,15 +254,24 @@ export function NewImportPage() {
     }
   }
 
+  // The values the flows need, for the people of a cold import: only those no column of the file fills.
+  const flowValues = mode === 'cold' && file && !problem ? flowValuesMissing(fields, mappings) : []
+  const fixedValues =
+    fixedOn && flowValues.length > 0 ? Object.fromEntries(flowValues.map((value) => [value.key, value.value])) : null
+
   const performStart = async () => {
-    if (!file || !emailColumn) return
+    if (!file || !people || !emailColumn) return
     setStartError(null)
+    // The matching the person ended with is kept for the next file with the same headers (names only).
+    if (file.source === 'upload' && file.headerRowFound) {
+      rememberMatches(workspaceId, file.headers, mappings, autoMapColumns(file, fields))
+    }
     if (mode === 'warm') {
       // Today's import, from the same page: the drawer reads nothing again and starts at once.
       openDrawerWithFile(workspaceId, lists ?? [], {
         fileName: file.name,
         headers: file.headers,
-        rows: file.rows,
+        rows: people.rows,
         mappings,
         listIds,
         isPaste: file.source === 'paste'
@@ -237,8 +280,8 @@ export function NewImportPage() {
     }
     setStarting(true)
     try {
-      const contacts = file.rows
-        .map((row) => mapRowToContact(row, file.headers, mappings))
+      const contacts = people.rows
+        .map((row) => Object.assign(mapRowToContact(row, file.headers, mappings), fixedValues))
         .filter((contact) => Boolean(contact.email))
       const result = await contactsApi.stageVerifiedImport({
         workspace_id: workspaceId,
@@ -376,6 +419,9 @@ export function NewImportPage() {
   } else if (problem || noEmailColumn) {
     startDisabled = true
     startHint = t`Fix the file above to start.`
+  } else if (everybodyLeftOut) {
+    startDisabled = true
+    startHint = t`Everybody in this file is left out, so nobody is left to import.`
   } else if (mode === 'cold') {
     if (statusQuery.isError) {
       startDisabled = true
@@ -448,6 +494,8 @@ export function NewImportPage() {
             pasteText={pasteText}
             onPasteChange={setPasteText}
           />
+
+          {file && !problem && left ? <LeftOutNotice result={left} everybody={file.rows.length} /> : null}
 
           {split && file && !problem && (split.same_file_job || split.already_in_job > 0) ? (
             <DuplicateNotices
@@ -524,8 +572,20 @@ export function NewImportPage() {
                   {t`Match your CSV columns to contact fields. Email is required.`}
                 </p>
               </div>
-              <MatchColumns file={file} fields={fields} mappings={mappings} onChange={setMappings} />
+              <MatchColumns
+                key={file.id}
+                file={people ?? file}
+                fields={fields}
+                mappings={mappings}
+                onChange={changeMappings}
+                asBefore={asBefore}
+                onMatchAgain={matchAgain}
+              />
             </section>
+          ) : null}
+
+          {flowValues.length > 0 ? (
+            <FixedValues values={flowValues} on={fixedOn} onChange={setFixedOn} updatesExisting={existing === 'update'} />
           ) : null}
 
           <section className="flex flex-col gap-3" aria-labelledby="import-mode-heading">

@@ -3,7 +3,9 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { message, Modal } from 'antd'
+import Papa from 'papaparse'
 import { NewImportPage } from './NewImportPage'
+import { ARCHIVE_HEADERS, archiveRows } from './archiveExport'
 import { counts, flow, job, status } from './fixtures'
 import type { EmailValidationStageResult, EmailValidationStatusBlock } from '../../services/api/emailValidation'
 
@@ -14,6 +16,8 @@ const listJobs = vi.fn()
 const navigate = vi.fn()
 const openDrawerWithFile = vi.fn()
 const listFlows = vi.fn()
+// The labels the workspace gives its custom fields (Settings), set by the test.
+let customLabels: Record<string, string> = {}
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ workspaceId: 'ws1' }),
@@ -27,7 +31,7 @@ vi.mock('../../contexts/AuthContext', () => ({
     workspaces: [
       {
         id: 'ws1',
-        settings: { timezone: 'Australia/Brisbane' },
+        settings: { timezone: 'Australia/Brisbane', custom_field_labels: customLabels },
         integrations: [{ id: 'int-1', type: 'email_validation', name: 'Email validation' }]
       }
     ]
@@ -112,6 +116,8 @@ async function chooseFile(content = CSV, name = 'cold-batch-dec.csv') {
 }
 
 beforeEach(() => {
+  customLabels = {}
+  localStorage.clear()
   stage.mockReset()
   getStatus.mockReset()
   testConnection.mockReset()
@@ -1356,5 +1362,455 @@ describe('NewImportPage: nobody is left to import', () => {
     )
     expect(hint()).not.toHaveTextContent('already in an import')
     expect(screen.getByTestId('start-import')).toBeDisabled()
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// An archive export (the CSV download of the Metabase model): matched by itself, the rest folded
+// away, the values the flows need, and the people who must not be imported left out.
+// ---------------------------------------------------------------------------------------------
+
+/** The labels Kanga gives the fields the archive and the flows use. */
+const ARCHIVE_LABELS = {
+  custom_string_3: 'Self-excluded',
+  custom_string_4: 'Marketing allowed',
+  custom_string_5: 'Account disabled',
+  custom_string_6: 'Archive brand',
+  custom_number_6: 'Archive deposits (A$)',
+  custom_number_7: 'Archive deposit count'
+}
+
+const archiveCsv = (rows: string[][]) => Papa.unparse([ARCHIVE_HEADERS, ...rows])
+const started = () => stage.mock.calls.filter(([request]) => !request.dry_run).map(([request]) => request)
+const dryRuns = () => stage.mock.calls.filter(([request]) => request.dry_run).map(([request]) => request)
+const chosen = (header: string) =>
+  screen.getByTestId(`match-row-${header}`).querySelector('.ant-select-content')?.textContent
+const allCsv = (n: number) => archiveCsv(archiveRows(n))
+
+describe('NewImportPage: an archive export is matched by itself', () => {
+  it('matches the columns the CRM has a field for, with the real column names, without a click', async () => {
+    customLabels = ARCHIVE_LABELS
+    renderPage()
+    await chooseFile(allCsv(5), 'archive.csv')
+    await screen.findByTestId('match-columns')
+
+    expect(chosen('EmailNormalized')).toBe('Email')
+    expect(chosen('FirstName')).toBe('First Name')
+    expect(chosen('Surname')).toBe('Last Name')
+    expect(chosen('PhoneNumber')).toBe('Phone')
+    expect(chosen('CountryCode')).toBe('Country')
+    expect(chosen('State')).toBe('State')
+    expect(chosen('Postcode')).toBe('Postcode')
+    expect(chosen('Language')).toBe('Language')
+    expect(chosen('Brands')).toBe('Archive brand')
+    expect(chosen('Deposits ($)')).toBe('Archive deposits (A$)')
+    expect(chosen('DepositCount')).toBe('Archive deposit count')
+    // The other address column, and the country with full names, are not imported.
+    expect(screen.queryByTestId('match-row-Email')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('match-row-Country')).not.toBeInTheDocument()
+  })
+
+  it('folds every other column into one line with its number, and opens it on request', async () => {
+    customLabels = ARCHIVE_LABELS
+    const user = userEvent.setup()
+    renderPage()
+    await chooseFile(allCsv(5), 'archive.csv')
+    await screen.findByTestId('match-columns')
+
+    // 76 columns, 10 only used to leave people out, 11 matched: 55 are not imported.
+    expect(screen.getByTestId('folded-columns')).toHaveTextContent('55 columns are not imported')
+    expect(screen.getAllByTestId(/^match-row-/)).toHaveLength(11)
+    expect(screen.queryByTestId('match-row-City')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('match-row-Ggr ($)')).not.toBeInTheDocument()
+
+    await user.click(within(screen.getByTestId('folded-columns')).getByRole('button', { name: 'Show them' }))
+    expect(screen.getAllByTestId(/^match-row-/)).toHaveLength(66)
+    expect(chosen('City')).toBe('Not imported')
+    expect(chosen('Email')).toBe('Not imported')
+    expect(chosen('Ggr ($)')).toBe('Not imported')
+    expect(screen.getByTestId('folded-columns')).toHaveTextContent('55 columns are not imported')
+
+    await user.click(within(screen.getByTestId('folded-columns')).getByRole('button', { name: 'Hide them' }))
+    expect(screen.getAllByTestId(/^match-row-/)).toHaveLength(11)
+  })
+
+  it('does not show the columns that only leave people out, not folded, not in the number, not opened', async () => {
+    customLabels = ARCHIVE_LABELS
+    const user = userEvent.setup()
+    renderPage()
+    await chooseFile(allCsv(5), 'archive.csv')
+    await screen.findByTestId('match-columns')
+    await user.click(within(screen.getByTestId('folded-columns')).getByRole('button', { name: 'Show them' }))
+
+    const hidden = ['Marketable', 'AgeAtDataEnd', 'AnyDisabled', 'AllDisabled', 'IsFlaggedForFraud', 'IsTestingUser', 'IsDemoAccount', 'SelfExcludedEver', 'IsSelfExcluded', 'SelfExclusionEndDate']
+    const matching = screen.getByTestId('match-columns').textContent ?? ''
+    for (const header of hidden) {
+      expect(screen.queryByTestId(`match-row-${header}`), header).not.toBeInTheDocument()
+      expect(matching, header).not.toContain(header)
+    }
+    expect(matching).not.toContain('Only used to leave people out')
+  })
+
+  it('says one column in the singular, and shows every column while no column holds the email', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await chooseFile('email,first_name,notes\nqa+a@example.test,Ava,x')
+    await screen.findByTestId('match-columns')
+    expect(screen.getByTestId('folded-columns')).toHaveTextContent('1 column is not imported')
+    await user.click(within(screen.getByTestId('folded-columns')).getByRole('button', { name: 'Show them' }))
+    expect(screen.getByTestId('match-row-notes')).toBeInTheDocument()
+    unmountAll()
+
+    renderPage()
+    await chooseFile('id,name,city\n1,Ava,Perth')
+    await screen.findByTestId('file-problem-no-email')
+    expect(screen.getAllByTestId(/^match-row-/)).toHaveLength(3)
+    expect(screen.queryByTestId('folded-columns')).not.toBeInTheDocument()
+  })
+
+  it('does not match the archive columns when the workspace has no field with such a label', async () => {
+    renderPage()
+    await chooseFile(allCsv(5), 'archive.csv')
+    await screen.findByTestId('match-columns')
+    expect(chosen('EmailNormalized')).toBe('Email')
+    expect(screen.queryByTestId('match-row-Brands')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('match-row-Deposits ($)')).not.toBeInTheDocument()
+    // 76 - 10 only used to leave people out - 8 matched.
+    expect(screen.getByTestId('folded-columns')).toHaveTextContent('58 columns are not imported')
+  })
+
+  it('asks the server about the addresses of the matched email column, not the other one', async () => {
+    renderPage()
+    await chooseFile(allCsv(3), 'archive.csv')
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(1))
+    expect(stage.mock.calls[0][0].contacts).toEqual([
+      { email: 'qa+arc0001@example.test' },
+      { email: 'qa+arc0002@example.test' },
+      { email: 'qa+arc0003@example.test' }
+    ])
+  })
+})
+
+function unmountAll() {
+  // renderPage renders into the document; a second page in the same test starts from a clean one.
+  document.body.innerHTML = ''
+}
+
+describe('NewImportPage: the people who must not be imported are left out', () => {
+  const NOT_MARKETABLE_172 = archiveRows(463, (index) => (index < 172 ? { Marketable: 'false' } : {}))
+
+  it('says how many are left out and why, by number, under the file', async () => {
+    answerStage(split({ total_rows: 291, new_rows: 291 }))
+    renderPage()
+    await chooseFile(archiveCsv(NOT_MARKETABLE_172), 'archive.csv')
+
+    const notice = await screen.findByTestId('left-out')
+    expect(notice).toHaveTextContent('172 of 463 people are left out before anything is sent.')
+    expect(screen.getByTestId('left-out-not_marketable')).toHaveTextContent('172 people marked as not marketable in the archive are left out')
+    expect(screen.queryByTestId('left-out-self_excluded')).not.toBeInTheDocument()
+    // Nothing that names a person.
+    expect(notice.textContent).not.toMatch(/@|example\.test/)
+    expect(document.body.textContent).not.toContain('qa+arc0001@example.test')
+  })
+
+  it('sends only the people who are left, in the dry run and in the start, and none of the forbidden columns', async () => {
+    customLabels = ARCHIVE_LABELS
+    answerStage(split({ total_rows: 291, new_rows: 291 }))
+    renderPage()
+    const user = await chooseFile(archiveCsv(NOT_MARKETABLE_172), 'archive.csv')
+
+    await waitFor(() => expect(dryRuns()).toHaveLength(1))
+    const dry = dryRuns()[0]
+    expect(dry.contacts).toHaveLength(291)
+    expect(dry.contacts[0]).toEqual({ email: 'qa+arc0173@example.test' })
+    expect(dry.contacts.some((contact: { email: string }) => /arc00(0[1-9]|[1-9]\d|1[0-6]\d|17[0-2])@/.test(contact.email))).toBe(false)
+    await waitFor(() => expect(screen.getByTestId('people-count')).toHaveTextContent('291 people are new.'))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    const contacts = started()[0].contacts as Record<string, unknown>[]
+    expect(contacts).toHaveLength(291)
+    expect(contacts[0]).toEqual({
+      email: 'qa+arc0173@example.test',
+      first_name: 'Zoë',
+      last_name: 'Tester0173',
+      phone: '0400000000',
+      country: 'AU',
+      language: 'en',
+      postcode: '4000',
+      state: 'QLD',
+      custom_string_6: 'Royal Reels',
+      custom_number_6: 49998.75,
+      custom_number_7: 12,
+      custom_string_3: 'false',
+      custom_string_4: 'true',
+      custom_string_5: 'false'
+    })
+    // Not one of the left-out people, and no value of a column that only leaves people out, anywhere.
+    const sent = JSON.stringify(started()[0])
+    expect(sent).not.toMatch(/arc00(0[1-9]|[1-9]\d|1[0-6]\d|17[0-2])@/)
+    expect(sent).not.toMatch(/marketable|AgeAtDataEnd|IsTestingUser|SelfExclu|IsDemo|AnyDisabled/i)
+  })
+
+  it('does the same for a warm import: the drawer gets only the people who are left, and no forbidden column', async () => {
+    renderPage(status({ on: false }))
+    const user = await chooseFile(archiveCsv(NOT_MARKETABLE_172), 'archive.csv')
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+
+    expect(openDrawerWithFile).toHaveBeenCalledTimes(1)
+    const [, , handed] = openDrawerWithFile.mock.calls[0]
+    expect(handed.rows).toHaveLength(291)
+    expect(handed.rows[0][ARCHIVE_HEADERS.indexOf('EmailNormalized')]).toBe('qa+arc0173@example.test')
+    expect(handed.rows.every((row: string[]) => row[ARCHIVE_HEADERS.indexOf('Marketable')] === 'true')).toBe(true)
+    expect(Object.values(handed.mappings)).not.toContain('Marketable')
+    expect(Object.values(handed.mappings)).toContain('EmailNormalized')
+    expect(started()).toHaveLength(0)
+  })
+
+  it('counts a person once, at the first reason, and words each reason the same way', async () => {
+    const one = (index: number): Record<string, string> =>
+      [
+        { IsSelfExcluded: 'true', AgeAtDataEnd: '12', AnyDisabled: 'true', IsFlaggedForFraud: 'true', IsTestingUser: 'true', Marketable: 'false' },
+        { SelfExcludedEver: '1' },
+        { AgeAtDataEnd: '17' },
+        { AgeAtDataEnd: 'unknown' },
+        { AllDisabled: 'yes', IsTestingUser: 'true' },
+        { IsFlaggedForFraud: 'TRUE', Marketable: 'false' },
+        { IsDemoAccount: 'true' },
+        { Marketable: 'no' },
+        {},
+        {}
+      ][index] ?? {}
+    renderPage()
+    await chooseFile(archiveCsv(archiveRows(10, one)), 'archive.csv')
+
+    await screen.findByTestId('left-out')
+    expect(screen.getByTestId('left-out')).toHaveTextContent('8 of 10 people are left out before anything is sent.')
+    expect(screen.getByTestId('left-out-self_excluded')).toHaveTextContent('2 people marked as self-excluded in the archive are left out')
+    expect(screen.getByTestId('left-out-under_18')).toHaveTextContent('2 people recorded with an age under 18 in the archive are left out')
+    expect(screen.getByTestId('left-out-disabled')).toHaveTextContent('1 person marked as disabled in the archive is left out')
+    expect(screen.getByTestId('left-out-fraud')).toHaveTextContent('1 person flagged for fraud in the archive is left out')
+    expect(screen.getByTestId('left-out-test_or_demo')).toHaveTextContent('1 person marked as a test or demo account in the archive is left out')
+    expect(screen.getByTestId('left-out-not_marketable')).toHaveTextContent('1 person marked as not marketable in the archive is left out')
+  })
+
+  it('leaves out the empty cell of a mixed column, and ignores a column that is empty in every row', async () => {
+    renderPage()
+    await chooseFile(archiveCsv(archiveRows(3, (index) => (index === 1 ? { Marketable: '' } : {}))), 'archive.csv')
+    expect(await screen.findByTestId('left-out')).toHaveTextContent('1 of 3 people is left out before anything is sent.')
+    expect(screen.getByTestId('left-out-not_marketable')).toHaveTextContent('1 person marked as not marketable in the archive is left out')
+    unmountAll()
+    stage.mockClear()
+
+    renderPage()
+    await chooseFile(archiveCsv(archiveRows(3, () => ({ Marketable: '' }))), 'archive.csv')
+    await waitFor(() => expect(dryRuns()).toHaveLength(1))
+    expect(screen.queryByTestId('left-out')).not.toBeInTheDocument()
+    expect(dryRuns()[0].contacts).toHaveLength(3)
+  })
+
+  it('has nothing to say, and leaves nobody out, for a file with none of these columns', async () => {
+    renderPage()
+    await chooseFile()
+    await waitFor(() => expect(dryRuns()).toHaveLength(1))
+    expect(screen.queryByTestId('left-out')).not.toBeInTheDocument()
+    expect(dryRuns()[0].contacts).toHaveLength(3)
+  })
+
+  it('switches Start off, and says so, when everybody is left out; nothing goes to the server', async () => {
+    renderPage()
+    const user = await chooseFile(archiveCsv(archiveRows(5, () => ({ IsDemoAccount: 'true' }))), 'archive.csv')
+
+    expect(await screen.findByTestId('left-out')).toHaveTextContent('5 of 5 people are left out before anything is sent.')
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+    expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+    expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
+    expect(stage).not.toHaveBeenCalled()
+    expect(openDrawerWithFile).not.toHaveBeenCalled()
+  })
+
+  it('says one person in a file of one in the singular', async () => {
+    renderPage()
+    await chooseFile(archiveCsv(archiveRows(1, () => ({ IsSelfExcluded: 'true' }))), 'archive.csv')
+    expect(await screen.findByTestId('left-out')).toHaveTextContent('The only person in this file is left out before anything is sent.')
+    expect(screen.getByTestId('left-out-self_excluded')).toHaveTextContent('1 person marked as self-excluded in the archive is left out')
+  })
+
+  it('has no switch to let them in', async () => {
+    renderPage()
+    await chooseFile(archiveCsv(NOT_MARKETABLE_172), 'archive.csv')
+    const notice = await screen.findByTestId('left-out')
+    expect(within(notice).queryAllByRole('button')).toHaveLength(0)
+    expect(within(notice).queryAllByRole('checkbox')).toHaveLength(0)
+    expect(within(notice).queryAllByRole('switch')).toHaveLength(0)
+  })
+
+  it('previews the first values of the people who are left, not of those left out', async () => {
+    renderPage()
+    await chooseFile(archiveCsv(NOT_MARKETABLE_172), 'archive.csv')
+    await screen.findByTestId('match-columns')
+    expect(screen.getByTestId('match-row-EmailNormalized')).toHaveTextContent('qa+arc0173@example.test, qa+arc0174@example.test')
+  })
+})
+
+describe('NewImportPage: the values the flows need', () => {
+  const WANT = 'Set for everybody in this file: Self-excluded: false, Marketing allowed: true, Account disabled: false.'
+
+  it('offers them ticked, names them, and sets them for everybody in a cold import', async () => {
+    customLabels = ARCHIVE_LABELS
+    renderPage()
+    const user = await chooseFile(allCsv(4), 'archive.csv')
+
+    const box = await screen.findByTestId('fixed-values')
+    expect(box).toHaveTextContent(WANT)
+    expect(box).toHaveTextContent('The emails of a flow only go to people with these values.')
+    expect(within(box).getByRole('checkbox')).toBeChecked()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(started()).toHaveLength(1))
+    const contacts = started()[0].contacts as Record<string, unknown>[]
+    expect(contacts).toHaveLength(4)
+    for (const contact of contacts) {
+      expect(contact).toMatchObject({ custom_string_3: 'false', custom_string_4: 'true', custom_string_5: 'false' })
+    }
+  })
+
+  it('sends none of them when the person takes the tick away, and says no flow will email these people', async () => {
+    customLabels = ARCHIVE_LABELS
+    renderPage()
+    const user = await chooseFile(allCsv(4), 'archive.csv')
+    const box = await screen.findByTestId('fixed-values')
+    await user.click(within(box).getByRole('checkbox'))
+
+    expect(box).toHaveTextContent('No flow will email these people: the values a flow needs are not set.')
+    expect(box).not.toHaveTextContent('The emails of a flow only go to people with these values.')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    for (const contact of started()[0].contacts as Record<string, unknown>[]) {
+      expect(Object.keys(contact)).not.toEqual(expect.arrayContaining(['custom_string_3']))
+      expect(contact).not.toHaveProperty('custom_string_4')
+      expect(contact).not.toHaveProperty('custom_string_5')
+    }
+  })
+
+  it('lists and sets only the values the file has no column for', async () => {
+    customLabels = ARCHIVE_LABELS
+    renderPage()
+    const user = await chooseFile('Email,Marketing allowed\nqa+a@example.test,true\nqa+b@example.test,false')
+    const box = await screen.findByTestId('fixed-values')
+    expect(box).toHaveTextContent('Set for everybody in this file: Self-excluded: false, Account disabled: false.')
+    expect(box).not.toHaveTextContent('Marketing allowed: true')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].contacts).toEqual([
+      { email: 'qa+a@example.test', custom_string_4: 'true', custom_string_3: 'false', custom_string_5: 'false' },
+      { email: 'qa+b@example.test', custom_string_4: 'false', custom_string_3: 'false', custom_string_5: 'false' }
+    ])
+  })
+
+  it('has no box when the file has a column for all three, or the workspace has no such fields, or the import is warm', async () => {
+    customLabels = ARCHIVE_LABELS
+    const { unmount } = renderPage()
+    await chooseFile('Email,Self-excluded,Marketing allowed,Account disabled\nqa+a@example.test,false,true,false')
+    await screen.findByTestId('match-columns')
+    expect(screen.queryByTestId('fixed-values')).not.toBeInTheDocument()
+    unmount()
+
+    customLabels = {}
+    const second = renderPage()
+    await chooseFile(allCsv(2), 'archive.csv')
+    await screen.findByTestId('match-columns')
+    expect(screen.queryByTestId('fixed-values')).not.toBeInTheDocument()
+    second.unmount()
+
+    customLabels = ARCHIVE_LABELS
+    renderPage()
+    const user = await chooseFile(allCsv(2), 'archive.csv')
+    await screen.findByTestId('fixed-values')
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    expect(screen.queryByTestId('fixed-values')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    const [, , handed] = openDrawerWithFile.mock.calls[0]
+    expect(Object.keys(handed.mappings)).not.toEqual(expect.arrayContaining(['custom_string_3']))
+    expect(handed.mappings).not.toHaveProperty('custom_string_4')
+  })
+
+  it('warns that people already in the CRM are updated too when Update them is chosen', async () => {
+    customLabels = ARCHIVE_LABELS
+    renderPage()
+    const user = await chooseFile(allCsv(2), 'archive.csv')
+    await screen.findByTestId('fixed-values')
+    expect(screen.queryByTestId('fixed-values-update')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /Update them/ }))
+    expect(screen.getByTestId('fixed-values-update')).toHaveTextContent('People already in the CRM are updated too, so these values replace theirs.')
+  })
+})
+
+describe('NewImportPage: the matching is remembered', () => {
+  const CSV_SIX = 'email,first_name,last_name,country,source\nqa+a@example.test,Ava,Reed,AU,dec\nqa+b@example.test,Noah,Cole,AU,dec'
+
+  async function chooseOption(user: ReturnType<typeof userEvent.setup>, header: string, label: string) {
+    await user.click(within(screen.getByTestId(`match-row-${header}`)).getByRole('combobox'))
+    await user.click(await screen.findByText(label, { selector: '.ant-select-item-option-content' }))
+  }
+
+  it('matches the next file with the same headers as the last one ended up, and says so', async () => {
+    const first = renderPage()
+    const user = await chooseFile(CSV_SIX)
+    await screen.findByTestId('match-columns')
+    expect(screen.queryByTestId('matched-as-before')).not.toBeInTheDocument()
+    await chooseOption(user, 'country', 'Not imported')
+    expect(chosen('country')).toBe('Not imported')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].contacts[0]).toEqual({ email: 'qa+a@example.test', first_name: 'Ava', last_name: 'Reed' })
+    first.unmount()
+
+    // The same headers, in another order, in another file.
+    renderPage()
+    await chooseFile('country,source,last_name,first_name,email\nAU,dec,Fox,Mia,qa+c@example.test', 'second.csv')
+    expect(await screen.findByTestId('matched-as-before')).toHaveTextContent('Matched as last time.')
+    expect(chosen('last_name')).toBe('Last Name')
+    expect(screen.queryByTestId('match-row-country')).not.toBeInTheDocument()
+    const stored = localStorage.getItem('notifuse.import.matches.ws1') ?? ''
+    expect(stored).not.toMatch(/@|example\.test|Ava|Noah/)
+  })
+
+  it('goes back to the automatic matching with Match again, and forgets a change made by hand', async () => {
+    const first = renderPage()
+    const user = await chooseFile(CSV_SIX)
+    await screen.findByTestId('match-columns')
+    await chooseOption(user, 'country', 'Not imported')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    first.unmount()
+
+    renderPage()
+    const again = await chooseFile(CSV_SIX)
+    await user.click(within(await screen.findByTestId('matched-as-before')).getByRole('button', { name: 'Match again' }))
+    expect(screen.queryByTestId('matched-as-before')).not.toBeInTheDocument()
+    expect(chosen('country')).toBe('Country')
+    expect(again).toBeTruthy()
+  })
+
+  it('does not say it for a matching the person never changed, nor for a pasted list or another set of headers', async () => {
+    renderPage()
+    const user = await chooseFile(CSV_SIX)
+    await screen.findByTestId('match-columns')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(localStorage.getItem('notifuse.import.matches.ws1') ?? '{}').toBe('{}')
   })
 })

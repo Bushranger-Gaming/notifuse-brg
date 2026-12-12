@@ -12,6 +12,7 @@ import {
   parseCsvFile,
   parsePastedAddresses
 } from './importFile'
+import { ARCHIVE_HEADERS, archiveRows } from './archiveExport'
 
 const FIELDS = [
   { key: 'email', label: 'Email', required: true },
@@ -146,6 +147,118 @@ describe('autoMapColumns', () => {
     const file = buildImportFile([['id', 'name'], ['1', 'Ava'], ['2', 'Noah']], info)!
     expect(autoMapColumns(file, FIELDS).email).toBeUndefined()
     expect(findEmailColumn(file)).toBeNull()
+  })
+})
+
+/** The workspace's fields as the page lists them: the standard ones, and the archive's three as Kanga labels them. */
+const WORKSPACE_FIELDS = [
+  { key: 'email', label: 'Email', required: true },
+  { key: 'external_id', label: 'External ID' },
+  { key: 'first_name', label: 'First Name' },
+  { key: 'last_name', label: 'Last Name' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'country', label: 'Country' },
+  { key: 'timezone', label: 'Timezone' },
+  { key: 'language', label: 'Language' },
+  { key: 'postcode', label: 'Postcode' },
+  { key: 'state', label: 'State' },
+  { key: 'custom_string_3', label: 'Self-excluded' },
+  { key: 'custom_string_4', label: 'Marketing allowed' },
+  { key: 'custom_string_5', label: 'Account disabled' },
+  { key: 'custom_string_6', label: 'Archive brand' },
+  { key: 'custom_number_6', label: 'Archive deposits (A$)' },
+  { key: 'custom_number_7', label: 'Archive deposit count' }
+]
+
+function matchOf(headers: string[], fields = WORKSPACE_FIELDS) {
+  return autoMapColumns({ headers, rows: [['qa+one@example.test', ...headers.slice(1).map(() => 'x')]] }, fields)
+}
+
+describe('autoMapColumns: the archive export', () => {
+  it('matches the columns of the 76 headers by itself and leaves the rest alone', () => {
+    const file = { headers: ARCHIVE_HEADERS, rows: archiveRows(3) }
+    expect(autoMapColumns(file, WORKSPACE_FIELDS)).toEqual({
+      email: 'EmailNormalized',
+      first_name: 'FirstName',
+      last_name: 'Surname',
+      phone: 'PhoneNumber',
+      country: 'CountryCode',
+      language: 'Language',
+      postcode: 'Postcode',
+      state: 'State',
+      custom_string_6: 'Brands',
+      custom_number_6: 'Deposits ($)',
+      custom_number_7: 'DepositCount'
+    })
+  })
+
+  it('takes EmailNormalized when the file has it and Email too, and Email alone when that is all there is', () => {
+    expect(matchOf(['Email', 'EmailNormalized']).email).toBe('EmailNormalized')
+    expect(matchOf(['EmailNormalized', 'Email']).email).toBe('EmailNormalized')
+    expect(Object.values(matchOf(['EmailNormalized', 'Email']))).not.toContain('Email')
+    expect(matchOf(['Email', 'FirstName']).email).toBe('Email')
+  })
+
+  it('takes CountryCode over a column Country with full names, and Country when it is alone', () => {
+    expect(matchOf(['Email', 'Country', 'CountryCode']).country).toBe('CountryCode')
+    expect(Object.values(matchOf(['Email', 'Country', 'CountryCode']))).not.toContain('Country')
+    expect(matchOf(['Email', 'Country']).country).toBe('Country')
+  })
+
+  it('takes Brands for the archive brand, else PrimaryBrand', () => {
+    expect(matchOf(['Email', 'PrimaryBrand', 'Brands']).custom_string_6).toBe('Brands')
+    expect(matchOf(['Email', 'PrimaryBrand']).custom_string_6).toBe('PrimaryBrand')
+    expect(Object.values(matchOf(['Email', 'PrimaryBrand', 'Brands']))).not.toContain('PrimaryBrand')
+  })
+
+  it('compares names without capitals, spaces, underscores, hyphens, dots and a unit in brackets', () => {
+    expect(matchOf(['Email', 'Deposits (A$)', 'Deposit_Count']).custom_number_6).toBe('Deposits (A$)')
+    expect(matchOf(['Email', 'Deposits (A$)', 'Deposit_Count']).custom_number_7).toBe('Deposit_Count')
+    expect(matchOf(['Email', 'DEPOSITS (AUD)']).custom_number_6).toBe('DEPOSITS (AUD)')
+    expect(matchOf(['Email', 'deposits']).custom_number_6).toBe('deposits')
+    expect(matchOf(['E-mail', 'first.name', 'LAST NAME', 'Post-code', 'Zip']).email).toBe('E-mail')
+    expect(matchOf(['E-mail', 'first.name', 'LAST NAME', 'Post-code', 'Zip'])).toMatchObject({
+      first_name: 'first.name',
+      last_name: 'LAST NAME',
+      postcode: 'Post-code'
+    })
+    expect(matchOf(['Email', 'Zip']).postcode).toBe('Zip')
+    expect(matchOf(['Email', 'Mobile']).phone).toBe('Mobile')
+  })
+
+  it('keeps what matched before: a column named like the field or its label wins over another name', () => {
+    expect(matchOf(['Email', 'Phone', 'PhoneNumber', 'Mobile']).phone).toBe('Phone')
+    expect(matchOf(['Email', 'Surname', 'last_name']).last_name).toBe('last_name')
+    expect(matchOf(['Email', 'First Name']).first_name).toBe('First Name')
+  })
+
+  it('never fills one field from two columns, nor takes one column twice', () => {
+    const matched = matchOf(['Email', 'Phone', 'PhoneNumber', 'Mobile'])
+    expect(Object.values(matched).filter((header) => header !== 'Email')).toEqual(['Phone'])
+  })
+
+  it('does not match the archive columns in a workspace that has no such labels', () => {
+    const plain = WORKSPACE_FIELDS.filter((field) => !field.label.startsWith('Archive'))
+    expect(matchOf(['Email', 'Brands', 'Deposits ($)', 'DepositCount'], plain)).toEqual({ email: 'Email' })
+  })
+
+  it('never matches personal data, balances, ids, self-exclusion or the leave-out flags, whatever a field is labelled', () => {
+    const labelled = ['Gender', 'Date of birth', 'Age', 'Balance', 'Payment methods', 'User ID', 'Marketable', 'Is self excluded', 'Any disabled', 'Is testing user'].map(
+      (label, index) => ({ key: `custom_string_${index + 8}`, label })
+    )
+    const headers = ['Email', 'Gender', 'DateOfBirth', 'AgeAtDataEnd', 'BalanceAtDataEnd ($)', 'Rr PaymentMethods', 'Rr UserId', 'Marketable', 'IsSelfExcluded', 'AnyDisabled', 'IsTestingUser']
+    expect(matchOf(headers, [...WORKSPACE_FIELDS, ...labelled])).toEqual({ email: 'Email' })
+    // A field labelled "Gender" is not filled from a column Gender either; a column named like a field that is not on the list is matched.
+    expect(matchOf(['Email', 'Gender'], [...WORKSPACE_FIELDS, { key: 'custom_string_9', label: 'Gender' }])).toEqual({ email: 'Email' })
+    expect(matchOf(['Email', 'Self-excluded'], WORKSPACE_FIELDS)).toMatchObject({ custom_string_3: 'Self-excluded' })
+  })
+
+  it('does not change what a file with a header row of today matches', () => {
+    const file = buildImportFile(
+      [['email', 'First Name', 'last_name', 'country', 'notes'], ['a@example.test', 'Ava', 'Reed', 'AU', 'x']],
+      info
+    )!
+    expect(autoMapColumns(file, FIELDS)).toEqual({ email: 'email', first_name: 'First Name', last_name: 'last_name', country: 'country' })
   })
 })
 

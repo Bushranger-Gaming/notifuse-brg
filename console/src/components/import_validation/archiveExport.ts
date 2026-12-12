@@ -36,11 +36,11 @@ export const ARCHIVE_KEEPS: Record<string, string> = {
  */
 export function archiveRows(
   count: number,
-  change: (index: number) => Record<string, string> = () => ({})
+  change: (index: number) => Partial<Record<string, string>> = () => ({})
 ): string[][] {
   return Array.from({ length: count }, (_, index) => {
     const n = String(index + 1).padStart(4, '0')
-    const value: Record<string, string> = {
+    const value: Record<string, string | undefined> = {
       EmailNormalized: `qa+arc${n}@example.test`,
       Email: `Qa+Arc${n}@Example.test`,
       EmailDomain: 'example.test',

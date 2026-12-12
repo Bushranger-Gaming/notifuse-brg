@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { LEFT_OUT_REASONS, isLeaveOutColumn, leaveOut, type LeftOutReason } from './leaveOut'
+import { LEFT_OUT_REASONS, isLeaveOutColumn, isSafeguardColumn, leaveOut, type LeftOutReason } from './leaveOut'
 import { ARCHIVE_HEADERS, ARCHIVE_KEEPS, archiveRows } from './archiveExport'
 
 const TRUE_WORDS = ['true', 'TRUE', 'True', ' true ', '1', 'yes', 'YES', ' Yes ', ' t r u e ']
@@ -70,6 +70,16 @@ describe('leaveOut: the names of the columns', () => {
     for (const header of ['SelfExclusionEndDate', 'BonusIneligible', 'EmailConfirmed', 'Self-excluded', 'Marketing allowed', 'Account disabled', 'Age', 'DateOfBirth', 'Email']) {
       expect(isLeaveOutColumn(header), header).toBe(false)
     }
+  })
+
+  it('keeps the end date of a self-exclusion out of the matching too, though it leaves nobody out by itself', () => {
+    expect(isSafeguardColumn('SelfExclusionEndDate')).toBe(true)
+    expect(isSafeguardColumn('Self Exclusion End Date')).toBe(true)
+    expect(isLeaveOutColumn('SelfExclusionEndDate')).toBe(false)
+    expect(isSafeguardColumn('Marketable')).toBe(true)
+    expect(isSafeguardColumn('Email')).toBe(false)
+    const result = leaveOut(['email', 'SelfExclusionEndDate'], [['qa+a@example.test', '2027-01-01'], ['qa+b@example.test', '']])
+    expect(result.total).toBe(0)
   })
 
   it('leaves people out by the name of a column in any spelling', () => {

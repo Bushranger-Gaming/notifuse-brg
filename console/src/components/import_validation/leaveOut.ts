@@ -41,9 +41,17 @@ const COLUMNS = new Map<string, { reason: LeftOutReason; leavesOut: (cell: strin
   ['marketable', { reason: 'not_marketable', leavesOut: notTrue }]
 ])
 
-/** A column that only decides who is left out: it is never matched to a contact field and no value of it is imported. */
+/** A column that decides who is left out by a rule. */
 export function isLeaveOutColumn(header: string): boolean {
   return COLUMNS.has(normalizeHeader(header))
+}
+
+/**
+ * A column that is only used to leave people out (or, like the end date of a self-exclusion, belongs
+ * with those): it is not offered in the matching, never matched, and no value of it is imported.
+ */
+export function isSafeguardColumn(header: string): boolean {
+  return isLeaveOutColumn(header) || normalizeHeader(header) === 'selfexclusionenddate'
 }
 
 export interface LeaveOutResult {

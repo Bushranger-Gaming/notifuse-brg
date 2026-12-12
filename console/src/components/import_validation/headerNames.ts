@@ -7,5 +7,5 @@ export function normalizeHeader(header: string): string {
   return header
     .replace(/\s*\([^()]*\)\s*$/, '')
     .toLowerCase()
-    .replace(/[\s_.\-﻿]/g, '')
+    .replace(/[\s_.-]/g, '')
 }
