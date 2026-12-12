@@ -2571,6 +2571,10 @@ func (s *WorkspaceService) revokeZapierAPIKey(ctx context.Context, workspaceID s
 // and testing before saving cannot borrow the previous provider's credential, and
 // a credential the caller typed always wins — otherwise a wrong new key would
 // appear to work.
+//
+// A stored credential only ever goes where it already goes. A caller who names another
+// server, or the same one without TLS, types the credential again: filling it in would hand
+// the password of any integration to whoever may run a test.
 func hydrateEmailProviderCredentials(incoming *domain.EmailProvider, stored *domain.EmailProvider) {
 	if incoming == nil || stored == nil {
 		return
@@ -2584,13 +2588,13 @@ func hydrateEmailProviderCredentials(incoming *domain.EmailProvider, stored *dom
 	if incoming.SES != nil && stored.SES != nil {
 		fill(&incoming.SES.SecretKey, stored.SES.SecretKey)
 	}
-	if incoming.SMTP != nil && stored.SMTP != nil {
+	if incoming.SMTP != nil && stored.SMTP != nil && sameSMTPServer(incoming.SMTP, stored.SMTP) {
 		fill(&incoming.SMTP.Password, stored.SMTP.Password)
 		fill(&incoming.SMTP.Username, stored.SMTP.Username)
 		fill(&incoming.SMTP.OAuth2ClientSecret, stored.SMTP.OAuth2ClientSecret)
 		fill(&incoming.SMTP.OAuth2RefreshToken, stored.SMTP.OAuth2RefreshToken)
 	}
-	if incoming.SparkPost != nil && stored.SparkPost != nil {
+	if incoming.SparkPost != nil && stored.SparkPost != nil && sameServerAddress(incoming.SparkPost.Endpoint, stored.SparkPost.Endpoint) {
 		fill(&incoming.SparkPost.APIKey, stored.SparkPost.APIKey)
 	}
 	if incoming.Postmark != nil && stored.Postmark != nil {
@@ -2603,9 +2607,24 @@ func hydrateEmailProviderCredentials(incoming *domain.EmailProvider, stored *dom
 		fill(&incoming.Mailjet.APIKey, stored.Mailjet.APIKey)
 		fill(&incoming.Mailjet.SecretKey, stored.Mailjet.SecretKey)
 	}
-	if incoming.SendGrid != nil && stored.SendGrid != nil {
+	if incoming.SendGrid != nil && stored.SendGrid != nil && incoming.SendGrid.BaseURL() == stored.SendGrid.BaseURL() {
 		fill(&incoming.SendGrid.APIKey, stored.SendGrid.APIKey)
 	}
+}
+
+// sameSMTPServer says whether a test goes to the server the stored login is for, over a
+// connection no weaker than the stored one, with the same kind of login.
+func sameSMTPServer(incoming, stored *domain.SMTPSettings) bool {
+	return sameServerAddress(incoming.Host, stored.Host) && incoming.Port == stored.Port &&
+		(incoming.UseTLS || !stored.UseTLS) && (incoming.AuthType == "oauth2") == (stored.AuthType == "oauth2") &&
+		incoming.OAuth2Provider == stored.OAuth2Provider && incoming.OAuth2TenantID == stored.OAuth2TenantID
+}
+
+// sameServerAddress compares two server addresses as a person would: capitals, spaces around it
+// and a slash at the end make no difference.
+func sameServerAddress(a, b string) bool {
+	tidy := func(v string) string { return strings.TrimRight(strings.ToLower(strings.TrimSpace(v)), "/") }
+	return tidy(a) == tidy(b)
 }
 
 // preserveEmailProviderSecrets keeps a stored credential when the caller's payload
