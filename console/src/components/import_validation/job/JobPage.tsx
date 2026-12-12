@@ -102,7 +102,8 @@ function OpenLists({ workspaceId, ids, names }: { workspaceId: string; ids: stri
             to="/console/workspace/$workspaceId/contacts"
             params={{ workspaceId }}
             search={{ list_id: id }}
-            className="inline-flex h-8 items-center rounded-md bg-[#7763f1] px-4 text-sm leading-[22px] !font-normal !text-white no-underline hover:!text-white"
+            // The area's link rules are not layered, so a link wears its colours with !important.
+            className="inline-flex h-8 items-center rounded-md !bg-[#7763f1] px-4 text-sm leading-[22px] !font-normal !text-white no-underline hover:!bg-[#6a56e0] hover:!text-white"
             data-testid="open-list"
           >
             {ids.length > 1 ? t`Open ${name}` : t`Open list`}

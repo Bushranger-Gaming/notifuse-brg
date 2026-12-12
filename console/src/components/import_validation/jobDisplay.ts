@@ -27,6 +27,8 @@ export function jobStatus(job: Pick<EmailValidationJob, 'state' | 'waiting_reaso
       return { kind: 'paused' }
     default:
       if (job.waiting_reason === 'paused') return { kind: 'paused' }
+      // The free rules still running is progress, not a wait.
+      if (job.waiting_reason === 'checking_rules') return { kind: 'running' }
       return job.waiting_reason ? { kind: 'waiting', reason: job.waiting_reason } : { kind: 'running' }
   }
 }
@@ -41,7 +43,8 @@ export function nextCheckAt(
   const status = jobStatus(job)
   if (status.kind !== 'waiting') return undefined
   if (status.reason === 'validator_off' || status.reason === 'validator_unreachable') return undefined
-  return job.eta?.next_start_at
+  // The server sends null while the validator is down: no time, never "now".
+  return job.eta?.next_start_at || undefined
 }
 
 /** True while the job still has work the server is doing or waiting to do. */

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { POLL_MS } from '../hooks'
 import { counts } from '../fixtures'
+import { jobStatus, nextCheckAt } from '../jobDisplay'
 import {
   barSegments,
   feedTone,
@@ -8,6 +9,7 @@ import {
   jobControls,
   jobEstimate,
   jobFigures,
+  isCheckingRules,
   jobPollInterval,
   rejectLines
 } from './jobPage'
@@ -131,6 +133,34 @@ describe('jobEstimate', () => {
     expect(jobEstimate(finishedJob()).finishAt).toBeUndefined()
     expect(jobEstimate(cancelledJob()).finishAt).toBeUndefined()
     expect(jobEstimate(runningJob({ eta: undefined }))).toEqual({ rowsAhead: 0, finishAt: undefined, nextCheckAt: undefined })
+  })
+})
+
+describe('the free rules, a reason the page does not know and times the server leaves out', () => {
+  it('reads checking_rules as normal progress: a job that moves, with its estimate', () => {
+    const job = runningJob({ waiting_reason: 'checking_rules' })
+    expect(jobStatus(job)).toEqual({ kind: 'running' })
+    expect(isCheckingRules(job)).toBe(true)
+    expect(jobEstimate(job).finishAt).toBe('2026-12-12T22:00:00Z')
+    // Only a running job is checking the free rules.
+    expect(isCheckingRules(runningJob())).toBe(false)
+    expect(isCheckingRules(runningJob({ state: 'paused', waiting_reason: 'checking_rules' }))).toBe(false)
+  })
+
+  it('reads a reason it does not know as plain waiting, with no estimate it cannot vouch for', () => {
+    const job = runningJob({ waiting_reason: 'something_new', eta: { rows_ahead: 0, seconds_per_probe: 15, finish_at: '2026-12-12T22:00:00Z' } })
+    expect(jobStatus(job)).toEqual({ kind: 'waiting', reason: 'something_new' })
+    expect(isCheckingRules(job)).toBe(false)
+    expect(jobEstimate(job).finishAt).toBeUndefined()
+  })
+
+  it('takes a null time as no time, whatever the job waits for', () => {
+    const nulls = { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null, cap_resets_at: null }
+    for (const waiting_reason of [undefined, 'validator_unreachable', 'validator_off', 'daily_cap', 'queued', 'checking_rules', 'something_new']) {
+      const job = runningJob({ waiting_reason, eta: nulls })
+      expect(jobEstimate(job)).toEqual({ rowsAhead: 0, finishAt: undefined, nextCheckAt: undefined, capResetsAt: undefined })
+      expect(nextCheckAt(job)).toBeUndefined()
+    }
   })
 })
 

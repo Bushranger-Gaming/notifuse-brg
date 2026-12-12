@@ -13,7 +13,7 @@ import { formatCount } from '../../../lib/format'
 import { Notice } from '../Notice'
 import { jobStatus } from '../jobDisplay'
 import { formatClock, formatDayAndClock } from '../time'
-import { jobEstimate } from './jobPage'
+import { isCheckingRules, jobEstimate } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
 
 function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
@@ -81,6 +81,13 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
       </Notice>
     )
   }
+  if (isCheckingRules(job)) {
+    return (
+      <Notice tone="info" title={t`Checking the free rules first`} data-testid="notice-checking-rules">
+        {t`The free rules need no mailbox check, so they run first. The mailbox checks follow.`}
+      </Notice>
+    )
+  }
   if (status.kind !== 'waiting') return null
 
   switch (status.reason) {
@@ -121,7 +128,8 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
     }
     case 'daily_cap': {
       const used = formatCount(validator?.probes_today)
-      const next = estimate.nextCheckAt
+      // The server's next check; where it gives none, the midnight the cap starts again (also the server's).
+      const next = estimate.nextCheckAt ?? estimate.capResetsAt
       const at = next ? formatDayAndClock(next, timezone) : ''
       return (
         <Notice
@@ -149,7 +157,7 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
     default:
       return (
         <Notice tone="info" title={t`Waiting`} data-testid="notice-waiting">
-          {t`The server is not checking this import right now. It goes on by itself.`}
+          {t`The server reports this import as waiting.`}
         </Notice>
       )
   }

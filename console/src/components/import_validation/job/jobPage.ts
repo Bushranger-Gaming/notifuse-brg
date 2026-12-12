@@ -113,6 +113,11 @@ export function rejectLines(job: Pick<EmailValidationJob, 'counts' | 'rejects'>)
   }))
 }
 
+/** True while the server is still running the free rules: normal progress, shown as such. */
+export function isCheckingRules(job: Pick<EmailValidationJob, 'state' | 'waiting_reason'>): boolean {
+  return job.state === 'running' && job.waiting_reason === 'checking_rules'
+}
+
 /** What the job page can do about the job in its state. */
 export interface JobControls {
   pause: boolean
@@ -145,6 +150,8 @@ export interface JobEstimate {
   finishAt?: string
   /** When the next check can start, for a job that waits. */
   nextCheckAt?: string
+  /** The next workspace midnight, when the daily cap starts again. */
+  capResetsAt?: string
   /** The addresses of earlier imports checked first. */
   rowsAhead: number
 }
@@ -158,9 +165,10 @@ export function jobEstimate(job: Pick<EmailValidationJob, 'state' | 'waiting_rea
   const eta = job.eta
   const estimate: JobEstimate = { rowsAhead: Math.max(0, eta?.rows_ahead ?? 0) }
   if (status.kind === 'running' || (status.kind === 'waiting' && (status.reason === 'daily_cap' || status.reason === 'queued'))) {
-    estimate.finishAt = eta?.finish_at
+    estimate.finishAt = eta?.finish_at || undefined
   }
   estimate.nextCheckAt = nextCheckAt(job)
+  estimate.capResetsAt = eta?.cap_resets_at || undefined
   return estimate
 }
 

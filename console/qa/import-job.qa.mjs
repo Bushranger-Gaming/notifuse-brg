@@ -207,7 +207,7 @@ const addr = (prefix, n) => `qa+${prefix}${String(n).padStart(4, '0')}@example.t
 /** The live feed of the design: a safe pass, rules rejects, a typo, a risky pass, a skip, a probe reject; 14 in all. */
 function feedOf(prefix) {
   const rows = [
-    { email: addr(prefix, 1847), state: 'passed', result: 'safe', stage: 'probe', secondsAgo: 5 },
+    { email: addr(prefix, 1847), state: 'passed', result: 'safe', stage: 'probe', secondsAgo: 4 },
     { email: addr(prefix, 1846), state: 'rejected', code: 'disposable', reason: 'The domain is a disposable email service', stage: 'rules', secondsAgo: 5 },
     { email: addr(prefix, 1845), state: 'rejected', code: 'typo_domain', reason: 'The domain looks like a typo', suggestion: `qa+${prefix}1845@gmail.com`, stage: 'rules', secondsAgo: 6 },
     { email: addr(prefix, 1844), state: 'passed', result: 'risky', code: 'catch_all', reason: 'Passed with a caveat: catch all', stage: 'probe', secondsAgo: 20 },

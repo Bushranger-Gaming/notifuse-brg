@@ -346,6 +346,78 @@ describe('why an import waits', () => {
     expect(screen.getByTestId('job-estimate')).toHaveTextContent('The next check can start at Sat 12 Dec, 11:00 (Australia/Brisbane).')
   })
 
+  it('shows the free rules running as normal progress, not as a problem', async () => {
+    renderPage(poll({ waiting_reason: 'checking_rules' }))
+
+    const notice = await screen.findByTestId('notice-checking-rules')
+    expect(notice).toHaveTextContent('Checking the free rules first')
+    expect(notice).toHaveTextContent('The mailbox checks follow.')
+    // Not an alert, and the import is simply running, with its estimate.
+    expect(notice).toHaveAttribute('role', 'status')
+    expect(screen.getByTestId('job-state')).toHaveTextContent('Running')
+    expect(screen.getByTestId('job-estimate')).toHaveTextContent('Expected to finish by Sun 13 Dec, 08:00')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/validator/i)).not.toBeInTheDocument()
+    expect(screen.getByTestId('pause-import')).toBeInTheDocument()
+  })
+
+  it('shows a reason it does not know as a neutral Waiting, and does not break', async () => {
+    renderPage(poll({ waiting_reason: 'something_new' }))
+
+    const notice = await screen.findByTestId('notice-waiting')
+    expect(notice).toHaveTextContent('Waiting')
+    expect(notice).toHaveTextContent('The server reports this import as waiting.')
+    expect(screen.getByTestId('job-state')).toHaveTextContent('Waiting')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 checked')
+    expect(screen.getByTestId('feed-table')).toBeInTheDocument()
+  })
+
+  it('shows no time, not "now" and no estimate of its own, while the validator is down and the server gives none', async () => {
+    renderPage(
+      poll(
+        { waiting_reason: 'validator_unreachable', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null, cap_resets_at: null } },
+        { reachable: false, last_error: 'Connection timed out after 10 s' }
+      )
+    )
+
+    await screen.findByTestId('notice-validator-unreachable')
+    const estimate = screen.getByTestId('job-estimate')
+    expect(estimate).toHaveTextContent('3154 addresses are still waiting for their check.')
+    const page = (screen.getByTestId('job-page').textContent ?? '').replace(/\s+/g, ' ')
+    expect(page).not.toMatch(/Expected to finish|next check can start|Checking continues|\bnow\b|Australia\/Brisbane/i)
+  })
+
+  it('shows no finish time for a running import when the server leaves it out', async () => {
+    renderPage(poll({ eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null, cap_resets_at: null } }))
+
+    await screen.findByTestId('job-page')
+    expect(screen.queryByText(/Expected to finish/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('job-estimate')).toHaveTextContent('3154 addresses are still waiting for their check.')
+  })
+
+  it('says a queued import has no next check yet when the server gives no time', async () => {
+    renderPage(poll({ waiting_reason: 'queued', eta: { rows_ahead: 800, seconds_per_probe: 15, next_start_at: null, finish_at: null } }))
+
+    await screen.findByTestId('notice-queued')
+    expect(screen.getByTestId('job-estimate')).not.toHaveTextContent(/next check can start|Expected to finish/)
+  })
+
+  it('says when the cap starts again from the server\'s own midnight when it gives no next check, and says nothing of a time when it gives neither', async () => {
+    const view = renderPage(
+      poll({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null, cap_resets_at: '2026-12-12T14:00:00Z' } }, { probes_today: 2000 })
+    )
+
+    expect(await screen.findByTestId('notice-daily-cap')).toHaveTextContent('Checking continues at Sun 13 Dec, 00:00 (Australia/Brisbane). Nothing is lost.')
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: null, finish_at: null, cap_resets_at: null } }, { probes_today: 2000 }))
+    const notice = await screen.findByTestId('notice-daily-cap')
+    expect(notice).toHaveTextContent('Checking continues when the day turns over. Nothing is lost.')
+    expect(notice).not.toHaveTextContent('Australia/Brisbane')
+  })
+
   it('has no notice for an import that moves', async () => {
     renderPage(poll())
 
