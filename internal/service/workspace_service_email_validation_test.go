@@ -209,3 +209,69 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsTheUnknownPagePol
 		})
 	})
 }
+
+// The console form knows the endpoint, the token, the pace and the daily cap. A save of those must not
+// reset what it doesn't show: Microsoft would fall back to "off", and its people would be added as not
+// checked without anybody having chosen that.
+func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsWhatTheSaveDoesNotName(t *testing.T) {
+	yes, no := true, false
+	stored := func() *domain.EmailValidationSettings {
+		return &domain.EmailValidationSettings{
+			EndpointURL: "https://old.test", AccessClientID: "id.access", EncryptedAccessClientSecret: "encrypted-existing", Enabled: true,
+			PacePerMinute: 3, UnknownRetryMinutes: 60, DailyCap: 900, ProbeIP: "203.0.113.7", ControlAddress: "qa@example.test", WebStopMax: 7, WebStopOutlookMax: 20,
+			TypoSuggestions: &no, DisposableCheck: &no,
+			Groups: map[string]*domain.EmailValidationGroupSettings{
+				domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodBrowser, PacePerMinute: 3, SafeProvesMailbox: &no,
+					UnknownPolicy: domain.EmailValidationUnknownRejectAfterRetry, UnknownPagePolicy: domain.EmailValidationUnknownPageNotChecked},
+				domain.EmailValidationGroupGmail: {PacePerMinute: 1},
+			},
+		}
+	}
+	save := func(t *testing.T, req *domain.EmailValidationSettings) *domain.EmailValidationSettings {
+		t.Helper()
+		svc, repo, auth := newWorkspaceServiceForEmailValidation(t)
+		asOwner(auth)
+		repo.EXPECT().GetByID(gomock.Any(), "ws1").Return(&domain.Workspace{ID: "ws1", Integrations: []domain.Integration{{
+			ID: "ev1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation, EmailValidationSettings: stored(),
+		}}}, nil)
+		var got *domain.EmailValidationSettings
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			got = ws.Integrations[0].EmailValidationSettings
+			return nil
+		})
+		req.EndpointURL, req.AccessClientID = "https://old.test", "id.access"
+		require.NoError(t, svc.UpdateIntegration(context.Background(), domain.UpdateIntegrationRequest{
+			WorkspaceID: "ws1", IntegrationID: "ev1", Name: "Email validation", EmailValidationSettings: req,
+		}))
+		return got
+	}
+
+	t.Run("only the daily cap is changed", func(t *testing.T) {
+		got := save(t, &domain.EmailValidationSettings{DailyCap: 500})
+		want := stored()
+		assert.Equal(t, 500, got.DailyCap)
+		assert.Equal(t, want.Groups, got.Groups, "every provider's settings stay")
+		assert.Equal(t, domain.EmailValidationMethodBrowser, got.MethodOf(domain.EmailValidationGroupMicrosoft), "Microsoft is not switched off by it")
+		assert.Equal(t, domain.EmailValidationLaneLimits{A: 7, B: 20}, got.WebStopLimits())
+		assert.Equal(t, 3, got.EffectivePacePerMinute())
+		assert.Equal(t, 60, got.EffectiveUnknownRetryMinutes())
+		assert.Equal(t, "203.0.113.7", got.ProbeIP)
+		assert.Equal(t, "qa@example.test", got.ControlAddress)
+		assert.False(t, got.TypoSuggestionsOn())
+		assert.False(t, got.DisposableCheckOn())
+	})
+	t.Run("a daily cap of 0 is a choice, not left out", func(t *testing.T) {
+		assert.Zero(t, save(t, &domain.EmailValidationSettings{PacePerMinute: 4}).DailyCap)
+	})
+	t.Run("what the save names is what is stored, a default and a switch-off included", func(t *testing.T) {
+		got := save(t, &domain.EmailValidationSettings{PacePerMinute: 4, WebStopMax: domain.EmailValidationDefaultWebStopMax, TypoSuggestions: &yes,
+			ControlAddress: "other@example.test",
+			Groups:         map[string]*domain.EmailValidationGroupSettings{domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodOff}}})
+		assert.Equal(t, domain.EmailValidationMethodOff, got.MethodOf(domain.EmailValidationGroupMicrosoft))
+		assert.Equal(t, 3, got.Groups[domain.EmailValidationGroupMicrosoft].PacePerMinute, "its other fields stay for when it is switched on again")
+		assert.Equal(t, 1, got.GroupPaceOf(domain.EmailValidationGroupGmail), "and so does the other provider")
+		assert.Equal(t, domain.EmailValidationLaneLimits{A: 5, B: 20}, got.WebStopLimits())
+		assert.Equal(t, "other@example.test", got.ControlAddress)
+		assert.True(t, got.TypoSuggestionsOn())
+	})
+}
