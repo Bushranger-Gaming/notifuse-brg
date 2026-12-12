@@ -7,10 +7,12 @@ interface ExistingContactsChoiceProps {
   onChange: (value: ExistingContactsMode) => void
   /** More than one list is chosen: the texts say "the lists". */
   several?: boolean
+  /** No list is chosen: the people are added to the CRM only, and the texts leave the list out. */
+  noList?: boolean
 }
 
 /** What a cold import does with people who are already in the CRM: leave them alone (the default) or update them. */
-export function ExistingContactsChoice({ value, onChange, several = false }: ExistingContactsChoiceProps) {
+export function ExistingContactsChoice({ value, onChange, several = false, noList = false }: ExistingContactsChoiceProps) {
   const { t } = useLingui()
   const name = useId()
   const option = (mode: ExistingContactsMode, title: string, text: string) => (
@@ -37,16 +39,20 @@ export function ExistingContactsChoice({ value, onChange, several = false }: Exi
         {option(
           'skip',
           t`Skip them (recommended)`,
-          several
-            ? t`They are left alone: not checked, not changed and not added to the lists. Only new people are checked.`
-            : t`They are left alone: not checked, not changed and not added to the list. Only new people are checked.`
+          noList
+            ? t`They are left alone: not checked and not changed. Only new people are checked.`
+            : several
+              ? t`They are left alone: not checked, not changed and not added to the lists. Only new people are checked.`
+              : t`They are left alone: not checked, not changed and not added to the list. Only new people are checked.`
         )}
         {option(
           'update',
           t`Update them`,
-          several
-            ? t`They go through the same steps as new people: checked, updated from the file and added to the lists.`
-            : t`They go through the same steps as new people: checked, updated from the file and added to the list.`
+          noList
+            ? t`They go through the same steps as new people: checked and updated from the file.`
+            : several
+              ? t`They go through the same steps as new people: checked, updated from the file and added to the lists.`
+              : t`They go through the same steps as new people: checked, updated from the file and added to the list.`
         )}
       </div>
     </section>

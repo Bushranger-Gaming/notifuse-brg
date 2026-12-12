@@ -4153,6 +4153,10 @@ msgstr "Kontakte, die diesen Bedingungen entsprechen, folgen dem 'Ja'-Pfad. Ande
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "Kontakte, die diesen Bedingungen entsprechen, folgen dem 'Ja'-Pfad. Andere folgen 'Nein'."
 
+#: src/components/import_validation/NewImportPage.tsx:431
+msgid "Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere."
+msgstr "Kontakte, die bestehen, werden nur zum CRM hinzugefügt, zu keiner Liste. Abgelehnte Adressen werden nirgends hinzugefügt."
+
 #: src/components/import_validation/NewImportPage.tsx:358
 msgid "Contacts that pass are added to these lists. Rejected addresses are not added anywhere."
 msgstr "Kontakte, die bestehen, werden zu diesen Listen hinzugefügt. Abgelehnte Adressen werden nirgends hinzugefügt."
@@ -6942,6 +6946,10 @@ msgstr "Jede Adresse wird geprüft, bevor sie in die Liste kommt. Langsamer: Der
 #: src/components/import_validation/ModeCards.tsx:59
 msgid "Every address is checked before it goes into the lists. Slower: it runs at the validator's pace."
 msgstr "Jede Adresse wird geprüft, bevor sie in die Listen kommt. Langsamer: Der Import läuft im Tempo des Validators."
+
+#: src/components/import_validation/ModeCards.tsx:61
+msgid "Every address is checked before it is added to the CRM. Slower: it runs at the validator's pace."
+msgstr "Jede Adresse wird geprüft, bevor sie zum CRM hinzugefügt wird. Langsamer: Der Import läuft im Tempo des Validators."
 
 #: src/components/settings/WebAnalyticsSettings.tsx:266
 msgid "Every domain"
@@ -16712,6 +16720,10 @@ msgstr "Diese Parameter werden automatisch zur URL der Kampagne hinzugefügt. Si
 msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
 msgstr "Sie sind in einem laufenden Import oder wurden in einem früheren geprüft. Sie erneut zu prüfen würde nur Prüfzeit verbrauchen."
 
+#: src/components/import_validation/ExistingContactsChoice.tsx:43
+msgid "They are left alone: not checked and not changed. Only new people are checked."
+msgstr "Sie bleiben unberührt: nicht geprüft und nicht geändert. Nur neue Personen werden geprüft."
+
 #: src/components/import_validation/ExistingContactsChoice.tsx:42
 msgid "They are left alone: not checked, not changed and not added to the list. Only new people are checked."
 msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zur Liste hinzugefügt. Nur neue Personen werden geprüft."
@@ -16723,6 +16735,10 @@ msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zu den
 #: src/components/deliverability/SuppressedTable.tsx:178
 msgid "They go back to pending on this list until they confirm their subscription."
 msgstr "Sie sind in dieser Liste wieder ausstehend, bis sie ihr Abonnement bestätigen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "They go through the same steps as new people: checked and updated from the file."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft und aus der Datei aktualisiert."
 
 #: src/components/import_validation/ExistingContactsChoice.tsx:49
 msgid "They go through the same steps as new people: checked, updated from the file and added to the list."

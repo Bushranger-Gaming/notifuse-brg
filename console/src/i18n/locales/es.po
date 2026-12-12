@@ -4153,6 +4153,10 @@ msgstr "Los contactos que coincidan con estas condiciones seguirán la ruta 'Sí
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "Los contactos que coincidan con estas condiciones seguirán la ruta 'Sí'. Los demás seguirán 'No'."
 
+#: src/components/import_validation/NewImportPage.tsx:431
+msgid "Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere."
+msgstr "Los contactos que pasan se añaden solo al CRM, a ninguna lista. Las direcciones rechazadas no se añaden en ningún sitio."
+
 #: src/components/import_validation/NewImportPage.tsx:358
 msgid "Contacts that pass are added to these lists. Rejected addresses are not added anywhere."
 msgstr "Los contactos que pasan se añaden a estas listas. Las direcciones rechazadas no se añaden en ningún sitio."
@@ -6942,6 +6946,10 @@ msgstr "Cada dirección se comprueba antes de entrar en la lista. Más lento: va
 #: src/components/import_validation/ModeCards.tsx:59
 msgid "Every address is checked before it goes into the lists. Slower: it runs at the validator's pace."
 msgstr "Cada dirección se comprueba antes de entrar en las listas. Más lento: va al ritmo del validador."
+
+#: src/components/import_validation/ModeCards.tsx:61
+msgid "Every address is checked before it is added to the CRM. Slower: it runs at the validator's pace."
+msgstr "Cada dirección se comprueba antes de añadirse al CRM. Más lento: va al ritmo del validador."
 
 #: src/components/settings/WebAnalyticsSettings.tsx:266
 msgid "Every domain"
@@ -16712,6 +16720,10 @@ msgstr "Estos parámetros se añaden automáticamente a la URL del envío masivo
 msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
 msgstr "Están en una importación en curso o se comprobaron en una anterior. Volver a comprobarlas solo gastaría tiempo de sonda."
 
+#: src/components/import_validation/ExistingContactsChoice.tsx:43
+msgid "They are left alone: not checked and not changed. Only new people are checked."
+msgstr "Se dejan como están: sin comprobar y sin cambiar. Solo se comprueban las personas nuevas."
+
 #: src/components/import_validation/ExistingContactsChoice.tsx:42
 msgid "They are left alone: not checked, not changed and not added to the list. Only new people are checked."
 msgstr "Se dejan como están: sin comprobar, sin cambiar y sin añadir a la lista. Solo se comprueban las personas nuevas."
@@ -16723,6 +16735,10 @@ msgstr "Se dejan como están: sin comprobar, sin cambiar y sin añadir a las lis
 #: src/components/deliverability/SuppressedTable.tsx:178
 msgid "They go back to pending on this list until they confirm their subscription."
 msgstr "Vuelven a pendiente en esta lista hasta que confirmen su suscripción."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "They go through the same steps as new people: checked and updated from the file."
+msgstr "Pasan por los mismos pasos que las personas nuevas: se comprueban y se actualizan con el archivo."
 
 #: src/components/import_validation/ExistingContactsChoice.tsx:49
 msgid "They go through the same steps as new people: checked, updated from the file and added to the list."

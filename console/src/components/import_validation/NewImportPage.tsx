@@ -95,6 +95,19 @@ export function NewImportPage() {
   // included), so two clicks in the same tick can never send two imports.
   const busy = useRef(false)
   const [checkingFlows, setCheckingFlows] = useState(false)
+  // Alive while the page is: the confirmation and what is done after an answer come back are tied to it.
+  const alive = useRef(true)
+  const confirmation = useRef<{ destroy: () => void } | null>(null)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      // The browser's Back button, or any other way out, closes the question: it must not stay
+      // open over another page with an OK that still starts this import.
+      alive.current = false
+      confirmation.current?.destroy()
+      confirmation.current = null
+    }
+  }, [])
 
   // A file read, or a list pasted, is matched to the contact fields on its own to begin with.
   const fileId = file?.id
@@ -121,6 +134,12 @@ export function NewImportPage() {
       setReading(false)
     }
   }
+
+  // "Start without seeing the flows" is for the moment the flows could not be read. Once they have
+  // been read, it is spent: a later failure asks again.
+  useEffect(() => {
+    setBlindConfirmed(false)
+  }, [flowsQuery.dataUpdatedAt])
 
   const emailColumn = mappings.email
   const noEmailColumn = Boolean(file) && !emailColumn && !problem
@@ -154,6 +173,7 @@ export function NewImportPage() {
   const flows = flowsQuery.data ? flowsForImport(flowsQuery.data, listIds, { updatesExisting }) : null
   const flowsFailed = flowsQuery.isError
   const several = listIds.length > 1
+  const noList = listIds.length === 0
   const listNames = new Map((lists ?? []).map((list) => [list.id, list.name]))
 
   // The server's words about a failed test, said in plain words; what it said stays with the server.
@@ -201,7 +221,8 @@ export function NewImportPage() {
         headers: file.headers,
         rows: file.rows,
         mappings,
-        listIds
+        listIds,
+        isPaste: file.source === 'paste'
       })
       return
     }
@@ -221,7 +242,8 @@ export function NewImportPage() {
       await queryClient.invalidateQueries({ queryKey: importQueryKeys.jobs(workspaceId) })
       const name = result.job?.name ?? file.name
       message.success(t`Import started: ${name}`)
-      await navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
+      // The import has started either way; the page takes the person to the history only if they are still on it.
+      if (alive.current) await navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
     } catch (failure) {
       setStartError(failure instanceof Error ? failure.message : t`The server did not accept the import.`)
     } finally {
@@ -244,7 +266,7 @@ export function NewImportPage() {
     const starts = fresh.starts.map((flow) => flow.name).join(', ')
     const names = fresh.mayStart.map((flow) => flow.name).join(', ')
     let pressed = false
-    confirm({
+    confirmation.current = confirm({
       title: t`Start this import?`,
       width: 520,
       content: (
@@ -264,7 +286,7 @@ export function NewImportPage() {
       okText: t`Start import`,
       cancelText: t`Cancel`,
       onOk: async () => {
-        if (pressed) return
+        if (pressed || !alive.current) return
         pressed = true
         try {
           await performStart()
@@ -285,6 +307,8 @@ export function NewImportPage() {
     setCheckingFlows(true)
     try {
       const fresh = await readFlowsAgain()
+      // The page was left while the flows were read: nothing is asked and nothing starts.
+      if (!alive.current) return
       if (!fresh && !blindConfirmed) {
         // The flows cannot be read now: the page says so above and asks for the tick box.
         return
@@ -295,6 +319,8 @@ export function NewImportPage() {
         return
       }
       await performStart()
+      // A start made without seeing the flows used up the tick.
+      if (!fresh && alive.current) setBlindConfirmed(false)
     } finally {
       setCheckingFlows(false)
       if (!handedOver) busy.current = false
@@ -401,9 +427,11 @@ export function NewImportPage() {
                 {t`Add to list`}
               </h2>
               <p className="!m-0 text-xs leading-[18px] text-[#5f6775]">
-                {several
-                  ? t`Contacts that pass are added to these lists. Rejected addresses are not added anywhere.`
-                  : t`Contacts that pass are added to this list. Rejected addresses are not added anywhere.`}
+                {noList
+                  ? t`Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere.`
+                  : several
+                    ? t`Contacts that pass are added to these lists. Rejected addresses are not added anywhere.`
+                    : t`Contacts that pass are added to this list. Rejected addresses are not added anywhere.`}
               </p>
             </div>
             <Select
@@ -432,7 +460,7 @@ export function NewImportPage() {
             onConfirmedBlindChange={setBlindConfirmed}
           />
 
-          {mode === 'cold' ? <ExistingContactsChoice value={existing} onChange={setExisting} several={several} /> : null}
+          {mode === 'cold' ? <ExistingContactsChoice value={existing} onChange={setExisting} several={several} noList={noList} /> : null}
 
           {file && !problem ? (
             <section className="flex flex-col gap-3" aria-labelledby="import-match-heading">
@@ -452,7 +480,7 @@ export function NewImportPage() {
             <h2 id="import-mode-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
               {t`How to check the addresses`}
             </h2>
-            <ModeCards mode={mode} onChange={setMode} several={several} />
+            <ModeCards mode={mode} onChange={setMode} several={several} noList={noList} />
           </section>
         </div>
 
