@@ -426,10 +426,12 @@ const textOf = async (locator) => ((await locator.innerText()) || '').replace(/\
 /** Opens the drawer of the email validation integration and waits until the card is there. */
 async function openForm(page, { member = false } = {}) {
   await page.goto(settingsUrl, { waitUntil: 'domcontentloaded' })
-  await page.getByRole('tab', { name: /Email validation/ }).click({ timeout: 30000 })
-  const edit = member
-    ? page.getByRole('button', { name: /Details/ }).first()
-    : page.getByRole('button', { name: 'Edit Email validation' }).or(page.locator('[data-testid=email-validation-card]').getByRole('button', { name: 'Edit' })).first()
+  // Language-free: the tab by its key, the button of the table row by its icon or the last button of the card.
+  await page.locator('[data-node-key=validation]').click({ timeout: 30000 })
+  const edit = page
+    .locator(`button:has(.anticon-${member ? 'info-circle' : 'edit'})`)
+    .or(page.locator('[data-testid=email-validation-card] .ant-btn').last())
+    .first()
   await edit.click({ timeout: 30000 })
   await page.waitForSelector('[data-testid=providers-card]', { timeout: 30000 })
 }
@@ -442,12 +444,13 @@ const group = (page, provider) => card(page).getByRole('radiogroup', { name: pro
 const radio = (page, provider, choice) => group(page, provider).getByRole('radio', { name: choice })
 /** The visible option of a group is its label: the input itself is hidden by the design. */
 const choose = (page, provider, choice) => group(page, provider).locator('label', { hasText: new RegExp(`^${choice}$`) }).click()
+const chooseNth = (page, provider, index) => group(page, provider).locator('label').nth(index).click()
 const checkedOf = async (page, provider) => {
   const out = []
   for (const choice of ['Check', 'Pause', 'Off']) if (await radio(page, provider, choice).isChecked()) out.push(choice)
   return out
 }
-const saveButton = (page) => page.locator('.ant-drawer-footer').getByRole('button', { name: 'Save' })
+const saveButton = (page) => page.locator('.ant-drawer-footer .ant-btn-primary')
 /** The question Save asks (the drawer is a dialog as well). */
 const dialog = (page) => page.locator('.ant-modal[role=dialog]')
 const comma = (n) => n.toLocaleString('en-US')
@@ -753,6 +756,37 @@ async function main() {
     }
 
     // ===========================================================================================
+    // Phase 2b: the other seven languages, on a phone: the card, its warning and the question never scroll sideways.
+    // ===========================================================================================
+    const HEADINGS = { de: 'Anbieter', fr: 'Fournisseurs', ca: 'Proveïdors', es: 'Proveedores', it: 'Provider', ja: 'プロバイダー', 'pt-BR': 'Provedores' }
+    for (const [lang, heading] of Object.entries(HEADINGS)) {
+      await api('POST', '/api/user.updateLanguage', { language: lang })
+      seedWaiting()
+      await reset({ ms: 'check', yahoo: 'pause' })
+      for (const width of [390, 360]) {
+        const { context, page, seen } = await newPage(browser, width)
+        await openForm(page)
+        await settled(page)
+        const head = await textOf(card(page))
+        check(`[${width}] ${lang}: the card is in the language (its heading is ${heading})`, head.includes(heading), head.slice(0, 60))
+        await chooseNth(page, 'Microsoft', 2)
+        await chooseNth(page, 'Yahoo', 2)
+        await page.getByTestId('providers-warning').first().waitFor({ timeout: 10000 })
+        await settled(page)
+        await shot(page, `L-${lang}-card`, width, { element: CARD })
+        await shot(page, `L-${lang}-drawer`, width, { element: DRAWER, tall: true })
+        await saveButton(page).click()
+        await dialog(page).waitFor({ timeout: 10000 })
+        await settled(page)
+        await shot(page, `L-${lang}-question`, width, { element: QUESTION })
+        check(`[${width}] ${lang}: the question for both providers has its three buttons`, (await dialog(page).locator('.ant-btn').count()) === 3)
+        allErrors.push(...seen.errors)
+        await context.close()
+      }
+    }
+    await api('POST', '/api/user.updateLanguage', { language: 'en' })
+
+    // ===========================================================================================
     // Phase 3: real saves from the form, one transition each, read back through the API.
     // ===========================================================================================
     const answer = (name) => async (page) => dialog(page).getByRole('button', { name }).click()
@@ -859,6 +893,8 @@ async function main() {
       await dialog(page).waitFor()
       await page.getByText('waiting people are added').waitFor()
       // The focus stays inside while the question is open, both ways.
+      const focused = await page.waitForFunction(() => Boolean(document.activeElement?.closest('.ant-modal-wrap')), null, { timeout: 4000 }).then(() => true, () => false)
+      check('the focus moves into the question when it opens', focused)
       const leaks = []
       for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
         await page.keyboard.press(key)
@@ -1007,6 +1043,76 @@ async function main() {
         allErrors.push(...seen.errors)
         await context.close()
       }
+    }
+
+    // ===========================================================================================
+    // Phase 5 (QA_SLOW=1, about 8 minutes): the five minutes of Off, with the real worker.
+    // Microsoft and Yahoo are both switched off at once from the form. A minute later Yahoo is set back to Pause. The
+    // people of the running upload at Microsoft are added about five minutes after the save; those of Yahoo, set
+    // back in time, are not; those of the paused upload wait for its resume whatever the choice is.
+    // ===========================================================================================
+    if (process.env.QA_SLOW === '1') {
+      try {
+        await api('POST', '/api/lists.create', { workspace_id: WS, id: 'qacold', name: 'QA cold', is_double_optin: false, is_public: false })
+      } catch {
+        // the list is there already
+      }
+      clearSeeds()
+      const running = seedUpload({ name: 'five-running', people: [{ group: 'microsoft', state: 'waiting', n: 40 }, { group: 'yahoo', state: 'staged', n: 20 }, { group: 'yahoo', state: 'waiting', n: 30 }] })
+      const paused = seedUpload({ name: 'five-paused', state: 'paused', people: [{ group: 'microsoft', state: 'waiting', n: 25 }, { group: 'yahoo', state: 'waiting', n: 15 }] })
+      endRules(running)
+      await reset({ ms: 'check', yahoo: 'pause' })
+      const waitingNow = async () => (await api('GET', `/api/emailValidation.status?workspace_id=${WS}`)).waiting_by_group
+      const before5 = await waitingNow()
+      check('five minutes: the waiting people are 65 at Microsoft and 65 at Yahoo to begin with', before5.microsoft === 65 && before5.yahoo === 65, JSON.stringify(before5))
+      const { context, page } = await newPage(browser, 1440)
+      await openForm(page)
+      await settled(page)
+      await choose(page, 'Microsoft', 'Off')
+      await choose(page, 'Yahoo', 'Off')
+      await saveButton(page).click()
+      await dialog(page).waitFor()
+      await page.getByText('waiting people are added').first().waitFor()
+      const savedAt = Date.now()
+      await dialog(page).locator('.ant-btn-dangerous, .ant-btn-default.ant-btn-dangerous').first().click()
+      await page.waitForFunction(() => !document.querySelector('.ant-drawer-open'), null, { timeout: 15000 }).catch(() => undefined)
+      check('five minutes: both are Off now', JSON.stringify(choicesOf(await settingsOf())) === JSON.stringify({ ms: 'off', yahoo: 'off' }))
+      // A minute later: Yahoo back to Pause, through the form.
+      await sleep(60000)
+      await openForm(page)
+      await settled(page)
+      await choose(page, 'Yahoo', 'Pause')
+      await saveButton(page).click()
+      await page.waitForFunction(() => !document.querySelector('.ant-drawer-open'), null, { timeout: 15000 }).catch(() => undefined)
+      check('five minutes: Yahoo is set back to Pause', JSON.stringify(choicesOf(await settingsOf())) === JSON.stringify({ ms: 'off', yahoo: 'pause' }))
+      let added = null
+      let last = null
+      while (Date.now() - savedAt < 8 * 60 * 1000) {
+        last = await waitingNow()
+        if (last.microsoft <= 25) {
+          added = Math.round((Date.now() - savedAt) / 1000)
+          break
+        }
+        await sleep(10000)
+      }
+      check(`five minutes: the 40 Microsoft people of the running upload were added without a check about five minutes after the save (${added ?? 'never'} s)`, added !== null && added >= 150 && added <= 480, JSON.stringify(last))
+      await sleep(20000)
+      const after = await waitingNow()
+      check('five minutes: the Microsoft people of the paused upload still wait (25) until it is resumed', after.microsoft === 25, JSON.stringify(after))
+      check('five minutes: Yahoo, set back to Pause in time, kept every person waiting: the 50 of the running upload and the 15 of the paused one', after.yahoo === 65, JSON.stringify(after))
+      await api('POST', '/api/emailValidation.resumeJob', { workspace_id: WS, job_id: paused })
+      let resumed = null
+      const resumedAt = Date.now()
+      while (Date.now() - resumedAt < 4 * 60 * 1000) {
+        const now = await waitingNow()
+        if (now.microsoft === 0) {
+          resumed = Math.round((Date.now() - resumedAt) / 1000)
+          break
+        }
+        await sleep(10000)
+      }
+      check(`five minutes: once the paused upload is resumed its Microsoft people are added (${resumed ?? 'never'} s)`, resumed !== null)
+      await context.close()
     }
 
     // A quiet end: the seeds go.
