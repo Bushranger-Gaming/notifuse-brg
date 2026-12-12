@@ -465,7 +465,10 @@ export function SenderDomainsSettings({
     }
     if (typedCap === openedWith?.daily_cap) return null
     const before = editing.daily_cap.toLocaleString()
-    return t`Now ${before} emails a day. After saving: ${after}.`
+    // The server treats a cap raised from 0 as a release of the mail that waited behind it.
+    return editing.daily_cap === 0
+      ? t`Now 0 emails a day. After saving: ${after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled.`
+      : t`Now ${before} emails a day. After saving: ${after}.`
   }
 
   const poolKindLabel = (pool: SenderDomainPool) =>

@@ -39,6 +39,7 @@ import {
   type EffectiveDailyCap,
   type SharedDomain
 } from './emailIntegrationRows'
+import { ReleaseNumbers } from './ReleaseNumbers'
 import {
   GROUP_EDGE,
   MUTED,
@@ -651,6 +652,19 @@ function IntegrationSwitch({
             ? t`Waiting emails start going out at once, except those of players who excluded themselves or whose account is disabled: they are cancelled. Daily caps and the other rules still apply.`
             : t`Nothing is sent through ${integration.name} until it is switched on again. Broadcast and automation emails wait in the queue. Transactional emails, sign-up confirmations and test emails through it are refused with an error.`}
         </p>
+        {switchingOn && open && (
+          <ReleaseNumbers
+            ask={async () => {
+              const { waiting, release } = await workspaceService.setIntegrationEnabled({
+                workspace_id: workspaceId,
+                integration_id: integration.id,
+                enabled: true,
+                preview: true
+              })
+              return { goingOut: waiting, cancelled: release.cancelled }
+            }}
+          />
+        )}
         <label className="mb-1 block text-gray-500" htmlFor="integration-switch-reason">
           {t`Reason (required, goes in the audit log)`}
         </label>

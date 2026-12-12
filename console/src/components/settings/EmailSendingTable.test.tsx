@@ -769,3 +769,32 @@ describe('EmailSendingTable: the switch, when things go wrong or mail is cancell
     expect(within(card).getAllByRole('button').map((button) => button.textContent)).toEqual(['Details'])
   })
 })
+
+describe('EmailSendingTable: switching on says what will go out, before it does', () => {
+  it('previews without a reason, and only for switching on', async () => {
+    vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValue({
+      integration: emailIntegration(),
+      waiting: 118,
+      release: { ...noRelease, cancelled: 2, cancelled_self_excluded: 2 }
+    })
+    const user = userEvent.setup()
+    renderTable({ integrations: [emailIntegration({ enabled: false })] })
+    await user.click(screen.getByRole('switch', { name: 'Switch Cold sends' }))
+
+    const numbers = await screen.findByTestId('release-numbers')
+    expect(numbers).toHaveTextContent('118 waiting emails go out')
+    expect(numbers).toHaveTextContent('2 emails are cancelled')
+    expect(vi.mocked(workspaceService.setIntegrationEnabled).mock.calls).toEqual([
+      [{ workspace_id: 'ws1', integration_id: 'int_send_1', enabled: true, preview: true }]
+    ])
+  })
+
+  it('asks nothing of the server when switching off', async () => {
+    const user = userEvent.setup()
+    renderTable()
+    await user.click(screen.getByRole('switch', { name: 'Switch Cold sends' }))
+    await screen.findByTestId('switch-reason')
+    expect(screen.queryByTestId('release-numbers')).not.toBeInTheDocument()
+    expect(workspaceService.setIntegrationEnabled).not.toHaveBeenCalled()
+  })
+})
