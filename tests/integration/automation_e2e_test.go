@@ -3793,6 +3793,31 @@ func printBugReport(t *testing.T) {
 // testAutomationIntegrationOverride verifies that an email node with integration_id
 // override sends via the specified integration instead of the workspace default.
 func testAutomationIntegrationOverride(t *testing.T, factory *testutil.TestDataFactory, client *testutil.APIClient, workspaceID string) {
+	// The test reads the queue row after the journey completes, so the row must still be
+	// queued when it does: the background workers would otherwise send it and delete it
+	// first. The night pause, holding the whole day, keeps it waiting in the queue; the
+	// workspace goes back to running with the pause off for the subtests that deliver.
+	rulesResp, rulesErr := client.Post("/api/workspaces.updateSendingRules", map[string]interface{}{
+		"workspace_id": workspaceID,
+		"sending_rules": map[string]interface{}{
+			"night_pause": map[string]interface{}{"mode": "hours", "from": "00:00", "to": "23:59", "time_zone": "UTC"},
+		},
+	})
+	require.NoError(t, rulesErr)
+	require.Equal(t, http.StatusOK, rulesResp.StatusCode)
+	rulesResp.Body.Close()
+	defer func() {
+		resetResp, resetErr := client.Post("/api/workspaces.updateSendingRules", map[string]interface{}{
+			"workspace_id": workspaceID,
+			"sending_rules": map[string]interface{}{
+				"night_pause": map[string]interface{}{"mode": "never", "time_zone": "UTC"},
+			},
+		})
+		require.NoError(t, resetErr)
+		require.Equal(t, http.StatusOK, resetResp.StatusCode)
+		resetResp.Body.Close()
+	}()
+
 	// 1. Create a second SMTP integration (not set as workspace default)
 	overrideIntegration, err := factory.CreateMailpitSMTPIntegration(workspaceID, testutil.WithIntegrationName("Override SMTP"))
 	require.NoError(t, err)

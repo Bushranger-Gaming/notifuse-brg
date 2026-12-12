@@ -130,7 +130,7 @@ func TestEmailQueueWorker_NotAReportToIntegrationHealth(t *testing.T) {
 		integration := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)[0]
 		l.w.processReservedEntry(workspace, integration, row,
 			map[string]domain.SenderDomain{"held.example.com": heldRecord("held.example.com", "Bird refusing logins")},
-			nil, 0, DestinationSlot{})
+			nil, nil, 0, DestinationSlot{})
 
 		assert.Empty(t, l.sent())
 		assertNothing(t, r, "intg-1")

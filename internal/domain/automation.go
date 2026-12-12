@@ -15,6 +15,20 @@ import (
 
 //go:generate mockgen -destination mocks/mock_automation_repository.go -package mocks github.com/Notifuse/notifuse/internal/domain AutomationRepository
 
+// AutomationNotFoundError says the automation the caller named is not there: it never
+// existed, or it is soft-deleted. The repository answers it from every read of one
+// automation, so a caller can tell a missing automation from a database that failed —
+// which is the difference between a 404 and a 500.
+type AutomationNotFoundError struct {
+	ID string
+}
+
+// Error keeps the wording the repository always answered, so nothing that reads the text
+// changes meaning.
+func (e *AutomationNotFoundError) Error() string {
+	return fmt.Sprintf("automation not found: %s", e.ID)
+}
+
 // AutomationStatus represents the status of an automation
 type AutomationStatus string
 
@@ -282,6 +296,17 @@ type Automation struct {
 	listIDOmitted      bool
 	categoryOmitted    bool
 	tagsOmitted        bool
+
+	// NightPause is this flow's own setting as every answer carries it (mode, from, to;
+	// "follow" when the flow has no row of its own and follows the level above), answered
+	// by automations.get and automations.list. Answer-only, never stored: the repository
+	// writes the table's own columns; nil means the answer cannot read the table.
+	NightPause *NightPauseSetting `json:"night_pause,omitempty"`
+	// NightPauseInForce is the pause that holds this flow's emails, from its own setting or
+	// the workspace's. The sender's level is not read here: a flow sends from whatever
+	// domain each email's sender is on, which is not one domain the flow names, so a
+	// per-sender answer would need a query per row.
+	NightPauseInForce *NightPauseState `json:"night_pause_in_force,omitempty"`
 }
 
 // UnmarshalJSON decodes an automation and records whether the body named exit_on_reply,

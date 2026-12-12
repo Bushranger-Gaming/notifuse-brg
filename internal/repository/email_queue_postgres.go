@@ -449,6 +449,91 @@ func (r *EmailQueueRepository) FetchPendingForIntegrationExcludingSenderDomains(
 	return scanEmailQueueEntries(rows)
 }
 
+// campaignRefArrays are the kinds and the ids of campaigns as two arrays of one length, so that a
+// row's (source_type, source_id) is matched as the pair it is.
+func campaignRefArrays(refs []domain.CampaignRef) (interface{}, interface{}) {
+	kinds, ids := make([]string, len(refs)), make([]string, len(refs))
+	for i, ref := range refs {
+		kinds[i], ids[i] = ref.Kind, ref.ID
+	}
+	return pq.Array(kinds), pq.Array(ids)
+}
+
+// senderDomainArray is sender domains as one array, never NULL: "= ANY(NULL)" is neither true nor
+// false, and a row it decides would be neither fetched nor left out on purpose.
+func senderDomainArray(names []string) interface{} {
+	normalised := make([]string, len(names))
+	for i, name := range names {
+		normalised[i] = domain.NormalizeSenderDomain(name)
+	}
+	return pq.Array(normalised)
+}
+
+// nightPauseExclusion is the SQL that leaves the rows the night pause holds out of a fetch,
+// appended to the filter the other exclusions built, with its own arguments. It is
+// domain.NightPauseInForce as a statement, level by level:
+//
+//	the campaign has a rule of its own -> held when that rule holds now
+//	else the sender's domain has one   -> held when that one holds now
+//	else                               -> held when the workspace's holds now
+//
+// It is always the whole statement, whatever the filter names: an earlier version left out the parts
+// with nothing in them, and the "no rule of its own" that was left standing alone held every such
+// campaign all day. While no domain has a rule, the workspace answers for every sender and the payload
+// is not read: that is the usual night, and reading it for each waiting row is most of the cost. Once
+// one has, a row with no From address is left to the worker's per-row check: the SQL cannot see the
+// domain its sender resolves to.
+//
+// args hold the placeholders from $3 on ($1 is the integration and $2 the limit), as in every filter
+// the fetch builds.
+func nightPauseExclusion(night *domain.NightPauseFetchFilter, filter string, args []interface{}) (string, []interface{}) {
+	pausedKinds, pausedIDs := campaignRefArrays(night.CampaignsPaused)
+	ownKinds, ownIDs := campaignRefArrays(night.CampaignsOwn)
+	first := len(args) + 3
+	args = append(args, pausedKinds, pausedIDs, ownKinds, ownIDs,
+		senderDomainArray(night.DomainsPaused), senderDomainArray(night.DomainsOwn), night.WorkspacePaused)
+	campaignIn := func(kinds int) string {
+		return fmt.Sprintf(`(source_type::text, source_id::text) IN (SELECT kind, id FROM unnest($%d::text[], $%d::text[]) AS campaign(kind, id))`, kinds, kinds+1)
+	}
+	return filter + fmt.Sprintf(` AND NOT (CASE
+		WHEN %s THEN %s
+		WHEN CARDINALITY($%d::text[]) = 0 THEN $%d::boolean
+		ELSE (SELECT CASE
+				WHEN sender.domain = '' THEN FALSE
+				WHEN sender.domain = ANY($%d::text[]) THEN sender.domain = ANY($%d::text[])
+				ELSE $%d::boolean END
+			FROM (SELECT %s AS domain OFFSET 0) AS sender) END)`,
+		campaignIn(first+2), campaignIn(first),
+		first+5, first+6,
+		first+5, first+4, first+6,
+		senderDomainSQL), args
+}
+
+// FetchPendingForIntegrationWithNightPause is FetchPendingForIntegrationExcludingSenderDomains
+// that also leaves out the rows the night pause holds: the ones of a campaign paused by its
+// own rule, and the ones of a campaign with no rule of its own whose sender domain's answer
+// (that domain's own rule, else the workspace's) is paused. They stay queued as they are,
+// due; leaving them out of the fetch is what keeps a paused campaign's rows from filling
+// every batch ahead of the ones that may go.
+func (r *EmailQueueRepository) FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []domain.DestinationGroup, excludedSenderDomains []string, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+	if night.Empty() {
+		return r.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspaceID, integrationID, limit, excludedGroups, excludedSenderDomains)
+	}
+	filter, args := excludedFilter(excludedGroups, excludedSenderDomains)
+	filter, args = nightPauseExclusion(night, filter, args)
+
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, dueRowsSQL(filter), append([]interface{}{integrationID, limit}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query pending emails: %w", err)
+	}
+	return scanEmailQueueEntries(rows)
+}
+
 // FetchPendingOrphans returns up to limit due rows whose integration is not in
 // integrationIDs
 func (r *EmailQueueRepository) FetchPendingOrphans(ctx context.Context, workspaceID string, integrationIDs []string, limit int) ([]*domain.EmailQueueEntry, error) {
@@ -468,6 +553,48 @@ func (r *EmailQueueRepository) FetchPendingOrphans(ctx context.Context, workspac
 		return nil, fmt.Errorf("failed to query orphaned emails: %w", err)
 	}
 	return scanEmailQueueEntries(rows)
+}
+
+// CampaignsWithQueuedRows answers, in one query for all the campaigns given, which of
+// them still have rows waiting in the queue: pending, processing, or failed with a retry
+// to come. A processed broadcast with such rows still sends them, so its own settings
+// still matter.
+func (r *EmailQueueRepository) CampaignsWithQueuedRows(ctx context.Context, workspaceID string, campaigns []domain.CampaignRef) (map[domain.CampaignRef]bool, error) {
+	waiting := make(map[domain.CampaignRef]bool, len(campaigns))
+	if len(campaigns) == 0 {
+		return waiting, nil
+	}
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	values := make([]string, 0, len(campaigns))
+	args := make([]interface{}, 0, len(campaigns)*2)
+	for i, ref := range campaigns {
+		args = append(args, ref.Kind, ref.ID)
+		values = append(values, fmt.Sprintf("($%d::varchar, $%d::varchar)", i*2+1, i*2+2))
+	}
+	query := fmt.Sprintf(`SELECT DISTINCT source_type, source_id FROM email_queue
+		WHERE (source_type, source_id) IN (VALUES %s)
+		AND (status IN ($%d, $%d) OR (status = $%d AND attempts < max_attempts))`,
+		strings.Join(values, ", "), len(args)+1, len(args)+2, len(args)+3)
+	args = append(args,
+		domain.EmailQueueStatusPending, domain.EmailQueueStatusProcessing, domain.EmailQueueStatusFailed)
+
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query the campaigns' queued rows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var ref domain.CampaignRef
+		if err := rows.Scan(&ref.Kind, &ref.ID); err != nil {
+			return nil, fmt.Errorf("failed to read a campaign with queued rows: %w", err)
+		}
+		waiting[ref] = true
+	}
+	return waiting, rows.Err()
 }
 
 // scanEmailQueueEntries reads every row and closes rows

@@ -278,10 +278,24 @@ type EmailQueueRepository interface {
 	// domains' rows from being fetched at all. Rows with no From address are left in.
 	FetchPendingForIntegrationExcludingSenderDomains(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string) ([]*EmailQueueEntry, error)
 
+	// FetchPendingForIntegrationWithNightPause is FetchPendingForIntegrationExcludingSenderDomains
+	// that also leaves out the rows the night pause holds (see NightPauseFetchFilter): the
+	// rows of a campaign paused by its own rule, and the rows of a campaign with no rule of
+	// its own whose sender domain's answer (that domain's own rule, else the workspace's)
+	// is paused. Without it a paused campaign's rows, first in the queue and never sent,
+	// would fill every batch and keep the rows that may go from being fetched at all.
+	FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string, night *NightPauseFetchFilter) ([]*EmailQueueEntry, error)
+
 	// FetchPendingOrphans returns up to limit due rows whose integration is not in
 	// integrationIDs, so that rows of a deleted integration still reach a terminal
 	// state. An empty list matches every due row.
 	FetchPendingOrphans(ctx context.Context, workspaceID string, integrationIDs []string, limit int) ([]*EmailQueueEntry, error)
+
+	// CampaignsWithQueuedRows answers, in one query, which of the campaigns given still
+	// have rows waiting in the queue: pending, processing, or failed with a retry to come.
+	// A processed broadcast with such rows still sends them, so its own settings still
+	// matter; the list of the night pause levels reads this rather than the status alone.
+	CampaignsWithQueuedRows(ctx context.Context, workspaceID string, campaigns []CampaignRef) (map[CampaignRef]bool, error)
 
 	// MarkAsProcessing atomically claims an entry for sending: it marks it processing
 	// and counts the attempt, but only while the fetches would return it (due pending or

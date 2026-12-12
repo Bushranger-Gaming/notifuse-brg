@@ -43,13 +43,22 @@ const messageWentOutSQL = `(failed_at IS NULL OR bounced_at IS NOT NULL)`
 func scanSenderDomain(scanner interface {
 	Scan(dest ...interface{}) error
 }) (*domain.SenderDomain, error) {
+	return scanSenderDomainExtra(scanner)
+}
+
+// scanSenderDomainExtra scans a record's columns, and the extra destinations after them:
+// a query that appends a column of its own to the column list (ListForSending's judgement
+// EXISTS) scans it in the same call.
+func scanSenderDomainExtra(scanner interface {
+	Scan(dest ...interface{}) error
+}, extra ...interface{}) (*domain.SenderDomain, error) {
 	record := &domain.SenderDomain{}
 	// vendor_info and warmup_steps are scanned through plain byte slices: a NULL column
 	// cannot land in a json.RawMessage or a slice. The steps that cannot be read fall back
 	// to the defaults in the domain's own accessors, so a bad document never stops a
 	// domain's growth.
 	var vendorInfo, steps []byte
-	err := scanner.Scan(
+	destinations := []interface{}{
 		&record.Domain,
 		&record.DailyCap,
 		&record.WarmupDay,
@@ -82,7 +91,9 @@ func scanSenderDomain(scanner interface {
 		&record.BounceStopChangedAt,
 		&record.UpdatedAt,
 		&record.UpdatedBy,
-	)
+	}
+	destinations = append(destinations, extra...)
+	err := scanner.Scan(destinations...)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +130,41 @@ func (r *SenderDomainRepository) List(ctx context.Context, workspaceID string) (
 		if err != nil {
 			return nil, fmt.Errorf("failed to read a sender domain: %w", err)
 		}
+		records = append(records, *record)
+	}
+	return records, rows.Err()
+}
+
+// ListForSending is List with each record's WarmupDayJudged: whether the domain's judgement
+// of the sending day that starts at dayStart has been made, one EXISTS over sender_domain_log
+// for the whole list. A zero dayStart leaves WarmupDayJudged nil.
+func (r *SenderDomainRepository) ListForSending(ctx context.Context, workspaceID string, dayStart time.Time) ([]domain.SenderDomain, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	if dayStart.IsZero() {
+		return r.List(ctx, workspaceID)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT `+senderDomainColumns+`,
+			EXISTS (SELECT 1 FROM sender_domain_log l
+				WHERE l.domain = sender_domains.domain AND l.day = $1::date AND l.kind = 'judgement')
+		FROM sender_domains ORDER BY domain`, dayString(dayStart))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the sender domains for sending: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var records []domain.SenderDomain
+	for rows.Next() {
+		var judged bool
+		record, err := scanSenderDomainExtra(rows, &judged)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain: %w", err)
+		}
+		record.WarmupDayJudged = &judged
 		records = append(records, *record)
 	}
 	return records, rows.Err()

@@ -83,12 +83,20 @@ func (tdf *TestDataFactory) CreateUser(opts ...UserOption) (*domain.User, error)
 
 // CreateWorkspace creates a test workspace using the workspace repository
 func (tdf *TestDataFactory) CreateWorkspace(opts ...WorkspaceOption) (*domain.Workspace, error) {
+	// The suite must pass at any hour, and the product's default night pause holds every
+	// workspace's marketing mail between 01:00 and 08:00 Brisbane (15:00-22:00 UTC): a
+	// test that waits for marketing mail to be delivered would time out all night. So a
+	// test workspace runs with the pause off; the tests of the pause itself (the
+	// night pause API, and the worker's clock-injected unit tests) switch it back on.
+	rules := domain.DefaultSendingRules()
+	rules.NightPause = domain.NightPauseRule{Mode: domain.NightPauseModeNever, TimeZone: "UTC"}
 	workspace := &domain.Workspace{
 		ID:   fmt.Sprintf("test%s", uuid.New().String()[:8]), // Keep it under 20 chars
 		Name: fmt.Sprintf("Test Workspace %s", uuid.New().String()[:8]),
 		Settings: domain.WorkspaceSettings{
-			Timezone:  "UTC",
-			SecretKey: fmt.Sprintf("test-secret-key-%s", uuid.New().String()[:8]),
+			Timezone:     "UTC",
+			SecretKey:    fmt.Sprintf("test-secret-key-%s", uuid.New().String()[:8]),
+			SendingRules: &rules,
 		},
 		CreatedAt: time.Now().UTC(),
 		UpdatedAt: time.Now().UTC(),
