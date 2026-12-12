@@ -676,6 +676,10 @@ export interface SendingRules {
   signup_alert: SignupAlertRule
   auto_slowdown: AutoSlowdownRule
   default_integration_throttle: DefaultIntegrationThrottle
+  /** The moment the sending day turns, "HH:MM" in UTC, never the workspace's zone. "22:00" unless somebody changed it. */
+  sending_day_reset_utc?: string
+  /** A saved change of that moment that has not taken over yet: the server's record, read only. */
+  sending_day_reset_change?: { previous_utc: string; effective_from: string }
   /**
    * Where the 5% stop applies: 'all' (the default) every sender domain not set to false, also one
    * without a record; 'listed' only the domains whose own bounce_stop_enabled is true. The form

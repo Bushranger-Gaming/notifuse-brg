@@ -60,6 +60,34 @@ export interface SenderDomainPool {
   name: string
 }
 
+/** One rung of the growth scale; the last rung has no until_day: the scale has no end. */
+export interface WarmupStep {
+  /** The last day the step covers (a whole number from 2); null for the last step only. */
+  until_day: number | null
+  /** The growth, in percent, that reaching a day inside the step adds. */
+  growth_pct: number
+}
+
+/** What the warm-up did with a day's limit when it judged the day. */
+export type SenderHistoryOutcome = 'grew' | 'held' | 'stepped_back'
+
+/** One UTC day of a domain's last 14: what it sent, its limit and what happened to it. */
+export interface SenderHistoryDay {
+  /** The UTC day, YYYY-MM-DD. */
+  date: string
+  sent: number
+  /** The share of the day's messages that hard bounced, in percent. */
+  bounced_pct: number
+  /** The limit in force that day; absent for a day before the warm-up began. */
+  limit?: number
+  /** What happened to the domain that day, in plain words. */
+  happened?: string
+  /** Empty for today, which is judged once it is over, and for a day without warm-up. */
+  outcome?: SenderHistoryOutcome | ''
+  /** Whether the daily bounce stop stopped the domain that day. */
+  stopped?: boolean
+}
+
 /**
  * What the 5% stop counts of the current sending day: its own sends and hard bounces (the
  * skipped platforms' mail left out, unless the domain's own word is true, which counts all its
@@ -108,6 +136,45 @@ export interface SenderDomainView {
   /** The broadcasts still to send and the automations whose sender pool uses the domain. */
   pools: SenderDomainPool[]
   last_24h: SenderDomainStats
+  // Everything below is absent from a server that predates the warm-up scale and the daily
+  // bounce stop: the drawer then shows its old fields.
+  /** Whether the warm-up owns the domain's limit; daily_cap is ignored while it does. */
+  warmup_enabled?: boolean
+  /** The limit of day 1. */
+  warmup_start_cap?: number
+  warmup_steps?: WarmupStep[]
+  /** The share, in percent, a bad day cuts the limit by. */
+  warmup_bad_day_cut_pct?: number
+  /** The share, in percent, of the limit a clean day must use before the limit grows. */
+  warmup_min_use_pct?: number
+  warmup_cap?: number
+  /** Where the day's deferrals are read from; the engine finds it by itself. */
+  feedback_source?: string
+  /** No delivery results arrive for the domain: no day can be judged and the limit stays. */
+  feedback_missing?: boolean
+  /** The choice made for this domain; null when it follows the workspace's setting. */
+  bounce_stop_enabled?: boolean | null
+  /** Why it was switched off here, who changed it and when. */
+  bounce_stop_reason?: string
+  bounce_stop_changed_by?: string
+  bounce_stop_changed_at?: string
+  bounce_stop_threshold_pct?: number
+  bounce_stop_today_rate?: number
+  bounce_stop_at?: string
+  todays_cap?: number
+  tomorrows_cap_if_clean?: number
+  tomorrows_cap_if_bad?: number
+  next_growth_pct?: number
+  /** The share, in percent, of today's messages that hard bounced; absent with no sends. */
+  hard_bounce_rate_today?: number
+  binding_limit?: string
+  binding_limit_text?: string
+  /** The last 14 days, newest first. */
+  history?: SenderHistoryDay[]
+  /** What the domain sent on the current sending day. */
+  sent_today?: number
+  /** What hard bounced on the current sending day. */
+  hard_bounced_today?: number
   /**
    * Whether the 5% stop applies to this domain: by its own word, or the workspace's
    * bounce_stop_scope when the word is absent. False also for a domain every integration of
@@ -142,6 +209,15 @@ export interface UpdateSenderDomainRequest {
   warmup_hold?: boolean
   warmup_start_date?: string
   last_reason?: string
+  warmup_enabled?: boolean
+  warmup_start_cap?: number
+  warmup_steps?: WarmupStep[]
+  warmup_bad_day_cut_pct?: number
+  warmup_min_use_pct?: number
+  bounce_stop_enabled?: boolean
+  /** Required when the stop is switched off, at least 10 characters. */
+  bounce_stop_reason?: string
+  bounce_stop_threshold_pct?: number
   /** held_manual to hold the domain (its reason required), active to release it. */
   state?: string
   state_reason?: string

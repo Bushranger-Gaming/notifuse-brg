@@ -7,8 +7,13 @@ import { useLingui } from '@lingui/react/macro'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { useSenderDomains, useUpdateSenderDomain } from '../../hooks/useSenderDomains'
+import { useSendingRules } from '../../hooks/useSendingRules'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
-import type { SenderDomainPool, SenderDomainView } from '../../services/api/senderDomains'
+import type {
+  SenderDomainPool,
+  SenderDomainView,
+  UpdateSenderDomainRequest
+} from '../../services/api/senderDomains'
 import type { WorkspaceMember } from '../../services/api/workspace'
 import { OkDot, SenderDomainStateTag, SenderHoldButton, SenderHoldSince } from './SenderDomainStateControls'
 import {
@@ -28,6 +33,9 @@ import {
   TABLE_LOOK,
   TwoLines
 } from './settingsTable'
+import { WarmupPanel } from './WarmupPanel'
+import { sameSteps, sendingDayOf, stopApplies, warmupColumn, withNullEnd } from './warmupRules'
+import type { StepDraft } from './warmupRules'
 
 interface SenderDomainsSettingsProps {
   workspaceId: string
@@ -39,18 +47,42 @@ interface SenderDomainsSettingsProps {
 
 interface SenderDomainFormValues {
   daily_cap: number | null
+  // The old warm-up fields, shown only by a server that does not answer warmup_enabled.
   warmup_day: number | null
   warmup_status?: string
   warmup_gates_enabled?: boolean
   warmup_hold?: boolean
+  // The warm-up scale and the daily bounce stop.
+  warmup_enabled?: boolean
+  warmup_start_cap?: number | null
+  warmup_steps?: StepDraft[]
+  warmup_bad_day_cut_pct?: number | null
+  warmup_min_use_pct?: number | null
+  bounce_stop_enabled?: boolean
+  bounce_stop_threshold_pct?: number | null
+  /** Why the stop was switched off: asked by the dialog, and sent only with the switch. */
+  bounce_stop_reason?: string
 }
+
+/** What a save sends of the form: the request without the workspace and the domain it names. */
+type ChangedFields = Omit<UpdateSenderDomainRequest, 'workspace_id' | 'domain'>
 
 const formValuesOf = (view: SenderDomainView): SenderDomainFormValues => ({
   daily_cap: view.daily_cap,
   warmup_day: view.warmup_day ?? null,
   warmup_status: view.warmup_status,
   warmup_gates_enabled: view.warmup_gates_enabled,
-  warmup_hold: view.warmup_hold
+  warmup_hold: view.warmup_hold,
+  warmup_enabled: view.warmup_enabled,
+  warmup_start_cap: view.warmup_start_cap ?? null,
+  warmup_steps: view.warmup_steps?.map((step) => ({
+    until_day: step.until_day ?? null,
+    growth_pct: step.growth_pct
+  })),
+  warmup_bad_day_cut_pct: view.warmup_bad_day_cut_pct ?? null,
+  warmup_min_use_pct: view.warmup_min_use_pct ?? null,
+  bounce_stop_enabled: stopApplies(view),
+  bounce_stop_threshold_pct: view.bounce_stop_threshold_pct ?? null
 })
 
 /**
@@ -58,21 +90,29 @@ const formValuesOf = (view: SenderDomainView): SenderDomainFormValues => ({
  * writes the same record each morning, and a save that repeated what the drawer was opened
  * with would put its day back. An emptied field is left as it is on the server. A domain
  * with no record sends its cap too, because the one shown is only a suggestion until saved.
+ * The scale is compared by what it holds: the form hands back a new array each time.
  */
 const changedFields = (
   opened: SenderDomainFormValues,
   values: SenderDomainFormValues,
   hasRecord: boolean
-) =>
+): ChangedFields =>
   Object.fromEntries(
-    Object.entries(values).filter(
-      ([field, value]) =>
-        value !== undefined &&
-        value !== null &&
-        (value !== opened[field as keyof SenderDomainFormValues] ||
-          (field === 'daily_cap' && !hasRecord))
-    )
-  )
+    Object.entries(values)
+      // The last step has no input for its last day, so the form leaves it out: it is null.
+      .map(([field, value]): [string, unknown] => [
+        field,
+        field === 'warmup_steps' ? withNullEnd(value as StepDraft[]) : value
+      ])
+      .filter(([field, value]) => {
+        if (value === undefined || value === null) return false
+        const before = opened[field as keyof SenderDomainFormValues]
+        if (field === 'warmup_steps') {
+          return !sameSteps(withNullEnd(before as StepDraft[] | undefined), value as StepDraft[])
+        }
+        return value !== before || (field === 'daily_cap' && !hasRecord)
+      })
+  ) as ChangedFields
 
 interface FactsProps {
   view: SenderDomainView
@@ -101,7 +141,10 @@ function StateCell({
 function CapCell({ view }: { view: SenderDomainView }) {
   const { t } = useLingui()
   return view.has_record ? (
-    <span className="font-semibold">{view.daily_cap.toLocaleString()}</span>
+    <span className="font-semibold">
+      {/* A domain in warm-up sends by the warm-up's limit; its own cap waits. */}
+      {((view.warmup_enabled && view.todays_cap) || view.daily_cap).toLocaleString()}
+    </span>
   ) : (
     <span className={`whitespace-nowrap ${MUTED}`}>{t`No cap set`}</span>
   )
@@ -125,6 +168,26 @@ function BounceCell({ view }: { view: SenderDomainView }) {
 
 function WarmupCell({ view }: { view: SenderDomainView }) {
   const { t } = useLingui()
+  const column = warmupColumn(view)
+  if (column?.kind === 'off') {
+    return <span className={MUTED}>{t`Off`}</span>
+  }
+  if (column?.kind === 'on') {
+    const { day, outcome, growthPct } = column
+    const second =
+      outcome === 'stayed'
+        ? t`limit stayed`
+        : outcome === 'cut'
+          ? t`limit cut`
+          : growthPct === undefined
+            ? t`growing`
+            : t`growing ${growthPct}% a day`
+    return day === undefined ? (
+      <span>{second}</span>
+    ) : (
+      <TwoLines first={<span className="font-semibold">{t`Day ${day}`}</span>} second={second} />
+    )
+  }
   if (!view.warmup_status || view.warmup_status === 'off') {
     return <span className={MUTED}>{t`Off`}</span>
   }
@@ -277,6 +340,7 @@ export function SenderDomainsSettings({
   // Dates read on the workspace's clock, never the browser's
   const timezone = useWorkspaceTimezone(workspaceId)
   const { data, isLoading, isError, refetch } = useSenderDomains(workspaceId)
+  const { data: rules } = useSendingRules(workspaceId)
   const update = useUpdateSenderDomain(workspaceId)
   const [form] = Form.useForm<SenderDomainFormValues>()
   // The name only: the drawer reads the record from the list, so a hold or a release made in
@@ -483,7 +547,11 @@ export function SenderDomainsSettings({
       // The refusal is already shown beside the field it names.
       return
     }
-    const changed = changedFields(openedWith, values, editing.has_record)
+    const { bounce_stop_reason: stopOffReason, ...fields } = values
+    const changed = changedFields(openedWith, fields, editing.has_record)
+    if (changed.bounce_stop_enabled === false && stopOffReason) {
+      changed.bounce_stop_reason = stopOffReason
+    }
     if (Object.keys(changed).length === 0) {
       closeDrawer()
       return
@@ -583,6 +651,35 @@ export function SenderDomainsSettings({
     )
   }
 
+  // The cap field: the whole of the drawer's form for a server without the warm-up scale, and
+  // the field of a domain whose warm-up is off for one with it.
+  const capItem = (
+    <>
+      <Form.Item
+        name="daily_cap"
+        label={t`Cap per day`}
+        validateFirst
+        rules={[
+          { required: true, message: t`The cap is required` },
+          {
+            validator: (_rule, value: number | null) =>
+              value !== null && value < 0
+                ? Promise.reject(new Error(t`The cap cannot be negative`))
+                : Promise.resolve()
+          }
+        ]}
+        extra={t`The most emails this domain may send in any 24 hours, across every integration its senders sit on.`}
+      >
+        <InputNumber min={0} precision={0} className="!w-full" />
+      </Form.Item>
+      {capChange() && (
+        <p className="!-mt-4 mb-6 font-medium text-[#ad4e00]" data-testid="cap-change">
+          {capChange()}
+        </p>
+      )}
+    </>
+  )
+
   const factRow = (label: string, value: React.ReactNode) => (
     <div className="grid grid-cols-[120px_1fr] gap-2">
       <dt className={MUTED}>{label}</dt>
@@ -618,7 +715,7 @@ export function SenderDomainsSettings({
         title={editing ? editing.domain : ''}
         open={editing !== null}
         onClose={closeDrawer}
-        size={isNarrow ? '100%' : 480}
+        size={isNarrow ? '100%' : 600}
         footer={
           canManage ? (
             <div className="flex justify-end gap-2">
@@ -633,7 +730,7 @@ export function SenderDomainsSettings({
         {editing && (
           <>
             <div
-              className="mb-6 rounded border border-gray-200 p-4 text-xs"
+              className={`${editing.warmup_enabled === undefined ? 'mb-6' : 'mb-4'} rounded border border-gray-200 bg-white p-4 text-xs`}
               data-testid="sender-domain-hold-block"
             >
               <div className="flex items-start justify-between gap-2">
@@ -645,6 +742,9 @@ export function SenderDomainsSettings({
                 />
                 <SenderHoldButton view={editing} workspaceId={workspaceId} canManage={canManage} />
               </div>
+              {!isSenderDomainHeld(editing) && (
+                <div className="mt-1 text-gray-500">{t`Sending normally.`}</div>
+              )}
               {isSenderDomainHeld(editing) && (
                 <div className="mt-2 break-words">
                   {t`Reason`}: {editing.state_reason || t`No reason given`}
@@ -653,76 +753,68 @@ export function SenderDomainsSettings({
             </div>
 
             <Form form={form} layout="vertical" disabled={!canManage}>
-              <Form.Item
-                name="daily_cap"
-                label={t`Cap per day`}
-                validateFirst
-                rules={[
-                  { required: true, message: t`The cap is required` },
-                  {
-                    validator: (_rule, value: number | null) =>
-                      value !== null && value < 0
-                        ? Promise.reject(new Error(t`The cap cannot be negative`))
-                        : Promise.resolve()
-                  }
-                ]}
-                extra={t`The most emails this domain may send in any 24 hours, across every integration its senders sit on.`}
-              >
-                <InputNumber min={0} precision={0} className="!w-full" />
-              </Form.Item>
-              {capChange() && (
-                <p className="!-mt-4 mb-6 font-medium text-[#ad4e00]" data-testid="cap-change">
-                  {capChange()}
-                </p>
+              {editing.warmup_enabled === undefined ? (
+                <>
+                  {capItem}
+                  <Form.Item
+                    name="warmup_day"
+                    label={t`Warm-up day`}
+                    rules={[
+                      {
+                        validator: (_rule, value: number | null) =>
+                          value !== null && value < 0
+                            ? Promise.reject(new Error(t`The warm-up day cannot be negative`))
+                            : Promise.resolve()
+                      }
+                    ]}
+                    extra={t`Which day of the ramp the domain is on. A field left empty is kept as it is.`}
+                  >
+                    <InputNumber min={0} precision={0} className="!w-full" />
+                  </Form.Item>
+                  <Form.Item
+                    name="warmup_status"
+                    label={t`Warm-up status`}
+                    extra={t`The warm-up controller writes this each morning; set it by hand only to take a domain in or out of the ramp.`}
+                  >
+                    <Select allowClear options={warmupStatusOptions} />
+                  </Form.Item>
+                  <Form.Item
+                    name="warmup_gates_enabled"
+                    label={t`Health gates`}
+                    extra={t`On, the cap grows only on a healthy day. Kept as it is when left empty.`}
+                  >
+                    <Select
+                      allowClear
+                      options={[
+                        { value: true, label: t`On` },
+                        { value: false, label: t`Off` }
+                      ]}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    name="warmup_hold"
+                    label={t`Hold the cap`}
+                    extra={t`On, the warm-up controller keeps the cap where it is. Kept as it is when left empty.`}
+                  >
+                    <Select
+                      allowClear
+                      options={[
+                        { value: true, label: t`On` },
+                        { value: false, label: t`Off` }
+                      ]}
+                    />
+                  </Form.Item>
+                </>
+              ) : (
+                <WarmupPanel
+                  view={editing}
+                  timezone={timezone}
+                  canManage={canManage}
+                  members={members}
+                  capField={capItem}
+                  sendingDay={rules && sendingDayOf(rules.sending_rules)}
+                />
               )}
-              <Form.Item
-                name="warmup_day"
-                label={t`Warm-up day`}
-                rules={[
-                  {
-                    validator: (_rule, value: number | null) =>
-                      value !== null && value < 0
-                        ? Promise.reject(new Error(t`The warm-up day cannot be negative`))
-                        : Promise.resolve()
-                  }
-                ]}
-                extra={t`Which day of the ramp the domain is on. A field left empty is kept as it is.`}
-              >
-                <InputNumber min={0} precision={0} className="!w-full" />
-              </Form.Item>
-              <Form.Item
-                name="warmup_status"
-                label={t`Warm-up status`}
-                extra={t`The warm-up controller writes this each morning; set it by hand only to take a domain in or out of the ramp.`}
-              >
-                <Select allowClear options={warmupStatusOptions} />
-              </Form.Item>
-              <Form.Item
-                name="warmup_gates_enabled"
-                label={t`Health gates`}
-                extra={t`On, the cap grows only on a healthy day. Kept as it is when left empty.`}
-              >
-                <Select
-                  allowClear
-                  options={[
-                    { value: true, label: t`On` },
-                    { value: false, label: t`Off` }
-                  ]}
-                />
-              </Form.Item>
-              <Form.Item
-                name="warmup_hold"
-                label={t`Hold the cap`}
-                extra={t`On, the warm-up controller keeps the cap where it is. Kept as it is when left empty.`}
-              >
-                <Select
-                  allowClear
-                  options={[
-                    { value: true, label: t`On` },
-                    { value: false, label: t`Off` }
-                  ]}
-                />
-              </Form.Item>
             </Form>
 
             <div className="mt-6 text-xs" data-testid="sender-domain-facts">
