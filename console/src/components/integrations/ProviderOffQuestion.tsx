@@ -68,7 +68,7 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
                   : people === null
                     ? t`We couldn't read how many people are waiting. All of them are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.`
                     : t`${plural(people, {
-                        one: '# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.',
+                        one: '# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so an email to this person can bounce.',
                         other: '# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.'
                       })}`}
               </p>

@@ -1,6 +1,6 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Button, Radio } from 'antd'
-import { useLingui } from '@lingui/react/macro'
+import { Trans, useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { Notice } from '../import_validation/Notice'
 import { useProviderName } from '../import_validation/job/labels'
@@ -41,7 +41,12 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
   const hint = yahoo
     ? t`Yahoo, Ymail, Rocketmail and other domains with Yahoo mail`
     : t`Outlook, Hotmail, Live, MSN and other domains with Microsoft mail`
-  const label: Record<Choice, string> = { check: t`Check`, pause: t`Pause`, off: t`Off` }
+  // Check and Off carry a context: elsewhere in the console they are other words (a branch of an automation, a switch).
+  const label: Record<Choice, ReactNode> = {
+    check: <Trans context="Providers card: what to do with a provider's addresses">Check</Trans>,
+    pause: t`Pause`,
+    off: <Trans context="Providers card: what to do with a provider's addresses">Off</Trans>
+  }
 
   // What the choice does, in the words of the design. The number is only said when it is known and above zero.
   const lines: string[] = []
