@@ -238,6 +238,18 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 		settings = &copied
 		stored = settings
 	}
+	// The stored secret belongs to the stored endpoint address: when the typed endpoint's host,
+	// scheme or port differs and no secret was typed, nothing is sent anywhere - the caller is
+	// asked for the secret again instead.
+	if stored != nil && stored.AccessClientSecret != "" && req.AccessClientSecret == "" &&
+		req.EndpointURL != "" && domain.EmailValidationEndpointChanged(stored.EndpointURL, req.EndpointURL) {
+		s.logger.WithField("workspace_id", req.WorkspaceID).Info("Email validation connection test refused: the endpoint address changed and the access secret was left blank")
+		return &domain.TestEmailValidationResult{
+			TestAddress: s.testAddress,
+			ErrorCode:   domain.EmailValidationErrorSecretRequired,
+			Error:       domain.EmailValidationSecretRequiredMessage,
+		}, nil
+	}
 	// What was typed wins over what is stored. The secret falls back to the stored one only
 	// while the client id is the stored one too: a new id with a blank secret is a new token
 	// whose secret has not been typed, and must not be sent with the old secret.

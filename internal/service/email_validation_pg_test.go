@@ -31,6 +31,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/pkg/logger"
+	"github.com/Notifuse/notifuse/pkg/reacher"
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1063,4 +1064,64 @@ func TestEmailValidationService_TestConnectionKeepsThePace(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.Reachable)
 	assert.GreaterOrEqual(t, time.Since(started), 14*time.Second, "the second test waited for the gap")
+}
+
+// A changed endpoint ADDRESS never receives the stored access secret. Test connection with a
+// new host, scheme or port and a blank secret refuses before any request is made - a capture
+// server sees nothing; the same address, or a new path alone, still works with the stored secret.
+func TestEmailValidationService_TestConnectionChangedAddressNeedsTheSecretAgain(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.svc.SetTestAddress("safe1@example.test")
+
+	// The would-be new endpoint: a capture server that only counts and answers.
+	var otherSeen int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&otherSeen, 1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(evReply(t, "safe", nil))
+	}))
+	t.Cleanup(other.Close)
+
+	t.Run("a changed host with a blank secret sends nothing anywhere", func(t *testing.T) {
+		before := b.probe.count()
+		result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{
+			WorkspaceID: evWS, IntegrationID: "ev1", EndpointURL: other.URL,
+		})
+		require.NoError(t, err)
+		assert.False(t, result.Reachable)
+		assert.Equal(t, domain.EmailValidationErrorSecretRequired, result.ErrorCode)
+		assert.Equal(t, domain.EmailValidationSecretRequiredMessage, result.Error)
+		assert.EqualValues(t, 0, atomic.LoadInt32(&otherSeen), "the new endpoint saw no request")
+		assert.Equal(t, before, b.probe.count(), "the stored endpoint saw no request either")
+	})
+
+	t.Run("the same address with a blank secret still uses the stored secret", func(t *testing.T) {
+		b.clock.Advance(16 * time.Second) // past the pace gap of the slot the last test took
+		result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+		require.NoError(t, err)
+		assert.True(t, result.Reachable)
+		require.NotEmpty(t, b.probe.headers)
+		assert.Equal(t, "qa-secret-value", b.probe.headers.Get(reacher.HeaderAccessClientSecret))
+		assert.Equal(t, "qa.access", b.probe.headers.Get(reacher.HeaderAccessClientID))
+	})
+
+	t.Run("a changed path alone still uses the stored secret: the server is the same", func(t *testing.T) {
+		b.clock.Advance(16 * time.Second)
+		result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{
+			WorkspaceID: evWS, IntegrationID: "ev1", EndpointURL: b.probe.server.URL + "/probe",
+		})
+		require.NoError(t, err)
+		assert.True(t, result.Reachable)
+		assert.Equal(t, "qa-secret-value", b.probe.headers.Get(reacher.HeaderAccessClientSecret))
+	})
+
+	t.Run("a changed host with the secret typed uses the typed secret", func(t *testing.T) {
+		b.clock.Advance(16 * time.Second)
+		result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{
+			WorkspaceID: evWS, IntegrationID: "ev1", EndpointURL: other.URL, AccessClientSecret: "a-new-secret",
+		})
+		require.NoError(t, err)
+		assert.True(t, result.Reachable)
+		assert.EqualValues(t, 1, atomic.LoadInt32(&otherSeen))
+	})
 }

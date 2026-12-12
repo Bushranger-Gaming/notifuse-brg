@@ -33,6 +33,10 @@ const (
 	// EmailValidationTestAddress is the one address Test connection checks: the QA inbox of the
 	// operator, a real mailbox, so a working endpoint answers safe.
 	EmailValidationTestAddress = "emilyypondd@gmail.com"
+	// EmailValidationSecretRequiredMessage is what Save and Test connection answer when the
+	// endpoint address changed and the access secret was left blank: the stored token belongs to
+	// the stored address and is never sent to a new one.
+	EmailValidationSecretRequiredMessage = "The address changed: enter the access secret again"
 )
 
 // EmailValidationSettings configures the email validation integration.
@@ -171,6 +175,19 @@ func ValidateEmailValidationEndpoint(raw string) error {
 		return fmt.Errorf("endpoint URL must not have a query or a fragment")
 	}
 	return nil
+}
+
+// EmailValidationEndpointChanged reports whether two endpoint URLs differ in their scheme, host
+// or port - the part that decides where the access token would be sent. A difference in the path
+// alone is not a change: it stays the same server. An empty or unparseable URL never counts as
+// changed; validation refuses an unusable endpoint on its own.
+func EmailValidationEndpointChanged(oldURL, newURL string) bool {
+	oldEndpoint, oldErr := url.Parse(strings.TrimSpace(oldURL))
+	newEndpoint, newErr := url.Parse(strings.TrimSpace(newURL))
+	if oldErr != nil || newErr != nil || oldEndpoint.Host == "" || newEndpoint.Host == "" {
+		return false
+	}
+	return oldEndpoint.Scheme != newEndpoint.Scheme || oldEndpoint.Host != newEndpoint.Host
 }
 
 // validateShape checks everything about the settings that does not depend on the secret.

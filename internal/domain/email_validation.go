@@ -72,6 +72,9 @@ const (
 	EmailValidationErrorBadAnswer      = "bad_answer"
 	EmailValidationErrorBusy           = "busy"
 	EmailValidationErrorNotConfigured  = "not_configured"
+	// EmailValidationErrorSecretRequired: the endpoint address changed and the access secret was
+	// left blank, so the stored secret was not sent anywhere and the caller must type it again.
+	EmailValidationErrorSecretRequired = "secret_required"
 )
 
 // TestEmailValidationResult is what Test connection found.

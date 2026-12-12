@@ -18,6 +18,28 @@ func validEmailValidationSettings() *EmailValidationSettings {
 	}
 }
 
+func TestEmailValidationEndpointChanged(t *testing.T) {
+	cases := []struct {
+		name               string
+		oldURL, newURL     string
+		changed            bool
+	}{
+		{"same address", "https://validator-api.example.test", "https://validator-api.example.test", false},
+		{"a path difference is not a change", "https://validator-api.example.test", "https://validator-api.example.test/probe", false},
+		{"a trailing slash is not a change", "https://validator-api.example.test/", "https://validator-api.example.test", false},
+		{"another host is a change", "https://validator-api.example.test", "https://validator-api.other.test", true},
+		{"another port is a change", "https://validator-api.example.test:8443", "https://validator-api.example.test", true},
+		{"another scheme is a change", "https://validator-api.example.test", "http://validator-api.example.test", true},
+		{"no stored endpoint is never a change", "", "https://validator-api.example.test", false},
+		{"an unusable new endpoint is never a change (validation refuses it)", "https://validator-api.example.test", "not a url at all", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.changed, EmailValidationEndpointChanged(tc.oldURL, tc.newURL))
+		})
+	}
+}
+
 func TestEmailValidationSettings_Defaults(t *testing.T) {
 	s := &EmailValidationSettings{}
 	assert.Equal(t, 4, s.EffectivePacePerMinute(), "the probe box is sized for four a minute")
