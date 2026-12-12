@@ -79,6 +79,10 @@ msgstr "ativo"
 msgid "Before each send the checks run in this order: suppression, list status, sender state, sender pool, daily cap, provider speed limit."
 msgstr "Antes de cada envio, as verificações rodam nesta ordem: supressão, status da lista, estado do remetente, pool de remetentes, limite diário, limite de velocidade do provedor."
 
+#: src/components/import_validation/job/JobNotices.tsx:181
+msgid "Before it asks about anyone new, the validator is tested with an address of ours, and that test failed. Nothing new is asked until it passes."
+msgstr "Antes de consultar alguém novo, o validador é testado com um endereço nosso, e esse teste falhou. Nada novo é consultado até que ele passe."
+
 #: src/components/settings/SenderDomainsSettings.tsx:266
 #: src/components/settings/SenderDomainsSettings.tsx:403
 msgid "Bounce %"
@@ -220,6 +224,10 @@ msgstr "rampa concluída"
 msgid "Reason (required, goes in the audit log)"
 msgstr "Motivo (obrigatório, vai para o log de auditoria)"
 
+#: src/components/import_validation/job/MicrosoftStop.tsx:295
+msgid "Reason given: {reason}"
+msgstr "Motivo informado: {reason}"
+
 #: src/components/settings/SenderDomainStateControls.tsx:157
 msgid "Release this domain?"
 msgstr "Liberar este domínio?"
@@ -269,6 +277,14 @@ msgstr "Recomeça sozinho às {local} ({utc} UTC)"
 #: src/components/settings/SenderDomainStateControls.tsx:151
 msgid "The change was not saved"
 msgstr "A alteração não foi salva"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:111
+msgid "The checks go on from where they stopped. If Microsoft still does not answer, they stop again. Nobody is lost or rejected either way."
+msgstr "As verificações continuam de onde pararam. Se a Microsoft continuar sem responder, elas param de novo. Em nenhum dos casos alguém é perdido ou rejeitado."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:255
+msgid "The checks stay stopped until a workspace owner starts them again."
+msgstr "As verificações ficam paradas até que um proprietário do workspace as reinicie."
 
 #. placeholder {0}: view.daily_cap
 #: src/components/settings/SenderDomainStateControls.tsx:189
@@ -751,6 +767,14 @@ msgstr "{hours}h"
 msgid "{hours}h {remainingMinutes}m"
 msgstr "{hours}h {remainingMinutes}m"
 
+#: src/components/import_validation/job/Brakes.tsx:32
+msgid "{invalid} of the last {of} {name} answers said invalid."
+msgstr "{invalid} das últimas {of} respostas de {name} diziam «inválido»."
+
+#: src/components/import_validation/job/Brakes.tsx:31
+msgid "{invalid} of the last {of} answers for other providers said invalid."
+msgstr "{invalid} das últimas {of} respostas de outros provedores diziam «inválido»."
+
 #: src/components/import_validation/DuplicateNotices.tsx:55
 msgid "{jobName} has the same content as an import started on {when} by {by} ({added} added to {list})."
 msgstr "{jobName} tem o mesmo conteúdo que uma importação iniciada em {when} por {by} ({added} adicionados a {list})."
@@ -946,6 +970,18 @@ msgstr "{selectedCount, plural, one {Isso excluirá permanentemente # contato. E
 msgid "{share}% tracked"
 msgstr "{share}% rastreados"
 
+#: src/components/import_validation/job/MicrosoftStop.tsx:199
+msgid "{silent} of the last {of} checks at outlook.com got no answer (the limit is {max})."
+msgstr "{silent} das últimas {of} verificações em outlook.com ficaram sem resposta (o limite é {max})."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:201
+msgid "{silent} of the last {of} checks at the other Microsoft domains got no answer (the limit is {max})."
+msgstr "{silent} das últimas {of} verificações nos outros domínios da Microsoft ficaram sem resposta (o limite é {max})."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:203
+msgid "{silent} of the last {of} Microsoft checks got no answer."
+msgstr "{silent} das últimas {of} verificações da Microsoft ficaram sem resposta."
+
 #: src/components/import_validation/job/reasons.ts:75
 msgid "{text} (did you mean {suggestion}?)"
 msgstr "{text} (você quis dizer {suggestion}?)"
@@ -969,6 +1005,10 @@ msgstr "{used} de {cap}, todas as importações juntas"
 #: src/components/import_validation/job/JobSettings.tsx:30
 msgid "{used} used, all imports together"
 msgstr "{used} usadas, todas as importações juntas"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:244
+msgid "{waiting, plural, one {# person of this import is waiting for Microsoft.} other {# people of this import are waiting for Microsoft.}}"
+msgstr "{waiting, plural, one {# pessoa desta importação aguarda a Microsoft.} other {# pessoas desta importação aguardam a Microsoft.}}"
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:330
 #~ msgid "{what} - {count} rows"
@@ -1171,6 +1211,10 @@ msgstr "800 - Extra Negrito"
 #: src/components/email_builder/ui/FontStyleInput.tsx:119
 msgid "900 - Black"
 msgstr "900 - Preto"
+
+#: src/components/import_validation/job/JobNotices.tsx:174
+msgid "A block list names the validator's server, so nothing new is asked while it stays there. The import goes on by itself when it is taken off. Nobody is rejected because of it."
+msgstr "Uma lista de bloqueio inclui o servidor do validador, então nada novo é consultado enquanto ele estiver nela. A importação continua sozinha quando ele for removido. Ninguém é rejeitado por isso."
 
 #: src/components/segment/input.tsx:932
 msgid "A branch condition is required..."
@@ -2275,6 +2319,10 @@ msgstr "Peca-me para ajudar a escrever seu blog..."
 msgid "at least"
 msgstr "pelo menos"
 
+#: src/components/import_validation/job/MicrosoftStop.tsx:128
+msgid "At least {min} characters. It is kept with the stop. {length} so far."
+msgstr "Pelo menos {min} caracteres. Fica registrado junto com a parada. Até agora: {length}."
+
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:159
 msgid "At least one condition is required"
 msgstr "Pelo menos uma condição é obrigatória"
@@ -3181,6 +3229,10 @@ msgstr "Campanha"
 #: src/pages/WebAnalyticsLivePage.tsx:200
 msgid "Campaigns"
 msgstr "Campanhas"
+
+#: src/components/import_validation/job/RejectsByReason.tsx:52
+msgid "can be uploaded again"
+msgstr "pode ser enviado de novo"
 
 #: src/components/automations/AutomationCard.tsx:157
 #: src/components/automations/AutomationCard.tsx:213
@@ -7115,6 +7167,10 @@ msgstr "Cada endereço é verificado antes de entrar nas listas. Mais lento: seg
 msgid "Every address is checked before it is added to the CRM. Slower: it runs at the validator's pace."
 msgstr "Cada endereço é verificado antes de ser adicionado ao CRM. Mais lento: segue o ritmo do validador."
 
+#: src/components/import_validation/job/JobNotices.tsx:190
+msgid "Every address left is waiting for its turn: a second try, or an answer we doubted and ask again later. Nothing is lost."
+msgstr "Todos os endereços restantes aguardam a sua vez: uma segunda tentativa, ou uma resposta de que duvidamos e que pedimos de novo mais tarde. Nada se perde."
+
 #: src/components/settings/WebAnalyticsSettings.tsx:266
 msgid "Every domain"
 msgstr "Todos os domínios"
@@ -7153,6 +7209,10 @@ msgstr ""
 #: src/components/settings/SendingRulesSettings.tsx:160
 msgid "Everything about how this workspace sends and watches its mail that can be tuned, in one place. Changes take effect as soon as they are saved."
 msgstr "Tudo o que pode ser ajustado sobre como este workspace envia e monitora seus emails, em um só lugar. As alterações entram em vigor assim que são salvas."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:250
+msgid "Everything left to check is Microsoft's, so the import waits."
+msgstr "Tudo o que falta verificar é da Microsoft, então a importação aguarda."
 
 #: src/components/license/LicenseBanner.tsx:122
 msgid "Everything the key grants keeps working during the grace period. Renew it to avoid losing licensed capabilities."
@@ -7216,6 +7276,10 @@ msgstr "Saídas"
 #: src/components/web_analytics/DimensionTableWidget.tsx:127
 msgid "Expand"
 msgstr "Expandir"
+
+#: src/components/import_validation/job/JobSummary.tsx:222
+msgid "Expected to finish by {at} ({timezone}) for the other providers, at the latest."
+msgstr "Para os outros provedores, previsão de conclusão até {at} ({timezone}), no máximo."
 
 #: src/components/import_validation/job/JobSummary.tsx:205
 msgid "Expected to finish by {at} ({timezone}), at the latest."
@@ -9421,6 +9485,14 @@ msgstr "URL do emissor"
 msgid "Issuer URL is required"
 msgstr "A URL do emissor é obrigatória"
 
+#: src/components/import_validation/job/JobNotices.tsx:182
+msgid "It is tried again at {until} ({timezone})."
+msgstr "Será tentado novamente em {until} ({timezone})."
+
+#: src/components/import_validation/job/JobNotices.tsx:182
+msgid "It is tried again soon."
+msgstr "Será tentado novamente em breve."
+
 #: src/components/import_validation/job/JobPage.tsx:67
 msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
 msgstr "Ela pode ter sido removida, ou o link está errado. Volte para Importações para encontrar a que você procura."
@@ -9503,6 +9575,10 @@ msgstr "Manter pausada"
 #: src/components/import_validation/job/CancelConfirm.tsx:69
 msgid "Keep running"
 msgstr "Continuar em execução"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:141
+msgid "Keep them stopped"
+msgstr "Manter paradas"
 
 #: src/components/settings/SendingRulesSettings.tsx:483
 msgid "Keep this share of the limit"
@@ -10899,6 +10975,10 @@ msgstr "Nenhuma anotação ainda"
 msgid "No answer was returned. Please try again."
 msgstr "Nenhuma resposta foi retornada. Tente novamente."
 
+#: src/components/import_validation/job/reasons.ts:39
+msgid "No answer, asked twice"
+msgstr "Sem resposta, consultado duas vezes"
+
 #: src/components/web_analytics/tabs/FiltersTab.tsx:186
 msgid "No attribution rules yet. Create the first one to start shaping your traffic data."
 msgstr "Nenhuma regra de atribuição ainda. Crie a primeira para começar a moldar seus dados de tráfego."
@@ -11406,6 +11486,10 @@ msgstr "Nenhuma assinatura de webhook configurada"
 msgid "No workspaces"
 msgstr "Nenhum workspace"
 
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "Nobody is lost or rejected because of this."
+msgstr "Por causa disso, ninguém é perdido ou rejeitado."
+
 #: src/components/automations/NodePalette.tsx:21
 msgid "Nodes"
 msgstr "Nós"
@@ -11784,6 +11868,10 @@ msgstr "Uma linha por domínio de envio: o limite diário dos seus envios, seu e
 msgid "One sender"
 msgstr "Um remetente"
 
+#: src/components/import_validation/job/MicrosoftStop.tsx:81
+msgid "Only a workspace owner can start the Microsoft checks again."
+msgstr "Apenas um proprietário do workspace pode reiniciar as verificações da Microsoft."
+
 #: src/components/settings/WebhookCard.tsx:342
 msgid "Only a workspace owner can view or rotate the signing secret"
 msgstr "Apenas um proprietário do workspace pode ver ou rotacionar o segredo de assinatura"
@@ -12063,6 +12151,10 @@ msgstr "SO"
 #: src/pages/TemplatesPage.tsx:199
 msgid "Other"
 msgstr "Outro"
+
+#: src/components/import_validation/job/labels.ts:58
+msgid "Other providers"
+msgstr "Outros provedores"
 
 #: src/services/api/permissions.ts:808
 msgid "Outbound webhook subscriptions — where the workspace POSTs its own events — and their delivery log."
@@ -15739,6 +15831,10 @@ msgstr "Bounces temporários"
 msgid "Solid"
 msgstr "Sólido"
 
+#: src/components/import_validation/job/Brakes.tsx:22
+msgid "Some answers are not trusted for now"
+msgstr "Algumas respostas não são confiáveis por enquanto"
+
 #: src/components/templates/useTemplateConflictModal.tsx:70
 msgid "Someone changed this template while you were editing. Reload the latest version — your unsaved changes will be lost — or overwrite it with yours."
 msgstr "Alguém alterou este template enquanto você editava. Recarregue a versão mais recente — suas alterações não salvas serão perdidas — ou sobrescreva-a com a sua."
@@ -15852,6 +15948,18 @@ msgstr "Iniciar importação"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:408
 msgid "Start New"
 msgstr "Iniciar Novo"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:236
+msgid "Start the Microsoft checks again"
+msgstr "Reiniciar as verificações da Microsoft"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:108
+msgid "Start the Microsoft checks again?"
+msgstr "Reiniciar as verificações da Microsoft?"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:151
+msgid "Start them again"
+msgstr "Reiniciar"
 
 #: src/components/import_validation/NewImportPage.tsx:235
 msgid "Start this import?"
@@ -16638,6 +16746,10 @@ msgstr "Texto exibido no botão de login"
 msgid "Text Transform"
 msgstr "Transformação do Texto"
 
+#: src/components/import_validation/job/Brakes.tsx:41
+msgid "That is more than is normal, so we don't trust them now: these addresses are asked again later, and nobody is rejected on them alone."
+msgstr "Isso é mais do que o normal, então não confiamos nelas agora: esses endereços são consultados de novo mais tarde, e ninguém é rejeitado só por elas."
+
 #: src/components/transactional/ApiCommandModal.tsx:618
 msgid "The"
 msgstr "O"
@@ -16715,6 +16827,10 @@ msgstr "Os campos de contato dos quais a última atividade é lida. Escolha um c
 #: src/components/import_validation/job/reasons.ts:26
 msgid "The contact's details are not valid"
 msgstr "Os dados do contato não são válidos"
+
+#: src/components/import_validation/job/reasons.ts:41
+msgid "The CRM could not save this contact"
+msgstr "O CRM não conseguiu salvar este contato"
 
 #: src/components/deliverability/SuppressedTable.tsx:69
 #~ msgid "The contact is no longer on this list"
@@ -16896,6 +17012,34 @@ msgstr "O provedor de email marketing não tem remetente padrão; escolha um rem
 msgid "The marketing email provider has no sender to send the test from"
 msgstr "O provedor de email marketing não tem remetente para enviar o teste"
 
+#: src/components/import_validation/job/MicrosoftStop.tsx:72
+msgid "The Microsoft checks are not stopped any more. The page now shows where they stand."
+msgstr "As verificações da Microsoft não estão mais paradas. A página agora mostra como estão."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:62
+msgid "The Microsoft checks are started again."
+msgstr "As verificações da Microsoft foram reiniciadas."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:224
+msgid "The Microsoft checks stopped"
+msgstr "As verificações da Microsoft pararam"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:208
+msgid "The Microsoft checks stopped themselves on {since} ({timezone})."
+msgstr "As verificações da Microsoft pararam sozinhas em {since} ({timezone})."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:209
+msgid "The Microsoft checks stopped themselves."
+msgstr "As verificações da Microsoft pararam sozinhas."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:286
+msgid "The Microsoft checks were started again by {by} on {when} ({timezone})."
+msgstr "As verificações da Microsoft foram reiniciadas por {by} em {when} ({timezone})."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:287
+msgid "The Microsoft checks were started again on {when} ({timezone})."
+msgstr "As verificações da Microsoft foram reiniciadas em {when} ({timezone})."
+
 #: src/components/settings/SenderDomainsSettings.tsx:259
 msgid "The most emails this domain may send in any 24 hours, across every integration its senders sit on."
 msgstr "A quantidade máxima de e-mails que este domínio pode enviar em qualquer 24 horas, em todas as integrações onde estão seus remetentes."
@@ -16904,6 +17048,14 @@ msgstr "A quantidade máxima de e-mails que este domínio pode enviar em qualque
 msgid "The next check can start at {at} ({timezone})."
 msgstr "A próxima verificação pode começar em {at} ({timezone})."
 
+#: src/components/import_validation/job/JobSummary.tsx:236
+msgid "The next check for the other providers can start at {at} ({timezone})."
+msgstr "A próxima verificação para os outros provedores pode começar em {at} ({timezone})."
+
+#: src/components/import_validation/job/JobNotices.tsx:191
+msgid "The next one is asked at {at} ({timezone})."
+msgstr "O próximo é consultado em {at} ({timezone})."
+
 #: src/components/settings/ZapierSettings.tsx:88
 #~ msgid "The name {prefix} is already taken on this Notifuse installation. Please pick another one."
 #~ msgstr "O nome {prefix} já está em uso nesta instalação do Notifuse. Escolha outro."
@@ -16911,6 +17063,10 @@ msgstr "A próxima verificação pode começar em {at} ({timezone})."
 #: src/components/automations/config/NovuMessageConfigForm.tsx:63
 msgid "The Novu workflow that sends the in-app message and web push"
 msgstr "O workflow do Novu que envia a mensagem no app e o web push"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:251
+msgid "The other providers go on."
+msgstr "Os outros provedores continuam."
 
 #: src/services/api/permissions.ts:694
 msgid "The outbound message log: every email the workspace sent, its delivery status, and the engagement counted against it."
@@ -16937,6 +17093,10 @@ msgstr "O progresso salvo pela sessão anterior não tinha contadores completos,
 #: src/pages/BroadcastsPage.tsx:331
 msgid "The provider refused {0} recipients and every retry was used up. Open the logs to see why, then retry them."
 msgstr "O provedor recusou {0} destinatários e todas as tentativas se esgotaram. Veja os logs para entender o motivo e tente novamente."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:79
+msgid "The reason needs at least {min} characters."
+msgstr "O motivo precisa ter pelo menos {min} caracteres."
 
 #: src/components/import_validation/ImportsTab.tsx:459
 msgid "The report could not be downloaded"
@@ -17047,6 +17207,10 @@ msgstr "O validador não respondeu"
 #: src/components/import_validation/NewImportPage.tsx:158
 msgid "The validator refused the access token"
 msgstr "O validador recusou o token de acesso"
+
+#: src/components/import_validation/job/reasons.ts:43
+msgid "The validator said invalid, but we could not confirm it"
+msgstr "O validador disse inválido, mas não conseguimos confirmar"
 
 #: src/components/import_validation/BeforeYouStart.tsx:99
 #: src/components/import_validation/NewImportPage.tsx:156
@@ -17827,6 +17991,10 @@ msgstr "Alterne entre as visualizações mobile e desktop para ver como seu emai
 #: src/components/blog_editor/toolbars/components/CodeBlockToolbar.tsx:244
 msgid "Toggle caption"
 msgstr "Alternar legenda"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:205
+msgid "Too many Microsoft checks got no answer."
+msgstr "Verificações demais da Microsoft ficaram sem resposta."
 
 #: src/pages/SignInPage.tsx:137
 msgid "Too many sign-in attempts. Please wait a moment and try again."
@@ -18915,6 +19083,21 @@ msgstr "Aguardando reinício do servidor..."
 msgid "Waiting for the daily cap"
 msgstr "Aguardando o limite diário"
 
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/JobNotices.tsx:189
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting for the next try"
+msgstr "Aguardando a próxima tentativa"
+
+#: src/components/import_validation/ImportsTab.tsx:81
+#: src/components/import_validation/job/labels.ts:30
+msgid "Waiting: Microsoft stopped"
+msgstr "Aguardando: Microsoft parou"
+
+#: src/components/import_validation/job/JobNotices.tsx:180
+msgid "Waiting: the validator failed our own test address"
+msgstr "Aguardando: o validador falhou com o nosso endereço de teste"
+
 #: src/components/import_validation/job/JobNotices.tsx:125
 msgid "Waiting: the validator is not answering"
 msgstr "Aguardando: o validador não está respondendo"
@@ -18923,6 +19106,10 @@ msgstr "Aguardando: o validador não está respondendo"
 msgid "Waiting: the validator is switched off"
 msgstr "Aguardando: o validador está desativado"
 
+#: src/components/import_validation/job/JobNotices.tsx:173
+msgid "Waiting: the validator's server is on a block list"
+msgstr "Aguardando: o servidor do validador está em uma lista de bloqueio"
+
 #: src/components/import_validation/ImportsTab.tsx:60
 msgid "Waiting: validator not answering"
 msgstr "Aguardando: o validador não responde"
@@ -18930,6 +19117,16 @@ msgstr "Aguardando: o validador não responde"
 #: src/components/import_validation/ImportsTab.tsx:58
 msgid "Waiting: validator off"
 msgstr "Aguardando: validador desativado"
+
+#: src/components/import_validation/ImportsTab.tsx:85
+#: src/components/import_validation/job/labels.ts:34
+msgid "Waiting: validator on a block list"
+msgstr "Aguardando: validador em lista de bloqueio"
+
+#: src/components/import_validation/ImportsTab.tsx:87
+#: src/components/import_validation/job/labels.ts:36
+msgid "Waiting: validator test failed"
+msgstr "Aguardando: teste do validador falhou"
 
 #: src/components/settings/SenderDomainsSettings.tsx:99
 msgid "Warm"
@@ -18978,6 +19175,10 @@ msgstr "Aviso"
 #: src/components/settings/PermissionsMatrix.tsx:106
 msgid "Watch out"
 msgstr "Atenção"
+
+#: src/components/import_validation/job/Brakes.tsx:35
+msgid "We have not trusted them since {since} ({timezone})."
+msgstr "Desde {since} ({timezone}) não confiamos nelas."
 
 #: src/pages/CreateWorkspacePage.tsx:191
 msgid "We'll automatically detect and use your website's favicon"
@@ -19293,6 +19494,10 @@ msgstr "Quem fez o quê neste workspace: membros, permissões, chaves de API, in
 #: src/components/logs/AuditLogsTab.tsx:65
 msgid "Whole deployment"
 msgstr "Todo o deployment"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:114
+msgid "Why are you starting them again?"
+msgstr "Por que você está reiniciando?"
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:492
 msgid "Why did traffic change?"
