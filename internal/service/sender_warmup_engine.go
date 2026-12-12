@@ -214,6 +214,14 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 		}
 		gatesOn := record.WarmupGatesEnabled == nil || *record.WarmupGatesEnabled
 		judgement := domain.JudgeWarmupDay(before, days, gatesOn, health)
+		if record.WarmupHold != nil && *record.WarmupHold && judgement.Day > before {
+			// Someone asked for the cap to be held where it is (v52's warmup_hold): a day that
+			// would have grown stays. A bad day still steps back: that is the domain's safety.
+			judgement = domain.SenderWarmupJudgement{
+				Day: before, Status: domain.SenderWarmupStatusHeld, Outcome: domain.SenderWarmupOutcomeHeld,
+				Reason: "held: the warm-up is held by hand (" + judgement.Reason + ")",
+			}
+		}
 		capAfter := domain.WarmupCapForDay(record.WarmupStartCap, record.WarmupGrowthPct, judgement.Day-1, days)
 
 		previousStatus := domain.SenderWarmupStatusWarming

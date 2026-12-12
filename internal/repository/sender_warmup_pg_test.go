@@ -299,6 +299,25 @@ func TestWarmJudgementMovesTheDay(t *testing.T) {
 		assert.Empty(t, rig.log.changes())
 	})
 
+	t.Run("a warm-up held by hand does not grow, and still steps back on a bad day", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp("mail.example.com", func(req *domain.UpdateSenderDomainRequest) {
+			warmingFromMessageHistory(5)(req)
+			hold := true
+			req.WarmupHold = &hold
+		})
+		rig.sends("mail.example.com", 100, 0, yesterday)
+		rig.run(now)
+		record := rig.record("mail.example.com")
+		assert.Equal(t, 5, *record.WarmupDay, "a clean day would have grown it")
+		assert.Equal(t, domain.SenderWarmupStatusHeld, *record.WarmupStatus)
+		assert.Contains(t, *record.LastReason, "held by hand")
+
+		rig.sends("mail.example.com", 100, 8, yesterday.AddDate(0, 0, 1))
+		rig.run(now.AddDate(0, 0, 1))
+		assert.Equal(t, 4, *rig.record("mail.example.com").WarmupDay)
+	})
+
 	t.Run("a domain whose warm-up is off is left alone", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		off := false
