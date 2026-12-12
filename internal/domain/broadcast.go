@@ -36,6 +36,18 @@ const (
 )
 
 // IsValid reports whether s is one of the known broadcast statuses.
+// Finished says whether the broadcast has sent what it was going to send and will send no
+// more: processed, cancelled, failed, its test done or its winner chosen and sent. A
+// finished broadcast's night pause setting no longer holds anything.
+func (s BroadcastStatus) Finished() bool {
+	switch s {
+	case BroadcastStatusProcessed, BroadcastStatusCancelled, BroadcastStatusFailed,
+		BroadcastStatusTestCompleted, BroadcastStatusWinnerSelected:
+		return true
+	}
+	return false
+}
+
 func (s BroadcastStatus) IsValid() bool {
 	switch s {
 	case BroadcastStatusDraft, BroadcastStatusScheduled, BroadcastStatusProcessing,
@@ -391,6 +403,16 @@ type Broadcast struct {
 	// BroadcastTrackingModeNoTracking (no open pixel, no click redirect; UTM
 	// parameters are kept).
 	TrackingMode string `json:"tracking_mode,omitempty"`
+
+	// NightPause is this broadcast's own setting (a night_pauses row), answered by
+	// broadcasts.get and broadcasts.list; nil means the broadcast follows the level above.
+	// Answer-only, never stored: the repository writes the table's own columns.
+	NightPause *NightPauseRow `json:"night_pause,omitempty"`
+	// NightPauseInForce is the pause that holds this broadcast's emails, from its own
+	// setting or the workspace's. The sender's level is not read here: a broadcast sends
+	// from whatever domain each variation's sender is on, which is not one domain the
+	// broadcast names, so a per-sender answer would need a query per row.
+	NightPauseInForce *NightPauseState `json:"night_pause_in_force,omitempty"`
 }
 
 // BroadcastTrackingModeNoTracking turns tracking off for every recipient of a

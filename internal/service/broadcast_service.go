@@ -30,6 +30,10 @@ type BroadcastService struct {
 	eventBus           domain.EventBus
 	messageHistoryRepo domain.MessageHistoryRepository
 	emailQueueRepo     domain.EmailQueueRepository
+	// nightPauseRepo answers the broadcast's own night pause beside the broadcast
+	// (broadcasts.get and broadcasts.list); nil until SetNightPauseRepo, and then the
+	// fields are absent.
+	nightPauseRepo domain.NightPauseRepository
 	listService        domain.ListService
 	dataFeedFetcher    broadcast.DataFeedFetcher
 	apiEndpoint        string
@@ -246,6 +250,61 @@ func (s *BroadcastService) variationSenderID(ctx context.Context, workspaceID st
 }
 
 // GetBroadcast retrieves a broadcast by ID
+// SetNightPauseRepo injects the repository the broadcast answers read their night pause
+// through. Optional; when unset the fields are simply absent from the answers.
+func (s *BroadcastService) SetNightPauseRepo(repo domain.NightPauseRepository) {
+	s.nightPauseRepo = repo
+}
+
+// nightPauseRows reads the workspace's own settings and its sending rules' night pause, or
+// nothing when the repo is not wired.
+func (s *BroadcastService) nightPauseRows(ctx context.Context, workspaceID string) (map[domain.NightPauseKey]domain.NightPauseRow, domain.NightPauseRule, error) {
+	if s.nightPauseRepo == nil {
+		return nil, domain.NightPauseRule{}, nil
+	}
+	rows, err := s.nightPauseRepo.List(ctx, workspaceID)
+	if err != nil {
+		return nil, domain.NightPauseRule{}, fmt.Errorf("failed to read the night pause settings: %w", err)
+	}
+	workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+	if err != nil {
+		return nil, domain.NightPauseRule{}, err
+	}
+	own := make(map[domain.NightPauseKey]domain.NightPauseRow, len(rows))
+	for _, row := range rows {
+		own[row.Key()] = row
+	}
+	return own, workspace.Settings.EffectiveSendingRules().NightPause, nil
+}
+
+// applyNightPause writes the pause fields of one broadcast's answer: its own setting when it
+// has one, and what is in force for it now (its own setting, else the workspace's — the
+// sender's level is not read here, see the fields' own words).
+func (s *BroadcastService) applyNightPause(broadcast *domain.Broadcast, rows map[domain.NightPauseKey]domain.NightPauseRow, rule domain.NightPauseRule) {
+	if rows == nil {
+		return
+	}
+	if row, ok := rows[domain.NightPauseKey{Kind: domain.NightPauseKindBroadcast, Ref: broadcast.ID}]; ok {
+		own := row
+		broadcast.NightPause = &own
+	}
+	state := domain.NightPauseInForce(time.Now(), rule, rows, domain.NightPauseKindBroadcast, broadcast.ID, "")
+	broadcast.NightPauseInForce = &state
+}
+
+// describeNightPause is applyNightPause for one broadcast, reading what it needs.
+func (s *BroadcastService) describeNightPause(ctx context.Context, workspaceID string, broadcast *domain.Broadcast) error {
+	if broadcast == nil {
+		return nil
+	}
+	rows, rule, err := s.nightPauseRows(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	s.applyNightPause(broadcast, rows, rule)
+	return nil
+}
+
 func (s *BroadcastService) GetBroadcast(ctx context.Context, workspaceID, broadcastID string) (*domain.Broadcast, error) {
 	// Authenticate user for workspace
 	var err error
@@ -265,7 +324,14 @@ func (s *BroadcastService) GetBroadcast(ctx context.Context, workspaceID, broadc
 	}
 
 	// Fetch the broadcast from the repository
-	return s.repo.GetBroadcast(ctx, workspaceID, broadcastID)
+	broadcast, err := s.repo.GetBroadcast(ctx, workspaceID, broadcastID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.describeNightPause(ctx, workspaceID, broadcast); err != nil {
+		return nil, err
+	}
+	return broadcast, nil
 }
 
 // UpdateBroadcast updates an existing broadcast
@@ -358,6 +424,17 @@ func (s *BroadcastService) ListBroadcasts(ctx context.Context, params domain.Lis
 	if err != nil {
 		s.logger.Error("Failed to list broadcasts from repository")
 		return nil, err
+	}
+
+	// The pause of every broadcast of the page from the one read of the settings.
+	if len(response.Broadcasts) > 0 {
+		rows, rules, err := s.nightPauseRows(ctx, params.WorkspaceID)
+		if err != nil {
+			return nil, err
+		}
+		for _, broadcast := range response.Broadcasts {
+			s.applyNightPause(broadcast, rows, rules)
+		}
 	}
 
 	// If WithTemplates is true, fetch template details for each variation

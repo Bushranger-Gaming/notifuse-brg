@@ -397,8 +397,9 @@ type NightPauseSetting struct {
 	To   string `json:"to,omitempty"`
 }
 
-// settingOf is the setting a row answers as.
-func (r NightPauseRow) settingOf() NightPauseSetting {
+// SettingOf is the setting the row answers as: its mode and hours, for the lists that show
+// the levels' own settings.
+func (r NightPauseRow) SettingOf() NightPauseSetting {
 	setting := NightPauseSetting{Mode: r.Mode}
 	if r.From != nil {
 		setting.From = *r.From
@@ -431,4 +432,18 @@ type NightPauseWorkspaceAnswer struct {
 type NightPauseListAnswer struct {
 	Workspace NightPauseWorkspaceAnswer `json:"workspace"`
 	Items     []NightPauseListItem      `json:"items"`
+}
+
+// NightPauseService writes and answers the night pause settings of a workspace: one level's
+// own setting, and the whole list of them.
+type NightPauseService interface {
+	// Set writes one level's own setting and answers what is in force for it now. The
+	// permission is the one the level's own write needs: automations write for a flow,
+	// broadcasts write for a broadcast, sender domains write for a sender. A flow, a
+	// broadcast or a sender domain the workspace has not got is a not-found, not a write.
+	Set(ctx context.Context, req SetNightPauseRequest, updatedBy string) (NightPauseState, error)
+	// List answers the workspace's own rule with what it holds now, and every level with a
+	// setting of its own that still sends (a flow not deleted, a broadcast not finished,
+	// a sender domain), with its type, id and name.
+	List(ctx context.Context, workspaceID string) (NightPauseListAnswer, error)
 }

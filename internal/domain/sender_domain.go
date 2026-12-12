@@ -322,6 +322,12 @@ type SenderDomainView struct {
 	// NextGrowthPct is the growth, in percent, the next day's step of the scale adds; it is
 	// answered while the warm-up is on.
 	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`
+	// NightPause is this domain's own night pause setting (a night_pauses row); nil means
+	// the domain follows the workspace's.
+	NightPause *NightPauseRow `json:"night_pause,omitempty"`
+	// NightPauseInForce is the pause that holds this domain's emails, from its own setting
+	// or the workspace's.
+	NightPauseInForce *NightPauseState `json:"night_pause_in_force,omitempty"`
 	// HardBounceRateToday is the share, in percent, of the messages sent on the current
 	// sending day that hard bounced; absent on a day with no sends.
 	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
