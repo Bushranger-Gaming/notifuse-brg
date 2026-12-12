@@ -613,7 +613,7 @@ func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID stri
 
 // skipGroupsAtLimit names the groups a lane must leave aside right now: those whose checks are
 // stopped by the pause setting, those switched off (a pace of zero, or a method that reads as off),
-// and those that spent their rolling minute. The control inbox is asked whatever its provider's
+// and those that spent their rolling window. The control inbox is asked whatever its provider's
 // pause says (see askCanary).
 func (w *EmailValidationWorker) skipGroupsAtLimit(settings *domain.EmailValidationSettings, snapshot domain.EmailValidationPace) []string {
 	var skip []string
@@ -648,7 +648,7 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 	if gate.ControlFailedUntil(now) != nil {
 		return nil
 	}
-	snapshot, err := w.repo.PaceSnapshot(ctx, workspaceID, now)
+	snapshot, err := w.repo.PaceSnapshot(ctx, workspaceID, now, settings.GroupWindows())
 	if err != nil {
 		return err
 	}
@@ -754,7 +754,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		timeout = emailValidationBrowserTimeout
 	}
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: lane, Group: group, GroupPace: settings.GroupPaceOf(group),
+		Now: now, Lane: lane, Group: group, GroupPace: settings.GroupPaceOf(group), GroupWindow: settings.GroupWindowOf(group),
 		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), DailyCap: settings.DailyCap, Token: token,
 	})
 	if err != nil || !slot.Acquired {
@@ -1171,8 +1171,8 @@ func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string,
 // askCanary asks the probe about the control inbox (the workspace's known-good address), paced
 // like any check but not counted against the day. The control check adds nobody, so what its
 // provider's own settings say does not apply to it: it always gets at least one check a minute
-// (a group switched off, or with a pace of 0, would otherwise never give it a slot and no lane
-// would ask anyone, for ever), and it is always asked by the method of its group's DEFAULT
+// (a group switched off, with a pace of 0 or asked less than once a minute would otherwise hold it
+// back, and every lane with it), and it is always asked by the method of its group's DEFAULT
 // (SMTP over port 25), never the browser or "off" the group is set to.
 func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
 	settings := vc.settings
@@ -1187,7 +1187,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: canaryLane, Group: group, GroupPace: pace,
+		Now: now, Lane: canaryLane, Group: settings.ControlPaceGroup(group), GroupPace: pace,
 		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {

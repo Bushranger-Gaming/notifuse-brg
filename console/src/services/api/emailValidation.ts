@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { EmailValidationBrake, EmailValidationLaneStop } from './emailValidationJob'
 
 /** The probe's verdict for an address. */
 export type EmailValidationStatus = 'safe' | 'risky' | 'invalid' | 'unknown'
@@ -54,6 +55,231 @@ export const testEmailValidationConnection = (
   req: TestEmailValidationRequest
 ): Promise<TestEmailValidationResult> =>
   api.post<TestEmailValidationResult>('/api/emailValidation.testConnection', req)
+
+// ---------------------------------------------------------------------------------------------
+// Verified uploads: the jobs, the validator's status and the stage (dry run) of a cold import.
+// The shapes are the server's (internal/domain/email_validation.go); a field it adds later is
+// optional here until the server sends it.
+// ---------------------------------------------------------------------------------------------
+
+export type EmailValidationJobState = 'running' | 'paused' | 'cancelled' | 'finished'
+
+/** Why a running job is not moving. A reason the console does not know is shown as plain waiting. */
+export type EmailValidationWaitingReason =
+  | 'validator_off'
+  | 'validator_unreachable'
+  | 'daily_cap'
+  | 'queued'
+  | 'paused'
+  // The free rules are still running: normal progress, not a problem.
+  | 'checking_rules'
+  // The validator's server is on a block list: nothing new is asked while it is.
+  | 'probe_ip_listed'
+  // The validator failed our own test address a few minutes ago: nothing new is asked yet.
+  | 'control_inbox_failed'
+  // Everything left is Microsoft's and the Microsoft checks stopped themselves: an owner starts them again.
+  | 'microsoft_stopped'
+  // Every address left waits for its time (a second try, or an answer that was doubted).
+  | 'waiting_for_retry'
+  | (string & {})
+
+export interface EmailValidationJobCounts {
+  /** The rows staged in the job. */
+  total: number
+  /** Waiting for a check (the rules or a probe slot), unknown retries not included. */
+  staged: number
+  /** Decided: passed or rejected. */
+  checked: number
+  /** safe + risky + skipped_delivered. */
+  passed: number
+  passed_safe: number
+  passed_risky: number
+  /** Passed without a probe because an earlier email to the address was delivered. */
+  skipped_delivered: number
+  rejected: number
+  /** The probe could not tell once; waiting for the one retry. */
+  unknown_retrying: number
+  /** Left undecided by a cancelled job. */
+  cancelled: number
+  /** Passed rows already written to the contacts. */
+  inserted: number
+  /**
+   * Added without a mailbox check because the checker cannot judge the provider (Yahoo, today).
+   * Counted inside `inserted`, never inside `passed`. A server that does not send it yet means 0.
+   */
+  not_checked?: number
+  /**
+   * People who were already in the CRM and were left alone (the default): not checked, not changed,
+   * not added. A server that does not send it yet means 0.
+   */
+  already_in_crm?: number
+  /** People refused before any check because they are suppressed. A server that does not send it yet means 0. */
+  suppressed?: number
+  /**
+   * Decided to pass and not inserted yet: inside the passed counters, never inside `inserted`. A running
+   * import has some; a finished one has none. A server that does not send it yet means 0.
+   */
+  approved?: number
+}
+
+export interface EmailValidationJobEta {
+  /** The addresses of earlier jobs that are probed first. */
+  rows_ahead: number
+  seconds_per_probe: number
+  /** When the job's next probe can start; absent or null when nothing waits for one or the validator cannot run. */
+  next_start_at?: string | null
+  /** When the last probe of the job is expected to start; absent or null while the validator is down. */
+  finish_at?: string | null
+  /** The next workspace-timezone midnight, when the daily count starts again. */
+  cap_resets_at?: string | null
+  /** This job's addresses still to ask, per provider group (gmail, apple, microsoft, yahoo, other). */
+  pending_by_group?: Record<string, number>
+  /** Checks a minute per provider group; 0 means the group is not asked. */
+  pace_per_group?: Record<string, number>
+  /** Addresses that need no mailbox check (their provider's method is off), left out of every figure. */
+  no_check?: number
+  /** Each provider group's own part. */
+  groups?: Record<string, { pending: number; pace_per_minute: number; finish_at?: string }>
+}
+
+export interface EmailValidationJob {
+  id: string
+  kind: 'upload' | 'check'
+  name: string
+  content_hash?: string
+  list_ids: string[]
+  state: EmailValidationJobState
+  waiting_reason?: EmailValidationWaitingReason
+  /** What the upload does with an address that is already a contact (uploads). */
+  existing_contacts?: ExistingContactsMode
+  /** Who started it: the signed-in user's email, or their id when they have none. */
+  created_by?: string
+  created_at: string
+  finished_at?: string
+  counts: EmailValidationJobCounts
+  /** Rejected rows by reason code. */
+  rejects: Record<string, number>
+  eta?: EmailValidationJobEta
+}
+
+export interface EmailValidationJobsResponse {
+  jobs: EmailValidationJob[]
+}
+
+export interface EmailValidationLastTest {
+  at: string
+  ok: boolean
+  status?: string
+  error?: string
+}
+
+export interface EmailValidationDnsbl {
+  zone: string
+  listed?: boolean
+  cant_tell: boolean
+  detail?: string
+}
+
+/** GET /api/emailValidation.status: the validator's status block. */
+export interface EmailValidationStatusBlock {
+  /** The workspace has an email validation integration. */
+  configured: boolean
+  /** The integration is switched on. */
+  on: boolean
+  /** The cached answer of the reachability call; absent when it was never asked. */
+  reachable?: boolean
+  reachable_error?: string
+  reacher_version?: string
+  checked_at?: string
+  probe_ip?: string
+  dnsbl: EmailValidationDnsbl[]
+  probes_today: number
+  daily_capacity: number
+  pace_per_minute: number
+  /** The integration's cap of probes a day; null when it has none (only the pace limits). */
+  daily_cap: number | null
+  cap_resets_at?: string
+  last_error?: string
+  last_error_at?: string
+  /** Why the worker stopped asking on purpose (an answer came by a method that was not chosen); a successful Test connection clears it. */
+  blocked?: string
+  last_success_at?: string
+  last_test?: EmailValidationLastTest
+  /** The Microsoft checks' brake; absent while they never stopped. */
+  microsoft_lane?: EmailValidationLaneStop
+  /** The provider groups whose answers are not trusted for now; empty when none. */
+  brakes?: EmailValidationBrake[] | null
+  /** The workspace's timezone, the one the daily count resets in. */
+  timezone: string
+}
+
+/** What a cold import does with people who are already in the CRM. */
+export type ExistingContactsMode = 'skip' | 'update'
+
+export interface EmailValidationJobRef {
+  id: string
+  name: string
+  state: EmailValidationJobState
+  created_at: string
+}
+
+/** The answer of a stage, a dry run included. */
+export interface EmailValidationStageResult {
+  dry_run: boolean
+  /** Empty for a dry run, and when every address was already in a job. */
+  job_id?: string
+  /** The sha256 of the sorted, normalised addresses. */
+  content_hash: string
+  /** The rows of the request that carry an address. */
+  total_rows: number
+  /** Staged, or would be. */
+  new_rows: number
+  /** Skipped because an earlier upload holds them. */
+  already_in_job: number
+  /** The repeats of an address inside the request. */
+  duplicates_in_file: number
+  /** Staged as rejected at once: no usable address or contact fields. */
+  unusable: number
+  /** People already in the CRM: skipped, or updated when `existing_contacts` is "update". 0 until the server sends it. */
+  already_in_crm?: number
+  /** People refused before any check because they are suppressed. 0 until the server sends it. */
+  suppressed?: number
+  /** The earlier upload with the same content hash. */
+  same_file_job?: EmailValidationJobRef
+  job?: EmailValidationJob
+}
+
+/** The validator's status block of a workspace. */
+export const getEmailValidationStatus = (workspaceId: string): Promise<EmailValidationStatusBlock> =>
+  api.get<EmailValidationStatusBlock>(
+    `/api/emailValidation.status?${new URLSearchParams({ workspace_id: workspaceId })}`
+  )
+
+/** The jobs of a workspace, newest first, with their counters. It never counts rows server side. */
+export const listEmailValidationJobs = async (
+  workspaceId: string,
+  options: { kind?: 'upload' | 'check'; limit?: number } = {}
+): Promise<EmailValidationJob[]> => {
+  const params = new URLSearchParams({ workspace_id: workspaceId })
+  if (options.kind) params.set('kind', options.kind)
+  if (options.limit) params.set('limit', String(options.limit))
+  const answer = await api.get<EmailValidationJobsResponse>(`/api/emailValidation.jobs?${params}`)
+  return answer.jobs ?? []
+}
+
+/**
+ * One job's CSV report, with the file name the server gave it. `only: 'rejected'` keeps the same
+ * columns and only the rejected rows.
+ */
+export const downloadEmailValidationReport = (
+  workspaceId: string,
+  jobId: string,
+  options: { only?: 'rejected' } = {}
+): Promise<{ blob: Blob; filename: string | null }> => {
+  const params = new URLSearchParams({ workspace_id: workspaceId, job_id: jobId })
+  if (options.only) params.set('only', options.only)
+  return api.downloadFile(`/api/emailValidation.jobReport?${params}`)
+}
 
 /**
  * What a connection test found, read the one way every reader of the answer reads it: the

@@ -887,3 +887,53 @@ func TestEmailValidationRepo_ThePreviousBuildsStatementsStillWorkOnTheNewSchema(
 	require.NoError(t, err)
 	assert.Equal(t, 5, result.A.Of, "the old checks are counted in window a")
 }
+
+// A group asked less than once a minute: its last start counts for its whole window, also when that is
+// longer than five minutes, when other groups start checks in between and when the server was
+// restarted; what the worker sees beforehand (PaceSnapshot) is what the gate decides.
+func TestEmailValidationRepo_ASlowGroupsStartIsRememberedForItsWholeWindow(t *testing.T) {
+	ctx := context.Background()
+	start := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	for _, window := range []time.Duration{3 * time.Minute, 10 * time.Minute, domain.EmailValidationMaxPaceWindow} {
+		t.Run(window.String(), func(t *testing.T) {
+			repo, db := newEmailValidationPG(t)
+			windows := map[string]time.Duration{domain.EmailValidationGroupMicrosoft: window}
+			ask := func(repo domain.EmailValidationRepository, at time.Time, lane, group string, pace int, in time.Duration) bool {
+				t.Helper()
+				slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: at, Lane: lane, Group: group, GroupPace: pace,
+					GroupWindow: in, Lease: time.Second, Day: "2026-12-12", Token: at.String()})
+				require.NoError(t, err)
+				if slot.Acquired {
+					require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, at.String(), false))
+				}
+				return slot.Acquired
+			}
+			microsoft := func(repo domain.EmailValidationRepository, at time.Time) bool {
+				t.Helper()
+				snapshot, err := repo.PaceSnapshot(ctx, evWorkspace, at, windows)
+				require.NoError(t, err)
+				got := ask(repo, at, domain.EmailValidationLaneWeb, domain.EmailValidationGroupMicrosoft, 1, window)
+				assert.Equal(t, snapshot.GroupStarts[domain.EmailValidationGroupMicrosoft] == 0, got, "the snapshot says what the gate decides")
+				return got
+			}
+			require.True(t, microsoft(repo, start))
+			// Another provider goes on meanwhile; each of its starts clears out what is old.
+			for at := start.Add(30 * time.Second); at.Before(start.Add(window)); at = at.Add(time.Minute) {
+				require.True(t, ask(repo, at, domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 2, 0))
+			}
+			restarted := NewEmailValidationRepository(repo.(*emailValidationRepository).workspaceRepo)
+			assert.False(t, microsoft(restarted, start.Add(window-time.Second)), "a second too early, after a restart too")
+			snapshot, err := restarted.PaceSnapshot(ctx, evWorkspace, start.Add(window-time.Second), windows)
+			require.NoError(t, err)
+			assert.WithinDuration(t, start, snapshot.OldestStartAt[domain.EmailValidationGroupMicrosoft], time.Millisecond)
+			assert.LessOrEqual(t, snapshot.Port25Starts, 1, "the lane still counts in its own minute")
+			assert.True(t, microsoft(restarted, start.Add(window)), "due again")
+
+			// What no window needs any more is cleared out.
+			require.True(t, ask(restarted, start.Add(window+2*domain.EmailValidationMaxPaceWindow), domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 2, 0))
+			var kept int
+			require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_pace_starts`).Scan(&kept))
+			assert.Equal(t, 1, kept)
+		})
+	}
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Notifuse/notifuse/config"
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -214,14 +215,14 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsTheUnknownPagePol
 // reset what it doesn't show: Microsoft would fall back to "off", and its people would be added as not
 // checked without anybody having chosen that.
 func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsWhatTheSaveDoesNotName(t *testing.T) {
-	yes, no := true, false
+	yes, no, slow, none := true, false, 180, 0
 	stored := func() *domain.EmailValidationSettings {
 		return &domain.EmailValidationSettings{
 			EndpointURL: "https://old.test", AccessClientID: "id.access", EncryptedAccessClientSecret: "encrypted-existing", Enabled: true,
 			PacePerMinute: 3, UnknownRetryMinutes: 60, DailyCap: 900, ProbeIP: "203.0.113.7", ControlAddress: "qa@example.test", WebStopMax: 7, WebStopOutlookMax: 20,
 			TypoSuggestions: &no, DisposableCheck: &no,
 			Groups: map[string]*domain.EmailValidationGroupSettings{
-				domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodBrowser, PacePerMinute: 3, SafeProvesMailbox: &no,
+				domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodBrowser, PacePerMinute: 3, SecondsBetweenChecks: &slow, SafeProvesMailbox: &no,
 					UnknownPolicy: domain.EmailValidationUnknownRejectAfterRetry, UnknownPagePolicy: domain.EmailValidationUnknownPageNotChecked},
 				domain.EmailValidationGroupGmail: {PacePerMinute: 1},
 			},
@@ -269,9 +270,15 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsWhatTheSaveDoesNo
 			Groups:         map[string]*domain.EmailValidationGroupSettings{domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodOff}}})
 		assert.Equal(t, domain.EmailValidationMethodOff, got.MethodOf(domain.EmailValidationGroupMicrosoft))
 		assert.Equal(t, 3, got.Groups[domain.EmailValidationGroupMicrosoft].PacePerMinute, "its other fields stay for when it is switched on again")
+		assert.Equal(t, 3*time.Minute, got.GroupWindowOf(domain.EmailValidationGroupMicrosoft), "the slow pace too")
 		assert.Equal(t, 1, got.GroupPaceOf(domain.EmailValidationGroupGmail), "and so does the other provider")
 		assert.Equal(t, domain.EmailValidationLaneLimits{A: 5, B: 20}, got.WebStopLimits())
 		assert.Equal(t, "other@example.test", got.ControlAddress)
 		assert.True(t, got.TypoSuggestionsOn())
+	})
+	t.Run("0 seconds between two checks goes back to the pace per minute", func(t *testing.T) {
+		got := save(t, &domain.EmailValidationSettings{Groups: map[string]*domain.EmailValidationGroupSettings{domain.EmailValidationGroupMicrosoft: {SecondsBetweenChecks: &none}}})
+		assert.Equal(t, time.Minute, got.GroupWindowOf(domain.EmailValidationGroupMicrosoft))
+		assert.Equal(t, 3, got.GroupPaceOf(domain.EmailValidationGroupMicrosoft))
 	})
 }

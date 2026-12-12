@@ -374,8 +374,12 @@ type EmailValidationETA struct {
 	RowsAhead int `json:"rows_ahead"`
 	// SecondsPerProbe is the gap the port-25 lane's ceiling imposes between two starts.
 	SecondsPerProbe int `json:"seconds_per_probe"`
-	// PacePerGroup is the pace in force per provider group (0: the group is not asked).
+	// PacePerGroup is the checks a minute per provider group (0: the group is not asked). A group
+	// asked less than once a minute shows 1 here and its real pace in SecondsBetweenChecks.
 	PacePerGroup map[string]int `json:"pace_per_group"`
+	// SecondsBetweenChecks holds the groups asked less than once a minute, with the seconds
+	// between two of their checks; empty when there is none.
+	SecondsBetweenChecks map[string]int `json:"seconds_between_checks"`
 	// PendingByGroup is this job's own undecided addresses that need a mailbox check, per group (the
 	// rows ahead not included; the groups whose method is off are in NoCheck instead).
 	PendingByGroup map[string]int `json:"pending_by_group"`
@@ -988,8 +992,10 @@ type EmailValidationSlotRequest struct {
 	Lane string
 	// Group is the address's provider group, for its own pace.
 	Group string
-	// GroupPace is the group's pace in force (checks per minute); 0 means the group may not ask.
+	// GroupPace is how many checks of the group may start in its window; 0 means the group may not ask.
 	GroupPace int
+	// GroupWindow is the rolling window GroupPace counts in; zero means a minute.
+	GroupWindow time.Duration
 	// Lease is how long the probe in flight holds its lane: its timeout plus a margin. A worker
 	// that dies mid-probe frees the lane when the lease runs out.
 	Lease time.Duration
@@ -1093,7 +1099,7 @@ type EmailValidationRepository interface {
 
 	// PaceSnapshot is the starts of the rolling minute, per group and per lane, and when each
 	// lane is free: what picks the next address to ask and computes the ETA.
-	PaceSnapshot(ctx context.Context, workspaceID string, now time.Time) (EmailValidationPace, error)
+	PaceSnapshot(ctx context.Context, workspaceID string, now time.Time, windows map[string]time.Duration) (EmailValidationPace, error)
 	// GroupAnswerWindow is the group's last real answers (safe, risky, invalid): how many and
 	// how many of them were invalid - the share brake reads.
 	GroupAnswerWindow(ctx context.Context, workspaceID, group string, window int) (answers, invalid int, err error)
@@ -1152,10 +1158,10 @@ type EmailValidationDailyTotal struct {
 	N       int
 }
 
-// EmailValidationPace is the state of the two lanes' rolling windows: what was started in the
-// last minute, per group and per lane, and when each lane's lease runs out.
+// EmailValidationPace is the state of the two lanes' rolling windows: what was started of late, per
+// group (each in its own window) and per lane (in the last minute), and when each lane's lease runs out.
 type EmailValidationPace struct {
-	// GroupStarts is the starts of the last minute per provider group.
+	// GroupStarts is the starts of the group's own window per provider group.
 	GroupStarts map[string]int
 	// Port25Starts and WebStarts are the starts of the last minute per lane.
 	Port25Starts int
@@ -1164,7 +1170,7 @@ type EmailValidationPace struct {
 	// its ceiling, its next slot opens as that start leaves the minute).
 	Port25OldestStart *time.Time
 	// OldestStartAt is when the oldest start of the window began, per group (when a group is at
-	// its limit, its next slot opens as that start leaves the minute).
+	// its limit, its next slot opens as that start leaves the window).
 	OldestStartAt map[string]time.Time
 	// Port25FreeAt and WebFreeAt are when the lane's lease runs out (the earliest a new probe of
 	// the lane may start).

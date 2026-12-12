@@ -311,6 +311,8 @@ export interface EmailValidationGroupSettings {
   method?: 'off' | 'smtp' | 'browser'
   /** The most checks of this group started in a minute; 0 or absent means the default (2). */
   pace_per_minute?: number
+  /** For a group asked less than once a minute: at least this many seconds between two checks (60 to 3600); 0 uses pace_per_minute. */
+  seconds_between_checks?: number
   /**
    * True stops the group's checks without deciding its people: they wait, asked nothing, whatever
    * the method says, and unpausing goes on where it stopped. Paused wins over off: with the method
@@ -359,7 +361,16 @@ export interface EmailValidationSettings {
   typo_suggestions?: boolean
   /** Disposable-domain check of the rules stage; absent means on. */
   disposable_check?: boolean
-  /** Settings per provider group (gmail, apple, microsoft, yahoo, other); a group left out keeps what is stored. */
+  /**
+   * Not on the integration screen: the server keeps what a save does not name (the groups, the limits of the
+   * Microsoft stop, the control address, the probe's IP and the two checks of the rules stage), so the form sends only
+   * the fields it shows.
+   * Window A of the Microsoft stop: the most checks without an answer among the last 30 of every Microsoft domain except outlook.com.
+   */
+  web_stop_max?: number
+  /** Window B of the Microsoft stop: the same for outlook.com alone. */
+  web_stop_outlook_max?: number
+  /** By provider group. */
   groups?: Record<string, EmailValidationGroupSettings>
 }
 
