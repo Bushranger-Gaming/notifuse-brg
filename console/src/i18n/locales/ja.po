@@ -596,7 +596,7 @@ msgstr "{propertyCount}件のプロパティ"
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}。{suggestion} ではありませんか？"
 
-#: src/components/import_validation/CheckView.tsx:443
+#: src/components/import_validation/CheckView.tsx:444
 msgid "{rejectedText} of {totalText} rejected"
 msgstr "{totalText}件中{rejectedText}件を拒否"
 
@@ -7828,7 +7828,7 @@ msgstr "保存する前に、強調表示されたフィールドを修正して
 msgid "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
 msgstr "ZapierでZapを修正してから、このWebhookを再度有効にすると配信が再開します。"
 
-#: src/components/import_validation/CheckView.tsx:455
+#: src/components/import_validation/CheckView.tsx:456
 msgid "fixable"
 msgstr "修正可能"
 
@@ -13348,7 +13348,7 @@ msgstr "更新"
 msgid "Refresh Broadcast"
 msgstr "ブロードキャストを更新"
 
-#: src/components/import_validation/CheckView.tsx:495
+#: src/components/import_validation/CheckView.tsx:496
 msgid "Refresh results"
 msgstr "結果を更新"
 
@@ -13421,7 +13421,7 @@ msgstr "拒否"
 msgid "Rejected by reason"
 msgstr "拒否の理由別"
 
-#: src/components/import_validation/CheckView.tsx:442
+#: src/components/import_validation/CheckView.tsx:443
 msgid "Rejects by reason"
 msgstr "拒否の理由別"
 
@@ -13753,7 +13753,7 @@ msgstr "結果:"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:714
 #: src/components/import_validation/CheckRowsTable.tsx:118
-#: src/components/import_validation/CheckView.tsx:474
+#: src/components/import_validation/CheckView.tsx:475
 #: src/components/import_validation/EarlierChecks.tsx:53
 msgid "Results"
 msgstr "結果"
@@ -15176,7 +15176,7 @@ msgstr "通知リストを絞り込むための短い小文字のラベル。な
 msgid "Short lowercase labels used to filter the template list; leave empty for none."
 msgstr "テンプレートリストを絞り込むための短い小文字のラベル。なしの場合は空のままにします。"
 
-#: src/components/import_validation/CheckView.tsx:481
+#: src/components/import_validation/CheckView.tsx:482
 #: src/components/settings/WebhookCard.tsx:351
 msgid "Show"
 msgstr "表示"
@@ -15218,7 +15218,7 @@ msgstr "さらに表示"
 msgid "Show More ({0} remaining)"
 msgstr "もっと表示（残り{0}件）"
 
-#: src/components/import_validation/CheckView.tsx:505
+#: src/components/import_validation/CheckView.tsx:506
 msgid "Show results so far"
 msgstr "現在までの結果を表示"
 
@@ -16436,7 +16436,7 @@ msgstr "アドレスは最初の列から読み取られます。"
 msgid "The addresses of a check are in its results and its report, never in this list."
 msgstr "検証のアドレスは、その結果とレポートにあり、この一覧には表示されません。"
 
-#: src/components/import_validation/CheckView.tsx:475
+#: src/components/import_validation/CheckView.tsx:476
 msgid "The addresses of this check and what became of each. They are here and in the report only."
 msgstr "この検証のアドレスと、それぞれの結果です。こことレポートにのみ表示されます。"
 
@@ -19114,7 +19114,7 @@ msgstr "ドメインがランプの何日目にいるか。空欄のままなら
 msgid "Which landing pages bring the most sessions, and which ones have the worst bounce rate or engagement?"
 msgstr "最も多くのセッションをもたらしているランディングページはどれで、バウンス率やエンゲージメントが最も悪いのはどれでしょうか？"
 
-#: src/components/import_validation/CheckView.tsx:502
+#: src/components/import_validation/CheckView.tsx:503
 msgid "While the check runs, the counts above update by themselves. The addresses are read when you ask, and when the check ends."
 msgstr "検証の実行中は、上の数値が自動で更新されます。アドレスは、操作したときと検証が終わったときに読み込まれます。"
 

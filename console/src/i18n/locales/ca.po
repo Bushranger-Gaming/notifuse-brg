@@ -596,7 +596,7 @@ msgstr "{propertyCount} propietats"
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. Volíeu dir {suggestion}?"
 
-#: src/components/import_validation/CheckView.tsx:443
+#: src/components/import_validation/CheckView.tsx:444
 msgid "{rejectedText} of {totalText} rejected"
 msgstr "{rejectedText} de {totalText} rebutjades"
 
@@ -7828,7 +7828,7 @@ msgstr "Corregiu els camps ressaltats abans de desar"
 msgid "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
 msgstr "Corregiu el Zap a Zapier i torneu a activar aquest webhook per reprendre els lliuraments."
 
-#: src/components/import_validation/CheckView.tsx:455
+#: src/components/import_validation/CheckView.tsx:456
 msgid "fixable"
 msgstr "corregible"
 
@@ -13348,7 +13348,7 @@ msgstr "Actualitzar"
 msgid "Refresh Broadcast"
 msgstr "Actualitzar difusió"
 
-#: src/components/import_validation/CheckView.tsx:495
+#: src/components/import_validation/CheckView.tsx:496
 msgid "Refresh results"
 msgstr "Actualitza els resultats"
 
@@ -13421,7 +13421,7 @@ msgstr "Rebutjades"
 msgid "Rejected by reason"
 msgstr "Rebutjades per motiu"
 
-#: src/components/import_validation/CheckView.tsx:442
+#: src/components/import_validation/CheckView.tsx:443
 msgid "Rejects by reason"
 msgstr "Rebutjos per motiu"
 
@@ -13753,7 +13753,7 @@ msgstr "Resultat:"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:714
 #: src/components/import_validation/CheckRowsTable.tsx:118
-#: src/components/import_validation/CheckView.tsx:474
+#: src/components/import_validation/CheckView.tsx:475
 #: src/components/import_validation/EarlierChecks.tsx:53
 msgid "Results"
 msgstr "Resultats"
@@ -15176,7 +15176,7 @@ msgstr "Etiquetes curtes en minúscules per filtrar la llista de notificacions; 
 msgid "Short lowercase labels used to filter the template list; leave empty for none."
 msgstr "Etiquetes curtes en minúscules per filtrar la llista de plantilles; deixeu-ho buit per a cap."
 
-#: src/components/import_validation/CheckView.tsx:481
+#: src/components/import_validation/CheckView.tsx:482
 #: src/components/settings/WebhookCard.tsx:351
 msgid "Show"
 msgstr "Mostrar"
@@ -15218,7 +15218,7 @@ msgstr "Mostra'n més"
 msgid "Show More ({0} remaining)"
 msgstr "Mostrar més ({0} restants)"
 
-#: src/components/import_validation/CheckView.tsx:505
+#: src/components/import_validation/CheckView.tsx:506
 msgid "Show results so far"
 msgstr "Mostra els resultats fins ara"
 
@@ -16436,7 +16436,7 @@ msgstr "Les adreces es llegeixen de la primera columna."
 msgid "The addresses of a check are in its results and its report, never in this list."
 msgstr "Les adreces d'una comprovació són als seus resultats i a l'informe, mai en aquesta llista."
 
-#: src/components/import_validation/CheckView.tsx:475
+#: src/components/import_validation/CheckView.tsx:476
 msgid "The addresses of this check and what became of each. They are here and in the report only."
 msgstr "Les adreces d'aquesta comprovació i què ha passat amb cadascuna. Només són aquí i a l'informe."
 
@@ -19114,7 +19114,7 @@ msgstr "El dia de la rampa on és el domini. Un camp deixat buit es manté com e
 msgid "Which landing pages bring the most sessions, and which ones have the worst bounce rate or engagement?"
 msgstr "Quines pàgines d'aterratge porten més sessions, i quines tenen la pitjor taxa de rebot o interacció?"
 
-#: src/components/import_validation/CheckView.tsx:502
+#: src/components/import_validation/CheckView.tsx:503
 msgid "While the check runs, the counts above update by themselves. The addresses are read when you ask, and when the check ends."
 msgstr "Mentre s'executa la comprovació, les xifres de dalt s'actualitzen soles. Les adreces es llegeixen quan ho demaneu i quan acaba la comprovació."
 

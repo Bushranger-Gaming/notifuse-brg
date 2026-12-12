@@ -596,7 +596,7 @@ msgstr "{propertyCount} proprietà"
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. Intendevi {suggestion}?"
 
-#: src/components/import_validation/CheckView.tsx:443
+#: src/components/import_validation/CheckView.tsx:444
 msgid "{rejectedText} of {totalText} rejected"
 msgstr "{rejectedText} su {totalText} rifiutate"
 
@@ -7828,7 +7828,7 @@ msgstr "Correggi i campi evidenziati prima di salvare"
 msgid "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
 msgstr "Correggi lo Zap in Zapier, poi riattiva questo webhook per riprendere le consegne."
 
-#: src/components/import_validation/CheckView.tsx:455
+#: src/components/import_validation/CheckView.tsx:456
 msgid "fixable"
 msgstr "correggibile"
 
@@ -13348,7 +13348,7 @@ msgstr "Aggiorna"
 msgid "Refresh Broadcast"
 msgstr "Aggiorna Broadcast"
 
-#: src/components/import_validation/CheckView.tsx:495
+#: src/components/import_validation/CheckView.tsx:496
 msgid "Refresh results"
 msgstr "Aggiorna i risultati"
 
@@ -13421,7 +13421,7 @@ msgstr "Rifiutate"
 msgid "Rejected by reason"
 msgstr "Rifiutate per motivo"
 
-#: src/components/import_validation/CheckView.tsx:442
+#: src/components/import_validation/CheckView.tsx:443
 msgid "Rejects by reason"
 msgstr "Rifiuti per motivo"
 
@@ -13753,7 +13753,7 @@ msgstr "Risultato:"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:714
 #: src/components/import_validation/CheckRowsTable.tsx:118
-#: src/components/import_validation/CheckView.tsx:474
+#: src/components/import_validation/CheckView.tsx:475
 #: src/components/import_validation/EarlierChecks.tsx:53
 msgid "Results"
 msgstr "Risultati"
@@ -15176,7 +15176,7 @@ msgstr "Etichette brevi in minuscolo per filtrare l'elenco delle notifiche; lasc
 msgid "Short lowercase labels used to filter the template list; leave empty for none."
 msgstr "Etichette brevi in minuscolo per filtrare l'elenco dei modelli; lascia vuoto per nessuna."
 
-#: src/components/import_validation/CheckView.tsx:481
+#: src/components/import_validation/CheckView.tsx:482
 #: src/components/settings/WebhookCard.tsx:351
 msgid "Show"
 msgstr "Mostra"
@@ -15218,7 +15218,7 @@ msgstr "Mostra altri"
 msgid "Show More ({0} remaining)"
 msgstr "Mostra altro ({0} rimanenti)"
 
-#: src/components/import_validation/CheckView.tsx:505
+#: src/components/import_validation/CheckView.tsx:506
 msgid "Show results so far"
 msgstr "Mostra i risultati finora"
 
@@ -16436,7 +16436,7 @@ msgstr "Gli indirizzi vengono letti dalla prima colonna."
 msgid "The addresses of a check are in its results and its report, never in this list."
 msgstr "Gli indirizzi di un controllo si trovano nei suoi risultati e nel report, mai in questo elenco."
 
-#: src/components/import_validation/CheckView.tsx:475
+#: src/components/import_validation/CheckView.tsx:476
 msgid "The addresses of this check and what became of each. They are here and in the report only."
 msgstr "Gli indirizzi di questo controllo e cosa è successo a ciascuno. Compaiono solo qui e nel report."
 
@@ -19114,7 +19114,7 @@ msgstr "Il giorno della rampa in cui si trova il dominio. Un campo lasciato vuot
 msgid "Which landing pages bring the most sessions, and which ones have the worst bounce rate or engagement?"
 msgstr "Quali pagine di atterraggio generano più sessioni, e quali hanno la frequenza di rimbalzo o il coinvolgimento peggiore?"
 
-#: src/components/import_validation/CheckView.tsx:502
+#: src/components/import_validation/CheckView.tsx:503
 msgid "While the check runs, the counts above update by themselves. The addresses are read when you ask, and when the check ends."
 msgstr "Mentre il controllo è in corso, i numeri qui sopra si aggiornano da soli. Gli indirizzi vengono letti quando lo chiedi e quando il controllo termina."
 
