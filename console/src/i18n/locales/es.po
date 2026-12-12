@@ -77,7 +77,7 @@ msgid "(original: {0})"
 msgstr "(original: {0})"
 
 #. placeholder {0}: figures.undecided
-#: src/components/import_validation/job/JobSummary.tsx:167
+#: src/components/import_validation/job/JobSummary.tsx:210
 msgid "{0, plural, one {# address is still waiting for its check.} other {# addresses are still waiting for their check.}}"
 msgstr "{0, plural, one {Todavía hay # dirección esperando su comprobación.} other {Todavía hay # direcciones esperando su comprobación.}}"
 
@@ -342,19 +342,19 @@ msgstr "{0}-{1} de {total} automatizaciones"
 msgid "{0}-{1} of {total} broadcasts"
 msgstr "{0}-{1} de {total} envíos masivos"
 
-#: src/components/import_validation/job/JobSummary.tsx:84
+#: src/components/import_validation/job/JobSummary.tsx:86
 msgid "{addedText} of {total} added"
 msgstr "{addedText} de {total} añadidas"
 
-#: src/components/import_validation/job/JobSummary.tsx:82
+#: src/components/import_validation/job/JobSummary.tsx:84
 msgid "{addedText} of {total} added before it was cancelled"
 msgstr "{addedText} de {total} añadidas antes de cancelar"
 
-#: src/components/import_validation/job/JobSummary.tsx:83
+#: src/components/import_validation/job/JobSummary.tsx:85
 msgid "{addedText} of {total} added to {listsText}"
 msgstr "{addedText} de {total} añadidas a {listsText}"
 
-#: src/components/import_validation/job/JobSummary.tsx:81
+#: src/components/import_validation/job/JobSummary.tsx:83
 msgid "{addedText} of {total} passed"
 msgstr "{addedText} de {total} han pasado"
 
@@ -379,7 +379,7 @@ msgstr "{category} ({0})"
 msgid "{category} ({count})"
 msgstr "{category} ({count})"
 
-#: src/components/import_validation/job/JobSummary.tsx:80
+#: src/components/import_validation/job/JobSummary.tsx:82
 msgid "{checkedText} of {total} checked"
 msgstr "{checkedText} de {total} comprobadas"
 
@@ -578,7 +578,7 @@ msgstr "{pageviews} páginas"
 msgid "{pending, plural, one {# list is back as pending: the contact still has to confirm their subscription} other {# lists are back as pending: the contact still has to confirm their subscription}}"
 msgstr "{pending, plural, one {# lista vuelve como pendiente: el contacto aún tiene que confirmar su suscripción} other {# listas vuelven como pendientes: el contacto aún tiene que confirmar su suscripción}}"
 
-#: src/components/import_validation/job/JobSummary.tsx:211
+#: src/components/import_validation/job/JobSummary.tsx:254
 msgid "{percent} percent checked"
 msgstr "{percent} por ciento comprobado"
 
@@ -594,11 +594,11 @@ msgstr "{propertyCount} propiedades"
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. ¿Quiso decir {suggestion}?"
 
-#: src/components/import_validation/job/RejectsByReason.tsx:29
+#: src/components/import_validation/job/RejectsByReason.tsx:31
 msgid "{rejected} of {total} rejected"
 msgstr "{rejected} de {total} rechazadas"
 
-#: src/components/import_validation/job/RejectsByReason.tsx:29
+#: src/components/import_validation/job/RejectsByReason.tsx:31
 msgid "{rejected} of {total} rejected so far"
 msgstr "{rejected} de {total} rechazadas hasta ahora"
 
@@ -618,7 +618,7 @@ msgstr "{rowsAhead, plural, one {# dirección de una importación anterior se co
 msgid "{running} running"
 msgstr "{running} en curso"
 
-#: src/components/import_validation/job/JobSummary.tsx:89
+#: src/components/import_validation/job/JobSummary.tsx:91
 msgid "{safeText} safe · {riskyText} risky"
 msgstr "{safeText} seguras · {riskyText} arriesgadas"
 
@@ -646,7 +646,7 @@ msgstr "{selectedCount, plural, one {Esto eliminará permanentemente # contacto.
 msgid "{share}% tracked"
 msgstr "{share} % con seguimiento"
 
-#: src/components/import_validation/job/reasons.ts:71
+#: src/components/import_validation/job/reasons.ts:75
 msgid "{text} (did you mean {suggestion}?)"
 msgstr "{text} (¿quisiste decir {suggestion}?)"
 
@@ -1315,7 +1315,7 @@ msgstr "Añadir variante"
 msgid "Add Webhook"
 msgstr "Añadir webhook"
 
-#: src/components/import_validation/job/JobSummary.tsx:112
+#: src/components/import_validation/job/JobSummary.tsx:114
 #: src/components/import_validation/job/reasons.ts:32
 msgid "Added without a mailbox check"
 msgstr "Añadida sin comprobar el buzón"
@@ -1553,9 +1553,17 @@ msgstr "Ya entregada"
 msgid "Already delivered addresses skip the probe; the rest are checked again."
 msgstr "Las direcciones ya entregadas se saltan la sonda; el resto se vuelve a comprobar."
 
-#: src/components/import_validation/job/reasons.ts:63
+#: src/components/import_validation/job/reasons.ts:67
 msgid "Already delivered, passes without a probe"
 msgstr "Ya entregada; pasa sin sonda"
+
+#: src/components/import_validation/job/JobSummary.tsx:123
+msgid "Already in CRM"
+msgstr "Ya en el CRM"
+
+#: src/components/import_validation/job/reasons.ts:34
+msgid "Already in the CRM, left alone"
+msgstr "Ya en el CRM, sin tocar"
 
 #: src/components/settings/CustomFieldsConfiguration.tsx:263
 msgid "already set"
@@ -3235,7 +3243,7 @@ msgstr "Comprobar una lista llegará próximamente"
 msgid "Check for Updates"
 msgstr "Buscar actualizaciones"
 
-#: src/components/import_validation/job/JobSummary.tsx:95
+#: src/components/import_validation/job/JobSummary.tsx:97
 msgid "Checked"
 msgstr "Comprobadas"
 
@@ -4213,7 +4221,7 @@ msgstr "Contar los contactos que coincidirían con un árbol de segmento arbitra
 msgid "Count the contacts matching an arbitrary segment definition (also needs Segments read)"
 msgstr "Contar los contactos que coinciden con una definición de segmento arbitraria (también necesita lectura de Segmentos)"
 
-#: src/components/import_validation/job/JobSummary.tsx:135
+#: src/components/import_validation/job/JobSummary.tsx:161
 msgid "Counted in rejected"
 msgstr "Contadas en rechazadas"
 
@@ -5702,7 +5710,7 @@ msgstr "Arrastra para mover este bloque en el árbol"
 msgid "Drop files here to upload"
 msgstr "Suelta archivos aquí para subir"
 
-#: src/components/import_validation/job/JobSummary.tsx:146
+#: src/components/import_validation/job/JobSummary.tsx:172
 msgid "Dropped when the import was cancelled"
 msgstr "Descartadas al cancelar la importación"
 
@@ -6899,7 +6907,7 @@ msgstr "Salidas"
 msgid "Expand"
 msgstr "Expandir"
 
-#: src/components/import_validation/job/JobSummary.tsx:159
+#: src/components/import_validation/job/JobSummary.tsx:202
 msgid "Expected to finish by {at} ({timezone}), at the latest."
 msgstr "Se prevé que termine el {at} ({timezone}) como muy tarde."
 
@@ -7807,7 +7815,7 @@ msgstr "Corrige los campos resaltados antes de guardar"
 msgid "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
 msgstr "Corrige el Zap en Zapier y vuelve a habilitar este webhook para reanudar las entregas."
 
-#: src/components/import_validation/job/RejectsByReason.tsx:45
+#: src/components/import_validation/job/RejectsByReason.tsx:47
 msgid "fixable"
 msgstr "corregible"
 
@@ -9390,6 +9398,10 @@ msgstr "izquierda"
 msgid "Left"
 msgstr "Izquierda"
 
+#: src/components/import_validation/job/JobSummary.tsx:126
+msgid "Left alone"
+msgstr "Se dejaron como estaban"
+
 #: src/components/email_builder/blocks/MjGroupBlock.tsx:99
 #: src/components/email_builder/blocks/MjSectionBlock.tsx:137
 msgid "Left to Right"
@@ -9869,7 +9881,7 @@ msgstr "minúsculas"
 msgid "Magic code sent to your email"
 msgstr "Código mágico enviado a tu correo"
 
-#: src/components/import_validation/job/reasons.ts:60
+#: src/components/import_validation/job/reasons.ts:64
 msgid "Mailbox exists"
 msgstr "El buzón existe"
 
@@ -10416,7 +10428,7 @@ msgstr "Nombrar un espacio lo renombra en todos los sitios donde aparece: panele
 msgid "Needs these extra IAM permissions: ses:CreateTenant, ses:CreateTenantResourceAssociation, ses:GetTenant, ses:PutTenantSuppressionAttributes, ses:ListEmailIdentities. Add ses:ListTenants and ses:ListTenantResources for the pickers below, and ses:DeleteTenant plus ses:DeleteTenantResourceAssociation so the tenant is removed with the integration instead of billing forever."
 msgstr "Necesita estos permisos IAM adicionales: ses:CreateTenant, ses:CreateTenantResourceAssociation, ses:GetTenant, ses:PutTenantSuppressionAttributes, ses:ListEmailIdentities. Añade ses:ListTenants y ses:ListTenantResources para los selectores de abajo, y ses:DeleteTenant más ses:DeleteTenantResourceAssociation para que el tenant se elimine junto con la integración en lugar de facturar para siempre."
 
-#: src/components/import_validation/job/JobSummary.tsx:144
+#: src/components/import_validation/job/JobSummary.tsx:170
 msgid "Never checked"
 msgstr "Nunca comprobadas"
 
@@ -11102,7 +11114,7 @@ msgstr "Normal"
 msgid "Not a valid email address"
 msgstr "No es una dirección de correo válida"
 
-#: src/components/import_validation/job/JobSummary.tsx:124
+#: src/components/import_validation/job/JobSummary.tsx:150
 msgid "Not added to any list"
 msgstr "No se añadieron a ninguna lista"
 
@@ -11110,7 +11122,7 @@ msgstr "No se añadieron a ninguna lista"
 msgid "Not all visitors come with the same intent. This rate should be interpreted with caution as it includes all traffic regardless of purpose."
 msgstr "No todos los visitantes llegan con la misma intención. Esta tasa debe interpretarse con cautela, ya que incluye todo el tráfico sea cual sea su propósito."
 
-#: src/components/import_validation/job/reasons.ts:66
+#: src/components/import_validation/job/reasons.ts:70
 msgid "Not answered yet; it is asked once more later"
 msgstr "Aún sin respuesta; se volverá a consultar más tarde"
 
@@ -11121,7 +11133,7 @@ msgstr "No asignado"
 
 #: src/components/import_validation/ImportsTab.tsx:271
 #: src/components/import_validation/ImportsTab.tsx:418
-#: src/components/import_validation/job/JobSummary.tsx:109
+#: src/components/import_validation/job/JobSummary.tsx:111
 msgid "Not checked"
 msgstr "Sin comprobar"
 
@@ -11203,6 +11215,14 @@ msgstr "No resuelto"
 msgid "Not set"
 msgstr "No establecido"
 
+#: src/components/import_validation/job/JobSummary.tsx:138
+msgid "Not to be mailed"
+msgstr "No se les debe escribir"
+
+#: src/components/import_validation/job/reasons.ts:36
+msgid "Not to be mailed (unsubscribed, complained or bounced)"
+msgstr "No se les debe escribir (baja, queja o rebote)"
+
 #: src/components/settings/GeneralSettings.tsx:213
 msgid "Not tracked"
 msgstr "Sin seguimiento"
@@ -11235,7 +11255,7 @@ msgstr "Todavía no se ha comprobado nada."
 msgid "Nothing has been recorded over the last 24 hours. Check that this snippet is still installed on your website."
 msgstr "No se ha registrado nada en las últimas 24 horas. Comprueba que este fragmento sigue instalado en tu sitio web."
 
-#: src/components/import_validation/job/RejectsByReason.tsx:34
+#: src/components/import_validation/job/RejectsByReason.tsx:36
 msgid "Nothing has been rejected."
 msgstr "No se ha rechazado nada."
 
@@ -11818,7 +11838,7 @@ msgstr "Las particiones ya reescritas conservan sus nuevos valores."
 
 #: src/components/import_validation/ImportsTab.tsx:268
 #: src/components/import_validation/ImportsTab.tsx:414
-#: src/components/import_validation/job/JobSummary.tsx:86
+#: src/components/import_validation/job/JobSummary.tsx:88
 msgid "Passed"
 msgstr "Aprobadas"
 
@@ -11830,11 +11850,11 @@ msgstr "Aprobada · arriesgada"
 msgid "Passed · safe"
 msgstr "Aprobada · segura"
 
-#: src/components/import_validation/job/JobSummary.tsx:86
+#: src/components/import_validation/job/JobSummary.tsx:88
 msgid "Passed (inserted)"
 msgstr "Aprobadas (insertadas)"
 
-#: src/components/import_validation/job/JobSummary.tsx:102
+#: src/components/import_validation/job/JobSummary.tsx:104
 msgid "Passed without a probe"
 msgstr "Pasaron sin sonda"
 
@@ -12690,14 +12710,14 @@ msgstr "Procesamiento pausado"
 msgid "Processing was stopped before completion."
 msgstr "El procesamiento se detuvo antes de completarse."
 
-#: src/components/import_validation/job/JobSummary.tsx:177
+#: src/components/import_validation/job/JobSummary.tsx:220
 #: src/pages/BroadcastsPage.tsx:578
 msgid "Progress"
 msgstr "Progreso"
 
 #: src/components/import_validation/ImportsTab.tsx:143
 #: src/components/import_validation/ImportsTab.tsx:394
-#: src/components/import_validation/job/JobSummary.tsx:192
+#: src/components/import_validation/job/JobSummary.tsx:235
 msgid "Progress of {name}"
 msgstr "Progreso de {name}"
 
@@ -13277,14 +13297,14 @@ msgstr "Rechazar direcciones de correo desechables"
 
 #: src/components/import_validation/ImportsTab.tsx:269
 #: src/components/import_validation/ImportsTab.tsx:415
-#: src/components/import_validation/job/JobSummary.tsx:97
-#: src/components/import_validation/job/JobSummary.tsx:121
+#: src/components/import_validation/job/JobSummary.tsx:99
+#: src/components/import_validation/job/JobSummary.tsx:147
 #: src/components/import_validation/job/LiveFeed.tsx:36
 #: src/components/import_validation/job/LiveFeed.tsx:106
 msgid "Rejected"
 msgstr "Rechazadas"
 
-#: src/components/import_validation/job/RejectsByReason.tsx:26
+#: src/components/import_validation/job/RejectsByReason.tsx:28
 msgid "Rejects by reason"
 msgstr "Rechazadas por motivo"
 
@@ -15169,8 +15189,8 @@ msgstr "Tamaño"
 msgid "Skipped"
 msgstr "Omitido"
 
-#: src/components/import_validation/job/JobSummary.tsx:99
-#: src/components/import_validation/job/JobSummary.tsx:102
+#: src/components/import_validation/job/JobSummary.tsx:101
+#: src/components/import_validation/job/JobSummary.tsx:104
 msgid "Skipped (already delivered)"
 msgstr "Omitidas (ya entregadas)"
 
@@ -15444,7 +15464,7 @@ msgstr "Etapa"
 
 #: src/components/import_validation/ImportsTab.tsx:267
 #: src/components/import_validation/ImportsTab.tsx:413
-#: src/components/import_validation/job/JobSummary.tsx:93
+#: src/components/import_validation/job/JobSummary.tsx:95
 msgid "Staged"
 msgstr "Preparadas"
 
@@ -15815,6 +15835,10 @@ msgstr "Idiomas admitidos"
 #: src/components/transactional/ApiCommandModal.tsx:627
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Soporta reply_to, cc, bcc y adjuntos"
+
+#: src/components/import_validation/job/JobSummary.tsx:135
+msgid "Suppressed"
+msgstr "Suprimidas"
 
 #: src/pages/DeliverabilityPage.tsx:255
 msgid "Suppressed contacts"
@@ -16521,7 +16545,7 @@ msgstr "El máximo de correos que este dominio puede enviar en cualquier períod
 #~ msgid "The name {prefix} is already taken on this Notifuse installation. Please pick another one."
 #~ msgstr "El nombre {prefix} ya está en uso en esta instalación de Notifuse. Elige otro."
 
-#: src/components/import_validation/job/JobSummary.tsx:163
+#: src/components/import_validation/job/JobSummary.tsx:206
 msgid "The next check can start at {at} ({timezone})."
 msgstr "La próxima comprobación puede empezar el {at} ({timezone})."
 
@@ -16755,9 +16779,17 @@ msgstr "Estos contactos se suscribirán a la lista seleccionada (estado: activo)
 msgid "These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign."
 msgstr "Estos parámetros se añaden automáticamente a la URL del envío masivo. Son usados por herramientas de analíticas web para analizar el rendimiento de tu campaña."
 
-#: src/components/import_validation/job/JobSummary.tsx:224
+#: src/components/import_validation/job/JobSummary.tsx:191
+msgid "These people must not be mailed again: they unsubscribed, complained or bounced. They were refused before any check."
+msgstr "A estas personas no se les debe volver a escribir: se dieron de baja, se quejaron o sus correos rebotaron. Se rechazaron antes de cualquier comprobación."
+
+#: src/components/import_validation/job/JobSummary.tsx:182
 msgid "These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked \"not checked\", and they are not counted as passed."
 msgstr "Estas personas usan un proveedor de correo cuyos buzones no se pueden comprobar. Se añaden a la lista y se marcan como «sin comprobar», y no se cuentan como aprobadas."
+
+#: src/components/import_validation/job/JobSummary.tsx:186
+msgid "These people were already contacts. They were left alone: not checked, not changed and not added."
+msgstr "Estas personas ya eran contactos. Se dejaron como estaban: sin comprobar, sin cambiar y sin añadir."
 
 #: src/components/import_validation/DuplicateNotices.tsx:91
 msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
@@ -17794,7 +17826,7 @@ msgstr "desconocida"
 msgid "Unknown"
 msgstr "Desconocido"
 
-#: src/components/import_validation/job/JobSummary.tsx:132
+#: src/components/import_validation/job/JobSummary.tsx:158
 #: src/components/import_validation/job/reasons.ts:22
 msgid "Unknown after one retry"
 msgstr "Desconocidas tras un reintento"
@@ -17839,7 +17871,7 @@ msgstr "Remitente desconocido"
 msgid "Unknown status"
 msgstr "Estado desconocido"
 
-#: src/components/import_validation/job/JobSummary.tsx:98
+#: src/components/import_validation/job/JobSummary.tsx:100
 msgid "Unknown, retrying"
 msgstr "Desconocidas, reintentando"
 
