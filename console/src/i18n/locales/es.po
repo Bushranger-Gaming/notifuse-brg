@@ -3828,10 +3828,6 @@ msgstr "Verificar"
 msgid "Check for Updates"
 msgstr "Buscar actualizaciones"
 
-#: src/components/contacts/EmailCheck.tsx:91
-msgid "Checked {checkedAt}"
-msgstr "Comprobado {checkedAt}"
-
 #: src/components/email_builder/ui/BlockToolbar.tsx:249
 msgid "Choose a saved block to update"
 msgstr "Elige un bloque guardado para actualizar"
@@ -21690,3 +21686,55 @@ msgstr "Para comprobarlas, importa el archivo de nuevo y elige «Actualizarlas»
 #: src/components/import_validation/MatchColumns.tsx:86
 msgid "Goes to for the column {name}"
 msgstr "Campo de destino de la columna {name}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Checked {checkedAt}, by: {source}"
+msgstr "Comprobado {checkedAt}, por: {source}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Checked {date}: {result}"
+msgstr "Comprobado el {date}: {result}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Yahoo can't be checked"
+msgstr "Yahoo no se puede comprobar"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "AOL can't be checked"
+msgstr "AOL no se puede comprobar"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Microsoft gave no answer"
+msgstr "Microsoft no respondió"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server gave no answer"
+msgstr "el servidor de correo no respondió"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox works"
+msgstr "el buzón funciona"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "an email was delivered to it before"
+msgstr "ya se le entregó un correo antes"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the address is valid"
+msgstr "la dirección es válida"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox doesn't exist"
+msgstr "el buzón no existe"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is full"
+msgstr "el buzón está lleno"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server accepts every address, so we can't be sure"
+msgstr "el servidor de correo acepta todas las direcciones, así que no es seguro"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is switched off"
+msgstr "el buzón está desactivado"

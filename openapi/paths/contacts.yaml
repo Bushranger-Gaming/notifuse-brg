@@ -483,6 +483,105 @@
             schema:
               $ref: '../components/schemas/common.yaml#/ErrorResponse'
 
+/api/contacts.setEmailChecks:
+  post:
+    summary: Store results of a mailbox check
+    description: |
+      Stores the results of a mailbox check that ran outside this server on the contacts they are about. Only the four
+      `email_check_*` fields change, not even `updated_at`: no timeline entry, no automation, no segment run and no
+      webhook comes from it. An address that is no contact is counted and skipped.
+
+      Of two results the newer one stays. What the rules of an import said gives way whatever its date, because they never
+      asked the mailbox. A result written by a suppression stays. `unchecked` (the check got no answer) is only stored
+      where no result is.
+
+      For a workspace owner or an API key with write access to contacts.
+    operationId: setEmailChecks
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - workspace_id
+              - checks
+            properties:
+              workspace_id:
+                type: string
+                example: ws_1234567890
+              checks:
+                type: array
+                minItems: 1
+                maxItems: 500
+                items:
+                  type: object
+                  required:
+                    - email
+                    - status
+                    - checked_at
+                  properties:
+                    email:
+                      type: string
+                      format: email
+                      example: user@example.com
+                    status:
+                      type: string
+                      enum:
+                        - valid
+                        - risky
+                        - invalid
+                        - unchecked
+                      example: invalid
+                    reason:
+                      type: string
+                      pattern: '^[a-z0-9_]{1,64}$'
+                      description: A code such as `mailbox_missing`, `full_mailbox`, `accepts_all` or `no_answer`. Required unless the status is `valid`, which has none.
+                      example: full_mailbox
+                    checked_at:
+                      type: string
+                      format: date-time
+                      description: When the mailbox was asked. Not in the future.
+                      example: '2026-12-12T03:00:00Z'
+    responses:
+      '200':
+        description: What became of the results
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                checks:
+                  type: integer
+                  description: How many different addresses the call named.
+                  example: 500
+                updated:
+                  type: integer
+                  description: How many contacts took their result.
+                  example: 496
+                unknown:
+                  type: integer
+                  description: How many addresses are no contact.
+                  example: 3
+      '400':
+        description: Bad request - validation failed
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+            examples:
+              noReason:
+                value:
+                  error: a reason code is required at position 2 (small letters, digits and _)
+      '403':
+        description: Forbidden - neither a workspace owner nor an API key, or no write access to contacts
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
 /api/contacts.delete:
   post:
     summary: Delete a contact

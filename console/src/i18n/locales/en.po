@@ -3828,10 +3828,6 @@ msgstr "Check"
 msgid "Check for Updates"
 msgstr "Check for Updates"
 
-#: src/components/contacts/EmailCheck.tsx:91
-msgid "Checked {checkedAt}"
-msgstr "Checked {checkedAt}"
-
 #: src/components/email_builder/ui/BlockToolbar.tsx:249
 msgid "Choose a saved block to update"
 msgstr "Choose a saved block to update"
@@ -21690,3 +21686,55 @@ msgstr "To check them, import the file again and choose Update them."
 #: src/components/import_validation/MatchColumns.tsx:86
 msgid "Goes to for the column {name}"
 msgstr "Goes to for the column {name}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Checked {checkedAt}, by: {source}"
+msgstr "Checked {checkedAt}, by: {source}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Checked {date}: {result}"
+msgstr "Checked {date}: {result}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Yahoo can't be checked"
+msgstr "Yahoo can't be checked"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "AOL can't be checked"
+msgstr "AOL can't be checked"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Microsoft gave no answer"
+msgstr "Microsoft gave no answer"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server gave no answer"
+msgstr "the mail server gave no answer"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox works"
+msgstr "mailbox works"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "an email was delivered to it before"
+msgstr "an email was delivered to it before"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the address is valid"
+msgstr "the address is valid"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox doesn't exist"
+msgstr "mailbox doesn't exist"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is full"
+msgstr "mailbox is full"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server accepts every address, so we can't be sure"
+msgstr "the mail server accepts every address, so we can't be sure"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is switched off"
+msgstr "mailbox is switched off"
