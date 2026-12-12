@@ -530,8 +530,8 @@ func testBroadcastEmailProvider(t *testing.T, client *testutil.APIClient, factor
 		// Verify SMTP settings
 		assert.Contains(t, emailProvider, "smtp")
 		smtpSettings := emailProvider["smtp"].(map[string]interface{})
-		assert.Equal(t, "localhost", smtpSettings["host"])
-		assert.Equal(t, float64(1025), smtpSettings["port"]) // JSON numbers are floats
+		assert.Equal(t, testutil.TestSMTPHost(), smtpSettings["host"])
+		assert.Equal(t, float64(testutil.TestSMTPPort()), smtpSettings["port"]) // JSON numbers are floats
 		assert.False(t, smtpSettings["use_tls"].(bool))
 
 		// Verify senders
