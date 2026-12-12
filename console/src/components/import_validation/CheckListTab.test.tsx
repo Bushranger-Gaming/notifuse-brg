@@ -23,12 +23,15 @@ vi.mock('../../services/api/emailValidation', () => ({
   listEmailValidationJobs: async () => [checkJob()],
   downloadEmailValidationReport: vi.fn()
 }))
+vi.mock('../../services/api/emailValidationJob', () => ({
+  getEmailValidationJob: async () => jobPoll(),
+  getEmailValidationFeed: vi.fn(),
+  actOnEmailValidationJob: vi.fn()
+}))
 vi.mock('../../services/api/emailValidationChecks', () => ({
   checkEmailList: vi.fn(),
-  getEmailValidationJob: async () => jobPoll(),
   listEmailValidationJobRows: async () => ({ rows: [], next_after_id: 0 }),
-  getEmailValidationTotals: vi.fn(),
-  changeEmailValidationJob: vi.fn()
+  getEmailValidationTotals: vi.fn()
 }))
 vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
 

@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button, Popconfirm, Segmented, Skeleton, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { ArrowLeft, Clock, Info } from 'lucide-react'
 import type { EmailValidationJob } from '../../services/api/emailValidation'
-import { changeEmailValidationJob } from '../../services/api/emailValidationChecks'
+import type { EmailValidationJobAction } from '../../services/api/emailValidationJob'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
-import { formatCount, formatPercent } from '../../lib/format'
+import { formatCount } from '../../lib/format'
 import { Notice } from './Notice'
 import { Card, CountsBar, Figure, SettingsLink } from './CheckParts'
+import { SEGMENT } from './job/feedLook'
 import { CheckRowsTable } from './CheckRowsTable'
-import { checkFigures, rejectLines, type RowFilter } from './checkDisplay'
-import { checkQueryKeys, useCheckJob } from './checkHooks'
-import { useCheckStatusLabel, useReasonWords } from './checkWords'
+import type { RowFilter } from './checkDisplay'
+import { checkQueryKeys } from './checkHooks'
+import { useCheckStatusLabel } from './checkWords'
 import { useReportDownload } from './useReportDownload'
-import { isActive, jobProgressPercent, jobStatus, nextCheckAt, startedByName, type JobStatusKind } from './jobDisplay'
+import { RejectsByReason } from './job/RejectsByReason'
+import { useJobAction, useJobStatus } from './job/jobHooks'
+import { jobControls, jobEstimate, jobFigures, rejectLines } from './job/jobPage'
+import { isActive, jobProgressPercent, jobStatus, startedByName, type JobStatusKind } from './jobDisplay'
 import { formatDayAndClock } from './time'
 
 const CHIP: Record<JobStatusKind, string> = {
@@ -105,7 +109,8 @@ function WaitingNotice({
         </Notice>
       )
     case 'daily_cap': {
-      const resets = job.eta?.cap_resets_at ? formatDayAndClock(job.eta.cap_resets_at, timezone) : ''
+      const capResetsAt = jobEstimate(job).capResetsAt
+      const resets = capResetsAt ? formatDayAndClock(capResetsAt, timezone) : ''
       return (
         <Notice tone="info" title={t`The daily limit is reached`} data-testid="check-waiting">
           {resets
@@ -115,7 +120,7 @@ function WaitingNotice({
       )
     }
     case 'queued': {
-      const ahead = job.eta?.rows_ahead ?? 0
+      const ahead = jobEstimate(job).rowsAhead
       return (
         <Notice tone="info" title={t`Queued behind earlier work`} data-testid="check-waiting">
           {ahead > 0
@@ -138,8 +143,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
   const queryClient = useQueryClient()
   const timezone = useWorkspaceTimezone(workspaceId)
   const statusLabel = useCheckStatusLabel()
-  const reasonWords = useReasonWords()
-  const { data, isLoading, isError, error, refetch } = useCheckJob(workspaceId, jobId)
+  const { data, isLoading, isError, error, refetch } = useJobStatus(workspaceId, jobId)
   const { busy, download } = useReportDownload(workspaceId)
   const [filter, setFilter] = useState<RowFilter>('all')
   const [asked, setAsked] = useState(false)
@@ -163,19 +167,15 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
     wasActive.current = active
   }, [active, job, jobId, queryClient, workspaceId])
 
-  const act = useMutation({
-    mutationFn: (action: 'pause' | 'resume' | 'cancel') => changeEmailValidationJob(action, workspaceId, jobId),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: checkQueryKeys.job(workspaceId, jobId) }),
-        queryClient.invalidateQueries({ queryKey: checkQueryKeys.jobs(workspaceId) })
-      ])
-    },
-    onError: async (failure) => {
-      message.error(failure instanceof Error ? failure.message : t`The check could not be changed`)
-      await queryClient.invalidateQueries({ queryKey: checkQueryKeys.job(workspaceId, jobId) })
-    }
-  })
+  // Pause, resume and cancel are part 2's call and hook: the job is read again whatever the server answers. The list
+  // of earlier checks changes with it.
+  const action = useJobAction(workspaceId, jobId)
+  const act = (which: EmailValidationJobAction) =>
+    action.mutate(which, {
+      onError: (failure) => message.error(failure instanceof Error ? failure.message : t`The check could not be changed`),
+      onSettled: () => void queryClient.invalidateQueries({ queryKey: checkQueryKeys.jobs(workspaceId) })
+    })
+  const acting = action.isPending ? action.variables : undefined
 
   if (isLoading) {
     return (
@@ -222,35 +222,35 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
           title={t`This is an import, not a check`}
           actions={
             <Link
-              to="/console/workspace/$workspaceId/contacts/import"
-              params={{ workspaceId }}
+              to="/console/workspace/$workspaceId/contacts/import/jobs/$jobId"
+              params={{ workspaceId, jobId }}
               className="text-sm leading-[22px] !font-normal !text-[#7763f1]"
+              data-testid="open-that-import"
             >
-              {t`Open Imports`}
+              {t`Open that import`}
             </Link>
           }
         >
-          {t`Imports are listed under Imports. Check a list only shows checks.`}
+          {t`Imports have their own page. Check a list only shows checks.`}
         </Notice>
       </div>
     )
   }
 
-  const figures = checkFigures(job.counts)
+  const figures = jobFigures(job)
+  const controls = jobControls(job)
   const status = jobStatus(job)
   const label = statusLabel(job)
   const percent = jobProgressPercent(job)
   const by = startedByName(job.created_by)
   const started = formatDayAndClock(job.created_at, timezone)
   const finished = job.finished_at ? formatDayAndClock(job.finished_at, timezone) : ''
-  const nextStart = nextCheckAt(job)
+  // What the server expects, and only that: part 2's estimate holds back a finish time the validator cannot keep, and
+  // the next check is shown for a check that waits, not for one that waits for the day to turn over.
+  const expected = jobEstimate(job)
+  const nextStart = status.kind === 'waiting' && status.reason !== 'daily_cap' ? expected.nextCheckAt : undefined
   const nextCheck = nextStart ? formatDayAndClock(nextStart, timezone) : ''
-  // The server's estimate of the finish assumes the validator works: with it off or not answering, or the
-  // check paused, there is no finish to name.
-  const noEstimate =
-    status.kind === 'paused' ||
-    (status.kind === 'waiting' && (status.reason === 'validator_off' || status.reason === 'validator_unreachable'))
-  const estimate = active && !noEstimate && job.eta?.finish_at ? formatDayAndClock(job.eta.finish_at, timezone) : ''
+  const estimate = active && expected.finishAt ? formatDayAndClock(expected.finishAt, timezone) : ''
   const name = job.name
   const startedLine = by ? t`Check of a list · started ${started} by ${by}` : t`Check of a list · started ${started}`
   const meta = finished ? `${startedLine} · ${t`finished ${finished}`}` : startedLine
@@ -258,15 +258,14 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
   const riskyText = formatCount(figures.risky)
   const totalText = formatCount(figures.total)
   const checkedText = formatCount(figures.checked)
-  const rejects = rejectLines(job.rejects)
-  const rejectedText = formatCount(figures.rejected)
+  const hasRejects = rejectLines(job).length > 0
 
   const filterOptions: Array<{ value: RowFilter; label: string }> = [
     { value: 'all', label: t`All` },
     { value: 'passed', label: t`Passed` },
     { value: 'rejected', label: t`Rejected` }
   ]
-  if (active || figures.waiting > 0) filterOptions.push({ value: 'waiting', label: t`Waiting` })
+  if (active || figures.undecided > 0) filterOptions.push({ value: 'waiting', label: t`Waiting` })
   if (figures.cancelled > 0) filterOptions.push({ value: 'cancelled', label: t`Cancelled` })
   const shownFilter = filterOptions.some((option) => option.value === filter) ? filter : 'all'
   // A running check does not re-read its rows on a timer: they are read when the person asks.
@@ -320,19 +319,19 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {job.state === 'running' && status.kind !== 'paused' ? (
-              <Button loading={act.isPending && act.variables === 'pause'} onClick={() => act.mutate('pause')}>
+            {controls.pause ? (
+              <Button loading={acting === 'pause'} onClick={() => act('pause')}>
                 {t`Pause`}
               </Button>
             ) : null}
-            {active ? (
+            {controls.cancel ? (
               <Popconfirm
                 title={t`Cancel this check?`}
                 description={t`Addresses not checked yet will never be checked. The results so far and the report stay.`}
                 okText={t`Cancel check`}
                 cancelText={t`Keep running`}
                 okButtonProps={{ danger: true }}
-                onConfirm={() => act.mutate('cancel')}
+                onConfirm={() => act('cancel')}
               >
                 <Button data-testid="cancel-check">{t`Cancel check`}</Button>
               </Popconfirm>
@@ -371,8 +370,8 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
         job={job}
         workspaceId={workspaceId}
         timezone={timezone}
-        onResume={() => act.mutate('resume')}
-        resuming={act.isPending && act.variables === 'resume'}
+        onResume={() => act('resume')}
+        resuming={acting === 'resume'}
       />
 
       <Card testId="check-counts">
@@ -384,21 +383,21 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
           </h3>
           <span className="text-sm leading-[22px] text-[#5f6775]">{percent}%</span>
         </div>
-        <CountsBar counts={job.counts} percent={percent} label={t`Progress of ${name}`} />
+        <CountsBar figures={figures} percent={percent} label={t`Progress of ${name}`} />
         <div className="grid grid-cols-2 gap-x-4 gap-y-4 md:grid-cols-3 xl:grid-cols-6">
           <Figure label={t`Addresses`} value={formatCount(figures.total)} testId="figure-total" />
           <Figure
             label={t`Passed`}
             value={formatCount(figures.passed)}
             sub={t`${safeText} safe · ${riskyText} risky`}
-            dot="bg-[#52c41a]"
+            dot={SEGMENT.passed}
             testId="figure-passed"
           />
           <Figure
-            label={t`Already delivered`}
-            value={formatCount(figures.delivered)}
-            sub={t`Passed without a mailbox check`}
-            dot="bg-[#bfbfbf]"
+            label={t`Skipped (already delivered)`}
+            value={formatCount(figures.skipped)}
+            sub={t`Passed without a probe`}
+            dot={SEGMENT.skipped}
             testId="figure-delivered"
           />
           {figures.notChecked > 0 ? (
@@ -406,21 +405,39 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
               label={t`Not checked`}
               value={formatCount(figures.notChecked)}
               sub={t`Neither passed nor rejected`}
-              dot="bg-[#faad14]"
+              dot={SEGMENT.notChecked}
               testId="figure-not-checked"
+            />
+          ) : null}
+          {figures.alreadyInCrm > 0 ? (
+            <Figure
+              label={t`Already in CRM`}
+              value={formatCount(figures.alreadyInCrm)}
+              sub={t`Left alone`}
+              dot={SEGMENT.alreadyInCrm}
+              testId="figure-already-in-crm"
+            />
+          ) : null}
+          {figures.suppressed > 0 ? (
+            <Figure
+              label={t`Suppressed`}
+              value={formatCount(figures.suppressed)}
+              sub={t`Not to be mailed`}
+              dot={SEGMENT.suppressed}
+              testId="figure-suppressed"
             />
           ) : null}
           <Figure
             label={t`Rejected`}
             value={formatCount(figures.rejected)}
             sub={t`Would not be added`}
-            dot="bg-[#ff4d4f]"
+            dot={SEGMENT.rejected}
             testId="figure-rejected"
           />
-          {active && figures.waiting > 0 ? (
+          {active && figures.undecided > 0 ? (
             <Figure
               label={t`Still to check`}
-              value={formatCount(figures.waiting)}
+              value={formatCount(figures.undecided)}
               sub={t`Not decided yet`}
               dot="bg-[#1677ff]"
               testId="figure-waiting"
@@ -438,36 +455,12 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
 
       {/* Side by side only where the table keeps room for its reasons; below that the rejects come first, full width. */}
       <div className="flex flex-col gap-5 min-[1600px]:flex-row min-[1600px]:items-start">
-        {rejects.length > 0 ? (
+        {hasRejects ? (
           <Card
-            title={t`Rejects by reason`}
-            description={t`${rejectedText} of ${totalText} rejected`}
             testId="check-rejects"
             className="order-1 min-[1600px]:order-2 min-[1600px]:w-[340px] min-[1600px]:shrink-0"
           >
-            <ul className="!m-0 grid list-none grid-cols-1 gap-x-8 gap-y-3 p-0 md:grid-cols-2 min-[1600px]:grid-cols-1">
-              {rejects.map((line) => (
-                <li key={line.code} className="flex flex-col gap-1" data-testid="reject-line">
-                  <div className="flex items-baseline justify-between gap-3 text-xs leading-[18px]">
-                    <span className="flex items-center gap-2 text-[#1e1e1e]">
-                      {reasonWords(line.code)}
-                      {line.code === 'typo_domain' ? (
-                        <span className="rounded border border-solid border-[#d9d9d9] px-1.5 text-xs text-[#5f6775]">
-                          {t`fixable`}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="shrink-0 tabular-nums">
-                      <span className="font-semibold text-[#1e1e1e]">{formatCount(line.count)}</span>{' '}
-                      <span className="text-[#5f6775]">{formatPercent(line.percent)}</span>
-                    </span>
-                  </div>
-                  <div aria-hidden className="h-1 w-full rounded-sm bg-[#f0f0f0]">
-                    <div className="h-1 rounded-sm bg-[#ff4d4f]" style={{ width: `${line.percent}%` }} />
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <RejectsByReason job={job} figures={figures} active={active} />
           </Card>
         ) : null}
 

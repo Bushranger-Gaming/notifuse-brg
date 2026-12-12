@@ -298,13 +298,13 @@ describe('ValidationStatusTab: the last 30 days', () => {
 
     const lines = await screen.findAllByTestId('totals-reject-line')
     expect(lines.map((line) => line.textContent)).toEqual([
-      'Mailbox does not exist301 40%',
+      'The mailbox does not exist301 40%',
       'Not a valid email address138 18%',
       'Disposable email domain112 15%',
       'The domain cannot receive email76 10%',
-      'Shared role address47 6.3%',
-      'The domain looks like a typo44 5.9%',
-      'Unknown after one retry32 4.3%'
+      'Shared role address47 6%',
+      'The domain looks like a typo44 6%',
+      'Unknown after one retry32 4%'
     ])
   })
 

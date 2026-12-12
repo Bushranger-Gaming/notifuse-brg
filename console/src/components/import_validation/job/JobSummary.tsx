@@ -6,17 +6,8 @@ import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import { formatCount } from '../../../lib/format'
 import { jobProgressPercent, jobStatus } from '../jobDisplay'
 import { formatDayAndClock } from '../time'
-import { barSegments, jobEstimate, type BarKind, type JobFigures } from './jobPage'
-
-const SEGMENT: Record<BarKind, string> = {
-  passed: 'bg-[#52c41a]',
-  skipped: 'bg-[#bfbfbf]',
-  notChecked: 'bg-[#69b1ff]',
-  alreadyInCrm: 'bg-[#b37feb]',
-  suppressed: 'bg-[#ff85c0]',
-  rejected: 'bg-[#ff4d4f]',
-  retrying: 'bg-[#fa8c16]'
-}
+import { barSegments, jobEstimate, type JobFigures } from './jobPage'
+import { SEGMENT } from './feedLook'
 
 type Dot = 'passed' | 'rejected' | 'retrying' | 'skipped' | 'notChecked' | 'alreadyInCrm' | 'suppressed'
 

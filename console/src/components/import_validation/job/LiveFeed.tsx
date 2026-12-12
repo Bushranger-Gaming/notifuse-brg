@@ -6,56 +6,12 @@ import { useIsNarrow } from '../../../hooks/useIsNarrow'
 import { NO_DATA, formatCount } from '../../../lib/format'
 import { formatInTimezone } from '../../../lib/workspaceTimezone'
 import { Notice } from '../Notice'
-import { feedTone, filterFeed, type FeedFilter, type FeedTone } from './jobPage'
+import { feedTone, filterFeed, type FeedFilter } from './jobPage'
+import { DOT, useResultLabel, useStageLabel } from './feedLook'
 import { useFeedReason } from './reasons'
 
 /** How many entries show before "Show all": the design's screenful. */
 export const FEED_PREVIEW = 10
-
-const DOT: Record<FeedTone, string> = {
-  safe: 'bg-[#52c41a]',
-  risky: 'bg-[#52c41a]',
-  delivered: 'bg-[#bfbfbf]',
-  leftAlone: 'bg-[#b37feb]',
-  rejected: 'bg-[#ff4d4f]',
-  retry: 'bg-[#fa8c16]',
-  notChecked: 'bg-[#69b1ff]',
-  other: 'bg-[#bfbfbf]'
-}
-
-function useResultLabel() {
-  const { t } = useLingui()
-  return (row: EmailValidationRow): string => {
-    switch (feedTone(row)) {
-      case 'safe':
-        return t`Passed · safe`
-      case 'risky':
-        return t`Passed · risky`
-      case 'delivered':
-        return t`Skipped`
-      case 'leftAlone':
-        return t`Left alone`
-      case 'rejected':
-        return t`Rejected`
-      case 'retry':
-        return t`Unknown, retrying`
-      case 'notChecked':
-        return t`Added, not checked`
-      default:
-        return row.outcome === 'cancelled' ? t`Cancelled` : t`Waiting`
-    }
-  }
-}
-
-function useStageLabel() {
-  const { t } = useLingui()
-  return (row: EmailValidationRow): string => {
-    if (feedTone(row) === 'delivered') return t`Delivery history`
-    if (row.stage === 'probe') return t`Mailbox probe`
-    if (row.stage === 'rules') return t`Free rules`
-    return NO_DATA
-  }
-}
 
 interface LiveFeedProps {
   rows: readonly EmailValidationRow[] | undefined

@@ -5,15 +5,16 @@ import { useLingui } from '@lingui/react/macro'
 import { RefreshCw } from 'lucide-react'
 import type { EmailValidationStatusBlock } from '../../services/api/emailValidation'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
-import { formatCount, formatPercent } from '../../lib/format'
+import { formatCount } from '../../lib/format'
 import { Notice } from './Notice'
 import { Card, Figure, SettingsLink } from './CheckParts'
 import { StatusDot } from './ValidatorStatusChip'
 import { ProblemDetails } from './ProblemDetails'
 import { usePlainProblem } from './validatorProblem'
-import { blocklistVerdict, capacityPercent, rejectLines, type BlocklistVerdict } from './checkDisplay'
+import { blocklistVerdict, capacityPercent, type BlocklistVerdict } from './checkDisplay'
 import { useValidationTotals } from './checkHooks'
-import { useReasonWords } from './checkWords'
+import { rejectLines } from './job/jobPage'
+import { useReasonLabel } from './job/reasons'
 import { useValidatorStatus } from './hooks'
 import { validatorState } from './jobDisplay'
 import { formatClock, formatStarted, isSameDay } from './time'
@@ -279,7 +280,7 @@ function LastCard({
 
 function TotalsCard({ workspaceId }: { workspaceId: string }) {
   const { t } = useLingui()
-  const reasonWords = useReasonWords()
+  const reasonLabel = useReasonLabel()
   const { data: totals, isLoading, isError, error, refetch } = useValidationTotals(workspaceId)
   const days = totals?.days ?? 30
 
@@ -319,7 +320,8 @@ function TotalsCard({ workspaceId }: { workspaceId: string }) {
   const passed = totals.passed ?? safe + risky + delivered
   const notChecked = totals.not_checked ?? 0
   const rejected = totals.rejected ?? 0
-  const lines = rejectLines(totals.rejects_by_reason)
+  // The same list as the import page's: the 30 days are read as a job that only has counts.
+  const lines = rejectLines({ counts: { rejected }, rejects: totals.rejects_by_reason })
   const safeText = formatCount(safe)
   const riskyText = formatCount(risky)
   const deliveredText = formatCount(delivered)
@@ -357,14 +359,14 @@ function TotalsCard({ workspaceId }: { workspaceId: string }) {
                 {lines.map((line) => (
                   <li key={line.code} className="flex flex-col gap-1" data-testid="totals-reject-line">
                     <div className="flex items-baseline justify-between gap-3 text-xs leading-[18px]">
-                      <span className="text-[#1e1e1e]">{reasonWords(line.code)}</span>
+                      <span className="text-[#1e1e1e]">{reasonLabel(line.code) || line.code}</span>
                       <span className="shrink-0 tabular-nums">
                         <span className="font-semibold text-[#1e1e1e]">{formatCount(line.count)}</span>{' '}
-                        <span className="text-[#5f6775]">{formatPercent(line.percent)}</span>
+                        <span className="text-[#5f6775]">{line.share}%</span>
                       </span>
                     </div>
                     <div aria-hidden className="h-1 w-full rounded-sm bg-[#f0f0f0]">
-                      <div className="h-1 rounded-sm bg-[#ff4d4f]" style={{ width: `${line.percent}%` }} />
+                      <div className="h-1 rounded-sm bg-[#ff4d4f]" style={{ width: `${line.bar}%` }} />
                     </div>
                   </li>
                 ))}

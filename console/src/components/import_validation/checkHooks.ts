@@ -1,15 +1,13 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { listEmailValidationJobs, type EmailValidationJob } from '../../services/api/emailValidation'
 import {
-  getEmailValidationJob,
   getEmailValidationTotals,
   listEmailValidationJobRows,
-  type EmailValidationJobStatus,
   type EmailValidationRowsPage,
   type EmailValidationTotals
 } from '../../services/api/emailValidationChecks'
 import { FILTER_STATES, type RowFilter } from './checkDisplay'
-import { HISTORY_LIMIT, POLL_MS, pollInterval, usePageVisible } from './hooks'
+import { HISTORY_LIMIT, pollInterval, usePageVisible } from './hooks'
 
 /** How many rows one page of the results holds. */
 export const ROWS_PAGE = 100
@@ -19,7 +17,6 @@ export const TOTALS_DAYS = 30
 
 export const checkQueryKeys = {
   jobs: (workspaceId: string) => ['email-validation-jobs', workspaceId, 'check'] as const,
-  job: (workspaceId: string, jobId: string) => ['email-validation-job', workspaceId, jobId] as const,
   // The rows carry addresses: their key is the job and the filter, never an address.
   rows: (workspaceId: string, jobId: string) => ['email-validation-rows', workspaceId, jobId] as const,
   totals: (workspaceId: string) => ['email-validation-totals', workspaceId, TOTALS_DAYS] as const
@@ -35,22 +32,6 @@ export function useCheckJobs(workspaceId: string) {
     queryKey: checkQueryKeys.jobs(workspaceId),
     queryFn: () => listEmailValidationJobs(workspaceId, { kind: 'check', limit: HISTORY_LIMIT }),
     refetchInterval: (query) => pollInterval(query.state.data, visible),
-    refetchIntervalInBackground: false,
-    refetchOnMount: 'always',
-    retry: false
-  })
-}
-
-/**
- * One check: its counters, state and the server's estimate. The one small call that is repeated,
- * about every 5 s, only while the check runs and the tab is on screen.
- */
-export function useCheckJob(workspaceId: string, jobId: string) {
-  const visible = usePageVisible()
-  return useQuery<EmailValidationJobStatus>({
-    queryKey: checkQueryKeys.job(workspaceId, jobId),
-    queryFn: () => getEmailValidationJob(workspaceId, jobId),
-    refetchInterval: (query) => (visible && query.state.data?.job.state === 'running' ? POLL_MS : false),
     refetchIntervalInBackground: false,
     refetchOnMount: 'always',
     retry: false

@@ -7,13 +7,7 @@ vi.mock('./client', () => ({
 
 import { api } from './client'
 import { listEmailValidationJobs } from './emailValidation'
-import {
-  changeEmailValidationJob,
-  checkEmailList,
-  getEmailValidationJob,
-  getEmailValidationTotals,
-  listEmailValidationJobRows
-} from './emailValidationChecks'
+import { checkEmailList, getEmailValidationTotals, listEmailValidationJobRows } from './emailValidationChecks'
 
 describe('the calls of Check a list and Validation status', () => {
   beforeEach(() => {
@@ -30,14 +24,6 @@ describe('the calls of Check a list and Validation status', () => {
       csv: 'a@example.test\nb@example.test',
       dry_run: true
     })
-  })
-
-  it('reads one job with only its two ids in the address', async () => {
-    const poll = { job: { id: 'j1' }, validator: {} }
-    vi.mocked(api.get).mockResolvedValue(poll)
-
-    await expect(getEmailValidationJob('ws 1', 'j1')).resolves.toBe(poll)
-    expect(api.get).toHaveBeenCalledWith('/api/emailValidation.job?workspace_id=ws+1&job_id=j1')
   })
 
   it('pages the rows with the cursor, the size and the states it was asked for', async () => {
@@ -73,16 +59,5 @@ describe('the calls of Check a list and Validation status', () => {
     expect(api.get).toHaveBeenCalledWith('/api/emailValidation.totals?workspace_id=ws1&days=30')
     await getEmailValidationTotals('ws1')
     expect(api.get).toHaveBeenLastCalledWith('/api/emailValidation.totals?workspace_id=ws1')
-  })
-
-  it('pauses, resumes and cancels a job through its own route', async () => {
-    vi.mocked(api.post).mockResolvedValue({ success: true })
-
-    await changeEmailValidationJob('cancel', 'ws1', 'j1')
-    expect(api.post).toHaveBeenLastCalledWith('/api/emailValidation.cancelJob', { workspace_id: 'ws1', job_id: 'j1' })
-    await changeEmailValidationJob('pause', 'ws1', 'j1')
-    expect(api.post).toHaveBeenLastCalledWith('/api/emailValidation.pauseJob', { workspace_id: 'ws1', job_id: 'j1' })
-    await changeEmailValidationJob('resume', 'ws1', 'j1')
-    expect(api.post).toHaveBeenLastCalledWith('/api/emailValidation.resumeJob', { workspace_id: 'ws1', job_id: 'j1' })
   })
 })

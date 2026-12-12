@@ -3,10 +3,9 @@ import { act, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { POLL_MS } from './hooks'
-import { ROWS_PAGE, useCheckJob, useCheckJobs, useCheckRows, useValidationTotals } from './checkHooks'
-import { checkJob, jobPoll, row, runningCheck, totals } from './checkFixtures'
+import { ROWS_PAGE, useCheckJobs, useCheckRows, useValidationTotals } from './checkHooks'
+import { checkJob, row, runningCheck, totals } from './checkFixtures'
 
-const getJob = vi.fn()
 const listJobs = vi.fn()
 const listRows = vi.fn()
 const getTotals = vi.fn()
@@ -16,7 +15,6 @@ vi.mock('../../services/api/emailValidation', () => ({
   getEmailValidationStatus: vi.fn()
 }))
 vi.mock('../../services/api/emailValidationChecks', () => ({
-  getEmailValidationJob: (...args: unknown[]) => getJob(...args),
   listEmailValidationJobRows: (...args: unknown[]) => listRows(...args),
   getEmailValidationTotals: (...args: unknown[]) => getTotals(...args)
 }))
@@ -41,7 +39,6 @@ async function advance(ms: number) {
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  getJob.mockReset()
   listJobs.mockReset()
   listRows.mockReset()
   getTotals.mockReset()
@@ -50,81 +47,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   setHidden(false)
-})
-
-describe('useCheckJob', () => {
-  it('reads the one small status of the check, with only its two ids', async () => {
-    getJob.mockResolvedValue(jobPoll())
-    const { result } = renderHook(() => useCheckJob('ws1', 'check-1'), { wrapper: wrapper() })
-    await vi.waitFor(() => expect(result.current.data?.job.id).toBe('check-1'))
-
-    expect(getJob).toHaveBeenCalledTimes(1)
-    expect(getJob).toHaveBeenCalledWith('ws1', 'check-1')
-  })
-
-  it('reads again every five seconds while the check runs, and stops once it has ended', async () => {
-    getJob.mockResolvedValueOnce(jobPoll({}, runningCheck()))
-    getJob.mockResolvedValueOnce(jobPoll({}, runningCheck()))
-    getJob.mockResolvedValue(jobPoll({ state: 'finished' }, runningCheck()))
-    const { result } = renderHook(() => useCheckJob('ws1', 'check-run'), { wrapper: wrapper() })
-    await vi.waitFor(() => expect(result.current.data?.job.state).toBe('running'))
-    expect(getJob).toHaveBeenCalledTimes(1)
-
-    await advance(POLL_MS)
-    expect(getJob).toHaveBeenCalledTimes(2)
-    await advance(POLL_MS)
-    expect(getJob).toHaveBeenCalledTimes(3)
-    await vi.waitFor(() => expect(result.current.data?.job.state).toBe('finished'))
-
-    await advance(POLL_MS * 6)
-    expect(getJob).toHaveBeenCalledTimes(3)
-  })
-
-  it('counts a running check that is waiting as running: it can go on by itself', async () => {
-    getJob.mockResolvedValue(jobPoll({ waiting_reason: 'daily_cap' }, runningCheck()))
-    const { result } = renderHook(() => useCheckJob('ws1', 'check-run'), { wrapper: wrapper() })
-    await vi.waitFor(() => expect(result.current.data).toBeDefined())
-    const first = getJob.mock.calls.length
-
-    await advance(POLL_MS)
-    expect(getJob.mock.calls.length).toBeGreaterThan(first)
-  })
-
-  it('does not read a check that is paused, cancelled or finished on a timer', async () => {
-    for (const state of ['paused', 'cancelled', 'finished'] as const) {
-      getJob.mockReset()
-      getJob.mockResolvedValue(jobPoll({ state }, runningCheck()))
-      const { result, unmount } = renderHook(() => useCheckJob('ws1', 'check-run'), { wrapper: wrapper() })
-      await vi.waitFor(() => expect(result.current.data?.job.state).toBe(state))
-      await advance(POLL_MS * 4)
-      expect(getJob).toHaveBeenCalledTimes(1)
-      unmount()
-    }
-  })
-
-  it('does not read while the tab is hidden, and reads again when it is back', async () => {
-    getJob.mockResolvedValue(jobPoll({}, runningCheck()))
-    const { result } = renderHook(() => useCheckJob('ws1', 'check-run'), { wrapper: wrapper() })
-    await vi.waitFor(() => expect(result.current.data).toBeDefined())
-    const afterFirst = getJob.mock.calls.length
-
-    act(() => setHidden(true))
-    await advance(POLL_MS * 4)
-    expect(getJob).toHaveBeenCalledTimes(afterFirst)
-
-    act(() => setHidden(false))
-    await advance(POLL_MS)
-    expect(getJob.mock.calls.length).toBeGreaterThan(afterFirst)
-  })
-
-  it('hands a failure to the caller, with the status the server gave', async () => {
-    getJob.mockRejectedValue(Object.assign(new Error('Job not found'), { status: 404 }))
-    const { result } = renderHook(() => useCheckJob('ws1', 'missing'), { wrapper: wrapper() })
-    await vi.waitFor(() => expect(result.current.isError).toBe(true))
-
-    expect((result.current.error as { status?: number }).status).toBe(404)
-    expect(getJob).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('useCheckJobs', () => {

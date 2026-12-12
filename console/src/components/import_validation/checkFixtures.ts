@@ -1,9 +1,6 @@
 import type { EmailValidationJob, EmailValidationStageResult } from '../../services/api/emailValidation'
-import type {
-  EmailValidationJobStatus,
-  EmailValidationRow,
-  EmailValidationTotals
-} from '../../services/api/emailValidationChecks'
+import type { EmailValidationJobStatus, EmailValidationRow } from '../../services/api/emailValidationJob'
+import type { EmailValidationTotals } from '../../services/api/emailValidationChecks'
 import { counts, job, status } from './fixtures'
 
 /** A check as the server serves it. Only made-up names: a check's job carries no address. */
@@ -114,15 +111,15 @@ export function sampleRows(): EmailValidationRow[] {
       row: 6,
       email: 'qa+yahoo0006@example.test',
       state: 'passed',
-      outcome: 'not_checked',
+      outcome: 'passed',
       result: 'not_checked',
       reason_code: 'not_checked',
       reason: 'The validator cannot judge this provider',
       stage: 'rules'
     }),
-    row({ id: 7, row: 7, email: 'qa+wait0007@example.test', state: 'waiting', outcome: 'pending', result: undefined, checked_at: undefined }),
+    row({ id: 7, row: 7, email: 'qa+wait0007@example.test', state: 'waiting', outcome: 'pending', result: undefined, stage: undefined, checked_at: undefined }),
     row({ id: 8, row: 8, email: 'qa+retry0008@example.test', state: 'retry', outcome: 'pending', result: undefined, attempts: 1 }),
-    row({ id: 9, row: 9, email: 'qa+gone0009@example.test', state: 'cancelled', outcome: 'cancelled', result: undefined, checked_at: undefined })
+    row({ id: 9, row: 9, email: 'qa+gone0009@example.test', state: 'cancelled', outcome: 'cancelled', result: undefined, stage: undefined, checked_at: undefined })
   ]
 }
 

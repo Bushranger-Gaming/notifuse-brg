@@ -1,15 +1,17 @@
 import { Button, Empty, Skeleton } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
-import type { EmailValidationRow } from '../../services/api/emailValidationChecks'
+import type { EmailValidationRow } from '../../services/api/emailValidationJob'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { NO_DATA } from '../../lib/format'
 import { Notice } from './Notice'
 import { ToneLabel } from './CheckParts'
-import { rowTone, type RowFilter } from './checkDisplay'
+import type { RowFilter } from './checkDisplay'
 import { useCheckRows } from './checkHooks'
-import { useRowReason, useRowResultLabel, useRowStage } from './checkWords'
+import { useRowReason, useRowResultLabel } from './checkWords'
+import { feedTone } from './job/jobPage'
+import { useStageLabel } from './job/feedLook'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { isSameDay } from './time'
 
@@ -24,17 +26,6 @@ interface RowsTableProps {
   enabled: boolean
 }
 
-/** What a row says besides its reason: the corrected address of a typo. */
-function SuggestionNote({ suggestion }: { suggestion: string | undefined }) {
-  const { t } = useLingui()
-  if (!suggestion) return null
-  return (
-    <span className="block break-all text-[#5f6775]" data-testid="row-suggestion">
-      {t`Did you mean ${suggestion}?`}
-    </span>
-  )
-}
-
 /**
  * The addresses of a check and what became of each, a page at a time. This table and the report
  * are the only places a check's addresses appear. A wide screen gets a table, a narrow one cards.
@@ -45,7 +36,7 @@ export function CheckRowsTable({ workspaceId, jobId, filter, enabled }: RowsTabl
   const timezone = useWorkspaceTimezone(workspaceId)
   const resultLabel = useRowResultLabel()
   const rowReason = useRowReason()
-  const rowStage = useRowStage()
+  const rowStage = useStageLabel()
   // When a row was decided, on the workspace's clock: the time for today, the day too for an earlier day.
   const rowTime = (value: string | undefined): string => {
     if (!value) return NO_DATA
@@ -97,18 +88,17 @@ export function CheckRowsTable({ workspaceId, jobId, filter, enabled }: RowsTabl
       {isNarrow ? (
         <ul className="!m-0 flex list-none flex-col p-0" data-testid="rows-cards">
           {rows.map((row) => {
-            const detail = [rowStage(row), row.checked_at ? rowTime(row.checked_at) : '', rowReason(row)].filter((part) => part !== '')
+            const detail = [rowStage(row), row.checked_at ? rowTime(row.checked_at) : '', rowReason(row)].filter((part) => part !== '' && part !== NO_DATA)
             return (
               <li key={row.id} className="flex flex-col gap-0.5 border-0 border-b border-solid border-[#f0f0f0] py-3" data-testid="check-row-card">
                 <div className="flex items-start justify-between gap-3">
                   <span className="min-w-0 break-all text-sm font-semibold leading-[22px] text-[#1e1e1e]">{row.email}</span>
                   <span className="shrink-0 text-xs leading-[22px] text-[#1e1e1e]">
-                    <ToneLabel tone={rowTone(row)}>{resultLabel(row)}</ToneLabel>
+                    <ToneLabel tone={feedTone(row)}>{resultLabel(row)}</ToneLabel>
                   </span>
                 </div>
                 <span className="text-xs leading-[18px] text-[#5f6775]">
                   {detail.join(' · ') || NO_DATA}
-                  <SuggestionNote suggestion={row.suggestion} />
                 </span>
               </li>
             )
@@ -133,11 +123,10 @@ export function CheckRowsTable({ workspaceId, jobId, filter, enabled }: RowsTabl
                   <td className={`${CELL} break-all font-semibold`}>{row.email}</td>
                   <td className={`${CELL} whitespace-nowrap text-[#4b5563]`}>{rowStage(row) || NO_DATA}</td>
                   <td className={CELL}>
-                    <ToneLabel tone={rowTone(row)}>{resultLabel(row)}</ToneLabel>
+                    <ToneLabel tone={feedTone(row)}>{resultLabel(row)}</ToneLabel>
                   </td>
                   <td className={`${CELL} text-[#4b5563]`}>
                     {rowReason(row) || NO_DATA}
-                    <SuggestionNote suggestion={row.suggestion} />
                   </td>
                 </tr>
               ))}

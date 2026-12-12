@@ -31,11 +31,9 @@ vi.mock('../../services/api/emailValidation', () => ({
   getEmailValidationStatus: vi.fn()
 }))
 vi.mock('../../services/api/emailValidationChecks', () => ({
-  getEmailValidationJob: vi.fn(),
   getEmailValidationTotals: vi.fn(),
   listEmailValidationJobRows: vi.fn(),
-  checkEmailList: vi.fn(),
-  changeEmailValidationJob: vi.fn()
+  checkEmailList: vi.fn()
 }))
 vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
 vi.mock('../../lib/download', () => ({ downloadBlob: (...args: unknown[]) => downloadBlob(...args) }))

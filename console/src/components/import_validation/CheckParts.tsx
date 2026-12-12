@@ -1,26 +1,14 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
-import { barSegments, type BarSegment, type RowTone } from './checkDisplay'
-import type { EmailValidationJobCounts } from '../../services/api/emailValidation'
-
-/** The dot colours of a row's result. */
-const TONE_DOT: Record<RowTone, string> = {
-  passed: 'bg-[#52c41a]',
-  delivered: 'bg-[#bfbfbf]',
-  skipped: 'bg-[#bfbfbf]',
-  rejected: 'bg-[#ff4d4f]',
-  not_checked: 'bg-[#faad14]',
-  retry: 'bg-[#fa8c16]',
-  waiting: 'bg-[#1677ff]',
-  cancelled: 'bg-[#bfbfbf]'
-}
+import { DOT, SEGMENT } from './job/feedLook'
+import { barSegments, type FeedTone, type JobFigures } from './job/jobPage'
 
 /** A result's coloured dot and its words. The colour is never the only sign: the words are always there. */
-export function ToneLabel({ tone, children }: { tone: RowTone; children: ReactNode }) {
+export function ToneLabel({ tone, children }: { tone: FeedTone; children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span aria-hidden className={`inline-block size-2 shrink-0 rounded-full ${TONE_DOT[tone]}`} />
+      <span aria-hidden className={`inline-block size-1.5 shrink-0 rounded-full ${DOT[tone]}`} />
       <span>{children}</span>
     </span>
   )
@@ -42,28 +30,12 @@ export function SettingsLink({ workspaceId, children }: { workspaceId: string; c
   )
 }
 
-const SEGMENT_COLOR: Record<BarSegment['key'], string> = {
-  passed: 'bg-[#52c41a]',
-  delivered: 'bg-[#bfbfbf]',
-  not_checked: 'bg-[#faad14]',
-  rejected: 'bg-[#ff4d4f]'
-}
-
 /**
- * The bar over a check's addresses: passed, already delivered, not checked and rejected side by
- * side, the rest empty. It is the progress bar of the page: its value is how many addresses are
+ * The bar over a check's addresses, drawn as the import page draws its own (its segments and colours):
+ * their shares never pass the bar. It is the progress bar of the page: its value is how many addresses are
  * decided, and the colours only split them.
  */
-export function CountsBar({
-  counts,
-  percent,
-  label
-}: {
-  counts: EmailValidationJobCounts
-  percent: number
-  label: string
-}) {
-  const segments = barSegments(counts)
+export function CountsBar({ figures, percent, label }: { figures: JobFigures; percent: number; label: string }) {
   return (
     <div
       role="progressbar"
@@ -74,12 +46,8 @@ export function CountsBar({
       className="flex h-2 w-full overflow-hidden rounded-sm bg-[#f0f0f0]"
       data-testid="counts-bar"
     >
-      {segments.map((segment) => (
-        <div
-          key={segment.key}
-          className={`h-full ${SEGMENT_COLOR[segment.key]}`}
-          style={{ width: `${segment.percent}%` }}
-        />
+      {barSegments(figures).map((segment) => (
+        <div key={segment.kind} className={`h-full ${SEGMENT[segment.kind]}`} style={{ width: `${segment.percent}%` }} />
       ))}
     </div>
   )

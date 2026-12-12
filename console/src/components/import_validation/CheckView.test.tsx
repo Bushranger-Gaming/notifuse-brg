@@ -7,7 +7,7 @@ import { CheckView } from './CheckView'
 import { counts } from './fixtures'
 import { POLL_MS } from './hooks'
 import { checkJob, jobPoll, row, runningCheck, sampleRows, skippedRows } from './checkFixtures'
-import type { EmailValidationJobStatus, EmailValidationRow } from '../../services/api/emailValidationChecks'
+import type { EmailValidationJobStatus, EmailValidationRow } from '../../services/api/emailValidationJob'
 
 const getJob = vi.fn()
 const listRows = vi.fn()
@@ -17,7 +17,19 @@ const downloadBlob = vi.fn()
 let narrow = false
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => <a href="/link">{children}</a>
+  Link: ({
+    children,
+    to,
+    params
+  }: {
+    children: React.ReactNode
+    to: string
+    params?: Record<string, string>
+  }) => (
+    <a href="/link" data-to={to} data-params={JSON.stringify(params ?? {})}>
+      {children}
+    </a>
+  )
 }))
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ workspaces: [{ id: 'ws1', settings: { timezone: 'Australia/Brisbane' } }] })
@@ -28,19 +40,22 @@ vi.mock('../../services/api/emailValidation', () => ({
   listEmailValidationJobs: vi.fn(),
   getEmailValidationStatus: vi.fn()
 }))
-vi.mock('../../services/api/emailValidationChecks', () => ({
+vi.mock('../../services/api/emailValidationJob', () => ({
   getEmailValidationJob: (...args: unknown[]) => getJob(...args),
+  getEmailValidationFeed: vi.fn(),
+  actOnEmailValidationJob: (...args: unknown[]) => change(...args)
+}))
+vi.mock('../../services/api/emailValidationChecks', () => ({
   listEmailValidationJobRows: (...args: unknown[]) => listRows(...args),
-  changeEmailValidationJob: (...args: unknown[]) => change(...args),
   getEmailValidationTotals: vi.fn(),
   checkEmailList: vi.fn()
 }))
 vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
 vi.mock('../../lib/download', () => ({ downloadBlob: (...args: unknown[]) => downloadBlob(...args) }))
 
-/** True when a row's result has the neutral grey dot: no green for a pass, no red for a reject. */
-function neutralDot(element: HTMLElement): boolean {
-  return element.querySelector('[class*="bfbfbf"]') !== null && element.querySelector('[class*="52c41a"]') === null
+/** True when a row's result wears the dot of the colour given: no green for a pass, no red for a reject. */
+function dotOf(element: HTMLElement, colour: string): boolean {
+  return element.querySelector(`[class*="${colour}"]`) !== null && element.querySelector('[class*="52c41a"]') === null
 }
 
 function setHidden(hidden: boolean) {
@@ -123,6 +138,19 @@ describe('CheckView: a finished check', () => {
     expect(screen.getByTestId('not-checked-why')).toHaveTextContent('does not allow a mailbox check')
   })
 
+  it('shows Already in CRM and Suppressed only above 0, as the import page does', async () => {
+    const { unmount } = renderView(jobPoll())
+    await screen.findByTestId('check-counts')
+    expect(screen.queryByTestId('figure-already-in-crm')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('figure-suppressed')).not.toBeInTheDocument()
+    unmount()
+
+    renderView(jobPoll({ counts: counts({ total: 20, checked: 20, passed_safe: 10, rejected: 4, already_in_crm: 4, suppressed: 2 }) }))
+    expect(await screen.findByTestId('figure-already-in-crm')).toHaveTextContent('4')
+    expect(screen.getByTestId('figure-already-in-crm')).toHaveTextContent('Already in CRM')
+    expect(screen.getByTestId('figure-suppressed')).toHaveTextContent('2')
+  })
+
   it('reads a counter the server does not send as 0', async () => {
     const bare = { ...checkJob(), counts: { total: 12 } } as unknown as ReturnType<typeof checkJob>
     renderView(jobPoll({}, bare))
@@ -138,13 +166,14 @@ describe('CheckView: a finished check', () => {
 
     const card = await screen.findByTestId('check-rejects')
     expect(card).toHaveTextContent('11 of 40 rejected')
-    const lines = within(card).getAllByTestId('reject-line')
+    // The import page's own list: the same words, the share of each as a whole percentage.
+    const lines = ['invalid', 'syntax', 'disposable', 'role', 'typo_domain'].map((code) => within(card).getByTestId(`reject-${code}`))
     expect(lines.map((line) => line.textContent)).toEqual([
-      'Mailbox does not exist3 27%',
+      'The mailbox does not exist3 27%',
       'Not a valid email address3 27%',
       'Disposable email domain2 18%',
       'Shared role address2 18%',
-      'The domain looks like a typofixable1 9.1%'
+      'The domain looks like a typofixable1 9%'
     ])
   })
 
@@ -183,38 +212,39 @@ describe('CheckView: the results', () => {
     expect(rows).toHaveLength(9)
     const text = (i: number) => rows[i].textContent
     // Time (the workspace's clock: 12:03 UTC is 22:03 in Brisbane), address, stage, result, reason.
-    expect(text(0)).toBe('11 Dec, 22:03qa+safe0001@example.testMailbox probePassed · safeMailbox exists')
-    expect(text(1)).toBe('11 Dec, 22:03qa+risky0002@example.testMailbox probePassed · riskyCatch-all domain: the mailbox cannot be confirmed')
-    expect(text(2)).toBe('11 Dec, 22:03qa+delivered0003@example.testDelivery historyAlready deliveredAlready delivered, passes without a mailbox check')
-    expect(text(3)).toContain('not-an-address-4Free rulesRejectedThe email address is not valid')
+    expect(text(0)).toBe('11 Dec, 22:03qa+safe0001@example.testMailbox checkPassed · safeMailbox exists')
+    expect(text(1)).toBe('11 Dec, 22:03qa+risky0002@example.testMailbox checkPassed · riskyCatch-all domain, mailbox cannot be confirmed')
+    expect(text(2)).toBe('11 Dec, 22:03qa+delivered0003@example.testDelivery historySkippedAlready delivered, passes without a probe')
+    // The reason is in the console's words for a code it knows, as in the live feed.
+    expect(text(3)).toContain('not-an-address-4Free rulesRejectedNot a valid email address')
     expect(text(5)).toBe('11 Dec, 22:03qa+yahoo0006@example.testFree rulesNot checkedThe validator cannot judge this provider')
     expect(text(6)).toBe('–qa+wait0007@example.test–WaitingWaiting for its turn')
-    expect(text(7)).toContain('qa+retry0008@example.test–RetryingMailbox not verified yet; asked again later')
+    expect(text(7)).toContain('qa+retry0008@example.testMailbox checkUnknown, retryingNot answered yet; it is asked once more later')
     expect(text(8)).toBe('–qa+gone0009@example.test–Cancelled–')
     expect(screen.getByTestId('rows-shown')).toHaveTextContent('Showing 9 addresses')
   })
 
-  it('says a skipped row is already in the CRM or not to be mailed, with a neutral dot, and never as a delivery', async () => {
+  it('says a skipped row is already in the CRM or not to be mailed, as the import page does, and never as a delivery', async () => {
     renderView(jobPoll(), skippedRows())
 
     const rows = await screen.findAllByTestId('check-result-row')
     expect(rows).toHaveLength(3)
-    expect(rows[0].textContent).toContain('qa+crm0021@example.test–SkippedAlready in the CRM')
+    expect(rows[0].textContent).toContain('qa+crm0021@example.testFree rulesLeft aloneAlready in the CRM, left alone')
     expect(rows[0].textContent).not.toContain('delivered')
-    expect(neutralDot(rows[0])).toBe(true)
-    expect(rows[1].textContent).toContain('qa+mute0022@example.test–SkippedNot to be mailed (unsubscribed, complained or bounced)')
+    expect(dotOf(rows[0], 'b37feb')).toBe(true)
+    expect(rows[1].textContent).toContain('qa+mute0022@example.testFree rulesLeft aloneNot to be mailed (unsubscribed, complained or bounced)')
     expect(rows[1].textContent).not.toContain('delivered')
-    expect(neutralDot(rows[1])).toBe(true)
+    expect(dotOf(rows[1], 'b37feb')).toBe(true)
   })
 
-  it('calls only a skipped row with neither reason Already delivered', async () => {
+  it('calls only a skipped row with neither reason an address that was delivered to before', async () => {
     renderView(jobPoll(), skippedRows())
 
     const rows = await screen.findAllByTestId('check-result-row')
     expect(rows[2].textContent).toContain('qa+sent0023@example.test')
-    expect(rows[2].textContent).toContain('Already delivered')
+    expect(rows[2].textContent).toContain('SkippedAlready delivered, passes without a probe')
     expect(rows[2].textContent).toContain('Delivery history')
-    expect(neutralDot(rows[2])).toBe(true)
+    expect(dotOf(rows[2], 'bfbfbf')).toBe(true)
   })
 
   it('says the same on a narrow screen', async () => {
@@ -222,17 +252,17 @@ describe('CheckView: the results', () => {
     renderView(jobPoll(), skippedRows())
 
     const cards = await screen.findAllByTestId('check-row-card')
-    expect(cards[0]).toHaveTextContent('Skipped')
-    expect(cards[0]).toHaveTextContent('Already in the CRM')
+    expect(cards[0]).toHaveTextContent('Left alone')
+    expect(cards[0]).toHaveTextContent('Already in the CRM, left alone')
     expect(cards[1]).toHaveTextContent('Not to be mailed (unsubscribed, complained or bounced)')
-    expect(cards[2]).toHaveTextContent('Already delivered')
+    expect(cards[2]).toHaveTextContent('Already delivered, passes without a probe')
   })
 
-  it('offers the corrected address of a typo', async () => {
+  it('offers the corrected address of a typo, as the live feed words it', async () => {
     renderView(jobPoll())
 
-    const suggestion = await screen.findByTestId('row-suggestion')
-    expect(suggestion).toHaveTextContent('Did you mean qa+typo0005@gmail.example.test?')
+    const table = await screen.findByTestId('rows-table')
+    expect(within(table).getAllByTestId('check-result-row')[4]).toHaveTextContent('(did you mean qa+typo0005@gmail.example.test?)')
   })
 
   it('keeps every address out of the page outside the results', async () => {
@@ -478,9 +508,18 @@ describe('CheckView: a check that waits', () => {
 
   it('shows the next check only where the server gave a time for it', async () => {
     renderView(
-      jobPoll({}, runningCheck({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' } }))
+      jobPoll({}, runningCheck({ waiting_reason: 'queued', eta: { rows_ahead: 10, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' } }))
     )
     expect(await screen.findByTestId('check-next')).toHaveTextContent('Next check Sun 13 Dec, 00:00')
+  })
+
+  it('leaves the next check to the notice when the daily limit holds the check: the notice names the time', async () => {
+    renderView(
+      jobPoll({}, runningCheck({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' } }))
+    )
+
+    await screen.findByTestId('check-waiting')
+    expect(screen.queryByTestId('check-next')).not.toBeInTheDocument()
   })
 
   it('has no next check for a validator that is off: the server has none to name', async () => {
@@ -528,12 +567,15 @@ describe('CheckView: a cancelled check', () => {
 })
 
 describe('CheckView: when the check cannot be shown', () => {
-  it('does not call an import a check: it says what it is and where imports are', async () => {
+  it('does not call an import a check: it says what it is and links to the import', async () => {
     renderView(jobPoll({ kind: 'upload', name: 'cold-batch-dec.csv' }))
 
     const box = await screen.findByTestId('check-wrong-kind')
     expect(box).toHaveTextContent('This is an import, not a check')
-    expect(within(box).getByRole('link', { name: 'Open Imports' })).toBeInTheDocument()
+    // The import's own page, for the id the check view was opened with.
+    const link = within(box).getByRole('link', { name: 'Open that import' })
+    expect(link).toHaveAttribute('data-to', '/console/workspace/$workspaceId/contacts/import/jobs/$jobId')
+    expect(JSON.parse(link.getAttribute('data-params') ?? '{}')).toEqual({ workspaceId: 'ws1', jobId: 'check-1' })
     expect(screen.queryByTestId('check-counts')).not.toBeInTheDocument()
     expect(screen.queryByText(/Nothing was added to any contact list/)).not.toBeInTheDocument()
   })
