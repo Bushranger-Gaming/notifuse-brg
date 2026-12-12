@@ -529,6 +529,11 @@ func TestEmailValidationD15_ADoubtedInvalidEndsAfterSixDoubts(t *testing.T) {
 	assert.Equal(t, 5, job.RejectReasons[domain.EmailValidationReasonInvalid])
 	assert.Equal(t, 60, job.Counts().Rejected)
 	assert.Empty(t, b.importer.emails(), "nobody is added, as not checked or otherwise")
+	// An invalid in doubt is no answer: counted as one, the rows the brake ended would hold it for ever.
+	answers, counted, err := b.repo.GroupAnswerWindow(b.ctx, evWS, domain.EmailValidationGroupGmail, domain.EmailValidationBrakeWindow)
+	require.NoError(t, err)
+	assert.Equal(t, 5, answers, "the window holds the five answers that were acted on")
+	assert.Equal(t, 5, counted)
 }
 
 // D16: the brake is seen on day one. Status and a job's validator carry `brakes`, one entry per

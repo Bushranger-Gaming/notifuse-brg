@@ -58,6 +58,9 @@ const (
 	// emailValidationRerouteEvery is how often the waiting rows are matched with the settings when
 	// nothing changed: another worker may have decided a row by settings it had read a moment before.
 	emailValidationRerouteEvery = 10 * time.Minute
+	// emailValidationOffGrace is how long a provider has to stay switched off before its waiting
+	// people are added as not checked: that can't be undone, a slip of the switch can.
+	emailValidationOffGrace = 5 * time.Minute
 	// emailValidationMoveBatch is how many waiting rows one statement moves to another lane.
 	emailValidationMoveBatch = 5000
 	// A doubted "invalid" is asked again after 15 minutes, doubling to at most 6 hours.
@@ -98,10 +101,14 @@ type EmailValidationWorker struct {
 }
 
 // routedAs is how a workspace's provider groups were asked when its waiting rows were last matched
-// with the settings, and when that was.
+// with the settings: since when the methods are seen as they are, and when the rows were last
+// matched with them to the end (zero: not yet).
 type routedAs struct {
 	methods string
+	since   time.Time
 	at      time.Time
+	// moved: the lanes are done; only the rows of a provider just switched off are still to come.
+	moved bool
 }
 
 // NewEmailValidationWorker creates the worker.
@@ -321,8 +328,9 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 // to another method afterwards nobody would ever ask about its waiting rows and the job would never
 // end. Rows of a provider that is off now are decided as the rules stage decides them (added as not
 // checked, nobody is rejected for it); rows whose provider is asked in another lane now move there
-// and keep their tries. It runs at the first pass, when the methods changed and every ten minutes,
-// and goes on at the next pass until nothing is left.
+// and keep their tries. Adding people unchecked can't be undone, so it waits until the provider has
+// been off for five minutes; until then its rows just wait. It runs at the first pass, when the
+// methods changed and every ten minutes, and goes on at the next pass until nothing is left.
 func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID string, vc *validationContext) error {
 	settings, now := vc.settings, w.now()
 	var off []string
@@ -336,9 +344,20 @@ func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID 
 	}
 	w.mu.Lock()
 	last := w.routed[workspaceID]
+	if last.methods != methods {
+		last = routedAs{methods: methods, since: now}
+		w.routed[workspaceID] = last
+	}
 	w.mu.Unlock()
-	if last.methods == methods && now.Sub(last.at) < emailValidationRerouteEvery {
+	if !last.at.IsZero() && now.Sub(last.at) < emailValidationRerouteEvery {
 		return nil
+	}
+	settled := now.Sub(last.since) >= emailValidationOffGrace
+	if !settled {
+		if last.moved {
+			return nil
+		}
+		off = nil
 	}
 	done := false
 	for round := 0; round < emailValidationRoundsPerPass && !done; round++ {
@@ -368,8 +387,12 @@ func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID 
 		done = done && n < emailValidationMoveBatch
 	}
 	if done {
+		last.moved = true
+		if settled {
+			last.at = now
+		}
 		w.mu.Lock()
-		w.routed[workspaceID] = routedAs{methods: methods, at: now}
+		w.routed[workspaceID] = last
 		w.mu.Unlock()
 	}
 	return nil

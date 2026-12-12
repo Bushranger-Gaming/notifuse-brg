@@ -1416,6 +1416,32 @@ func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testin
 		assert.Contains(t, row.LastError, "control inbox")
 	})
 
+	t.Run("a safe control answer proves the checker for 15 minutes, not longer", func(t *testing.T) {
+		b := newEvBed(t, "UTC", defaultEvSettings())
+		const control = "emilyypondd@gmail.com"
+		res := b.upload("fresh", "invalid1@example.test")
+		b.run(20, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		require.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid1@example.test").State)
+		require.Equal(t, 1, b.probe.askedFor(control))
+
+		// Sixteen minutes later the control inbox does not answer safe any more.
+		b.clock.Advance(16 * time.Minute)
+		b.probe.mu.Lock()
+		b.probe.kind = func(email string) string {
+			if email == control {
+				return "invalid1"
+			}
+			return ""
+		}
+		b.probe.mu.Unlock()
+		res = b.upload("stale", "invalid2@example.test")
+		b.run(6, 30*time.Second, nil)
+		assert.Equal(t, 2, b.probe.askedFor(control), "asked again: the answer of 16 minutes ago proves nothing")
+		row := b.rowState(res.JobID, "invalid2@example.test")
+		assert.Equal(t, domain.EmailValidationRowWaiting, row.State, "an invalid of an unproven checker rejects nobody")
+		assert.Contains(t, row.LastError, "control inbox")
+	})
+
 	t.Run("a Skipped invalid is never a reject when our own DNS said the domain takes mail", func(t *testing.T) {
 		b := newEvBed(t, "UTC", defaultEvSettings())
 		res := b.upload("skipped", "invalidskipped@example.test")

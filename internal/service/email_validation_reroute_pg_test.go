@@ -83,6 +83,16 @@ func TestEmailValidationReroute_MicrosoftSwitchedOffEndsTheWaitingRows(t *testin
 	require.Equal(t, domain.EmailValidationRowWaiting, b.rowState(up.JobID, "msbrowser3@hotmail.com").State, "%s", b.log.text())
 
 	evSetMicrosoft(b, domain.EmailValidationMethodOff)
+	// A slip of the switch: off for four minutes and on again adds nobody unchecked.
+	b.run(8, 30*time.Second, nil)
+	require.Equal(t, domain.EmailValidationRowWaiting, b.rowState(up.JobID, "msbrowser3@hotmail.com").State, "not before five minutes")
+	require.Equal(t, 0, b.probe.askedFor("msbrowser3@hotmail.com"), "nor asked about while it is off")
+	evSetMicrosoft(b, domain.EmailValidationMethodBrowser)
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	evSetMicrosoft(b, domain.EmailValidationMethodOff)
+	b.run(8, 30*time.Second, nil)
+	require.NotEqual(t, domain.EmailValidationResultNotChecked, b.rowState(list.JobID, "msbrowser4@hotmail.com").Result)
+
 	asked := b.probe.askedFor("msbrowser3@hotmail.com") + b.probe.askedFor("msbrowser4@hotmail.com")
 	b.run(40, 30*time.Second, func() bool {
 		return b.job(up.JobID).State == domain.EmailValidationJobFinished && b.job(list.JobID).State == domain.EmailValidationJobFinished

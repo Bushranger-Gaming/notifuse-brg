@@ -413,3 +413,19 @@ func TestEmailValidationD19_AFullBlockStopsWithin15Checks(t *testing.T) {
 		assert.Equal(t, "window_b", status.Validator.MicrosoftLane.StoppedBy)
 	})
 }
+
+// A 429 (the checker's own gate is full) and a checker that refuses us say nothing about the
+// Microsoft mailboxes: neither is a check in the lane's windows.
+func TestEmailValidationD7_A429AndACheckerThatIsDownAreNotInTheWindows(t *testing.T) {
+	for _, local := range []string{"ratelong1", "forbidden1"} {
+		t.Run(local, func(t *testing.T) {
+			b := newEvBed(t, "UTC", evBrowserSettings())
+			b.upload("web", local+"@hotmail.com")
+			b.worker.ProcessWorkspace(b.ctx, b.ws)
+			require.Equal(t, 1, b.probe.askedFor(local+"@hotmail.com"))
+			var recorded int
+			require.NoError(t, b.db.QueryRow(`SELECT COUNT(*) FROM email_validation_lane_checks`).Scan(&recorded))
+			assert.Zero(t, recorded)
+		})
+	}
+}
