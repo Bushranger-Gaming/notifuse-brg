@@ -135,11 +135,11 @@ func TestV45AutomationCategoryTagsMigration(t *testing.T) {
 	})
 
 	t.Run("existing rows get category NULL and tags '{}'", func(t *testing.T) {
-		var nullable int
+		var noCategory bool
 		var tags pq.StringArray
 		require.NoError(t, db.QueryRowContext(bg,
-			`SELECT category IS NULL, tags FROM automations WHERE id = $1`, automation.ID).Scan(&nullable, &tags))
-		assert.Equal(t, 1, nullable)
+			`SELECT category IS NULL, tags FROM automations WHERE id = $1`, automation.ID).Scan(&noCategory, &tags))
+		assert.True(t, noCategory)
 		assert.Empty(t, tags)
 	})
 
