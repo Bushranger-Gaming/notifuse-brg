@@ -13671,11 +13671,6 @@ msgstr "Correu arrel"
 msgid "Round"
 msgstr "Arrodonit"
 
-#. placeholder {0}: gap.unlistedRejected.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:25
-msgid "Rows rejected before that: {0}. They are counted above but are not in the file."
-msgstr "Files rebutjades abans: {0}. Es compten a dalt, però no són al fitxer."
-
 #: src/components/settings/BlogSettings.tsx:418
 msgid "RSS / Feeds"
 msgstr "RSS / Feeds"
@@ -16222,11 +16217,6 @@ msgstr "L'URL del punt final ha de començar per http:// o https://"
 msgid "The export failed. Please try again."
 msgstr "L'exportació ha fallat. Torneu-ho a provar."
 
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:21
-msgid "The failed-emails file and the error list cover only the rows processed from row {0} of the uploaded file on: the addresses of earlier rows are not kept between sessions."
-msgstr "El fitxer dels correus fallits i la llista d'errors només cobreixen les files processades a partir de la fila {0} del fitxer carregat: les adreces de les files anteriors no es conserven entre sessions."
-
 #: src/components/templates/ImportExportButton.tsx:498
 msgid "The following validation errors were found in your import:"
 msgstr "S'han trobat els següents errors de validació a la vostra importació:"
@@ -16308,11 +16298,6 @@ msgstr "El límit de velocitat per minut amb què comença una nova integració 
 #: src/components/settings/GeneralSettings.tsx:300
 msgid "The primary language for template content. Translations are stored for other languages."
 msgstr "L'idioma principal del contingut de les plantilles. Les traduccions es desen per als altres idiomes."
-
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:30
-msgid "The progress saved by the earlier session had no complete counts, so the counts above also cover only the rows from row {0} on."
-msgstr "El progrés desat per la sessió anterior no tenia comptadors complets, així que els comptadors de dalt també cobreixen només les files a partir de la fila {0}."
 
 #. placeholder {0}: verdict.failed.toLocaleString()
 #: src/pages/BroadcastsPage.tsx:330
@@ -16747,7 +16732,7 @@ msgstr "Aquest token només es mostra una vegada i no es podrà recuperar de nou
 msgid "This token will only be displayed once. Please save it in a secure location. It cannot be retrieved again."
 msgstr "Aquest token només es mostrarà una vegada. Si us plau, deseu-lo en una ubicació segura. No es podrà recuperar de nou."
 
-#: src/components/contacts/ImportResumeNotice.tsx:17
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:19
 msgid "This upload was resumed"
 msgstr "Aquesta càrrega s'ha represa"
 
@@ -21714,3 +21699,15 @@ msgstr "Què passa amb cada persona"
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:63
 msgid "Without checks"
 msgstr "Sense comprovacions"
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:23
+msgid "Not added before that: {unlisted}. They are counted, but not in the list or the download."
+msgstr "No afegides abans d'això: {unlisted}. Es compten, però no són ni a la llista ni a la descàrrega."
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:21
+msgid "Rows that were not added are listed from line {line} of the uploaded file on: the addresses of earlier ones are not kept between sessions."
+msgstr "Les files no afegides es llisten a partir de la línia {line} del fitxer pujat: les adreces de les anteriors no es conserven entre sessions."
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:26
+msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
+msgstr "El progrés desat per la sessió anterior no tenia recomptes complets, així que els recomptes d'aquí també comencen a la línia {line}."

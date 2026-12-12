@@ -74,7 +74,7 @@ describe('carryOver', () => {
     for (const { got, fromFileRow } of cases) {
       expect(got.counts).toEqual({ imported: 0, failed: 0, rejected: 0 })
       expect(got.rejectedRows).toEqual([])
-      expect(got.gap).toEqual({ fromFileRow, unlistedRejected: 0, countsMissing: true })
+      expect(got.gap).toEqual({ fromFileRow, unlisted: 0, countsMissing: true })
     }
   })
 })
@@ -89,14 +89,14 @@ describe('pointFromSavedProgress', () => {
 
     expect(point.counts).toEqual({ imported: 80, failed: 5, rejected: 15 })
     expect(point.rejectedRows).toEqual([])
-    expect(point.gap).toEqual({ fromFileRow: 102, unlistedRejected: 15, countsMissing: false })
+    expect(point.gap).toEqual({ fromFileRow: 102, unlisted: 20, countsMissing: false })
   })
 
   it('progress saved before the counts were kept has none, and says the counts start at the resume', () => {
     const point = pointFromSavedProgress({}, 'players.csv', 100)
 
     expect(point.counts).toEqual({ imported: 0, failed: 0, rejected: 0 })
-    expect(point.gap).toEqual({ fromFileRow: 102, unlistedRejected: 0, countsMissing: true })
+    expect(point.gap).toEqual({ fromFileRow: 102, unlisted: 0, countsMissing: true })
   })
 
   it('counts saved by a resume that could not carry the earlier ones stay marked incomplete', () => {
@@ -121,7 +121,7 @@ describe('pointFromSavedProgress', () => {
     const got = carryOver(100, 'players.csv', point)
 
     expect(got.counts).toEqual({ imported: 80, failed: 5, rejected: 15 })
-    expect(got.gap?.unlistedRejected).toBe(15)
+    expect(got.gap?.unlisted).toBe(20)
   })
 })
 
@@ -130,7 +130,7 @@ describe('savedCounts', () => {
     const complete = savedCounts({ imported: 10, failed: 1, rejected: 2 }, null)
     const partial = savedCounts({ imported: 10, failed: 1, rejected: 2 }, {
       fromFileRow: 102,
-      unlistedRejected: 0,
+      unlisted: 0,
       countsMissing: true
     })
 
@@ -142,7 +142,7 @@ describe('savedCounts', () => {
   it('a gap that only leaves addresses out still has complete counts', () => {
     const got = savedCounts({ imported: 5, failed: 0, rejected: 1 }, {
       fromFileRow: 102,
-      unlistedRejected: 15,
+      unlisted: 15,
       countsMissing: false
     })
 

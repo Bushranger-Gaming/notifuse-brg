@@ -4,13 +4,13 @@ import { Button } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { ArrowLeft } from 'lucide-react'
 import { formatCount } from '../../../lib/format'
-import { ImportResumeNotice } from '../../contacts/ImportResumeNotice'
 import { joinNames } from '../job/labels'
 import { startedByName } from '../jobDisplay'
 import { Notice } from '../Notice'
 import { formatClock, formatDayAndClock, isSameDay } from '../time'
 import { LeaveGuard } from './LeaveGuard'
 import { NotAddedList } from './NotAddedList'
+import { ResumeNotice } from './ResumeNotice'
 import { RunProgress } from './RunProgress'
 import { TwoSteps } from './TwoSteps'
 import { isActive, type RunStatus, type UncheckedRun } from './useUncheckedImport'
@@ -152,9 +152,7 @@ export function UncheckedImport({ workspaceId, timezone, run, listNames, started
 
       <RunProgress run={run} />
       <TwoSteps run={run} />
-      <div className="contents [&_.ant-alert]:!mb-0">
-        <ImportResumeNotice gap={run.gap} />
-      </div>
+      <ResumeNotice gap={run.gap} />
       <NotAddedList rows={run.notAdded} total={run.counts.rejected + run.counts.failed} ended={status === 'finished'} />
     </div>
   )

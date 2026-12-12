@@ -13671,11 +13671,6 @@ msgstr "ルートメール"
 msgid "Round"
 msgstr "丸め"
 
-#. placeholder {0}: gap.unlistedRejected.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:25
-msgid "Rows rejected before that: {0}. They are counted above but are not in the file."
-msgstr "それ以前に拒否された行: {0}。上の件数には含まれていますが、ファイルには含まれていません。"
-
 #: src/components/settings/BlogSettings.tsx:418
 msgid "RSS / Feeds"
 msgstr "RSS / フィード"
@@ -16222,11 +16217,6 @@ msgstr "エンドポイントURLは http:// または https:// で始まる必�
 msgid "The export failed. Please try again."
 msgstr "エクスポートに失敗しました。もう一度お試しください。"
 
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:21
-msgid "The failed-emails file and the error list cover only the rows processed from row {0} of the uploaded file on: the addresses of earlier rows are not kept between sessions."
-msgstr "失敗したメールのファイルとエラー一覧は、アップロードしたファイルの {0} 行目以降に処理した行のみが対象です。以前の行のアドレスはセッションをまたいで保持されません。"
-
 #: src/components/templates/ImportExportButton.tsx:498
 msgid "The following validation errors were found in your import:"
 msgstr "インポートで以下の検証エラーが見つかりました:"
@@ -16308,11 +16298,6 @@ msgstr "新しいメール連携が開始時に持つ1分あたりのレート�
 #: src/components/settings/GeneralSettings.tsx:300
 msgid "The primary language for template content. Translations are stored for other languages."
 msgstr "テンプレートコンテンツの主要言語。他の言語については翻訳が保存されます。"
-
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:30
-msgid "The progress saved by the earlier session had no complete counts, so the counts above also cover only the rows from row {0} on."
-msgstr "前回のセッションが保存した進捗には完全な件数がなかったため、上の件数も {0} 行目以降の行のみが対象です。"
 
 #. placeholder {0}: verdict.failed.toLocaleString()
 #: src/pages/BroadcastsPage.tsx:330
@@ -16747,7 +16732,7 @@ msgstr "このトークンは一度だけ表示され、再度取得すること
 msgid "This token will only be displayed once. Please save it in a secure location. It cannot be retrieved again."
 msgstr "このトークンは一度だけ表示されます。安全な場所に保存してください。再度取得することはできません。"
 
-#: src/components/contacts/ImportResumeNotice.tsx:17
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:19
 msgid "This upload was resumed"
 msgstr "このアップロードは再開されました"
 
@@ -21714,3 +21699,15 @@ msgstr "一人ひとりの処理の流れ"
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:63
 msgid "Without checks"
 msgstr "検証なし"
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:23
+msgid "Not added before that: {unlisted}. They are counted, but not in the list or the download."
+msgstr "それより前の未追加：{unlisted}件。件数には含まれますが、一覧にもダウンロードにもありません。"
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:21
+msgid "Rows that were not added are listed from line {line} of the uploaded file on: the addresses of earlier ones are not kept between sessions."
+msgstr "未追加の行は、アップロードしたファイルの{line}行目以降のみ一覧に表示されます。それより前の行のアドレスはセッションをまたいで保存されません。"
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:26
+msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
+msgstr "前のセッションで保存された進行状況には完全な件数がなかったため、ここの件数も{line}行目からのものです。"

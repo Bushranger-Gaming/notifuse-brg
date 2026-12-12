@@ -21,8 +21,8 @@ export interface ImportErrorDetail {
 export interface ResumeGap {
   // The row of the uploaded file (the header is row 1) from which the file and the list begin.
   fromFileRow: number
-  // Rows rejected before that row: counted, but their addresses were not kept.
-  unlistedRejected: number
+  // Rows not added before that row, rejected or failed: counted, but their addresses were not kept.
+  unlisted: number
   // True when the counts themselves leave out the earlier rows (progress saved without them).
   countsMissing: boolean
 }
@@ -76,7 +76,7 @@ export function carryOver(
     counts: { ...NO_COUNTS },
     rejectedRows: [],
     errors: [],
-    gap: { fromFileRow: fileRow, unlistedRejected: 0, countsMissing: true }
+    gap: { fromFileRow: fileRow, unlisted: 0, countsMissing: true }
   }
 }
 
@@ -117,7 +117,7 @@ export function pointFromSavedProgress(
     errors: [],
     gap: {
       fromFileRow: fileRow,
-      unlistedRejected: counts.rejected,
+      unlisted: counts.rejected + counts.failed,
       countsMissing: !hasCounts || saved.countsComplete !== true
     }
   }

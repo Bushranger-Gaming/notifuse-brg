@@ -98,7 +98,7 @@ export function TwoSteps({ run }: { run: UncheckedRun }) {
             : t`This import checks no mailboxes, so it has two steps.`}
         </p>
       </div>
-      <ol className="m-0 flex list-none flex-col p-0 md:flex-row">
+      <ol className="!m-0 flex list-none flex-col p-0 md:flex-row">
         <Step
           done
           number={1}

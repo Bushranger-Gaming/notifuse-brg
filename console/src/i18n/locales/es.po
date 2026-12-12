@@ -13671,11 +13671,6 @@ msgstr "Correo raíz"
 msgid "Round"
 msgstr "Redondo"
 
-#. placeholder {0}: gap.unlistedRejected.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:25
-msgid "Rows rejected before that: {0}. They are counted above but are not in the file."
-msgstr "Filas rechazadas antes: {0}. Se cuentan arriba, pero no están en el archivo."
-
 #: src/components/settings/BlogSettings.tsx:418
 msgid "RSS / Feeds"
 msgstr "RSS / Feeds"
@@ -16222,11 +16217,6 @@ msgstr "La URL del punto final debe empezar por http:// o https://"
 msgid "The export failed. Please try again."
 msgstr "La exportación ha fallado. Inténtalo de nuevo."
 
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:21
-msgid "The failed-emails file and the error list cover only the rows processed from row {0} of the uploaded file on: the addresses of earlier rows are not kept between sessions."
-msgstr "El archivo de correos fallidos y la lista de errores solo cubren las filas procesadas a partir de la fila {0} del archivo cargado: las direcciones de las filas anteriores no se conservan entre sesiones."
-
 #: src/components/templates/ImportExportButton.tsx:498
 msgid "The following validation errors were found in your import:"
 msgstr "Se encontraron los siguientes errores de validación en tu importación:"
@@ -16308,11 +16298,6 @@ msgstr "El límite de tasa por minuto con el que empieza una nueva integración 
 #: src/components/settings/GeneralSettings.tsx:300
 msgid "The primary language for template content. Translations are stored for other languages."
 msgstr "El idioma principal del contenido de las plantillas. Las traducciones se almacenan para los demás idiomas."
-
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:30
-msgid "The progress saved by the earlier session had no complete counts, so the counts above also cover only the rows from row {0} on."
-msgstr "El progreso guardado por la sesión anterior no tenía contadores completos, así que los contadores de arriba también cubren solo las filas a partir de la fila {0}."
 
 #. placeholder {0}: verdict.failed.toLocaleString()
 #: src/pages/BroadcastsPage.tsx:330
@@ -16747,7 +16732,7 @@ msgstr "Este token solo se muestra una vez y no se puede recuperar de nuevo. Có
 msgid "This token will only be displayed once. Please save it in a secure location. It cannot be retrieved again."
 msgstr "Este token solo se mostrará una vez. Por favor, guárdalo en un lugar seguro. No se puede recuperar de nuevo."
 
-#: src/components/contacts/ImportResumeNotice.tsx:17
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:19
 msgid "This upload was resumed"
 msgstr "Esta carga se reanudó"
 
@@ -21714,3 +21699,15 @@ msgstr "Qué pasa con cada persona"
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:63
 msgid "Without checks"
 msgstr "Sin comprobaciones"
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:23
+msgid "Not added before that: {unlisted}. They are counted, but not in the list or the download."
+msgstr "No añadidas antes de eso: {unlisted}. Se cuentan, pero no están ni en la lista ni en la descarga."
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:21
+msgid "Rows that were not added are listed from line {line} of the uploaded file on: the addresses of earlier ones are not kept between sessions."
+msgstr "Las filas no añadidas se listan desde la línea {line} del archivo subido: las direcciones de las anteriores no se guardan entre sesiones."
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:26
+msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
+msgstr "El progreso guardado por la sesión anterior no tenía recuentos completos, así que los recuentos de aquí también empiezan en la línea {line}."

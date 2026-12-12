@@ -88,7 +88,7 @@ export function RunProgress({ run }: { run: UncheckedRun }) {
       <span className="sr-only" role="status" aria-live="polite">
         {t`${percent} percent done`}
       </span>
-      <ul className="m-0 flex list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0">
+      <ul className="!m-0 flex list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0">
         {legend.map(({ color, label }) => (
           <li key={label} className="flex items-center gap-1.5 text-xs leading-[18px] text-[#4b5563]">
             <span aria-hidden className={`inline-block size-2 shrink-0 rounded-full ${color}`} />

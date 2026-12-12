@@ -47,7 +47,7 @@ export function NotAddedList({ rows, total, ended }: NotAddedListProps) {
           {t`Download (CSV)`}
         </Button>
       </div>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <ul className="!m-0 flex list-none flex-col gap-2 p-0">
         {rows.slice(0, SHOWN).map((row, index) => {
           const line = formatCount(row.row)
           return (

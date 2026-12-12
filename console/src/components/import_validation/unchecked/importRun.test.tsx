@@ -308,7 +308,7 @@ describe('an import without checks: the rows that were not added', () => {
     expect(rows[0]).toHaveTextContent('Line 2')
     expect(rows[0]).toHaveTextContent('player1@example.test')
     expect(screen.getByTestId('not-added-more')).toHaveTextContent('and 3 more in the file')
-    expect(screen.queryByText('This upload was resumed')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('resumed')).not.toBeInTheDocument()
 
     await user.click(screen.getByTestId('download-not-added'))
     expect(downloaded().map((row) => row.row)).toEqual([2, 3, 102, 103, 202, 203])
@@ -464,10 +464,35 @@ describe('an import without checks: pause, resume and cancel', () => {
     expect(screen.getByTestId('step-add')).toHaveTextContent('244 added or updated')
     expect(screen.getByTestId('step-add')).toHaveTextContent('Not added: 6')
     // The addresses of the first session are not kept, and the page says so.
-    expect(screen.getByText(/cover only the rows processed from row 202 of the uploaded file on/)).toBeInTheDocument()
-    expect(screen.getByText(/Rows rejected before that: 4\./)).toBeInTheDocument()
+    expect(screen.getByTestId('resumed')).toHaveTextContent('from line 202 of the uploaded file on')
+    expect(screen.getByTestId('resumed')).toHaveTextContent('Not added before that: 4.')
     await user.click(screen.getByTestId('download-not-added'))
     expect(downloaded().map((row) => row.row)).toEqual([202, 203])
+  })
+
+  it('sees only the people who are left of the file, also after a resume, and still names their lines in the file', async () => {
+    const headers = [...HEADERS, 'IsSelfExcluded']
+    // Every tenth person of 270 is left out: 243 stay.
+    const rows = people(270).map((row, i) => [...row, i % 10 === 0 ? 'true' : 'false'])
+    const staying = rows.filter((row) => row[2] === 'false').map(([email]) => email)
+    const release = holdBatches(2)
+    const user = await startImport(rows, ['Kanga players'], headers)
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(2))
+    await user.click(screen.getByTestId('cancel-import'))
+    await release(2)
+    await waitFor(() => expect(saved()?.currentRow).toBe(200))
+    expect(saved().totalRows).toBe(243)
+    reload()
+
+    const again = await startImport(rows, ['Kanga players'], headers)
+    await answerQuestion(again, 'Resume')
+    await finished()
+    expect(addresses().flat()).toEqual(staying)
+    const line = rows.findIndex(([email]) => email === staying[200]) + 2
+    expect(screen.getAllByTestId('not-added-row')[0]).toHaveTextContent(`Line ${line}${staying[200]}`)
+    expect(screen.getByTestId('resumed')).toHaveTextContent(`from line ${line} of the uploaded file on`)
+    expect(screen.getByTestId('step-read')).toHaveTextContent('270 rows')
+    expect(screen.getByTestId('step-read')).toHaveTextContent('Left out: 27 who must not be mailed')
   })
 
   it('a reload before the batch on its way was answered sends that batch again, and counts it once', async () => {
@@ -479,7 +504,7 @@ describe('an import without checks: pause, resume and cancel', () => {
     expect(addresses().map((batch) => batch.length)).toEqual([100, 100, 100, 50])
     expect(addresses()[2][0]).toBe('player101@example.test')
     expect(screen.getByTestId('step-add')).toHaveTextContent('244 added or updated')
-    expect(screen.getByText(/Rows rejected before that: 2\./)).toBeInTheDocument()
+    expect(screen.getByTestId('resumed')).toHaveTextContent('Not added before that: 2.')
   })
 
   it('cancelled during the last batch it finishes: the progress is cleared and nothing is offered after a reload', async () => {
@@ -532,7 +557,7 @@ describe('an import without checks: pause, resume and cancel', () => {
     await settle()
     expect(addresses().map((batch) => batch.length)).toEqual([100, 100, 50])
     expect(screen.getByTestId('step-add')).toHaveTextContent('244 added or updated')
-    expect(screen.queryByText('This upload was resumed')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('resumed')).not.toBeInTheDocument()
     await user.click(screen.getByTestId('download-not-added'))
     expect(downloaded().map((row) => row.row)).toEqual([2, 3, 102, 103, 202, 203])
   })
@@ -586,9 +611,9 @@ describe('an import without checks: the progress an earlier session saved', () =
     // 80 + 98 + 48 added, 5 failed, 15 + 4 refused.
     expect(screen.getByTestId('step-add')).toHaveTextContent('226 added or updated')
     expect(screen.getByTestId('step-add')).toHaveTextContent('Not added: 24, listed below')
-    expect(screen.getByText('This upload was resumed')).toBeInTheDocument()
-    expect(screen.getByText(/cover only the rows processed from row 102 of the uploaded file on/)).toBeInTheDocument()
-    expect(screen.getByText(/Rows rejected before that: 15\. They are counted above but are not in the file\./)).toBeInTheDocument()
+    expect(screen.getByTestId('resumed')).toHaveTextContent('This upload was resumed')
+    expect(screen.getByTestId('resumed')).toHaveTextContent('from line 102 of the uploaded file on')
+    expect(screen.getByTestId('resumed')).toHaveTextContent('Not added before that: 20. They are counted, but not in the list or the download.')
     await user.click(screen.getByTestId('download-not-added'))
     expect(downloaded().map((row) => row.row)).toEqual([102, 103, 202, 203])
   })
@@ -599,8 +624,8 @@ describe('an import without checks: the progress an earlier session saved', () =
     await answerQuestion(user, 'Resume')
     await finished()
     expect(screen.getByTestId('step-add')).toHaveTextContent('146 added or updated')
-    expect(screen.getByText(/no complete counts, so the counts above also cover only the rows from row 102 on/)).toBeInTheDocument()
-    expect(screen.queryByText(/Rows rejected before that/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('resumed')).toHaveTextContent('no complete counts, so the counts here also start at line 102.')
+    expect(screen.getByTestId('resumed')).not.toHaveTextContent('Not added before that')
   })
 
   it('asks before anything is sent, and the Escape key does not answer; Start New starts from the first row', async () => {
