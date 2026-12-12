@@ -746,6 +746,19 @@ msgstr "Webhook が不完全です"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "プロバイダーから報告されていません。再登録して要求してください。"
 
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required, shown while it's held)"
+msgstr "理由（必須、保留中に表示されます）"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+msgid "Reason (required, shown while it's off)"
+msgstr "理由（必須、オフの間に表示されます）"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required)"
+msgstr "理由 (必須)"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
