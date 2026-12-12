@@ -234,6 +234,9 @@ var AuditedActions = map[string]AuditActionSpec{
 	"emailValidation.pauseJob":  {Category: AuditCategoryContacts, TargetType: AuditTargetEmailValidationJob, TargetKey: "job_id"},
 	"emailValidation.resumeJob": {Category: AuditCategoryContacts, TargetType: AuditTargetEmailValidationJob, TargetKey: "job_id"},
 	"emailValidation.cancelJob": {Category: AuditCategoryContacts, TargetType: AuditTargetEmailValidationJob, TargetKey: "job_id"},
+
+	// starting the Microsoft lane again after it stopped itself (an owner's act, with a reason)
+	"emailValidation.restartMicrosoftLane": {Category: AuditCategoryContacts},
 }
 
 // AuditLoggedRead is a GET route recorded under a different action name, and
