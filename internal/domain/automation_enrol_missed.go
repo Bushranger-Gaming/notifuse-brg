@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-//go:generate mockgen -destination mocks/mock_enrol_missed_repository.go -package mocks github.com/Notifuse/notifuse/internal/domain EnrolMissedRepository
-
 // EnrolMissedTaskType is the task-system type of a run that enrols the people who joined a
 // paused automation's list while its trigger was dropped.
 const EnrolMissedTaskType = "enrol_missed"
@@ -247,4 +245,21 @@ type EnrolMissedRunningError struct {
 // Error implements the error interface.
 func (e *EnrolMissedRunningError) Error() string {
 	return fmt.Sprintf("a run for this automation is already in progress (task %s)", e.TaskID)
+}
+
+// EnrolMissedRunRepository keeps the runs, which are tasks of type EnrolMissedTaskType. It is
+// the part of the task table the generic TaskRepository cannot do: finding a run by its
+// automation, starting one only if none is active, and writing a control request without
+// overwriting the state a running execution holds.
+type EnrolMissedRunRepository interface {
+	// Start stores a new run, unless a run of the same automation is pending, running or
+	// paused: then nothing is stored and that run is returned. Two starts at once cannot both win.
+	Start(ctx context.Context, workspaceID string, task *Task) (existing *Task, err error)
+	// Latest returns the run of the automation that is not finished or, failing that, the most
+	// recent one, or nil when the automation never had one.
+	Latest(ctx context.Context, workspaceID, automationID string) (*Task, error)
+	// SetControl records a pause, resume (EnrolMissedControlRun) or stop request in the stored
+	// state of the run and, when no execution holds it, makes it due now so the request is acted
+	// on at once. It reports false when the run does not exist or is finished.
+	SetControl(ctx context.Context, workspaceID, taskID, control string) (bool, error)
 }

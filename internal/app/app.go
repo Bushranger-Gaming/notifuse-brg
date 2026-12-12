@@ -138,6 +138,8 @@ type App struct {
 	webhookSubscriptionRepo       domain.WebhookSubscriptionRepository
 	webhookDeliveryRepo           domain.WebhookDeliveryRepository
 	automationRepo                domain.AutomationRepository
+	enrolMissedRepo               domain.EnrolMissedRepository
+	enrolMissedRunRepo            domain.EnrolMissedRunRepository
 	emailQueueRepo                domain.EmailQueueRepository
 	webAnalyticsRepo              domain.WebAnalyticsRepository
 	annotationRepo                domain.AnnotationRepository
@@ -635,6 +637,8 @@ func (a *App) InitRepositories() error {
 	queryBuilder := service.NewQueryBuilder()
 	triggerGenerator := service.NewAutomationTriggerGenerator(queryBuilder)
 	a.automationRepo = repository.NewAutomationRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRepo = repository.NewEnrolMissedRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRunRepo = repository.NewEnrolMissedRunRepository(a.taskRepo)
 
 	// Initialize email queue repository
 	a.emailQueueRepo = repository.NewEmailQueueRepository(a.workspaceRepo)
@@ -1219,6 +1223,15 @@ func (a *App) InitServices() error {
 	a.taskService.RegisterProcessor(service.NewWebAnalyticsBackfillProcessor(
 		a.workspaceRepo,
 		a.webAnalyticsRepo,
+		a.taskRepo,
+		a.logger,
+	))
+
+	// Enrolment of the members who joined a flow's list while it was paused
+	// (automations.enrolMissed).
+	a.taskService.RegisterProcessor(service.NewEnrolMissedProcessor(
+		a.enrolMissedRepo,
+		a.automationRepo,
 		a.taskRepo,
 		a.logger,
 	))
