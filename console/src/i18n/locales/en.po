@@ -826,8 +826,8 @@ msgstr "a day"
 #. placeholder {1}: day.time
 #. placeholder {2}: day.city
 #: src/components/settings/WarmupPanel.tsx:358
-msgid "A sending day runs from {0} to {1} {2} time."
-msgstr "A sending day runs from {0} to {1} {2} time."
+msgid "A sending day starts at {0} {1} time ({2} UTC) and ends at {3} the next day."
+msgstr "A sending day starts at {0} {1} time ({2} UTC) and ends at {3} the next day."
 
 #: src/components/settings/WarmupPanel.tsx:323
 msgid "After a bad day: cut the next day's limit by"
@@ -1019,8 +1019,8 @@ msgid "Stopped {times} in the last 14 days: {list}."
 msgstr "Stopped {times} in the last 14 days: {list}."
 
 #: src/components/settings/WarmupPanel.tsx:474
-msgid "Stopped until {dayWord} {at}"
-msgstr "Stopped until {dayWord} {at}"
+msgid "Stopped until {at} {dayWord}"
+msgstr "Stopped until {at} {dayWord}"
 
 #: src/components/settings/WarmupPanel.tsx:153
 msgid "Switch warm-up off?"
@@ -1157,6 +1157,10 @@ msgstr "Warm-up raises the daily limit step by step, so mail providers learn to 
 #: src/components/settings/WarmupPanel.tsx:227
 msgid "We don't receive delivery results for this domain yet, so its limit stays the same. Check the delivery webhook of its integration."
 msgstr "We don't receive delivery results for this domain yet, so its limit stays the same. Check the delivery webhook of its integration."
+
+#: src/components/settings/WarmupPanel.tsx:637
+msgid "With the stop on, a domain that reaches {threshold}% stops until the sending day ends at {0} {1} time."
+msgstr "With the stop on, a domain that reaches {threshold}% stops until the sending day ends at {0} {1} time."
 
 #: src/components/settings/WarmupPanel.tsx:637
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."

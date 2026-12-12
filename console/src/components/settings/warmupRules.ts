@@ -5,6 +5,7 @@ import type {
   SenderHistoryDay,
   WarmupStep
 } from '../../services/api/senderDomains'
+import type { SendingRules } from '../../services/api/workspace'
 
 /**
  * The rules of the warm-up card, as pure functions. The server owns every limit: nothing
@@ -160,17 +161,78 @@ export function cityOf(timezone: string): string {
   return name.replace(/_/g, ' ')
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** "22:00" as the milliseconds after midnight UTC; a missing or unreadable value is midnight, as on the server. */
+const resetOffset = (value: string | undefined): number => {
+  const parts = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value ?? '')
+  return parts ? (Number(parts[1]) * 60 + Number(parts[2])) * 60 * 1000 : 0
+}
+
+const utcDate = (at: number): string => new Date(at).toISOString().slice(0, 10)
+
+/** The start of the sending day that holds `at`, for a reset that does not change. */
+const plainDayStart = (at: number, offset: number): number =>
+  Math.floor((at - offset) / DAY_MS) * DAY_MS + offset
+
 /**
- * When the sending day begins on the workspace's clock: 00:00 UTC, as "10:00" for Brisbane,
- * with the name of the zone's city. `now` only decides which date's offset applies.
+ * When the sending day turns, as the server reads it (internal/domain/sending_day.go): from one
+ * reset to the next, and while a change of the reset takes over, the old one until `from`.
+ */
+export interface SendingDay {
+  offset: number
+  change?: { previous: number; from: number }
+}
+
+export function sendingDayOf(
+  rules: Pick<SendingRules, 'sending_day_reset_utc' | 'sending_day_reset_change'>
+): SendingDay {
+  const offset = resetOffset(rules.sending_day_reset_utc)
+  const from = Date.parse(rules.sending_day_reset_change?.effective_from ?? '')
+  return Number.isNaN(from)
+    ? { offset }
+    : { offset, change: { previous: resetOffset(rules.sending_day_reset_change?.previous_utc), from } }
+}
+
+/** When the sending day that holds `now` began. */
+export function currentDayStart(day: SendingDay, now: Date = new Date()): Date {
+  const at = now.getTime()
+  const { offset, change } = day
+  if (!change) return new Date(plainDayStart(at, offset))
+  if (at < change.from) return new Date(plainDayStart(at, change.previous))
+  // The first day under the new reset never shares a date with the day after it: then it is one day longer.
+  let end = plainDayStart(change.from, offset) + DAY_MS
+  if (utcDate(end) === utcDate(change.from)) end += DAY_MS
+  return new Date(at < end ? change.from : plainDayStart(at, offset))
+}
+
+/** When a day of the history began: the server names a day by the UTC date its start falls on. */
+export function dayStartOf(date: string, day: SendingDay): Date {
+  const midnight = Date.parse(`${date}T00:00:00Z`)
+  const { offset, change } = day
+  if (change) {
+    if (date === utcDate(change.from)) return new Date(change.from)
+    if (midnight < change.from) return new Date(midnight + change.previous)
+  }
+  return new Date(midnight + offset)
+}
+
+/**
+ * When the sending day begins on the workspace's clock, with the name of the zone's city and the
+ * same moment in UTC: "08:00", "Brisbane", "22:00". `now` only decides which date's offset applies.
  */
 export function sendingDayStart(
   timezone: string,
+  day: SendingDay,
   now: Date = new Date()
-): { time: string; city: string } {
+): { time: string; city: string; utc: string } {
   const zone = resolveWorkspaceTimezone(timezone)
-  const midnightUtc = dayjs.utc(now).startOf('day').toDate()
-  return { time: inTimezone(midnightUtc, zone).format('HH:mm'), city: cityOf(zone) }
+  const turns = new Date(Date.parse(`${utcDate(now.getTime())}T00:00:00Z`) + day.offset)
+  return {
+    time: inTimezone(turns, zone).format('HH:mm'),
+    city: cityOf(zone),
+    utc: dayjs.utc(turns).format('HH:mm')
+  }
 }
 
 /** The stop of the day is the state the gate holds a domain in, with an end the server named. */
@@ -254,8 +316,12 @@ export function bounceBar(rate: number | undefined, threshold: number): BounceBa
 /** "6.2", one decimal, as the table shows a bounce rate. */
 export const formatPercent = (value: number): string => value.toFixed(1)
 
-/** "8 Dec": a history day is a UTC day, shown as it is and never converted. */
-export const historyDayLabel = (date: string): string => dayjs.utc(date).format('D MMM')
+/**
+ * "8 Dec": the date on the workspace's clock when the sending day began. The server names the day by
+ * its UTC date, which in Brisbane is the date before once the day starts at 22:00 UTC.
+ */
+export const historyDayLabel = (date: string, day: SendingDay, timezone: string): string =>
+  inTimezone(dayStartOf(date, day), resolveWorkspaceTimezone(timezone)).format('D MMM')
 
 export type BarKind = 'sent' | 'stopped' | 'held' | 'none'
 
@@ -276,12 +342,16 @@ export interface HistoryBar {
  * short grey line, a day the limit stayed the same outlined, any other purple. Height is the
  * day's sends against the largest of the days drawn.
  */
-export function historyBars(history: readonly SenderHistoryDay[] | undefined): HistoryBar[] {
+export function historyBars(
+  history: readonly SenderHistoryDay[] | undefined,
+  sendingDay: SendingDay,
+  timezone: string
+): HistoryBar[] {
   const days = [...(history ?? []).slice(0, HISTORY_DAYS)].reverse()
   const largest = Math.max(0, ...days.map((day) => day.sent))
   return days.map((day) => ({
     date: day.date,
-    label: historyDayLabel(day.date),
+    label: historyDayLabel(day.date, sendingDay, timezone),
     kind: day.stopped
       ? 'stopped'
       : day.sent === 0
@@ -305,11 +375,12 @@ export const stopApplies = (
   view: Pick<SenderDomainView, 'bounce_stop_applies' | 'bounce_stop_enabled'>
 ): boolean | undefined => view.bounce_stop_applies ?? view.bounce_stop_enabled ?? undefined
 
-/** Whether the newest day drawn is the sending day running now, which is a UTC day. */
+/** Whether the newest day drawn is the sending day running now. */
 export const endsToday = (
   history: readonly SenderHistoryDay[] | undefined,
+  sendingDay: SendingDay,
   now: Date = new Date()
-): boolean => history?.[0]?.date === now.toISOString().slice(0, 10)
+): boolean => history?.[0]?.date === utcDate(currentDayStart(sendingDay, now).getTime())
 
 export interface StopsSummary {
   count: number
@@ -322,14 +393,16 @@ export interface StopsSummary {
  * would then be a guess.
  */
 export function stopsSummary(
-  history: readonly SenderHistoryDay[] | undefined
+  history: readonly SenderHistoryDay[] | undefined,
+  sendingDay: SendingDay,
+  timezone: string
 ): StopsSummary | undefined {
   const days = [...(history ?? []).slice(0, HISTORY_DAYS)].reverse()
   if (days.every((day) => day.stopped === undefined)) return undefined
   const stopped = days.filter((day) => day.stopped)
   return {
     count: stopped.length,
-    days: stopped.map((day) => ({ label: historyDayLabel(day.date), pct: day.bounced_pct }))
+    days: stopped.map((day) => ({ label: historyDayLabel(day.date, sendingDay, timezone), pct: day.bounced_pct }))
   }
 }
 

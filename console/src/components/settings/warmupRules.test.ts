@@ -12,6 +12,9 @@ import {
   lastJudgedDay,
   lastScaleDay,
   sameSteps,
+  currentDayStart,
+  endsToday,
+  sendingDayOf,
   sendingDayStart,
   stepRows,
   stopsSummary,
@@ -36,6 +39,9 @@ const day = (date: string, sent: number, extra: Partial<SenderHistoryDay> = {}):
   bounced_pct: 0,
   ...extra
 })
+
+/** The server's default: the day turns at midnight UTC. */
+const UTC_DAY = sendingDayOf({})
 
 describe('the scale', () => {
   it('ends on the largest last day of its steps, never a constant', () => {
@@ -196,17 +202,50 @@ describe('the sending day', () => {
     expect(cityOf('UTC')).toBe('UTC')
   })
 
-  it('starts at 10:00 in Brisbane, which is 00:00 UTC', () => {
-    expect(sendingDayStart('Australia/Brisbane', new Date('2026-12-12T03:00:00Z'))).toEqual({
-      time: '10:00',
-      city: 'Brisbane'
+  it('starts when the sending rules say: 22:00 UTC is 08:00 in Brisbane', () => {
+    const at = new Date('2026-12-12T03:00:00Z')
+    expect(sendingDayStart('Australia/Brisbane', sendingDayOf({ sending_day_reset_utc: '22:00' }), at)).toEqual({
+      time: '08:00',
+      city: 'Brisbane',
+      utc: '22:00'
     })
   })
 
+  it('starts at 00:00 UTC when the rules name no time, or one nobody can read', () => {
+    const at = new Date('2026-12-12T03:00:00Z')
+    for (const rules of [{}, { sending_day_reset_utc: '25:00' }]) {
+      expect(sendingDayStart('Australia/Brisbane', sendingDayOf(rules), at)).toEqual({
+        time: '10:00',
+        city: 'Brisbane',
+        utc: '00:00'
+      })
+    }
+  })
+
+  it('knows when the running day began, on either side of the turn', () => {
+    const day = sendingDayOf({ sending_day_reset_utc: '22:00' })
+    expect(currentDayStart(day, new Date('2026-12-12T21:59:59Z')).toISOString()).toBe('2026-12-11T22:00:00.000Z')
+    expect(currentDayStart(day, new Date('2026-12-12T22:00:00Z')).toISOString()).toBe('2026-12-12T22:00:00.000Z')
+  })
+
+  it('keeps the old turn until a change takes over, and then one longer day, as the server does', () => {
+    const day = sendingDayOf({
+      sending_day_reset_utc: '22:00',
+      sending_day_reset_change: { previous_utc: '00:00', effective_from: '2026-12-13T00:00:00Z' }
+    })
+    const began = (now: string) => currentDayStart(day, new Date(now)).toISOString()
+    expect(began('2026-12-12T23:00:00Z')).toBe('2026-12-12T00:00:00.000Z')
+    expect(began('2026-12-13T23:00:00Z')).toBe('2026-12-13T00:00:00.000Z')
+    expect(began('2026-12-14T22:30:00Z')).toBe('2026-12-14T22:00:00.000Z')
+    // The dates in Brisbane: the days before the change, the longer day, and the first whole day after it.
+    const label = (date: string) => historyDayLabel(date, day, 'Australia/Brisbane')
+    expect(['2026-12-12', '2026-12-13', '2026-12-14'].map(label)).toEqual(['12 Dec', '13 Dec', '15 Dec'])
+  })
+
   it('follows the clock of the zone, daylight saving included', () => {
-    expect(sendingDayStart('America/New_York', new Date('2026-12-12T03:00:00Z')).time).toBe('19:00')
-    expect(sendingDayStart('America/New_York', new Date('2026-07-12T03:00:00Z')).time).toBe('20:00')
-    expect(sendingDayStart('UTC', new Date('2026-12-12T03:00:00Z')).time).toBe('00:00')
+    expect(sendingDayStart('America/New_York', UTC_DAY, new Date('2026-12-12T03:00:00Z')).time).toBe('19:00')
+    expect(sendingDayStart('America/New_York', UTC_DAY, new Date('2026-07-12T03:00:00Z')).time).toBe('20:00')
+    expect(sendingDayStart('UTC', UTC_DAY, new Date('2026-12-12T03:00:00Z')).time).toBe('00:00')
   })
 })
 
@@ -318,8 +357,8 @@ describe('the bounce bar', () => {
 
 describe('the last 14 days', () => {
   it('labels a UTC day as it is, without converting it', () => {
-    expect(historyDayLabel('2026-12-08')).toBe('8 Dec')
-    expect(historyDayLabel('2026-11-29')).toBe('29 Nov')
+    expect(historyDayLabel('2026-12-08', UTC_DAY, 'UTC')).toBe('8 Dec')
+    expect(historyDayLabel('2026-11-29', UTC_DAY, 'UTC')).toBe('29 Nov')
   })
 
   it('draws the oldest day left and today right, tall by sends against the largest day', () => {
@@ -327,7 +366,7 @@ describe('the last 14 days', () => {
       day('2026-12-12', 50),
       day('2026-12-11', 200),
       day('2026-12-10', 100)
-    ])
+    ], UTC_DAY, 'UTC')
     expect(bars.map((bar) => bar.label)).toEqual(['10 Dec', '11 Dec', '12 Dec'])
     expect(bars.map((bar) => bar.heightPercent)).toEqual([50, 100, 25])
   })
@@ -339,14 +378,14 @@ describe('the last 14 days', () => {
       day('2026-12-10', 0),
       day('2026-12-09', 600, { outcome: 'grew' }),
       day('2026-12-08', 0, { outcome: 'held' })
-    ])
+    ], UTC_DAY, 'UTC')
     expect(bars.map((bar) => bar.kind)).toEqual(['none', 'sent', 'none', 'stopped', 'held'])
   })
 
   it('keeps what the tooltip says: the limit, the bounce share and what happened', () => {
     const [bar] = historyBars([
       day('2026-12-12', 764, { limit: 781, bounced_pct: 6.2, happened: 'stopped at 11:12', stopped: true })
-    ])
+    ], UTC_DAY, 'UTC')
     expect(bar).toMatchObject({ sent: 764, limit: 781, bouncedPct: 6.2, happened: 'stopped at 11:12' })
   })
 
@@ -354,15 +393,15 @@ describe('the last 14 days', () => {
     const history = Array.from({ length: 16 }, (_, index) =>
       day(`2026-12-${String(16 - index).padStart(2, '0')}`, 10)
     )
-    const bars = historyBars(history)
+    const bars = historyBars(history, UTC_DAY, 'UTC')
     expect(bars).toHaveLength(14)
     expect(bars[0].date).toBe('2026-12-03')
     expect(bars[13].date).toBe('2026-12-16')
   })
 
   it('draws nothing for no history', () => {
-    expect(historyBars(undefined)).toEqual([])
-    expect(historyBars([])).toEqual([])
+    expect(historyBars(undefined, UTC_DAY, 'UTC')).toEqual([])
+    expect(historyBars([], UTC_DAY, 'UTC')).toEqual([])
   })
 
   it('counts the stops, oldest first, with the share that bounced', () => {
@@ -371,7 +410,7 @@ describe('the last 14 days', () => {
         day('2026-12-12', 764, { stopped: true, bounced_pct: 6.2 }),
         day('2026-12-10', 500, { stopped: false }),
         day('2026-12-08', 500, { stopped: true, bounced_pct: 5.4 })
-      ])
+      ], UTC_DAY, 'UTC')
     ).toEqual({
       count: 2,
       days: [
@@ -382,9 +421,9 @@ describe('the last 14 days', () => {
   })
 
   it('counts no stops when the server says none stopped, and guesses nothing when it does not say', () => {
-    expect(stopsSummary([day('2026-12-12', 764, { stopped: false })])).toEqual({ count: 0, days: [] })
-    expect(stopsSummary([day('2026-12-12', 764)])).toBeUndefined()
-    expect(stopsSummary(undefined)).toBeUndefined()
+    expect(stopsSummary([day('2026-12-12', 764, { stopped: false })], UTC_DAY, 'UTC')).toEqual({ count: 0, days: [] })
+    expect(stopsSummary([day('2026-12-12', 764)], UTC_DAY, 'UTC')).toBeUndefined()
+    expect(stopsSummary(undefined, UTC_DAY, 'UTC')).toBeUndefined()
   })
 })
 
@@ -432,5 +471,20 @@ describe('warmupColumn', () => {
         history: [day('2026-12-12', 10, { outcome: 'stepped_back' })]
       })
     ).toMatchObject({ outcome: 'cut', growthPct: undefined })
+  })
+})
+
+describe('the history when the day starts at 22:00 UTC', () => {
+  const day = sendingDayOf({ sending_day_reset_utc: '22:00' })
+
+  it('names a day by the date in Brisbane when it began, not by its UTC date', () => {
+    expect(historyDayLabel('2026-12-12', day, 'Australia/Brisbane')).toBe('13 Dec')
+    expect(historyDayLabel('2026-12-12', day, 'UTC')).toBe('12 Dec')
+  })
+
+  it('knows today by the sending day, not by the UTC date', () => {
+    const history = [{ date: '2026-12-12' }] as never
+    expect(endsToday(history, day, new Date('2026-12-13T03:00:00Z'))).toBe(true)
+    expect(endsToday(history, day, new Date('2026-12-13T22:30:00Z'))).toBe(false)
   })
 })

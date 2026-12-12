@@ -23,6 +23,12 @@ vi.mock('../../services/api/senderDomains', () => ({
   }
 }))
 
+// The sending rules say when the sending day turns; undefined is a read that failed or is still out.
+const rules = vi.hoisted(() => ({ current: undefined as Record<string, unknown> | undefined }))
+vi.mock('../../hooks/useSendingRules', () => ({
+  useSendingRules: () => ({ data: rules.current && { sending_rules: rules.current } })
+}))
+
 // The workspace's clock, ahead of the test runner's UTC.
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ workspaces: [{ id: 'ws1', settings: { timezone: 'Australia/Brisbane' } }] })
@@ -156,6 +162,7 @@ beforeEach(() => {
   // 12:00 on the 12th of December in Brisbane; only the clock is faked, never the timers.
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-12T02:00:00Z'))
+  rules.current = {}
 })
 
 afterEach(() => {
@@ -198,7 +205,7 @@ describe('the warm-up card: day 12 of 14', () => {
     )
     expect(card).toHaveTextContent("Changes here count from tomorrow. Today's limit stays as it is.")
     expect(within(card).getByTestId('sending-day')).toHaveTextContent(
-      'A sending day runs from 10:00 to 10:00 Brisbane time.'
+      'A sending day starts at 10:00 Brisbane time (00:00 UTC) and ends at 10:00 the next day.'
     )
   })
 
@@ -454,7 +461,7 @@ describe('the stop card', () => {
       await openDrawer(stopped())
       const status = await screen.findByTestId('bounce-status')
       expect(status).toHaveAttribute('data-status', 'stopped')
-      expect(status).toHaveTextContent('Stopped until tomorrow 10:00: 6.2% bounced, since 11:12')
+      expect(status).toHaveTextContent('Stopped until 10:00 tomorrow: 6.2% bounced, since 11:12')
       expect(status).toHaveTextContent('Starts again at 10:00 Brisbane (00:00 UTC).')
       expect(status).toHaveTextContent('47 of 764 emails bounced.')
     })
@@ -497,7 +504,7 @@ describe('the stop card', () => {
         })
       )
       const status = await screen.findByTestId('bounce-status')
-      expect(status).toHaveTextContent('Stopped until tomorrow 10:00')
+      expect(status).toHaveTextContent('Stopped until 10:00 tomorrow')
       expect(status).not.toHaveTextContent('bounced')
       expect(status).not.toHaveTextContent('since')
     })
@@ -1125,5 +1132,62 @@ describe('words', () => {
     expect(await screen.findByTestId('warmup-progress')).toHaveTextContent('Day 12 of 14')
     expect(screen.getByTestId('bounce-status')).toHaveTextContent('Sending')
     expect(screen.getAllByTestId('history-bar')).toHaveLength(14)
+  })
+})
+
+describe('the sending day of the sending rules', () => {
+  const stopped = (resumes: string) =>
+    makeView({
+      state: 'held_gate',
+      state_since: '2026-12-12T01:12:00Z',
+      state_resumes_at: resumes,
+      bounce_stop_at: '2026-12-12T01:12:00Z',
+      hard_bounce_rate_today: 6.2
+    })
+
+  it('says 08:00 in Brisbane when the day turns at 22:00 UTC, and dates the history by it', async () => {
+    rules.current = { sending_day_reset_utc: '22:00' }
+    // 12:00 on 12 Dec in Brisbane: the running day began at 08:00, which the server calls 11 Dec.
+    const dates = [...Array(14).keys()].map((back) => new Date(Date.UTC(2026, 11, 11 - back)).toISOString().slice(0, 10))
+    const history = historyOf(SENT_14).map((day, index) => ({ ...day, date: dates[index] }))
+    await openDrawer(makeView({ history }))
+    expect(await screen.findByTestId('sending-day')).toHaveTextContent(
+      'A sending day starts at 08:00 Brisbane time (22:00 UTC) and ends at 08:00 the next day.'
+    )
+    expect(screen.getByTestId('history-card')).toHaveTextContent('12 Dec (today)')
+  })
+
+  it('says until 08:00 tomorrow, and after midnight until 08:00 today', async () => {
+    rules.current = { sending_day_reset_utc: '22:00' }
+    const { unmount } = await openDrawer(stopped('2026-12-12T22:00:00Z'))
+    const status = await screen.findByTestId('bounce-status')
+    expect(status).toHaveTextContent('Stopped until 08:00 tomorrow')
+    expect(status).toHaveTextContent('Starts again at 08:00 Brisbane (22:00 UTC).')
+    unmount()
+
+    vi.setSystemTime(new Date('2026-12-12T17:20:00Z'))
+    await openDrawer(stopped('2026-12-12T22:00:00Z'))
+    expect(await screen.findByTestId('bounce-status')).toHaveTextContent('Stopped until 08:00 today')
+  })
+
+  it('names the date when the stop lasts longer than tomorrow', async () => {
+    await openDrawer(stopped('2026-12-14T22:00:00Z'))
+    expect(await screen.findByTestId('bounce-status')).toHaveTextContent('Stopped until 08:00 15 Dec')
+  })
+
+  it('says until when a stop lasts in the question before it is switched off', async () => {
+    rules.current = { sending_day_reset_utc: '22:00' }
+    const { user } = await openDrawer(makeView())
+    await user.click(await screen.findByRole('switch', { name: 'Daily stop' }))
+    expect(await dialogOf(`Turn off the daily stop for ${DOMAIN}?`)).toHaveTextContent(
+      'With the stop on, a domain that reaches 5% stops until the sending day ends at 08:00 Brisbane time.'
+    )
+  })
+
+  it('names no time while the rules cannot be read', async () => {
+    rules.current = undefined
+    await openDrawer(makeView())
+    expect(await screen.findByTestId('warmup-panel')).toBeInTheDocument()
+    expect(screen.queryByTestId('sending-day')).not.toBeInTheDocument()
   })
 })

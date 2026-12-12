@@ -7,6 +7,7 @@ import { useLingui } from '@lingui/react/macro'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { useSenderDomains, useUpdateSenderDomain } from '../../hooks/useSenderDomains'
+import { useSendingRules } from '../../hooks/useSendingRules'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import type {
   SenderDomainPool,
@@ -33,7 +34,7 @@ import {
   TwoLines
 } from './settingsTable'
 import { WarmupPanel } from './WarmupPanel'
-import { sameSteps, stopApplies, warmupColumn, withNullEnd } from './warmupRules'
+import { sameSteps, sendingDayOf, stopApplies, warmupColumn, withNullEnd } from './warmupRules'
 import type { StepDraft } from './warmupRules'
 
 interface SenderDomainsSettingsProps {
@@ -339,6 +340,7 @@ export function SenderDomainsSettings({
   // Dates read on the workspace's clock, never the browser's
   const timezone = useWorkspaceTimezone(workspaceId)
   const { data, isLoading, isError, refetch } = useSenderDomains(workspaceId)
+  const { data: rules } = useSendingRules(workspaceId)
   const update = useUpdateSenderDomain(workspaceId)
   const [form] = Form.useForm<SenderDomainFormValues>()
   // The name only: the drawer reads the record from the list, so a hold or a release made in
@@ -810,6 +812,7 @@ export function SenderDomainsSettings({
                   canManage={canManage}
                   members={members}
                   capField={capItem}
+                  sendingDay={rules && sendingDayOf(rules.sending_rules)}
                 />
               )}
             </Form>

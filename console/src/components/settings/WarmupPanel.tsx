@@ -37,7 +37,7 @@ import {
   validateSteps,
   warmupProgress
 } from './warmupRules'
-import type { StepDraft, StepFaults, UntilFault } from './warmupRules'
+import type { SendingDay, StepDraft, StepFaults, UntilFault } from './warmupRules'
 
 const PURPLE = '#7763F1'
 const GREEN = '#52c41a'
@@ -61,6 +61,8 @@ interface WarmupPanelProps {
   members: readonly WorkspaceMember[]
   /** The domain's own cap field, which only shows while warm-up is off. */
   capField: React.ReactNode
+  /** When the sending day turns, from the sending rules; absent while they are read or cannot be read. */
+  sendingDay?: SendingDay
 }
 
 /** A switch whose change is asked about first: it hands the change to `ask`, which commits it or not. */
@@ -103,7 +105,7 @@ function Stat({ label, value }: { label: string; value: number | undefined }) {
   )
 }
 
-function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
+function WarmupCard({ view, timezone, canManage, capField, sendingDay }: WarmupPanelProps) {
   const { t } = useLingui()
   const { modal } = App.useApp()
   const form = Form.useFormInstance()
@@ -114,7 +116,7 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
   const minUse = Form.useWatch('warmup_min_use_pct', form)
   const dailyCap = Form.useWatch('daily_cap', form)
 
-  const day = sendingDayStart(timezone)
+  const day = sendingDay && sendingDayStart(timezone, sendingDay)
   const threshold = view.bounce_stop_threshold_pct ?? BOUNCE_GATE_PERCENT
   const progress = view.warmup_enabled && switchedOn ? warmupProgress(view.warmup_day, view.warmup_steps) : undefined
   const showNumbers = Boolean(view.warmup_enabled) && switchedOn
@@ -358,9 +360,11 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
               {t`After a near miss, or with too few emails to judge, the limit stays the same.`}
             </p>
             <p className="!m-0">{t`Changes here count from tomorrow. Today's limit stays as it is.`}</p>
-            <p className="!m-0" data-testid="sending-day">
-              {t`A sending day runs from ${day.time} to ${day.time} ${day.city} time.`}
-            </p>
+            {day && (
+              <p className="!m-0" data-testid="sending-day">
+                {t`A sending day starts at ${day.time} ${day.city} time (${day.utc} UTC) and ends at ${day.time} the next day.`}
+              </p>
+            )}
           </div>
 
         </div>
@@ -436,7 +440,7 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
   )
 }
 
-function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps) {
+function BounceStopCard({ view, timezone, canManage, members, sendingDay }: WarmupPanelProps) {
   const { t } = useLingui()
   const isNarrow = useIsNarrow()
   const form = Form.useFormInstance()
@@ -446,6 +450,7 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
   const [reason, setReason] = useState('')
 
   const zone = resolveWorkspaceTimezone(timezone)
+  const turns = sendingDay && sendingDayStart(timezone, sendingDay)
   const city = cityOf(zone)
   const threshold = view.bounce_stop_threshold_pct ?? BOUNCE_GATE_PERCENT
   const stopped = isStoppedToday(view)
@@ -486,7 +491,8 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
       const resumes = view.state_resumes_at
       const at = formatInTimezone(resumes, zone, 'HH:mm')
       const utc = formatInTimezone(resumes, 'UTC', 'HH:mm')
-      const dayWord = calendarDaysUntil(resumes, zone) <= 0 ? t`today` : t`tomorrow`
+      const daysAway = calendarDaysUntil(resumes, zone)
+      const dayWord = daysAway <= 0 ? t`today` : daysAway === 1 ? t`tomorrow` : dayOf(resumes, zone)
       const parts: string[] = []
       if (rate !== undefined) {
         const percent = formatPercent(rate)
@@ -498,7 +504,7 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
           `${dayOf(view.bounce_stop_at, zone)} ${formatInTimezone(view.bounce_stop_at, zone, 'HH:mm')}`
         parts.push(t`since ${since}`)
       }
-      const head = t`Stopped until ${dayWord} ${at}`
+      const head = t`Stopped until ${at} ${dayWord}`
       return (
         <div
           className="rounded border border-[#ffa39e] bg-[#fff1f0] px-3 py-2"
@@ -668,6 +674,9 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
           </div>
         }
       >
+        {turns && (
+          <p>{t`With the stop on, a domain that reaches ${threshold}% stops until the sending day ends at ${turns.time} ${turns.city} time.`}</p>
+        )}
         <p>
           {t`Without it, this domain keeps sending even when ${threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it.`}
         </p>
@@ -695,11 +704,18 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
   )
 }
 
-function HistoryCard({ view }: { view: SenderDomainView }) {
+/** The server's default, for the days' dates while the rules cannot be read: the day turns at midnight UTC. */
+const DEFAULT_SENDING_DAY: SendingDay = { offset: 0 }
+
+function HistoryCard({
+  view,
+  timezone,
+  sendingDay = DEFAULT_SENDING_DAY
+}: Pick<WarmupPanelProps, 'view' | 'timezone' | 'sendingDay'>) {
   const { t } = useLingui()
-  const bars = historyBars(view.history)
+  const bars = historyBars(view.history, sendingDay, timezone)
   if (bars.length === 0) return null
-  const summary = stopsSummary(view.history)
+  const summary = stopsSummary(view.history, sendingDay, timezone)
   const first = bars[0]
   const lastLabel = bars[bars.length - 1].label
 
@@ -777,7 +793,7 @@ function HistoryCard({ view }: { view: SenderDomainView }) {
       </div>
       <div className={`mt-1 flex justify-between ${HELP}`}>
         <span>{first.label}</span>
-        <span>{endsToday(view.history) ? t`${lastLabel} (today)` : lastLabel}</span>
+        <span>{endsToday(view.history, sendingDay) ? t`${lastLabel} (today)` : lastLabel}</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1" data-testid="history-legend">
         {key(<span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: PURPLE }} />, t`Sent`)}
@@ -816,7 +832,7 @@ export function WarmupPanel(props: WarmupPanelProps) {
     <div className="text-xs" data-testid="warmup-panel">
       <WarmupCard {...props} />
       {stopApplies(view) !== undefined && <BounceStopCard {...props} />}
-      <HistoryCard view={view} />
+      <HistoryCard view={view} timezone={props.timezone} sendingDay={props.sendingDay} />
     </div>
   )
 }

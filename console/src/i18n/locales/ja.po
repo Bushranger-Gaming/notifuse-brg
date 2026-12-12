@@ -826,8 +826,8 @@ msgstr "/ 日"
 #. placeholder {1}: day.time
 #. placeholder {2}: day.city
 #: src/components/settings/WarmupPanel.tsx:358
-msgid "A sending day runs from {0} to {1} {2} time."
-msgstr "{2} の時刻で、{0} から {1} までが送信日です。"
+msgid "A sending day starts at {0} {1} time ({2} UTC) and ends at {3} the next day."
+msgstr "送信日は {1} 時刻の {0}({2} UTC)に始まり、翌日の {3} に終わります。"
 
 #: src/components/settings/WarmupPanel.tsx:323
 msgid "After a bad day: cut the next day's limit by"
@@ -1019,7 +1019,7 @@ msgid "Stopped {times} in the last 14 days: {list}."
 msgstr "過去14日間に {times} 停止: {list}。"
 
 #: src/components/settings/WarmupPanel.tsx:474
-msgid "Stopped until {dayWord} {at}"
+msgid "Stopped until {at} {dayWord}"
 msgstr "{dayWord} {at} まで停止"
 
 #: src/components/settings/WarmupPanel.tsx:153
@@ -1157,6 +1157,10 @@ msgstr "ウォームアップは、メールプロバイダーがドメインを
 #: src/components/settings/WarmupPanel.tsx:227
 msgid "We don't receive delivery results for this domain yet, so its limit stays the same. Check the delivery webhook of its integration."
 msgstr "このドメインの配信結果をまだ受信していないため、上限は変わりません。連携の配信 Webhook を確認してください。"
+
+#: src/components/settings/WarmupPanel.tsx:637
+msgid "With the stop on, a domain that reaches {threshold}% stops until the sending day ends at {0} {1} time."
+msgstr "停止をオンにすると、{threshold}% に達したドメインは、送信日が終わる {1} 時刻の {0} まで停止します。"
 
 #: src/components/settings/WarmupPanel.tsx:637
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
