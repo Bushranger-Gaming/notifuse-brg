@@ -39,12 +39,12 @@ msgid "{0, plural, one {# address checked} other {# addresses checked}}"
 msgstr "{0, plural, one {# endereço verificado} other {# endereços verificados}}"
 
 #. placeholder {0}: split.already_in_job
-#: src/components/import_validation/NewCheck.tsx:418
+#: src/components/import_validation/NewCheck.tsx:430
 msgid "{0, plural, one {# address is already being checked and is left out.} other {# addresses are already being checked and are left out.}}"
 msgstr "{0, plural, one {# endereço já está sendo verificado e fica de fora.} other {# endereços já estão sendo verificados e ficam de fora.}}"
 
 #. placeholder {0}: split.duplicates_in_file
-#: src/components/import_validation/NewCheck.tsx:394
+#: src/components/import_validation/NewCheck.tsx:406
 msgid "{0, plural, one {# address is repeated in your list and is checked once.} other {# addresses are repeated in your list and are checked once.}}"
 msgstr "{0, plural, one {# endereço está repetido na sua lista e é verificado uma vez.} other {# endereços estão repetidos na sua lista e são verificados uma vez.}}"
 
@@ -59,7 +59,7 @@ msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# domínio} other {# domínios}}"
 
 #. placeholder {0}: split.unusable
-#: src/components/import_validation/NewCheck.tsx:426
+#: src/components/import_validation/NewCheck.tsx:438
 msgid "{0, plural, one {# line has no address and is left out.} other {# lines have no address and are left out.}}"
 msgstr "{0, plural, one {# linha não tem endereço e fica de fora.} other {# linhas não têm endereço e ficam de fora.}}"
 
@@ -100,23 +100,23 @@ msgstr "{checkedText} de {totalText} verificados"
 msgid "{heldCount} held"
 msgstr "{heldCount} mantido(s)"
 
-#: src/components/import_validation/NewCheck.tsx:75
+#: src/components/import_validation/NewCheck.tsx:79
 msgid "{name} is over 30 MB. Split the list and check the parts one by one."
 msgstr "{name} tem mais de 30 MB. Divida a lista e verifique as partes uma a uma."
 
-#: src/components/import_validation/NewCheck.tsx:387
+#: src/components/import_validation/NewCheck.tsx:399
 msgid "{rowCount, plural, one {# address will be checked} other {# addresses will be checked}}"
 msgstr "{rowCount, plural, one {# endereço será verificado} other {# endereços serão verificados}}"
 
-#: src/components/import_validation/NewCheck.tsx:463
+#: src/components/import_validation/NewCheck.tsx:475
 msgid "{rowCount, plural, one {Check # address} other {Check # addresses}}"
 msgstr "{rowCount, plural, one {Verificar # endereço} other {Verificar # endereços}}"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:382
+#: src/components/import_validation/ValidationStatusTab.tsx:383
 msgid "{safeText} safe · {riskyText} risky · {deliveredText} already delivered"
 msgstr "{safeText} seguros · {riskyText} arriscados · {deliveredText} já entregues"
 
-#: src/components/import_validation/NewCheck.tsx:341
+#: src/components/import_validation/NewCheck.tsx:353
 msgid "{sameName} has the same content as a check started on {sameWhen}. You can check it again."
 msgstr "{sameName} tem o mesmo conteúdo de uma verificação iniciada em {sameWhen}. Você pode verificá-la novamente."
 
@@ -124,7 +124,7 @@ msgstr "{sameName} tem o mesmo conteúdo de uma verificação iniciada em {sameW
 msgid "{shown, plural, one {Showing # address} other {Showing # addresses}}"
 msgstr "{shown, plural, one {Mostrando # endereço} other {Mostrando # endereços}}"
 
-#: src/components/import_validation/NewCheck.tsx:439
+#: src/components/import_validation/NewCheck.tsx:451
 msgid "A check only reads the addresses and reports what it found. To add people, use Import contacts."
 msgstr "Uma verificação apenas lê os endereços e informa o que encontrou. Para adicionar pessoas, use Importar contatos."
 
@@ -144,7 +144,7 @@ msgstr "ativo"
 msgid "Addresses not checked yet will never be checked. The results so far and the report stay."
 msgstr "Os endereços ainda não verificados nunca serão verificados. Os resultados até agora e o relatório permanecem."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:108
+#: src/components/import_validation/ValidationStatusTab.tsx:109
 msgid "Asked"
 msgstr "Consultado"
 
@@ -178,11 +178,11 @@ msgstr "por {by} · {day}"
 msgid "By {stateBy}"
 msgstr "Por {stateBy}"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:155
+#: src/components/import_validation/ValidationStatusTab.tsx:156
 msgid "Can't tell"
 msgstr "Não é possível saber"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:195
+#: src/components/import_validation/ValidationStatusTab.tsx:196
 msgid "Can't tell means the list gave no answer we can trust. It does not mean the server is not listed."
 msgstr "Não é possível saber significa que a lista não deu uma resposta confiável. Isso não quer dizer que o servidor não esteja listado."
 
@@ -207,7 +207,7 @@ msgstr "Verificação de uma lista · iniciada {started}"
 msgid "Check of a list · started {started} by {by}"
 msgstr "Verificação de uma lista · iniciada {started} por {by}"
 
-#: src/components/import_validation/NewCheck.tsx:175
+#: src/components/import_validation/NewCheck.tsx:183
 msgid "Check started: {started}"
 msgstr "Verificação iniciada: {started}"
 
@@ -235,7 +235,7 @@ msgstr "A verificação continua quando a contagem diária recomeça. Nada se pe
 msgid "Checks have their own page, with their results and report. This page is for imports."
 msgstr "As verificações têm a própria página, com os resultados e o relatório. Esta página é para importações."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:231
+#: src/components/import_validation/ValidationStatusTab.tsx:232
 msgid "Checks used today"
 msgstr "Verificações usadas hoje"
 
@@ -281,7 +281,7 @@ msgstr "Término estimado {estimate}"
 msgid "Estimated finish for the other providers {estimate}"
 msgstr "Término estimado para os outros provedores {estimate}"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:304
+#: src/components/import_validation/ValidationStatusTab.tsx:305
 msgid "Failed: {problem}"
 msgstr "Falhou: {problem}"
 
@@ -292,6 +292,10 @@ msgstr "Preenchido pelas verificações e pelo provedor, não daqui."
 #: src/components/import_validation/CheckView.tsx:265
 msgid "finished {finished}"
 msgstr "concluída {finished}"
+
+#: src/components/import_validation/NewCheck.tsx:199
+msgid "Fix the list above to start."
+msgstr "Corrija a lista acima para começar."
 
 #: src/components/settings/SenderDomainStateControls.tsx:65
 msgid "held"
@@ -330,7 +334,7 @@ msgstr "Em nenhum pool"
 msgid "It may have been removed, or the address is not right. Open one of the earlier checks from the list."
 msgstr "Ela pode ter sido removida, ou o endereço não está correto. Abra uma das verificações anteriores na lista."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:327
+#: src/components/import_validation/ValidationStatusTab.tsx:328
 msgid "Last {days} days"
 msgstr "Últimos {days} dias"
 
@@ -338,19 +342,19 @@ msgstr "Últimos {days} dias"
 msgid "Last changed"
 msgstr "Última alteração"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:295
+#: src/components/import_validation/ValidationStatusTab.tsx:296
 msgid "Last connection test"
 msgstr "Último teste de conexão"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:280
+#: src/components/import_validation/ValidationStatusTab.tsx:281
 msgid "Last error"
 msgstr "Último erro"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:279
+#: src/components/import_validation/ValidationStatusTab.tsx:280
 msgid "Last error and last test"
 msgstr "Último erro e último teste"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:109
+#: src/components/import_validation/ValidationStatusTab.tsx:110
 msgid "Last successful check"
 msgstr "Última verificação bem-sucedida"
 
@@ -358,7 +362,7 @@ msgstr "Última verificação bem-sucedida"
 msgid "Lifts by itself when the domain is off the blocklist"
 msgstr "Libera sozinho quando o domínio sair da lista de bloqueio"
 
-#: src/components/import_validation/NewCheck.tsx:249
+#: src/components/import_validation/NewCheck.tsx:261
 msgid "List to check"
 msgstr "Lista a verificar"
 
@@ -367,11 +371,11 @@ msgstr "Lista a verificar"
 msgid "Mailbox check"
 msgstr "Verificação da caixa de correio"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:219
+#: src/components/import_validation/ValidationStatusTab.tsx:220
 msgid "Mailbox checks started today, against what today allows."
 msgstr "Verificações de caixa de correio iniciadas hoje, em relação ao que o dia permite."
 
-#: src/components/import_validation/NewCheck.tsx:318
+#: src/components/import_validation/NewCheck.tsx:330
 msgid "Name (optional)"
 msgstr "Nome (opcional)"
 
@@ -379,7 +383,7 @@ msgstr "Nome (opcional)"
 msgid "Neither passed nor rejected"
 msgstr "Nem aprovados nem rejeitados"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:312
+#: src/components/import_validation/ValidationStatusTab.tsx:313
 msgid "Never run"
 msgstr "Nunca executado"
 
@@ -391,7 +395,7 @@ msgstr "Próxima verificação para os outros provedores {nextCheck}"
 msgid "No addresses in this group yet."
 msgstr "Ainda não há endereços neste grupo."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:171
+#: src/components/import_validation/ValidationStatusTab.tsx:172
 msgid "No block list has been asked yet."
 msgstr "Nenhuma lista de bloqueio foi consultada ainda."
 
@@ -403,7 +407,7 @@ msgstr "Sem limite definido"
 msgid "No checks yet. Paste a list or choose a file above to run one."
 msgstr "Ainda não há verificações. Cole uma lista ou escolha um arquivo acima para iniciar uma."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:290
+#: src/components/import_validation/ValidationStatusTab.tsx:291
 msgid "No error recorded"
 msgstr "Nenhum erro registrado"
 
@@ -420,12 +424,12 @@ msgstr "Sem envios"
 msgid "None recorded"
 msgstr "Nenhum registro"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:110
+#: src/components/import_validation/ValidationStatusTab.tsx:111
 msgid "None yet"
 msgstr "Nenhuma ainda"
 
-#: src/components/import_validation/NewCheck.tsx:224
-#: src/components/import_validation/ValidationStatusTab.tsx:79
+#: src/components/import_validation/NewCheck.tsx:236
+#: src/components/import_validation/ValidationStatusTab.tsx:80
 msgid "Not answering"
 msgstr "Não está respondendo"
 
@@ -441,20 +445,20 @@ msgstr "Não verificados: o provedor de e-mail destes endereços não permite a 
 msgid "Not decided yet"
 msgstr "Ainda não decidido"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:153
+#: src/components/import_validation/ValidationStatusTab.tsx:154
 msgid "Not listed"
 msgstr "Não listado"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:413
+#: src/components/import_validation/ValidationStatusTab.tsx:414
 msgid "Not safe to send to"
 msgstr "Envio não seguro"
 
-#: src/components/import_validation/NewCheck.tsx:221
-#: src/components/import_validation/ValidationStatusTab.tsx:73
+#: src/components/import_validation/NewCheck.tsx:233
+#: src/components/import_validation/ValidationStatusTab.tsx:74
 msgid "Not set up"
 msgstr "Não configurado"
 
-#: src/components/import_validation/NewCheck.tsx:438
+#: src/components/import_validation/NewCheck.tsx:450
 msgid "Nothing is added to any contact list"
 msgstr "Nada é adicionado a nenhuma lista de contatos"
 
@@ -462,7 +466,7 @@ msgstr "Nada é adicionado a nenhuma lista de contatos"
 msgid "Nothing is checked until you resume. The results so far stay."
 msgstr "Nada é verificado até você retomar. Os resultados até agora permanecem."
 
-#: src/components/import_validation/NewCheck.tsx:375
+#: src/components/import_validation/NewCheck.tsx:387
 msgid "Nothing read yet."
 msgstr "Nada lido ainda."
 
@@ -470,20 +474,20 @@ msgstr "Nada lido ainda."
 msgid "Nothing was added to any contact list."
 msgstr "Nada foi adicionado a nenhuma lista de contatos."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:375
+#: src/components/import_validation/ValidationStatusTab.tsx:376
 msgid "Nothing was checked in this time."
 msgstr "Nada foi verificado neste período."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:223
+#: src/components/import_validation/ValidationStatusTab.tsx:224
 msgid "of {capacityText} today"
 msgstr "de {capacityText} hoje"
 
-#: src/components/import_validation/NewCheck.tsx:216
-#: src/components/import_validation/ValidationStatusTab.tsx:67
+#: src/components/import_validation/NewCheck.tsx:228
+#: src/components/import_validation/ValidationStatusTab.tsx:68
 msgid "On and answering"
 msgstr "Ativado e respondendo"
 
-#: src/components/import_validation/NewCheck.tsx:276
+#: src/components/import_validation/NewCheck.tsx:288
 msgid "One address per line. A comma, semicolon or tab separated list works too: the first column is read."
 msgstr "Um endereço por linha. Uma lista separada por vírgula, ponto e vírgula ou tabulação também funciona: a primeira coluna é lida."
 
@@ -496,7 +500,7 @@ msgid "Open and download"
 msgstr "Abrir e baixar"
 
 #: src/components/import_validation/job/JobPage.tsx:239
-#: src/components/import_validation/NewCheck.tsx:337
+#: src/components/import_validation/NewCheck.tsx:349
 msgid "Open that check"
 msgstr "Abrir essa verificação"
 
@@ -504,11 +508,11 @@ msgstr "Abrir essa verificação"
 msgid "Open the results of {name}"
 msgstr "Abrir os resultados de {name}"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:302
+#: src/components/import_validation/ValidationStatusTab.tsx:303
 msgid "Passed · {testStatus}"
 msgstr "Passou · {testStatus}"
 
-#: src/components/import_validation/NewCheck.tsx:189
+#: src/components/import_validation/NewCheck.tsx:201
 msgid "Paste addresses or choose a file to start."
 msgstr "Cole endereços ou escolha um arquivo para começar."
 
@@ -529,11 +533,11 @@ msgstr "Na fila atrás de trabalhos anteriores"
 msgid "ramp done"
 msgstr "rampa concluída"
 
-#: src/components/import_validation/NewCheck.tsx:192
+#: src/components/import_validation/NewCheck.tsx:204
 msgid "Reading your list."
 msgstr "Lendo sua lista."
 
-#: src/components/import_validation/NewCheck.tsx:378
+#: src/components/import_validation/NewCheck.tsx:390
 msgid "Reading your list…"
 msgstr "Lendo sua lista…"
 
@@ -549,7 +553,7 @@ msgstr "Motivo informado: {reason}"
 msgid "Refresh results"
 msgstr "Atualizar os resultados"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:417
+#: src/components/import_validation/ValidationStatusTab.tsx:418
 msgid "Rejected by reason"
 msgstr "Rejeitados por motivo"
 
@@ -557,11 +561,11 @@ msgstr "Rejeitados por motivo"
 msgid "Release this domain?"
 msgstr "Liberar este domínio?"
 
-#: src/components/import_validation/NewCheck.tsx:242
+#: src/components/import_validation/NewCheck.tsx:254
 msgid "Run a list through the validator without importing it. Nothing is added to any contact list."
 msgstr "Passe uma lista pelo validador sem importá-la. Nada é adicionado a nenhuma lista de contatos."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:165
+#: src/components/import_validation/ValidationStatusTab.tsx:166
 msgid "Server address"
 msgstr "Endereço do servidor"
 
@@ -573,7 +577,7 @@ msgstr "Mostrar mais"
 msgid "Show results so far"
 msgstr "Mostrar os resultados até agora"
 
-#: src/components/import_validation/NewCheck.tsx:324
+#: src/components/import_validation/NewCheck.tsx:336
 msgid "Shown in Earlier checks"
 msgstr "Exibido em Verificações anteriores"
 
@@ -590,7 +594,7 @@ msgstr "Desde {since}"
 msgid "since {time} today"
 msgstr "desde {time} hoje"
 
-#: src/components/import_validation/NewCheck.tsx:464
+#: src/components/import_validation/NewCheck.tsx:476
 msgid "Start check"
 msgstr "Iniciar verificação"
 
@@ -602,16 +606,16 @@ msgstr "voltou um passo"
 msgid "Still to check"
 msgstr "Ainda a verificar"
 
-#: src/components/import_validation/NewCheck.tsx:218
-#: src/components/import_validation/ValidationStatusTab.tsx:70
+#: src/components/import_validation/NewCheck.tsx:230
+#: src/components/import_validation/ValidationStatusTab.tsx:71
 msgid "Switched off"
 msgstr "Desativado"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:316
+#: src/components/import_validation/ValidationStatusTab.tsx:317
 msgid "Test the connection in Email validation settings"
 msgstr "Teste a conexão nas configurações de validação de e-mail"
 
-#: src/components/import_validation/NewCheck.tsx:309
+#: src/components/import_validation/NewCheck.tsx:321
 msgid "The addresses are read from the first column."
 msgstr "Os endereços são lidos da primeira coluna."
 
@@ -623,7 +627,7 @@ msgstr "Os endereços de uma verificação estão nos resultados e no relatório
 msgid "The addresses of this check and what became of each. They are here and in the report only."
 msgstr "Os endereços desta verificação e o que aconteceu com cada um. Eles aparecem apenas aqui e no relatório."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:139
+#: src/components/import_validation/ValidationStatusTab.tsx:140
 msgid "The button is on the page of an import or a check that waits for them."
 msgstr "O botão está na página de uma importação ou de uma verificação que as aguarda."
 
@@ -635,11 +639,11 @@ msgstr "Não foi possível alterar a verificação"
 msgid "The check could not be loaded"
 msgstr "Não foi possível carregar a verificação"
 
-#: src/components/import_validation/NewCheck.tsx:443
+#: src/components/import_validation/NewCheck.tsx:455
 msgid "The check could not be started"
 msgstr "Não foi possível iniciar a verificação"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:249
+#: src/components/import_validation/ValidationStatusTab.tsx:250
 msgid "The count starts again"
 msgstr "A contagem recomeça"
 
@@ -655,19 +659,19 @@ msgstr "Não foi possível carregar as verificações anteriores"
 msgid "The free rules decide what they can. A mailbox check waits, and starts by itself when the validator is switched on."
 msgstr "As regras gratuitas decidem o que podem. Uma verificação de caixa de correio aguarda e começa por conta própria quando o validador é ativado."
 
-#: src/components/import_validation/NewCheck.tsx:366
+#: src/components/import_validation/NewCheck.tsx:378
 msgid "The free rules still decide what they can. A mailbox check waits, and starts by itself when the validator answers."
 msgstr "As regras gratuitas continuam decidindo o que podem. Uma verificação de caixa de correio aguarda e começa por conta própria quando o validador responde."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:76
+#: src/components/import_validation/ValidationStatusTab.tsx:77
 msgid "The last connection test failed"
 msgstr "O último teste de conexão falhou"
 
-#: src/components/import_validation/NewCheck.tsx:382
+#: src/components/import_validation/NewCheck.tsx:394
 msgid "The list could not be read: {dryRunMessage}"
 msgstr "Não foi possível ler a lista: {dryRunMessage}"
 
-#: src/components/import_validation/NewCheck.tsx:195
+#: src/components/import_validation/NewCheck.tsx:207
 msgid "The list could not be read."
 msgstr "Não foi possível ler a lista."
 
@@ -675,15 +679,19 @@ msgstr "Não foi possível ler a lista."
 msgid "The numbers could not be refreshed"
 msgstr "Não foi possível atualizar os números"
 
+#: src/components/import_validation/NewCheck.tsx:75
+msgid "The pasted list is over 30 MB. Split the list and check the parts one by one."
+msgstr "A lista colada tem mais de 30 MB. Divida a lista e verifique as partes uma a uma."
+
 #: src/components/import_validation/CheckRowsTable.tsx:62
 msgid "The results could not be loaded"
 msgstr "Não foi possível carregar os resultados"
 
-#: src/components/import_validation/NewCheck.tsx:180
+#: src/components/import_validation/NewCheck.tsx:188
 msgid "The server did not accept the check."
 msgstr "O servidor não aceitou a verificação."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:344
+#: src/components/import_validation/ValidationStatusTab.tsx:345
 msgid "The totals could not be loaded"
 msgstr "Não foi possível carregar os totais"
 
@@ -695,7 +703,7 @@ msgstr "O validador não consegue avaliar este provedor de e-mail"
 msgid "The validator is not answering"
 msgstr "O validador não está respondendo"
 
-#: src/components/import_validation/NewCheck.tsx:365
+#: src/components/import_validation/NewCheck.tsx:377
 msgid "The validator is not available now"
 msgstr "O validador não está disponível agora"
 
@@ -703,27 +711,27 @@ msgstr "O validador não está disponível agora"
 msgid "The validator is switched off"
 msgstr "O validador está desativado"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:91
+#: src/components/import_validation/ValidationStatusTab.tsx:92
 msgid "The validator that every check and every cold import asks."
 msgstr "O validador que cada verificação e cada importação a frio consulta."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:160
+#: src/components/import_validation/ValidationStatusTab.tsx:161
 msgid "The validator's server on block lists"
 msgstr "Servidor do validador em listas de bloqueio"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:390
+#: src/components/import_validation/ValidationStatusTab.tsx:391
 msgid "Their mail provider cannot be checked"
 msgstr "O provedor de e-mail deles não pode ser verificado"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:241
+#: src/components/import_validation/ValidationStatusTab.tsx:242
 msgid "There is no capacity to measure against: the validator is not set up or is switched off."
 msgstr "Não há capacidade para comparar: o validador não está configurado ou está desativado."
 
-#: src/components/import_validation/NewCheck.tsx:200
+#: src/components/import_validation/NewCheck.tsx:212
 msgid "There is no new address to check."
 msgstr "Não há nenhum endereço novo para verificar."
 
-#: src/components/import_validation/NewCheck.tsx:171
+#: src/components/import_validation/NewCheck.tsx:179
 msgid "There was no address to check."
 msgstr "Não havia nenhum endereço para verificar."
 
@@ -731,8 +739,8 @@ msgstr "Não havia nenhum endereço para verificar."
 msgid "These are the last numbers that came in."
 msgstr "Estes são os últimos números recebidos."
 
-#: src/components/import_validation/NewCheck.tsx:347
-#: src/components/import_validation/NewCheck.tsx:351
+#: src/components/import_validation/NewCheck.tsx:359
+#: src/components/import_validation/NewCheck.tsx:363
 msgid "This check"
 msgstr "Esta verificação"
 
@@ -748,7 +756,7 @@ msgstr "Esta verificação está pausada"
 msgid "This file has no addresses"
 msgstr "Este arquivo não tem endereços"
 
-#: src/components/import_validation/NewCheck.tsx:74
+#: src/components/import_validation/NewCheck.tsx:78
 msgid "This file is too big"
 msgstr "Este arquivo é grande demais"
 
@@ -760,15 +768,19 @@ msgstr "Isto é uma verificação, não uma importação"
 msgid "This is an import, not a check"
 msgstr "Isto é uma importação, não uma verificação"
 
-#: src/components/import_validation/NewCheck.tsx:373
+#: src/components/import_validation/NewCheck.tsx:385
 msgid "This list"
 msgstr "Esta lista"
 
-#: src/components/import_validation/NewCheck.tsx:333
+#: src/components/import_validation/NewCheck.tsx:74
+msgid "This list is too big"
+msgstr "Esta lista é grande demais"
+
+#: src/components/import_validation/NewCheck.tsx:345
 msgid "This list was already checked"
 msgstr "Esta lista já foi verificada"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:225
+#: src/components/import_validation/ValidationStatusTab.tsx:226
 msgid "today"
 msgstr "hoje"
 
@@ -19924,7 +19936,7 @@ msgstr "O que acontece com cada endereço"
 msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 msgstr "O que produziu o resultado: import_rules, delivery_history, unione_validation, bouncezero"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:328
+#: src/components/import_validation/ValidationStatusTab.tsx:329
 msgid "What the validator decided for checks and imports together. Counts only: no address is kept here."
 msgstr "O que o validador decidiu para verificações e importações juntas. Apenas totais: nenhum endereço é guardado aqui."
 
@@ -19940,7 +19952,7 @@ msgstr "O que esta importação inicia"
 msgid "What this sender is for"
 msgstr "Para que serve este remetente"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:279
+#: src/components/import_validation/ValidationStatusTab.tsx:280
 msgid "What went wrong most recently, and how the last connection test ended."
 msgstr "O que deu errado mais recentemente e como terminou o último teste de conexão."
 
@@ -20030,11 +20042,11 @@ msgstr "De onde vêm os endereços"
 msgid "Where the Help menu leads, such as your runbook or support page. Leave it empty to hide the Help menu."
 msgstr "Para onde o menu Ajuda leva, por exemplo seu runbook ou página de suporte. Deixe vazio para ocultar o menu Ajuda."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:161
+#: src/components/import_validation/ValidationStatusTab.tsx:162
 msgid "Whether the server the validator connects from is on a public block list."
 msgstr "Se o servidor a partir do qual o validador se conecta está em uma lista de bloqueio pública."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:474
+#: src/components/import_validation/ValidationStatusTab.tsx:475
 msgid "Whether the validator is on and answering, how much of today it has used, and what it decided in the last 30 days."
 msgstr "Se o validador está ativado e respondendo, quanto de hoje ele usou e o que decidiu nos últimos 30 dias."
 
@@ -20370,7 +20382,7 @@ msgstr "Ontem"
 msgid "You can close this page. The import keeps running and shows under Imports."
 msgstr "Você pode fechar esta página. A importação continua e aparece em Importações."
 
-#: src/components/import_validation/NewCheck.tsx:467
+#: src/components/import_validation/NewCheck.tsx:479
 msgid "You can leave this page. The check keeps running and shows under Earlier checks."
 msgstr "Você pode sair desta página. A verificação continua em execução e aparece em Verificações anteriores."
 

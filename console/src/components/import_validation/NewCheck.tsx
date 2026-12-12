@@ -30,7 +30,7 @@ import { validatorState } from './jobDisplay'
 type Source = 'paste' | 'upload'
 
 /** A message in the file step: a dashed red box that says what is wrong and what to do. */
-function ProblemBox({ title, children, testId }: { title: string; children: string; testId: string }) {
+function ProblemBox({ title, children, testId }: { title: string; children?: string; testId: string }) {
   return (
     <div
       role="alert"
@@ -41,7 +41,7 @@ function ProblemBox({ title, children, testId }: { title: string; children: stri
         <CircleX aria-hidden size={16} strokeWidth={2} className="shrink-0 text-[#ff4d4f]" />
         <span className="text-sm font-medium leading-[22px] text-[#1e1e1e]">{title}</span>
       </div>
-      <p className="!m-0 text-center text-xs leading-[18px] text-[#4b5563]">{children}</p>
+      {children ? <p className="!m-0 text-center text-xs leading-[18px] text-[#4b5563]">{children}</p> : null}
     </div>
   )
 }
@@ -70,12 +70,17 @@ function useProblemBox() {
           </ProblemBox>
         )
       case 'too_big':
-        return (
+        return problem.paste ? (
+          <ProblemBox testId="check-problem-too-big" title={t`This list is too big`}>
+            {t`The pasted list is over 30 MB. Split the list and check the parts one by one.`}
+          </ProblemBox>
+        ) : (
           <ProblemBox testId="check-problem-too-big" title={t`This file is too big`}>
             {t`${name} is over 30 MB. Split the list and check the parts one by one.`}
           </ProblemBox>
         )
       default: {
+        // The browser's words when it gave some; otherwise the title says it, in the person's language.
         const detail = problem.message
         return (
           <ProblemBox testId="check-problem-unreadable" title={t`This file could not be read`}>
@@ -110,12 +115,15 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
   const [source, setSource] = useState<Source>('paste')
   const [pasteText, setPasteText] = useState('')
   const [pastedText] = useDebounce(pasteText, 500)
-  const pasted = useMemo(
+  const pastedResult = useMemo(
     () => pastedInput(pastedText, t`Pasted addresses`),
     // The label is part of the input only; a language change must not read the list again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pastedText]
   )
+  // A pasted list over the limit is refused here, as a file is: nothing is sent.
+  const pasted = pastedResult && !isProblem(pastedResult) ? pastedResult : null
+  const pasteProblem = pastedResult && isProblem(pastedResult) ? pastedResult : null
   const [uploaded, setUploaded] = useState<CheckInput | null>(null)
   const [problem, setProblem] = useState<CheckInputProblem | null>(null)
   const [reading, setReading] = useState(false)
@@ -124,7 +132,7 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
 
   const input = source === 'paste' ? pasted : uploaded
   const typing = source === 'paste' && pasteText !== pastedText
-  const activeProblem = source === 'upload' ? problem : null
+  const activeProblem = source === 'upload' ? problem : pasteProblem
 
   const readFile = async (chosen: File) => {
     setReading(true)
@@ -186,7 +194,11 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
   let startHint = ''
   if (!input || activeProblem) {
     startDisabled = true
-    startHint = activeProblem ? t`Fix the file above to start.` : t`Paste addresses or choose a file to start.`
+    startHint = activeProblem
+      ? source === 'paste'
+        ? t`Fix the list above to start.`
+        : t`Fix the file above to start.`
+      : t`Paste addresses or choose a file to start.`
   } else if (typing || dryRun.isLoading || dryRun.isFetching) {
     startDisabled = true
     startHint = t`Reading your list.`

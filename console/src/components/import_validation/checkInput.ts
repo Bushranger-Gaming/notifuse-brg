@@ -19,10 +19,12 @@ export type CheckInputProblem =
   | { kind: 'empty'; name: string }
   | { kind: 'excel'; name: string }
   | { kind: 'not_csv'; name: string }
-  | { kind: 'too_big'; name: string }
+  /** A file over the limit, or (`paste`) a pasted list over it: refused before anything is sent. */
+  | { kind: 'too_big'; name: string; paste?: boolean }
+  /** `message` is the browser's own words; empty when the failure said none, and the page then says it itself. */
   | { kind: 'unreadable'; name: string; message: string }
 
-/** The server takes a body of up to 32 MB; a file that cannot fit is refused before it is read. */
+/** The server takes a body of up to 32 MB; a file or a pasted list that cannot fit is refused before it is sent. */
 export const MAX_FILE_BYTES = 30 * 1024 * 1024
 
 let nextInputId = 1
@@ -49,14 +51,19 @@ export function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
 }
 
-/** The input of a pasted list; null when nothing is on it. */
-export function pastedInput(text: string, label: string): CheckInput | null {
+/**
+ * The input of a pasted list; null when nothing is on it, and the same too_big problem a file has when the list is
+ * over the limit (a dry run of it would only come back as a server error).
+ */
+export function pastedInput(text: string, label: string): CheckInput | CheckInputProblem | null {
   if (!hasContent(text)) return null
+  const sizeBytes = new Blob([text]).size
+  if (sizeBytes > MAX_FILE_BYTES) return { kind: 'too_big', name: label, paste: true }
   return {
     id: nextInputId++,
     name: label,
     source: 'paste',
-    sizeBytes: new Blob([text]).size,
+    sizeBytes,
     csv: stripBom(text)
   }
 }
@@ -65,7 +72,7 @@ function readAsText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-    reader.onerror = () => reject(reader.error ?? new Error('The file could not be read'))
+    reader.onerror = () => reject(reader.error ?? new Error(''))
     reader.readAsText(file)
   })
 }
@@ -84,7 +91,8 @@ export async function readCheckFile(file: File): Promise<CheckInput | CheckInput
     return {
       kind: 'unreadable',
       name: file.name,
-      message: failure instanceof Error ? failure.message : 'The file could not be read'
+      // Only the browser's own words, if it gave any: the page says "This file could not be read" in the person's language.
+      message: failure instanceof Error ? failure.message : ''
     }
   }
 }

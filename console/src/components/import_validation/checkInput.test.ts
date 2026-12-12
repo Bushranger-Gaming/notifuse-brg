@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   MAX_FILE_BYTES,
+  type CheckInput,
   fileKind,
   fileSizeText,
   hasContent,
@@ -13,6 +14,10 @@ import {
 function file(name: string, content: string, type = 'text/csv') {
   return new File([content], name, { type })
 }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('fileKind', () => {
   it('knows a text file, an Excel sheet and anything else', () => {
@@ -33,11 +38,32 @@ describe('pastedInput', () => {
   })
 
   it('carries the text as it is, and tells one input from the next', () => {
-    const first = pastedInput('qa+one@example.test\nqa+two@example.test', 'Pasted addresses')
-    const second = pastedInput('qa+one@example.test\nqa+two@example.test', 'Pasted addresses')
+    const first = pastedInput('qa+one@example.test\nqa+two@example.test', 'Pasted addresses') as CheckInput
+    const second = pastedInput('qa+one@example.test\nqa+two@example.test', 'Pasted addresses') as CheckInput
     expect(first).toMatchObject({ source: 'paste', name: 'Pasted addresses', csv: 'qa+one@example.test\nqa+two@example.test' })
-    expect(first?.sizeBytes).toBe(39)
-    expect(first?.id).not.toBe(second?.id)
+    expect(first.sizeBytes).toBe(39)
+    expect(first.id).not.toBe(second.id)
+  })
+})
+
+describe('pastedInput: the size a paste may have', () => {
+  it('takes a list right up to the limit a file has', () => {
+    const result = pastedInput('a'.repeat(MAX_FILE_BYTES), 'Pasted addresses')
+
+    expect(result).not.toBeNull()
+    expect(isProblem(result as NonNullable<typeof result>)).toBe(false)
+  })
+
+  it('refuses a list over the limit with the same too_big problem a file has, before anything is sent', () => {
+    const result = pastedInput('a'.repeat(MAX_FILE_BYTES + 1), 'Pasted addresses')
+
+    expect(result).toEqual({ kind: 'too_big', name: 'Pasted addresses', paste: true })
+  })
+
+  it('counts bytes, not characters: a list of two-byte letters is over the limit at half the length', () => {
+    const result = pastedInput('é'.repeat(MAX_FILE_BYTES / 2 + 1), 'Pasted addresses')
+
+    expect(result).toEqual({ kind: 'too_big', name: 'Pasted addresses', paste: true })
   })
 })
 
@@ -66,6 +92,33 @@ describe('readCheckFile', () => {
     const big = file('big.csv', 'x')
     Object.defineProperty(big, 'size', { value: MAX_FILE_BYTES + 1 })
     expect(await readCheckFile(big)).toEqual({ kind: 'too_big', name: 'big.csv' })
+  })
+})
+
+describe('readCheckFile: a file the browser cannot read', () => {
+  it('keeps the browser\'s own words when it gave some', async () => {
+    vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (this: FileReader) {
+      Object.defineProperty(this, 'error', { value: new Error('The file was removed') })
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+
+    expect(await readCheckFile(file('gone.csv', 'x'))).toEqual({ kind: 'unreadable', name: 'gone.csv', message: 'The file was removed' })
+  })
+
+  it('leaves the message empty when the browser said none, so the page says it itself in the person\'s language', async () => {
+    vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (this: FileReader) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+
+    expect(await readCheckFile(file('gone.csv', 'x'))).toEqual({ kind: 'unreadable', name: 'gone.csv', message: '' })
+  })
+
+  it('leaves the message empty when what failed is not an Error at all', async () => {
+    vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(() => {
+      throw 'the reader gave up'
+    })
+
+    expect(await readCheckFile(file('gone.csv', 'x'))).toEqual({ kind: 'unreadable', name: 'gone.csv', message: '' })
   })
 })
 

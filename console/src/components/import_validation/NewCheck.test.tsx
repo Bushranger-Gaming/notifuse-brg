@@ -53,6 +53,36 @@ beforeEach(() => {
   vi.mocked(message.success).mockClear()
 })
 
+describe('NewCheck: a pasted list that is too big', () => {
+  it('is refused before anything is sent, with words that fit a paste, and cannot start', async () => {
+    renderCheck()
+    await screen.findByText('On and answering')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Addresses' }), { target: { value: 'a'.repeat(30 * 1024 * 1024 + 1) } })
+
+    const box = await screen.findByTestId('check-problem-too-big', undefined, { timeout: 4000 })
+    expect(box).toHaveTextContent('This list is too big')
+    expect(box).toHaveTextContent('The pasted list is over 30 MB. Split the list and check the parts one by one.')
+    expect(screen.getByTestId('start-check')).toBeDisabled()
+    expect(screen.getByTestId('start-check-hint')).toHaveTextContent('Fix the list above to start.')
+    expect(screen.getByTestId('check-split')).toHaveTextContent('Nothing read yet.')
+    expect(check).not.toHaveBeenCalled()
+  })
+
+  it('reads the list again once it is short enough', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 3, duplicates_in_file: 0, total_rows: 3 }))
+    renderCheck()
+    await screen.findByText('On and answering')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Addresses' }), { target: { value: 'a'.repeat(30 * 1024 * 1024 + 1) } })
+    await screen.findByTestId('check-problem-too-big', undefined, { timeout: 4000 })
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Addresses' }), { target: { value: LIST } })
+
+    await screen.findByTestId('check-new-count', undefined, { timeout: 4000 })
+    expect(screen.queryByTestId('check-problem-too-big')).not.toBeInTheDocument()
+    expect(screen.getByTestId('start-check')).toBeEnabled()
+  })
+})
+
 describe('NewCheck: the form before anything is read', () => {
   it('says plainly that nothing is added to any contact list, and cannot start yet', async () => {
     renderCheck()
@@ -214,6 +244,21 @@ describe('NewCheck: an uploaded file', () => {
     expect(screen.getByTestId('start-check')).toBeDisabled()
     expect(screen.getByTestId('start-check-hint')).toHaveTextContent('Fix the file above to start.')
     expect(check).not.toHaveBeenCalled()
+  })
+
+  it('says a file the browser could not read is unreadable, in the page\'s own words when the browser gave none', async () => {
+    vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (this: FileReader) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+    renderCheck()
+    await chooseFile(new File(['x'], 'gone.csv', { type: 'text/csv' }))
+
+    const box = await screen.findByTestId('check-problem-unreadable')
+    expect(box).toHaveTextContent('This file could not be read')
+    // Nothing in English that the person's language does not have: only the title, which is translated.
+    expect(box.querySelectorAll('p')).toHaveLength(0)
+    expect(check).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
   })
 
   it('says a file with no addresses is empty', async () => {
