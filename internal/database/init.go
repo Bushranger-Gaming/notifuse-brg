@@ -695,11 +695,11 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			updated_by TEXT NOT NULL DEFAULT ''
 		)`,
 		// What happened to a sender domain on each day: its judgement, its stop, its
-		// resume (V56 migration). (domain, day, kind) is the key: a day is judged once.
+		// resume, and the engine's choice of a feedback source (V56 migration). (domain, day, kind) is the key: a day is judged once.
 		`CREATE TABLE IF NOT EXISTS sender_domain_log (
 			domain TEXT NOT NULL,
 			day DATE NOT NULL,
-			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume')),
+			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume', 'feedback_source')),
 			outcome TEXT NOT NULL DEFAULT '',
 			detail TEXT NOT NULL DEFAULT '',
 			day_before INTEGER,

@@ -154,6 +154,79 @@ func (r *SenderWarmupRepository) Feedback(ctx context.Context, workspaceID, name
 	return feedback, nil
 }
 
+// feedbackSourceOrder is the order the sources are looked at when the engine picks one for a
+// domain: the event tables only. message_history is never picked: it holds our own failures,
+// which show no provider's deferrals, so it is declared by a person or not at all.
+var feedbackSourceOrder = []string{domain.SenderFeedbackUnioneEvents, domain.SenderFeedbackProviderEvents}
+
+// DetectFeedbackSource answers where the domain's events of [since, until) arrived: the first
+// of unione_events and provider_events that holds one, or "" when neither does (a table that
+// does not exist holds none).
+func (r *SenderWarmupRepository) DetectFeedbackSource(ctx context.Context, workspaceID, name string, since, until time.Time) (string, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return "", fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	name = domain.NormalizeSenderDomain(name)
+	for _, source := range feedbackSourceOrder {
+		one := eventSources[source]
+		var present bool
+		if err := db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, one.table).Scan(&present); err != nil {
+			return "", fmt.Errorf("failed to look for the event table %s: %w", one.table, err)
+		}
+		if !present {
+			continue
+		}
+		var found bool
+		if err := db.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM `+one.table+`
+				WHERE `+senderDomainOfSQL("from_email")+` = $1 AND event_time >= $2 AND event_time < $3
+			)`, name, since, until).Scan(&found); err != nil {
+			return "", fmt.Errorf("failed to look for the events of %s in %s: %w", name, one.table, err)
+		}
+		if found {
+			return source, nil
+		}
+	}
+	return "", nil
+}
+
+// SetFeedbackSource stores the source the engine chose for a warming domain that has none,
+// audited as the engine's write: updated_by names the engine, and the log keeps a row of kind
+// feedback_source with what was chosen and why. It changes the record only where no source is
+// set yet, so a person's choice made in between is never overwritten, and it reports whether
+// this call wrote it.
+func (r *SenderWarmupRepository) SetFeedbackSource(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, source string, now time.Time) (bool, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("failed to begin the feedback source write: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	set, err := tx.ExecContext(ctx, `
+		UPDATE sender_domains SET feedback_source = $2, updated_at = $3, updated_by = $4
+		WHERE domain = $1 AND warmup_enabled AND COALESCE(feedback_source, '') = ''`,
+		domain.NormalizeSenderDomain(entry.Domain), source, now, engineActor)
+	if err != nil {
+		return false, fmt.Errorf("failed to store the feedback source: %w", err)
+	}
+	if n, err := set.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	entry.Kind = domain.SenderLogKindFeedbackSource
+	if _, err := insertLog(ctx, tx, entry, now, true); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("failed to commit the feedback source write: %w", err)
+	}
+	return true, nil
+}
+
 // Judged reports whether the domain's judgement of the sending day has been made.
 func (r *SenderWarmupRepository) Judged(ctx context.Context, workspaceID, name string, day time.Time) (bool, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)

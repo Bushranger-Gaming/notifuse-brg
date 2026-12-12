@@ -563,6 +563,9 @@ const (
 	SenderLogKindJudgement = "judgement"
 	SenderLogKindStop      = "stop"
 	SenderLogKindResume    = "resume"
+	// SenderLogKindFeedbackSource is the engine's own choice of a feedback source for a
+	// warming domain that had none, the audit row of that write.
+	SenderLogKindFeedbackSource = "feedback_source"
 )
 
 // SenderDomainLogEntry is one thing that happened to a domain on a sending day: the
@@ -777,6 +780,13 @@ type SenderWarmupRepository interface {
 	// cancelling fails, so does the release, and the domain stays stopped. It reports
 	// whether this call made the judgement, and whether it ended a stop.
 	ApplyJudgement(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, status string, dayStart, now time.Time, cancel *ReleaseCancelling) (applied, released bool, err error)
+	// DetectFeedbackSource answers where the domain's events of [since, until) arrived:
+	// unione_events first, then provider_events, "" when neither holds one. It never answers
+	// message_history.
+	DetectFeedbackSource(ctx context.Context, workspaceID, domain string, since, until time.Time) (string, error)
+	// SetFeedbackSource stores the source the engine chose for a warming domain that has none,
+	// audited as the engine's write, only where none is set. It reports whether it wrote.
+	SetFeedbackSource(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, source string, now time.Time) (bool, error)
 	// Judged reports whether the domain's judgement of the day has been made.
 	Judged(ctx context.Context, workspaceID, domain string, day time.Time) (bool, error)
 	// StopsOnDay reports, for each domain the log records, that the bounce stop fired on the

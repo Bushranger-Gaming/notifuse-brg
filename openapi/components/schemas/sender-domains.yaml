@@ -204,6 +204,9 @@ SenderDomainView:
         hard_bounce_rate_today:
           type: number
           description: "The share, in percent, of the messages sent on the current sending day that hard bounced. Absent on a day with no sends."
+        feedback_missing:
+          type: boolean
+          description: "True for a warming domain that has no feedback_source and none the engine could find: it looks, every pass, for where this domain's events of the last 14 days arrived (unione_events, then provider_events) and stores that one; with none found the days are held until a person names one or events arrive. It never falls back to message_history by itself."
         sent_today:
           type: integer
           description: "The messages sent on the current sending day; 0 on a day with no sends. Read with the rate and hard_bounced_today in one query. Absent when the day could not be read."

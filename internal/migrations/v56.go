@@ -80,6 +80,21 @@ func v56WorkspaceStatements() []string {
 			END IF;
 		END $$`,
 		v56SenderDomainLogDDL,
+		// A log table an earlier build of this migration made holds the three kinds only: the
+		// engine's choice of a feedback source is logged as a fourth.
+		`DO $$
+		BEGIN
+			IF EXISTS (
+				SELECT 1 FROM pg_constraint
+				WHERE conname = 'sender_domain_log_kind_check'
+					AND conrelid = 'sender_domain_log'::regclass
+					AND pg_get_constraintdef(oid) NOT LIKE '%feedback_source%'
+			) THEN
+				ALTER TABLE sender_domain_log DROP CONSTRAINT sender_domain_log_kind_check;
+				ALTER TABLE sender_domain_log ADD CONSTRAINT sender_domain_log_kind_check
+					CHECK (kind IN ('judgement', 'stop', 'resume', 'feedback_source'));
+			END IF;
+		END $$`,
 	}
 }
 
@@ -89,7 +104,7 @@ func v56WorkspaceStatements() []string {
 const v56SenderDomainLogDDL = `CREATE TABLE IF NOT EXISTS sender_domain_log (
 			domain TEXT NOT NULL,
 			day DATE NOT NULL,
-			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume')),
+			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume', 'feedback_source')),
 			outcome TEXT NOT NULL DEFAULT '',
 			detail TEXT NOT NULL DEFAULT '',
 			day_before INTEGER,

@@ -255,6 +255,7 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 		if view.WarmupEnabled {
 			growth := view.SenderDomain.NextGrowthPct()
 			view.NextGrowthPct = &growth
+			view.FeedbackMissing = view.FeedbackSource == nil || *view.FeedbackSource == ""
 		}
 		var used []domain.EmailProvider
 		for _, use := range view.Integrations {

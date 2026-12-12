@@ -224,6 +224,27 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Equal(t, 53, *view.HardBouncedToday)
 	})
 
+	t.Run("a warming domain with no feedback source says so", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		missing := warmingRecordOfDay("mail.example.com", 6)
+		declared := warmingRecordOfDay("other.example.org", 6)
+		source := domain.SenderFeedbackUnioneEvents
+		declared.FeedbackSource = &source
+		off := &domain.SenderDomain{Domain: "off.example.net", DailyCap: 480, State: domain.SenderDomainStateActive}
+		f.records = map[string]*domain.SenderDomain{missing.Domain: missing, declared.Domain: declared, off.Domain: off}
+
+		views := list(t, f)
+
+		byName := map[string]domain.SenderDomainView{}
+		for _, view := range views {
+			byName[view.Domain] = view
+		}
+		assert.True(t, byName["mail.example.com"].FeedbackMissing)
+		assert.False(t, byName["other.example.org"].FeedbackMissing)
+		assert.False(t, byName["off.example.net"].FeedbackMissing, "no warm-up, nothing to read")
+	})
+
 	t.Run("without the warm-up's storage the history is 14 empty days", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.workspace = senderDomainWorkspace()

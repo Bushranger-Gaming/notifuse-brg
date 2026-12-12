@@ -24,6 +24,8 @@ const (
 	SenderWarmupEventSteppedBack = "stepped_back"
 	SenderWarmupEventStopped     = "stopped_for_today"
 	SenderWarmupEventResumed     = "sending_again"
+	// SenderWarmupEventFeedbackSource is the engine choosing a new domain's feedback source.
+	SenderWarmupEventFeedbackSource = "feedback_source_chosen"
 )
 
 // SenderWarmupEngine is the loop that moves the sender domains' warm-up and holds them on a bad
@@ -145,6 +147,12 @@ func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID strin
 	if err != nil {
 		return err
 	}
+	// A warming domain that has no feedback source yet gets the one its events arrive in.
+	e.chooseFeedbackSources(ctx, workspaceID, records, day, now)
+	records, err = e.domains.List(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
 	// A domain whose judging fails stays stopped (its release belongs to the judgement) and
 	// is tried again on the next pass; it holds nothing else back, so the 5% stop of every
 	// other domain keeps being watched.
@@ -170,6 +178,50 @@ func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID strin
 		}
 	}
 	return nil
+}
+
+// SenderFeedbackLookback is how far back the engine looks for where a new domain's events
+// arrive, when it has to choose its feedback source.
+const SenderFeedbackLookback = 14 * 24 * time.Hour
+
+// chooseFeedbackSources gives every warming domain that has no feedback source the one its own
+// events of the last 14 days arrived in (unione_events, then provider_events), stored as the
+// engine's write and audited. When none is found the domain keeps none: its days are held, and
+// senderDomains.list says so (feedback_missing). It never falls back to message_history: our own
+// failures do not show a provider's deferrals. A failure only logs: the next pass looks again.
+func (e *SenderWarmupEngine) chooseFeedbackSources(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time) {
+	for i := range records {
+		record := &records[i]
+		if !record.WarmupEnabled || (record.FeedbackSource != nil && *record.FeedbackSource != "") {
+			continue
+		}
+		name := domain.NormalizeSenderDomain(record.Domain)
+		source, err := e.warmup.DetectFeedbackSource(ctx, workspaceID, name, now.Add(-SenderFeedbackLookback), now)
+		if err != nil {
+			e.logger.WithField("workspace_id", workspaceID).WithField("domain", name).WithField("error", err.Error()).
+				Warn("Sender warm-up: could not look for the domain's feedback source")
+			continue
+		}
+		if source == "" {
+			continue
+		}
+		entry := domain.SenderDomainLogEntry{
+			Domain: name, Day: day.start, Kind: domain.SenderLogKindFeedbackSource, Outcome: source,
+			Detail: fmt.Sprintf("feedback source set to %s: this domain's events of the last 14 days arrived there", source),
+		}
+		set, err := e.warmup.SetFeedbackSource(ctx, workspaceID, entry, source, now)
+		if err != nil {
+			e.logger.WithField("workspace_id", workspaceID).WithField("domain", name).WithField("error", err.Error()).
+				Warn("Sender warm-up: could not store the domain's feedback source")
+			continue
+		}
+		if set {
+			e.logger.WithFields(map[string]interface{}{
+				"event": "sender_domain_warmup", "change": SenderWarmupEventFeedbackSource,
+				"workspace_id": workspaceID, "domain": name, "feedback_source": source,
+			}).Info("Sender domain feedback source chosen")
+		}
+	}
 }
 
 // sendingDay is the day a pass looks at: where it began, where it ends, and the day before it
