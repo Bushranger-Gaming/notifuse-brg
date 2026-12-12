@@ -301,7 +301,7 @@ export interface FirecrawlSettings {
 
 /**
  * What the validator holds for one provider group (gmail, apple, microsoft, yahoo, other). Not on the integration
- * screen: it is kept as the server returned it.
+ * screen: the server keeps it for a save that does not name it.
  */
 export interface EmailValidationGroupSettings {
   method?: 'off' | 'smtp' | 'browser'
@@ -342,8 +342,9 @@ export interface EmailValidationSettings {
   /** Disposable-domain check of the rules stage; absent means on. */
   disposable_check?: boolean
   /**
-   * Not on the integration screen, and the server keeps none of them for a save that leaves them out (only the
-   * unknown page policy of a group): the screen sends back what the server returned.
+   * Not on the integration screen: the server keeps what a save does not name (the groups, the limits of the
+   * Microsoft stop, the control address, the probe's IP and the two checks of the rules stage), so the form sends only
+   * the fields it shows.
    * Window A of the Microsoft stop: the most checks without an answer among the last 30 of every Microsoft domain except outlook.com.
    */
   web_stop_max?: number

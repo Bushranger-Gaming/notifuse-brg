@@ -708,22 +708,32 @@ async function finalRound(browser) {
   }
 
   // ---- what a save from the integration screen keeps ----------------------------------------------------------
+  // The server keeps what a save does not name (every field of every group, the two limits of the Microsoft stop, the control
+  // address, the probe's IP, the two checks of the rules stage); daily_cap, pace_per_minute and enabled are taken as sent. The
+  // form sends only the fields it shows, so a save from it must leave the rest as it was.
   {
     const workspace = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace
     const integration = (workspace.integrations || []).find((i) => i.type === 'email_validation')
-    const stored = integration.email_validation_settings
-    console.log(`the stored settings: groups=${JSON.stringify(stored.groups)} web_stop_max=${stored.web_stop_max} web_stop_outlook_max=${stored.web_stop_outlook_max}`)
-    check('the real server returns the groups and the limits of the Microsoft stop it stores, so the screen can send them back', stored.groups?.microsoft?.method === 'browser' && stored.web_stop_max === 5 && stored.web_stop_outlook_max === 15, JSON.stringify(stored).slice(0, 300))
-    // What the screen sent before this fix: only the fields it shows. The server replaces the settings with them.
-    const old = { endpoint_url: stored.endpoint_url, access_client_id: stored.access_client_id, enabled: true, pace_per_minute: 4, daily_cap: 2000, unknown_retry_minutes: 30, typo_suggestions: true, disposable_check: true }
-    await api('POST', '/api/workspaces.updateIntegration', { workspace_id: WS, integration_id: integration.id, name: integration.name, email_validation_settings: old })
-    const dropped = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace.integrations.find((i) => i.type === 'email_validation').email_validation_settings
-    check('a save with only the fields the screen shows DROPS the groups and the Microsoft limits on the real server (so the screen has to send them back)', !dropped.groups?.microsoft?.method && !dropped.web_stop_max, JSON.stringify(dropped).slice(0, 300))
-    // What the screen sends now: the stored settings it does not show, back as they came.
-    const kept = { ...old, groups: stored.groups, web_stop_max: stored.web_stop_max, web_stop_outlook_max: stored.web_stop_outlook_max }
-    await api('POST', '/api/workspaces.updateIntegration', { workspace_id: WS, integration_id: integration.id, name: integration.name, email_validation_settings: kept })
-    const back = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace.integrations.find((i) => i.type === 'email_validation').email_validation_settings
-    check('a save that sends them back keeps them', back.groups?.microsoft?.method === 'browser' && back.web_stop_max === 5 && back.web_stop_outlook_max === 15, JSON.stringify(back).slice(0, 300))
+    // Non-default values of everything the form does not show.
+    const hidden = {
+      web_stop_max: 7,
+      web_stop_outlook_max: 12,
+      groups: { microsoft: { method: 'browser', pace_per_minute: 3, unknown_page_policy: 'not_checked' }, gmail: { pace_per_minute: 5, unknown_policy: 'not_checked' } }
+    }
+    const shown = { endpoint_url: integration.email_validation_settings.endpoint_url, access_client_id: integration.email_validation_settings.access_client_id, enabled: true, pace_per_minute: 4, daily_cap: 2000, unknown_retry_minutes: 30, typo_suggestions: true, disposable_check: true }
+    await api('POST', '/api/workspaces.updateIntegration', { workspace_id: WS, integration_id: integration.id, name: integration.name, email_validation_settings: { ...shown, ...hidden } })
+    const stored = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace.integrations.find((i) => i.type === 'email_validation').email_validation_settings
+    console.log(`the stored settings before the form's save: ${JSON.stringify(stored)}`)
+    check('the real server stores the non-default groups and Microsoft limits it was given', stored.web_stop_max === 7 && stored.web_stop_outlook_max === 12 && stored.groups?.microsoft?.method === 'browser' && stored.groups?.microsoft?.unknown_page_policy === 'not_checked' && stored.groups?.gmail?.unknown_policy === 'not_checked', JSON.stringify(stored).slice(0, 300))
+    // What the form sends: only the fields it shows, with a change to the pace and the cap (which are taken as sent).
+    const form = { ...shown, pace_per_minute: 9, daily_cap: 1500 }
+    await api('POST', '/api/workspaces.updateIntegration', { workspace_id: WS, integration_id: integration.id, name: integration.name, email_validation_settings: form })
+    const after = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace.integrations.find((i) => i.type === 'email_validation').email_validation_settings
+    console.log(`the stored settings after the form's save: ${JSON.stringify(after)}`)
+    check('a save with only the fields the form shows KEEPS the groups and the limits of the Microsoft stop', after.web_stop_max === 7 && after.web_stop_outlook_max === 12 && after.groups?.microsoft?.method === 'browser' && after.groups?.microsoft?.pace_per_minute === 3 && after.groups?.microsoft?.unknown_page_policy === 'not_checked' && after.groups?.gmail?.pace_per_minute === 5 && after.groups?.gmail?.unknown_policy === 'not_checked', JSON.stringify(after).slice(0, 400))
+    check('the pace and the daily cap are taken as the form sent them', after.pace_per_minute === 9 && after.daily_cap === 1500, `${after.pace_per_minute} / ${after.daily_cap}`)
+    // Put the Microsoft lane's limits back to what the rest of this run was written for.
+    await api('POST', '/api/workspaces.updateIntegration', { workspace_id: WS, integration_id: integration.id, name: integration.name, email_validation_settings: { ...shown, web_stop_max: 5, web_stop_outlook_max: 15, groups: { microsoft: { method: 'browser', pace_per_minute: 2, unknown_page_policy: 'no_answer' }, gmail: { pace_per_minute: 2, unknown_policy: 'reject_after_retry' } } } })
   }
 
   // leave the workspace as the next phases expect it: the round's own jobs are done with, the others run again
