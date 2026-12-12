@@ -789,9 +789,18 @@ async function main() {
           sent.length === 2 && sent[0].contacts[0].email === 'qa+resume0101@example.test' && sent[0].subscribe_to_lists.join() === 'qaplayers',
           `${sent.length} batches, first ${sent[0]?.contacts?.[0]?.email} into ${sent[0]?.subscribe_to_lists}`
         )
-        const firstRejected = answers[0]?.rejected?.[0]?.email
-        const total = answers.reduce((sum, a) => sum + (a.rejected?.length ?? 0) + (a.operations?.length ?? 0), 0)
-        check(`[${width}] the real server received rows 101 to 250 and none before`, answers.length === 2 && firstRejected === 'qa+resume0101@example.test' && total === 150, `${answers.length} answers, first row ${firstRejected}, ${total} rows answered`)
+        // What the server answers about a row depends on how it is run: with the address check's DNS rules on, a made-up
+        // @example.test address is rejected (no such domain); with them off (ADDRESS_CHECK_DNS=false, as the harness runs it) it is
+        // accepted (an operation). Either way every row it received is answered once, in order, so the answers are read as one list.
+        const answered = answers.flatMap((a) => [...(a.operations ?? []).map((o) => o.email), ...(a.rejected ?? []).map((r) => r.email)])
+        const expected = Array.from({ length: 150 }, (_, i) => `qa+resume${String(i + 101).padStart(4, '0')}@example.test`)
+        const batches = sent.map((b) => `${b.contacts.length} rows ${b.contacts[0]?.email}..${b.contacts[b.contacts.length - 1]?.email}`).join(' | ')
+        const kinds = answers.map((a) => `${a.operations?.length ?? 0} accepted/${a.rejected?.length ?? 0} rejected`).join(' + ')
+        check(
+          `[${width}] the real server received rows 101 to 250 and none before`,
+          answers.length === 2 && answered.length === 150 && expected.every((email) => answered.includes(email)),
+          `sent: ${batches}; answered: ${kinds}`
+        )
         await page.close()
       }
       await context.close()
