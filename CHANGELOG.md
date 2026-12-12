@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [57.0] - unreleased
 
 - **Feature**: The checked import does not ask a mailbox again that was asked less than 30 days ago. A person already in the CRM whose contact carries such a result (works, does not exist, full, or a server that accepts every address) passes or is rejected with it, and keeps it with its own date. A check without an answer, what the rules of an import said, and an address blocked or unblocked since do not count. The job says how many (`checked_recently`); a check of a list still asks everybody.
+- **Feature**: `POST /api/contacts.setEmailChecks` stores the results of a mailbox check that ran outside this server (the day-1 checks) on the contacts they are about, up to 500 a call, for a workspace owner or an API key. Only the four `email_check_*` fields change: neither trigger of the contacts table looks at them, so no timeline entry, flow, segment run or webhook comes from it. Of two results the newer one stays; what the rules of an import said gives way whatever its date; a result written by a suppression stays. The results that come with an import follow the same rule now: a newer mailbox check replaces an older one, and an address mail was delivered to replaces a check that got no answer.
+- **Console**: A contact's page says what is known about the address in one line with its date, on the workspace's clock: "Checked 12 Dec 2026: mailbox works". An address nobody could ask about says so ("Not checked yet", "Microsoft gave no answer", "Yahoo can't be checked").
 
 ## [56.0] - 2026-12-12
 

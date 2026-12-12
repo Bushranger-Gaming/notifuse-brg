@@ -3799,10 +3799,6 @@ msgstr "チェック"
 msgid "Check for Updates"
 msgstr "更新を確認"
 
-#: src/components/contacts/EmailCheck.tsx:91
-msgid "Checked {checkedAt}"
-msgstr "確認日時 {checkedAt}"
-
 #: src/components/email_builder/ui/BlockToolbar.tsx:249
 msgid "Choose a saved block to update"
 msgstr "更新する保存済みブロックを選択"
@@ -21723,6 +21719,58 @@ msgstr "サーバーに接続できません。"
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:140
 msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
 msgstr "このインポートはこのタブの中で実行されます。タブを閉じると停止します。同じファイルをもう一度始めることができます。"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Checked {checkedAt}, by: {source}"
+msgstr "{checkedAt}に確認、確認元: {source}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Checked {date}: {result}"
+msgstr "{date}に確認: {result}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Yahoo can't be checked"
+msgstr "Yahooは確認できません"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "AOL can't be checked"
+msgstr "AOLは確認できません"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Microsoft gave no answer"
+msgstr "Microsoftから応答がありませんでした"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server gave no answer"
+msgstr "メールサーバーから応答がありませんでした"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox works"
+msgstr "メールボックスは使えます"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "an email was delivered to it before"
+msgstr "以前にメールが配信されました"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the address is valid"
+msgstr "アドレスは有効です"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox doesn't exist"
+msgstr "メールボックスが存在しません"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is full"
+msgstr "メールボックスがいっぱいです"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server accepts every address, so we can't be sure"
+msgstr "メールサーバーがすべてのアドレスを受け付けるため、確実ではありません"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is switched off"
+msgstr "メールボックスは停止されています"
 
 #: src/components/import_validation/job/JobSummary.tsx
 msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."

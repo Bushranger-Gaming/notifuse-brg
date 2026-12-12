@@ -919,6 +919,10 @@ type ContactService interface {
 	// DeleteContact deletes a contact by email
 	DeleteContact(ctx context.Context, workspaceID string, email string) error
 
+	// SetEmailChecks stores results of a mailbox check on the contacts they are about, and
+	// changes nothing else of them. For a workspace owner or an API key.
+	SetEmailChecks(ctx context.Context, workspaceID string, checks []EmailCheckWrite) (*SetEmailChecksResult, error)
+
 	// BatchImportContacts imports a batch of contacts (create or update). Every address is
 	// checked first: an invalid one is left out and reported in the answer's Rejected rows,
 	// unless the mode is EmailCheckMarkOnly, which imports it, marks it invalid and keeps it off
@@ -997,6 +1001,12 @@ type ContactRepository interface {
 	// the same transaction). An address in email_suppressions is not written. With SkipExisting
 	// an address that is already a contact is left exactly as it is (no field, no list).
 	WriteVerifiedContacts(ctx context.Context, tx *sql.Tx, write VerifiedContactsWrite) (*VerifiedContactsOutcome, error)
+
+	// SetEmailChecks stores results of a mailbox check on existing contacts: the four
+	// email_check columns, nothing else, not even updated_at. Neither trigger of the contacts
+	// table compares those columns, so it writes no timeline entry (which would start flows and
+	// recompute segments) and no webhook delivery. Of two results the newer one stays.
+	SetEmailChecks(ctx context.Context, workspaceID string, checks []EmailCheckWrite) (*SetEmailChecksResult, error)
 
 	// DeliveredEmails returns the given addresses (lower-cased) that already have a delivered
 	// message in message_history: the mailbox is known to work.

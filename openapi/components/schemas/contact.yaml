@@ -458,7 +458,7 @@ Contact:
         - risky
         - invalid
         - unchecked
-      description: "The result of the last check of this email address. `unchecked` is a contact from before the check. Output only: set by the import check and the background validator, never by a contact payload. Returned by the single-contact and list reads."
+      description: "The result of the last check of this email address. `unchecked` is a contact never checked, or one whose check got no answer (`email_check_reason` `no_answer`). Output only: set by the import check and by `contacts.setEmailChecks`, never by a contact payload. Returned by the single-contact and list reads."
       example: risky
     email_check_reason:
       type: string
@@ -466,7 +466,7 @@ Contact:
       example: mailbox_unknown
     email_check_source:
       type: string
-      description: What produced the result (`import_rules`, `delivery_history`, `unione_validation`, `bouncezero`).
+      description: What produced the result (`import_rules`, `delivery_history`, `smtp_probe` for a mailbox check, `unione_validation`, `bouncezero`).
       example: import_rules
     email_check_at:
       type: string

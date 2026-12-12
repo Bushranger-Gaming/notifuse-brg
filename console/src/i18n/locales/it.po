@@ -3799,10 +3799,6 @@ msgstr "Verifica"
 msgid "Check for Updates"
 msgstr "Controlla aggiornamenti"
 
-#: src/components/contacts/EmailCheck.tsx:91
-msgid "Checked {checkedAt}"
-msgstr "Verificato {checkedAt}"
-
 #: src/components/email_builder/ui/BlockToolbar.tsx:249
 msgid "Choose a saved block to update"
 msgstr "Scegli un blocco salvato da aggiornare"
@@ -21723,6 +21719,58 @@ msgstr "Il server non è raggiungibile."
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:140
 msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
 msgstr "Questa importazione viene eseguita nella scheda stessa. Se la chiudi, si interrompe; lo stesso file può essere avviato di nuovo."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Checked {checkedAt}, by: {source}"
+msgstr "Controllato {checkedAt}, da: {source}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Checked {date}: {result}"
+msgstr "Controllato il {date}: {result}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Yahoo can't be checked"
+msgstr "Yahoo non può essere controllato"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "AOL can't be checked"
+msgstr "AOL non può essere controllato"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Microsoft gave no answer"
+msgstr "Microsoft non ha risposto"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server gave no answer"
+msgstr "il server di posta non ha risposto"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox works"
+msgstr "la casella funziona"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "an email was delivered to it before"
+msgstr "un'e-mail è già stata consegnata"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the address is valid"
+msgstr "l'indirizzo è valido"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox doesn't exist"
+msgstr "la casella non esiste"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is full"
+msgstr "la casella è piena"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server accepts every address, so we can't be sure"
+msgstr "il server di posta accetta ogni indirizzo, quindi non è certo"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is switched off"
+msgstr "la casella è disattivata"
 
 #: src/components/import_validation/job/JobSummary.tsx
 msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
