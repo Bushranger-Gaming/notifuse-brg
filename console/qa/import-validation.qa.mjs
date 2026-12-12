@@ -325,22 +325,33 @@ async function main() {
     const big = (prefix, n) => Array.from({ length: n }, (_, i) => `qa+${prefix}${String(i).padStart(6, '0')}@example.test`)
     const action = (name) => (jobId) => api('POST', `/api/emailValidation.${name}Job`, { workspace_id: WS, job_id: jobId })
     await ensureJob('judge-leads-nov.csv', bad(6))
-    await ensureJob('cold-batch-1.csv', big('b1', 60000), action('cancel'))
+    await ensureJob('cold-batch-1.csv', big('b1', 8000), action('cancel'))
     await ensureJob('kangapokies-optin-nov.csv', [...addr('optin', 20), ...bad(4)])
-    await ensureJob('cold-batch-2.csv', big('b2', 60000), action('pause'))
+    await ensureJob('cold-batch-2.csv', big('b2', 8000), action('pause'))
     await ensureJob('cold-batch-3.csv', [...addr('b3-', 14), ...bad(5)], undefined, ['qacold', 'qacross'])
-    await ensureJob('cold-batch-dec.csv', big('dec', 70000))
-    await sleep(40000)
-    const list = await jobs()
+    await sleep(2000)
+    let list = await jobs()
     console.log(
       `jobs on the server: ${list
         .map((j) => `${j.name}=${j.state}${j.waiting_reason ? `/${j.waiting_reason}` : ''} total=${j.counts.total} checked=${j.counts.checked} rejected=${j.counts.rejected} cancelled=${j.counts.cancelled}`)
         .join('; ')}`
     )
-    check('the real server lists the jobs started through its API', list.length >= 6, `${list.length} jobs`)
-    check('the real server has a running, a paused, a cancelled and finished jobs', ['running', 'paused', 'cancelled', 'finished'].every((s) => list.some((j) => j.state === s)), list.map((j) => j.state).join(','))
+    check('the real server lists the jobs started through its API', list.length >= 5, `${list.length} jobs`)
 
+    // Rows are few on purpose (the test database is small and nothing here deletes them): a job of
+    // 12,000 to 20,000 made-up addresses is still being worked through by the real worker (about 575
+    // rows a second) for twenty-odd seconds, long enough to be read as Running, and a fresh one is
+    // started just before each width reads the history.
+    let runIndex = 0
     for (const width of WIDTHS) {
+      const runName = runIndex === 0 ? 'cold-batch-dec.csv' : `cold-batch-dec-${runIndex + 1}.csv`
+      const unique = have.has(runName) ? runName.replace(/\.csv$/, `-${stamp}.csv`) : runName
+      await stageJob(unique, big(`dec${runIndex}`, runIndex === 0 ? 20000 : 12000))
+      runIndex += 1
+      list = await jobs()
+      if (width === WIDTHS[0]) {
+        check('the real server has a running, a paused, a cancelled and finished jobs', ['running', 'paused', 'cancelled', 'finished'].every((s) => list.some((j) => j.state === s)), list.map((j) => j.state).join(','))
+      }
       const { context, page } = await newPage(browser, width)
       const requests = []
       page.on('request', (r) => requests.push({ url: r.url(), at: Date.now() }))
