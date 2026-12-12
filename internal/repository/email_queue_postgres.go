@@ -449,65 +449,64 @@ func (r *EmailQueueRepository) FetchPendingForIntegrationExcludingSenderDomains(
 	return scanEmailQueueEntries(rows)
 }
 
-// campaignRefsValues binds the (kind, id) pairs of campaigns as a VALUES list, so a row's
-// (source_type, source_id) can be told apart against them, and returns the SQL of the list.
-// The pairs are appended to args, whose placeholders run from $3 on ($1 is the integration
-// and $2 the limit, bound ahead of everything the filters add), as in every filter the
-// fetch builds.
-func campaignRefsValues(refs []domain.CampaignRef, args []interface{}) (string, []interface{}) {
-	values := make([]string, 0, len(refs))
-	for _, ref := range refs {
-		args = append(args, ref.Kind, ref.ID)
-		values = append(values, fmt.Sprintf("($%d::varchar, $%d::varchar)", len(args)+1, len(args)+2))
+// campaignRefArrays are the kinds and the ids of campaigns as two arrays of one length, so that a
+// row's (source_type, source_id) is matched as the pair it is.
+func campaignRefArrays(refs []domain.CampaignRef) (interface{}, interface{}) {
+	kinds, ids := make([]string, len(refs)), make([]string, len(refs))
+	for i, ref := range refs {
+		kinds[i], ids[i] = ref.Kind, ref.ID
 	}
-	return strings.Join(values, ", "), args
+	return pq.Array(kinds), pq.Array(ids)
+}
+
+// senderDomainArray is sender domains as one array, never NULL: "= ANY(NULL)" is neither true nor
+// false, and a row it decides would be neither fetched nor left out on purpose.
+func senderDomainArray(names []string) interface{} {
+	normalised := make([]string, len(names))
+	for i, name := range names {
+		normalised[i] = domain.NormalizeSenderDomain(name)
+	}
+	return pq.Array(normalised)
 }
 
 // nightPauseExclusion is the SQL that leaves the rows the night pause holds out of a fetch,
-// appended to the filter the other exclusions built, with its own arguments. A row is left
-// out when its campaign is paused by its own rule, or when its campaign has no rule of its
-// own and its domain's answer (that domain's own rule, else the workspace's) is paused. A
-// row with no From address is never left out by this: the SQL cannot see the domain its
-// sender resolves to, and the worker's per-row check decides.
+// appended to the filter the other exclusions built, with its own arguments. It is
+// domain.NightPauseInForce as a statement, level by level:
+//
+//	the campaign has a rule of its own -> held when that rule holds now
+//	else the sender's domain has one   -> held when that one holds now
+//	else                               -> held when the workspace's holds now
+//
+// It is always the whole statement, whatever the filter names: an earlier version left out the parts
+// with nothing in them, and the "no rule of its own" that was left standing alone held every such
+// campaign all day. While no domain has a rule, the workspace answers for every sender and the payload
+// is not read: that is the usual night, and reading it for each waiting row is most of the cost. Once
+// one has, a row with no From address is left to the worker's per-row check: the SQL cannot see the
+// domain its sender resolves to.
+//
+// args hold the placeholders from $3 on ($1 is the integration and $2 the limit), as in every filter
+// the fetch builds.
 func nightPauseExclusion(night *domain.NightPauseFetchFilter, filter string, args []interface{}) (string, []interface{}) {
-	var held []string
-	if len(night.CampaignsPaused) > 0 {
-		values, withArgs := campaignRefsValues(night.CampaignsPaused, args)
-		args = withArgs
-		held = append(held, `(source_type, source_id) IN (VALUES `+values+`)`)
+	pausedKinds, pausedIDs := campaignRefArrays(night.CampaignsPaused)
+	ownKinds, ownIDs := campaignRefArrays(night.CampaignsOwn)
+	first := len(args) + 3
+	args = append(args, pausedKinds, pausedIDs, ownKinds, ownIDs,
+		senderDomainArray(night.DomainsPaused), senderDomainArray(night.DomainsOwn), night.WorkspacePaused)
+	campaignIn := func(kinds int) string {
+		return fmt.Sprintf(`(source_type::text, source_id::text) IN (SELECT kind, id FROM unnest($%d::text[], $%d::text[]) AS campaign(kind, id))`, kinds, kinds+1)
 	}
-
-	var follows []string
-	if len(night.CampaignsOwn) > 0 {
-		values, withArgs := campaignRefsValues(night.CampaignsOwn, args)
-		args = withArgs
-		follows = append(follows, `(source_type, source_id) NOT IN (VALUES `+values+`)`)
-	}
-	if len(night.DomainsPaused) > 0 || len(night.DomainsOwn) > 0 || night.WorkspacePaused {
-		paused := make([]string, 0, len(night.DomainsPaused))
-		for _, name := range night.DomainsPaused {
-			paused = append(paused, domain.NormalizeSenderDomain(name))
-		}
-		own := make([]string, 0, len(night.DomainsOwn))
-		for _, name := range night.DomainsOwn {
-			own = append(own, domain.NormalizeSenderDomain(name))
-		}
-		args = append(args, pq.Array(paused), pq.Array(own), night.WorkspacePaused)
-		domains := fmt.Sprintf(`%s = ANY($%d::text[]) OR (%s <> ALL($%d::text[]) AND $%d::boolean)`,
-			senderDomainSQL, len(args), senderDomainSQL, len(args)+1, len(args)+2)
-		follows = append(follows, senderDomainSQL+` <> '' AND (`+domains+`)`)
-	}
-	if len(held) == 0 && len(follows) == 0 {
-		return filter, args
-	}
-	var branches []string
-	if len(held) > 0 {
-		branches = append(branches, strings.Join(held, " OR "))
-	}
-	if len(follows) > 0 {
-		branches = append(branches, strings.Join(follows, " AND "))
-	}
-	return filter + ` AND NOT (` + strings.Join(branches, " OR ") + `)`, args
+	return filter + fmt.Sprintf(` AND NOT (CASE
+		WHEN %s THEN %s
+		WHEN CARDINALITY($%d::text[]) = 0 THEN $%d::boolean
+		ELSE (SELECT CASE
+				WHEN sender.domain = '' THEN FALSE
+				WHEN sender.domain = ANY($%d::text[]) THEN sender.domain = ANY($%d::text[])
+				ELSE $%d::boolean END
+			FROM (SELECT %s AS domain OFFSET 0) AS sender) END)`,
+		campaignIn(first+2), campaignIn(first),
+		first+5, first+6,
+		first+5, first+4, first+6,
+		senderDomainSQL), args
 }
 
 // FetchPendingForIntegrationWithNightPause is FetchPendingForIntegrationExcludingSenderDomains

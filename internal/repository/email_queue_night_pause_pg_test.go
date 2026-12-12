@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,17 +126,21 @@ func TestEmailQueueFetch_NightPause_TheLevelsDecide(t *testing.T) {
 	assert.ElementsMatch(t, []string{"own-open", "follows-open-domain"}, ids)
 }
 
-// A row with no From address is never left out by the night filter: the SQL cannot see the
-// domain its sender resolves to, and the worker's per-row check decides.
+// A row with no From address is left to the worker's per-row check once a domain has a rule of its
+// own: the SQL cannot see the domain its sender resolves to. While none has, the workspace answers for
+// every sender, and the row stays in the queue with the rest.
 func TestEmailQueueFetch_NightPause_ARowWithNoFromIsLeftToTheWorker(t *testing.T) {
 	repo, db := newEmailQueueFetchPG(t)
 
 	seedNightQueueRow(t, db, "intg-1", "no-from", "bc-follows", "")
 
 	now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC) // 04:00 Brisbane: the workspace holds
-	filter := nightFilter(now)
+	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nightFilter(now))
+	require.NoError(t, err)
+	require.Empty(t, entries)
 
-	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, filter)
+	filter := nightFilter(now, domain.NightPauseRow{Kind: domain.NightPauseKindSender, Ref: "never.example.com", Mode: domain.NightPauseModeNever})
+	entries, err = repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, filter)
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	assert.Equal(t, "no-from", entries[0].ID)
@@ -167,6 +172,103 @@ func TestEmailQueueFetch_NightPause_OutsideTheWindowEverythingIsFetched(t *testi
 		ids = append(ids, entry.ID)
 	}
 	assert.ElementsMatch(t, []string{"row-2", "row-3"}, ids)
+}
+
+// The query and the function that decides say the same of every row, for every set of rules there can
+// be: each of the six rules (a campaign that never pauses, one open by its own hours, one paused by
+// them, and the same three of a sender's domain) there or not, with the workspace's pause on and off,
+// as a flow and as a broadcast with the same id. In the first version the query was put together from
+// parts, and with no sender's rule in it and the workspace open it left out every campaign without a
+// rule of its own: the whole day, for a workspace with nothing but its Welcome flows' rows.
+func TestEmailQueueFetch_NightPause_SaysWhatTheFunctionSays(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	open := func(ref, kind string) domain.NightPauseRow {
+		return domain.NightPauseRow{Kind: kind, Ref: ref, Mode: domain.NightPauseModeHours, From: strPtr("20:00"), To: strPtr("21:00")}
+	}
+	paused := func(ref, kind string) domain.NightPauseRow {
+		return domain.NightPauseRow{Kind: kind, Ref: ref, Mode: domain.NightPauseModeHours, From: strPtr("23:00"), To: strPtr("19:00")}
+	}
+	never := func(ref, kind string) domain.NightPauseRow {
+		return domain.NightPauseRow{Kind: kind, Ref: ref, Mode: domain.NightPauseModeNever}
+	}
+	rules := []domain.NightPauseRow{
+		never("c-never", domain.NightPauseKindAutomation), open("c-open", domain.NightPauseKindAutomation), paused("c-paused", domain.NightPauseKindAutomation),
+		never("never.example.com", domain.NightPauseKindSender), open("open.example.com", domain.NightPauseKindSender), paused("paused.example.com", domain.NightPauseKindSender),
+	}
+	type mail struct{ kind, campaign, domain string }
+	mails := map[string]mail{}
+	for _, kind := range []string{domain.NightPauseKindAutomation, domain.NightPauseKindBroadcast} {
+		for _, campaign := range []string{"c-none", "c-never", "c-open", "c-paused"} {
+			for _, from := range []string{"none.example.com", "never.example.com", "open.example.com", "paused.example.com", ""} {
+				id := fmt.Sprintf("%s-%02d", kind, len(mails))
+				mails[id] = mail{kind, campaign, from}
+				address := ""
+				if from != "" {
+					address = "News@" + strings.ToUpper(from[:1]) + from[1:]
+				}
+				seedNightQueueRow(t, db, "intg-1", id, campaign, address)
+			}
+		}
+	}
+	_, err := db.Exec(`UPDATE email_queue SET source_type = split_part(id, '-', 1)`)
+	require.NoError(t, err)
+
+	workspaceRule := domain.DefaultNightPauseRule()
+	for _, at := range []struct {
+		name string
+		now  time.Time
+		held bool
+	}{
+		{"12:00 in Brisbane", time.Date(2026, 12, 13, 2, 0, 0, 0, time.UTC), false},
+		{"04:00 in Brisbane", time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC), true},
+	} {
+		for set := 0; set < 1<<len(rules); set++ {
+			own := map[domain.NightPauseKey]domain.NightPauseRow{}
+			var chosen []domain.NightPauseRow
+			var names []string
+			for i, rule := range rules {
+				if set&(1<<i) != 0 {
+					chosen, own[rule.Key()] = append(chosen, rule), rule
+					names = append(names, rule.Ref)
+				}
+			}
+			filter := nightFilter(at.now, chosen...)
+			require.Equal(t, at.held, filter.WorkspacePaused)
+
+			entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 1000, nil, nil, filter)
+			require.NoError(t, err)
+			fetched := map[string]bool{}
+			for _, entry := range entries {
+				fetched[entry.ID] = true
+			}
+			for id, one := range mails {
+				state := domain.NightPauseInForce(at.now, workspaceRule, own, one.kind, one.campaign, one.domain)
+				want := !state.PausedNow
+				if one.domain == "" && state.Source != domain.NightPauseSourceCampaign && set>>3 != 0 {
+					want = true // it may be a sender with a rule: left to the worker's own check
+				}
+				require.Equal(t, want, fetched[id], "%s, rules %v, email %+v: the function says %+v", at.name, names, one, state)
+			}
+		}
+	}
+}
+
+// A workspace as the migration leaves it, with nothing but the Welcome flows' rows, by day: every
+// campaign's emails are fetched.
+func TestEmailQueueFetch_NightPause_ByDayWithOnlyTheWelcomeRows(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	seedNightQueueRow(t, db, "intg-1", "welcome", "bc-welcome", "news@mail.example.com")
+	seedNightQueueRow(t, db, "intg-1", "cold", "bc-cold", "news@mail.example.com")
+	filter := nightFilter(time.Date(2026, 12, 13, 2, 0, 0, 0, time.UTC), domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-welcome", Mode: domain.NightPauseModeNever})
+	for name, one := range map[string]*domain.NightPauseFetchFilter{"as the worker builds it": filter, "with another sender paused": func() *domain.NightPauseFetchFilter {
+		with := *filter
+		with.DomainsOwn, with.DomainsPaused = []string{"other.example.com"}, []string{"other.example.com"}
+		return &with
+	}()} {
+		entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, one)
+		require.NoError(t, err)
+		assert.Len(t, entries, 2, name)
+	}
 }
 
 // strPtr is a string pointer, the shape the rows carry their times in.

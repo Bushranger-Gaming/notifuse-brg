@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -259,6 +260,33 @@ func TestNightPauseAPI(t *testing.T) {
 		require.Equal(t, http.StatusOK, code)
 		assert.NotContains(t, listed(), born, "follow removed the broadcast's own setting")
 
+		// A finished broadcast is listed as long as it has emails waiting.
+		code, _ = update(map[string]interface{}{
+			"workspace_id": workspace.ID, "id": born, "name": "Renamed at night",
+			"audience":    map[string]interface{}{"list": mailingList.ID},
+			"night_pause": map[string]interface{}{"mode": "never"},
+		})
+		require.Equal(t, http.StatusOK, code)
+		db, err := factory.GetWorkspaceDB(workspace.ID)
+		require.NoError(t, err)
+		_, err = db.Exec(`UPDATE broadcasts SET status = 'processed' WHERE id = $1`, born)
+		require.NoError(t, err)
+		assert.NotContains(t, listed(), born, "nothing of it waits any more")
+		_, err = db.Exec(`INSERT INTO email_queue (id, status, source_type, source_id, integration_id, provider_kind, contact_email, message_id, template_id, payload)
+			VALUES ('waits', 'pending', 'broadcast', $1, 'no-such-integration', 'smtp', 'waits@example.com', 'm-waits', 'tpl', '{}')`, born)
+		require.NoError(t, err)
+		assert.Contains(t, listed(), born, "one email of it waits")
+		_, err = db.Exec(`DELETE FROM email_queue WHERE id = 'waits'`)
+		require.NoError(t, err)
+		_, err = db.Exec(`UPDATE broadcasts SET status = 'draft' WHERE id = $1`, born)
+		require.NoError(t, err)
+		code, _ = update(map[string]interface{}{
+			"workspace_id": workspace.ID, "id": born, "name": "Renamed at night",
+			"audience":    map[string]interface{}{"list": mailingList.ID},
+			"night_pause": map[string]interface{}{"mode": "follow"},
+		})
+		require.Equal(t, http.StatusOK, code)
+
 		// A bad night_pause writes no broadcast.
 		before := listed()
 		code, answer = create(map[string]interface{}{
@@ -269,6 +297,28 @@ func TestNightPauseAPI(t *testing.T) {
 		})
 		assert.Equal(t, http.StatusBadRequest, code, "%v", answer)
 		assert.Equal(t, before, listed(), "no broadcast and no setting were written")
+
+		// The database refuses the setting: the broadcast is not written either, new or changed.
+		_, err = db.Exec(`ALTER TABLE night_pauses ADD CONSTRAINT refuse_all CHECK (false) NOT VALID`)
+		require.NoError(t, err)
+		defer func() {
+			_, err := db.Exec(`ALTER TABLE night_pauses DROP CONSTRAINT refuse_all`)
+			require.NoError(t, err)
+		}()
+		hours := map[string]interface{}{"mode": "hours", "from": "02:00", "to": "05:00"}
+		code, _ = create(map[string]interface{}{
+			"workspace_id": workspace.ID, "name": "Refused at birth",
+			"audience": map[string]interface{}{"list": mailingList.ID}, "night_pause": hours,
+		})
+		assert.Equal(t, http.StatusInternalServerError, code)
+		code, _ = update(map[string]interface{}{
+			"workspace_id": workspace.ID, "id": born, "name": "Refused a change",
+			"audience": map[string]interface{}{"list": mailingList.ID}, "night_pause": hours,
+		})
+		assert.Equal(t, http.StatusInternalServerError, code)
+		var written int
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM broadcasts WHERE name LIKE 'Refused%'`).Scan(&written))
+		assert.Zero(t, written, "the broadcast and its pause are written together or not at all")
 	})
 
 	t.Run("automations.create ignores a night_pause field in its body", func(t *testing.T) {
@@ -306,6 +356,21 @@ func TestNightPauseAPI(t *testing.T) {
 			assert.NotEqual(t, "automation/night-ignored-flow", item.Type+"/"+item.ID,
 				"a flow's night pause is written only by nightPause.set")
 		}
+	})
+
+	t.Run("a save of the rules that does not name the pause keeps it, and equal times are a 400", func(t *testing.T) {
+		save := func(rules map[string]interface{}) int {
+			resp, err := client.Post("/api/workspaces.updateSendingRules", map[string]interface{}{"workspace_id": workspace.ID, "sending_rules": rules})
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			return resp.StatusCode
+		}
+		require.Equal(t, http.StatusOK, save(map[string]interface{}{"sending_day_reset_utc": "22:00"}))
+		require.Equal(t, http.StatusBadRequest, save(map[string]interface{}{
+			"night_pause": map[string]interface{}{"mode": "hours", "from": "03:00", "to": "03:00", "time_zone": "UTC"}}))
+		stored, err := suite.ServerManager.GetApp().GetWorkspaceRepository().GetByID(context.Background(), workspace.ID)
+		require.NoError(t, err)
+		require.Equal(t, "23:59", stored.Settings.EffectiveSendingRules().NightPause.To)
 	})
 
 	t.Run("the list answers the workspace rule and the levels with their own", func(t *testing.T) {

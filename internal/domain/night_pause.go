@@ -332,10 +332,10 @@ type NightPauseFetchFilter struct {
 	WorkspacePaused bool
 }
 
-// Empty says whether the filter leaves nothing out, so the fetch need not carry it.
+// Empty says whether nothing is paused now, so the fetch need not carry the filter: levels with a
+// rule of their own that does not hold leave nothing out.
 func (f *NightPauseFetchFilter) Empty() bool {
-	return f == nil || (len(f.CampaignsPaused) == 0 && len(f.CampaignsOwn) == 0 &&
-		len(f.DomainsPaused) == 0 && len(f.DomainsOwn) == 0 && !f.WorkspacePaused)
+	return f == nil || (len(f.CampaignsPaused) == 0 && len(f.DomainsPaused) == 0 && !f.WorkspacePaused)
 }
 
 // NightPauseRepository reads and writes the night_pauses table of a workspace database.
