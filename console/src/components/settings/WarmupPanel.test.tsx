@@ -53,7 +53,10 @@ const setViewportNarrow = (narrow: boolean) => {
   )
 }
 
-/** Fourteen days up to the 12th of December, newest first, with the sends given newest first. */
+/**
+ * Days up to the 12th of December, newest first, with the sends given newest first. Today has
+ * no verdict yet, as the server answers it.
+ */
 const historyOf = (
   sent: number[],
   overrides: Record<number, Partial<SenderHistoryDay>> = {}
@@ -63,9 +66,9 @@ const historyOf = (
     sent: count,
     bounced_pct: 0.5,
     limit: count === 0 ? undefined : count + 100,
-    outcome: 'grew' as const,
+    outcome: index === 0 ? ('' as const) : ('grew' as const),
     stopped: false,
-    happened: 'grew',
+    happened: index === 0 ? '' : 'grew',
     ...overrides[index]
   }))
 
@@ -363,7 +366,7 @@ describe('the warm-up card: a day that stayed the same', () => {
         tomorrows_cap_if_clean: 500,
         tomorrows_cap_if_bad: 500,
         history: historyOf([140, 28], {
-          0: {
+          1: {
             outcome: 'held',
             happened: 'held at day 1'
           }
@@ -506,7 +509,7 @@ describe('the last 14 days', () => {
     await openDrawer(
       makeView({
         history: historyOf(SENT_14, {
-          0: { limit: 2971, bounced_pct: 1.6, happened: 'grew to day 12' }
+          0: { limit: 2971, bounced_pct: 1.6 }
         })
       })
     )
@@ -515,7 +518,7 @@ describe('the last 14 days', () => {
     expect(bars).toHaveLength(14)
 
     const today = bars[13]
-    expect(today).toHaveAccessibleName('12 Dec: 1,640 sent, limit 2,971, 1.6% bounced, grew to day 12')
+    expect(today).toHaveAccessibleName('12 Dec: 1,640 sent, limit 2,971, 1.6% bounced')
     expect(bars[0]).toHaveAccessibleName(/^29 Nov: 0 sent/)
     expect(within(card).getByText('29 Nov')).toBeInTheDocument()
     expect(within(card).getByText('12 Dec (today)')).toBeInTheDocument()
@@ -994,12 +997,12 @@ describe('the table and the old drawer', () => {
         makeView({
           domain: 'd.example.com',
           warmup_day: 3,
-          history: historyOf([100, 90], { 0: { outcome: 'held' } })
+          history: historyOf([100, 90], { 1: { outcome: 'held' } })
         }),
         makeView({
           domain: 'e.example.com',
           warmup_day: 23,
-          history: historyOf([100, 90], { 0: { outcome: 'stepped_back' } })
+          history: historyOf([100, 90], { 1: { outcome: 'stepped_back' } })
         })
       ]
     })
@@ -1102,7 +1105,7 @@ describe('words', () => {
         hard_bounce_rate_today: 6.2,
         history: historyOf([764, 500], { 0: { stopped: true, bounced_pct: 6.2 } })
       }),
-      makeView({ feedback_missing: true, history: historyOf([140, 28], { 0: { outcome: 'held', happened: 'Stayed at 500' } }) })
+      makeView({ feedback_missing: true, history: historyOf([140, 28], { 1: { outcome: 'held', happened: 'Stayed at 500' } }) })
     ]
     for (const view of views) {
       const { baseElement, unmount } = await openDrawer(view)

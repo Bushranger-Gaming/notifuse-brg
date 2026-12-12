@@ -627,7 +627,7 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
             aria-label={t`Bounces today against the stop`}
             aria-valuemin={0}
             aria-valuemax={threshold * 2}
-            aria-valuenow={rate ?? 0}
+            aria-valuenow={Math.min(rate ?? 0, threshold * 2)}
             className="relative mb-1 h-2 rounded-full bg-gray-100"
           >
             <div
