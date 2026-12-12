@@ -746,6 +746,81 @@ msgstr "Webhooks incompletos"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "El proveedor no informa de ello. Registra de nuevo para solicitarlo."
 
+#. placeholder {0}: row.count
+#: src/components/settings/SendingHealth.tsx:54
+msgid "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+msgstr "{0, plural, one {# error en 1 h} other {# errores en 1 h}}"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "{at} · {errors}"
+msgstr "{at} · {errors}"
+
+#: src/components/settings/EmailSendingTable.tsx:425
+msgid "{withErrors} with an error"
+msgstr "{withErrors} con un error"
+
+#: src/components/settings/SendingHealth.tsx:145
+msgid "Bounces"
+msgstr "Rebotes"
+
+#: src/components/settings/SendingHealth.tsx:157
+msgid "Counted since the server last started, {started}."
+msgstr "Contado desde el último arranque del servidor, {started}."
+
+#: src/components/settings/SendingHealth.tsx:133
+msgid "Emails waiting"
+msgstr "Correos en espera"
+
+#: src/components/settings/SendingHealth.tsx:130
+msgid "Errors in the last hour"
+msgstr "Errores en la última hora"
+
+#: src/components/settings/SendingHealth.tsx:137
+msgid "Last error"
+msgstr "Último error"
+
+#: src/components/settings/SendingHealth.tsx:128
+msgid "Last send"
+msgstr "Último envío"
+
+#: src/components/settings/SendingHealth.tsx:80
+#: src/components/settings/SendingHealth.tsx:98
+msgid "last send {at}"
+msgstr "último envío {at}"
+
+#: src/components/settings/SendingHealth.tsx:80
+msgid "no sends since {since}"
+msgstr "sin envíos desde {since}"
+
+#: src/components/settings/SendingHealth.tsx:102
+msgid "No sends since {since}"
+msgstr "Sin envíos desde {since}"
+
+#: src/components/settings/SendingHealth.tsx:128
+#: src/components/settings/SendingHealth.tsx:131
+msgid "None since {started}"
+msgstr "Ninguno desde {started}"
+
+#: src/components/settings/SendingHealth.tsx:79
+msgid "Webhooks could not be read"
+msgstr "No se pudieron leer los webhooks"
+
+#: src/components/settings/SendingHealth.tsx:106
+msgid "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
+msgstr "{bad, plural, one {# dirección no válida en 1 h} other {# direcciones no válidas en 1 h}}"
+
+#: src/components/settings/SendingHealth.tsx:140
+msgid "Bad addresses in the last hour"
+msgstr "Direcciones no válidas en la última hora"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last send failed"
+msgstr "El último envío falló"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Sends are failing"
+msgstr "Los envíos fallan"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

@@ -17,6 +17,7 @@ import type {
 } from '../../services/api/workspace'
 import { workspaceService } from '../../services/api/workspace'
 import { emailProviders } from '../integrations/EmailProviders'
+import { useIntegrationHealth } from '../../hooks/useIntegrationHealth'
 import { useSenderDomains } from '../../hooks/useSenderDomains'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
@@ -41,6 +42,8 @@ import {
   type SharedDomain
 } from './emailIntegrationRows'
 import { ReleaseNumbers } from './ReleaseNumbers'
+import { HealthCell } from './SendingHealth'
+import { healthRow, type SendsRead, type WebhookRead } from './sendingHealth'
 import {
   GROUP_EDGE,
   MUTED,
@@ -50,16 +53,6 @@ import {
   TABLE_LOOK,
   TwoLines
 } from './settingsTable'
-
-/** A dot that warns rather than reassures: the colour of the sentence beside it. */
-function WarnDot({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#fa8c16]" />
-      {children}
-    </span>
-  )
-}
 
 interface EmailSendingTableProps {
   workspace: Workspace
@@ -79,7 +72,7 @@ interface EmailSendingTableProps {
 
 /**
  * Settings, Integrations, Email sending: one row per email integration (a card on a phone)
- * with its switch, the state of its senders' domains, whether bounces are reported, the
+ * with its switch, the state of its senders' domains, whether its sends succeed, the
  * sends of the last 24 hours against the daily cap in force, its pace and its sender domains.
  * Nothing here edits: the pen opens the integration's drawer, the "…" menu holds the actions
  * that ask before they change anything.
@@ -100,6 +93,7 @@ export function EmailSendingTable({
   const { modal, message } = App.useApp()
   const isNarrow = useIsNarrow()
   const { data, isLoading } = useSenderDomains(workspace.id)
+  const sendsOf = useIntegrationHealth(workspace.id)
   const register = useRegisterWebhook(workspace.id)
   // SMTP has no webhooks to ask about.
   const reporting = rowsOf(workspace)
@@ -127,6 +121,11 @@ export function EmailSendingTable({
   )
 
   const withAHeldSender = rows.filter((row) => row.heldCount > 0).length
+  const withErrors = rows.filter(
+    (row) =>
+      healthRow(row.provider.kind, webhookStatuses[row.integration.id], sendsOf(row.integration.id)).kind ===
+      'errors'
+  ).length
   const switchedOff = rows.filter((row) => row.integration.enabled === false).length
 
   // The words every consequential action of the "…" menu asks with, kept as today's card
@@ -295,7 +294,9 @@ export function EmailSendingTable({
           render: (_, row) => (
             <HealthCell
               kind={row.provider.kind}
-              status={webhookStatuses[row.integration.id]}
+              webhook={webhookStatuses[row.integration.id]}
+              sends={sendsOf(row.integration.id)}
+              timezone={timezone}
             />
           )
         },
@@ -418,6 +419,12 @@ export function EmailSendingTable({
               <span className="text-[#ad4e00]">{t`held senders could not be read`}</span>
             </>
           )}
+          {withErrors > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-[#cf1322]">{t`${withErrors} with an error`}</span>
+            </>
+          )}
           {switchedOff > 0 && (
             <>
               <span aria-hidden="true">·</span>
@@ -444,6 +451,7 @@ export function EmailSendingTable({
               isOwner={isOwner}
               onSave={onSave}
               webhookStatus={webhookStatuses[row.integration.id]}
+              sends={sendsOf(row.integration.id)}
               onEdit={onEdit}
               onTest={onTest}
               menuItems={menuItems(row)}
@@ -513,9 +521,6 @@ function PurposeTags({ purposes }: { purposes: Purpose[] }) {
     </span>
   )
 }
-
-/** What the Health cell shows of an integration's webhooks. */
-type WebhookRead = 'loading' | 'failed' | 'reports' | 'incomplete' | 'unregistered'
 
 /**
  * The switch of one email integration. Clicking it changes nothing by itself: it opens the
@@ -747,37 +752,6 @@ function SenderStateCell({
 
 type rowViews = ReturnType<typeof integrationDomains>
 
-/**
- * Whether the provider reports bounces back: all the page knows of an integration's health
- * today, so it says that and never "OK".
- */
-function HealthCell({ kind, status }: { kind: string; status: WebhookRead | undefined }) {
-  const { t } = useLingui()
-  if (kind === 'smtp') {
-    return <span className={`whitespace-nowrap ${MUTED}`}>{t`Not reported by SMTP`}</span>
-  }
-  if (status === undefined || status === 'loading' || status === 'failed') {
-    return <NotRead loading={status !== 'failed'} />
-  }
-  if (status === 'unregistered') {
-    return (
-      <TwoLines
-        first={<WarnDot>{t`Webhooks not registered`}</WarnDot>}
-        second={t`Bounces and complaints are not reported`}
-      />
-    )
-  }
-  if (status === 'incomplete') {
-    return (
-      <TwoLines
-        first={<WarnDot>{t`Webhooks incomplete`}</WarnDot>}
-        second={t`Not every bounce and complaint is reported`}
-      />
-    )
-  }
-  return <OkDot>{t`Reports bounces`}</OkDot>
-}
-
 /** The destination slowdowns still in force on the integration. */
 function SlowdownsCell({
   slowdowns,
@@ -956,6 +930,7 @@ function EmailSendingCard({
   isOwner,
   onSave,
   webhookStatus,
+  sends,
   onEdit,
   onTest,
   menuItems
@@ -967,6 +942,7 @@ function EmailSendingCard({
   isOwner: boolean
   onSave: (updatedWorkspace: Workspace) => Promise<void>
   webhookStatus: WebhookRead | undefined
+  sends: SendsRead
   onEdit: (integration: Integration) => void
   onTest: (integrationId: string) => void
   menuItems: { key: string; label: string; onClick?: () => void }[]
@@ -1007,7 +983,7 @@ function EmailSendingCard({
           t`Sender state`,
           <SenderStateCell row={row} workspaceId={workspace.id} members={members} timezone={timezone} />
         )}
-        {fact(t`Health`, <HealthCell kind={row.provider.kind} status={webhookStatus} />)}
+        {fact(t`Health`, <HealthCell kind={row.provider.kind} webhook={webhookStatus} sends={sends} timezone={timezone} />)}
         {fact(t`Sent / cap`, <SentCapCell row={row} />)}
         {fact(t`Effective cap`, <EffectiveCapCell row={row} />)}
         {fact(t`Rate / min`, (row.provider.rate_limit_per_minute || 25).toLocaleString())}
