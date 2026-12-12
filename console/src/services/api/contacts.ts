@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { EmailValidationStageResult } from './emailValidation'
 
 export interface ListContactsRequest {
   workspace_id: string
@@ -169,6 +170,9 @@ export interface BatchImportContactsResponse {
   // Rows left out because of their address, in request order. Absent from a server that
   // predates the address check.
   rejected?: RejectedContact[]
+  // The answer of a verified (cold) import: the job the rows were staged in and the
+  // new / already-in-a-job split. Operations and rejected are empty then.
+  verified?: EmailValidationStageResult
   error?: string
 }
 
@@ -251,6 +255,31 @@ export const contactsApi = {
       contacts: params.contacts,
       subscribe_to_lists: params.subscribe_to_lists
     })
+  },
+
+  // The cold import: the rows are staged in a job, checked in the background and inserted as they
+  // pass. With dry_run nothing is staged and the answer is the split.
+  stageVerifiedImport: async (params: {
+    workspace_id: string
+    contacts: Partial<Contact>[]
+    subscribe_to_lists?: string[]
+    name?: string
+    dry_run?: boolean
+    import_all_anyway?: boolean
+  }): Promise<EmailValidationStageResult> => {
+    const answer = await api.post<BatchImportContactsResponse>('/api/contacts.import', {
+      workspace_id: params.workspace_id,
+      contacts: params.contacts,
+      subscribe_to_lists: params.subscribe_to_lists,
+      email_check: 'verified',
+      verified_name: params.name,
+      dry_run: params.dry_run || undefined,
+      import_all_anyway: params.import_all_anyway || undefined
+    })
+    if (!answer.verified) {
+      throw new Error('The server did not answer with a verified import')
+    }
+    return answer.verified
   },
 
   delete: async (params: {
