@@ -769,7 +769,7 @@ export function SenderDomainsSettings({
         {editing && (
           <>
             <div
-              className="mb-6 rounded border border-gray-200 p-4 text-xs"
+              className={`${editing.warmup_enabled === undefined ? 'mb-6' : 'mb-4'} rounded border border-gray-200 bg-white p-4 text-xs`}
               data-testid="sender-domain-hold-block"
             >
               <div className="flex items-start justify-between gap-2">
@@ -781,6 +781,9 @@ export function SenderDomainsSettings({
                 />
                 <SenderHoldButton view={editing} workspaceId={workspaceId} canManage={canManage} />
               </div>
+              {!isSenderDomainHeld(editing) && (
+                <div className="mt-1 text-gray-500">{t`Sending normally.`}</div>
+              )}
               {isSenderDomainHeld(editing) && (
                 <div className="mt-2 break-words">
                   {t`Reason`}: {editing.state_reason || t`No reason given`}

@@ -42,12 +42,12 @@ import type { StepDraft, StepFaults, UntilFault } from './warmupRules'
 const PURPLE = '#7763F1'
 const GREEN = '#52c41a'
 const RED = '#ff4d4f'
-const CARD = 'mb-4 rounded border border-gray-200 p-4'
+const CARD = 'mb-4 rounded border border-gray-200 bg-white p-4'
 const TITLE = 'm-0 text-base font-medium'
 const HELP = 'text-gray-500'
 const FAULT = 'mt-1 text-[#cf1322]'
 /** The box of a number a person types: narrow, as the design draws it. */
-const NUMBER = '!w-14'
+const NUMBER = '!w-11 [&_input]:!h-[26px] [&_input]:!px-1 [&_input]:!text-center [&_input]:!text-xs'
 
 /** The words a reason must have before a stop is switched off. */
 const MIN_REASON_LENGTH = 10
@@ -182,7 +182,6 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
       .filter(Boolean)
       .join('. ') || undefined
 
-
   const startOk = isWholeFrom(startCap, 1)
   const cutOk = isPercentIn(cut, 0, MAX_BAD_DAY_CUT_PCT)
   const useOk = isPercentIn(minUse, 0, MAX_MIN_USE_PCT)
@@ -267,7 +266,7 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>{last ? t`From day` : t`Days`}</span>
                       <span
-                        className="inline-flex h-7 min-w-8 items-center justify-center rounded border border-gray-200 bg-gray-50 px-2"
+                        className="inline-flex h-7 min-w-11 items-center justify-center rounded border border-gray-200 bg-gray-50 px-2"
                         data-testid="step-first-day"
                       >
                         {row?.from ?? ''}
@@ -537,7 +536,7 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
       detail = `${first} ${second}`
     }
     return (
-      <div className="rounded bg-gray-50 px-3 py-2" data-testid="bounce-status" data-status="sending">
+      <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2" data-testid="bounce-status" data-status="sending">
         <div className="font-medium">
           {isSenderDomainHeld(view) ? (
             <span className="inline-flex items-center gap-1.5">{t`Not stopped by bounces`}</span>
@@ -711,7 +710,7 @@ function HistoryCard({ view }: { view: SenderDomainView }) {
   return (
     <section aria-label={t`Last 14 days`} data-testid="history-card" className={CARD}>
       <h3 className={TITLE}>{t`Last 14 days`}</h3>
-      <div className="mt-3 flex h-14 items-end gap-1" data-testid="history-bars">
+      <div className="mt-3 flex h-14 items-end justify-between gap-1" data-testid="history-bars">
         {bars.map((bar) => {
           const text = barText(bar)
           const look =
@@ -734,7 +733,7 @@ function HistoryCard({ view }: { view: SenderDomainView }) {
                 aria-label={text}
                 data-kind={bar.kind}
                 data-testid="history-bar"
-                className="min-w-0 flex-1 rounded-sm"
+                className="min-w-0 max-w-4 flex-1 rounded-sm"
                 style={look}
               />
             </Tooltip>
