@@ -580,6 +580,19 @@ async function main() {
       const db = psql('postgres', `select datname from pg_database where datname like '%ws_${WS.replace(/-/g, '_')}' limit 1`)
       psql(db, `INSERT INTO email_suppressions (email, cause, source) VALUES ('qa+bounced0001@example.test','bounced','qa'),('qa+complained0001@example.test','complained','qa') ON CONFLICT DO NOTHING`)
       const list = ['not-an-address-77', 'qa+bounced0001@example.test', 'qa+complained0001@example.test', 'qa+yahoo0001@yahoo.com', 'qa+outlook0001@outlook.com']
+      // The dry run of a check counts the suppressed people, and the page says so before Start.
+      const dry = await api('POST', '/api/emailValidation.check', { workspace_id: WS, emails: list, dry_run: true })
+      check('the real server counts the two suppressed people in the dry run of a check', dry.dry_run === true && dry.suppressed === 2, JSON.stringify(dry))
+      {
+        const { context, page } = await newPage(browser, WIDTHS[0])
+        await open(page, checkUrl(), '[data-testid=new-check]')
+        await page.getByRole('textbox', { name: 'Addresses' }).fill(list.join('\n'))
+        await page.waitForSelector('[data-testid=check-suppressed]', { timeout: 20000 })
+        const split = await textOf(page, 'check-split')
+        check(`[${WIDTHS[0]}] the page says before Start that two people are suppressed and left alone, and the check can start`, split.includes('2 people are suppressed and are refused before any check.') && (await page.getByTestId('start-check').isEnabled()), split.slice(0, 200))
+        await shot(page, '22-check-dry-run-suppressed', WIDTHS[0], { settle: 500 })
+        await context.close()
+      }
       const started = await api('POST', '/api/emailValidation.check', { workspace_id: WS, name: 'qa-left-alone.csv', emails: list })
       let left = await jobOf(started.job_id)
       for (let i = 0; i < 40 && left.state !== 'finished'; i++) {
