@@ -743,13 +743,22 @@ func TestEmailValidationStatus_ETAIsPerProviderGroupAndLeavesOutWhatNeedsNoCheck
 	assert.Equal(t, *gmail.FinishAt, *eta.FinishAt, "the job ends with its slowest group")
 	assertPendingGroupsMatchRows(t, b, res.JobID)
 
-	// After the rules stage the not-checked ones are inserted and out of the pending counts for good
-	// (the pass also asked the probe for one Gmail address, which is decided now).
+	// After the rules stage the people of the off providers wait out the five minutes of the off
+	// grace first (a provider switched off a moment ago is not told apart from one off since the
+	// server started, and adding people unchecked cannot be undone); the pass also asked the probe
+	// for one Gmail address, which is decided now.
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
 	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]int{domain.EmailValidationGroupGmail: 9, domain.EmailValidationGroupOther: 4}, status.Job.ETA.PendingByGroup)
-	assert.Equal(t, 0, status.Job.ETA.NoCheck)
+	assert.Equal(t, 8, status.Job.ETA.NoCheck, "still undecided: their providers are off, but not for five minutes yet")
+	assert.Equal(t, 0, status.Job.Counts.NotChecked)
+	assertPendingGroupsMatchRows(t, b, res.JobID)
+	b.clock.Advance(6 * time.Minute)
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, 0, status.Job.ETA.NoCheck, "the not-checked ones are inserted and out of the pending counts for good")
 	assert.Equal(t, 8, status.Job.Counts.NotChecked)
 	assertPendingGroupsMatchRows(t, b, res.JobID)
 
@@ -757,7 +766,7 @@ func TestEmailValidationStatus_ETAIsPerProviderGroupAndLeavesOutWhatNeedsNoCheck
 	second := b.stage(service.VerifiedStageInput{Name: "second", ListIDs: []string{"newsletter"}, Contacts: evContacts("", "z1@gmail.com", "z2@yahoo.com")})
 	status, err = b.svc.GetJob(b.ctx, evWS, second.JobID)
 	require.NoError(t, err)
-	assert.Equal(t, 13, status.Job.ETA.RowsAhead, "the first job's 9 Gmail and 4 others still to ask; its Yahoo and Microsoft rows need no check")
+	assert.Equal(t, 8, status.Job.ETA.RowsAhead, "the first job's 8 Gmail people; its 4 others are in another queue, its Yahoo and Microsoft rows need no check")
 	assert.Equal(t, map[string]int{domain.EmailValidationGroupGmail: 1}, status.Job.ETA.PendingByGroup)
 	assert.Equal(t, 1, status.Job.ETA.NoCheck)
 	assert.Equal(t, domain.EmailValidationWaitingCheckingRules, status.Job.WaitingReason)

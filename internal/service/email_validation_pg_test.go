@@ -49,6 +49,13 @@ type evChecker struct {
 	opts  []addresscheck.Options
 }
 
+// evMXHosts are the mail servers the fixture checker's DNS lookup answers for a domain: the
+// domains Yahoo hosts, whose group is told by the MX answer and not by the name.
+var evMXHosts = map[string][]string{
+	"btinternet.com":  {"mta5.am0.yahoodns.net"},
+	"regroup.example": {"mta7.am0.yahoodns.net"},
+}
+
 func (c *evChecker) CheckEmailsWith(_ context.Context, _ string, emails []string, opts addresscheck.Options) ([]addresscheck.Result, error) {
 	c.mu.Lock()
 	c.calls++
@@ -57,6 +64,9 @@ func (c *evChecker) CheckEmailsWith(_ context.Context, _ string, emails []string
 	out := make([]addresscheck.Result, len(emails))
 	for i, email := range emails {
 		r := addresscheck.Result{Email: email, Status: addresscheck.StatusRisky, ReasonCode: addresscheck.ReasonMailboxUnknown, Source: addresscheck.SourceImportRules}
+		if at := strings.LastIndex(email, "@"); at >= 0 {
+			r.MXHosts = evMXHosts[strings.ToLower(email[at+1:])]
+		}
 		switch {
 		case strings.HasPrefix(email, "delivered"):
 			r = addresscheck.Result{Email: email, Status: addresscheck.StatusValid, Source: addresscheck.SourceDeliveryHistory}
@@ -524,7 +534,7 @@ func (b *evBed) job(id string) *domain.EmailValidationJob {
 
 func (b *evBed) rowState(jobID, email string) domain.EmailValidationRowView {
 	b.t.Helper()
-	rows, err := b.repo.ListRows(b.ctx, evWS, jobID, 0, 1000, nil)
+	rows, err := b.repo.ListRows(b.ctx, evWS, jobID, 0, 1000, nil, nil)
 	require.NoError(b.t, err)
 	for _, r := range rows {
 		if r.Email == email {
@@ -708,16 +718,15 @@ func TestEmailValidationWorker_PaceHoldsAcrossJobsAndChecks(t *testing.T) {
 	assert.Equal(t, 2, b.job(checked.JobID).Counts().PassedSafe)
 }
 
-// The daily cap is shared by every job and check, and the count starts again at the workspace's
-// own midnight (Brisbane here), not at UTC's. A waiting job says when it can next start.
-func TestEmailValidationWorker_DailyCapIsSharedAndResetsAtWorkspaceMidnight(t *testing.T) {
+// The daily cap is shared by every job and check, and the count starts again at 00:00 UTC like every
+// other daily limit, not at the workspace's own midnight (Sydney here, 13:00 UTC). A waiting job says
+// when it can next start.
+func TestEmailValidationWorker_DailyCapIsSharedAndResetsAtMidnightUTC(t *testing.T) {
 	settings := defaultEvSettings()
 	settings.DailyCap = 3
-	b := newEvBed(t, "Australia/Brisbane", settings)
-	brisbane, err := time.LoadLocation("Australia/Brisbane")
-	require.NoError(t, err)
-	b.clock.t = time.Date(2026, 12, 12, 23, 40, 0, 0, brisbane) // 20 minutes before the workspace's midnight
-	midnight := time.Date(2026, 12, 13, 0, 0, 0, 0, brisbane)
+	b := newEvBed(t, "Australia/Sydney", settings)
+	b.clock.t = time.Date(2026, 12, 12, 23, 40, 0, 0, time.UTC)
+	midnight := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
 
 	upload := b.upload("cap", "safe1@example.test", "safe2@example.test")
 	check := b.check("cap check", "safe3@example.test", "safe4@example.test")
@@ -736,20 +745,20 @@ func TestEmailValidationWorker_DailyCapIsSharedAndResetsAtWorkspaceMidnight(t *t
 	assert.Equal(t, domain.EmailValidationWaitingDailyCap, status.Job.WaitingReason)
 	require.NotNil(t, status.Job.ETA)
 	require.NotNil(t, status.Job.ETA.NextStartAt)
-	assert.True(t, !status.Job.ETA.NextStartAt.Before(midnight), "the next start is at or after the workspace's midnight: %v", status.Job.ETA.NextStartAt)
+	assert.True(t, !status.Job.ETA.NextStartAt.Before(midnight), "the next start is at or after midnight UTC: %v", status.Job.ETA.NextStartAt)
 	assert.WithinDuration(t, midnight, *status.Job.ETA.NextStartAt, 20*time.Second)
 	require.NotNil(t, status.Job.ETA.CapResetsAt)
 	assert.True(t, status.Job.ETA.CapResetsAt.Equal(midnight))
 	assert.Equal(t, 3, status.Validator.ProbesToday)
 
-	// After the workspace's midnight the count restarts and the last probe goes through.
+	// After midnight UTC the count restarts and the last probe goes through.
 	for i := 0; i < 12; i++ {
 		b.worker.ProcessWorkspace(b.ctx, b.ws)
 		b.clock.Advance(10 * time.Second)
 	}
 	assert.Equal(t, 4, b.probe.count())
 	for _, a := range b.probe.times()[3:] {
-		assert.False(t, a.Before(midnight), "the fourth probe waited for the workspace's midnight")
+		assert.False(t, a.Before(midnight), "the fourth probe waited for midnight UTC")
 	}
 	_ = upload
 }
@@ -1364,11 +1373,12 @@ func TestEmailValidationWorker_MethodsAndLanesAndNotChecked(t *testing.T) {
 	assert.Equal(t, domain.EmailValidationReasonNotChecked, yahooRow.ReasonCode)
 	assert.Equal(t, "We can't check Yahoo mailboxes", yahooRow.Reason)
 
-	// Both lanes ran: the web lane beside port 25.
-	snapshot, err := b.repo.PaceSnapshot(b.ctx, evWS, b.clock.Now(), nil)
-	require.NoError(t, err)
-	assert.Equal(t, 1, snapshot.WebStarts)
-	assert.Equal(t, 1, snapshot.Port25Starts)
+	// Both lanes ran: the web lane beside port 25. The snapshot only holds the rolling minute and
+	// the run outlasts it (the Yahoo row waits the off grace out), so the starts are counted.
+	var webStarts, port25Starts int
+	require.NoError(t, b.db.QueryRow(`SELECT COUNT(*) FILTER (WHERE lane = 'web'), COUNT(*) FILTER (WHERE lane = 'port25') FROM email_validation_pace_starts`).Scan(&webStarts, &port25Starts))
+	assert.Equal(t, 1, webStarts)
+	assert.Equal(t, 1, port25Starts)
 
 	// The not-checked row is part of inserted, never of passed; the report says it in words.
 	counts := b.job(res.JobID).Counts()
@@ -1381,7 +1391,7 @@ func TestEmailValidationWorker_MethodsAndLanesAndNotChecked(t *testing.T) {
 	require.True(t, found)
 	assert.Equal(t, domain.EmailValidationResultNotChecked, imported.row.Result)
 	var report strings.Builder
-	_, err = b.svc.Report(b.ctx, evWS, res.JobID, &report)
+	_, err := b.svc.Report(b.ctx, evWS, res.JobID, &report)
 	require.NoError(t, err)
 	assert.Contains(t, report.String(), `yahoo1@yahoo.com,"added, not checked"`)
 

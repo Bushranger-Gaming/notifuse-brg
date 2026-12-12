@@ -179,13 +179,14 @@ func newValidationContext(workspace *domain.Workspace) *validationContext {
 	return vc
 }
 
-// day is the workspace-timezone day of an instant, the one the daily count lives in.
-func (vc *validationContext) day(t time.Time) string { return t.In(vc.loc).Format("2006-01-02") }
+// day is the UTC day of an instant, the one the daily count lives in: like every other daily limit of
+// the platform it turns at 00:00 UTC, whatever the workspace's time zone.
+func (vc *validationContext) day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
-// nextMidnight is the next workspace-timezone midnight after t, when the daily count restarts.
+// nextMidnight is the next 00:00 UTC after t, when the daily count restarts.
 func (vc *validationContext) nextMidnight(t time.Time) time.Time {
-	local := t.In(vc.loc)
-	return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, vc.loc)
+	utc := t.UTC()
+	return time.Date(utc.Year(), utc.Month(), utc.Day()+1, 0, 0, 0, 0, time.UTC)
 }
 
 func (s *EmailValidationService) authorize(ctx context.Context, workspaceID string, write bool) (context.Context, *domain.User, error) {
@@ -850,10 +851,11 @@ func (v *validatorView) unreachable() bool {
 	return success == nil || success.Before(*failedAt)
 }
 
-// paceOf is the group's pace in force; nil settings and a group whose method is off answer 0
-// (the group is never asked: its addresses are added as not checked).
+// paceOf is the group's pace in force; nil settings, a group whose method is off and a group whose
+// checks are stopped by the pause setting answer 0 (the group is never asked: its addresses are
+// added as not checked, or wait while it is paused).
 func (v *validatorView) paceOf(group string) int {
-	if v.vc.settings == nil || v.vc.settings.MethodOf(group) == domain.EmailValidationMethodOff {
+	if v.vc.settings == nil || v.vc.settings.PausedOf(group) || v.vc.settings.MethodOf(group) == domain.EmailValidationMethodOff {
 		return 0
 	}
 	return v.vc.settings.GroupPaceOf(group)
@@ -873,7 +875,7 @@ func (v *validatorView) timeFor(group string, n int) time.Duration {
 // the port-25 ceiling and the groups' own windows all push it back.
 func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	t := v.now
-	// A day whose cap is spent opens again at the workspace's midnight.
+	// A day whose cap is spent opens again at 00:00 UTC.
 	if settings := v.vc.settings; settings != nil && settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap {
 		if midnight := v.vc.nextMidnight(v.now); midnight.After(t) {
 			t = midnight
@@ -907,43 +909,40 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	return t
 }
 
-// finishTime is when the job's last probe is expected to start: each provider group drains at
-// its own pace (the rows ahead spread over the job's own group mix), everything over port 25
-// shares that lane's ceiling, and a spent daily cap moves the rest past the workspace's midnight.
-func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time {
+// finishTime is when the job's last probe is expected to start. Each provider group drains at its own
+// pace, behind the people of the SAME provider in earlier jobs: a provider's queue is its own, so an
+// earlier job's thousands of slow Microsoft people hold nobody else. What every job shares is the
+// port-25 lane's ceiling and the daily cap, so there the earlier jobs count whatever their provider.
+func (v *validatorView) finishTime(ahead, pending map[string]int) time.Time {
 	settings := v.vc.settings
-	total := 0
+	whole, port25Total := 0, 0
 	for _, n := range pending {
-		total += n
+		whole += n
 	}
-	if total == 0 {
+	if whole == 0 {
 		return v.now
 	}
 	start := v.nextStart(pending)
 	finish := start
-	port25Total := 0
-	_ = ahead // the rows ahead are folded into each group's count below
+	usesPort25 := false
 	for _, group := range domain.EmailValidationGroupsInOrder {
+		whole += ahead[group]
+		if v.paceOf(group) <= 0 {
+			continue // never asked: the rules stage decides these without a probe
+		}
 		n := pending[group]
+		if settings.LaneOf(group) == domain.EmailValidationLanePort25 {
+			port25Total += n + ahead[group]
+			usesPort25 = usesPort25 || n > 0
+		}
 		if n <= 0 {
 			continue
 		}
-		if ahead > 0 {
-			n += ahead * n / total
-		}
-		pace := v.paceOf(group)
-		if pace <= 0 {
-			continue // never asked: the rules stage decides these without a probe
-		}
-		groupFinish := start.Add(v.timeFor(group, n))
-		if groupFinish.After(finish) {
+		if groupFinish := start.Add(v.timeFor(group, n+ahead[group])); groupFinish.After(finish) {
 			finish = groupFinish
 		}
-		if settings.LaneOf(group) == domain.EmailValidationLanePort25 {
-			port25Total += n
-		}
 	}
-	if port25Total > 0 {
+	if usesPort25 {
 		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / domain.EmailValidationPort25LanePerMinute)
 		if laneFinish.After(finish) {
 			finish = laneFinish
@@ -954,16 +953,11 @@ func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time 
 		if v.gate.Day != "" && v.gate.Day != v.vc.day(v.now) {
 			used = 0
 		}
-		whole := 0
-		for _, n := range pending {
-			whole += n
-		}
-		whole += ahead
 		if over := used + whole - settings.DailyCap; over > 0 {
-			// The day's rest runs from the workspace's midnight, at the same rates.
-			midnight := v.vc.nextMidnight(v.now)
-			extra := v.spreadTime(over, pending, ahead)
-			if at := midnight.Add(extra); at.After(finish) {
+			// What today's cap has no room for runs from 00:00 UTC on, a cap's worth a day.
+			fullDays := (over - 1) / settings.DailyCap
+			at := v.vc.nextMidnight(v.now).AddDate(0, 0, fullDays).Add(v.spreadTime(over-fullDays*settings.DailyCap, pending))
+			if at.After(finish) {
 				finish = at
 			}
 		}
@@ -972,7 +966,7 @@ func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time 
 }
 
 // spreadTime is how long n addresses take at the groups' rates (the ETA's overflow past a cap).
-func (v *validatorView) spreadTime(n int, pending map[string]int, ahead int) time.Duration {
+func (v *validatorView) spreadTime(n int, pending map[string]int) time.Duration {
 	total := 0
 	for _, count := range pending {
 		total += count
@@ -990,13 +984,20 @@ func (v *validatorView) spreadTime(n int, pending map[string]int, ahead int) tim
 }
 
 // checkable is the part of a count per provider group that needs a mailbox check: the groups whose
-// method is off are added as "not checked" without asking, so they are in no ETA. It also answers
-// how many addresses that left out.
-func (v *validatorView) checkable(counts map[string]int) (map[string]int, int) {
+// method is off are added as "not checked" without asking, so they are in no ETA, and the groups
+// whose checks are stopped by the pause setting wait, decided by nothing, so they are in no time
+// either. It also answers how many addresses each of those left out: as one number for the groups
+// that are off, and per group for the paused ones.
+func (v *validatorView) checkable(counts map[string]int) (map[string]int, int, map[string]int) {
 	out := map[string]int{}
 	skipped := 0
+	paused := map[string]int{}
 	for group, n := range counts {
 		if n <= 0 {
+			continue
+		}
+		if v.vc.settings != nil && v.vc.settings.PausedOf(group) {
+			paused[group] = n
 			continue
 		}
 		if v.paceOf(group) <= 0 {
@@ -1005,7 +1006,7 @@ func (v *validatorView) checkable(counts map[string]int) (map[string]int, int) {
 		}
 		out[group] = n
 	}
-	return out, skipped
+	return out, skipped, paused
 }
 
 // hold says why nothing new is asked though the validator is on: zen.spamhaus.org lists the
@@ -1046,7 +1047,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	if job.State != domain.EmailValidationJobRunning {
 		return timing
 	}
-	shown, noCheck := v.checkable(job.PendingGroups)
+	shown, noCheck, pausedByGroup := v.checkable(job.PendingGroups)
 	// The addresses of a stopped Microsoft lane wait, decided by nothing: they are shown as
 	// pending, but they are in no start or finish time and never count as work to do.
 	pending, stoppedPending := v.withoutStoppedLane(shown)
@@ -1054,13 +1055,25 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	for _, n := range pending {
 		need += n
 	}
-	ahead := 0
+	pausedPending := 0
+	for _, n := range pausedByGroup {
+		pausedPending += n
+	}
+	// The people this job really waits behind are the earlier jobs' people of its own providers: the
+	// worker asks the first due address of every provider, whatever job it is in. The job is queued
+	// only when every provider it still needs has somebody of an earlier job in front.
+	var aheadChecked map[string]int
+	ahead, queued := 0, need > 0
 	if settings != nil {
-		aheadChecked, _ := v.checkable(aheadByGroup)
+		aheadChecked, _, _ = v.checkable(aheadByGroup)
 		aheadChecked, _ = v.withoutStoppedLane(aheadChecked)
-		for _, n := range aheadChecked {
-			ahead += n
+	}
+	for group, n := range pending {
+		if n <= 0 {
+			continue
 		}
+		ahead += aheadChecked[group]
+		queued = queued && aheadChecked[group] > 0
 	}
 	switch {
 	case settings == nil || !settings.Ready():
@@ -1078,9 +1091,13 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		timing.waiting = domain.EmailValidationWaitingDailyCap
 	case stoppedPending > 0 && need == 0:
 		timing.waiting = domain.EmailValidationWaitingMicrosoftStopped
+	case pausedPending > 0 && need == 0:
+		// Everything left belongs to groups whose checks are stopped by the pause setting: the
+		// people wait, decided by nothing, and no finish time is promised for them.
+		timing.waiting = domain.EmailValidationWaitingProviderPaused
 	case need > 0 && times.gated():
 		timing.waiting = domain.EmailValidationWaitingRetry
-	case ahead > 0 && need > 0:
+	case queued:
 		timing.waiting = domain.EmailValidationWaitingQueued
 	}
 	if settings == nil {
@@ -1094,6 +1111,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		SecondsBetweenChecks: map[string]int{},
 		PendingByGroup:       shown,
 		NoCheck:              noCheck,
+		PausedByGroup:        pausedByGroup,
 		Groups:               map[string]domain.EmailValidationGroupETA{},
 	}
 	for _, group := range domain.EmailValidationGroupsInOrder {
@@ -1117,14 +1135,14 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 			next = *times.next
 		}
 		eta.NextStartAt = &next
-		finish := v.finishTime(ahead, pending).Add(shift)
+		finish := v.finishTime(aheadChecked, pending).Add(shift)
 		if finish.Before(next) {
 			finish = next
 		}
 		eta.FinishAt = &finish
 		for group, n := range pending {
 			entry := eta.Groups[group]
-			entry.FinishAt = v.groupFinish(group, n, ahead, need, next)
+			entry.FinishAt = v.groupFinish(group, n, aheadChecked[group], next)
 			eta.Groups[group] = entry
 		}
 	}
@@ -1203,18 +1221,13 @@ type probeTimes struct {
 // gated reports that nothing of the job can be asked yet: no row is due and one waits for its time.
 func (t *probeTimes) gated() bool { return t != nil && !t.due && t.next != nil }
 
-// groupFinish is when the group's own addresses of the job are expected to have all started: its
-// pace, with the rows of earlier jobs ahead of them in proportion to the group's share.
-func (v *validatorView) groupFinish(group string, n, ahead, need int, start time.Time) *time.Time {
-	pace := v.paceOf(group)
-	if pace <= 0 || n <= 0 {
+// groupFinish is when the group's own addresses of the job are expected to have all started: its pace,
+// behind the people of the same provider in earlier jobs.
+func (v *validatorView) groupFinish(group string, n, ahead int, start time.Time) *time.Time {
+	if v.paceOf(group) <= 0 || n <= 0 {
 		return nil
 	}
-	rows := n
-	if ahead > 0 && need > 0 {
-		rows += ahead * n / need
-	}
-	finish := start.Add(v.timeFor(group, rows))
+	finish := start.Add(v.timeFor(group, n+ahead))
 	return &finish
 }
 
@@ -1340,7 +1353,7 @@ func (s *EmailValidationService) GetJob(ctx context.Context, workspaceID, jobID 
 }
 
 // JobRows pages the rows of a job in order (the live results of "check a list").
-func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
+func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]domain.EmailValidationRowView, error) {
 	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
@@ -1348,7 +1361,7 @@ func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID
 	if _, err := s.repo.GetJob(ctx, workspaceID, jobID); err != nil {
 		return nil, err
 	}
-	return s.repo.ListRows(ctx, workspaceID, jobID, afterID, limit, states)
+	return s.repo.ListRows(ctx, workspaceID, jobID, afterID, limit, states, results)
 }
 
 // Feed is the last validations of a job that is still running. It is not kept afterwards: a
@@ -1571,7 +1584,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 		return nil, err
 	}
 	status := &domain.EmailValidationStatus{
-		DNSBL: []domain.DNSBLVerdict{}, ProbesToday: gate.ProbesToday, Timezone: vc.loc.String(), LastTest: gate.LastTest,
+		DNSBL: []domain.DNSBLVerdict{}, ProbesToday: gate.ProbesToday, Timezone: "UTC", LastTest: gate.LastTest,
 		LastSuccessAt: gate.LastSuccessAt, ProbeIP: DefaultProbeIP,
 	}
 	resets := vc.nextMidnight(now)
@@ -1581,6 +1594,17 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	}
 	status.MicrosoftLane = laneStopOf(gate, vc.settings)
 	status.Brakes = brakesOf(gate)
+	status.PausedGroups = []string{}
+	// The waiting people of the uploads, per group: the number the console's warning shows. It is
+	// read whatever the settings say (also with no integration at all, while jobs wait).
+	status.WaitingByGroup = map[string]int{}
+	if waiting, err := s.repo.UploadsWaitingByGroup(ctx, workspaceID); err == nil {
+		for _, group := range domain.EmailValidationGroupsInOrder {
+			status.WaitingByGroup[group] = waiting[group]
+		}
+	} else {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Email validation could not sum the waiting people of the uploads")
+	}
 	if gate.BlockedReason != "" {
 		status.Blocked = gate.BlockedReason
 		if status.LastError == "" {
@@ -1591,6 +1615,11 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 		return status, nil
 	}
 	settings := vc.settings
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if settings.PausedOf(group) {
+			status.PausedGroups = append(status.PausedGroups, group)
+		}
+	}
 	status.Configured = true
 	status.On = settings.Ready()
 	status.DailyCapacity = settings.DailyCapacity()

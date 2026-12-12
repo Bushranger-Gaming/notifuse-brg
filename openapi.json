@@ -8192,7 +8192,7 @@
     "/api/emailValidation.status": {
       "get": {
         "summary": "The validator's status block",
-        "description": "The one shared implementation behind the Email validation dashboard (and, later, crm-verify): whether the integration is on, whether the endpoint\nanswers through it (a cheap `/version` call, cached five minutes), the probe's IP on zen.spamhaus.org and b.barracudacentral.org with a canary per\nlist (a list whose canary 127.0.0.2 does not answer as listed is `cant_tell`, never \"not listed\"), the probes started today (workspace day)\nagainst the capacity the pace and the daily cap allow, the last error and the last Test connection. Needs read access to contacts.\n",
+        "description": "The one shared implementation behind the Email validation dashboard (and, later, crm-verify): whether the integration is on, whether the endpoint\nanswers through it (a cheap `/version` call, cached five minutes), the probe's IP on zen.spamhaus.org and b.barracudacentral.org with a canary per\nlist (a list whose canary 127.0.0.2 does not answer as listed is `cant_tell`, never \"not listed\"), the probes started today (the UTC day)\nagainst the capacity the pace and the daily cap allow, the groups whose checks are stopped by the pause setting (`paused_groups`), the waiting people\nof the uploads per group (`waiting_by_group`), the last error and the last Test connection. Needs read access to contacts.\n",
         "operationId": "getEmailValidationStatus",
         "tags": [
           "Email validation"
@@ -8317,6 +8317,27 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "paused_groups": {
+                      "type": "array",
+                      "description": "The provider groups whose checks are stopped by the groups' pause setting: their people wait, decided by nothing, whatever the group's method says. Paused wins over off: with the method off AND the group paused nobody is added as not checked either.",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "gmail",
+                          "apple",
+                          "microsoft",
+                          "yahoo",
+                          "other"
+                        ]
+                      }
+                    },
+                    "waiting_by_group": {
+                      "type": "object",
+                      "description": "The people of every running AND paused upload not decided yet (staged, waiting and retry together), per provider group (gmail, apple, microsoft, yahoo, other), whatever the group's method or pause: the number the console's warning shows. Uploads only - a check adds nobody. A paused job has no eta, and eta.pending_by_group leaves out groups that are already off. A staged person's group is read from the domain name until the rules stage has looked up the mail server, so the number can still move a little while the rules run.",
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
                     }
                   }
                 }
@@ -8389,7 +8410,7 @@
     "/api/emailValidation.jobs": {
       "get": {
         "summary": "The upload and check history",
-        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`.\n",
+        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `provider_paused`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`, and while a paused group still has people it has no `finish_at` either (`paused_by_group` lists them).\n",
         "operationId": "listEmailValidationJobs",
         "tags": [
           "Email validation"
@@ -8561,7 +8582,7 @@
     "/api/emailValidation.jobRows": {
       "get": {
         "summary": "The rows of a job",
-        "description": "Pages the job's rows in order (`after_id` is the `next_after_id` of the previous page). `state` filters (comma separated).",
+        "description": "Pages the job's rows in order (`after_id` is the `next_after_id` of the previous page). `state` and `result` filter (comma separated); both apply together, so `state=passed&result=safe,risky,delivered` is everyone who passed a check and `result=not_checked` everyone nobody checked.",
         "operationId": "listEmailValidationJobRows",
         "tags": [
           "Email validation"
@@ -8611,6 +8632,14 @@
               "type": "string"
             },
             "description": "staged, waiting, retry, approved, passed, rejected, skipped, cancelled (skipped is an address already in the CRM or on the suppression list)"
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma separated: safe, risky, delivered, not_checked"
           }
         ],
         "responses": {
@@ -8751,7 +8780,7 @@
     "/api/emailValidation.totals": {
       "get": {
         "summary": "The roll-up of the last days",
-        "description": "What passed (safe, risky, skipped as already delivered) and what was rejected by reason, over the last `days` workspace days (30 by default).",
+        "description": "What passed (safe, risky, skipped as already delivered) and what was rejected by reason, over the last `days` UTC days (30 by default).",
         "operationId": "getEmailValidationTotals",
         "tags": [
           "Email validation"
@@ -16862,9 +16891,10 @@
               "probe_ip_listed",
               "control_inbox_failed",
               "microsoft_stopped",
+              "provider_paused",
               "waiting_for_retry"
             ],
-            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
+            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
           },
           "list_ids": {
             "type": "array",
@@ -16956,7 +16986,7 @@
             "properties": {
               "rows_ahead": {
                 "type": "integer",
-                "description": "Addresses of earlier jobs that will be asked first"
+                "description": "Addresses of earlier jobs that will be asked first: only those of the providers this job still needs, since every provider has a queue of its own"
               },
               "seconds_per_probe": {
                 "type": "integer"
@@ -17001,12 +17031,12 @@
               "next_start_at": {
                 "type": "string",
                 "format": "date-time",
-                "description": "Absent while the validator is down"
+                "description": "Absent while the validator is down, and while everything left waits for a paused group"
               },
               "finish_at": {
                 "type": "string",
                 "format": "date-time",
-                "description": "Absent while the validator is down"
+                "description": "Absent while the validator is down, and while a paused group still has people (paused_by_group lists them)"
               },
               "cap_resets_at": {
                 "type": "string",
@@ -17018,6 +17048,13 @@
                   "type": "integer"
                 },
                 "description": "The groups asked less than once a minute, with the seconds between two of their checks; such a group shows 1 in pace_per_group. Empty when there is none"
+              },
+              "paused_by_group": {
+                "type": "object",
+                "description": "This job's undecided addresses per provider group whose checks are stopped by the pause setting: they wait, decided by nothing, so they are left out of every time here and finish_at stays absent while any of them waits",
+                "additionalProperties": {
+                  "type": "integer"
+                }
               }
             }
           }
@@ -17344,7 +17381,7 @@
               "smtp",
               "browser"
             ],
-            "description": "How the group is asked. Only microsoft and yahoo may be off or browser (microsoft and yahoo ship off)"
+            "description": "How the group is asked. Only microsoft may be off or browser (it ships off); yahoo only has off (its default): a save that names smtp or browser for it is a 400, and a value stored by an older version reads as off everywhere"
           },
           "pace_per_minute": {
             "type": "integer",
@@ -17378,6 +17415,10 @@
             "minimum": 0,
             "maximum": 3600,
             "description": "For a group that is asked less than once a minute: at least this many seconds between two starts, 60 to 3600 (180 is one check every 3 minutes). When it is set pace_per_minute is ignored; 0 goes back to pace_per_minute. The control inbox is not slowed by it"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Stops the group's checks without deciding its people: they wait (staged, waiting, retry), asked nothing, whatever the group's method says, and unpausing goes on where it stopped - tries, doubts and file order stay. Paused wins over off: with the method off AND the group paused nobody is added as not checked either. What each change does to the waiting people: off - \"not checked\" after five minutes (a paused job: when it is resumed); paused - they wait; on again within five minutes or after a pause - they are asked in file order with their tries kept; people already added as not checked stay as they are. Absent means false; a save that leaves it out keeps the stored value, and false sent is a value that is kept as sent."
           }
         }
       },

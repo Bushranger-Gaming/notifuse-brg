@@ -226,7 +226,18 @@ func (h *EmailValidationHandler) handleJob(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, status)
 }
 
-// GET /api/emailValidation.jobRows?workspace_id=...&job_id=...&after_id=0&limit=200&state=passed,rejected
+// commaList reads a comma separated query parameter; nil when it names nothing.
+func commaList(value string) []string {
+	var out []string
+	for _, one := range strings.Split(value, ",") {
+		if one = strings.TrimSpace(one); one != "" {
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+// GET /api/emailValidation.jobRows?workspace_id=...&job_id=...&after_id=0&limit=200&state=passed,rejected&result=safe,risky
 func (h *EmailValidationHandler) handleJobRows(w http.ResponseWriter, r *http.Request) {
 	workspaceID, jobID, ok := workspaceAndJob(w, r, true)
 	if !ok {
@@ -235,13 +246,7 @@ func (h *EmailValidationHandler) handleJobRows(w http.ResponseWriter, r *http.Re
 	query := r.URL.Query()
 	afterID, _ := strconv.ParseInt(query.Get("after_id"), 10, 64)
 	limit, _ := strconv.Atoi(query.Get("limit"))
-	var states []string
-	for _, state := range strings.Split(query.Get("state"), ",") {
-		if state = strings.TrimSpace(state); state != "" {
-			states = append(states, state)
-		}
-	}
-	rows, err := h.service.JobRows(r.Context(), workspaceID, jobID, afterID, limit, states)
+	rows, err := h.service.JobRows(r.Context(), workspaceID, jobID, afterID, limit, commaList(query.Get("state")), commaList(query.Get("result")))
 	if err != nil {
 		h.fail(w, err, "read the rows")
 		return

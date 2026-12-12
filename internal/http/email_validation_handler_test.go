@@ -96,9 +96,9 @@ func TestEmailValidationHandler_Reads(t *testing.T) {
 	assert.Equal(t, http.StatusOK, evGet(h.handleJob, "workspace_id=ws1&job_id=j1").Code)
 	assert.Equal(t, http.StatusBadRequest, evGet(h.handleJob, "workspace_id=ws1").Code, "a job route needs the job")
 
-	service.EXPECT().JobRows(gomock.Any(), "ws1", "j1", int64(7), 50, []string{"passed", "rejected"}).
+	service.EXPECT().JobRows(gomock.Any(), "ws1", "j1", int64(7), 50, []string{"passed", "rejected"}, []string{"safe", "risky"}).
 		Return([]domain.EmailValidationRowView{{ID: 8, Email: "a@example.test"}, {ID: 9, Email: "b@example.test"}}, nil)
-	rec = evGet(h.handleJobRows, "workspace_id=ws1&job_id=j1&after_id=7&limit=50&state=passed,rejected")
+	rec = evGet(h.handleJobRows, "workspace_id=ws1&job_id=j1&after_id=7&limit=50&state=passed,rejected&result=safe,%20risky")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"next_after_id":9`)
 
