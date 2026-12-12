@@ -412,7 +412,7 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			return
 		}
 		result.TotalRows++
-		row := domain.EmailValidationNewRow{RowNumber: number, Email: email, CheckedAt: now, Day: vc.day(now)}
+		row := domain.EmailValidationNewRow{RowNumber: number, Email: email, CheckedAt: now, Day: vc.day(now), ProviderGroup: domain.EmailValidationGroupOf(email, nil)}
 		if !storable(email) {
 			// A NUL byte or bytes that are not UTF-8 cannot be written to the database: one such
 			// row must not fail the whole stage, so it is kept under a cleaned-up spelling and
@@ -787,9 +787,10 @@ func (v *validatorView) unreachable() bool {
 	return g.LastSuccessAt == nil || g.LastSuccessAt.Before(*g.LastErrorAt)
 }
 
-// paceOf is the group's pace in force; nil settings answer 0 (nothing runs then).
+// paceOf is the group's pace in force; nil settings and a group whose method is off answer 0
+// (the group is never asked: its addresses are added as not checked).
 func (v *validatorView) paceOf(group string) int {
-	if v.vc.settings == nil {
+	if v.vc.settings == nil || v.vc.settings.MethodOf(group) == domain.EmailValidationMethodOff {
 		return 0
 	}
 	return v.vc.settings.GroupPaceOf(group)
@@ -915,10 +916,37 @@ func (v *validatorView) spreadTime(n int, pending map[string]int, ahead int) tim
 	return time.Duration(n) * time.Minute / time.Duration(rate)
 }
 
-// timing is a job's ETA and why it waits. The estimate counts every undecided address as one
-// probe, which is the most it can take: the rules and the delivery history decide some of them
-// without one.
-func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int, pending map[string]int) *jobTiming {
+// checkable is the part of a count per provider group that needs a mailbox check: the groups whose
+// method is off are added as "not checked" without asking, so they are in no ETA. It also answers
+// how many addresses that left out.
+func (v *validatorView) checkable(counts map[string]int) (map[string]int, int) {
+	out := map[string]int{}
+	skipped := 0
+	for group, n := range counts {
+		if n <= 0 {
+			continue
+		}
+		if v.paceOf(group) <= 0 {
+			skipped += n
+			continue
+		}
+		out[group] = n
+	}
+	return out, skipped
+}
+
+// down reports whether the validator cannot ask anything now: the integration is off or missing, a
+// fault stopped the worker, or the last calls to it failed. No start or finish time is promised then.
+func (v *validatorView) down() bool {
+	settings := v.vc.settings
+	return settings == nil || !settings.Ready() || v.gate.BlockedReason != "" || v.unreachable()
+}
+
+// timing is a job's ETA and why it waits. Only the addresses that need a mailbox check are in it,
+// each provider group at its own pace (the ones the free rules have not decided yet are counted as
+// if they would ask: the most it can take). While the validator is down there is no next start and
+// no finish time, never "now".
+func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[string]int) *jobTiming {
 	timing := &jobTiming{}
 	settings := v.vc.settings
 	if job.State == domain.EmailValidationJobPaused {
@@ -928,16 +956,31 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int, pendin
 	if job.State != domain.EmailValidationJobRunning {
 		return timing
 	}
+	pending, noCheck := v.checkable(job.PendingGroups)
+	need := 0
+	for _, n := range pending {
+		need += n
+	}
+	ahead := 0
+	if settings != nil {
+		aheadChecked, _ := v.checkable(aheadByGroup)
+		for _, n := range aheadChecked {
+			ahead += n
+		}
+	}
 	switch {
 	case settings == nil || !settings.Ready():
 		timing.waiting = domain.EmailValidationWaitingValidatorOff
+	case job.Staged > 0:
+		// The free rules are still running: nothing waits on the validator yet.
+		timing.waiting = domain.EmailValidationWaitingCheckingRules
 	case v.gate.BlockedReason != "":
 		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
 	case v.unreachable():
 		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
-	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && job.NeedProbe() > 0:
+	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && need > 0:
 		timing.waiting = domain.EmailValidationWaitingDailyCap
-	case ahead > 0 && job.NeedProbe() > 0:
+	case ahead > 0 && need > 0:
 		timing.waiting = domain.EmailValidationWaitingQueued
 	}
 	if settings == nil {
@@ -947,27 +990,49 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int, pendin
 		RowsAhead:       ahead,
 		SecondsPerProbe: int(time.Minute / domain.EmailValidationPort25LanePerMinute / time.Second),
 		PacePerGroup:    map[string]int{},
-		PendingByGroup:  map[string]int{},
+		PendingByGroup:  pending,
+		NoCheck:         noCheck,
+		Groups:          map[string]domain.EmailValidationGroupETA{},
 	}
 	for _, group := range domain.EmailValidationGroupsInOrder {
-		eta.PacePerGroup[group] = settings.GroupPaceOf(group)
-		if n := pending[group]; n > 0 {
-			eta.PendingByGroup[group] = n
-		}
+		eta.PacePerGroup[group] = v.paceOf(group)
 	}
 	resets := v.vc.nextMidnight(v.now)
 	eta.CapResetsAt = &resets
-	if need := job.NeedProbe(); need > 0 && timing.waiting != domain.EmailValidationWaitingValidatorOff {
+	for group, n := range pending {
+		eta.Groups[group] = domain.EmailValidationGroupETA{Pending: n, PacePerMinute: v.paceOf(group)}
+	}
+	if need > 0 && !v.down() {
 		next := v.nextStart(pending)
 		eta.NextStartAt = &next
-		if finish := v.finishTime(ahead, pending); finish.After(next) || need == 1 {
-			eta.FinishAt = &finish
-		} else {
-			eta.FinishAt = &next
+		finish := v.finishTime(ahead, pending)
+		if finish.Before(next) {
+			finish = next
+		}
+		eta.FinishAt = &finish
+		for group, n := range pending {
+			entry := eta.Groups[group]
+			entry.FinishAt = v.groupFinish(group, n, ahead, need, next)
+			eta.Groups[group] = entry
 		}
 	}
 	timing.eta = eta
 	return timing
+}
+
+// groupFinish is when the group's own addresses of the job are expected to have all started: its
+// pace, with the rows of earlier jobs ahead of them in proportion to the group's share.
+func (v *validatorView) groupFinish(group string, n, ahead, need int, start time.Time) *time.Time {
+	pace := v.paceOf(group)
+	if pace <= 0 || n <= 0 {
+		return nil
+	}
+	rows := n
+	if ahead > 0 && need > 0 {
+		rows += ahead * n / need
+	}
+	finish := start.Add(time.Duration(rows) * time.Minute / time.Duration(pace))
+	return &finish
 }
 
 func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
@@ -1014,23 +1079,29 @@ func (s *EmailValidationService) ListJobs(ctx context.Context, workspaceID, kind
 	}
 	out := make([]domain.EmailValidationJobView, 0, len(jobs))
 	for _, job := range jobs {
-		var timing *jobTiming
-		if job.State == domain.EmailValidationJobRunning || job.State == domain.EmailValidationJobPaused {
-			ahead := 0
-			pending := map[string]int{}
-			if job.State == domain.EmailValidationJobRunning {
-				if ahead, err = s.repo.RowsAhead(ctx, workspaceID, job); err != nil {
-					return nil, err
-				}
-				if pending, err = s.repo.PendingByGroup(ctx, workspaceID, job.ID); err != nil {
-					return nil, err
-				}
-			}
-			timing = view.timing(job, ahead, pending)
+		timing, err := s.timingOf(ctx, workspaceID, view, job)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, s.jobView(job, timing))
 	}
 	return out, nil
+}
+
+// timingOf is a job's timing: only a running or paused job has one. It reads the counters of the
+// job and of the jobs ahead of it, never their rows.
+func (s *EmailValidationService) timingOf(ctx context.Context, workspaceID string, view *validatorView, job *domain.EmailValidationJob) (*jobTiming, error) {
+	switch job.State {
+	case domain.EmailValidationJobPaused:
+		return view.timing(job, nil), nil
+	case domain.EmailValidationJobRunning:
+		ahead, err := s.repo.PendingAhead(ctx, workspaceID, job)
+		if err != nil {
+			return nil, err
+		}
+		return view.timing(job, ahead), nil
+	}
+	return nil, nil
 }
 
 // GetJob is the small status of one job a page polls every few seconds: the counters, the state,
@@ -1053,17 +1124,11 @@ func (s *EmailValidationService) GetJob(ctx context.Context, workspaceID, jobID 
 	if err != nil {
 		return nil, err
 	}
-	ahead := 0
-	pending := map[string]int{}
-	if job.State == domain.EmailValidationJobRunning {
-		if ahead, err = s.repo.RowsAhead(ctx, workspaceID, job); err != nil {
-			return nil, err
-		}
-		if pending, err = s.repo.PendingByGroup(ctx, workspaceID, job.ID); err != nil {
-			return nil, err
-		}
+	timing, err := s.timingOf(ctx, workspaceID, view, job)
+	if err != nil {
+		return nil, err
 	}
-	return &domain.EmailValidationJobStatus{Job: s.jobView(job, view.timing(job, ahead, pending)), Validator: view.summary()}, nil
+	return &domain.EmailValidationJobStatus{Job: s.jobView(job, timing), Validator: view.summary()}, nil
 }
 
 // JobRows pages the rows of a job in order (the live results of "check a list").

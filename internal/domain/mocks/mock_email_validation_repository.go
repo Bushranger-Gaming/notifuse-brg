@@ -319,21 +319,6 @@ func (mr *MockEmailValidationRepositoryMockRecorder) PauseJob(arg0, arg1, arg2 i
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PauseJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).PauseJob), arg0, arg1, arg2)
 }
 
-// PendingByGroup mocks base method.
-func (m *MockEmailValidationRepository) PendingByGroup(arg0 context.Context, arg1, arg2 string) (map[string]int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PendingByGroup", arg0, arg1, arg2)
-	ret0, _ := ret[0].(map[string]int)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// PendingByGroup indicates an expected call of PendingByGroup.
-func (mr *MockEmailValidationRepositoryMockRecorder) PendingByGroup(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingByGroup", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingByGroup), arg0, arg1, arg2)
-}
-
 // ProcessApproved mocks base method.
 func (m *MockEmailValidationRepository) ProcessApproved(arg0 context.Context, arg1 string, arg2 int, arg3 time.Time, arg4 string, arg5 func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
 	m.ctrl.T.Helper()
@@ -566,4 +551,19 @@ func (m *MockEmailValidationRepository) StagingFacts(arg0 context.Context, arg1 
 func (mr *MockEmailValidationRepositoryMockRecorder) StagingFacts(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StagingFacts", reflect.TypeOf((*MockEmailValidationRepository)(nil).StagingFacts), arg0, arg1, arg2, arg3)
+}
+
+// PendingAhead mocks base method.
+func (m *MockEmailValidationRepository) PendingAhead(arg0 context.Context, arg1 string, arg2 *domain.EmailValidationJob) (map[string]int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PendingAhead", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[string]int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PendingAhead indicates an expected call of PendingAhead.
+func (mr *MockEmailValidationRepositoryMockRecorder) PendingAhead(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingAhead", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingAhead), arg0, arg1, arg2)
 }

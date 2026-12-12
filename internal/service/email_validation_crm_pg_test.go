@@ -642,3 +642,122 @@ func TestEmailValidationBigFiles_AFailedStageNamesTheCauseWithoutAnAddress(t *te
 	assert.NotContains(t, err.Error(), "secret-person")
 	assert.NotContains(t, b.log.text(), "secret-person")
 }
+
+// ---- what a job says about itself ---------------------------------------------------------------------
+
+// While the free rules of a job are still running, waiting_reason says so and never blames the
+// validator; while the validator is down, there is no next start and no finish time, never "now".
+func TestEmailValidationStatus_RulesRunningAndValidatorDown(t *testing.T) {
+	// The endpoint is a port nothing listens on: every probe fails as a transport error.
+	settings := defaultEvSettings()
+	settings.EndpointURL = "http://127.0.0.1:1"
+	b := newEvBed(t, "UTC", settings)
+	res := b.stage(service.VerifiedStageInput{Name: "waiting", ListIDs: []string{"newsletter"}, Contacts: evContacts("", "someone1@gmail.com", "someone2@gmail.com")})
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingCheckingRules, status.Job.WaitingReason, "staged rows: the free rules have not run")
+	require.NotNil(t, status.Job.ETA)
+	require.NotNil(t, status.Job.ETA.NextStartAt, "nothing says the validator is down yet")
+
+	// A probe fails while the rules still have rows to do: still the rules, not the validator.
+	require.NoError(t, b.repo.RecordProbeResult(b.ctx, evWS, b.clock.Now(), "the endpoint did not answer"))
+	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingCheckingRules, status.Job.WaitingReason)
+	assert.Nil(t, status.Job.ETA.NextStartAt, "a validator that is down promises no start")
+	assert.Nil(t, status.Job.ETA.FinishAt)
+
+	// The rules finish (they need no validator): now the rows wait on it, and say so, with no time.
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	job := b.job(res.JobID)
+	require.Equal(t, 0, job.Staged, "the free rules are done")
+	require.Equal(t, 2, job.Waiting)
+	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingValidatorUnreachable, status.Job.WaitingReason)
+	require.NotNil(t, status.Job.ETA)
+	assert.Nil(t, status.Job.ETA.NextStartAt)
+	assert.Nil(t, status.Job.ETA.FinishAt)
+	assert.Equal(t, 2, status.Job.ETA.PendingByGroup[domain.EmailValidationGroupGmail])
+
+	// The failure is old now (nothing has failed for a quarter of an hour): a start and a finish are promised again.
+	b.clock.Advance(16 * time.Minute)
+	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Empty(t, status.Job.WaitingReason)
+	require.NotNil(t, status.Job.ETA.NextStartAt)
+	require.NotNil(t, status.Job.ETA.FinishAt)
+}
+
+// The ETA counts only the addresses that need a mailbox check, per provider group, each at its own
+// pace: Yahoo and Microsoft are off by default, so their addresses are added as not checked and are
+// in no number of it.
+func TestEmailValidationStatus_ETAIsPerProviderGroupAndLeavesOutWhatNeedsNoCheck(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	var contacts []string
+	add := func(n int, format string) {
+		for i := 0; i < n; i++ {
+			contacts = append(contacts, fmt.Sprintf(format, i))
+		}
+	}
+	add(10, "g%d@gmail.com")
+	add(5, "y%d@yahoo.com")
+	add(3, "m%d@outlook.com")
+	add(4, "o%d@example.test")
+	res := b.stage(service.VerifiedStageInput{Name: "groups", ListIDs: []string{"newsletter"}, Contacts: evContacts("", contacts...)})
+
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	eta := status.Job.ETA
+	require.NotNil(t, eta)
+	assert.Equal(t, map[string]int{domain.EmailValidationGroupGmail: 10, domain.EmailValidationGroupOther: 4}, eta.PendingByGroup, "the groups that are not asked are not in it")
+	assert.Equal(t, 8, eta.NoCheck)
+	require.NotNil(t, eta.NextStartAt)
+	require.NotNil(t, eta.FinishAt)
+	gmail, other := eta.Groups[domain.EmailValidationGroupGmail], eta.Groups[domain.EmailValidationGroupOther]
+	assert.Equal(t, 2, gmail.PacePerMinute)
+	assert.Equal(t, 10, gmail.Pending)
+	require.NotNil(t, gmail.FinishAt)
+	require.NotNil(t, other.FinishAt)
+	assert.Equal(t, 5*time.Minute, gmail.FinishAt.Sub(*eta.NextStartAt), "10 Gmail addresses at 2 a minute")
+	assert.Equal(t, 2*time.Minute, other.FinishAt.Sub(*eta.NextStartAt), "4 others at 2 a minute, in parallel")
+	assert.Equal(t, *gmail.FinishAt, *eta.FinishAt, "the job ends with its slowest group")
+	assertPendingGroupsMatchRows(t, b, res.JobID)
+
+	// After the rules stage the not-checked ones are inserted and out of the pending counts for good
+	// (the pass also asked the probe for one Gmail address, which is decided now).
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{domain.EmailValidationGroupGmail: 9, domain.EmailValidationGroupOther: 4}, status.Job.ETA.PendingByGroup)
+	assert.Equal(t, 0, status.Job.ETA.NoCheck)
+	assert.Equal(t, 8, status.Job.Counts.NotChecked)
+	assertPendingGroupsMatchRows(t, b, res.JobID)
+
+	// A second job behind it: its rows ahead are counted by group, the unchecked ones left out.
+	second := b.stage(service.VerifiedStageInput{Name: "second", ListIDs: []string{"newsletter"}, Contacts: evContacts("", "z1@gmail.com", "z2@yahoo.com")})
+	status, err = b.svc.GetJob(b.ctx, evWS, second.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, 13, status.Job.ETA.RowsAhead, "the first job's 9 Gmail and 4 others still to ask; its Yahoo and Microsoft rows need no check")
+	assert.Equal(t, map[string]int{domain.EmailValidationGroupGmail: 1}, status.Job.ETA.PendingByGroup)
+	assert.Equal(t, 1, status.Job.ETA.NoCheck)
+	assert.Equal(t, domain.EmailValidationWaitingCheckingRules, status.Job.WaitingReason)
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	status, err = b.svc.GetJob(b.ctx, evWS, second.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingQueued, status.Job.WaitingReason, "behind the first job")
+	assertPendingGroupsMatchRows(t, b, second.JobID)
+
+	// Cancelling clears the pending counts with the rows.
+	require.NoError(t, b.svc.CancelJob(b.ctx, evWS, res.JobID))
+	assertPendingGroupsMatchRows(t, b, res.JobID)
+	assert.Empty(t, b.job(res.JobID).PendingGroups)
+}
+
+// The per-group pending counts the ETA is served from are exactly the rows' own.
+func assertPendingGroupsMatchRows(t *testing.T, b *evBed, jobID string) {
+	t.Helper()
+	counted, err := b.repo.RecountJob(b.ctx, evWS, jobID)
+	require.NoError(t, err)
+	assert.Equal(t, counted.PendingGroups, b.job(jobID).PendingGroups, "pending per group")
+}

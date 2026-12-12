@@ -223,17 +223,12 @@ type EmailValidationJob struct {
 	Cancelled     int
 	AlreadyInCRM  int
 	RejectReasons map[string]int
+	// PendingGroups is the job's undecided addresses (staged, waiting, retry) per provider group.
+	PendingGroups map[string]int
 	// ExistingContacts is what an upload does with an address that is already a contact: "skip"
 	// (default) or "update".
 	ExistingContacts string
 }
-
-// ToDo is how many addresses of the job are not decided yet.
-func (j *EmailValidationJob) ToDo() int { return j.Staged + j.Waiting + j.Retry }
-
-// NeedProbe is the most addresses of the job that can still ask the probe for a slot: every
-// undecided one (a staged address may yet be decided by the rules or by its delivery history).
-func (j *EmailValidationJob) NeedProbe() int { return j.Staged + j.Waiting + j.Retry }
 
 // EmailValidationCounts is the progress of a job, in the words the page uses.
 type EmailValidationCounts struct {
@@ -300,8 +295,14 @@ type EmailValidationETA struct {
 	SecondsPerProbe int `json:"seconds_per_probe"`
 	// PacePerGroup is the pace in force per provider group (0: the group is not asked).
 	PacePerGroup map[string]int `json:"pace_per_group"`
-	// PendingByGroup is this job's own undecided addresses per group (the rows ahead not included).
+	// PendingByGroup is this job's own undecided addresses that need a mailbox check, per group (the
+	// rows ahead not included; the groups whose method is off are in NoCheck instead).
 	PendingByGroup map[string]int `json:"pending_by_group"`
+	// NoCheck is the job's undecided addresses that need no mailbox check (their provider's method
+	// is off: they are added as not checked), left out of every number here.
+	NoCheck int `json:"no_check"`
+	// Groups is the ETA of each provider group on its own, since each has its own pace.
+	Groups map[string]EmailValidationGroupETA `json:"groups"`
 	// NextStartAt is when the job's next probe can start; empty when nothing is waiting for one
 	// or the validator cannot run.
 	NextStartAt *time.Time `json:"next_start_at,omitempty"`
@@ -309,6 +310,16 @@ type EmailValidationETA struct {
 	FinishAt *time.Time `json:"finish_at,omitempty"`
 	// CapResetsAt is the next workspace-timezone midnight, when the daily count starts again.
 	CapResetsAt *time.Time `json:"cap_resets_at,omitempty"`
+}
+
+// EmailValidationGroupETA is one provider group's part of a job's ETA.
+type EmailValidationGroupETA struct {
+	// Pending is the group's addresses of the job still to be asked.
+	Pending int `json:"pending"`
+	// PacePerMinute is the group's pace in force.
+	PacePerMinute int `json:"pace_per_minute"`
+	// FinishAt is when the group's last address is expected to start; absent while the validator is down.
+	FinishAt *time.Time `json:"finish_at,omitempty"`
 }
 
 // EmailValidationJobView is a job as the API serves it.
@@ -576,6 +587,8 @@ type EmailValidationNewRow struct {
 	// contact): nothing is checked, and the contact is not kept.
 	SkippedCode   string
 	SkippedReason string
+	// ProviderGroup is the group the address's domain NAME tells (the MX answer refines it later).
+	ProviderGroup string
 	CheckedAt     time.Time
 	// Day is the workspace-timezone day (YYYY-MM-DD) the rows staged as decided are rolled up under.
 	Day string
@@ -723,6 +736,9 @@ type EmailValidationRepository interface {
 	ListJobs(ctx context.Context, workspaceID, kind string, limit int) ([]*EmailValidationJob, error)
 	// RowsAhead is the undecided rows of the running jobs created before the job.
 	RowsAhead(ctx context.Context, workspaceID string, job *EmailValidationJob) (int, error)
+	// PendingAhead is the undecided addresses of the running jobs created before the job, per
+	// provider group (from the jobs' counters).
+	PendingAhead(ctx context.Context, workspaceID string, job *EmailValidationJob) (map[string]int, error)
 	// RunningToDo is the undecided rows of every running job.
 	RunningToDo(ctx context.Context, workspaceID string) (int, error)
 	ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]EmailValidationRowView, error)
@@ -761,8 +777,6 @@ type EmailValidationRepository interface {
 	// GroupAnswerWindow is the group's last real answers (safe, risky, invalid): how many and
 	// how many of them were invalid - the share brake reads.
 	GroupAnswerWindow(ctx context.Context, workspaceID, group string, window int) (answers, invalid int, err error)
-	// PendingByGroup is a job's undecided addresses per provider group.
-	PendingByGroup(ctx context.Context, workspaceID, jobID string) (map[string]int, error)
 	// SetBlocked records the fault that stops the worker; a successful Test connection clears it.
 	SetBlocked(ctx context.Context, workspaceID, reason string, at time.Time) error
 	// RecordCanary writes what the control inbox answered and when.

@@ -40,23 +40,29 @@ const emailValidationInsertChunk = 2000
 
 const emailValidationJobColumns = `id, kind, name, content_hash, list_ids, state, created_by, created_at, updated_at, finished_at,
 	total, n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_not_checked, n_rejected, n_cancelled, rejects,
-	existing_contacts, n_already_in_crm`
+	existing_contacts, n_already_in_crm, pending_groups`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 	var job domain.EmailValidationJob
-	var rejects []byte
+	var rejects, pending []byte
 	var finished sql.NullTime
 	if err := s.Scan(&job.ID, &job.Kind, &job.Name, &job.ContentHash, pq.Array(&job.ListIDs), &job.State, &job.CreatedBy,
 		&job.CreatedAt, &job.UpdatedAt, &finished,
 		&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky,
-		&job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &rejects, &job.ExistingContacts, &job.AlreadyInCRM); err != nil {
+		&job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &rejects, &job.ExistingContacts, &job.AlreadyInCRM, &pending); err != nil {
 		return nil, err
 	}
 	if finished.Valid {
 		t := finished.Time
 		job.FinishedAt = &t
+	}
+	job.PendingGroups = map[string]int{}
+	if len(pending) > 0 {
+		if err := json.Unmarshal(pending, &job.PendingGroups); err != nil {
+			return nil, fmt.Errorf("failed to read the job's pending counts: %w", err)
+		}
 	}
 	job.RejectReasons = map[string]int{}
 	if len(rejects) > 0 {
@@ -231,12 +237,14 @@ type rowCounts struct {
 	rejected     int
 	alreadyInCRM int
 	rejects      map[string]int
+	// pending is the staged rows per provider group.
+	pending map[string]int
 }
 
 // insertRows writes rows of a job in chunks inside tx and returns what was new. A row whose
 // address the job already holds is skipped.
 func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, rows []domain.EmailValidationNewRow) (rowCounts, error) {
-	counts := rowCounts{rejects: map[string]int{}}
+	counts := rowCounts{rejects: map[string]int{}, pending: map[string]int{}}
 	for start := 0; start < len(rows); start += emailValidationInsertChunk {
 		end := start + emailValidationInsertChunk
 		if end > len(rows) {
@@ -250,8 +258,13 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 		codes := make([]string, len(chunk))
 		reasons := make([]string, len(chunk))
 		checked := make([]string, len(chunk))
+		groups := make([]string, len(chunk))
 		for i, row := range chunk {
 			numbers[i] = int64(row.RowNumber)
+			groups[i] = row.ProviderGroup
+			if groups[i] == "" {
+				groups[i] = domain.EmailValidationGroupOther
+			}
 			emails[i] = row.Email
 			contacts[i] = string(row.Contact)
 			states[i] = domain.EmailValidationRowStaged
@@ -274,20 +287,20 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 			}
 		}
 		inserted, err := tx.QueryContext(ctx, `
-			INSERT INTO email_validation_rows (job_id, row_number, email, contact, state, reason_code, reason, stage, checked_at)
+			INSERT INTO email_validation_rows (job_id, row_number, email, contact, state, reason_code, reason, stage, checked_at, provider_group)
 			SELECT $1, t.rn, t.email, NULLIF(t.contact, '')::jsonb, t.state, NULLIF(t.code, ''), NULLIF(t.reason, ''),
-			       CASE WHEN t.state IN ('rejected', 'skipped') THEN 'rules' END, NULLIF(t.checked_at, '')::timestamptz
-			FROM unnest($2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
-			     AS t(rn, email, contact, state, code, reason, checked_at)
+			       CASE WHEN t.state IN ('rejected', 'skipped') THEN 'rules' END, NULLIF(t.checked_at, '')::timestamptz, t.provider_group
+			FROM unnest($2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[])
+			     AS t(rn, email, contact, state, code, reason, checked_at, provider_group)
 			ON CONFLICT (job_id, email) DO NOTHING
-			RETURNING state, COALESCE(reason_code, '')`,
-			jobID, pq.Array(numbers), pq.Array(emails), pq.Array(contacts), pq.Array(states), pq.Array(codes), pq.Array(reasons), pq.Array(checked))
+			RETURNING state, COALESCE(reason_code, ''), provider_group`,
+			jobID, pq.Array(numbers), pq.Array(emails), pq.Array(contacts), pq.Array(states), pq.Array(codes), pq.Array(reasons), pq.Array(checked), pq.Array(groups))
 		if err != nil {
 			return counts, fmt.Errorf("failed to stage rows: %w", err)
 		}
 		for inserted.Next() {
-			var state, code string
-			if err := inserted.Scan(&state, &code); err != nil {
+			var state, code, group string
+			if err := inserted.Scan(&state, &code, &group); err != nil {
 				_ = inserted.Close()
 				return counts, err
 			}
@@ -298,6 +311,7 @@ func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, ro
 				counts.alreadyInCRM++
 			} else {
 				counts.staged++
+				counts.pending[group]++
 			}
 		}
 		if err := inserted.Err(); err != nil {
@@ -429,12 +443,17 @@ func applyStagedCounts(ctx context.Context, tx *sql.Tx, jobID, kind, day string,
 	if err != nil {
 		return err
 	}
+	pendingJSON, err := json.Marshal(counts.pending)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_jobs SET
 			total = total + $2, n_staged = n_staged + $3, n_rejected = n_rejected + $4, n_already_in_crm = n_already_in_crm + $6,
 			rejects = `+mergeRejectsSQL+`,
+			pending_groups = `+mergePendingSQL(7)+`,
 			updated_at = NOW()
-		WHERE id = $1`, jobID, counts.staged+counts.rejected+counts.alreadyInCRM, counts.staged, counts.rejected, string(rejects), counts.alreadyInCRM); err != nil {
+		WHERE id = $1`, jobID, counts.staged+counts.rejected+counts.alreadyInCRM, counts.staged, counts.rejected, string(rejects), counts.alreadyInCRM, string(pendingJSON)); err != nil {
 		return fmt.Errorf("failed to update the job counters: %w", err)
 	}
 	if day == "" {
@@ -461,6 +480,16 @@ func applyStagedCounts(ctx context.Context, tx *sql.Tx, jobID, kind, day string,
 // mergeRejectsSQL adds the reason counts of $5 (a JSON object of integers) to the job's rejects.
 const mergeRejectsSQL = `(SELECT COALESCE(jsonb_object_agg(k, COALESCE((rejects->>k)::int, 0) + COALESCE(($5::jsonb->>k)::int, 0)), '{}'::jsonb)
 	FROM (SELECT jsonb_object_keys(rejects || $5::jsonb) AS k) keys)`
+
+// mergePendingSQL adds the group counts of the parameter $n (a JSON object of integers, negative to
+// take away) to the job's pending_groups, dropping the groups that reach zero.
+func mergePendingSQL(n int) string {
+	p := fmt.Sprintf("$%d::jsonb", n)
+	return `(SELECT COALESCE(jsonb_object_agg(k, v), '{}'::jsonb)
+		FROM (SELECT k, COALESCE((pending_groups->>k)::int, 0) + COALESCE((` + p + `->>k)::int, 0) AS v
+		      FROM (SELECT jsonb_object_keys(pending_groups || ` + p + `) AS k) keys) merged
+		WHERE v > 0)`
+}
 
 // ---- reads ---------------------------------------------------------------------------------------
 
@@ -522,6 +551,32 @@ func (r *emailValidationRepository) RowsAhead(ctx context.Context, workspaceID s
 		return 0, fmt.Errorf("failed to count the rows ahead: %w", err)
 	}
 	return ahead, nil
+}
+
+// PendingAhead is the undecided addresses of the running jobs created before the job, per provider
+// group: read from the jobs' own counters, never from their rows.
+func (r *emailValidationRepository) PendingAhead(ctx context.Context, workspaceID string, job *domain.EmailValidationJob) (map[string]int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT g.key, SUM(g.value::int) FROM email_validation_jobs j, jsonb_each_text(j.pending_groups) g
+		WHERE j.state = 'running' AND j.created_at < $1 AND j.id <> $2 GROUP BY g.key`, job.CreatedAt, job.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read what is ahead: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	ahead := map[string]int{}
+	for rows.Next() {
+		var group string
+		var n int
+		if err := rows.Scan(&group, &n); err != nil {
+			return nil, err
+		}
+		ahead[group] = n
+	}
+	return ahead, rows.Err()
 }
 
 func (r *emailValidationRepository) RunningToDo(ctx context.Context, workspaceID string) (int, error) {
@@ -725,6 +780,9 @@ func (r *emailValidationRepository) CancelJob(ctx context.Context, workspaceID, 
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_jobs j SET
 			n_staged = c.staged, n_waiting = c.waiting, n_retry = c.retry, n_cancelled = c.cancelled,
+			pending_groups = (SELECT COALESCE(jsonb_object_agg(provider_group, n), '{}'::jsonb)
+			                  FROM (SELECT provider_group, COUNT(*) AS n FROM email_validation_rows
+			                        WHERE job_id = $1 AND state IN ('staged', 'waiting', 'retry') GROUP BY 1) g),
 			state = 'cancelled', finished_at = $2, updated_at = NOW()
 		FROM (SELECT COUNT(*) FILTER (WHERE state = 'staged') AS staged,
 		             COUNT(*) FILTER (WHERE state = 'waiting') AS waiting,
@@ -747,6 +805,8 @@ type jobDeltas struct {
 	alreadyInCRM                     int
 	rejected, cancelled              int
 	rejects                          map[string]int
+	// pending moves the job's undecided addresses per provider group.
+	pending map[string]int
 }
 
 func (d *jobDeltas) passed(result string, by int) {
@@ -858,7 +918,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		}
 		job := deltas[row.JobID]
 		if job == nil {
-			job = &jobDeltas{rejects: map[string]int{}}
+			job = &jobDeltas{rejects: map[string]int{}, pending: map[string]int{}}
 			deltas[row.JobID] = job
 		}
 		newState := d.State
@@ -903,9 +963,15 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		switch row.State {
 		case domain.EmailValidationRowStaged, domain.EmailValidationRowWaiting, domain.EmailValidationRowRetry:
 			job.leave(row.State)
+			job.pending[groupOrOther(row.ProviderGroup)]--
 			switch newState {
 			case domain.EmailValidationRowWaiting, domain.EmailValidationRowRetry:
 				job.enter(newState)
+				newGroup := d.ProviderGroup
+				if newGroup == "" {
+					newGroup = row.ProviderGroup
+				}
+				job.pending[groupOrOther(newGroup)]++
 			case domain.EmailValidationRowApproved:
 				job.approved++
 				job.passed(d.Result, 1)
@@ -949,15 +1015,19 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		if err != nil {
 			return err
 		}
+		pendingJSON, err := json.Marshal(d.pending)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_jobs SET
 				n_staged = n_staged + $2, n_waiting = n_waiting + $3, n_retry = n_retry + $4, n_approved = n_approved + $6,
 				n_passed_safe = n_passed_safe + $7, n_passed_risky = n_passed_risky + $8, n_skipped = n_skipped + $9,
 				n_not_checked = n_not_checked + $12, n_rejected = n_rejected + $10, n_cancelled = n_cancelled + $11,
-				n_already_in_crm = n_already_in_crm + $13,
+				n_already_in_crm = n_already_in_crm + $13, pending_groups = `+mergePendingSQL(14)+`,
 				rejects = `+mergeRejectsSQL4+`, updated_at = NOW()
 			WHERE id = $1`,
-			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled, d.notChecked, d.alreadyInCRM); err != nil {
+			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled, d.notChecked, d.alreadyInCRM, string(pendingJSON)); err != nil {
 			return fmt.Errorf("failed to move the job counters: %w", err)
 		}
 	}
@@ -978,6 +1048,13 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 // mergeRejectsSQL4 is mergeRejectsSQL with the reason counts at $5 ($4 is taken by n_retry here
 // and the reason counts arrive at $5, so the text reads them from there).
 const mergeRejectsSQL4 = mergeRejectsSQL
+
+func groupOrOther(group string) string {
+	if group == "" {
+		return domain.EmailValidationGroupOther
+	}
+	return group
+}
 
 func passedOutcome(result string) string {
 	switch result {
@@ -1503,31 +1580,6 @@ func (r *emailValidationRepository) GroupAnswerWindow(ctx context.Context, works
 	return answers, invalid, nil
 }
 
-// PendingByGroup is a job's undecided addresses per provider group.
-func (r *emailValidationRepository) PendingByGroup(ctx context.Context, workspaceID, jobID string) (map[string]int, error) {
-	db, err := r.db(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT COALESCE(provider_group, 'other'), COUNT(*) FROM email_validation_rows
-		WHERE job_id = $1 AND state IN ('staged', 'waiting', 'retry') GROUP BY 1`, jobID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := map[string]int{}
-	for rows.Next() {
-		var group string
-		var n int
-		if err := rows.Scan(&group, &n); err != nil {
-			return nil, err
-		}
-		out[group] = n
-	}
-	return out, rows.Err()
-}
-
 // SetBlocked records the fault that stops the worker; an empty reason clears it.
 func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID, reason string, at time.Time) error {
 	db, err := r.db(ctx, workspaceID)
@@ -1664,6 +1716,25 @@ func (r *emailValidationRepository) RecountJob(ctx context.Context, workspaceID,
 	if err != nil {
 		return nil, fmt.Errorf("failed to recount the job: %w", err)
 	}
+	groups, err := db.QueryContext(ctx, `SELECT COALESCE(provider_group, 'other'), COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state IN ('staged', 'waiting', 'retry') GROUP BY 1`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	job.PendingGroups = map[string]int{}
+	for groups.Next() {
+		var group string
+		var n int
+		if err := groups.Scan(&group, &n); err != nil {
+			_ = groups.Close()
+			return nil, err
+		}
+		job.PendingGroups[group] = n
+	}
+	if err := groups.Err(); err != nil {
+		_ = groups.Close()
+		return nil, err
+	}
+	_ = groups.Close()
 	rows, err := db.QueryContext(ctx, `SELECT COALESCE(reason_code, ''), COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'rejected' GROUP BY 1`, jobID)
 	if err != nil {
 		return nil, err

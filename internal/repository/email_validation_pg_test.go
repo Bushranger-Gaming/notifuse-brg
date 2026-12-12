@@ -103,7 +103,10 @@ func assertCountersMatchRows(t *testing.T, repo domain.EmailValidationRepository
 	assert.Equal(t, counted.Rejected, stored.Rejected, "rejected")
 	assert.Equal(t, counted.Cancelled, stored.Cancelled, "cancelled")
 	assert.Equal(t, counted.RejectReasons, stored.RejectReasons, "rejects by reason")
-	sum := stored.Staged + stored.Waiting + stored.Retry + stored.PassedSafe + stored.PassedRisky + stored.Skipped + stored.Rejected + stored.Cancelled
+	assert.Equal(t, counted.PendingGroups, stored.PendingGroups, "pending per provider group")
+	assert.Equal(t, counted.AlreadyInCRM, stored.AlreadyInCRM, "already in the crm")
+	assert.Equal(t, counted.NotChecked, stored.NotChecked, "not checked")
+	sum := stored.Staged + stored.Waiting + stored.Retry + stored.PassedSafe + stored.PassedRisky + stored.Skipped + stored.NotChecked + stored.Rejected + stored.AlreadyInCRM + stored.Cancelled
 	assert.Equal(t, stored.Total, sum, "every row of the job is in exactly one counter")
 	return stored
 }
@@ -621,6 +624,7 @@ func TestEmailValidationRepo_PolledQueriesStayCheapAt50kRows(t *testing.T) {
 		{"job list", `SELECT ` + emailValidationJobColumns + ` FROM email_validation_jobs ORDER BY created_at DESC LIMIT 50`, nil, []string{"on email_validation_rows"}},
 		{"job status (the job's counters)", `SELECT ` + emailValidationJobColumns + ` FROM email_validation_jobs WHERE id = $1`, []interface{}{running.ID}, []string{"on email_validation_rows"}},
 		{"rows ahead of a job", `SELECT COALESCE(SUM(n_staged + n_waiting + n_retry), 0) FROM email_validation_jobs WHERE state = 'running' AND created_at < $1 AND id <> $2`, []interface{}{now.Add(time.Hour), running.ID}, []string{"on email_validation_rows"}},
+		{"pending per group of the jobs ahead (the ETA)", `SELECT g.key, SUM(g.value::int) FROM email_validation_jobs j, jsonb_each_text(j.pending_groups) g WHERE j.state = 'running' AND j.created_at < $1 AND j.id <> $2 GROUP BY g.key`, []interface{}{now.Add(time.Hour), running.ID}, []string{"on email_validation_rows"}},
 		{"pace gate", `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until FROM email_validation_state WHERE id = 1`, nil, []string{"on email_validation_rows"}},
 		{"live feed (last 50)", `SELECT ` + emailValidationRowColumns + ` FROM email_validation_rows WHERE job_id = $1 AND checked_at IS NOT NULL ORDER BY checked_at DESC, id DESC LIMIT 50`, []interface{}{running.ID}, []string{"Seq Scan", "Sort Method: external"}},
 		{"next rows for the rules stage (file order)", `SELECT r.id FROM email_validation_rows r WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.row_number, r.id LIMIT 200 FOR UPDATE OF r SKIP LOCKED`, []interface{}{running.ID}, []string{"Seq Scan", "Sort Method"}},

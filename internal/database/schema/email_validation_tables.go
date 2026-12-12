@@ -143,6 +143,11 @@ func EmailValidationTableDefinitions() []string {
 		// new state.
 		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS existing_contacts TEXT NOT NULL DEFAULT 'skip'`,
 		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_already_in_crm INTEGER NOT NULL DEFAULT 0`,
+		// The undecided addresses of the job per provider group (staged, waiting and retry rows),
+		// kept with the other counters so the ETA of a job is served from this row and never from
+		// a count over its rows. A staged row carries the group its domain name tells; the rules
+		// stage refines it with the MX answer.
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS pending_groups JSONB NOT NULL DEFAULT '{}'`,
 		`DO $$ BEGIN
 	IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'email_validation_rows_state_check' AND pg_get_constraintdef(oid) NOT LIKE '%skipped%') THEN
 		ALTER TABLE email_validation_rows DROP CONSTRAINT email_validation_rows_state_check;
