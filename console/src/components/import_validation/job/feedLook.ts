@@ -44,7 +44,8 @@ export function useResultLabel() {
       case 'retry':
         return t`Unknown, retrying`
       case 'notChecked':
-        return t`Added, not checked`
+        // A check adds nobody: its row says "not checked", an upload's says it was added.
+        return row.outcome === 'not checked' ? t`Not checked` : t`Added, not checked`
       default:
         return row.outcome === 'cancelled' ? t`Cancelled` : t`Waiting`
     }

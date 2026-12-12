@@ -4,21 +4,13 @@ import type { EmailValidationRow } from '../../services/api/emailValidationJob'
 import { isWords } from './checkDisplay'
 import { jobStatus } from './jobDisplay'
 import { feedTone } from './job/jobPage'
-import { useResultLabel } from './job/feedLook'
 import { useStatusLabel } from './job/labels'
 import { useFeedReason, useReasonLabel } from './job/reasons'
 
 // The words of a row, of a reason and of a state are the import page's own (`job/`): the rows of a check
 // are the same rows as its live feed. What differs for a check is said here, and only that: nothing is
-// added to any list, so an address nobody could check is "Not checked", not "Added, not checked"; and the
-// results also hold the rows that wait and the ones a cancel left.
-
-/** The label of a row's result: "Passed · safe", "Rejected", "Not checked". */
-export function useRowResultLabel() {
-  const { t } = useLingui()
-  const result = useResultLabel()
-  return (row: EmailValidationRow): string => (feedTone(row) === 'notChecked' ? t`Not checked` : result(row))
-}
+// added to any list, so an address nobody could check has its own reason words; and the results also hold the
+// rows that wait and the ones a cancel left. A check's row says "Not checked" by its outcome word, as the server sends it.
 
 /** The reason of a row in words: the console's for a code it knows, else the server's. */
 export function useRowReason() {

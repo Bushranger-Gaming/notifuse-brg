@@ -9,9 +9,9 @@ import { Notice } from './Notice'
 import { ToneLabel } from './CheckParts'
 import type { RowFilter } from './checkDisplay'
 import { useCheckRows } from './checkHooks'
-import { useRowReason, useRowResultLabel } from './checkWords'
+import { useRowReason } from './checkWords'
 import { feedTone } from './job/jobPage'
-import { useStageLabel } from './job/feedLook'
+import { useResultLabel, useStageLabel } from './job/feedLook'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { isSameDay } from './time'
 
@@ -34,7 +34,7 @@ export function CheckRowsTable({ workspaceId, jobId, filter, enabled }: RowsTabl
   const { t } = useLingui()
   const isNarrow = useIsNarrow()
   const timezone = useWorkspaceTimezone(workspaceId)
-  const resultLabel = useRowResultLabel()
+  const resultLabel = useResultLabel()
   const rowReason = useRowReason()
   const rowStage = useStageLabel()
   // When a row was decided, on the workspace's clock: the time for today, the day too for an earlier day.

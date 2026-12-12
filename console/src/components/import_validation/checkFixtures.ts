@@ -3,12 +3,6 @@ import type { EmailValidationJobStatus, EmailValidationRow } from '../../service
 import type { EmailValidationTotals } from '../../services/api/emailValidationChecks'
 import { counts, job, status } from './fixtures'
 
-/**
- * A check's outcome word for an address nobody could check is "not checked" (an upload's is "added, not checked"). The row
- * type of the import page lists the words of the first rounds; the cast goes when it lists this one.
- */
-const NOT_CHECKED = 'not checked' as string as EmailValidationRow['outcome']
-
 /** A check as the server serves it. Only made-up names: a check's job carries no address. */
 export function checkJob(overrides: Partial<EmailValidationJob> = {}): EmailValidationJob {
   return job({
@@ -60,11 +54,20 @@ export function runningCheck(overrides: Partial<EmailValidationJob> = {}): Email
 /** What the job poll answers for a job, with a validator that is on and answering. */
 export function jobPoll(
   jobOverrides: Partial<EmailValidationJob> = {},
-  base: EmailValidationJob = checkJob()
+  base: EmailValidationJob = checkJob(),
+  validatorOverrides: Partial<EmailValidationJobStatus['validator']> = {}
 ): EmailValidationJobStatus {
   return {
     job: { ...base, ...jobOverrides },
-    validator: { configured: true, on: true, reachable: true, probes_today: 0, daily_capacity: 0, pace_per_minute: 0 }
+    validator: {
+      configured: true,
+      on: true,
+      reachable: true,
+      probes_today: 0,
+      daily_capacity: 0,
+      pace_per_minute: 0,
+      ...validatorOverrides
+    }
   }
 }
 
@@ -117,7 +120,7 @@ export function sampleRows(): EmailValidationRow[] {
       row: 6,
       email: 'qa+yahoo0006@example.test',
       state: 'passed',
-      outcome: NOT_CHECKED,
+      outcome: 'not checked',
       result: 'not_checked',
       reason_code: 'not_checked',
       reason: "We can't check Yahoo mailboxes",
