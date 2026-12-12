@@ -1707,4 +1707,32 @@ describe('Integrations: who may do what in the drawers', () => {
     )
     await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
   })
+
+  it('gives a member no part of the validation secret either', async () => {
+    const withSecret = {
+      ...probe,
+      credential_hints: { 'email_validation.access_client_secret': 'wxyz' },
+      email_validation_settings: { ...probe.email_validation_settings, access_client_id: 'id' }
+    } as Integration
+    renderIntegrations({ integrations: [withSecret], isOwner: false })
+    await openDrawer('Details of Probe')
+    expect(document.querySelector('[placeholder*="wxyz"]')).toBeNull()
+  })
+
+  it('names in the drawer what the provider does not report', async () => {
+    vi.mocked(getWebhookStatus).mockResolvedValue({
+      status: {
+        email_provider_kind: 'sendgrid',
+        is_registered: true,
+        endpoints: [
+          { webhook_id: 'w', url: 'https://x', event_type: 'delivered', active: true },
+          { webhook_id: 'w', url: 'https://x', event_type: 'bounce', active: true }
+        ]
+      }
+    })
+    renderIntegrations({ integrations: [sending] })
+    const { drawer } = await openDrawer('Edit Cold sends')
+    expect(await drawer.findByTestId('webhooks-missing')).toHaveTextContent('complaint')
+    expect(drawer.getByTestId('webhooks-missing')).not.toHaveTextContent('bounce')
+  })
 })

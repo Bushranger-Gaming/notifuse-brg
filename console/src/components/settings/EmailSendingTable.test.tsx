@@ -11,7 +11,11 @@ import type { WorkspaceMember } from '../../services/api/workspace'
 import { workspaceService } from '../../services/api/workspace'
 import { senderDomainService } from '../../services/api/senderDomains'
 import type { SenderDomainView } from '../../services/api/senderDomains'
-import { getWebhookStatus, registerWebhook } from '../../services/api/webhook_registration'
+import {
+  getWebhookStatus,
+  registerWebhook,
+  type WebhookRegistrationStatus
+} from '../../services/api/webhook_registration'
 
 i18n.loadAndActivate({ locale: 'en', messages: {} })
 
@@ -82,6 +86,16 @@ const domainView = (domain: string, patch: Partial<SenderDomainView> = {}): Send
 // A timezone fixed against the test runner's clock, so a "since" line reads the same
 // whenever the suite runs.
 const TIMEZONE = 'UTC'
+
+/** A provider that reports both what the page cares for. */
+const REGISTERED: WebhookRegistrationStatus = {
+  email_provider_kind: 'sendgrid',
+  is_registered: true,
+  endpoints: [
+    { webhook_id: 'w1', url: 'https://x', event_type: 'bounce', active: true },
+    { webhook_id: 'w1', url: 'https://x', event_type: 'complaint', active: true }
+  ]
+}
 
 /** What the server answers when nothing was cancelled. */
 const noRelease = {
@@ -164,14 +178,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   setViewportNarrow(false)
   vi.mocked(getWebhookStatus).mockResolvedValue({
-    status: {
-      email_provider_kind: 'sendgrid',
-      is_registered: true,
-      endpoints: [
-        { webhook_id: 'w1', url: 'https://x', event_type: 'bounce', active: true },
-        { webhook_id: 'w1', url: 'https://x', event_type: 'complaint', active: true }
-      ]
-    }
+    status: REGISTERED
   })
   vi.mocked(workspaceService.get).mockResolvedValue({
     workspace: makeWorkspace([emailIntegration()])
@@ -724,14 +731,10 @@ describe('EmailSendingTable: what is not known is never said', () => {
 
   it('follows a webhook registration made from the menu', async () => {
     vi.mocked(getWebhookStatus).mockResolvedValue({ status: { is_registered: false } } as never)
-    vi.mocked(registerWebhook).mockResolvedValue({ status: {
-      email_provider_kind: 'sendgrid',
-      is_registered: true,
-      endpoints: [
-        { webhook_id: 'w1', url: 'https://x', event_type: 'bounce', active: true },
-        { webhook_id: 'w1', url: 'https://x', event_type: 'complaint', active: true }
-      ]
-    } } as never)
+    vi.mocked(registerWebhook).mockImplementation(async () => {
+      vi.mocked(getWebhookStatus).mockResolvedValue({ status: REGISTERED } as never)
+      return { status: REGISTERED } as never
+    })
     const user = userEvent.setup()
     renderTable()
     await screen.findByText('Webhooks not registered')
@@ -939,5 +942,33 @@ describe('EmailSendingTable: what the outside review found', () => {
   it('says above the table that held senders could not be read', async () => {
     renderTable({ readFails: true })
     expect(await screen.findByText('held senders could not be read')).toBeInTheDocument()
+  })
+
+  it('reads the webhooks again once the integration was saved, and drops an answer a later read could not confirm', async () => {
+    const { workspace, show } = renderAs({})
+    expect(await screen.findByText('Reports bounces')).toBeInTheDocument()
+    vi.mocked(getWebhookStatus).mockRejectedValue(new Error('401'))
+    show({ ...workspace, integrations: [emailIntegration({ updated_at: '2026-12-12T00:00:00Z' })] })
+    await waitFor(() => expect(getWebhookStatus).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('Could not read')).toBeInTheDocument()
+    expect(screen.queryByText('Reports bounces')).not.toBeInTheDocument()
+  })
+
+  it('waits for the numbers again each time the question is opened', async () => {
+    vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValueOnce({
+      integration: emailIntegration(),
+      waiting: 3,
+      release: noRelease
+    })
+    renderAs({}, emailIntegration({ enabled: false }))
+    const user = await openSwitch()
+    await user.type(screen.getByTestId('switch-reason'), 'QA')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Switch on' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    vi.mocked(workspaceService.setIntegrationEnabled).mockReturnValue(new Promise(() => undefined))
+    await user.click(screen.getByRole('switch', { name: 'Switch Cold sends' }))
+    await user.type(await screen.findByTestId('switch-reason'), 'QA')
+    expect(screen.getByRole('button', { name: 'Switch on' })).toBeDisabled()
   })
 })

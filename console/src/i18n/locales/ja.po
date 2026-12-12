@@ -742,6 +742,10 @@ msgstr "トランザクションに使用（先にオンにしてください）
 msgid "Webhooks incomplete"
 msgstr "Webhook が不完全です"
 
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:359
+msgid "Not reported by the provider. Register again to ask for it."
+msgstr "プロバイダーから報告されていません。再登録して要求してください。"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

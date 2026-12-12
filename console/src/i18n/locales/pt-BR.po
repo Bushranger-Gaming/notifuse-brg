@@ -742,6 +742,10 @@ msgstr "Usar para transacional (ative primeiro)"
 msgid "Webhooks incomplete"
 msgstr "Webhooks incompletos"
 
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:359
+msgid "Not reported by the provider. Register again to ask for it."
+msgstr "O provedor não informa isto. Registre novamente para solicitar."
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

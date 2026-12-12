@@ -742,6 +742,10 @@ msgstr "Use for transactional (switch it on first)"
 msgid "Webhooks incomplete"
 msgstr "Webhooks incomplete"
 
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:359
+msgid "Not reported by the provider. Register again to ask for it."
+msgstr "Not reported by the provider. Register again to ask for it."
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

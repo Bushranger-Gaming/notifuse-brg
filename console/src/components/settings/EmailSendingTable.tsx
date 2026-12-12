@@ -104,12 +104,12 @@ export function EmailSendingTable({
   // SMTP has no webhooks to ask about.
   const reporting = rowsOf(workspace)
     .filter((integration) => integration.email_provider?.kind !== 'smtp')
-    .map((integration) => integration.id)
   const webhookReads = useWebhookStatuses(workspace.id, reporting)
   const webhookStatuses: Record<string, WebhookRead> = Object.fromEntries(
-    reporting.map((id, index) => {
+    reporting.map(({ id }, index) => {
       const read = webhookReads[index]
-      return [id, read.data ? webhookHealth(read.data) : read.isError ? 'failed' : 'loading']
+      // A failed read first: it keeps the last good answer, which is no longer known to be true.
+      return [id, read.isError ? 'failed' : read.data ? webhookHealth(read.data) : 'loading']
     })
   )
 

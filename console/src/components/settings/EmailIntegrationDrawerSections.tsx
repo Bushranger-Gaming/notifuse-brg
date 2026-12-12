@@ -8,7 +8,7 @@ import { useRegisterWebhook, useWebhookStatus } from '../../hooks/useWebhookStat
 import { useSenderDomains } from '../../hooks/useSenderDomains'
 import { TRANSACTIONAL_ONLY_EMAIL_PROVIDERS } from '../../utils/marketingSenders'
 import { OkDot, SenderDomainStateTag, SenderHoldButton } from './SenderDomainStateControls'
-import { integrationDomains } from './emailIntegrationRows'
+import { integrationDomains, webhookHealth } from './emailIntegrationRows'
 import { MUTED, NotRead } from './settingsTable'
 import { DestinationSlowdownsList } from './DestinationSlowdowns'
 import { useActiveSlowdowns } from './destinationThrottleHooks'
@@ -223,13 +223,17 @@ function WebhookSection({
 }) {
   const { t } = useLingui()
   const provider = integration.email_provider as EmailProvider
-  const { data: webhookStatus, isLoading, isError } = useWebhookStatus(workspace.id, integration.id)
+  const { data: webhookStatus, isLoading, isError } = useWebhookStatus(workspace.id, integration)
   const register = useRegisterWebhook(workspace.id)
 
   const handleRegisterWebhooks = async () => {
     try {
-      await register.mutateAsync(integration.id)
-      message.success(t`Webhooks registered successfully`)
+      const status = await register.mutateAsync(integration.id)
+      if (webhookHealth(status) === 'reports') {
+        message.success(t`Webhooks registered successfully`)
+      } else {
+        message.warning(status.error || t`Not every bounce and complaint is reported`)
+      }
     } catch (error) {
       console.error('Failed to register webhooks:', error)
       message.error(error instanceof Error ? error.message : t`Failed to register webhooks`)
@@ -282,7 +286,7 @@ function WebhookSection({
   }
 
   // "Not registered" is an answer; a read that failed is none.
-  if (!webhookStatus && isError) {
+  if (isError) {
     return <NotRead loading={false} />
   }
 
@@ -318,6 +322,10 @@ function WebhookSection({
     )
   }
 
+  const missing = (['delivered', 'bounce', 'complaint'] as const).filter(
+    (event) => !webhookStatus.endpoints?.some((endpoint) => endpoint.event_type === event)
+  )
+
   return (
     <div>
       {webhookStatus.endpoints && webhookStatus.endpoints.length > 0 && (
@@ -336,6 +344,19 @@ function WebhookSection({
               </Tooltip>
             </span>
           ))}
+        </div>
+      )}
+
+      {/* What the provider did not list is what nobody would otherwise miss. */}
+      {missing.length > 0 && (
+        <div className="mb-2" data-testid="webhooks-missing">
+          {missing.map((event) => (
+            <Tag key={event} variant="filled" color="orange">
+              <FontAwesomeIcon icon={faExclamationTriangle} className="mr-1 text-yellow-500" />{' '}
+              {event === 'delivered' ? t`delivered` : event === 'bounce' ? t`bounce` : t`complaint`}
+            </Tag>
+          ))}
+          <div className="mt-1 text-xs text-[#ad4e00]">{t`Not reported by the provider. Register again to ask for it.`}</div>
         </div>
       )}
 

@@ -742,6 +742,10 @@ msgstr "Fes servir per a transaccional (activa-la primer)"
 msgid "Webhooks incomplete"
 msgstr "Webhooks incomplets"
 
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:359
+msgid "Not reported by the provider. Register again to ask for it."
+msgstr "El proveïdor no n'informa. Torna a registrar per demanar-ho."
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

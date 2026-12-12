@@ -329,7 +329,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       >
         <Input.Password
           autoComplete="new-password"
-          placeholder={secretHint ? `••••••••${secretHint}` : undefined}
+          // Which secret is in place is the owner's to know.
+          placeholder={isOwner && secretHint ? `••••••••${secretHint}` : undefined}
         />
       </Form.Item>
 

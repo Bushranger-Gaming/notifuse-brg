@@ -742,6 +742,10 @@ msgstr "Für Transaktions-E-Mails verwenden (zuerst einschalten)"
 msgid "Webhooks incomplete"
 msgstr "Webhooks unvollständig"
 
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:359
+msgid "Not reported by the provider. Register again to ask for it."
+msgstr "Wird vom Anbieter nicht gemeldet. Registrieren Sie erneut, um es anzufordern."
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
