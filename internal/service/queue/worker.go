@@ -300,6 +300,10 @@ type EmailQueueWorker struct {
 
 	// onCircuitOpen is optional; when unset an opening circuit only throttles.
 	onCircuitOpen CircuitOpenCallback
+
+	// health is told the outcome of every send that reached the provider, for
+	// workspaces.integrationHealth. Optional: without one nothing is recorded.
+	health domain.IntegrationHealthRecorder
 }
 
 // NewEmailQueueWorker creates a new EmailQueueWorker
@@ -363,6 +367,14 @@ func (w *EmailQueueWorker) SetCallbacks(onSent EmailSentCallback, onFailed Email
 // provider refusing every message could burn through a campaign's retries unnoticed.
 func (w *EmailQueueWorker) SetCircuitOpenCallback(cb CircuitOpenCallback) {
 	w.onCircuitOpen = cb
+}
+
+// SetIntegrationHealth registers where the outcome of every send that reached the provider is
+// reported: the provider accepted it, or refused it. A send that never got as far (a held
+// sender domain, an integration that is off, a wait for the throttle, a suppressed address,
+// the open circuit) reports nothing, and neither does one cut short by the shutdown.
+func (w *EmailQueueWorker) SetIntegrationHealth(recorder domain.IntegrationHealthRecorder) {
+	w.health = recorder
 }
 
 // initContexts derives the worker's contexts from the one it is started with.
@@ -1411,6 +1423,10 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 			}
 			if !outcome.AtFloor {
 				settled = true
+				if w.health != nil {
+					// No error to show anyone: the email goes out later at the lower pace.
+					w.health.RecordPaced(workspace.ID, integration.ID)
+				}
 				if ticket.Probe {
 					// Neither back nor down: the next probe goes once the lower pace
 					// gives a token.
@@ -1419,6 +1435,13 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 				w.releaseThrottled(workspace, integration, entry, err, marked)
 				return nil
 			}
+		}
+
+		// The provider refused it: reported whatever happens to the email next, a retry included,
+		// with the class the breaker is told here. A refusal for the pace gets this far only once
+		// slowing down no longer helps.
+		if w.health != nil {
+			w.health.RecordRefused(workspace.ID, integration.ID, string(classifiedErr.Type), err)
 		}
 
 		// Record failure to circuit breaker (only counts provider errors)
@@ -1449,6 +1472,9 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	settled = true
 	w.circuitBreaker.RecordSuccess(integration.ID, ticket)
 	w.rateLimiter.RecordAccepted(integration.ID, generation)
+	if w.health != nil {
+		w.health.RecordAccepted(workspace.ID, integration.ID)
+	}
 
 	// Mark as sent
 	if err := w.queueRepo.MarkAsSent(w.writeCtx, workspace.ID, entry.ID); err != nil {

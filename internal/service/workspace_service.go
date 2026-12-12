@@ -43,6 +43,12 @@ type WorkspaceService struct {
 	// SetIntegrationEnabled's response. Wired by SetEmailQueueCounter; nil answers
 	// zero, which the route says rather than failing the switch.
 	queueCounts integrationWaitingCounter
+
+	// health and healthWaiting answer workspaces.integrationHealth: what the sends of each
+	// integration did since the server started, and the queue's waiting emails of each. Wired by
+	// SetIntegrationHealth; nil answers nulls and zeros.
+	health        domain.IntegrationHealthReader
+	healthWaiting domain.IntegrationHealthWaiting
 }
 
 // integrationWaitingCounter is what the switch asks of the email queue: how many of an
@@ -61,6 +67,14 @@ type integrationWaitingCounter interface {
 // already the longest in the codebase and every test builds this service.
 func (s *WorkspaceService) SetEmailQueueCounter(counter integrationWaitingCounter) {
 	s.queueCounts = counter
+}
+
+// SetIntegrationHealth wires what GetIntegrationHealth answers from: the in-memory record of
+// the sends' outcomes and the queue's grouped count of waiting emails. A setter, as
+// SetEmailQueueCounter is, so that no test construction changes.
+func (s *WorkspaceService) SetIntegrationHealth(reader domain.IntegrationHealthReader, waiting domain.IntegrationHealthWaiting) {
+	s.health = reader
+	s.healthWaiting = waiting
 }
 
 // NewWorkspaceService builds the service. The entitlement provider is a REQUIRED positional
@@ -3051,6 +3065,50 @@ func (s *WorkspaceService) waitingFor(ctx context.Context, workspaceID, integrat
 		return 0, err
 	}
 	return count, nil
+}
+
+// GetIntegrationHealth answers, for every email integration of the workspace, what its sends did
+// since the server started and how many of its emails are waiting. It reads what the integrations
+// page reads, so it asks for the same permission as GetWorkspace. An integration with nothing to
+// report is still a key, with nulls; a service without the recorder wired answers nulls for all.
+func (s *WorkspaceService) GetIntegrationHealth(ctx context.Context, workspaceID string) (*domain.IntegrationHealthResponse, error) {
+	workspace, err := s.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, 0, len(workspace.Integrations))
+	for _, integration := range workspace.Integrations {
+		if integration.Type == domain.IntegrationTypeEmail {
+			ids = append(ids, integration.ID)
+		}
+	}
+
+	response := &domain.IntegrationHealthResponse{
+		Since:        time.Now().UTC().Truncate(time.Second),
+		Integrations: make(map[string]domain.IntegrationHealth, len(ids)),
+	}
+	var recorded map[string]domain.IntegrationHealth
+	if s.health != nil {
+		response.Since = s.health.Started().UTC().Truncate(time.Second)
+		recorded = s.health.Health(workspaceID, ids)
+	}
+
+	var waiting map[string]int64
+	if s.healthWaiting != nil && len(ids) > 0 {
+		waiting, err = s.healthWaiting.CountWaitingByIntegration(ctx, workspaceID, ids)
+		if err != nil {
+			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to count the waiting emails of the integrations")
+			return nil, err
+		}
+	}
+
+	for _, id := range ids {
+		health := recorded[id] // the zero value is all nulls
+		health.Waiting = waiting[id]
+		response.Integrations[id] = health
+	}
+	return response, nil
 }
 
 // DeleteIntegration deletes an integration from a workspace

@@ -375,6 +375,21 @@ func (mr *MockWorkspaceServiceInterfaceMockRecorder) SetCustomFieldLabels(arg0, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetCustomFieldLabels", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).SetCustomFieldLabels), arg0, arg1, arg2)
 }
 
+// GetIntegrationHealth mocks base method.
+func (m *MockWorkspaceServiceInterface) GetIntegrationHealth(arg0 context.Context, arg1 string) (*domain.IntegrationHealthResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetIntegrationHealth", arg0, arg1)
+	ret0, _ := ret[0].(*domain.IntegrationHealthResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetIntegrationHealth indicates an expected call of GetIntegrationHealth.
+func (mr *MockWorkspaceServiceInterfaceMockRecorder) GetIntegrationHealth(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetIntegrationHealth", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).GetIntegrationHealth), arg0, arg1)
+}
+
 // SetIntegrationEnabled mocks base method.
 func (m *MockWorkspaceServiceInterface) SetIntegrationEnabled(arg0 context.Context, arg1 domain.SetIntegrationEnabledRequest) (*domain.Integration, int64, domain.SenderDomainReleaseCounts, error) {
 	m.ctrl.T.Helper()

@@ -7929,6 +7929,81 @@
         }
       }
     },
+    "/api/workspaces.integrationHealth": {
+      "get": {
+        "summary": "What the sends of each email integration did lately",
+        "description": "For every email integration of the workspace: when the provider last accepted an email, how many it refused in the last hour, the\nlast refusal's text and class, and how many of the integration's emails wait in the queue. It is the page behind \"OK, last send 14:36\"\nand \"401 login refused, 14:31, 4 errors in 1 h\".\n\nOnly outcomes that reached the provider count. A provider's \"too fast\" answer (429) to a queued email is no error while the\nqueue can answer it by slowing down: the email goes out later. A held sender domain, a switched-off integration, a wait for the throttle, a\nsuppressed address or a send that never started is not an error and is not counted. The counts are kept in the server's memory, so a\nrestart empties them: `since` says when this server started counting, and a field with nothing to say is `null`, never a zero that\nwould read as healthy. Every email integration of the workspace is a key of `integrations`, one with nothing to report too; it is `{}`\nwhen the workspace has none.\n\nSends of the queue (broadcasts and automations) and the transactional email of `transactional.send` and the double opt-in\nconfirmation report here. Test emails, the provider connection test and a campaign's test send do not.\n\nRead access to the workspace is what it takes, as for `workspaces.get`, which the integrations page reads.\n",
+        "operationId": "getIntegrationHealth",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The health of every email integration of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationHealthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller cannot read the workspace, or is not a member of it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/senderDomains.update": {
       "post": {
         "summary": "Write the cap and the warm-up state of a sending domain",
@@ -16810,6 +16885,95 @@
               }
             ],
             "description": "Switching on only: what was cancelled before the integration's waiting emails could go. All zero otherwise."
+          }
+        }
+      },
+      "IntegrationHealth": {
+        "type": "object",
+        "description": "What one email integration's sends did since the server started. Only outcomes that reached the provider count. `last_sent_at`,\n`errors_last_hour`, `last_error`, `last_error_class` and `last_error_at` are `null` when there is nothing to say: `errors_last_hour` is\n`null` until a send has reached the provider since `since`, and a number (0 included) from then on; the other four are `null` until\nsuch an event happened since `since`. `waiting` is always a number.\n",
+        "required": [
+          "last_sent_at",
+          "errors_last_hour",
+          "recipient_errors_last_hour",
+          "last_error",
+          "last_error_class",
+          "last_error_at",
+          "waiting"
+        ],
+        "properties": {
+          "last_sent_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the provider last accepted an email of this integration (RFC 3339, UTC). `null` if none has since `since`.",
+            "example": "2026-12-12T03:36:12Z"
+          },
+          "errors_last_hour": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "description": "How many sends the provider refused in the last 60 minutes, bad addresses left out (`recipient_errors_last_hour`). `null` until a send has reached the provider since `since`.",
+            "example": 4
+          },
+          "recipient_errors_last_hour": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "description": "How many sends it refused in the last 60 minutes for the address (class `recipient`: a bad address, a full mailbox). `null` exactly when `errors_last_hour` is.",
+            "example": 2
+          },
+          "last_error": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "The provider's text for its last refusal, cut to 200 characters, with every email address in it replaced by `[address]`. A refusal of class `recipient` is never shown here.",
+            "example": "smtp: 535 authentication failed for [address]"
+          },
+          "last_error_class": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "provider",
+              "unknown",
+              null
+            ],
+            "description": "The class `pkg/emailerror` gave that refusal. Refusals of class `recipient` are counted apart and never shown here.\n`provider`: the provider or the connection (login refused, a limit, an outage). `unknown`: not classified, treated as the provider's.\n"
+          },
+          "last_error_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When that refusal happened (RFC 3339, UTC).",
+            "example": "2026-12-12T03:31:40Z"
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "How many of the integration's emails are waiting in the queue — pending, or failed with a retry still to come.",
+            "example": 41
+          }
+        }
+      },
+      "IntegrationHealthResponse": {
+        "type": "object",
+        "required": [
+          "since",
+          "integrations"
+        ],
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this server started counting (RFC 3339, UTC). A restart empties the counts, so the page can say \"no sends since 14:00\".",
+            "example": "2026-12-12T03:00:02Z"
+          },
+          "integrations": {
+            "type": "object",
+            "description": "One key for every email integration of the workspace (its ID), `{}` when there are none.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IntegrationHealth"
+            }
           }
         }
       },
