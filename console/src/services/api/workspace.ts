@@ -372,22 +372,22 @@ export interface Integration {
   email_validation_settings?: EmailValidationSettings
   zapier_settings?: ZapierSettings
   /**
-   * Whether the integration is switched on. Absent means on: a record written before the
-   * switch existed, or by a build without it, was never off.
-   */
-  enabled?: boolean
-  /** Why it was switched off (or on again), in the words of whoever switched it. */
-  disabled_reason?: string
-  /** When it was switched. */
-  disabled_at?: string
-  /** The user or API key that switched it. */
-  disabled_by?: string
-  /**
    * Last few characters of each configured credential, keyed like
    * "smtp.password" or "mailjet.secret_key". Read-only: the server computes it
    * on every read and never stores it. The credentials themselves are not returned.
    */
   credential_hints?: Record<string, string>
+  /**
+   * The on/off switch, email integrations only. Absent means on: an integration
+   * stored before the switch existed never names it. Switched off, the whole
+   * provider stops — its queued emails wait — and these three say why, when and
+   * who. Not part of workspaces.updateIntegration: the switch moves only through
+   * workspaces.setIntegrationEnabled, which demands a reason.
+   */
+  enabled?: boolean
+  disabled_reason?: string
+  disabled_at?: string
+  disabled_by?: string
   created_at: string
   updated_at: string
 }
@@ -508,21 +508,12 @@ export interface DeleteIntegrationRequest {
   integration_id: string
 }
 
-/**
- * Switches one integration on or off. The reason is required both ways: it is what the audit
- * log and the row's own tooltip read.
- */
 export interface SetIntegrationEnabledRequest {
   workspace_id: string
   integration_id: string
   enabled: boolean
+  /** Required both ways — switching off and back on — for the audit row each writes. */
   reason: string
-}
-
-export interface SetIntegrationEnabledResponse {
-  integration: Integration
-  /** How many emails wait in the queue while the integration is off. */
-  waiting: number
 }
 
 // Integration responses
@@ -532,6 +523,25 @@ export interface CreateIntegrationResponse {
 
 export interface UpdateIntegrationResponse {
   status: string
+}
+
+export interface SetIntegrationEnabledResponse {
+  /** The integration as workspaces.get shows it, without secrets. */
+  integration: Integration
+  /** How many of the integration's emails are waiting in the queue. */
+  waiting: number
+  /**
+   * Switching on only: what was cancelled before the waiting emails could go (the same block
+   * senderDomains.update answers on a release). All zero otherwise. `cancelled` is the total; the
+   * two causes overlap for a player who is both, so don't add them up.
+   */
+  release: {
+    released_waiting: number
+    cancelled: number
+    cancelled_self_excluded: number
+    cancelled_disabled: number
+    already_going_out: number
+  }
 }
 
 export interface DeleteIntegrationResponse {
@@ -824,12 +834,11 @@ export const workspaceService = {
   updateIntegration: (data: UpdateIntegrationRequest) =>
     api.post<UpdateIntegrationResponse>('/api/workspaces.updateIntegration', data),
 
-  deleteIntegration: (data: DeleteIntegrationRequest) =>
-    api.post<DeleteIntegrationResponse>('/api/workspaces.deleteIntegration', data),
-
-  // Switches an integration on or off. Owners only; a reason is required both ways.
   setIntegrationEnabled: (data: SetIntegrationEnabledRequest) =>
     api.post<SetIntegrationEnabledResponse>('/api/workspaces.setIntegrationEnabled', data),
+
+  deleteIntegration: (data: DeleteIntegrationRequest) =>
+    api.post<DeleteIntegrationResponse>('/api/workspaces.deleteIntegration', data),
 
   // Removes one destination slowdown. The sync that sets slowdowns calls the sibling
   // integrations.setDestinationSlowdown endpoint; the console only ever clears.

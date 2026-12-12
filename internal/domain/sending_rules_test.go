@@ -31,7 +31,11 @@ const defaultSendingRulesJSON = `{
 			"spread_randomly": true,
 			"group_limits": {"gmail": 15, "microsoft": 20, "yahoo": 10, "apple": 20, "other": 50}
 		}
-	}
+	},
+	"cancel_on_release": {"rules": [
+		{"field": "custom_string_3", "block_if_equals": ["true"]},
+		{"field": "custom_string_5", "block_if_equals": ["true"]}
+	]}
 }`
 
 func TestDefaultSendingRules_AreTheAgreedNumbers(t *testing.T) {
@@ -258,7 +262,6 @@ func TestSendingRules_Validate(t *testing.T) {
 			r.DefaultIntegrationThrottle.Throttle.Enabled = false
 			r.DefaultIntegrationThrottle.Throttle.GroupLimits[DestinationGroupGmail] = -3
 		}), "default_integration_throttle: throttle: group_limits for gmail must be at least 1"},
-
 	}
 
 	for _, tt := range tests {
@@ -584,3 +587,107 @@ func TestDefaultIntegrationThrottle_NewThrottleSharesNothing(t *testing.T) {
 	assert.Equal(t, 15, defaults.NewThrottle().GroupLimits[DestinationGroupGmail])
 }
 
+// The rule a release of held mail cancels under: the CRM's own two flags by default, the
+// same two whatever a workspace's document left out, and never an empty list a document
+// could have switched the cancelling off with.
+func TestCancelOnReleaseRule(t *testing.T) {
+	t.Run("the default is the CRM's two flags, blocking on true", func(t *testing.T) {
+		expected := CancelOnReleaseRule{Checks: []CancelOnReleaseCheck{
+			{Field: "custom_string_3", BlockIfEquals: []string{"true"}},
+			{Field: "custom_string_5", BlockIfEquals: []string{"true"}},
+		}}
+		assert.Equal(t, expected, DefaultCancelOnReleaseRule())
+		assert.NoError(t, DefaultCancelOnReleaseRule().validate())
+	})
+
+	t.Run("the sending rules' default carries it, and so does their validation", func(t *testing.T) {
+		defaults := DefaultSendingRules()
+		assert.Equal(t, DefaultCancelOnReleaseRule(), defaults.CancelOnRelease)
+		assert.NoError(t, defaults.Validate())
+	})
+
+	t.Run("a document that leaves it out keeps the default", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"bounce_alert": {"rate_pct": 5}}`), &rules))
+		assert.Equal(t, DefaultCancelOnReleaseRule(), rules.CancelOnRelease)
+	})
+
+	t.Run("a workspace's own two checks are taken, in their order", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"cancel_on_release": {"rules": [
+			{"field": "custom_number_1", "block_if_equals": ["1"]},
+			{"field": "custom_string_9", "block_if_equals": ["true", "yes"]}
+		]}}`), &rules))
+		require.Len(t, rules.CancelOnRelease.Checks, 2)
+		assert.Equal(t, "custom_number_1", rules.CancelOnRelease.Checks[0].Field)
+		assert.Equal(t, "custom_string_9", rules.CancelOnRelease.Checks[1].Field)
+		assert.NoError(t, rules.Validate())
+	})
+
+	t.Run("an empty rule cannot be saved: the cancelling has no off switch to leave out", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"cancel_on_release": {"rules": []}}`), &rules))
+		err := rules.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cancel_on_release")
+		assert.Contains(t, err.Error(), "exactly two rules")
+	})
+
+	t.Run("one check, or three, is refused", func(t *testing.T) {
+		one := DefaultSendingRules()
+		one.CancelOnRelease.Checks = one.CancelOnRelease.Checks[:1]
+		assert.Error(t, one.Validate())
+
+		three := DefaultSendingRules()
+		three.CancelOnRelease.Checks = append(three.CancelOnRelease.Checks,
+			CancelOnReleaseCheck{Field: "custom_string_7", BlockIfEquals: []string{"true"}})
+		assert.Error(t, three.Validate())
+	})
+
+	t.Run("a check on no custom field, or on one field twice, is refused", func(t *testing.T) {
+		notAField := DefaultSendingRules()
+		notAField.CancelOnRelease.Checks[0].Field = "email"
+		err := notAField.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cancel_on_release")
+
+		twice := DefaultSendingRules()
+		twice.CancelOnRelease.Checks[1].Field = twice.CancelOnRelease.Checks[0].Field
+		assert.Error(t, twice.Validate(), "the same field checked twice answers itself")
+	})
+
+	t.Run("a clone shares nothing with the original", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		clone := rules.Clone()
+		clone.CancelOnRelease.Checks[0].BlockIfEquals[0] = "false"
+		assert.Equal(t, "true", rules.CancelOnRelease.Checks[0].BlockIfEquals[0])
+	})
+
+	t.Run("a rule with no checks clones to the default, not to nothing", func(t *testing.T) {
+		clone := CancelOnReleaseRule{}.Clone()
+		assert.Equal(t, DefaultCancelOnReleaseRule(), clone)
+	})
+}
+
+// A document's rules replace the default ones whole: decoded check by check over the
+// defaults, a check that named only its field would have kept the default check's blocking
+// values and blocked the wrong contacts under the new field.
+func TestCancelOnReleaseRule_UnmarshalReplacesTheDefaultChecksWhole(t *testing.T) {
+	t.Run("a check that names only its field keeps no default values", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"cancel_on_release": {"rules": [
+			{"field": "custom_string_4"},
+			{"field": "custom_string_5", "block_if_equals": ["true"]}
+		]}}`), &rules))
+		require.Len(t, rules.CancelOnRelease.Checks, 2)
+		assert.Empty(t, rules.CancelOnRelease.Checks[0].BlockIfEquals,
+			"the default check's values did not follow the field into the new check")
+		assert.Error(t, rules.Validate(), "a half-named check is refused, not silently completed")
+	})
+
+	t.Run("a block that names no rules keeps the defaults", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"cancel_on_release": {}}`), &rules))
+		assert.Equal(t, DefaultCancelOnReleaseRule(), rules.CancelOnRelease)
+	})
+}

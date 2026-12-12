@@ -86,6 +86,7 @@ const renderTable = ({
         <EmailValidationTable
           workspace={makeWorkspace(integrations)}
           isOwner={isOwner}
+          timezone="Australia/Brisbane"
           onSave={onSave}
           addButton={<button type="button">Add Integration</button>}
           onAdd={onAdd}
@@ -310,5 +311,26 @@ describe('EmailValidationTable — the last test', () => {
     expect(await screen.findByText('Testing...')).toBeInTheDocument()
     answer({ reachable: true, status: 'safe', duration_ms: 90, test_address: 'qa@notifuse.com' })
     expect(await screen.findByText('OK · 90 ms')).toBeInTheDocument()
+  })
+})
+
+describe('EmailValidationTable: when the last test ran, and who may add', () => {
+  it("shows the time of the last test on the workspace's clock", async () => {
+    vi.mocked(testEmailValidationConnection).mockResolvedValue({ reachable: true, duration_ms: 142 } as never)
+    const user = userEvent.setup()
+    renderTable()
+    const before = new Date()
+    await user.click(screen.getByRole('button', { name: /Test connection for/ }))
+    const cell = (await screen.findByText('OK · 142 ms')).closest('td') as HTMLElement
+    const hours = [before, new Date()].map((at) =>
+      at.toLocaleTimeString('en-GB', { timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit' })
+    )
+    expect(hours.some((hour) => cell.textContent?.includes(hour))).toBe(true)
+  })
+
+  it('offers a member no Add Reacher', () => {
+    renderTable({ integrations: [], isOwner: false })
+    expect(screen.getByText('No validation integration yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add Reacher' })).not.toBeInTheDocument()
   })
 })

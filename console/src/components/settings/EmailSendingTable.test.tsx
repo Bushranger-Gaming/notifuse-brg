@@ -11,7 +11,7 @@ import type { WorkspaceMember } from '../../services/api/workspace'
 import { workspaceService } from '../../services/api/workspace'
 import { senderDomainService } from '../../services/api/senderDomains'
 import type { SenderDomainView } from '../../services/api/senderDomains'
-import { getWebhookStatus } from '../../services/api/webhook_registration'
+import { getWebhookStatus, registerWebhook } from '../../services/api/webhook_registration'
 
 i18n.loadAndActivate({ locale: 'en', messages: {} })
 
@@ -83,11 +83,22 @@ const domainView = (domain: string, patch: Partial<SenderDomainView> = {}): Send
 // whenever the suite runs.
 const TIMEZONE = 'UTC'
 
+/** What the server answers when nothing was cancelled. */
+const noRelease = {
+  released_waiting: 0,
+  cancelled: 0,
+  cancelled_self_excluded: 0,
+  cancelled_disabled: 0,
+  already_going_out: 0
+}
+
 interface RenderOptions {
   integrations?: Integration[]
   views?: SenderDomainView[]
   isOwner?: boolean
   narrow?: boolean
+  /** The read of the sender domains fails instead of answering `views`. */
+  readFails?: boolean
 }
 
 const setViewportNarrow = (narrow: boolean) => {
@@ -110,9 +121,14 @@ const renderTable = ({
   integrations = [emailIntegration()],
   views = [domainView('example.com')],
   isOwner = true,
-  narrow = false
+  narrow = false,
+  readFails = false
 }: RenderOptions = {}) => {
-  vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: views })
+  if (readFails) {
+    vi.mocked(senderDomainService.list).mockRejectedValue(new Error('boom'))
+  } else {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: views })
+  }
   setViewportNarrow(narrow)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
@@ -431,7 +447,8 @@ describe('EmailSendingTable — the switch', () => {
     const user = userEvent.setup()
     vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValue({
       integration: emailIntegration({ enabled: false }),
-      waiting: 120
+      waiting: 120,
+      release: noRelease
     })
     const { onSave } = renderTable()
 
@@ -457,7 +474,8 @@ describe('EmailSendingTable — the switch', () => {
     const user = userEvent.setup()
     vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValue({
       integration: emailIntegration({ enabled: false }),
-      waiting: 0
+      waiting: 0,
+      release: noRelease
     })
     renderTable()
 
@@ -474,7 +492,8 @@ describe('EmailSendingTable — the switch', () => {
     const user = userEvent.setup()
     vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValue({
       integration: emailIntegration(),
-      waiting: 0
+      waiting: 0,
+      release: noRelease
     })
     renderTable({
       integrations: [emailIntegration({ enabled: false })]
@@ -665,5 +684,88 @@ describe('EmailSendingTable — the listing itself', () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'int_send_1' }))
     await user.click(within(card).getByRole('button', { name: 'Test' }))
     expect(onTest).toHaveBeenCalledWith('int_send_1')
+  })
+})
+
+describe('EmailSendingTable: what is not known is never said', () => {
+  it('says neither a state nor a count while the domains are read, nor when the read failed', async () => {
+    renderTable({ readFails: true })
+    expect(screen.queryByText('Sending normally')).not.toBeInTheDocument()
+    // Sender state, sent and effective cap.
+    expect((await screen.findAllByText('Could not read')).length).toBeGreaterThanOrEqual(3)
+    expect(screen.queryByText('Sending normally')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^0 \//)).not.toBeInTheDocument()
+  })
+
+  it('draws a full bar for a cap of 0, never a broken one', async () => {
+    const { container } = renderTable({ views: [domainView('example.com', { daily_cap: 0 })] })
+    await screen.findByText('312 / 0')
+    expect(container.querySelector<HTMLElement>('.bg-gray-400')?.style.width).toBe('100%')
+  })
+
+  it('shows a switched-off integration as sending nothing, with the cap that comes back', async () => {
+    renderTable({ integrations: [emailIntegration({ enabled: false })] })
+    expect(await screen.findByText('0 now · switched off')).toBeInTheDocument()
+    expect(screen.getByText('When switched on: 480/day')).toBeInTheDocument()
+    expect(screen.getByText('switched off, not sending')).toBeInTheDocument()
+  })
+
+  it('follows a webhook registration made from the menu', async () => {
+    vi.mocked(getWebhookStatus).mockResolvedValue({ status: { is_registered: false } } as never)
+    vi.mocked(registerWebhook).mockResolvedValue({ status: { is_registered: true } } as never)
+    const user = userEvent.setup()
+    renderTable()
+    await screen.findByText('Webhooks not registered')
+    await user.click(screen.getByRole('button', { name: 'More for Cold sends' }))
+    await user.click(await screen.findByText('Register webhooks'))
+    await user.click(await screen.findByRole('button', { name: 'Yes' }))
+    expect(await screen.findByText('Reports bounces')).toBeInTheDocument()
+  })
+})
+
+describe('EmailSendingTable: the switch, when things go wrong or mail is cancelled', () => {
+  const switchIt = async (name: 'Switch on' | 'Switch off') => {
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('switch', { name: 'Switch Cold sends' }))
+    await user.type(await screen.findByTestId('switch-reason'), 'QA')
+    await user.click(screen.getByRole('button', { name }))
+  }
+
+  it('shows the refusal in the dialog and keeps the reason', async () => {
+    vi.mocked(workspaceService.setIntegrationEnabled).mockRejectedValue(new Error('cancelling failed'))
+    renderTable({ integrations: [emailIntegration({ enabled: false })] })
+    await switchIt('Switch on')
+    expect(await screen.findByText('cancelling failed')).toBeInTheDocument()
+    expect(screen.getByTestId('switch-reason')).toHaveValue('QA')
+  })
+
+  it('says how many emails were cancelled, by the total and not the two causes added up', async () => {
+    vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValue({
+      integration: emailIntegration(),
+      waiting: 40,
+      release: { ...noRelease, cancelled: 2, cancelled_self_excluded: 2, cancelled_disabled: 1 }
+    })
+    renderTable({ integrations: [emailIntegration({ enabled: false })] })
+    await switchIt('Switch on')
+    expect(await screen.findByText(/Cold sends is on\. 2 waiting emails were cancelled/)).toBeInTheDocument()
+  })
+
+  it('does not call the switch failed when only the refresh after it failed', async () => {
+    vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValue({
+      integration: emailIntegration({ enabled: false }),
+      waiting: 0,
+      release: noRelease
+    })
+    vi.mocked(workspaceService.get).mockRejectedValue(new Error('offline'))
+    renderTable()
+    await switchIt('Switch off')
+    expect(await screen.findByText('Cold sends is off.')).toBeInTheDocument()
+    expect(await screen.findByText(/The switch is saved, but the page could not be refreshed/)).toBeInTheDocument()
+  })
+
+  it('offers a member on a phone no Test, no menu and so no Delete', async () => {
+    renderTable({ isOwner: false, narrow: true })
+    const card = await screen.findByTestId('email-integration-card')
+    expect(within(card).getAllByRole('button').map((button) => button.textContent)).toEqual(['Details'])
   })
 })

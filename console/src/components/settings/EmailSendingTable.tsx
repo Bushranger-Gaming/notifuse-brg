@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { App, Button, Dropdown, Input, Modal, Spin, Switch, Table, Tag, Tooltip, message } from 'antd'
+import { Alert, App, Button, Dropdown, Input, Modal, Switch, Table, Tag, Tooltip } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
   EditOutlined,
@@ -10,7 +10,11 @@ import {
 import { plural } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import type { DestinationSlowdown, EmailProvider, Integration } from '../../services/api/types'
-import type { Workspace, WorkspaceMember } from '../../services/api/workspace'
+import type {
+  SetIntegrationEnabledResponse,
+  Workspace,
+  WorkspaceMember
+} from '../../services/api/workspace'
 import { workspaceService } from '../../services/api/workspace'
 import { emailProviders } from '../integrations/EmailProviders'
 import { useSenderDomains } from '../../hooks/useSenderDomains'
@@ -38,6 +42,7 @@ import {
 import {
   GROUP_EDGE,
   MUTED,
+  NotRead,
   PINNED,
   SendingChecksOrder,
   TABLE_LOOK,
@@ -90,15 +95,22 @@ export function EmailSendingTable({
   onDelete
 }: EmailSendingTableProps) {
   const { t } = useLingui()
-  const { modal } = App.useApp()
+  const { modal, message } = App.useApp()
   const isNarrow = useIsNarrow()
-  const { data } = useSenderDomains(workspace.id)
-  const views = useMemo(() => data?.sender_domains ?? [], [data])
-  const webhookStatuses = useWebhookStatuses(workspace.id, rowsOf(workspace))
+  const { data, isLoading } = useSenderDomains(workspace.id)
+  const [webhookStatuses, setWebhookStatus] = useWebhookStatuses(workspace.id, rowsOf(workspace))
 
   const rows = useMemo(
-    () => rowsOf(workspace).map((integration) => buildRow(workspace, views, integration)),
-    [workspace, views]
+    () =>
+      rowsOf(workspace).map((integration) =>
+        buildRow(
+          workspace,
+          data?.sender_domains ?? [],
+          integration,
+          data ? 'read' : isLoading ? 'loading' : 'failed'
+        )
+      ),
+    [workspace, data, isLoading]
   )
 
   const withAHeldSender = rows.filter((row) => row.heldCount > 0).length
@@ -122,11 +134,15 @@ export function EmailSendingTable({
 
   const registerWebhooks = async (integration: Integration) => {
     try {
-      await registerWebhook({
+      const response = await registerWebhook({
         workspace_id: workspace.id,
         integration_id: integration.id,
         base_url: window.API_ENDPOINT || 'http://localhost:3000'
       })
+      setWebhookStatus(
+        integration.id,
+        response.status?.is_registered ? 'registered' : 'unregistered'
+      )
       message.success(t`Webhooks registered successfully`)
     } catch (error) {
       console.error('Failed to register webhooks:', error)
@@ -289,7 +305,7 @@ export function EmailSendingTable({
           title: t`Effective cap`,
           key: 'effectiveCap',
           width: 170,
-          render: (_, row) => <EffectiveCapCell cap={row.cap} />
+          render: (_, row) => <EffectiveCapCell row={row} />
         }
       ]
     },
@@ -478,12 +494,13 @@ type WebhookRead = 'loading' | 'registered' | 'unregistered' | 'failed'
 
 /**
  * The webhook registration state of every non-SMTP integration, read once for the whole
- * table: the Health cell and the "…" menu's Register words are the same read.
+ * table: the Health cell and the "…" menu's Register words are the same read. The second
+ * value writes one integration's state, for a registration that has just answered it.
  */
 function useWebhookStatuses(
   workspaceId: string,
   integrations: readonly Integration[]
-): Record<string, WebhookRead> {
+): [Record<string, WebhookRead>, (integrationId: string, status: WebhookRead) => void] {
   const [statuses, setStatuses] = useState<Record<string, WebhookRead>>({})
   // A stable key for the list: the ids and kinds it holds, so a refresh that changes
   // nothing does not read again.
@@ -520,7 +537,9 @@ function useWebhookStatuses(
   // eslint-disable-next-line react-hooks/exhaustive-deps -- integrations is derived from the workspace prop; only its ids and kinds matter
   }, [workspaceId, readsKey])
 
-  return statuses
+  const setStatus = (integrationId: string, status: WebhookRead) =>
+    setStatuses((current) => ({ ...current, [integrationId]: status }))
+  return [statuses, setStatus]
 }
 
 /**
@@ -546,6 +565,7 @@ function IntegrationSwitch({
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
+  const [refusal, setRefusal] = useState('')
   // Absent means on: a record written before the switch existed was never off.
   const on = integration.enabled !== false
   const switchingOn = !on
@@ -553,32 +573,50 @@ function IntegrationSwitch({
   const close = () => {
     setOpen(false)
     setReason('')
+    setRefusal('')
   }
 
   const submit = async () => {
     setSaving(true)
+    setRefusal('')
+    let answer: SetIntegrationEnabledResponse
     try {
-      const answer = await workspaceService.setIntegrationEnabled({
+      answer = await workspaceService.setIntegrationEnabled({
         workspace_id: workspaceId,
         integration_id: integration.id,
         enabled: switchingOn,
         reason: reason.trim()
       })
+    } catch (error) {
+      // Kept open with the reason typed: the integration is as it was, and the person sees why.
+      setRefusal(error instanceof Error ? error.message : t`Failed to switch the integration`)
+      setSaving(false)
+      return
+    }
+    const cancelled = answer.release?.cancelled ?? 0
+    const lines = switchingOn
+      ? [
+          t`${integration.name} is on.`,
+          cancelled > 0 &&
+            t`${plural(cancelled, {
+              one: '# waiting email was cancelled: the player excluded themselves or the account is disabled.',
+              other:
+                '# waiting emails were cancelled: the players excluded themselves or their accounts are disabled.'
+            })}`
+        ]
+      : [
+          t`${integration.name} is off.`,
+          answer.waiting > 0 &&
+            t`${plural(answer.waiting, { one: '# email is waiting.', other: '# emails are waiting.' })}`
+        ]
+    close()
+    message.success(lines.filter(Boolean).join(' '))
+    try {
       const response = await workspaceService.get(workspaceId)
       await onSave(response.workspace)
-      close()
-      message.success(
-        switchingOn
-          ? t`${integration.name} is on.`
-          : answer.waiting > 0
-            ? t`${integration.name} is off. ${answer.waiting} emails are waiting.`
-            : t`${integration.name} is off.`
-      )
-    } catch (error) {
-      // The switch stays as it was: the row reads the workspace, which was not refreshed.
-      message.error(
-        error instanceof Error ? error.message : t`Failed to switch the integration`
-      )
+    } catch {
+      // The switch was written; only the page is behind.
+      message.warning(t`The switch is saved, but the page could not be refreshed. Reload it.`)
     } finally {
       setSaving(false)
     }
@@ -610,8 +648,8 @@ function IntegrationSwitch({
       >
         <p className="!mt-0">
           {switchingOn
-            ? t`Waiting emails start going out at once. Daily caps and the other rules still apply.`
-            : t`Nothing is sent through ${integration.name} until it is switched on again. Broadcast and automation emails wait in the queue. Transactional and test emails through it are refused with an error.`}
+            ? t`Waiting emails start going out at once, except those of players who excluded themselves or whose account is disabled: they are cancelled. Daily caps and the other rules still apply.`
+            : t`Nothing is sent through ${integration.name} until it is switched on again. Broadcast and automation emails wait in the queue. Transactional emails, sign-up confirmations and test emails through it are refused with an error.`}
         </p>
         <label className="mb-1 block text-gray-500" htmlFor="integration-switch-reason">
           {t`Reason (required, goes in the audit log)`}
@@ -626,6 +664,7 @@ function IntegrationSwitch({
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
+        {refusal && <Alert type="error" showIcon className="!mt-3" title={refusal} />}
       </Modal>
     </>
   )
@@ -660,6 +699,9 @@ function SenderStateCell({
   if ((row.provider.senders?.length ?? 0) === 0) {
     return <span className={`whitespace-nowrap ${MUTED}`}>{t`No senders`}</span>
   }
+  if (row.viewsRead !== 'read') {
+    return <NotRead loading={row.viewsRead === 'loading'} />
+  }
   if (row.views.length === 0) {
     // No domain of this integration's senders has a record: nothing holds any of them.
     return <OkDot>{t`Sending normally`}</OkDot>
@@ -690,30 +732,16 @@ function SenderStateCell({
 type rowViews = ReturnType<typeof integrationDomains>
 
 /**
- * Whether the provider reports bounces back. The cell is built for the day it also shows the
- * last report and its error; until then those are simply not given, and "OK" is never a word
- * it says.
+ * Whether the provider reports bounces back: all the page knows of an integration's health
+ * today, so it says that and never "OK".
  */
-function HealthCell({
-  kind,
-  status,
-  lastSentAt,
-  lastError
-}: {
-  kind: string
-  status: WebhookRead | undefined
-  lastSentAt?: string
-  lastError?: string
-}) {
+function HealthCell({ kind, status }: { kind: string; status: WebhookRead | undefined }) {
   const { t } = useLingui()
   if (kind === 'smtp') {
     return <span className={`whitespace-nowrap ${MUTED}`}>{t`Not reported by SMTP`}</span>
   }
-  if (status === undefined || status === 'loading') {
-    return <Spin size="small" />
-  }
-  if (status === 'failed') {
-    return <span className={`whitespace-nowrap ${MUTED}`}>{t`Could not read`}</span>
+  if (status === undefined || status === 'loading' || status === 'failed') {
+    return <NotRead loading={status !== 'failed'} />
   }
   if (status === 'unregistered') {
     return (
@@ -723,12 +751,7 @@ function HealthCell({
       />
     )
   }
-  return (
-    <TwoLines
-      first={<OkDot>{t`Reports bounces`}</OkDot>}
-      second={lastError || (lastSentAt ? t`last report ${dayOf(lastSentAt, '')}` : undefined)}
-    />
-  )
+  return <OkDot>{t`Reports bounces`}</OkDot>
 }
 
 /** The destination slowdowns still in force on the integration. */
@@ -764,12 +787,18 @@ function SlowdownsCell({
 }
 
 /** What the integration sent over the last 24 hours, against the cap that stops it. */
-function SentCapCell({ row }: { row: { sent: number; cap: EffectiveDailyCap; shared: SharedDomain[] } }) {
+function SentCapCell({ row }: { row: SendingRow }) {
   const { t } = useLingui()
-  const body = row.cap.allHeld ? (
+  if (row.viewsRead !== 'read') {
+    return <NotRead loading={row.viewsRead === 'loading'} />
+  }
+  const off = row.integration.enabled === false
+  // A cap of 0 sends nothing: its bar is full, never a division by it.
+  const used = row.cap.perDay > 0 ? Math.min(100, (row.sent / row.cap.perDay) * 100) : 100
+  const body = off || row.cap.allHeld ? (
     <TwoLines
       first={<span className="font-semibold">{t`${row.sent.toLocaleString()} sent`}</span>}
-      second={t`held, not sending`}
+      second={off ? t`switched off, not sending` : t`held, not sending`}
     />
   ) : (
     <TwoLines
@@ -778,7 +807,7 @@ function SentCapCell({ row }: { row: { sent: number; cap: EffectiveDailyCap; sha
         <div className="mt-1 h-1 w-full max-w-[120px] rounded bg-gray-200">
           <div
             className="h-1 rounded bg-gray-400"
-            style={{ width: `${Math.min(100, (row.sent / row.cap.perDay) * 100)}%` }}
+            style={{ width: `${used}%` }}
           />
         </div>
       }
@@ -804,13 +833,26 @@ function SentCapCell({ row }: { row: { sent: number; cap: EffectiveDailyCap; sha
 }
 
 /** The lowest daily limit in force, and which one it is. */
-function EffectiveCapCell({ cap }: { cap: EffectiveDailyCap }) {
+function EffectiveCapCell({ row }: { row: SendingRow }) {
   const { t } = useLingui()
+  const { cap } = row
+  if (row.viewsRead !== 'read') {
+    return <NotRead loading={row.viewsRead === 'loading'} />
+  }
+  const back = cap.whenReleased.toLocaleString()
   if (cap.allHeld) {
     return (
       <TwoLines
         first={<span className="font-semibold text-[#ad4e00]">{t`0 now · held`}</span>}
-        second={t`When released: ${cap.whenReleased.toLocaleString()}/day`}
+        second={t`When released: ${back}/day`}
+      />
+    )
+  }
+  if (row.integration.enabled === false) {
+    return (
+      <TwoLines
+        first={<span className="font-semibold">{t`0 now · switched off`}</span>}
+        second={t`When switched on: ${back}/day`}
       />
     )
   }
@@ -934,7 +976,7 @@ function EmailSendingCard({
         )}
         {fact(t`Health`, <HealthCell kind={row.provider.kind} status={webhookStatus} />)}
         {fact(t`Sent / cap`, <SentCapCell row={row} />)}
-        {fact(t`Effective cap`, <EffectiveCapCell cap={row.cap} />)}
+        {fact(t`Effective cap`, <EffectiveCapCell row={row} />)}
         {fact(t`Rate / min`, (row.provider.rate_limit_per_minute || 25).toLocaleString())}
         {fact(t`Throttle`, <ThrottleCell provider={row.provider} />)}
         {fact(t`Sender domains`, <SenderDomainsCell senders={row.provider.senders} />)}
@@ -945,14 +987,18 @@ function EmailSendingCard({
         <Button size="small" onClick={() => onEdit(row.integration)}>
           {isOwner ? t`Edit` : t`Details`}
         </Button>
-        <Button size="small" onClick={() => onTest(row.integration.id)}>
-          {t`Test`}
-        </Button>
-        <Dropdown menu={{ items: menuItems }} trigger={['click']}>
-          <Button size="small" aria-label={t`More for ${row.integration.name}`}>
-            <EllipsisOutlined />
-          </Button>
-        </Dropdown>
+        {isOwner && (
+          <>
+            <Button size="small" onClick={() => onTest(row.integration.id)}>
+              {t`Test`}
+            </Button>
+            <Dropdown menu={{ items: menuItems }} trigger={['click']}>
+              <Button size="small" aria-label={t`More for ${row.integration.name}`}>
+                <EllipsisOutlined />
+              </Button>
+            </Dropdown>
+          </>
+        )}
       </div>
     </section>
   )
@@ -963,6 +1009,8 @@ interface SendingRow {
   integration: Integration
   provider: EmailProvider
   views: rowViews
+  /** Whether the domain records were read: without them no state, count or cap is known. */
+  viewsRead: 'loading' | 'failed' | 'read'
   worst: ReturnType<typeof worstHold>
   heldCount: number
   sent: number
@@ -971,13 +1019,19 @@ interface SendingRow {
   purposes: Purpose[]
 }
 
-const buildRow = (workspace: Workspace, views: rowViews, integration: Integration): SendingRow => {
+const buildRow = (
+  workspace: Workspace,
+  views: rowViews,
+  integration: Integration,
+  viewsRead: SendingRow['viewsRead']
+): SendingRow => {
   const provider = integration.email_provider as EmailProvider
   const integrationViews = integrationDomains(provider.senders, views)
   return {
     integration,
     provider,
     views: integrationViews,
+    viewsRead,
     worst: worstHold(integrationViews),
     heldCount: integrationViews.filter(isSenderDomainHeld).length,
     sent: sentLast24h(integrationViews),

@@ -14,7 +14,7 @@ import { useSenderDomains } from '../../hooks/useSenderDomains'
 import { TRANSACTIONAL_ONLY_EMAIL_PROVIDERS } from '../../utils/marketingSenders'
 import { OkDot, SenderDomainStateTag, SenderHoldButton } from './SenderDomainStateControls'
 import { integrationDomains } from './emailIntegrationRows'
-import { MUTED } from './settingsTable'
+import { MUTED, NotRead } from './settingsTable'
 import { DestinationSlowdownsList } from './DestinationSlowdowns'
 import { useActiveSlowdowns } from './destinationThrottleHooks'
 
@@ -170,11 +170,14 @@ function SenderStateLines({
   isOwner: boolean
 }) {
   const { t } = useLingui()
-  const { data } = useSenderDomains(workspace.id)
+  const { data, isLoading } = useSenderDomains(workspace.id)
   const views = integrationDomains(senders, data?.sender_domains ?? [])
 
   if ((senders?.length ?? 0) === 0) {
     return <span className={MUTED}>{t`No senders configured`}</span>
+  }
+  if (!data) {
+    return <NotRead loading={isLoading} />
   }
   if (views.length === 0) {
     // No domain of any sender has a record: nothing holds any of them.
@@ -214,6 +217,7 @@ function WebhookSection({
   const provider = integration.email_provider as EmailProvider
   const [webhookStatus, setWebhookStatus] = useState<WebhookRegistrationStatus | null>(null)
   const [loadingWebhooks, setLoadingWebhooks] = useState(false)
+  const [readFailed, setReadFailed] = useState(false)
   const [registrationInProgress, setRegistrationInProgress] = useState(false)
 
   useEffect(() => {
@@ -228,6 +232,7 @@ function WebhookSection({
       })
       .catch((error) => {
         console.error('Failed to fetch webhook status:', error)
+        if (!cancelled) setReadFailed(true)
       })
       .finally(() => {
         if (!cancelled) setLoadingWebhooks(false)
@@ -304,6 +309,11 @@ function WebhookSection({
         <Spin size="small" /> {t`Reading the webhook status...`}
       </span>
     )
+  }
+
+  // "Not registered" is an answer; a read that failed is none.
+  if (!webhookStatus && readFailed) {
+    return <NotRead loading={false} />
   }
 
   if (!webhookStatus || !webhookStatus.is_registered) {

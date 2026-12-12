@@ -75,7 +75,7 @@ import { DestinationThrottleFields } from './DestinationThrottleFields'
 import { EmailSendingTable } from './EmailSendingTable'
 import { EmailValidationTable } from './EmailValidationTable'
 import { EmailIntegrationDrawerSections } from './EmailIntegrationDrawerSections'
-import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderGroups'
+import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderNotes'
 import {
   buildThrottle,
   DESTINATION_GROUPS,
@@ -931,8 +931,9 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
   }
 
   // Delete an integration
-  const deleteIntegration = async (integrationId: string) => {
-    if (!workspace) return
+  // Answers whether it was deleted, for the drawer that closes only then.
+  const deleteIntegration = async (integrationId: string): Promise<boolean> => {
+    if (!workspace) return false
 
     try {
       const deleteRequest: DeleteIntegrationRequest = {
@@ -947,9 +948,11 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       await onSave(response.workspace)
 
       message.success(t`Integration deleted successfully`)
+      return true
     } catch (error) {
       console.error('Error deleting integration', error)
       message.error(t`Failed to delete integration`)
+      return false
     }
   }
 
@@ -2124,7 +2127,17 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       {
         title: 'Email',
         dataIndex: 'email',
-        key: 'email'
+        key: 'email',
+        render: (email: string, record: Sender) => {
+          const { route, purpose } = senderNotesToSave(record)
+          return (
+            <>
+              <div className="break-all">{email}</div>
+              {route && <div className="text-xs text-gray-500">{t`Leaves through`}: {route}</div>}
+              {purpose && <div className="text-xs text-gray-500">{t`Used for`}: {purpose}</div>}
+            </>
+          )
+        }
       },
       {
         title: (
@@ -2346,7 +2359,10 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         content: t`This action cannot be undone.`,
         okText: t`Yes`,
         cancelText: t`No`,
-        onOk: () => deleteIntegration(editing.id)
+        onOk: async () => {
+          // An open drawer would offer to save an integration that is gone.
+          if (await deleteIntegration(editing.id)) closeProviderDrawer()
+        }
       })
     }
 
@@ -2416,7 +2432,8 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
     (integration) => integration.type === 'email_validation'
   )
   const otherIntegrations = (workspace.integrations ?? []).filter(
-    (integration) => integration.type !== 'email' && integration.type !== 'email_validation'
+    (integration) =>
+      !emailIntegrations.includes(integration) && !validationIntegrations.includes(integration)
   )
 
   // Add integration dropdown menu items
@@ -2540,7 +2557,9 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
                   onEdit={startEditEmailProvider}
                   onTest={startTestEmailProvider}
                   onSetDefault={setIntegrationAsDefault}
-                  onDelete={deleteIntegration}
+                  onDelete={async (id) => {
+                    await deleteIntegration(id)
+                  }}
                 />
               )
             },
@@ -2551,6 +2570,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
                 <EmailValidationTable
                   workspace={workspace}
                   isOwner={isOwner}
+                  timezone={timezone}
                   onSave={onSave}
                   addButton={addIntegrationButton}
                   onAdd={handleSelectEmailValidation}

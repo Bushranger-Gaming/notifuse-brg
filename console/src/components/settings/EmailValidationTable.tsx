@@ -13,16 +13,19 @@ import {
   type TestEmailValidationResult
 } from '../../services/api/emailValidation'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { MUTED, PINNED, TABLE_LOOK, TwoLines } from './settingsTable'
 
 /** What the last connection test said, kept until the next one; memory only. */
 type LastTest =
   | { kind: 'running' }
-  | { kind: 'done'; result: TestEmailValidationResult }
+  | { kind: 'done'; result: TestEmailValidationResult; at: string }
 
 interface EmailValidationTableProps {
   workspace: Workspace
   isOwner: boolean
+  /** Dates read on the workspace's clock, never the browser's. */
+  timezone: string
   onSave: (updatedWorkspace: Workspace) => Promise<void>
   /** The Add integration dropdown, rendered right of the summary line. */
   addButton?: React.ReactNode
@@ -40,6 +43,7 @@ interface EmailValidationTableProps {
 export function EmailValidationTable({
   workspace,
   isOwner,
+  timezone,
   onSave,
   addButton,
   onAdd,
@@ -64,7 +68,10 @@ export function EmailValidationTable({
         workspace_id: workspace.id,
         integration_id: integration.id
       })
-      setLastTests((current) => ({ ...current, [integration.id]: { kind: 'done', result } }))
+      setLastTests((current) => ({
+        ...current,
+        [integration.id]: { kind: 'done', result, at: new Date().toISOString() }
+      }))
     } catch (error) {
       // The request itself failed: the server's own verdicts, even the bad ones, are a result.
       setLastTests((current) => ({ ...current, [integration.id]: undefined }))
@@ -182,7 +189,9 @@ export function EmailValidationTable({
       title: t`Last test`,
       key: 'lastTest',
       width: 190,
-      render: (_, integration) => <LastTestCell state={lastTests[integration.id]} />
+      render: (_, integration) => (
+        <LastTestCell state={lastTests[integration.id]} timezone={timezone} />
+      )
     },
     {
       title: <span className="sr-only">{t`Actions`}</span>,
@@ -239,9 +248,11 @@ export function EmailValidationTable({
           <div className={`mx-auto mt-1 max-w-[420px] text-xs ${MUTED}`}>
             {t`Validation checks an address before it is mailed. Add Reacher to ask the mail server whether a mailbox exists.`}
           </div>
-          <Button className="!mt-3" onClick={onAdd}>
-            {t`Add Reacher`}
-          </Button>
+          {isOwner && (
+            <Button className="!mt-3" onClick={onAdd}>
+              {t`Add Reacher`}
+            </Button>
+          )}
         </div>
       ) : isNarrow ? (
         <div className="space-y-3">
@@ -251,6 +262,7 @@ export function EmailValidationTable({
               integration={integration}
               isOwner={isOwner}
               lastTest={lastTests[integration.id]}
+              timezone={timezone}
               onSwitch={() => {
                 const settings = integration.email_validation_settings
                 if (settings) askAndSwitch(integration, settings)
@@ -290,7 +302,7 @@ function EndpointHost({ integration }: { integration: Integration }) {
 }
 
 /** What the last connection test said: reached, or why not, with how long it took. */
-function LastTestCell({ state }: { state: LastTest | undefined }) {
+function LastTestCell({ state, timezone }: { state: LastTest | undefined; timezone: string }) {
   const { t } = useLingui()
   if (!state) {
     return <span className={`whitespace-nowrap ${MUTED}`}>{t`Not tested yet`}</span>
@@ -305,26 +317,49 @@ function LastTestCell({ state }: { state: LastTest | undefined }) {
   const { result } = state
   const verdict = validationTestVerdict(result)
   const duration = t`${result.duration_ms.toLocaleString()} ms`
+  const at = formatInTimezone(state.at, timezone, 'D MMM HH:mm')
   if (verdict.kind === 'ok') {
-    return <span className="whitespace-nowrap text-[#389e0d]">{t`OK · ${duration}`}</span>
+    return (
+      <TwoLines
+        first={<span className="text-[#389e0d]">{t`OK · ${duration}`}</span>}
+        second={at}
+      />
+    )
   }
   if (verdict.kind === 'access_rejected') {
     return (
       <Tooltip title={result.error}>
-        <span className="whitespace-nowrap text-[#cf1322]">{t`Access token rejected · ${duration}`}</span>
+        <span>
+          <TwoLines
+            first={<span className="text-[#cf1322]">{t`Access token rejected · ${duration}`}</span>}
+            second={at}
+          />
+        </span>
       </Tooltip>
     )
   }
   if (verdict.kind === 'unreachable') {
     return (
       <Tooltip title={result.error}>
-        <span className="whitespace-nowrap text-[#ad4e00]">{t`Unreachable · ${duration}`}</span>
+        <span>
+          <TwoLines
+            first={<span className="text-[#ad4e00]">{t`Unreachable · ${duration}`}</span>}
+            second={at}
+          />
+        </span>
       </Tooltip>
     )
   }
   return (
     <Tooltip title={verdict.message || result.error}>
-      <span className="whitespace-nowrap text-[#ad4e00]">{verdict.message || t`Could not reach the probe`}</span>
+      <span>
+        <TwoLines
+          first={
+            <span className="text-[#ad4e00]">{verdict.message || t`Could not reach the probe`}</span>
+          }
+          second={at}
+        />
+      </span>
     </Tooltip>
   )
 }
@@ -334,6 +369,7 @@ function ValidationCard({
   integration,
   isOwner,
   lastTest,
+  timezone,
   onSwitch,
   onTest,
   onEdit
@@ -341,6 +377,7 @@ function ValidationCard({
   integration: Integration
   isOwner: boolean
   lastTest: LastTest | undefined
+  timezone: string
   onSwitch: () => void
   onTest: () => void
   onEdit: () => void
@@ -381,7 +418,7 @@ function ValidationCard({
           t`Cloudflare Access`,
           settings?.access_client_id ? t`Configured` : <span className={MUTED}>{t`Not configured`}</span>
         )}
-        {fact(t`Last test`, <LastTestCell state={lastTest} />)}
+        {fact(t`Last test`, <LastTestCell state={lastTest} timezone={timezone} />)}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         <Button size="small" disabled={!isOwner} onClick={onTest}>

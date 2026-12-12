@@ -1,3 +1,4 @@
+import { Spin } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 
 /** A value the reader is not meant to act on: second lines, empty states, help text. */
@@ -38,6 +39,19 @@ export function TwoLines({
       <div>{first}</div>
       {second && <div className={`mt-0.5 ${MUTED}`}>{second}</div>}
     </div>
+  )
+}
+
+/**
+ * Stands where a fact read from the server goes while there is none: a spinner while it is
+ * on its way, and the words when the read failed. Never a fact nobody read.
+ */
+export function NotRead({ loading }: { loading: boolean }) {
+  const { t } = useLingui()
+  return loading ? (
+    <Spin size="small" />
+  ) : (
+    <span className={`whitespace-nowrap ${MUTED}`}>{t`Could not read`}</span>
   )
 }
 

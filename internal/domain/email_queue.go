@@ -17,8 +17,20 @@ const (
 	EmailQueueStatusProcessing EmailQueueStatus = "processing"
 	EmailQueueStatusFailed     EmailQueueStatus = "failed"
 	EmailQueueStatusPaused     EmailQueueStatus = "paused"
+	// EmailQueueStatusCancelled is what a release of held mail turns the queued emails of
+	// players the cancel_on_release rule blocks into, before any of the held mail goes back
+	// on its way. It is terminal like a given-up-on failure, but no retry route resets it
+	// and no sweep deletes it: the worker never fetches it, and a delay step following the
+	// email counts it as still coming (DelayNodeExecutor.sendBase), so the journey of an
+	// excluded player stays parked instead of queueing the flow's next email.
+	EmailQueueStatusCancelled EmailQueueStatus = "cancelled"
 	// Note: There is no "sent" status - entries are deleted immediately after successful send
 )
+
+// EmailQueueCancelExcludedReason is the last_error a cancelled queue row carries, the one
+// wording Ops' own cancel script writes (scripts/server/cancel_excluded.sql, brg-crm #84),
+// so a row the script cancelled and a row a release cancelled read the same.
+const EmailQueueCancelExcludedReason = "player self-excluded or disabled after queueing"
 
 // EmailQueueSourceType identifies the origin of the queued email
 type EmailQueueSourceType string
@@ -371,6 +383,18 @@ type EmailQueueRepository interface {
 	// live rows on one integration. Used to find what an outage on that integration
 	// is actually affecting.
 	ListActiveSourcesByIntegration(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, integrationID string) ([]string, error)
+
+	// CountWaitingForIntegration counts the rows of one integration that are waiting
+	// for it: pending and not out of attempts, or failed with a retry still to come.
+	// This is what workspaces.setIntegrationEnabled answers as `waiting` — the mail a
+	// switched-off integration is holding — so terminal failures and rows mid-send are
+	// not part of it.
+	CountWaitingForIntegration(ctx context.Context, workspaceID string, integrationID string) (int64, error)
+
+	// CancelExcluded cancels the queued emails of the players the rule blocks, over the whole
+	// queue and in one transaction, and answers the numbers (ReleasedWaiting stays empty). It is
+	// what a release that does not go through senderDomains.update does first.
+	CancelExcluded(ctx context.Context, workspaceID string, rules CancelOnReleaseRule) (SenderDomainReleaseCounts, error)
 
 	// PauseBySource marks all pending/failed entries for a source as paused.
 	// Processing entries are untouched (mid-send, will complete naturally).

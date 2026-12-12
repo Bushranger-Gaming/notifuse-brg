@@ -370,8 +370,12 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 		}
 		// 'failed' splits on the retry date, as GetSourceCounts splits it: a row that
 		// has been given up on carries none. Every other state — pending, paused,
-		// processing, failed with a retry — can still send, and sending is slow enough
-		// that there is no time cap on waiting for it.
+		// processing, failed with a retry, and cancelled (EmailQueueStatusCancelled, what a
+		// release turned the queued email of a player who self-excluded or was disabled
+		// into) — reads as still coming, and sending is slow enough that there is no time
+		// cap on waiting for it. That is wanted for cancelled: the journey of an excluded
+		// player stays parked here, on purpose, and no later email of the flow is queued
+		// for them.
 		live := entry.Status != domain.EmailQueueStatusFailed || entry.NextRetryAt != nil
 		if !live {
 			continue
@@ -793,12 +797,22 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	// be read, which the helper says its own way. The pick's usability below asks it
 	// after the route.
 	eligibility := e.poolSenderEligibility(ctx, params, emailProvider, integrationID, router, limited)
+	// The senders of a switched-off integration are left out of the pick as a held
+	// domain's are, and for the same reading of the route: the integration the route
+	// names says itself whether it may send now.
+	senderIntegrationOff := func(senderID string) bool {
+		route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
+		return routeErr == nil && !route.SendingEnabled
+	}
 	routeUsable := func(senderID string) bool {
 		route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
 		return routeErr == nil && !route.Blocked && (excludeAddress == "" || !sameAddress(route.Sender.Email, excludeAddress))
 	}
 	usable := func(senderID string) bool {
 		if !routeUsable(senderID) {
+			return false
+		}
+		if senderIntegrationOff(senderID) {
 			return false
 		}
 		answer, known := eligibility[senderID]
@@ -839,6 +853,15 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 				}
 				continue
 			}
+			// So is one skipped for its integration being switched off: the pool
+			// carrying on around a stopped provider is the point of the switch.
+			if senderIntegrationOff(senderID) {
+				if e.blockedSenderWarned.First(key + "/pool-integration-off/" + senderID) {
+					e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID})).
+						Warn("Sender of the sender pool cannot send now, its integration is switched off; skipping it and sharing its volume among the others")
+				}
+				continue
+			}
 			if e.blockedSenderWarned.First(key + "/pool-skipped/" + senderID) {
 				e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID})).
 					Warn("Sender of the sender pool cannot send marketing email, skipping it and sharing its volume among the others")
@@ -855,6 +878,26 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		// whose other senders are only held waits: it is not out of senders, and a
 		// content rejection's one retry is not spent on a send that cannot happen yet.
 		if domain.ResolveSenderPool(limited, routeUsable).LiveCount() > 0 {
+			// Which of the two waits it is says what would resume it: a sender whose
+			// integration is switched off names the switch, everything else names the
+			// domains.
+			anyOff := false
+			for _, entry := range limited.Senders {
+				if resolved.Has(entry.SenderID) || !routeUsable(entry.SenderID) {
+					continue
+				}
+				if senderIntegrationOff(entry.SenderID) {
+					anyOff = true
+					break
+				}
+			}
+			if anyOff {
+				if excludeAddress == "" && e.blockedSenderWarned.First(key+"/pool-integration-off") {
+					e.logger.WithFields(fields(map[string]interface{}{})).
+						Warn("No sender of the sender pool may send now, an integration it needs is switched off; the step waits and looks again later")
+				}
+				return "", "integration_off", nil
+			}
 			if excludeAddress == "" && e.blockedSenderWarned.First(key+"/pool-not-eligible") {
 				e.logger.WithFields(fields(map[string]interface{}{})).
 					Warn("No sender of the sender pool may send now, every domain is held or over its day cap; the step waits and looks again later")
