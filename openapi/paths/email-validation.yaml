@@ -71,7 +71,7 @@
               type: object
               properties:
                 configured: {type: boolean}
-                on: {type: boolean}
+                'on': {type: boolean}
                 reachable: {type: boolean}
                 reachable_error: {type: string}
                 reacher_version: {type: string}
@@ -407,7 +407,7 @@
     responses:
       '200': {description: Started again}
       '400': {description: The reason is shorter than 10 characters}
-      '403': {description: Not a workspace owner, or an API key}
+      '403': {description: 'Not a workspace owner, or an API key'}
       '409': {description: The lane is not stopped}
 
 components:

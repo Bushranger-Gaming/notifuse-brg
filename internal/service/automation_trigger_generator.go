@@ -229,6 +229,17 @@ func (g *AutomationTriggerGenerator) buildConditionGuard(automation *domain.Auto
 	return guard, fmt.Sprintf("EXPLAIN SELECT (%s)", probe), nil
 }
 
+// CompileConditions compiles a trigger's conditions into the boolean expression its function
+// evaluates, with every argument embedded and the contact's email read from emailRef. Empty
+// when there is nothing to evaluate. Used to apply a trigger's own conditions to people who
+// were never seen by the trigger.
+func (g *AutomationTriggerGenerator) CompileConditions(conditions *domain.TreeNode, emailRef string) (string, error) {
+	if conditions == nil {
+		return "", nil
+	}
+	return g.compileConditions(conditions, emailRef)
+}
+
 // compileConditions runs the shared segment compiler and embeds its arguments, which
 // neither a trigger WHEN clause nor a plpgsql body can supply as parameters.
 func (g *AutomationTriggerGenerator) compileConditions(conditions *domain.TreeNode, emailRef string) (string, error) {

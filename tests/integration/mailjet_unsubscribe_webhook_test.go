@@ -17,6 +17,7 @@ import (
 	"github.com/Notifuse/notifuse/config"
 	"github.com/Notifuse/notifuse/internal/app"
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/tests/testutil"
 	"github.com/google/uuid"
 	shortuuid "github.com/lithammer/shortuuid/v4"
@@ -416,8 +417,24 @@ func TestMailjetUnsubscribeWebhook(t *testing.T) {
 		assert.Zero(t, timelineKindCount(t, db, email, "list.unsubscribed", edgeList.ID))
 		assert.Equal(t, []string{"email.complained", "email.unsubscribed", "list.complained"}, queued(t, email))
 
-		// A complained contact cannot subscribe again
-		assert.Equal(t, domain.ContactListStatusComplained, subscribeAgain(t, email, edgeList.ID))
+		// A complained contact cannot subscribe again: the address check refuses the address, and
+		// the row stays as the complaint left it
+		raw := post(t, "/api/lists.subscribe", map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"contact":      map[string]interface{}{"email": email},
+			"list_ids":     []string{edgeList.ID},
+		})
+		var refused struct {
+			ContactLists []json.RawMessage `json:"contact_lists"`
+			Rejected     []struct {
+				ReasonCode string `json:"reason_code"`
+			} `json:"rejected"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &refused))
+		assert.Empty(t, refused.ContactLists)
+		if assert.Len(t, refused.Rejected, 1) {
+			assert.Equal(t, addresscheck.ReasonSuppressedComplaint, refused.Rejected[0].ReasonCode)
+		}
 		assert.Equal(t, &listRow{status: domain.ContactListStatusComplained}, rowOf(t, email, edgeList.ID))
 	})
 
