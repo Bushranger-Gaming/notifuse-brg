@@ -5,17 +5,25 @@ import type { EmailValidationDnsbl } from '../../services/api/emailValidation'
 // here is only what a check alone has: the groups of its results and the validator's status page.
 
 /** The groups the results table can be narrowed to. */
-export type RowFilter = 'all' | 'passed' | 'rejected' | 'leftAlone' | 'waiting' | 'cancelled'
+export type RowFilter = 'all' | 'passed' | 'notChecked' | 'rejected' | 'leftAlone' | 'waiting' | 'cancelled'
 
 /** The row states the server filters by for each group. An empty list is every row. */
 export const FILTER_STATES: Record<RowFilter, string[]> = {
   all: [],
-  passed: ['passed', 'approved'],
+  passed: ['passed'],
+  // The server keeps a not-checked address as passed: it is told apart by its result.
+  notChecked: [],
   rejected: ['rejected'],
   // Addresses the server left alone without checking: already contacts, or on the suppression list.
   leftAlone: ['skipped'],
   waiting: ['staged', 'waiting', 'retry'],
   cancelled: ['cancelled']
+}
+
+/** The results the server filters by, besides the states: a passed row is passed by a probe or an earlier delivery, a not-checked one by neither. */
+export const FILTER_RESULTS: Partial<Record<RowFilter, string[]>> = {
+  passed: ['safe', 'risky', 'delivered'],
+  notChecked: ['not_checked']
 }
 
 /** How a block list answered about the validator's server. "Can't tell" is never "not listed". */

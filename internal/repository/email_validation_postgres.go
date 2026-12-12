@@ -175,7 +175,8 @@ func (r *emailValidationRepository) stagingFacts(ctx context.Context, workspaceI
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT email, cause FROM email_suppressions WHERE email = ANY($1)`, pq.Array(emails))
+	rows, err := db.QueryContext(ctx, `SELECT email, CASE WHEN source LIKE '`+domain.EmailSuppressionSourceManualPrefix+`%' THEN '`+domain.EmailSuppressionSourceManualPrefix+`' ELSE cause END
+		FROM email_suppressions WHERE email = ANY($1)`, pq.Array(emails))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to look up the suppression list: %w", err)
 	}
@@ -934,6 +935,55 @@ func runningJobIDs(ctx context.Context, tx *sql.Tx, counterCondition string, sta
 	return ids, rows.Err()
 }
 
+// suppressedSourceOf is the source an upload's reject is remembered under on the block list: mail to
+// a mailbox that is full or does not exist bounces. "" is a reject that blocks nobody: one in doubt
+// (in_doubt), one without an answer, and every reject of the rules.
+func suppressedSourceOf(reasonCode string) string {
+	switch reasonCode {
+	case domain.EmailValidationReasonFullMailbox:
+		return domain.EmailSuppressionSourceFullMailbox
+	case domain.EmailValidationReasonInvalid:
+		return domain.EmailSuppressionSourceMailboxMissing
+	}
+	return ""
+}
+
+// suppressBouncingMailboxes remembers the addresses of an upload that mail would bounce from, with
+// the decision that rejects them: as a hard bounce, so an address that is a contact already also
+// leaves its lists. The source names the reason, so they can be found and released later. A check
+// of a list decides the same and blocks nobody.
+func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
+	bySource := map[string][]string{}
+	var all []string
+	var seenAt time.Time
+	for _, d := range decisions {
+		row, ok := claimed[d.RowID]
+		if !ok || row.JobKind != domain.EmailValidationJobUpload || d.State != domain.EmailValidationRowRejected || d.Stage != domain.EmailValidationStageProbe {
+			continue
+		}
+		if source := suppressedSourceOf(d.ReasonCode); source != "" {
+			email := strings.ToLower(row.Email)
+			bySource[source], all, seenAt = append(bySource[source], email), append(all, email), d.CheckedAt.UTC()
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	// All of them at once and in one order, before either source's own write.
+	if err := lockEmailAddresses(ctx, tx, all); err != nil {
+		return err
+	}
+	for _, source := range []string{domain.EmailSuppressionSourceFullMailbox, domain.EmailSuppressionSourceMailboxMissing} {
+		if len(bySource[source]) == 0 {
+			continue
+		}
+		if _, err := suppressEmails(ctx, tx, bySource[source], domain.ContactListStatusBounced, source, seenAt, time.Now().UTC()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
 // roll-up by exactly what changed. It runs inside the claiming transaction.
 func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string) error {
@@ -965,6 +1015,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			cancelledJobs[id] = true
 		}
 		_ = rows.Close()
+	}
+
+	if err := suppressBouncingMailboxes(ctx, tx, claimed, decisions); err != nil {
+		return err
 	}
 
 	for _, d := range decisions {
@@ -1860,8 +1914,9 @@ func snapshotErr(rows *sql.Rows) error { return rows.Err() }
 // were rejected as invalid. A real answer is what the checker said about the mailbox: safe or
 // risky (the row passed or was approved with that result) or invalid (the row was rejected with
 // reason code invalid and an empty result: that is how the worker writes a verdict). No answer,
-// unknown, a contact the database refuses (insert_failed) and an invalid in doubt (in_doubt) are
-// not answers. The predicate is the one of idx_email_validation_rows_answers.
+// unknown, a contact the database refuses (insert_failed), an invalid in doubt (in_doubt) and a
+// full mailbox (full_mailbox: few, and the index does not hold them) are not counted. The
+// predicate is the one of idx_email_validation_rows_answers.
 const answerWindowSQL = `
 	SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'rejected') FROM (
 		SELECT state FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'

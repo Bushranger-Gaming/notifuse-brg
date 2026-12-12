@@ -19110,10 +19110,6 @@ msgstr "{rowCount, plural, one {# Adresse gelesen} other {# Adressen gelesen}}"
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# Zeile} other {# Zeilen}}"
 
-#: src/components/import_validation/BeforeYouStart.tsx:203
-msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
-msgstr "{rowsAhead, plural, one {# Adresse eines früheren Imports wird zuerst geprüft.} other {# Adressen früherer Importe werden zuerst geprüft.}}"
-
 #: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
 msgstr "{running} laufen"
@@ -21150,10 +21146,6 @@ msgstr "Solange der Validator ausgeschaltet oder nicht eingerichtet ist, wird ni
 msgid "Nothing to check: {named}."
 msgstr "Nichts zu prüfen: {named}."
 
-#: src/components/import_validation/CheckView.tsx:250
-msgid "Passed and not checked"
-msgstr "Bestanden und nicht geprüft"
-
 #: src/components/import_validation/CheckView.tsx:281
 msgid "Second tries are not counted in it."
 msgstr "Zweite Versuche sind darin nicht enthalten."
@@ -21258,3 +21250,205 @@ msgstr "Letzter Versand fehlgeschlagen"
 #: src/components/settings/SendingHealth.tsx:58
 msgid "Sends are failing"
 msgstr "Versand schlägt fehl"
+
+#: src/components/import_validation/job/SlowProviders.tsx:31
+msgid "{minutes, plural, one {{name} is asked slowly: 1 check every minute.} other {{name} is asked slowly: 1 check every # minutes.}}"
+msgstr "{minutes, plural, one {{name} wird langsam abgefragt: 1 Prüfung pro Minute.} other {{name} wird langsam abgefragt: 1 Prüfung alle # Minuten.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:35
+msgid "{name} is asked slowly: 1 check every {seconds} seconds."
+msgstr "{name} wird langsam abgefragt: 1 Prüfung alle {seconds} Sekunden."
+
+#: src/components/integrations/ProviderChoices.tsx:57
+msgid "{people, plural, one {# person is waiting for their check.} other {# people are waiting for their check.}}"
+msgstr "{people, plural, one {# Person wartet auf ihre Prüfung.} other {# Personen warten auf ihre Prüfung.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:70
+msgid "{people, plural, one {# person is waiting. Choose Check and they are checked in the order of the file.} other {# people are waiting. Choose Check and they are checked in the order of the file.}}"
+msgstr "{people, plural, one {# Person wartet. Wählen Sie „Prüfen“, dann wird sie in der Reihenfolge der Datei geprüft.} other {# Personen warten. Wählen Sie „Prüfen“, dann werden sie in der Reihenfolge der Datei geprüft.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:138
+msgid "{people, plural, one {# person is waiting.} other {# people are waiting.}}"
+msgstr "{people, plural, one {# Person wartet.} other {# Personen warten.}}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:70
+msgid "{people, plural, one {# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so an email to this person can bounce.} other {# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.}}"
+msgstr "{people, plural, one {# wartende Person wird etwa fünf Minuten nach dem Ausschalten ohne Prüfung hinzugefügt. Personen in einem pausierten Upload werden hinzugefügt, sobald Sie ihn fortsetzen. Danach wird niemand mehr geprüft, deshalb kann eine E-Mail an diese Person unzustellbar sein.} other {# wartende Personen werden etwa fünf Minuten nach dem Ausschalten ohne Prüfung hinzugefügt. Personen in einem pausierten Upload werden hinzugefügt, sobald Sie ihn fortsetzen. Danach wird niemand mehr geprüft, deshalb können E-Mails an einige von ihnen unzustellbar sein.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:151
+msgid "{people, plural, one {Switching {name} off adds # waiting person without a check} other {Switching {name} off adds # waiting people without a check}}"
+msgstr "{people, plural, one {Wenn Sie {name} ausschalten, wird # wartende Person ohne Prüfung hinzugefügt} other {Wenn Sie {name} ausschalten, werden # wartende Personen ohne Prüfung hinzugefügt}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:192
+msgid "{rowsAhead, plural, one {# person of an earlier import is still waiting. People at the same provider are checked in that order.} other {# people of earlier imports are still waiting. People at the same provider are checked in that order.}}"
+msgstr "{rowsAhead, plural, one {# Person eines früheren Imports wartet noch. Personen beim selben Anbieter werden in dieser Reihenfolge geprüft.} other {# Personen früherer Importe warten noch. Personen beim selben Anbieter werden in dieser Reihenfolge geprüft.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:36
+msgid "{waiting, plural, one {# person is waiting for it.} other {# people are waiting for it.}}"
+msgstr "{waiting, plural, one {# Person wartet darauf.} other {# Personen warten darauf.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:141
+msgid "A workspace owner can start them again on the page of the import."
+msgstr "Ein Arbeitsbereich-Inhaber kann sie auf der Seite des Imports wieder starten."
+
+#: src/components/integrations/ProviderChoices.tsx:54
+msgid "Addresses are checked before anyone is added."
+msgstr "Adressen werden geprüft, bevor jemand hinzugefügt wird."
+
+#: src/components/integrations/ProviderChoices.tsx:46
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Check"
+msgstr "Prüfen"
+
+#: src/components/integrations/ProviderChoices.tsx:179
+msgid "Choose Pause if you only want to stop asking {name}. Then everybody waits."
+msgstr "Wählen Sie „Pausieren“, wenn Sie nur aufhören möchten, {name} abzufragen. Dann warten alle."
+
+#: src/components/integrations/ProviderChoices.tsx:171
+#: src/components/integrations/ProviderOffQuestion.tsx:67
+msgid "Counting the waiting people…"
+msgstr "Wartende Personen werden gezählt…"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:75
+msgid "If you only want to stop asking {name}, pause it. Then everybody waits and nobody is added."
+msgstr "Wenn Sie nur aufhören möchten, {name} abzufragen, pausieren Sie es. Dann warten alle und niemand wird hinzugefügt."
+
+#: src/components/integrations/ProviderChoices.tsx:67
+msgid "Nobody is checked and nobody is added."
+msgstr "Niemand wird geprüft und niemand wird hinzugefügt."
+
+#: src/components/integrations/ProviderChoices.tsx:65
+msgid "Nobody is checked and nobody is added. They wait until you choose Off."
+msgstr "Niemand wird geprüft und niemand wird hinzugefügt. Sie warten, bis Sie „Aus“ wählen."
+
+#: src/components/integrations/ProviderChoices.tsx:48
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Off"
+msgstr "Aus"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:210
+#: src/components/integrations/ProviderChoices.tsx:204
+msgid "Only workspace owners can change this."
+msgstr "Nur Arbeitsbereich-Inhaber können das ändern."
+
+#: src/components/integrations/ProviderChoices.tsx:43
+msgid "Outlook, Hotmail, Live, MSN and other domains with Microsoft mail"
+msgstr "Outlook, Hotmail, Live, MSN und weitere Domains mit Microsoft-Mail"
+
+#: src/components/integrations/ProviderChoices.tsx:165
+#: src/components/integrations/ProviderOffQuestion.tsx:53
+msgid "Pause instead"
+msgstr "Stattdessen pausieren"
+
+#: src/components/integrations/ProviderChoices.tsx:78
+msgid "People are added without a check, and are not checked later."
+msgstr "Personen werden ohne Prüfung hinzugefügt und später nicht mehr geprüft."
+
+#: src/components/integrations/ProviderChoices.tsx:201
+msgid "Providers"
+msgstr "Anbieter"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:79
+msgid "Set back to Check within five minutes, and the people still waiting are checked after all."
+msgstr "Stellen Sie innerhalb von fünf Minuten wieder auf „Prüfen“, dann werden die noch wartenden Personen doch noch geprüft."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:78
+msgid "Set back to Pause within five minutes, and the people still waiting are not added."
+msgstr "Stellen Sie innerhalb von fünf Minuten wieder auf „Pausieren“, dann werden die noch wartenden Personen nicht hinzugefügt."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:50
+msgid "Switch {names} off"
+msgstr "{names} ausschalten"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:40
+msgid "Switch {names} off?"
+msgstr "{names} ausschalten?"
+
+#: src/components/integrations/ProviderChoices.tsx:150
+msgid "Switching {name} off adds the waiting people without a check"
+msgstr "Wenn Sie {name} ausschalten, werden die wartenden Personen ohne Prüfung hinzugefügt"
+
+#: src/components/integrations/ProviderChoices.tsx:176
+msgid "They are added about five minutes after you save, and are not checked later. People in a paused upload are added once you resume it."
+msgstr "Sie werden etwa fünf Minuten nach dem Speichern hinzugefügt und später nicht mehr geprüft. Personen in einem pausierten Upload werden hinzugefügt, sobald Sie ihn fortsetzen."
+
+#: src/components/integrations/ProviderChoices.tsx:135
+msgid "They stopped themselves on {since} ({timezone}), because too many checks got no answer."
+msgstr "Sie haben sich am {since} ({timezone}) selbst angehalten, weil zu viele Prüfungen keine Antwort bekamen."
+
+#: src/components/integrations/ProviderChoices.tsx:136
+msgid "They stopped themselves, because too many checks got no answer."
+msgstr "Sie haben sich selbst angehalten, weil zu viele Prüfungen keine Antwort bekamen."
+
+#: src/components/integrations/ProviderChoices.tsx:173
+msgid "We couldn't read how many people are waiting, so we can't show the number."
+msgstr "Wir konnten nicht lesen, wie viele Personen warten, deshalb können wir die Zahl nicht anzeigen."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:69
+msgid "We couldn't read how many people are waiting. All of them are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce."
+msgstr "Wir konnten nicht lesen, wie viele Personen warten. Alle werden etwa fünf Minuten nach dem Ausschalten ohne Prüfung hinzugefügt. Personen in einem pausierten Upload werden hinzugefügt, sobald Sie ihn fortsetzen. Danach wird niemand mehr geprüft, deshalb können E-Mails an einige von ihnen unzustellbar sein."
+
+#: src/components/integrations/ProviderChoices.tsx:203
+msgid "What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked."
+msgstr "Was mit Microsoft- und Yahoo-Adressen in einem Upload geschieht. Die anderen Anbieter werden immer geprüft."
+
+#: src/components/integrations/ProviderChoices.tsx:80
+msgid "Yahoo says yes to every address, so a check tells us nothing."
+msgstr "Yahoo antwortet bei jeder Adresse mit Ja, deshalb sagt eine Prüfung nichts aus."
+
+#: src/components/integrations/ProviderChoices.tsx:42
+msgid "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
+msgstr "Yahoo, Ymail, Rocketmail und weitere Domains mit Yahoo-Mail"
+
+#: src/components/import_validation/job/PausedProviders.tsx:29
+msgid "{people, plural, one {{name} is paused: # person of this check waits.} other {{name} is paused: # people of this check wait.}}"
+msgstr "{people, plural, one {{name} ist pausiert: # Person dieser Prüfung wartet.} other {{name} ist pausiert: # Personen dieser Prüfung warten.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:33
+msgid "{people, plural, one {{name} is paused: # person waits.} other {{name} is paused: # people wait.}}"
+msgstr "{people, plural, one {{name} ist pausiert: # Person wartet.} other {{name} ist pausiert: # Personen warten.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:25
+msgid "A workspace owner can set it back to Check in the Email validation settings."
+msgstr "Ein Arbeitsbereich-Inhaber kann es in den Einstellungen der E-Mail-Validierung wieder auf „Prüfen“ stellen."
+
+#: src/components/import_validation/job/PausedProviders.tsx:26
+msgid "They wait until a workspace owner chooses Off in the Email validation settings."
+msgstr "Sie warten, bis ein Arbeitsbereich-Inhaber in den Einstellungen der E-Mail-Validierung „Aus“ wählt."
+
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting: provider paused"
+msgstr "Wartet: Anbieter pausiert"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {Kein eigenes Tempo: bis zu # Prüfung pro Minute.} other {Kein eigenes Tempo: bis zu # Prüfungen pro Minute.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1 Prüfung pro Minute} other {1 Prüfung alle # Minuten}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {# wartende Person braucht bei diesem Tempo etwa {taken}.} other {# wartende Personen brauchen bei diesem Tempo etwa {taken}.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "1 Prüfung alle <0/> Minuten"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Minuten zwischen zwei Prüfungen bei Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:194
+msgid "Choose Pause if they should wait instead. Then nobody is added."
+msgstr "Wählen Sie „Pausieren“, wenn sie stattdessen warten sollen. Dann wird niemand hinzugefügt."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:54
+msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+msgstr "Wenn sie stattdessen warten sollen, pausieren Sie {names}. Dann warten alle und niemand wird hinzugefügt."
+
+#: src/components/integrations/MicrosoftPace.tsx:75
+msgid "Microsoft stopped answering at a faster pace on 12 December."
+msgstr "Microsoft hat am 12. Dezember bei einem schnelleren Tempo nicht mehr geantwortet."

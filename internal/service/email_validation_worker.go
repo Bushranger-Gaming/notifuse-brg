@@ -541,24 +541,25 @@ func (w *EmailValidationWorker) insertStage(ctx context.Context, workspaceID str
 	})
 }
 
-// riskyReason is the caveat a risky pass is stored with (the contact's email_check_reason).
-func riskyReason(res reacher.Result) string {
-	has := func(sub string) bool {
-		for _, s := range res.SubReasons {
-			if s == sub {
-				return true
-			}
+// hasSubReason reports whether the checker named this sub-reason.
+func hasSubReason(res reacher.Result, sub string) bool {
+	for _, s := range res.SubReasons {
+		if s == sub {
+			return true
 		}
-		return false
 	}
+	return false
+}
+
+// riskyReason is the caveat a risky pass is stored with (the contact's email_check_reason). A full
+// mailbox is none: it is rejected.
+func riskyReason(res reacher.Result) string {
 	switch {
-	case has(reacher.SubCatchAll):
+	case hasSubReason(res, reacher.SubCatchAll):
 		return "catch_all"
-	case has(reacher.SubFullInbox):
-		return "full_inbox"
-	case has(reacher.SubRole):
+	case hasSubReason(res, reacher.SubRole):
 		return "role"
-	case has(reacher.SubDisposable):
+	case hasSubReason(res, reacher.SubDisposable):
 		return "disposable"
 	}
 	return addresscheck.ReasonMailboxUnknown
@@ -875,6 +876,12 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		}
 		d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultSafe
 	case reacher.OutcomeRisky:
+		if hasSubReason(res, reacher.SubFullInbox) {
+			// Also on a server that accepts every address: "full" is said about this mailbox. The
+			// trust guard is not asked: it is there for the checker's "does not exist".
+			d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonFullMailbox, "The mailbox is full"
+			break
+		}
 		d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultRisky, riskyReason(res)
 		d.Reason = "Passed with a caveat: " + strings.ReplaceAll(d.ReasonCode, "_", " ")
 	case reacher.OutcomeInvalid:

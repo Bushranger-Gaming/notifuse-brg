@@ -95,6 +95,14 @@ const (
 	EmailSuppressionCauseComplained = "complained"
 )
 
+// Sources of the addresses the mailbox check of an upload put on the block list, as stored in
+// email_suppressions.source, and the beginning of the source of those a person blocked.
+const (
+	EmailSuppressionSourceFullMailbox    = "full_mailbox"
+	EmailSuppressionSourceMailboxMissing = "mailbox_missing"
+	EmailSuppressionSourceManualPrefix   = "manual"
+)
+
 // EmailSuppression is an address that bounced or complained. It belongs to no contact: it is
 // kept after the contact is deleted, and blocks a contact created later under the same address.
 type EmailSuppression struct {

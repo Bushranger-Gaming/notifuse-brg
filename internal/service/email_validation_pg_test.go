@@ -306,6 +306,11 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			_, _ = w.Write(invalidAsked)
 		case strings.HasPrefix(local, "unknown"):
 			_, _ = w.Write(unknown)
+		case strings.HasPrefix(local, "full"):
+			w.Write(evReply(t, "risky", func(v map[string]any) {
+				v["smtp"].(map[string]any)["has_full_inbox"] = true
+				v["smtp"].(map[string]any)["is_catch_all"] = strings.HasPrefix(local, "fullcatchall")
+			}))
 		case strings.HasPrefix(local, "noanswer"), strings.HasPrefix(local, "msnoanswer"):
 			// Cloudflare cut this address's check while the probe waited on its mail server.
 			w.WriteHeader(524)
