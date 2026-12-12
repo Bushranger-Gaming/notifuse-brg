@@ -162,7 +162,7 @@ beforeEach(() => {
   // 12:00 on the 12th of December in Brisbane; only the clock is faked, never the timers.
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-12T02:00:00Z'))
-  rules.current = {}
+  rules.current = { sending_day_reset_utc: '00:00' }
 })
 
 afterEach(() => {

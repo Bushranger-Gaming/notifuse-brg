@@ -604,7 +604,7 @@ export interface SendingRules {
   signup_alert: SignupAlertRule
   auto_slowdown: AutoSlowdownRule
   default_integration_throttle: DefaultIntegrationThrottle
-  /** The moment the sending day turns, "HH:MM" in UTC, never the workspace's zone. Absent means "00:00". */
+  /** The moment the sending day turns, "HH:MM" in UTC, never the workspace's zone. "22:00" unless somebody changed it. */
   sending_day_reset_utc?: string
   /** A saved change of that moment that has not taken over yet: the server's record, read only. */
   sending_day_reset_change?: { previous_utc: string; effective_from: string }

@@ -29,6 +29,7 @@ import {
   isPercentIn,
   isStoppedToday,
   isWholeFrom,
+  sendingDayOf,
   sendingDayStart,
   stepRows,
   stopsSummary,
@@ -704,8 +705,8 @@ function BounceStopCard({ view, timezone, canManage, members, sendingDay }: Warm
   )
 }
 
-/** The server's default, for the days' dates while the rules cannot be read: the day turns at midnight UTC. */
-const DEFAULT_SENDING_DAY: SendingDay = { offset: 0 }
+/** The server's default, for the days' dates while the rules cannot be read. */
+const DEFAULT_SENDING_DAY: SendingDay = sendingDayOf({})
 
 function HistoryCard({
   view,

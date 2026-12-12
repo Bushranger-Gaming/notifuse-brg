@@ -163,10 +163,13 @@ export function cityOf(timezone: string): string {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** "22:00" as the milliseconds after midnight UTC; a missing or unreadable value is midnight, as on the server. */
+/** The turn of a sending day nobody has changed: 22:00 UTC, 08:00 in Brisbane (internal/domain/sending_day.go). */
+const DEFAULT_RESET = 22 * 60 * 60 * 1000
+
+/** "22:00" as the milliseconds after midnight UTC; a missing or unreadable value is the default, as on the server. */
 const resetOffset = (value: string | undefined): number => {
   const parts = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value ?? '')
-  return parts ? (Number(parts[1]) * 60 + Number(parts[2])) * 60 * 1000 : 0
+  return parts ? (Number(parts[1]) * 60 + Number(parts[2])) * 60 * 1000 : DEFAULT_RESET
 }
 
 const utcDate = (at: number): string => new Date(at).toISOString().slice(0, 10)

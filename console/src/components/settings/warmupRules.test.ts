@@ -40,8 +40,8 @@ const day = (date: string, sent: number, extra: Partial<SenderHistoryDay> = {}):
   ...extra
 })
 
-/** The server's default: the day turns at midnight UTC. */
-const UTC_DAY = sendingDayOf({})
+/** A workspace whose day turns at midnight UTC. */
+const UTC_DAY = sendingDayOf({ sending_day_reset_utc: '00:00' })
 
 describe('the scale', () => {
   it('ends on the largest last day of its steps, never a constant', () => {
@@ -211,13 +211,13 @@ describe('the sending day', () => {
     })
   })
 
-  it('starts at 00:00 UTC when the rules name no time, or one nobody can read', () => {
+  it('starts at 22:00 UTC when the rules name no time, or one nobody can read', () => {
     const at = new Date('2026-12-12T03:00:00Z')
     for (const rules of [{}, { sending_day_reset_utc: '25:00' }]) {
       expect(sendingDayStart('Australia/Brisbane', sendingDayOf(rules), at)).toEqual({
-        time: '10:00',
+        time: '08:00',
         city: 'Brisbane',
-        utc: '00:00'
+        utc: '22:00'
       })
     }
   })
