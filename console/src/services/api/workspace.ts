@@ -300,6 +300,36 @@ export interface FirecrawlSettings {
 }
 
 /**
+ * Settings of one provider group of the email validation integration, under
+ * `groups.<gmail|apple|microsoft|yahoo|other>`. A group or a field left out keeps what is stored.
+ */
+export interface EmailValidationGroupSettings {
+  /**
+   * How the group is asked: off, smtp or browser. Only microsoft may be off or browser (it ships
+   * off); yahoo only has off - a save that names smtp or browser for it is refused.
+   */
+  method?: 'off' | 'smtp' | 'browser'
+  /** The most checks of this group started in a minute; 0 or absent means the default (2). */
+  pace_per_minute?: number
+  /**
+   * True stops the group's checks without deciding its people: they wait, asked nothing, whatever
+   * the method says, and unpausing goes on where it stopped. Paused wins over off: with the method
+   * off AND the group paused nobody is added as not checked either. Absent means false; a save
+   * that leaves it out keeps the stored value, and false sent is kept as sent.
+   */
+  paused?: boolean
+  /** Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft). */
+  safe_proves_mailbox?: boolean
+  /** What a real unknown of the group leads to after its one retry. */
+  unknown_policy?: 'reject_after_retry' | 'not_checked'
+  /**
+   * What the probe's headless trouble leads to after its one retry, once the checker is proven
+   * good: no_answer (the default) or not_checked.
+   */
+  unknown_page_policy?: 'no_answer' | 'not_checked'
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -329,6 +359,8 @@ export interface EmailValidationSettings {
   typo_suggestions?: boolean
   /** Disposable-domain check of the rules stage; absent means on. */
   disposable_check?: boolean
+  /** Settings per provider group (gmail, apple, microsoft, yahoo, other); a group left out keeps what is stored. */
+  groups?: Record<string, EmailValidationGroupSettings>
 }
 
 /**
