@@ -664,6 +664,7 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		"warmup_min_use_pct":        record.WarmupMinUsePct,
 		"warmup_cap":                record.WarmupCap,
 		"feedback_source":           record.FeedbackSource,
+		"provider_shares":           record.ProviderShares,
 		"bounce_stop_enabled":       record.BounceStopEnabled,
 		"bounce_stop_reason":        record.BounceStopReason,
 		"bounce_stop_changed_by":    record.BounceStopChangedBy,

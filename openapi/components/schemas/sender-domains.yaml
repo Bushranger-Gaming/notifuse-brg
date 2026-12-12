@@ -116,6 +116,21 @@ SenderDomain:
       type: string
       enum: [delivery_events, message_history]
       description: "Where the day's deferrals and block codes are read from when the warm-up judges it. `delivery_events` (also when absent): the workspace's own delivery events, which the providers' webhooks and `messages.ingestDeliveryEvents` fill, whichever provider sent. `message_history`: our own failed sends; a person chooses it, for they show no provider's deferrals. A day with sends and not one delivery event is held: no news is not a clean day."
+    provider_shares:
+      type: object
+      description: |
+        The domain's own share of its day, per destination group, in percent: the most of the day's sends one receiving provider may take
+        while the domain's warm-up is on. Each 0 to 100, known groups only; a group it does not name takes the integration's own ratio —
+        its per-destination limit over the window's total, when its throttle is enabled, valid and per destination, otherwise no limit.
+        `null` (the same as an empty object) is every group taking the integration's ratio; 100 is no limit and 0 is nothing. The share is
+        counted once across every integration the domain sends from, beside the domain's own day and pacing window; a slowdown still
+        applies on top. Domains that are not warming are not held to it.
+      additionalProperties:
+        type: integer
+        minimum: 0
+        maximum: 100
+      example:
+        microsoft: 40
     bounce_stop_enabled:
       type: boolean
       nullable: true
@@ -458,6 +473,16 @@ UpdateSenderDomainRequest:
     feedback_source:
       type: string
       enum: [delivery_events, message_history]
+    provider_shares:
+      type: object
+      nullable: true
+      additionalProperties:
+        type: integer
+        minimum: 0
+        maximum: 100
+      description: "The domain's own shares of its day per destination group. Left out, nothing changes; `null` (or an empty object) takes every group back to the integration's own ratio; an object names the shares. Known groups only (`gmail`, `microsoft`, `yahoo`, `apple`, `other`), each 0 to 100."
+      example:
+        microsoft: 40
     bounce_stop_enabled:
       type: boolean
       description: "`true` or `false`: the domain's own word on the 5% stop. Switching it off for a domain the stop applied to (true, or null under a workspace that stops all) needs `bounce_stop_reason`."

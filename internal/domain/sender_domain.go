@@ -116,6 +116,16 @@ type SenderDomain struct {
 	// DailyCap is the most emails the domain may send in any sliding
 	// SenderDomainCapWindow. Zero stops its mail until the cap is raised.
 	DailyCap int `json:"daily_cap"`
+	// ProviderShares is the domain's own share of its day, per destination group, in
+	// percent: the most of the day's sends one receiving provider may take while the
+	// domain's warm-up is on. Each 0 to 100, known groups only; a group it does not
+	// name takes the integration's own ratio — its per-destination limit over the
+	// window's total, when its throttle is enabled, valid and per destination; otherwise
+	// no limit. NULL (nil), the same as an empty object, is every group taking the
+	// integration's ratio; 100 is no limit and 0 is nothing. The share is one number for
+	// the domain, counted once across every integration it sends from; a slowdown still
+	// applies on top. Domains that are not warming are not held to it.
+	ProviderShares map[DestinationGroup]int `json:"provider_shares,omitempty"`
 	// WarmupDay is which day of the ramp the domain is on, from 1.
 	WarmupDay *int `json:"warmup_day,omitempty"`
 	// WarmupStatus is one of SenderWarmupStatuses.
@@ -434,6 +444,37 @@ func (r *SenderDomain) WarmupOn() bool {
 	return false
 }
 
+// SettableProviderShares is the provider_shares field of senderDomains.update: it tells a
+// request that leaves the field out (nothing changes) from one that names it — null, back
+// to the integration's own ratio for every group, or an object naming shares. Only its
+// UnmarshalJSON can tell the two apart: a field that is not in the body is never unmarshalled.
+type SettableProviderShares struct {
+	// Named says the field was in the request at all.
+	Named bool
+	// Shares is the object named: nil for null, and a group-to-percent map for an
+	// object (an empty one names no group, the same as null).
+	Shares map[DestinationGroup]int
+}
+
+// UnmarshalJSON reads the field as the request carries it: "null" is named-and-nil, an
+// object is named-and-mapped, and a body without the field never calls this at all.
+func (s *SettableProviderShares) UnmarshalJSON(data []byte) error {
+	s.Named = true
+	if string(data) == "null" {
+		s.Shares = nil
+		return nil
+	}
+	var shares map[string]int
+	if err := json.Unmarshal(data, &shares); err != nil {
+		return fmt.Errorf("provider_shares: %w", err)
+	}
+	s.Shares = make(map[DestinationGroup]int, len(shares))
+	for group, pct := range shares {
+		s.Shares[DestinationGroup(group)] = pct
+	}
+	return nil
+}
+
 // UpdateSenderDomainRequest writes one sender domain's editable fields. A field left out
 // is left as it is; the blocklist fields and vendor_info are written only by an API key
 // (the blocklist check and the sync), never from the console.
@@ -460,6 +501,11 @@ type UpdateSenderDomainRequest struct {
 	WarmupMinUsePct        *float64     `json:"warmup_min_use_pct,omitempty"`
 	WarmupCap              *float64     `json:"warmup_cap,omitempty"`
 	FeedbackSource         *string      `json:"feedback_source,omitempty"`
+
+	// ProviderShares writes the domain's own shares of its day per destination group
+	// (SettableProviderShares): left out, nothing changes; null or an empty object,
+	// back to the integration's own ratio for every group; an object, the shares named.
+	ProviderShares SettableProviderShares `json:"provider_shares,omitempty"`
 	BounceStopEnabled      *bool        `json:"bounce_stop_enabled,omitempty"`
 	BounceStopThresholdPct *float64     `json:"bounce_stop_threshold_pct,omitempty"`
 	// BounceStopReason says why the stop is switched off for a domain it applied to: required
@@ -566,6 +612,16 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.FeedbackSource != nil && !knownSenderFeedbackSource(*r.FeedbackSource) {
 		return fmt.Errorf("feedback_source must be one of %s", strings.Join(SenderFeedbackSources, ", "))
 	}
+	if r.ProviderShares.Named {
+		for group, pct := range r.ProviderShares.Shares {
+			if !group.IsValid() {
+				return fmt.Errorf("provider_shares names an unknown group %q: use gmail, microsoft, yahoo, apple or other", group)
+			}
+			if pct < 0 || pct > 100 {
+				return fmt.Errorf("provider_shares for %s must be between 0 and 100", group)
+			}
+		}
+	}
 	if r.WarmupStatus != nil && !knownSenderWarmupStatus(*r.WarmupStatus) {
 		return fmt.Errorf("warmup_status must be one of %s", strings.Join(SenderWarmupStatuses, ", "))
 	}
@@ -635,6 +691,7 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.WarmupMinUsePct = existing.WarmupMinUsePct
 		record.WarmupCap = existing.WarmupCap
 		record.FeedbackSource = existing.FeedbackSource
+		record.ProviderShares = existing.ProviderShares
 		record.BounceStopEnabled = existing.BounceStopEnabled
 		record.BounceStopReason = existing.BounceStopReason
 		record.BounceStopChangedBy = existing.BounceStopChangedBy
@@ -684,6 +741,11 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	}
 	if r.FeedbackSource != nil {
 		record.FeedbackSource = r.FeedbackSource
+	}
+	if r.ProviderShares.Named {
+		// Nil is null: back to the integration's own ratio for every group. An empty
+		// object says the same thing, and is stored as the empty object.
+		record.ProviderShares = r.ProviderShares.Shares
 	}
 	if r.BounceStopEnabled != nil {
 		value := *r.BounceStopEnabled

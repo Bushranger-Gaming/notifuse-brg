@@ -30,7 +30,7 @@ const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmu
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
 	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
 	warmup_enabled, warmup_start_cap, warmup_steps, warmup_bad_day_cut_pct, warmup_min_use_pct,
-	warmup_cap, feedback_source,
+	warmup_cap, feedback_source, provider_shares,
 	bounce_stop_enabled, bounce_stop_threshold_pct, bounce_stop_today_rate, bounce_stop_at,
 	bounce_stop_reason, bounce_stop_changed_by, bounce_stop_changed_at,
 	updated_at, updated_by`
@@ -57,7 +57,7 @@ func scanSenderDomainExtra(scanner interface {
 	// cannot land in a json.RawMessage or a slice. The steps that cannot be read fall back
 	// to the defaults in the domain's own accessors, so a bad document never stops a
 	// domain's growth.
-	var vendorInfo, steps []byte
+	var vendorInfo, steps, providerShares []byte
 	destinations := []interface{}{
 		&record.Domain,
 		&record.DailyCap,
@@ -82,6 +82,7 @@ func scanSenderDomainExtra(scanner interface {
 		&record.WarmupMinUsePct,
 		&record.WarmupCap,
 		&record.FeedbackSource,
+		&providerShares,
 		&record.BounceStopEnabled,
 		&record.BounceStopThresholdPct,
 		&record.BounceStopTodayRate,
@@ -105,6 +106,11 @@ func scanSenderDomainExtra(scanner interface {
 	if len(steps) > 0 {
 		if err := json.Unmarshal(steps, &record.WarmupSteps); err != nil {
 			return nil, fmt.Errorf("failed to read the warm-up steps: %w", err)
+		}
+	}
+	if len(providerShares) > 0 {
+		if err := json.Unmarshal(providerShares, &record.ProviderShares); err != nil {
+			return nil, fmt.Errorf("failed to read the provider shares: %w", err)
 		}
 	}
 	record.VendorInfo = json.RawMessage(vendorInfo)
@@ -216,7 +222,7 @@ func lockSenderDomain(ctx context.Context, tx sqlTx, name string) (*domain.Sende
 // by the blocklist verdict it names — a listing holds the domain, a delisting releases
 // the hold the listing made — and the second is a change to columns the request never
 // named.
-func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain, stepsJSON []byte) (columns []string, values []interface{}) {
+func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain, stepsJSON, sharesJSON []byte) (columns []string, values []interface{}) {
 	set := func(column string, value interface{}) {
 		columns = append(columns, column)
 		values = append(values, value)
@@ -278,6 +284,15 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 	}
 	if req.FeedbackSource != nil {
 		set("feedback_source", *req.FeedbackSource)
+	}
+	if req.ProviderShares.Named && req.ProviderShares.Shares != nil {
+		// The object is the shares named, encoded by Patch where an error can leave the
+		// write undone.
+		set("provider_shares", sharesJSON)
+	}
+	if req.ProviderShares.Named && req.ProviderShares.Shares == nil {
+		// null: back to the integration's own ratio for every group.
+		set("provider_shares", nil)
 	}
 	if req.BounceStopEnabled != nil {
 		// The word, and who, when and why it changed, are the candidate's: a request that
@@ -418,9 +433,9 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		return before, &candidate, release, nil
 	}
 
-	// The growth scale a request names is encoded here, where an error can leave the whole
-	// write undone; the columns below only carry bytes.
-	var stepsJSON []byte
+	// The growth scale a request names, and the provider shares, are encoded here, where an
+	// error can leave the whole write undone; the columns below only carry bytes.
+	var stepsJSON, sharesJSON []byte
 	if req.WarmupSteps != nil {
 		encoded, err := json.Marshal(req.WarmupSteps)
 		if err != nil {
@@ -428,8 +443,15 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		}
 		stepsJSON = encoded
 	}
+	if req.ProviderShares.Named && req.ProviderShares.Shares != nil {
+		encoded, err := json.Marshal(req.ProviderShares.Shares)
+		if err != nil {
+			return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to encode the provider shares: %w", err)
+		}
+		sharesJSON = encoded
+	}
 
-	columns, values := patchedColumns(req, &candidate, stepsJSON)
+	columns, values := patchedColumns(req, &candidate, stepsJSON, sharesJSON)
 	args := []interface{}{name}
 	assignments := make([]string, 0, len(columns)+2)
 	for i, column := range columns {

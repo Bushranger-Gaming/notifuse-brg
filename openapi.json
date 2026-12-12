@@ -16306,6 +16306,18 @@
           "updated_by": {
             "type": "string",
             "description": "The user or API key that wrote the record last; `migration` for a seeded one."
+          },
+          "provider_shares": {
+            "type": "object",
+            "description": "The domain's own share of its day, per destination group, in percent: the most of the day's sends one receiving provider may take\nwhile the domain's warm-up is on. Each 0 to 100, known groups only; a group it does not name takes the integration's own ratio —\nits per-destination limit over the window's total, when its throttle is enabled, valid and per destination, otherwise no limit.\n`null` (the same as an empty object) is every group taking the integration's ratio; 100 is no limit and 0 is nothing. The share is\ncounted once across every integration the domain sends from, beside the domain's own day and pacing window; a slowdown still\napplies on top. Domains that are not warming are not held to it.\n",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "example": {
+              "microsoft": 40
+            }
           }
         }
       },
@@ -16766,6 +16778,19 @@
           "preview": {
             "type": "boolean",
             "description": "Ask what a release would do, not do it: the same numbers a release answers under `release` are\nreturned and nothing is written — not the record, not the cancelling, not an audit row. A request\nthat is not a release answers zeroes.\n"
+          },
+          "provider_shares": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "The domain's own shares of its day per destination group. Left out, nothing changes; `null` (or an empty object) takes every group back to the integration's own ratio; an object names the shares. Known groups only (`gmail`, `microsoft`, `yahoo`, `apple`, `other`), each 0 to 100.",
+            "example": {
+              "microsoft": 40
+            }
           }
         }
       },
