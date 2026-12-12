@@ -21155,3 +21155,74 @@ msgstr "すでにインポートに含まれている{alreadyText}件は除外�
 #: src/components/import_validation/DuplicateNotices.tsx:43
 msgid "The address is already in an import"
 msgstr "このアドレスはすでにインポートに含まれています"
+
+#. placeholder {0}: row.count
+#: src/components/settings/SendingHealth.tsx:54
+msgid "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+msgstr "{0, plural, other {1 時間に # 件のエラー}}"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "{at} · {errors}"
+msgstr "{at} · {errors}"
+
+#: src/components/settings/EmailSendingTable.tsx:425
+msgid "{withErrors} with an error"
+msgstr "エラーあり {withErrors} 件"
+
+#: src/components/settings/SendingHealth.tsx:145
+msgid "Bounces"
+msgstr "バウンス"
+
+#: src/components/settings/SendingHealth.tsx:157
+msgid "Counted since the server last started, {started}."
+msgstr "サーバーの最終起動（{started}）以降の集計です。"
+
+#: src/components/settings/SendingHealth.tsx:133
+msgid "Emails waiting"
+msgstr "待機中のメール"
+
+#: src/components/settings/SendingHealth.tsx:130
+msgid "Errors in the last hour"
+msgstr "直近 1 時間のエラー"
+
+#: src/components/settings/SendingHealth.tsx:128
+msgid "Last send"
+msgstr "最終送信"
+
+#: src/components/settings/SendingHealth.tsx:80
+#: src/components/settings/SendingHealth.tsx:98
+msgid "last send {at}"
+msgstr "最終送信 {at}"
+
+#: src/components/settings/SendingHealth.tsx:80
+msgid "no sends since {since}"
+msgstr "{since} 以降の送信なし"
+
+#: src/components/settings/SendingHealth.tsx:102
+msgid "No sends since {since}"
+msgstr "{since} 以降の送信なし"
+
+#: src/components/settings/SendingHealth.tsx:128
+#: src/components/settings/SendingHealth.tsx:131
+msgid "None since {started}"
+msgstr "{started} 以降なし"
+
+#: src/components/settings/SendingHealth.tsx:79
+msgid "Webhooks could not be read"
+msgstr "Webhook を読み取れませんでした"
+
+#: src/components/settings/SendingHealth.tsx:106
+msgid "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
+msgstr "{bad, plural, other {1 時間に # 件の無効なアドレス}}"
+
+#: src/components/settings/SendingHealth.tsx:140
+msgid "Bad addresses in the last hour"
+msgstr "直近 1 時間の無効なアドレス"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last send failed"
+msgstr "最後の送信に失敗しました"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Sends are failing"
+msgstr "送信に失敗しています"
