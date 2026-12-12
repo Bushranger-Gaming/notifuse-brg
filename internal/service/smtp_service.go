@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/emailerror"
 	"github.com/Notifuse/notifuse/pkg/logger"
 	"github.com/wneessen/go-mail"
 )
@@ -799,7 +800,9 @@ func sendRawEmailWithSettings(ctx context.Context, settings *domain.SMTPSettings
 	var sendResp string
 	code, sendResp, err = smtpConn.readFinalReply()
 	if err != nil {
-		return err
+		// The server has the whole message and may have taken it: whoever retries this
+		// must be able to tell it from a send that never got that far.
+		return fmt.Errorf("%w: %w", err, emailerror.ErrUnconfirmed)
 	}
 	if code != 250 {
 		return fmt.Errorf("message rejected with code %s", smtpReplyDetail(code, sendResp))

@@ -3,6 +3,7 @@ package service
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -226,6 +227,8 @@ func TestSendRawEmailWithSettings_HangsFailWithinTheDeadline(t *testing.T) {
 			if stage == "final" {
 				expected = "message deadline reached"
 			}
+			// Only there had the server the whole message, so only that retry can arrive twice.
+			assert.Equal(t, stage == "final", errors.Is(err, emailerror.ErrUnconfirmed))
 			assert.Contains(t, err.Error(), expected, "the failure says the timeout: %v", err)
 			assert.NotContains(t, err.Error(), "recipient@example.com", "the failure names no recipient: %v", err)
 			assert.NotContains(t, err.Error(), "sender@example.com", "the failure names no sender: %v", err)

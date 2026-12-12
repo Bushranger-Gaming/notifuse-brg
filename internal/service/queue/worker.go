@@ -290,6 +290,9 @@ type EmailQueueWorker struct {
 
 	// inFlight counts the rows dispatched and not yet done, for the shutdown log.
 	inFlight atomic.Int64
+	// unconfirmed counts, for each workspace and integration, the emails the server received in
+	// full and never confirmed (emailerror.ErrUnconfirmed), each of which a retry may repeat.
+	unconfirmed sync.Map // map[string]*atomic.Int64
 
 	// Callbacks for progress tracking
 	onEmailSent   EmailSentCallback
@@ -1277,6 +1280,18 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 			return nil
 		}
 
+		// The server had the whole message and never answered: the retry can deliver it twice.
+		// Counted and said each time, so that how often it happens can be read.
+		if errors.Is(err, emailerror.ErrUnconfirmed) {
+			w.logger.WithFields(map[string]interface{}{
+				"entry_id":          entry.ID,
+				"message_id":        entry.MessageID,
+				"workspace_id":      workspace.ID,
+				"integration_id":    integration.ID,
+				"unconfirmed_total": w.countUnconfirmed(workspace.ID, integration.ID),
+			}).Warn("The mail server never confirmed an email it had received in full; the retry may deliver it twice")
+		}
+
 		// Classify the error
 		classifiedErr := w.errorClassifier.Classify(err, integration.EmailProvider.Kind)
 
@@ -1587,6 +1602,13 @@ func (w *EmailQueueWorker) logReleaseFailure(integrationID string, entry *domain
 		"integration_id": integrationID,
 		"error":          err.Error(),
 	}).Error("Failed to release a claimed email that was not sent")
+}
+
+// countUnconfirmed counts one more send of the integration that the server never confirmed, and
+// answers how many there have been since the worker was built.
+func (w *EmailQueueWorker) countUnconfirmed(workspaceID, integrationID string) int64 {
+	total, _ := w.unconfirmed.LoadOrStore(workspaceID+"/"+integrationID, new(atomic.Int64))
+	return total.(*atomic.Int64).Add(1)
 }
 
 // onceAnHour reports whether key was not seen in the last hour, and records that it is seen

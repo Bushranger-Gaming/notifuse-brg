@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Notifuse/notifuse/pkg/emailerror"
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,5 +82,31 @@ func TestEmailQueueWorker_ClassifiedErrorLogRedactsTheAddressTheServerErrorCarri
 	for _, line := range logLines(settled) {
 		assert.NotContains(t, line, "@", "the settlement's warning carries no address: %q", line)
 		assert.Contains(t, line, "code 550", "the refusal itself is still said: %q", line)
+	}
+}
+
+// An email the server took in full and never confirmed is said and counted, because its retry can
+// arrive twice; any other failure is not.
+func TestEmailQueueWorker_CountsTheEmailsTheServerNeverConfirmed(t *testing.T) {
+	records := &logRecords{}
+	rows := queuedRows("ses-1", 3)
+	lt := newLaneTestWithLogger(t, DefaultWorkerConfig(), &capturingLogger{records: records}, rows...)
+	unconfirmed := fmt.Errorf("failed to send email: the message reply timed out after 2m0s: %w", emailerror.ErrUnconfirmed)
+	gomock.InOrder(
+		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(unconfirmed),
+		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(errors.New("failed to send email: RCPT timed out after 30s")),
+		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(unconfirmed),
+	)
+
+	within(t, 5*time.Second, func() {
+		lt.w.processWorkspace(eligibilityWorkspace(nil))
+	})
+
+	said := records.matching("never confirmed")
+	require.Len(t, said, 2)
+	totals := []interface{}{said[0].fields["unconfirmed_total"], said[1].fields["unconfirmed_total"]}
+	assert.ElementsMatch(t, []interface{}{int64(1), int64(2)}, totals)
+	for _, line := range logLines(said) {
+		assert.NotContains(t, line, "@")
 	}
 }
