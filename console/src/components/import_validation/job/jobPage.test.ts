@@ -61,6 +61,12 @@ describe('jobFigures', () => {
     expect(jobFigures(runningJob({ counts: counts({ already_in_crm: undefined, suppressed: undefined }) }))).toMatchObject({ alreadyInCrm: 0, suppressed: 0 })
   })
 
+  it('reads the approved people apart: counted as checked and passed, not as added', () => {
+    const figures = jobFigures(runningJob({ counts: counts({ total: 100, passed_safe: 30, inserted: 20, approved: 10 }) }))
+    expect(figures).toMatchObject({ approved: 10, passed: 30, added: 20 })
+    expect(jobFigures(runningJob()).approved).toBe(0)
+  })
+
   it('counts the rejects the probe could not tell twice', () => {
     expect(jobFigures(finishedJob()).unknownAfterRetry).toBe(32)
     expect(jobFigures(runningJob()).unknownAfterRetry).toBe(0)

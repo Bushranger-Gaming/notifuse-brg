@@ -645,6 +645,10 @@ msgstr "{0}-{1} of {total} broadcasts"
 msgid "{alreadyText} of {totalText} addresses are already in an import"
 msgstr "{alreadyText} of {totalText} addresses are already in an import"
 
+#: src/components/import_validation/job/JobSummary.tsx:109
+msgid "{approvedText} not added yet"
+msgstr "{approvedText} not added yet"
+
 #: src/services/api/licenseErrors.ts:118
 msgid "{capability} requires a Notifuse {tier} licence."
 msgstr "{capability} requires a Notifuse {tier} licence."
@@ -885,6 +889,10 @@ msgstr "{propertyCount} properties"
 #: src/components/contacts/ContactUpsertDrawer.tsx:368
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. Did you mean {suggestion}?"
+
+#: src/components/import_validation/job/Downloads.tsx:77
+msgid "{rejected, plural, one {The # rejected address, with its reason and, for a typo such as gmial.com, the suggested fix. Correct it and import the file again.} other {The # rejected addresses, with their reasons and, for typos such as gmial.com, the suggested fixes. Correct them and import the file again.}}"
+msgstr "{rejected, plural, one {The # rejected address, with its reason and, for a typo such as gmial.com, the suggested fix. Correct it and import the file again.} other {The # rejected addresses, with their reasons and, for typos such as gmial.com, the suggested fixes. Correct them and import the file again.}}"
 
 #: src/components/import_validation/job/RejectsByReason.tsx:31
 msgid "{rejected} of {total} rejected"
@@ -5960,6 +5968,10 @@ msgstr "Download file"
 #: src/components/import_validation/job/Downloads.tsx:60
 msgid "Download full report"
 msgstr "Download full report"
+
+#: src/components/import_validation/job/Downloads.tsx:92
+msgid "Download rejected file"
+msgstr "Download rejected file"
 
 #: src/components/import_validation/ImportsTab.tsx:163
 msgid "Download the partial report of {name}"
@@ -11760,9 +11772,9 @@ msgstr "One address per line"
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 
-#: src/components/import_validation/job/Downloads.tsx:50
-msgid "One line per address: the address, passed or rejected, the reason in words, when it was checked, the result, a suggested fix for typos and the stage. {lines} lines."
-msgstr "One line per address: the address, passed or rejected, the reason in words, when it was checked, the result, a suggested fix for typos and the stage. {lines} lines."
+#: src/components/import_validation/job/Downloads.tsx:56
+msgid "One line per address: the address, what became of it, the reason in words, when it was checked, the result, a suggested fix for typos and the stage. {lines} lines."
+msgstr "One line per address: the address, what became of it, the reason in words, when it was checked, the result, a suggested fix for typos and the stage. {lines} lines."
 
 #: src/components/settings/SenderDomainsSettings.tsx:197
 msgid "One row per sending domain: the cap its sends are held to per day, its warm-up state, the blocklist verdicts of the domain checkers, and its last 24 hours. The blocklist verdicts and the provider's own view of a domain are written by the checks that read them, not from here."
@@ -12294,6 +12306,10 @@ msgstr "Pending invitations"
 #: src/components/import_validation/ExistingContactsChoice.tsx:34
 msgid "People already in the CRM"
 msgstr "People already in the CRM"
+
+#: src/components/import_validation/job/CancelConfirm.tsx:65
+msgid "People approved but not added yet ({approvedText}) are added too."
+msgstr "People approved but not added yet ({approvedText}) are added too."
 
 #: src/components/import_validation/FlowsPreview.tsx:119
 msgid "People join as the file is read, so people will get emails because of this import. A flow can have its own conditions, so not everyone added will get it."
@@ -13621,6 +13637,10 @@ msgstr "Reject Disposable Email Addresses"
 #: src/components/import_validation/ImportsTab.tsx:412
 msgid "Rejected"
 msgstr "Rejected"
+
+#: src/components/import_validation/job/Downloads.tsx:75
+msgid "Rejected file to fix (CSV)"
+msgstr "Rejected file to fix (CSV)"
 
 #: src/components/import_validation/job/RejectsByReason.tsx:28
 msgid "Rejects by reason"

@@ -248,7 +248,7 @@ function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string 
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start">
-          <Downloads workspaceId={workspaceId} job={job} total={figures.total} />
+          <Downloads workspaceId={workspaceId} job={job} total={figures.total} rejected={figures.rejected} />
           <RejectsByReason job={job} figures={figures} active={false} />
         </div>
       )}

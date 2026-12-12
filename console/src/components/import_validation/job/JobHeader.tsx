@@ -170,6 +170,7 @@ export function JobHeader({
           <CancelConfirm
             added={figures.added}
             undecided={figures.undecided}
+            approved={figures.approved}
             lists={listsText}
             paused={job.state === 'paused'}
             busy={acting === 'cancel'}

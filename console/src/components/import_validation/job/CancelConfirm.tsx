@@ -9,6 +9,8 @@ interface CancelConfirmProps {
   added: number
   /** The addresses not checked yet: they are never checked. */
   undecided: number
+  /** People approved but not added yet: the server adds them even when the import is cancelled. */
+  approved: number
   /** The lists the people were added to, as a sentence; empty when the page does not know them. */
   lists: string
   /** The import is paused: leaving it alone means leaving it paused. */
@@ -22,7 +24,7 @@ interface CancelConfirmProps {
  * The question before an import is cancelled, with what stays and what does not. Focus goes to the
  * safe answer when it opens and Escape closes it; the page puts focus back where it came from.
  */
-export function CancelConfirm({ added, undecided, lists, paused, busy, onKeep, onConfirm }: CancelConfirmProps) {
+export function CancelConfirm({ added, undecided, approved, lists, paused, busy, onKeep, onConfirm }: CancelConfirmProps) {
   const { t } = useLingui()
   const titleId = useId()
   const textId = useId()
@@ -33,6 +35,7 @@ export function CancelConfirm({ added, undecided, lists, paused, busy, onKeep, o
 
   const addedText = formatCount(added)
   const undecidedText = formatCount(undecided)
+  const approvedText = formatCount(approved)
   const stays =
     lists !== ''
       ? t`Everyone already added to ${lists} (${addedText}) stays there.`
@@ -59,8 +62,8 @@ export function CancelConfirm({ added, undecided, lists, paused, busy, onKeep, o
             {t`Cancel this import?`}
           </p>
           <p id={textId} className="!m-0 text-sm leading-[22px] text-[#4b5563]">
-            {stays} {t`Addresses not checked yet (${undecidedText}) are never checked.`}{' '}
-            {t`The report stays available.`}
+            {stays} {approved > 0 ? t`People approved but not added yet (${approvedText}) are added too.` : ''}{' '}
+            {t`Addresses not checked yet (${undecidedText}) are never checked.`} {t`The report stays available.`}
           </p>
         </div>
       </div>

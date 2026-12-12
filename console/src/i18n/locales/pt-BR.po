@@ -645,6 +645,10 @@ msgstr "{0}-{1} de {total} broadcasts"
 msgid "{alreadyText} of {totalText} addresses are already in an import"
 msgstr "{alreadyText} de {totalText} endereços já estão em uma importação"
 
+#: src/components/import_validation/job/JobSummary.tsx:109
+msgid "{approvedText} not added yet"
+msgstr "{approvedText} ainda não adicionados"
+
 #: src/services/api/licenseErrors.ts:118
 msgid "{capability} requires a Notifuse {tier} licence."
 msgstr ""
@@ -885,6 +889,10 @@ msgstr "{propertyCount} propriedades"
 #: src/components/contacts/ContactUpsertDrawer.tsx:368
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. Você quis dizer {suggestion}?"
+
+#: src/components/import_validation/job/Downloads.tsx:77
+msgid "{rejected, plural, one {The # rejected address, with its reason and, for a typo such as gmial.com, the suggested fix. Correct it and import the file again.} other {The # rejected addresses, with their reasons and, for typos such as gmial.com, the suggested fixes. Correct them and import the file again.}}"
+msgstr "{rejected, plural, one {# endereço rejeitado, com seu motivo e, no caso de um erro de digitação como gmial.com, a correção sugerida. Corrija-o e importe o arquivo novamente.} other {# endereços rejeitados, com seus motivos e, nos erros de digitação como gmial.com, as correções sugeridas. Corrija-os e importe o arquivo novamente.}}"
 
 #: src/components/import_validation/job/RejectsByReason.tsx:31
 msgid "{rejected} of {total} rejected"
@@ -5960,6 +5968,10 @@ msgstr "Baixar arquivo"
 #: src/components/import_validation/job/Downloads.tsx:60
 msgid "Download full report"
 msgstr "Baixar relatório completo"
+
+#: src/components/import_validation/job/Downloads.tsx:92
+msgid "Download rejected file"
+msgstr "Baixar arquivo de rejeitados"
 
 #: src/components/import_validation/ImportsTab.tsx:163
 msgid "Download the partial report of {name}"
@@ -11760,9 +11772,9 @@ msgstr "Um endereço por linha"
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "Um único endpoint, mas ele é o assistente inteiro: /api/llm.chat transmite através da própria integração de provedor do workspace, na própria cobrança do workspace. Quando uma integração Firecrawl está configurada, ele também permite que o assistente execute as ferramentas de scraping e de busca a partir do servidor, então esta concessão alcança a web aberta usando as suas credenciais."
 
-#: src/components/import_validation/job/Downloads.tsx:50
-msgid "One line per address: the address, passed or rejected, the reason in words, when it was checked, the result, a suggested fix for typos and the stage. {lines} lines."
-msgstr "Uma linha por endereço: o endereço, aprovado ou rejeitado, o motivo em palavras, quando foi verificado, o resultado, uma correção sugerida para erros de digitação e a etapa. {lines} linhas."
+#: src/components/import_validation/job/Downloads.tsx:56
+msgid "One line per address: the address, what became of it, the reason in words, when it was checked, the result, a suggested fix for typos and the stage. {lines} lines."
+msgstr "Uma linha por endereço: o endereço, o que aconteceu com ele, o motivo em palavras, quando foi verificado, o resultado, uma correção sugerida para erros de digitação e a etapa. {lines} linhas."
 
 #: src/components/settings/SenderDomainsSettings.tsx:197
 msgid "One row per sending domain: the cap its sends are held to per day, its warm-up state, the blocklist verdicts of the domain checkers, and its last 24 hours. The blocklist verdicts and the provider's own view of a domain are written by the checks that read them, not from here."
@@ -12294,6 +12306,10 @@ msgstr "Convites pendentes"
 #: src/components/import_validation/ExistingContactsChoice.tsx:34
 msgid "People already in the CRM"
 msgstr "Pessoas que já estão no CRM"
+
+#: src/components/import_validation/job/CancelConfirm.tsx:65
+msgid "People approved but not added yet ({approvedText}) are added too."
+msgstr "As pessoas aprovadas ainda não adicionadas ({approvedText}) também são adicionadas."
 
 #: src/components/import_validation/FlowsPreview.tsx:119
 msgid "People join as the file is read, so people will get emails because of this import. A flow can have its own conditions, so not everyone added will get it."
@@ -13621,6 +13637,10 @@ msgstr "Rejeitar Endereços de Email Descartáveis"
 #: src/components/import_validation/ImportsTab.tsx:412
 msgid "Rejected"
 msgstr "Rejeitados"
+
+#: src/components/import_validation/job/Downloads.tsx:75
+msgid "Rejected file to fix (CSV)"
+msgstr "Arquivo de rejeitados para corrigir (CSV)"
 
 #: src/components/import_validation/job/RejectsByReason.tsx:28
 msgid "Rejects by reason"

@@ -11,7 +11,16 @@ import type {
 // ---------------------------------------------------------------------------------------------
 
 /** What became of an address of a job. */
-export type EmailValidationRowOutcome = 'passed' | 'rejected' | 'cancelled' | 'pending' | 'skipped'
+/** The words the server puts on a row: the contract lists passed, rejected, skipped, cancelled and pending; it answers "already in CRM", "suppressed" and "added, not checked" too. */
+export type EmailValidationRowOutcome =
+  | 'passed'
+  | 'rejected'
+  | 'cancelled'
+  | 'pending'
+  | 'skipped'
+  | 'already in CRM'
+  | 'suppressed'
+  | 'added, not checked'
 
 /** How an address that passed passed: the probe said safe, risky, or an earlier email was delivered. */
 export type EmailValidationRowResult = 'safe' | 'risky' | 'delivered' | 'not_checked' | (string & {})

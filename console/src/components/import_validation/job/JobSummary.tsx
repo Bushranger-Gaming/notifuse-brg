@@ -85,7 +85,11 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
   else if (listsText !== '') heading = t`${addedText} of ${total} added to ${listsText}`
   else heading = t`${addedText} of ${total} added`
 
-  const passedLabel = check ? t`Passed` : t`Passed (inserted)`
+  // While the import runs, people decided to pass but not inserted yet are in Checked and in Passed, not in
+  // "added": so the label stops saying "inserted" and says how many are not added yet.
+  const approvedText = formatCount(figures.approved)
+  const notAddedYet = active && figures.approved > 0
+  const passedLabel = check || notAddedYet ? t`Passed` : t`Passed (inserted)`
   const safeText = formatCount(figures.safe)
   const riskyText = formatCount(figures.risky)
   const split = t`${safeText} safe · ${riskyText} risky`
@@ -95,7 +99,16 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
   add(<Stat key="staged" testId="stat-staged" label={t`Staged`} value={figures.total} />)
   if (active) {
     add(<Stat key="checked" testId="stat-checked" label={t`Checked`} value={figures.checked} />)
-    add(<Stat key="passed" testId="stat-passed" label={passedLabel} value={figures.passed} dot="passed" />)
+    add(
+      <Stat
+        key="passed"
+        testId="stat-passed"
+        label={passedLabel}
+        value={figures.passed}
+        dot="passed"
+        note={notAddedYet && !check ? t`${approvedText} not added yet` : undefined}
+      />
+    )
     add(<Stat key="rejected" testId="stat-rejected" label={t`Rejected`} value={figures.rejected} dot="rejected" />)
     add(<Stat key="retrying" testId="stat-retrying" label={t`Unknown, retrying`} value={figures.retrying} dot="retrying" />)
     add(<Stat key="skipped" testId="stat-skipped" label={t`Skipped (already delivered)`} value={figures.skipped} dot="skipped" />)
