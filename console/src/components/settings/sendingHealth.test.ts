@@ -41,6 +41,14 @@ describe('sendsVerdict', () => {
     ).toEqual({ kind: 'errors', at: SENT, count: 4 })
   })
 
+  it('is not OK with errors whose time the answer lacks', () => {
+    expect(sendsVerdict(SINCE, entry({ last_sent_at: SENT, errors_last_hour: 7 }))).toEqual({
+      kind: 'errors',
+      at: undefined,
+      count: 7
+    })
+  })
+
   it('is not OK when the last answer was a refusal, longer ago than an hour', () => {
     expect(
       sendsVerdict(SINCE, entry({ last_sent_at: SENT, errors_last_hour: 0, last_error_at: LATER }))

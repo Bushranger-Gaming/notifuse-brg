@@ -12,7 +12,7 @@ export type SendsRead =
 
 export type SendsVerdict =
   /** Sends failed in the last hour. */
-  | { kind: 'errors'; at: string; count: number }
+  | { kind: 'errors'; at?: string; count: number }
   /** The last thing the provider answered was a refusal, longer ago than an hour. */
   | { kind: 'last_failed'; at: string }
   /** The last email went out, and none failed in the last hour. */
@@ -26,7 +26,8 @@ export type SendsVerdict =
  */
 export function sendsVerdict(since: string, entry: IntegrationHealthEntry): SendsVerdict {
   const errors = entry.errors_last_hour ?? 0
-  if (errors > 0 && entry.last_error_at) return { kind: 'errors', at: entry.last_error_at, count: errors }
+  // By the count alone: an answer that lacks the time is still not OK.
+  if (errors > 0) return { kind: 'errors', at: entry.last_error_at ?? undefined, count: errors }
   if (
     entry.last_error_at &&
     (!entry.last_sent_at || Date.parse(entry.last_error_at) > Date.parse(entry.last_sent_at))
@@ -42,7 +43,7 @@ export function sendsVerdict(since: string, entry: IntegrationHealthEntry): Send
 export type HealthRow =
   | { kind: 'loading' }
   | { kind: 'failed' }
-  | { kind: 'errors'; at: string; count: number; error?: string; errorClass?: string }
+  | { kind: 'errors'; at?: string; count: number; error?: string; errorClass?: string }
   | { kind: 'last_failed'; at: string; error?: string; errorClass?: string }
   | { kind: 'webhooks'; webhook: 'unregistered' | 'incomplete' | 'failed'; sends?: SendsVerdict }
   | { kind: 'ok'; at: string }

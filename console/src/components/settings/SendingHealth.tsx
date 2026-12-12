@@ -50,12 +50,12 @@ export function HealthCell({
     case 'failed':
       return <NotRead loading={false} />
     case 'errors': {
-      const at = moment(row.at, timezone)
+      const at = row.at ? moment(row.at, timezone) : undefined
       const errors = plural(row.count, { one: '# error in 1 h', other: '# errors in 1 h' })
       return (
         <Tooltip title={row.error}>
           <div tabIndex={row.error ? 0 : undefined} data-testid="health-errors">
-            <TwoLines first={<ErrorDot>{t`Sends are failing`}</ErrorDot>} second={t`${at} · ${errors}`} />
+            <TwoLines first={<ErrorDot>{t`Sends are failing`}</ErrorDot>} second={at ? t`${at} · ${errors}` : errors} />
           </div>
         </Tooltip>
       )
@@ -142,12 +142,13 @@ export function SendingFacts({
   if (entry.recipient_errors_last_hour) {
     facts.push([t`Bad addresses in the last hour`, entry.recipient_errors_last_hour.toLocaleString()])
   }
-  if (entry.last_error_at) {
+  if (entry.last_error_at || entry.last_error) {
     facts.push([
       t`Last error`,
       <span key="error" className={verdict.kind === 'errors' ? 'text-[#cf1322]' : undefined}>
-        {moment(entry.last_error_at, timezone)}
-        {entry.last_error && `: ${entry.last_error}`}
+        {[entry.last_error_at && moment(entry.last_error_at, timezone), entry.last_error]
+          .filter(Boolean)
+          .join(': ')}
       </span>
     ])
   }
