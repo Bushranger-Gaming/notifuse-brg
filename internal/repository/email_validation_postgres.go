@@ -1705,7 +1705,11 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 func snapshotErr(rows *sql.Rows) error { return rows.Err() }
 
 // GroupAnswerWindow answers the group's last real probe answers and how many were invalid: the
-// share brake of the trust guard (Build B's BRAKE_WINDOW, crm_smtp_probe.py line 81).
+// share brake of the trust guard (Build B's BRAKE_WINDOW, crm_smtp_probe.py line 81). A real
+// answer is what the checker said about the mailbox: safe or risky (the row passed or was
+// approved with that result) or invalid (the row was rejected with reason code invalid, an empty
+// result: that is how the worker writes a verdict). No answer, unknown, a contact the database
+// refused (insert_failed) and an invalid in doubt (in_doubt) are not answers.
 func (r *emailValidationRepository) GroupAnswerWindow(ctx context.Context, workspaceID, group string, window int) (int, int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -1713,10 +1717,11 @@ func (r *emailValidationRepository) GroupAnswerWindow(ctx context.Context, works
 	}
 	var answers, invalid int
 	err = db.QueryRowContext(ctx, `
-		SELECT COUNT(*), COUNT(*) FILTER (WHERE result = 'invalid') FROM (
-			SELECT result FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'
-				AND result IN ('safe', 'risky', 'invalid') AND state IN ('approved', 'passed', 'rejected')
-			ORDER BY checked_at DESC LIMIT $2) recent`, group, window).Scan(&answers, &invalid)
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'rejected') FROM (
+			SELECT state FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'
+				AND ((state IN ('approved', 'passed') AND result IN ('safe', 'risky'))
+					OR (state = 'rejected' AND reason_code = 'invalid'))
+			ORDER BY checked_at DESC, id DESC LIMIT $2) recent`, group, window).Scan(&answers, &invalid)
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to read the group's answer window: %w", err)
 	}

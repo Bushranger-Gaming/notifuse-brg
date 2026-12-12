@@ -258,6 +258,23 @@ func runD8(t *testing.T, seed int64) {
 	var file []string
 	rateWait := map[string]int{}
 	counts := map[string]int{}
+	// A wave at the head of the file: nine addresses of one group (Apple) whose mailboxes do not
+	// exist, then twelve of people who are fine. Five invalid answers fill the group's window, so the
+	// brake holds for the next four (their answers are doubted, they wait); the fine people are asked
+	// meanwhile and pass, which dilutes the window until the brake lets go and the four are asked
+	// again and ended as invalid. Only the worker writes any of it.
+	for i := 0; i < 9; i++ {
+		email := fmt.Sprintf("invalidwave%02d@%s", i, d8Domains[domain.EmailValidationGroupApple])
+		rows = append(rows, d8Row{email: email, kind: "invalid", group: domain.EmailValidationGroupApple})
+		file = append(file, email)
+		counts["invalid"]++
+	}
+	for i := 0; i < 12; i++ {
+		email := fmt.Sprintf("safewave%02d@%s", i, d8Domains[domain.EmailValidationGroupApple])
+		rows = append(rows, d8Row{email: email, kind: "safe", group: domain.EmailValidationGroupApple})
+		file = append(file, email)
+		counts["safe"]++
+	}
 	for i := 0; len(file) < fileRows; i++ {
 		kind := d8Pick(rng, kinds)
 		group := d8Pick(rng, groups)
@@ -442,6 +459,22 @@ func runD8(t *testing.T, seed int64) {
 		}
 		_ = doubts
 	}
+
+	// ---- the brake of the wave ---------------------------------------------------------------------
+	// The group's answers turned mostly invalid and the brake held: some of the wave's invalid answers
+	// were doubted (the row's doubts count), none of them rejected while it held, and every fine
+	// person of the group, asked meanwhile, was let through (passed, checked above).
+	doubted := 0
+	for i := 0; i < 9; i++ {
+		email := fmt.Sprintf("invalidwave%02d@%s", i, d8Domains[domain.EmailValidationGroupApple])
+		if _, _, doubts, _, _ := b.rowRaw(jobID, email); doubts > 0 {
+			doubted++
+		}
+	}
+	assert.Greater(t, doubted, 0, "the brake fired: answers of the group that turned mostly invalid were doubted")
+	assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email LIKE 'safewave%' AND state <> 'passed'`, jobID),
+		"the people of that group who are really fine were not rejected meanwhile")
+	assert.Equal(t, 12, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email LIKE 'safewave%' AND state = 'passed' AND result = 'safe'`, jobID))
 
 	// ---- contacts and lists ------------------------------------------------------------------------
 	inserted := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'passed'`, jobID)

@@ -1354,27 +1354,23 @@ func TestEmailValidationWorker_MethodsAndLanesAndNotChecked(t *testing.T) {
 
 // The trust guard of an invalid answer: only when all of it holds may the address be rejected.
 func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testing.T) {
-	seedInvalid := func(b *evBed, n int) {
-		// A finished job whose rows of the group answered invalid: the share brake's window.
-		job := &domain.EmailValidationJob{Kind: domain.EmailValidationJobCheck, Name: "seed"}
-		_, err := b.repo.CreateJob(b.ctx, evWS, job, nil)
-		require.NoError(b.t, err)
-		for i := 0; i < n; i++ {
-			_, err = b.db.Exec(`INSERT INTO email_validation_rows (job_id, row_number, email, state, result, stage, provider_group, checked_at)
-				VALUES ($1, $2, $3, 'rejected', 'invalid', 'probe', 'other', NOW())`, job.ID, i, fmt.Sprintf("seed%d@example.test", i))
-			require.NoError(b.t, err)
-		}
-	}
-
 	t.Run("the share brake: a group whose last answers are mostly invalid is not trusted", func(t *testing.T) {
+		// Nothing is written by hand: the worker asks the stand-in checker and writes every verdict
+		// itself, and the group's window is what it wrote. Five invalid answers come back first
+		// (each acted on: the window was clean when it was asked), then the sixth is in doubt.
 		b := newEvBed(t, "UTC", defaultEvSettings())
-		seedInvalid(b, 5) // 5 invalid, no good answer among the window's 5: over the brake
-		res := b.upload("brake", "invalid1@example.test")
-		b.run(10, 30*time.Second, nil)
-		row := b.rowState(res.JobID, "invalid1@example.test")
-		assert.Equal(t, domain.EmailValidationRowWaiting, row.State, "the row waits: could not be checked")
+		res := b.upload("brake", "invalid1@example.test", "invalid2@example.test", "invalid3@example.test", "invalid4@example.test",
+			"invalid5@example.test", "invalid6@example.test", "safe1@example.test")
+		b.run(30, 30*time.Second, nil)
+		for _, e := range []string{"invalid1@example.test", "invalid2@example.test", "invalid3@example.test", "invalid4@example.test", "invalid5@example.test"} {
+			row := b.rowState(res.JobID, e)
+			assert.Equal(t, domain.EmailValidationRowRejected, row.State, "an invalid asked while the window was clean is acted on")
+			assert.Equal(t, domain.EmailValidationReasonInvalid, row.ReasonCode)
+		}
+		row := b.rowState(res.JobID, "invalid6@example.test")
+		assert.Equal(t, domain.EmailValidationRowWaiting, row.State, "the sixth waits: could not be checked")
 		assert.Contains(t, row.LastError, "too many invalid answers")
-		assert.Empty(t, b.importer.emails(), "nothing is inserted on an untrusted invalid")
+		assert.Equal(t, []string{"safe1@example.test"}, b.importer.emails(), "nothing is inserted on an untrusted invalid; the one after it goes on")
 	})
 
 	t.Run("a listed probe IP stops the asking", func(t *testing.T) {
