@@ -312,7 +312,7 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
     await renderStateful([sender('s-one', 'news@unrecorded.example')], [])
 
     const row = await screen.findByTestId('sender-state-news@unrecorded.example')
-    expect(within(row).getByText('Sends as it always did')).toBeInTheDocument()
+    expect(within(row).getByText('Sending normally')).toBeInTheDocument()
     expect(within(row).queryByRole('button')).not.toBeInTheDocument()
   })
 

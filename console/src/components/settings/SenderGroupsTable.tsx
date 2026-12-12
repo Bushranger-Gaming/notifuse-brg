@@ -161,7 +161,7 @@ function SenderDomainStateCell({
                 <SenderHoldButton view={view} workspaceId={workspaceId} canManage={canManage} />
               </>
             ) : (
-              <span className="text-xs text-gray-400">{t`Sends as it always did`}</span>
+              <span className="text-xs text-gray-400">{t`Sending normally`}</span>
             )}
           </div>
         )

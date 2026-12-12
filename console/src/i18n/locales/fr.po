@@ -14238,8 +14238,8 @@ msgstr "Les envois sont répartis aléatoirement sur la fenêtre."
 
 #: src/components/settings/SenderDomainStateControls.tsx:35
 #: src/components/settings/SenderGroupsTable.tsx:164
-msgid "Sends as it always did"
-msgstr "Envoie comme toujours"
+msgid "Sending normally"
+msgstr "Envoie normalement"
 
 #: src/components/settings/DestinationThrottleFields.tsx:137
 msgid "Sends go out with random gaps instead of the whole window's quota at once."
