@@ -165,6 +165,17 @@ SendingRules:
         day that ended has been judged and the new limit set. The daily cap itself stays a sliding 24 hours.
         A change counts from the next reset of the one in force: the running day ends where it always would, so no day is judged twice,
         none is skipped, and a running stop is not released early. A second change is refused until the first has taken over.
+    bounce_stop_scope:
+      type: string
+      enum: [listed, all]
+      default: listed
+      example: listed
+      description: |
+        Where the 5% stop applies, a choice per workspace. `listed` (the default): only the sender domains whose own `bounce_stop_enabled`
+        is true. `all`: every sender domain of the workspace whose own `bounce_stop_enabled` is true or null, also one without a record (a
+        record is made for it when its stop first fires, with no daily limit of its own to bind it); a domain set to false is never stopped,
+        also under `all`.
+        `senderDomains.list` says for each domain whether the stop applies (`bounce_stop_applies`).
     sending_day_reset_change:
       type: object
       readOnly: true

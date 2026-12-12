@@ -171,7 +171,7 @@ func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID strin
 	if err != nil {
 		return err
 	}
-	stopErr := e.stopCheck(ctx, workspaceID, records, day, now)
+	stopErr := e.stopCheck(ctx, workspaceID, workspace, records, day, now)
 	for _, one := range []error{judgeErr, releaseErr, stopErr} {
 		if one != nil {
 			return one

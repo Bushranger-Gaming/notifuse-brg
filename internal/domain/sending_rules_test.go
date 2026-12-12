@@ -33,6 +33,7 @@ const defaultSendingRulesJSON = `{
 		}
 	},
 	"sending_day_reset_utc": "00:00",
+	"bounce_stop_scope": "listed",
 	"cancel_on_release": {"rules": [
 		{"field": "custom_string_3", "block_if_equals": ["true"]},
 		{"field": "custom_string_5", "block_if_equals": ["true"]}
@@ -690,5 +691,48 @@ func TestCancelOnReleaseRule_UnmarshalReplacesTheDefaultChecksWhole(t *testing.T
 		var rules SendingRules
 		require.NoError(t, json.Unmarshal([]byte(`{"cancel_on_release": {}}`), &rules))
 		assert.Equal(t, DefaultCancelOnReleaseRule(), rules.CancelOnRelease)
+	})
+}
+
+// Where the 5% stop applies is a choice per workspace: listed by default, all on request.
+func TestSendingRulesBounceStopScope(t *testing.T) {
+	t.Run("the default is listed, and a document that does not name it gets the default", func(t *testing.T) {
+		assert.Equal(t, BounceStopScopeListed, DefaultSendingRules().BounceStopScope)
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{}`), &rules))
+		assert.Equal(t, BounceStopScopeListed, rules.BounceStopScope)
+		assert.False(t, rules.StopsAllDomains())
+		require.NoError(t, json.Unmarshal([]byte(`{"bounce_stop_scope":"all"}`), &rules))
+		assert.True(t, rules.StopsAllDomains())
+	})
+
+	t.Run("only listed and all are valid", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		for _, scope := range []string{BounceStopScopeListed, BounceStopScopeAll} {
+			rules.BounceStopScope = scope
+			assert.NoError(t, rules.Validate(), scope)
+		}
+		for _, scope := range []string{"", "everyone", "ALL"} {
+			rules.BounceStopScope = scope
+			err := rules.Validate()
+			require.Error(t, err, "%q", scope)
+			assert.Contains(t, err.Error(), "bounce_stop_scope")
+		}
+	})
+
+	t.Run("which domains it applies to: every combination of the domain's word and the scope", func(t *testing.T) {
+		listed, all := DefaultSendingRules(), DefaultSendingRules()
+		all.BounceStopScope = BounceStopScopeAll
+		yes, no := true, false
+		withWord := func(word *bool) *SenderDomain { return &SenderDomain{BounceStopEnabled: word} }
+
+		assert.True(t, listed.BounceStopApplies(withWord(&yes)), "listed, true")
+		assert.False(t, listed.BounceStopApplies(withWord(&no)), "listed, false")
+		assert.False(t, listed.BounceStopApplies(withWord(nil)), "listed, null: follows the workspace, which lists")
+		assert.False(t, listed.BounceStopApplies(nil), "listed, no record")
+		assert.True(t, all.BounceStopApplies(withWord(&yes)), "all, true")
+		assert.False(t, all.BounceStopApplies(withWord(&no)), "all, false: a domain set to false is never stopped")
+		assert.True(t, all.BounceStopApplies(withWord(nil)), "all, null: follows the workspace")
+		assert.True(t, all.BounceStopApplies(nil), "all, no record: follows the workspace")
 	})
 }

@@ -497,7 +497,7 @@ func (r *SenderWarmupRepository) DayWindowPeaks(ctx context.Context, workspaceID
 // log. The domain is changed only where its state is active and its bounce stop is on, in one
 // conditional update, so two workers stop it once and a hold of anyone else (a person's, a
 // listing's, an earlier stop) is never overwritten. It reports whether this call made the hold.
-func (r *SenderWarmupRepository) ApplyStop(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, reason string, ratePct float64, now time.Time) (bool, error) {
+func (r *SenderWarmupRepository) ApplyStop(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, reason string, ratePct float64, now time.Time, stopAll bool) (bool, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return false, fmt.Errorf("failed to get workspace connection: %w", err)
@@ -508,11 +508,25 @@ func (r *SenderWarmupRepository) ApplyStop(ctx context.Context, workspaceID stri
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// The domain's own word decides: true stops it, false never does, and null follows the
+	// workspace, which under "all" stops it too; a domain with no record then gets one, in this
+	// transaction, that caps nothing.
+	flag := ` AND bounce_stop_enabled IS TRUE`
+	if stopAll {
+		flag = ` AND bounce_stop_enabled IS DISTINCT FROM FALSE`
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (domain) DO NOTHING`,
+			domain.NormalizeSenderDomain(entry.Domain), domain.SenderDomainUnboundDailyCap, now, engineActor); err != nil {
+			return false, fmt.Errorf("failed to make the record of the stopped sender domain: %w", err)
+		}
+	}
+
 	held, err := tx.ExecContext(ctx, `
 		UPDATE sender_domains
 		SET state = $2, state_reason = $3, state_since = $4, state_by = $5,
 			bounce_stop_at = $4, bounce_stop_today_rate = $6, updated_at = $4, updated_by = $5
-		WHERE domain = $1 AND state = $7 AND bounce_stop_enabled`,
+		WHERE domain = $1 AND state = $7`+flag,
 		domain.NormalizeSenderDomain(entry.Domain), domain.SenderDomainStateHeldGate, reason, now, engineActor, ratePct,
 		domain.SenderDomainStateActive)
 	if err != nil {

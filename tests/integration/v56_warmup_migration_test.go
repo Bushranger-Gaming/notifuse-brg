@@ -91,7 +91,8 @@ func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
 		var cap, startCap int
 		var day sql.NullInt64
 		var steps string
-		var enabled, stopEnabled bool
+		var enabled bool
+		var stopEnabled sql.NullBool
 		var cut, minUse, threshold float64
 		var limit sql.NullFloat64
 		var feedback sql.NullString
@@ -106,7 +107,7 @@ func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
 		assert.Equal(t, 50.0, minUse)
 		assert.False(t, limit.Valid, "no limit of its own until the ramp begins: the start limit is the start cap")
 		assert.False(t, feedback.Valid, "no feedback source until a person declares one")
-		assert.True(t, stopEnabled)
+		assert.False(t, stopEnabled.Valid, "%s: the migration gives no stop a value, Judge included: null follows the workspace", name)
 		assert.Equal(t, 5.0, threshold)
 		assert.False(t, todayRate.Valid)
 		assert.False(t, stopAt.Valid)
@@ -121,6 +122,34 @@ func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
 	assert.Equal(t, "held_manual", state, "a hold is not touched")
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT warmup_day FROM sender_domains WHERE domain = 'mid.example.com'`).Scan(&midDay))
 	assert.Equal(t, 4, midDay, "v52's warm-up day is kept")
+
+	stopColumn := func() (sql.NullString, string) {
+		var def sql.NullString
+		var nullable string
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT column_default, is_nullable FROM information_schema.columns
+			WHERE table_name = 'sender_domains' AND column_name = 'bounce_stop_enabled' AND table_schema = current_schema()`).Scan(&def, &nullable))
+		return def, nullable
+	}
+	def, nullable := stopColumn()
+	assert.False(t, def.Valid, "no default: a domain added after the migration follows the workspace")
+	assert.Equal(t, "YES", nullable)
+
+	// A database an earlier build of this migration already ran on (the column NOT NULL, default
+	// true): the rows keep what they hold, the migration gives the column the new shape and
+	// switches nothing on or off.
+	_, err = db.ExecContext(ctx, `UPDATE sender_domains SET bounce_stop_enabled = TRUE WHERE domain = 'mid.example.com'`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE sender_domains SET bounce_stop_enabled = FALSE WHERE bounce_stop_enabled IS NULL`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `ALTER TABLE sender_domains ALTER COLUMN bounce_stop_enabled SET DEFAULT TRUE, ALTER COLUMN bounce_stop_enabled SET NOT NULL`)
+	require.NoError(t, err)
+	require.NoError(t, migration.UpdateWorkspace(ctx, &config.Config{}, asSeen, db))
+	def, nullable = stopColumn()
+	assert.False(t, def.Valid, "the earlier build's default is dropped")
+	assert.Equal(t, "YES", nullable)
+	var midStop bool
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT bounce_stop_enabled FROM sender_domains WHERE domain = 'mid.example.com'`).Scan(&midStop))
+	assert.True(t, midStop, "a value a row holds is kept")
 
 	assert.Equal(t, fresh, columnsOf(t, db, "sender_domains"), "a migrated workspace and a fresh one have the same sender_domains columns")
 	assert.Equal(t, freshLog, columnsOf(t, db, "sender_domain_log"), "and the same log")

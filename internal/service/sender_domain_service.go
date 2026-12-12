@@ -166,7 +166,7 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 					WarmupSteps:            domain.DefaultWarmupSteps(),
 					WarmupBadDayCutPct:     domain.SenderWarmupDefaultBadDayCutPct,
 					WarmupMinUsePct:        domain.SenderWarmupDefaultMinUsePct,
-					BounceStopEnabled:      true,
+					BounceStopEnabled:      nil, // no record: it follows the workspace
 					BounceStopThresholdPct: domain.SenderBounceStopDefaultPct,
 					// No record means no state was ever written: active, like the
 					// column's default and every record of a pre-state era.
@@ -247,8 +247,11 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 		providers[integration.ID] = integration.EmailProvider
 	}
 
+	rules := workspace.Settings.EffectiveSendingRules()
 	for i := range views {
 		view := &views[i]
+		// A domain with no record follows the workspace (its seed word is null).
+		view.BounceStopApplies = rules.BounceStopApplies(&view.SenderDomain)
 		view.TodaysCap = view.EffectiveDailyCap()
 		view.TomorrowsCapIfClean = domain.WarmupRoundCap(view.TomorrowCapIfClean())
 		view.TomorrowsCapIfBad = domain.WarmupRoundCap(view.TomorrowCapIfBad())
@@ -417,6 +420,9 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 	// Whether the caller is a controller's API key is the service's word, never the body's: the
 	// repository judges who may write the state on the record it holds under the lock.
 	req.ByAPIKey = byAPIKey
+	// Where the 5% stop applies is the workspace's choice, and a switch-off of it for a domain it
+	// applied to needs a reason: the repository judges that on the record under the row's lock.
+	req.BounceStopScopeAll = workspace.Settings.EffectiveSendingRules().StopsAllDomains()
 	before, after, release, err := s.repo.Patch(ctx, req.WorkspaceID, &req, rules, s.now(), user.ID)
 	if err != nil {
 		// A refusal the caller can read (a validation, a permission) is not a fault of the server.
@@ -453,7 +459,7 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 			"already_going_out":       release.AlreadyGoingOut,
 		}).Info("Released a held sender domain: cancelled the queued emails of blocked contacts first")
 	}
-	s.audit(ctx, before, after, req.State, req.StateReason, releaseMeta)
+	s.audit(ctx, before, after, req.State, req.StateReason, req.BounceStopReason, releaseMeta)
 	return after, release, nil
 }
 
@@ -462,7 +468,7 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 // hold's reason while the hold stands, and drops it with the release, so the release's own
 // reason is only in the audit row. A release also carries the numbers of the cancelling it
 // did first, so the log answers what a release let go and what it stopped.
-func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain, state, reason *string, release *domain.SenderDomainReleaseCounts) {
+func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain, state, reason, stopReason *string, release *domain.SenderDomainReleaseCounts) {
 	record := domain.AuditFromContext(ctx)
 	if record == nil {
 		return
@@ -471,6 +477,10 @@ func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.S
 	record.SetChanges(domain.AuditDiff(senderDomainAuditMap(before), senderDomainAuditMap(after)))
 	if state != nil && reason != nil && strings.TrimSpace(*reason) != "" {
 		record.AddMetadata("state_change_reason", strings.TrimSpace(*reason))
+	}
+	if stopReason != nil && strings.TrimSpace(*stopReason) != "" {
+		// Why the 5% stop was switched off (or on): in the row's metadata as well as on the record.
+		record.AddMetadata("bounce_stop_reason", strings.TrimSpace(*stopReason))
 	}
 	if release != nil {
 		record.AddMetadata("release", release)
@@ -521,6 +531,9 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		"warmup_cap":                record.WarmupCap,
 		"feedback_source":           record.FeedbackSource,
 		"bounce_stop_enabled":       record.BounceStopEnabled,
+		"bounce_stop_reason":        record.BounceStopReason,
+		"bounce_stop_changed_by":    record.BounceStopChangedBy,
+		"bounce_stop_changed_at":    record.BounceStopChangedAt,
 		"bounce_stop_threshold_pct": record.BounceStopThresholdPct,
 		"updated_by":                record.UpdatedBy,
 	}

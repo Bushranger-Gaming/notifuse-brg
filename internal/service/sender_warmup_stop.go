@@ -16,11 +16,37 @@ func percentOf(rate float64) float64 { return math.Round(rate*10000) / 100 }
 // whenever their bounce arrives: a bounce that arrives after the reset is its send day's, and never
 // stops the new day: an email sent at 23:59:59Z that bounces at 00:00:05Z is the old day's. Only a domain that is active is stopped: a person's hold, a blocklist's and an
 // earlier stop are left as they are.
-func (e *SenderWarmupEngine) stopCheck(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time) error {
+//
+// Which domains it watches is the workspace's choice (the sending rule bounce_stop_scope):
+// "listed" only the records whose own bounce_stop_enabled is on, "all" every sender domain of the
+// workspace's email integrations, also one without a record (its record is made when its stop
+// first fires).
+func (e *SenderWarmupEngine) stopCheck(ctx context.Context, workspaceID string, workspace *domain.Workspace, records []domain.SenderDomain, day sendingDay, now time.Time) error {
+	rules := workspace.Settings.EffectiveSendingRules()
+	stopAll := rules.StopsAllDomains()
 	var candidates []domain.SenderDomain
-	for _, record := range records {
-		if record.BounceStopEnabled {
+	known := make(map[string]bool, len(records))
+	for i := range records {
+		record := records[i]
+		known[domain.NormalizeSenderDomain(record.Domain)] = true
+		if rules.BounceStopApplies(&record) {
 			candidates = append(candidates, record)
+		}
+	}
+	if stopAll {
+		for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+			for _, sender := range integration.EmailProvider.Senders {
+				name := domain.SenderDomainOfEmail(sender.Email)
+				if name == "" || known[name] {
+					continue
+				}
+				known[name] = true
+				// No record: the defaults a record would be given, the stop's own threshold among them.
+				candidates = append(candidates, domain.SenderDomain{
+					Domain: name, State: domain.SenderDomainStateActive,
+					BounceStopThresholdPct: domain.SenderBounceStopDefaultPct,
+				})
+			}
 		}
 	}
 	if len(candidates) == 0 {
@@ -41,7 +67,7 @@ func (e *SenderWarmupEngine) stopCheck(ctx context.Context, workspaceID string, 
 			entry := domain.SenderDomainLogEntry{
 				Domain: name, Day: day.start, Kind: domain.SenderLogKindStop, Outcome: "stopped", Detail: reason,
 			}
-			stopped, err := e.warmup.ApplyStop(ctx, workspaceID, entry, reason, ratePct, now)
+			stopped, err := e.warmup.ApplyStop(ctx, workspaceID, entry, reason, ratePct, now, stopAll)
 			if err != nil {
 				return err
 			}

@@ -14697,8 +14697,22 @@
           },
           "bounce_stop_enabled": {
             "type": "boolean",
-            "description": "Whether the domain stops for the rest of the day when its hard bounces of the day are `bounce_stop_threshold_pct` or more (5% or more by default) of its sends, once at least 100 were sent.",
+            "nullable": true,
+            "description": "The domain's own word on the 5% stop: `true` (it applies), `false` (it never applies, also when the workspace stops all sender domains) or `null`, which follows the workspace's `bounce_stop_scope` sending rule (`all` stops it, `listed` does not). The stop stops a domain for the rest of the day when its hard bounces of the day are `bounce_stop_threshold_pct` or more (5% or more by default) of its sends, once at least 100 were sent. Null by default, and the migration gives no domain a value: it switches nothing on. A domain with no record follows the workspace.",
             "example": true
+          },
+          "bounce_stop_reason": {
+            "type": "string",
+            "description": "Why the stop was last switched off or on for this domain through `senderDomains.update`, with `bounce_stop_changed_by` (who) and `bounce_stop_changed_at` (when). Switching it off for a domain it applied to requires a reason; `last_reason` stays the warm-up engine's own."
+          },
+          "bounce_stop_changed_by": {
+            "type": "string",
+            "description": "Who last changed `bounce_stop_enabled` (the user id, or the API key's name)."
+          },
+          "bounce_stop_changed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When `bounce_stop_enabled` was last changed."
           },
           "bounce_stop_threshold_pct": {
             "type": "number",
@@ -14835,6 +14849,10 @@
               "hard_bounce_rate_today": {
                 "type": "number",
                 "description": "The share, in percent, of the messages sent on the current sending day that hard bounced. Absent on a day with no sends."
+              },
+              "bounce_stop_applies": {
+                "type": "boolean",
+                "description": "Whether the 5% stop applies to this domain under the workspace's `bounce_stop_scope` sending rule: when its own `bounce_stop_enabled` is true, or is null and the workspace's `bounce_stop_scope` is `all` (a domain without a record follows the workspace); never when it is false, also under `all`."
               },
               "feedback_missing": {
                 "type": "boolean",
@@ -15056,7 +15074,14 @@
             ]
           },
           "bounce_stop_enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "`true` or `false`: the domain's own word on the 5% stop. Switching it off for a domain the stop applied to (true, or null under a workspace that stops all) needs `bounce_stop_reason`."
+          },
+          "bounce_stop_reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "description": "Why the stop is switched off: required (at least 10 characters after trimming) when the request makes the stop stop applying to a domain it applied to; taken if given when it is switched on. Kept in the audit row's metadata and on the record with who and when (`bounce_stop_reason`, `bounce_stop_changed_by`, `bounce_stop_changed_at`, returned by `senderDomains.list`). Goes with `bounce_stop_enabled`."
           },
           "bounce_stop_threshold_pct": {
             "type": "number",
@@ -15131,6 +15156,16 @@
             "default": "00:00",
             "example": "06:30",
             "description": "The moment the sending day turns, \"HH:MM\" in UTC. It is UTC, never the workspace's time zone. The 5% stop, the bounce count behind it,\na warming sender domain's day number, its daily judgement, the half-used rule, the 14 days of history and the \"today\" of\n`senderDomains.list` all run on this one day, from one reset to the next; a stopped domain sends again at the reset, after the\nday that ended has been judged and the new limit set. The daily cap itself stays a sliding 24 hours.\nA change counts from the next reset of the one in force: the running day ends where it always would, so no day is judged twice,\nnone is skipped, and a running stop is not released early. A second change is refused until the first has taken over.\n"
+          },
+          "bounce_stop_scope": {
+            "type": "string",
+            "enum": [
+              "listed",
+              "all"
+            ],
+            "default": "listed",
+            "example": "listed",
+            "description": "Where the 5% stop applies, a choice per workspace. `listed` (the default): only the sender domains whose own `bounce_stop_enabled` is true. `all`: every sender domain of the workspace whose own `bounce_stop_enabled` is true or null, also one without a record (a record is made for it when its stop first fires, with no daily limit of its own to bind it); a domain set to false is never stopped, also under `all`. `senderDomains.list` says for each domain whether the stop applies (`bounce_stop_applies`)."
           },
           "sending_day_reset_change": {
             "type": "object",

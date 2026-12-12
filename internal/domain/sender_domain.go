@@ -29,9 +29,19 @@ const SenderDomainCapWindow = 24 * time.Hour
 // per-domain pace, so the day the record appears changes no workspace's pace.
 const SenderDomainSeedDailyCap = 480
 
+// SenderDomainUnboundDailyCap is the daily_cap of a record the 5% stop makes for a sender
+// domain that had none (the workspace's bounce_stop_scope is "all"): a domain with no record
+// is not capped, so the record made for its stop must not cap it either. No real sender
+// reaches it; the number only keeps the record from binding the pace.
+const SenderDomainUnboundDailyCap = 100000000
+
 // MaxSenderDomainReason is the most characters the free-text warm-up reason of a sender
 // domain may hold, once trimmed.
 const MaxSenderDomainReason = 500
+
+// MinBounceStopReason is the fewest characters (after trimming) the reason for switching the 5%
+// stop off for a domain may have.
+const MinBounceStopReason = 10
 
 // Warm-up statuses, the same words the warm-up controller uses for its senders.
 const (
@@ -163,11 +173,20 @@ type SenderDomain struct {
 	// FeedbackSource is where the day's deferrals and block codes are read from: one of
 	// SenderFeedbackSources. Nil means none is declared, and a day cannot be judged.
 	FeedbackSource *string `json:"feedback_source,omitempty"`
-	// BounceStopEnabled, BounceStopThresholdPct: the domain stops for the rest of the sending
+	// BounceStopEnabled is the domain's own word on the 5% stop: true (it applies), false (it
+	// never applies, also when the workspace stops all sender domains) or null, which follows
+	// the workspace's sending rule bounce_stop_scope (BounceStopAppliesUnder). The column
+	// is nullable with no default, so nothing is switched on by the migration.
+	// BounceStopReason, BounceStopChangedBy and BounceStopChangedAt say why, by whom and
+	// when it was last changed through senderDomains.update (last_reason stays the engine's own).
+	// BounceStopThresholdPct: the domain stops for the rest of the sending
 	// day (state held_gate) when its hard bounces of the day are the threshold or more (5% or
 	// more by default) of the messages sent, with at least SenderBounceStopMinSent sent. BounceStopTodayRate is the last rate the engine read
 	// for today; BounceStopAt is when the domain last stopped.
-	BounceStopEnabled      bool       `json:"bounce_stop_enabled"`
+	BounceStopEnabled      *bool      `json:"bounce_stop_enabled"`
+	BounceStopReason       *string    `json:"bounce_stop_reason,omitempty"`
+	BounceStopChangedBy    *string    `json:"bounce_stop_changed_by,omitempty"`
+	BounceStopChangedAt    *time.Time `json:"bounce_stop_changed_at,omitempty"`
 	BounceStopThresholdPct float64    `json:"bounce_stop_threshold_pct"`
 	BounceStopTodayRate    *float64   `json:"bounce_stop_today_rate,omitempty"`
 	BounceStopAt           *time.Time `json:"bounce_stop_at,omitempty"`
@@ -301,6 +320,10 @@ type SenderDomainView struct {
 	// HardBounceRateToday is the share, in percent, of the messages sent on the current
 	// sending day that hard bounced; absent on a day with no sends.
 	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
+	// BounceStopApplies says whether the 5% stop applies to this domain under the workspace's
+	// bounce_stop_scope: under "all" always, under "listed" only when its record has its own
+	// bounce_stop_enabled on.
+	BounceStopApplies bool `json:"bounce_stop_applies"`
 	// FeedbackMissing is true for a warming domain that has no feedback source and none the
 	// engine could find in its events of the last 14 days: its days are held until a person
 	// names one or events arrive.
@@ -391,6 +414,14 @@ type UpdateSenderDomainRequest struct {
 	FeedbackSource         *string      `json:"feedback_source,omitempty"`
 	BounceStopEnabled      *bool        `json:"bounce_stop_enabled,omitempty"`
 	BounceStopThresholdPct *float64     `json:"bounce_stop_threshold_pct,omitempty"`
+	// BounceStopReason says why the stop is switched off for a domain it applied to: required
+	// then (at least MinBounceStopReason characters after trimming, at most
+	// MaxSenderDomainReason), kept in the audit row and on the record with who and when;
+	// switching it on takes one if given. It goes with bounce_stop_enabled.
+	BounceStopReason *string `json:"bounce_stop_reason,omitempty"`
+	// BounceStopScopeAll is the workspace's bounce_stop_scope as "all", set by the service
+	// from the sending rules before the write; a client's value is ignored.
+	BounceStopScopeAll bool `json:"-"`
 
 	// State and StateReason hold the domain: held_manual with a reason, or active to
 	// release it. The console's Hold button answers these two; held_gate and
@@ -472,6 +503,18 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.BounceStopThresholdPct != nil && (*r.BounceStopThresholdPct < 1 || *r.BounceStopThresholdPct > SenderBounceStopMaxThresholdPct) {
 		return fmt.Errorf("bounce_stop_threshold_pct must be between 1 and %d", int(SenderBounceStopMaxThresholdPct))
 	}
+	if r.BounceStopReason != nil {
+		reason := strings.TrimSpace(*r.BounceStopReason)
+		if r.BounceStopEnabled == nil && reason != "" {
+			return fmt.Errorf("bounce_stop_reason goes with bounce_stop_enabled")
+		}
+		if reason != "" && utf8.RuneCountInString(reason) < MinBounceStopReason {
+			return fmt.Errorf("bounce_stop_reason must be at least %d characters", MinBounceStopReason)
+		}
+		if utf8.RuneCountInString(reason) > MaxSenderDomainReason {
+			return fmt.Errorf("bounce_stop_reason must be at most %d characters", MaxSenderDomainReason)
+		}
+	}
 	if r.FeedbackSource != nil && !knownSenderFeedbackSource(*r.FeedbackSource) {
 		return fmt.Errorf("feedback_source must be one of %s", strings.Join(SenderFeedbackSources, ", "))
 	}
@@ -532,7 +575,7 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		WarmupSteps:            DefaultWarmupSteps(),
 		WarmupBadDayCutPct:     SenderWarmupDefaultBadDayCutPct,
 		WarmupMinUsePct:        SenderWarmupDefaultMinUsePct,
-		BounceStopEnabled:      true,
+		BounceStopEnabled:      nil,
 		BounceStopThresholdPct: SenderBounceStopDefaultPct,
 	}
 	if existing != nil {
@@ -545,6 +588,9 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.WarmupCap = existing.WarmupCap
 		record.FeedbackSource = existing.FeedbackSource
 		record.BounceStopEnabled = existing.BounceStopEnabled
+		record.BounceStopReason = existing.BounceStopReason
+		record.BounceStopChangedBy = existing.BounceStopChangedBy
+		record.BounceStopChangedAt = existing.BounceStopChangedAt
 		record.BounceStopThresholdPct = existing.BounceStopThresholdPct
 		record.BounceStopTodayRate = existing.BounceStopTodayRate
 		record.BounceStopAt = existing.BounceStopAt
@@ -592,7 +638,23 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.FeedbackSource = r.FeedbackSource
 	}
 	if r.BounceStopEnabled != nil {
-		record.BounceStopEnabled = *r.BounceStopEnabled
+		value := *r.BounceStopEnabled
+		reason := ""
+		if r.BounceStopReason != nil {
+			reason = strings.TrimSpace(*r.BounceStopReason)
+		}
+		// Who, when and why are written when the word changes or a reason comes with it: a
+		// request that repeats the word as it stands changes nothing. A change with no
+		// reason clears the old one, which is not the new change's.
+		if existing == nil || existing.BounceStopEnabled == nil || *existing.BounceStopEnabled != value || reason != "" {
+			record.BounceStopEnabled = &value
+			by, at := updatedBy, now
+			record.BounceStopChangedBy, record.BounceStopChangedAt = &by, &at
+			record.BounceStopReason = nil
+			if reason != "" {
+				record.BounceStopReason = &reason
+			}
+		}
 	}
 	if r.BounceStopThresholdPct != nil {
 		record.BounceStopThresholdPct = *r.BounceStopThresholdPct
@@ -740,6 +802,37 @@ func (r *UpdateSenderDomainRequest) CheckWarmupTarget(record *SenderDomain) erro
 	if r.WarmupTargetCap != nil && record.WarmupOn() && record.DailyCap > *r.WarmupTargetCap {
 		return NewValidationError(fmt.Sprintf(
 			"daily_cap must be at most the warm-up target %d while the domain is warming up", *r.WarmupTargetCap))
+	}
+	return nil
+}
+
+// BounceStopAppliesUnder reports whether the 5% stop applies to the domain: when its own
+// bounce_stop_enabled is true, never when it is false (also if the workspace stops all sender
+// domains), and when it is null, or the domain has no record (a nil receiver), as the
+// workspace's scope says: all means it applies, listed means it does not.
+func (r *SenderDomain) BounceStopAppliesUnder(stopAll bool) bool {
+	if r == nil || r.BounceStopEnabled == nil {
+		return stopAll
+	}
+	return *r.BounceStopEnabled
+}
+
+// CheckBounceStopReason refuses the request that makes the 5% stop stop applying to a domain it
+// applied to unless it carries a reason (at least MinBounceStopReason characters, trimmed): the
+// switch-off is audited with its why. before is the record under the row's lock (nil for a domain
+// with no record, which follows the workspace), after the record the request makes of it. A
+// preview is asked before the person has typed a reason and is never refused here.
+func (r *UpdateSenderDomainRequest) CheckBounceStopReason(before, after *SenderDomain) error {
+	if r.BounceStopEnabled == nil || r.Preview {
+		return nil
+	}
+	if !before.BounceStopAppliesUnder(r.BounceStopScopeAll) || after.BounceStopAppliesUnder(r.BounceStopScopeAll) {
+		return nil
+	}
+	if r.BounceStopReason == nil || utf8.RuneCountInString(strings.TrimSpace(*r.BounceStopReason)) < MinBounceStopReason {
+		return NewValidationError(fmt.Sprintf(
+			"bounce_stop_reason is required (at least %d characters) to stop the 5%% stop applying to a domain it applied to: the change is audited with its reason",
+			MinBounceStopReason))
 	}
 	return nil
 }

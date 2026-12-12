@@ -814,7 +814,11 @@ type SenderWarmupRepository interface {
 	StopsOnDay(ctx context.Context, workspaceID string, day time.Time) (map[string]bool, error)
 	// ApplyStop holds an active domain in held_gate with the reason, and reports whether this
 	// call made the hold (a domain held by anyone is left as it is).
-	ApplyStop(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, reason string, ratePct float64, now time.Time) (bool, error)
+	//
+	// With stopAll (the workspace's bounce_stop_scope "all") the domain's own
+	// bounce_stop_enabled is not asked, and a domain with no record gets one made first (with
+	// SenderDomainUnboundDailyCap, so the record does not cap a domain that was not capped).
+	ApplyStop(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, reason string, ratePct float64, now time.Time, stopAll bool) (bool, error)
 	// RecordStopRate stores today's hard-bounce rate (a percentage) on the record.
 	RecordStopRate(ctx context.Context, workspaceID, domain string, ratePct float64) error
 	// ReleaseStop ends the bounce stop of one domain whose day has ended, on its own — for a

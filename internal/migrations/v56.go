@@ -27,7 +27,13 @@ import (
 //
 // Every column is added IF NOT EXISTS with a default, and none writes a row's cap: the
 // warm-up is off for every row that exists (`warmup_enabled` false), so `daily_cap` stays the
-// cap of every domain on the day the migration runs. The bounce stop is on by default, which
+// cap of every domain on the day the migration runs. The bounce stop is switched on nowhere
+// by the migration (`bounce_stop_enabled` is nullable with no default, and no existing row
+// is given a value, Judge's included): null follows the workspace's sending rule
+// `bounce_stop_scope` ("listed", the default, stops only the domains set to true; "all" stops
+// every domain that is not set to false), and the deploy notes name the domains to set to true
+// to match the box's own gate. `bounce_stop_reason`, `bounce_stop_changed_by` and
+// `bounce_stop_changed_at` say why, by whom and when a person last changed it. Once on it
 // changes no cap; it holds a domain only on a day whose bounces reach the threshold.
 //
 // `sender_domain_log` holds one row for each thing that happened to a domain on a day: its
@@ -64,7 +70,14 @@ func v56WorkspaceStatements() []string {
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_min_use_pct NUMERIC NOT NULL DEFAULT 50`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_cap NUMERIC`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS feedback_source TEXT`,
-		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_enabled BOOLEAN NOT NULL DEFAULT true`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_enabled BOOLEAN`,
+		// A column an earlier build of this migration added NOT NULL with a default keeps its
+		// rows as they are and becomes nullable with none: the migration switches nothing on.
+		`ALTER TABLE sender_domains ALTER COLUMN bounce_stop_enabled DROP NOT NULL`,
+		`ALTER TABLE sender_domains ALTER COLUMN bounce_stop_enabled DROP DEFAULT`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_reason TEXT`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_changed_by TEXT`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_changed_at TIMESTAMPTZ`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_threshold_pct NUMERIC NOT NULL DEFAULT 5`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_today_rate NUMERIC`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_at TIMESTAMPTZ`,

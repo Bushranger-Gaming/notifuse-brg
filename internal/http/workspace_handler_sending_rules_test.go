@@ -139,6 +139,26 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "hard_bounce_red_pct must be greater than hard_bounce_amber_pct")
 	})
 
+	t.Run("where the 5% stop applies is listed or all: a good one reaches the service, a bad one is a 400", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
+			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
+				assert.Equal(t, "all", rules.BounceStopScope)
+				return rules, nil
+			})
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"bounce_stop_scope": "all"}}`))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"bounce_stop_scope":"all"`)
+
+		for _, bad := range []string{"everyone", "ALL", ""} {
+			rec := httptest.NewRecorder()
+			handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"bounce_stop_scope": "`+bad+`"}}`))
+			assert.Equal(t, http.StatusBadRequest, rec.Code, bad)
+			assert.Contains(t, rec.Body.String(), "bounce_stop_scope", bad)
+		}
+	})
+
 	t.Run("the sending day's reset is HH:MM in UTC: a good one reaches the service, a bad one is a 400", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(

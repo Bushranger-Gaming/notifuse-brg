@@ -69,7 +69,7 @@ func TestSenderDomainWarmupRoutes(t *testing.T) {
 		require.NotNil(t, view.WarmupStatus)
 		assert.Equal(t, "warming", *view.WarmupStatus)
 		assert.Equal(t, 5.0, view.BounceStopThresholdPct)
-		assert.True(t, view.BounceStopEnabled)
+		assert.Nil(t, view.BounceStopEnabled, "null: follow the workspace until a person says otherwise")
 	})
 
 	t.Run("a takeover names both the day and the limit", func(t *testing.T) {

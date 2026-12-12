@@ -421,7 +421,7 @@ func TestUpdateSenderDomainRequestWarmupSettings(t *testing.T) {
 		assert.Equal(t, 25.0, record.WarmupBadDayCutPct)
 		assert.Equal(t, 50.0, record.WarmupMinUsePct)
 		assert.Nil(t, record.WarmupCap)
-		assert.True(t, record.BounceStopEnabled)
+		assert.Nil(t, record.BounceStopEnabled, "null: follow the workspace; nothing is switched on by creating a record")
 		assert.Equal(t, 5.0, record.BounceStopThresholdPct)
 		assert.Nil(t, record.FeedbackSource)
 		assert.Equal(t, 480, record.EffectiveDailyCap(), "nothing about the cap changes until the warm-up is switched on")

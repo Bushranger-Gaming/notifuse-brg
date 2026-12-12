@@ -407,8 +407,9 @@ func TestWarmStopIsNotEndedByASettingsChange(t *testing.T) {
 
 	// The console switches the stop off and raises its threshold on the stopped domain.
 	rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
-		off, high := false, 50.0
+		off, high, why := false, 50.0, "the provider is refusing logins, not our list"
 		req.BounceStopEnabled = &off
+		req.BounceStopReason = &why
 		req.BounceStopThresholdPct = &high
 	})
 	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "the settings change nothing about the hold")

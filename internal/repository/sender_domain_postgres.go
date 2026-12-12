@@ -32,6 +32,7 @@ const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmu
 	warmup_enabled, warmup_start_cap, warmup_steps, warmup_bad_day_cut_pct, warmup_min_use_pct,
 	warmup_cap, feedback_source,
 	bounce_stop_enabled, bounce_stop_threshold_pct, bounce_stop_today_rate, bounce_stop_at,
+	bounce_stop_reason, bounce_stop_changed_by, bounce_stop_changed_at,
 	updated_at, updated_by`
 
 func scanSenderDomain(scanner interface {
@@ -71,6 +72,9 @@ func scanSenderDomain(scanner interface {
 		&record.BounceStopThresholdPct,
 		&record.BounceStopTodayRate,
 		&record.BounceStopAt,
+		&record.BounceStopReason,
+		&record.BounceStopChangedBy,
+		&record.BounceStopChangedAt,
 		&record.UpdatedAt,
 		&record.UpdatedBy,
 	)
@@ -225,7 +229,12 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 		set("feedback_source", *req.FeedbackSource)
 	}
 	if req.BounceStopEnabled != nil {
-		set("bounce_stop_enabled", *req.BounceStopEnabled)
+		// The word, and who, when and why it changed, are the candidate's: a request that
+		// repeats the word as it stands leaves the earlier change's who, when and why.
+		set("bounce_stop_enabled", candidate.BounceStopEnabled)
+		set("bounce_stop_reason", candidate.BounceStopReason)
+		set("bounce_stop_changed_by", candidate.BounceStopChangedBy)
+		set("bounce_stop_changed_at", candidate.BounceStopChangedAt)
 	}
 	if req.BounceStopThresholdPct != nil {
 		set("bounce_stop_threshold_pct", *req.BounceStopThresholdPct)
@@ -329,6 +338,9 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 
 	// What the request would make of the record under the lock, checked before it is written.
 	candidate := req.AppliedTo(before, now, updatedBy)
+	if err := req.CheckBounceStopReason(before, &candidate); err != nil {
+		return nil, nil, domain.SenderDomainReleaseCounts{}, err
+	}
 	if err := req.CheckWarmupTarget(&candidate); err != nil {
 		return nil, nil, domain.SenderDomainReleaseCounts{}, err
 	}

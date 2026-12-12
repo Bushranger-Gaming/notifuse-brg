@@ -39,6 +39,7 @@ var senderDomainTestColumns = []string{
 	"warmup_enabled", "warmup_start_cap", "warmup_steps", "warmup_bad_day_cut_pct", "warmup_min_use_pct",
 	"warmup_cap", "feedback_source",
 	"bounce_stop_enabled", "bounce_stop_threshold_pct", "bounce_stop_today_rate", "bounce_stop_at",
+	"bounce_stop_reason", "bounce_stop_changed_by", "bounce_stop_changed_at",
 	"updated_at", "updated_by",
 }
 
@@ -47,7 +48,7 @@ var senderDomainTestColumns = []string{
 // feedback source.
 var senderDomainWarmupDefaults = []driver.Value{false, 500,
 	[]byte(`[{"until_day":5,"growth_pct":25},{"until_day":10,"growth_pct":15},{"until_day":14,"growth_pct":10},{"until_day":null,"growth_pct":3}]`),
-	25.0, 50.0, nil, nil, true, 5.0, nil, nil}
+	25.0, 50.0, nil, nil, nil, 5.0, nil, nil, nil, nil, nil}
 
 func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 	ctx := context.Background()
@@ -83,7 +84,7 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows(senderDomainTestColumns).
 				AddRow("mail.example.com", 976, 5, "warming", true, false, now, "clean day", "listed", now, now,
 					[]byte(`{"daily_limit":2000}`), "held_manual", "Bird refusing logins, 11 Dec", earlier, "user-7",
-					false, 500, []byte(`[{"until_day":5,"growth_pct":25}]`), 25.0, 50.0, 1220.7, nil, true, 5.0, nil, nil, now, "apikey-1"))
+					false, 500, []byte(`[{"until_day":5,"growth_pct":25}]`), 25.0, 50.0, 1220.7, nil, true, 5.0, nil, nil, nil, nil, nil, now, "apikey-1"))
 
 		record, err := repo.Get(ctx, "ws-1", "mail.example.com")
 

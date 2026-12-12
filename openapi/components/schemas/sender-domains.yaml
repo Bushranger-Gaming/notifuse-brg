@@ -118,8 +118,19 @@ SenderDomain:
       description: "Where the day's deferrals and block codes are read from when the warm-up judges it: the domain's declared source and no other. A domain with none declared cannot be judged, and its day holds. A declared event source that holds no row on a day with sends holds the day too."
     bounce_stop_enabled:
       type: boolean
-      description: "Whether the domain stops for the rest of the day when its hard bounces of the day are `bounce_stop_threshold_pct` or more (5% or more by default) of its sends, once at least 100 were sent."
+      nullable: true
+      description: "The domain's own word on the 5% stop: `true` (it applies), `false` (it never applies, also when the workspace stops all sender domains) or `null`, which follows the workspace's `bounce_stop_scope` sending rule (`all` stops it, `listed` does not). The stop stops a domain for the rest of the day when its hard bounces of the day are `bounce_stop_threshold_pct` or more (5% or more by default) of its sends, once at least 100 were sent. Null by default, and the migration gives no domain a value: it switches nothing on. A domain with no record follows the workspace."
       example: true
+    bounce_stop_reason:
+      type: string
+      description: "Why the stop was last switched off or on for this domain through `senderDomains.update`, with `bounce_stop_changed_by` (who) and `bounce_stop_changed_at` (when). Switching it off for a domain it applied to requires a reason; `last_reason` stays the warm-up engine's own."
+    bounce_stop_changed_by:
+      type: string
+      description: "Who last changed `bounce_stop_enabled` (the user id, or the API key's name)."
+    bounce_stop_changed_at:
+      type: string
+      format: date-time
+      description: "When `bounce_stop_enabled` was last changed."
     bounce_stop_threshold_pct:
       type: number
       minimum: 1
@@ -216,6 +227,9 @@ SenderDomainView:
         hard_bounce_rate_today:
           type: number
           description: "The share, in percent, of the messages sent on the current sending day that hard bounced. Absent on a day with no sends."
+        bounce_stop_applies:
+          type: boolean
+          description: "Whether the 5% stop applies to this domain under the workspace's `bounce_stop_scope` sending rule: when its own `bounce_stop_enabled` is true, or is null and the workspace's `bounce_stop_scope` is `all` (a domain without a record follows the workspace); never when it is false, also under `all`."
         feedback_missing:
           type: boolean
           description: "True for a warming domain that has no feedback_source and none the engine could find: it looks, every pass, for where this domain's events of the last 14 days arrived (unione_events, then provider_events) and stores that one; with none found the days are held until a person names one or events arrive. It never falls back to message_history by itself."
@@ -386,6 +400,12 @@ UpdateSenderDomainRequest:
       enum: [unione_events, provider_events, message_history]
     bounce_stop_enabled:
       type: boolean
+      description: "`true` or `false`: the domain's own word on the 5% stop. Switching it off for a domain the stop applied to (true, or null under a workspace that stops all) needs `bounce_stop_reason`."
+    bounce_stop_reason:
+      type: string
+      minLength: 10
+      maxLength: 500
+      description: "Why the stop is switched off: required (at least 10 characters after trimming) when the request makes the stop stop applying to a domain it applied to; taken if given when it is switched on. Kept in the audit row's metadata and on the record with who and when (`bounce_stop_reason`, `bounce_stop_changed_by`, `bounce_stop_changed_at`, returned by `senderDomains.list`). Goes with `bounce_stop_enabled`."
     bounce_stop_threshold_pct:
       type: number
       minimum: 1

@@ -687,7 +687,10 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			feedback_source TEXT
 				CONSTRAINT sender_domains_feedback_source_check
 				CHECK (feedback_source IS NULL OR feedback_source IN ('unione_events', 'provider_events', 'message_history')),
-			bounce_stop_enabled BOOLEAN NOT NULL DEFAULT true,
+			bounce_stop_enabled BOOLEAN,
+			bounce_stop_reason TEXT,
+			bounce_stop_changed_by TEXT,
+			bounce_stop_changed_at TIMESTAMPTZ,
 			bounce_stop_threshold_pct NUMERIC NOT NULL DEFAULT 5,
 			bounce_stop_today_rate NUMERIC,
 			bounce_stop_at TIMESTAMPTZ,

@@ -38,6 +38,10 @@ type SendingRules struct {
 	// day, its judgement and its history all run from one reset to the next; the daily
 	// cap itself stays the sliding 24 hours it always was.
 	SendingDayResetUTC string `json:"sending_day_reset_utc"`
+	// BounceStopScope is where the 5% stop applies, a choice per workspace: "listed" (the
+	// default) only the sender domains whose own bounce_stop_enabled is true, "all" every
+	// sender domain of the workspace that is not set to false, also one without a record.
+	BounceStopScope string `json:"bounce_stop_scope"`
 	// SendingDayResetChange is the server's own record of a change of the reset still
 	// settling: what the reset was before, and the moment the new one begins (the next
 	// reset of the old one). Whatever a client sends here is replaced on save.
@@ -225,6 +229,7 @@ func DefaultSendingRules() SendingRules {
 			},
 		},
 		SendingDayResetUTC: SendingDayResetDefaultUTC,
+		BounceStopScope:    BounceStopScopeListed,
 		CancelOnRelease:    DefaultCancelOnReleaseRule(),
 	}
 }
@@ -339,7 +344,31 @@ func (r *SendingRules) Validate() error {
 	if _, err := ParseSendingDayResetUTC(r.SendingDayResetUTC); err != nil {
 		return fmt.Errorf("sending_day_reset_utc: %w", err)
 	}
+	if r.BounceStopScope != BounceStopScopeListed && r.BounceStopScope != BounceStopScopeAll {
+		return fmt.Errorf("bounce_stop_scope must be %q or %q", BounceStopScopeListed, BounceStopScopeAll)
+	}
 	return nil
+}
+
+// The two scopes of the 5% stop (the sending rule bounce_stop_scope).
+const (
+	// BounceStopScopeListed stops only the sender domains whose own bounce_stop_enabled is true.
+	BounceStopScopeListed = "listed"
+	// BounceStopScopeAll stops every sender domain of the workspace, also one without a record
+	// and one whose bounce_stop_enabled is null, but never one set to false.
+	BounceStopScopeAll = "all"
+)
+
+// StopsAllDomains reports whether the 5% stop applies to every sender domain of the workspace.
+func (r SendingRules) StopsAllDomains() bool {
+	return r.BounceStopScope == BounceStopScopeAll
+}
+
+// BounceStopApplies reports whether the 5% stop applies to a sender domain under these rules
+// (SenderDomain.BounceStopAppliesUnder): a domain whose own bounce_stop_enabled is true, and one
+// whose is null (or that has no record: nil) when the scope is "all"; never one set to false.
+func (r SendingRules) BounceStopApplies(record *SenderDomain) bool {
+	return record.BounceStopAppliesUnder(r.StopsAllDomains())
 }
 
 // validate holds the rule to its two checks: the cancelling has no off switch, so a rule that

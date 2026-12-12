@@ -31,7 +31,7 @@ func warmingRecordOfDay(name string, day int) *domain.SenderDomain {
 		WarmupEnabled: true, WarmupDay: &day, WarmupStatus: &status,
 		WarmupStartCap: 500, WarmupSteps: domain.DefaultWarmupSteps(),
 		WarmupBadDayCutPct: 25, WarmupMinUsePct: 50,
-		BounceStopEnabled: true, BounceStopThresholdPct: 5,
+		BounceStopEnabled: boolPtr(true), BounceStopThresholdPct: 5,
 	}
 	limit := 500.0
 	for d := 2; d <= day; d++ {
@@ -224,6 +224,53 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Equal(t, 53, *view.HardBouncedToday)
 	})
 
+	t.Run("each domain says whether the 5% stop applies: by the workspace's scope", func(t *testing.T) {
+		build := func(scope string) map[string]domain.SenderDomainView {
+			f := newSenderDomainFixture(t)
+			f.workspace = senderDomainWorkspace() // mail.example.com (a record), shop.example.org (none)
+			rules := domain.DefaultSendingRules()
+			rules.BounceStopScope = scope
+			f.workspace.Settings.SendingRules = &rules
+			f.records = map[string]*domain.SenderDomain{"mail.example.com": {Domain: "mail.example.com", DailyCap: 480, State: domain.SenderDomainStateActive}}
+			byName := map[string]domain.SenderDomainView{}
+			for _, view := range list(t, f) {
+				byName[view.Domain] = view
+			}
+			return byName
+		}
+
+		listed := build(domain.BounceStopScopeListed)
+		assert.False(t, listed["mail.example.com"].BounceStopApplies, "a record whose own switch is off")
+		assert.False(t, listed["shop.example.org"].BounceStopApplies, "no record")
+
+		all := build(domain.BounceStopScopeAll)
+		assert.True(t, all["mail.example.com"].BounceStopApplies, "under all every sender domain")
+		assert.True(t, all["shop.example.org"].BounceStopApplies, "also one without a record")
+
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		on := warmingRecordOfDay("mail.example.com", 3) // own switch on
+		f.records = map[string]*domain.SenderDomain{on.Domain: on}
+		views := list(t, f)
+		assert.True(t, viewOf(views, "mail.example.com").BounceStopApplies, "listed: a record whose own switch is on")
+		require.NotNil(t, viewOf(views, "mail.example.com").BounceStopEnabled)
+
+		// A domain set to false is never stopped, also under all; null follows the workspace.
+		off := false
+		f = newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		rules := domain.DefaultSendingRules()
+		rules.BounceStopScope = domain.BounceStopScopeAll
+		f.workspace.Settings.SendingRules = &rules
+		never := warmingRecordOfDay("mail.example.com", 3)
+		never.BounceStopEnabled = &off
+		f.records = map[string]*domain.SenderDomain{never.Domain: never}
+		views = list(t, f)
+		assert.False(t, viewOf(views, "mail.example.com").BounceStopApplies, "all, false")
+		assert.True(t, viewOf(views, "shop.example.org").BounceStopApplies, "all, no record")
+		assert.Nil(t, viewOf(views, "shop.example.org").BounceStopEnabled, "the word of a domain with no record is null")
+	})
+
 	t.Run("a warming domain with no feedback source says so", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.workspace = senderDomainWorkspace()
@@ -261,7 +308,7 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Equal(t, domain.DefaultWarmupSteps(), view.WarmupSteps)
 		assert.Equal(t, 25.0, view.WarmupBadDayCutPct)
 		assert.Equal(t, 50.0, view.WarmupMinUsePct)
-		assert.True(t, view.BounceStopEnabled)
+		assert.Nil(t, view.BounceStopEnabled, "null: follow the workspace")
 	})
 }
 

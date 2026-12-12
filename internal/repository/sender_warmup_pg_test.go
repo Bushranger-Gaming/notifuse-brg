@@ -93,6 +93,9 @@ type warmupRig struct {
 	// rules are the workspace's sending rules the engine reads (the sending day's reset);
 	// a test changes them the way the service does, through SendingRules.WithChange.
 	rules *domain.SendingRules
+	// senders are the From addresses of the workspace's one email integration, so a domain
+	// can be a sender domain of the workspace without having a record.
+	senders []string
 }
 
 // setReset saves a new sending day reset at `now`, as workspaces.updateSendingRules does.
@@ -118,7 +121,18 @@ func newWarmupRig(t *testing.T) *warmupRig {
 	// The engine reads the workspace's sending rules for the day's reset.
 	domains.workspaceRepo.(*mocks.MockWorkspaceRepository).EXPECT().GetByID(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
-			return &domain.Workspace{ID: senderDomainPGWorkspace, Settings: domain.WorkspaceSettings{SendingRules: rig.rules}}, nil
+			workspace := &domain.Workspace{ID: senderDomainPGWorkspace, Settings: domain.WorkspaceSettings{SendingRules: rig.rules}}
+			if len(rig.senders) > 0 {
+				var senders []domain.EmailSender
+				for _, address := range rig.senders {
+					senders = append(senders, domain.NewEmailSender(address, "Sender"))
+				}
+				workspace.Integrations = domain.Integrations{{
+					ID: "smtp", Name: "Postal", Type: domain.IntegrationTypeEmail,
+					EmailProvider: domain.EmailProvider{Senders: senders},
+				}}
+			}
+			return workspace, nil
 		}).AnyTimes()
 	return rig
 }
@@ -132,7 +146,9 @@ func utc(year int, month time.Month, day, hour, minute int) time.Time {
 func (r *warmupRig) setUp(name string, mutate func(*domain.UpdateSenderDomainRequest)) {
 	r.t.Helper()
 	truth := true
-	req := domain.UpdateSenderDomainRequest{WorkspaceID: senderDomainPGWorkspace, Domain: name, WarmupEnabled: &truth}
+	// The stop is off for a record by default; these tests are about a domain it watches
+	// unless one of them says otherwise.
+	req := domain.UpdateSenderDomainRequest{WorkspaceID: senderDomainPGWorkspace, Domain: name, WarmupEnabled: &truth, BounceStopEnabled: &truth}
 	if mutate != nil {
 		mutate(&req)
 	}
