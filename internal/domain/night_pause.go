@@ -413,11 +413,6 @@ type NightPauseSetting struct {
 	To   string `json:"to,omitempty"`
 }
 
-// followNightPauseSetting is the setting of a level with no row of its own.
-func followNightPauseSetting() NightPauseSetting {
-	return NightPauseSetting{Mode: NightPauseModeFollow}
-}
-
 // Validate holds a setting from a request body to what can be written: "hours" needs two
 // times of day that are not the same; "never" and "follow" need nothing else.
 func (s NightPauseSetting) Validate() error {
