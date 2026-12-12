@@ -100,6 +100,12 @@ describe('EmailCheckPanel', () => {
     expect(screen.queryByRole('button', { name: 'Lift suppression' })).not.toBeInTheDocument()
   })
 
+  it('does not call an address risky only because nobody asked its mailbox', () => {
+    renderPanel(contact({ email_check_status: 'risky', email_check_reason: 'mailbox_unknown', email_check_source: 'import_rules' }))
+    expect(screen.getByText('Unchecked')).toBeInTheDocument()
+    expect(screen.queryByText('Risky')).not.toBeInTheDocument()
+  })
+
   it('lifts a suppression only after asking for a reason, and reads the contact again', async () => {
     lift.mockResolvedValue({ success: true })
     const onLifted = renderPanel(

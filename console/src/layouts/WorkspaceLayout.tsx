@@ -16,7 +16,6 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { Workspace, UserPermissions } from '../services/api/types'
-import { ContactsCsvUploadProvider } from '../components/contacts/ContactsCsvUploadProvider'
 import { useState, useEffect } from 'react'
 import { FileManagerProvider } from '../components/file_manager/context'
 import { FileManagerSettings } from '../components/file_manager/interfaces'
@@ -617,249 +616,247 @@ export function WorkspaceLayout() {
   )
 
   return (
-    <ContactsCsvUploadProvider>
-      <Layout style={{ minHeight: '100vh', backgroundColor: '#F9F9F9' }}>
-        <Layout>
-          {!isNarrow && (
-            <Sider
-              width={250}
-              theme="light"
-              style={{
-                position: 'fixed',
-                // Both follow the licence banner, which is fixed at the top of the viewport and
-                // mounted above this layout. The variable is 0px when there is no banner.
-                height: minusBannerOffset('100vh'),
-                left: 0,
-                top: withBannerOffset('0px'),
-                // The nav inside owns the scrolling; the panel must not also
-                // scroll, or the logo and the collapse button travel with it.
-                overflow: 'hidden',
-                zIndex: 10,
-                backgroundColor: '#F9F9F9'
-              }}
-              collapsible
-              collapsed={collapsed}
-              trigger={null}
-              className="workspace-sider border-r border-gray-200"
-            >
-              {navLogo(collapsed)}
-              <div className="workspace-sider-nav">{navMenu}</div>
-              <div
-                style={{
-                  flex: '0 0 auto',
-                  padding: '16px',
-                  borderTop: '1px solid #f0f0f0',
-                  backgroundColor: '#F9F9F9'
-                }}
-              >
-                {versionLabel}
-                <Button
-                  type="text"
-                  block
-                  icon={<FontAwesomeIcon icon={collapsed ? faAngleRight : faAngleLeft} />}
-                  onClick={() => setCollapsed(!collapsed)}
-                >
-                  {!collapsed && t`Collapse`}
-                </Button>
-              </div>
-            </Sider>
-          )}
-          {isNarrow && (
-            <Drawer
-              placement="left"
-              size={280}
-              open={navOpen}
-              onClose={() => setNavOpen(false)}
-              closable={false}
-              title={null}
-              className="workspace-nav-drawer"
-              styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', backgroundColor: '#F9F9F9' } }}
-              data-testid="nav-drawer"
-            >
-              {navLogo(false)}
-              <div className="workspace-sider-nav">{navMenu}</div>
-              <div style={{ flex: '0 0 auto', padding: '16px', borderTop: '1px solid #f0f0f0' }}>
-                {versionLabel}
-              </div>
-            </Drawer>
-          )}
-          <Header
+    <Layout style={{ minHeight: '100vh', backgroundColor: '#F9F9F9' }}>
+      <Layout>
+        {!isNarrow && (
+          <Sider
+            width={250}
+            theme="light"
             style={{
               position: 'fixed',
+              // Both follow the licence banner, which is fixed at the top of the viewport and
+              // mounted above this layout. The variable is 0px when there is no banner.
+              height: minusBannerOffset('100vh'),
+              left: 0,
               top: withBannerOffset('0px'),
-              right: 0,
-              width: isNarrow ? '100%' : `calc(100% - ${collapsed ? '80px' : '250px'})`,
-              height: '64px',
-              backgroundColor: '#F9F9F9',
-              borderBottom: '1px solid #f0f0f0',
-              padding: isNarrow ? '0 12px' : '0 24px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: isNarrow ? 8 : 0,
-              zIndex: 9,
-              transition: 'width 0.2s'
+              // The nav inside owns the scrolling; the panel must not also
+              // scroll, or the logo and the collapse button travel with it.
+              overflow: 'hidden',
+              zIndex: 10,
+              backgroundColor: '#F9F9F9'
             }}
+            collapsible
+            collapsed={collapsed}
+            trigger={null}
+            className="workspace-sider border-r border-gray-200"
           >
+            {navLogo(collapsed)}
+            <div className="workspace-sider-nav">{navMenu}</div>
             <div
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                minWidth: 0,
-                flex: isNarrow ? '1 1 0%' : undefined
+                flex: '0 0 auto',
+                padding: '16px',
+                borderTop: '1px solid #f0f0f0',
+                backgroundColor: '#F9F9F9'
               }}
             >
-              {isNarrow && (
-                <Button
-                  type="text"
-                  data-testid="nav-menu-button"
-                  aria-label={t`Open menu`}
-                  icon={<MenuOutlined />}
-                  onClick={() => setNavOpen(true)}
-                />
-              )}
-              <Select
-                value={workspaceId}
-                variant="filled"
-                onChange={handleWorkspaceChange}
-                style={{ width: isNarrow ? undefined : '200px', flex: isNarrow ? '1 1 0%' : undefined, minWidth: 0 }}
-                placeholder={t`Select workspace`}
-                options={[
-                  ...workspaces.map((workspace: Workspace) => ({
-                    label: (
-                      <Space size="small">
-                        {workspace.settings.logo_url && (
-                          <img
-                            src={workspace.settings.logo_url}
-                            alt=""
-                            style={{
-                              height: '14px',
-                              width: '14px',
-                              objectFit: 'contain',
-                              verticalAlign: 'middle',
-                              display: 'inline-block'
-                            }}
-                          />
-                        )}
-                        {workspace.name}
-                      </Space>
-                    ),
-                    value: workspace.id
-                  })),
-                  ...(isRootUser(user?.email)
-                    ? [
-                        {
-                          // Never greyed by the licence. The workspace ceiling is a quota, not a
-                          // capability: how many a deployment already holds decides whether the
-                          // next one is refused, and the server answers that with a 402 naming
-                          // the number. Guessing it here would grey the control out on a
-                          // deployment that has room.
-                          label: (
-                            <Space className="text-indigo-500">
-                              <FontAwesomeIcon icon={faPlus} /> {t`New workspace`}
-                            </Space>
-                          ),
-                          value: 'new-workspace'
-                        }
-                      ]
-                    : [])
-                ]}
-              />
+              {versionLabel}
+              <Button
+                type="text"
+                block
+                icon={<FontAwesomeIcon icon={collapsed ? faAngleRight : faAngleLeft} />}
+                onClick={() => setCollapsed(!collapsed)}
+              >
+                {!collapsed && t`Collapse`}
+              </Button>
             </div>
-            <Space size={isNarrow ? 'small' : 'middle'} style={{ flex: '0 0 auto' }}>
-              {/* The console ships no help of its own, and its old links led to the vendor's
-                  public docs and issue tracker, where nothing from this deployment may go. Help
-                  leads to the page the workspace names (Settings, General, Console), and
-                  without one there is no Help menu. */}
-              {sections.helpUrl && (
-                <Dropdown
-                  trigger={['click']}
-                  menu={{
-                    items: [
+          </Sider>
+        )}
+        {isNarrow && (
+          <Drawer
+            placement="left"
+            size={280}
+            open={navOpen}
+            onClose={() => setNavOpen(false)}
+            closable={false}
+            title={null}
+            className="workspace-nav-drawer"
+            styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', backgroundColor: '#F9F9F9' } }}
+            data-testid="nav-drawer"
+          >
+            {navLogo(false)}
+            <div className="workspace-sider-nav">{navMenu}</div>
+            <div style={{ flex: '0 0 auto', padding: '16px', borderTop: '1px solid #f0f0f0' }}>
+              {versionLabel}
+            </div>
+          </Drawer>
+        )}
+        <Header
+          style={{
+            position: 'fixed',
+            top: withBannerOffset('0px'),
+            right: 0,
+            width: isNarrow ? '100%' : `calc(100% - ${collapsed ? '80px' : '250px'})`,
+            height: '64px',
+            backgroundColor: '#F9F9F9',
+            borderBottom: '1px solid #f0f0f0',
+            padding: isNarrow ? '0 12px' : '0 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: isNarrow ? 8 : 0,
+            zIndex: 9,
+            transition: 'width 0.2s'
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              minWidth: 0,
+              flex: isNarrow ? '1 1 0%' : undefined
+            }}
+          >
+            {isNarrow && (
+              <Button
+                type="text"
+                data-testid="nav-menu-button"
+                aria-label={t`Open menu`}
+                icon={<MenuOutlined />}
+                onClick={() => setNavOpen(true)}
+              />
+            )}
+            <Select
+              value={workspaceId}
+              variant="filled"
+              onChange={handleWorkspaceChange}
+              style={{ width: isNarrow ? undefined : '200px', flex: isNarrow ? '1 1 0%' : undefined, minWidth: 0 }}
+              placeholder={t`Select workspace`}
+              options={[
+                ...workspaces.map((workspace: Workspace) => ({
+                  label: (
+                    <Space size="small">
+                      {workspace.settings.logo_url && (
+                        <img
+                          src={workspace.settings.logo_url}
+                          alt=""
+                          style={{
+                            height: '14px',
+                            width: '14px',
+                            objectFit: 'contain',
+                            verticalAlign: 'middle',
+                            display: 'inline-block'
+                          }}
+                        />
+                      )}
+                      {workspace.name}
+                    </Space>
+                  ),
+                  value: workspace.id
+                })),
+                ...(isRootUser(user?.email)
+                  ? [
                       {
-                        key: 'help',
+                        // Never greyed by the licence. The workspace ceiling is a quota, not a
+                        // capability: how many a deployment already holds decides whether the
+                        // next one is refused, and the server answers that with a 402 naming
+                        // the number. Guessing it here would grey the control out on a
+                        // deployment that has room.
                         label: (
-                          <a href={sections.helpUrl} target="_blank" rel="noopener noreferrer">
-                            <FontAwesomeIcon icon={faQuestionCircle} className="mr-2" />
-                            {t`Help and support`}
-                          </a>
-                        )
+                          <Space className="text-indigo-500">
+                            <FontAwesomeIcon icon={faPlus} /> {t`New workspace`}
+                          </Space>
+                        ),
+                        value: 'new-workspace'
                       }
                     ]
-                  }}
-                  placement="bottomRight"
-                >
-                  <Button
-                    color="default"
-                    variant="filled"
-                    data-testid="header-help"
-                    aria-label={t`Help`}
-                    icon={<FontAwesomeIcon icon={faQuestionCircle} />}
-                  >
-                    {!isNarrow && t`Help`}
-                  </Button>
-                </Dropdown>
-              )}
-              <LanguageSwitcher />
+                  : [])
+              ]}
+            />
+          </div>
+          <Space size={isNarrow ? 'small' : 'middle'} style={{ flex: '0 0 auto' }}>
+            {/* The console ships no help of its own, and its old links led to the vendor's
+                public docs and issue tracker, where nothing from this deployment may go. Help
+                leads to the page the workspace names (Settings, General, Console), and
+                without one there is no Help menu. */}
+            {sections.helpUrl && (
               <Dropdown
+                trigger={['click']}
                 menu={{
                   items: [
                     {
-                      key: 'logout',
+                      key: 'help',
                       label: (
-                        <Space>
-                          <FontAwesomeIcon icon={faPowerOff} size="sm" style={{ opacity: 0.7 }} />
-                          {t`Logout`}
-                        </Space>
-                      ),
-                      onClick: () => signout()
+                        <a href={sections.helpUrl} target="_blank" rel="noopener noreferrer">
+                          <FontAwesomeIcon icon={faQuestionCircle} className="mr-2" />
+                          {t`Help and support`}
+                        </a>
+                      )
                     }
                   ]
                 }}
-                trigger={['click']}
                 placement="bottomRight"
               >
-                <Button type="text" data-testid="header-user-menu" aria-label={user?.email}>
-                  <Space size="small">
-                    <Avatar src={getGravatarUrl(user?.email)} size={24} />
-                    {!isNarrow && user?.email}
-                    <DownOutlined style={{ fontSize: '10px' }} />
-                  </Space>
+                <Button
+                  color="default"
+                  variant="filled"
+                  data-testid="header-help"
+                  aria-label={t`Help`}
+                  icon={<FontAwesomeIcon icon={faQuestionCircle} />}
+                >
+                  {!isNarrow && t`Help`}
                 </Button>
               </Dropdown>
-            </Space>
-          </Header>
-          <Layout
-            style={{
-              marginLeft: isNarrow ? 0 : collapsed ? '80px' : '250px',
-              marginTop: withBannerOffset('64px'),
-              padding: isSettingsPage ? '0' : isNarrow ? '12px' : '24px',
-              transition: 'margin-left 0.2s',
-              backgroundColor: '#F9F9F9',
-              // A flex item will not shrink below its widest child unless told it may, which is
-              // how one wide table used to push the whole page sideways.
-              minWidth: 0
-            }}
-          >
-            {/* The outer-app marker (lib/outerAppScope): the shared rules for wide content hang off
-                it, and the automations routes do not carry it. */}
-            <Content
-              className={outerAppContentClass(currentPath)}
-              style={{ backgroundColor: '#F9F9F9', minWidth: 0 }}
+            )}
+            <LanguageSwitcher />
+            <Dropdown
+              menu={{
+                items: [
+                  {
+                    key: 'logout',
+                    label: (
+                      <Space>
+                        <FontAwesomeIcon icon={faPowerOff} size="sm" style={{ opacity: 0.7 }} />
+                        {t`Logout`}
+                      </Space>
+                    ),
+                    onClick: () => signout()
+                  }
+                ]
+              }}
+              trigger={['click']}
+              placement="bottomRight"
             >
-              <FileManagerProvider
-                key={`fm-${workspaceId}-${!userPermissions?.templates?.write}`}
-                settings={workspaces.find((w) => w.id === workspaceId)?.settings.file_manager}
-                onUpdateSettings={handleUpdateWorkspaceSettings}
-                readOnly={!userPermissions?.templates?.write}
-              >
-                <Outlet />
-              </FileManagerProvider>
-            </Content>
-          </Layout>
+              <Button type="text" data-testid="header-user-menu" aria-label={user?.email}>
+                <Space size="small">
+                  <Avatar src={getGravatarUrl(user?.email)} size={24} />
+                  {!isNarrow && user?.email}
+                  <DownOutlined style={{ fontSize: '10px' }} />
+                </Space>
+              </Button>
+            </Dropdown>
+          </Space>
+        </Header>
+        <Layout
+          style={{
+            marginLeft: isNarrow ? 0 : collapsed ? '80px' : '250px',
+            marginTop: withBannerOffset('64px'),
+            padding: isSettingsPage ? '0' : isNarrow ? '12px' : '24px',
+            transition: 'margin-left 0.2s',
+            backgroundColor: '#F9F9F9',
+            // A flex item will not shrink below its widest child unless told it may, which is
+            // how one wide table used to push the whole page sideways.
+            minWidth: 0
+          }}
+        >
+          {/* The outer-app marker (lib/outerAppScope): the shared rules for wide content hang off
+              it, and the automations routes do not carry it. */}
+          <Content
+            className={outerAppContentClass(currentPath)}
+            style={{ backgroundColor: '#F9F9F9', minWidth: 0 }}
+          >
+            <FileManagerProvider
+              key={`fm-${workspaceId}-${!userPermissions?.templates?.write}`}
+              settings={workspaces.find((w) => w.id === workspaceId)?.settings.file_manager}
+              onUpdateSettings={handleUpdateWorkspaceSettings}
+              readOnly={!userPermissions?.templates?.write}
+            >
+              <Outlet />
+            </FileManagerProvider>
+          </Content>
         </Layout>
       </Layout>
-    </ContactsCsvUploadProvider>
+    </Layout>
   )
 }

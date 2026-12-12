@@ -109,7 +109,8 @@ export function EmailCheckPanel({
           )}
         </span>
         <span>
-          <EmailCheckStatusTag status={contact.email_check_status} />
+          {/* The rules of an import call a mailbox nobody asked "risky": beside "Not checked yet" that reads as a finding. */}
+          <EmailCheckStatusTag status={contact.email_check_reason === 'mailbox_unknown' ? 'unchecked' : contact.email_check_status} />
         </span>
         <span className="col-span-2" data-testid="email-check-sentence">
           {sentence(contact, timezone)}

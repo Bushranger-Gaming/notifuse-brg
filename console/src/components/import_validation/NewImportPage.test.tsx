@@ -7,6 +7,7 @@ import Papa from 'papaparse'
 import { NewImportPage } from './NewImportPage'
 import { ARCHIVE_HEADERS, archiveRows } from './archiveExport'
 import { counts, flow, job, status } from './fixtures'
+import { forgetRuns } from './unchecked/runsInFlight'
 import type { EmailValidationStageResult, EmailValidationStatusBlock } from '../../services/api/emailValidation'
 
 const stage = vi.fn()
@@ -14,7 +15,7 @@ const getStatus = vi.fn()
 const testConnection = vi.fn()
 const listJobs = vi.fn()
 const navigate = vi.fn()
-const openDrawerWithFile = vi.fn()
+const batchImport = vi.fn()
 const listFlows = vi.fn()
 // The labels the workspace gives its custom fields (Settings), set by the test.
 let customLabels: Record<string, string> = {}
@@ -25,6 +26,7 @@ vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ workspaceId: 'ws1' }),
   useSearch: () => linkSearch,
   useNavigate: () => navigate,
+  useBlocker: () => ({ status: 'idle' }),
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params: Record<string, string> }) => (
     <a href={to.replace('$workspaceId', params.workspaceId).replace('$section', params.section ?? '')}>{children}</a>
   )
@@ -46,7 +48,10 @@ vi.mock('../../services/api/emailValidation', () => ({
   testEmailValidationConnection: (...args: unknown[]) => testConnection(...args)
 }))
 vi.mock('../../services/api/contacts', () => ({
-  contactsApi: { stageVerifiedImport: (...args: unknown[]) => stage(...args) }
+  contactsApi: {
+    stageVerifiedImport: (...args: unknown[]) => stage(...args),
+    batchImport: (...args: unknown[]) => batchImport(...args)
+  }
 }))
 vi.mock('../../services/api/automation', () => ({
   automationApi: { list: (...args: unknown[]) => listFlows(...args) }
@@ -60,9 +65,6 @@ vi.mock('../../services/api/list', () => ({
       ]
     })
   }
-}))
-vi.mock('../contacts/ContactsCsvUploadProvider', () => ({
-  useContactsCsvUpload: () => ({ openDrawerWithFile })
 }))
 
 const CSV = [
@@ -127,7 +129,12 @@ beforeEach(() => {
   testConnection.mockReset()
   listJobs.mockReset()
   navigate.mockReset()
-  openDrawerWithFile.mockReset()
+  forgetRuns()
+  batchImport.mockReset()
+  batchImport.mockImplementation(async (request: { contacts: { email: string }[] }) => ({
+    operations: request.contacts.map(({ email }) => ({ email, action: 'create' })),
+    rejected: []
+  }))
   vi.mocked(message.success).mockClear()
   vi.mocked(message.error).mockClear()
   listJobs.mockResolvedValue([])
@@ -650,7 +657,7 @@ describe('NewImportPage: a validator that cannot take the import', () => {
 })
 
 describe('NewImportPage: Warm / known', () => {
-  it('is never blocked: Start opens the import of today, with the file and the matches already made', async () => {
+  it('is never blocked: Start runs the import in the page, with the file and the matches already made', async () => {
     renderPage(status({ on: false }))
     const user = await chooseFile()
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
@@ -662,13 +669,18 @@ describe('NewImportPage: Warm / known', () => {
     await user.click(screen.getByTestId('start-import'))
     await confirmDialog(user)
 
-    expect(openDrawerWithFile).toHaveBeenCalledTimes(1)
-    const [workspaceId, , file] = openDrawerWithFile.mock.calls[0]
-    expect(workspaceId).toBe('ws1')
-    expect(file.fileName).toBe('cold-batch-dec.csv')
-    expect(file.headers).toEqual(['email', 'first_name', 'last_name', 'country', 'source'])
-    expect(file.rows).toHaveLength(3)
-    expect(file.mappings).toEqual({ email: 'email', first_name: 'first_name', last_name: 'last_name', country: 'country' })
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
+    expect(batchImport.mock.calls[0][0]).toEqual({
+      workspace_id: 'ws1',
+      contacts: [
+        { email: 'qa+cold0001@example.test', first_name: 'Ava', last_name: 'Reed', country: 'AU' },
+        { email: 'qa+cold0002@example.test', first_name: 'Noah', last_name: 'Cole', country: 'AU' },
+        { email: 'qa+cold0003@example.test', first_name: 'Mia', last_name: 'Lane', country: 'NZ' }
+      ],
+      subscribe_to_lists: undefined
+    })
+    expect(screen.getByTestId('run-title')).toHaveTextContent('cold-batch-dec.csv')
+    expect(screen.queryByTestId('new-import-page')).not.toBeInTheDocument()
     // Nothing is staged: warm adds the rows itself, as it always did. (The dry run made while
     // Cold was chosen stages nothing either.)
     expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(0)
@@ -867,10 +879,10 @@ describe('NewImportPage: the flows an import starts', () => {
     await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
     await user.click(screen.getByTestId('start-import'))
     const dialog = await screen.findByRole('dialog')
-    expect(openDrawerWithFile).not.toHaveBeenCalled()
+    expect(batchImport).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button', { name: 'Start import' }))
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
-    expect(openDrawerWithFile.mock.calls[0][2].listIds).toEqual(['list-cold'])
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
+    expect(batchImport.mock.calls[0][0].subscribe_to_lists).toEqual(['list-cold'])
   })
 })
 
@@ -951,35 +963,6 @@ describe('NewImportPage: the last word reads the flows again', () => {
   })
 })
 
-describe('NewImportPage: what the drawer is told about the file', () => {
-  it('says a pasted list is a paste, so an earlier paste of the same name is never offered for it', async () => {
-    renderPage()
-    const user = userEvent.setup()
-    await user.click(screen.getByText('Paste addresses'))
-    await user.type(screen.getByTestId('paste-addresses'), 'qa+a@example.test{enter}qa+b@example.test')
-    await waitFor(() => expect(screen.getByTestId('paste-count')).toHaveTextContent('2 addresses read'), { timeout: 3000 })
-    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
-    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
-    await user.click(screen.getByTestId('start-import'))
-    await confirmDialog(user)
-
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
-    expect(openDrawerWithFile.mock.calls[0][2]).toMatchObject({ fileName: 'Pasted addresses', isPaste: true })
-  })
-
-  it('says an uploaded file is not a paste', async () => {
-    renderPage()
-    const user = await chooseFile()
-    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
-    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
-    await user.click(screen.getByTestId('start-import'))
-    await confirmDialog(user)
-
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
-    expect(openDrawerWithFile.mock.calls[0][2]).toMatchObject({ fileName: 'cold-batch-dec.csv', isPaste: false })
-  })
-})
-
 describe('NewImportPage: the tick box for flows that could not be read', () => {
   it('is spent once the flows have been read: a later failure asks for it again, and starts nothing', async () => {
     listFlows
@@ -1008,17 +991,20 @@ describe('NewImportPage: the tick box for flows that could not be read', () => {
 
   it('is spent by the start it allowed', async () => {
     listFlows.mockRejectedValue(new Error('boom'))
+    batchImport.mockImplementation(() => new Promise(() => {}))
     renderPage()
     const user = await chooseFile()
     await screen.findByTestId('flows-failed')
     await user.click(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ }))
     await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
-    // Warm stays on the page (the drawer opens over it), so the box can be seen.
+    // A warm import that is cancelled goes back to the page with the file, so the box can be seen.
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
     await user.click(screen.getByTestId('start-import'))
     await confirmDialog(user)
 
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
+    await user.click(screen.getByTestId('cancel-import'))
+    await user.click(screen.getByTestId('back-to-file'))
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ })).not.toBeChecked())
   })
 })
@@ -1065,7 +1051,7 @@ describe('NewImportPage: leaving the page', () => {
       await config?.onOk?.()
 
       expect(realStarts()).toHaveLength(0)
-      expect(openDrawerWithFile).not.toHaveBeenCalled()
+      expect(batchImport).not.toHaveBeenCalled()
     } finally {
       spy.mockRestore()
     }
@@ -1146,7 +1132,7 @@ describe('NewImportPage: a double click starts one import', () => {
     expect(realStarts()).toHaveLength(1)
   })
 
-  it('opens the warm import once when Start is clicked twice in the same tick', async () => {
+  it('runs the warm import once when Start is clicked twice in the same tick', async () => {
     renderPage()
     const user = await chooseFile()
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
@@ -1159,9 +1145,9 @@ describe('NewImportPage: a double click starts one import', () => {
     })
     await confirmDialog(user)
 
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(openDrawerWithFile).toHaveBeenCalledTimes(1)
+    expect(batchImport).toHaveBeenCalledTimes(1)
   })
 
   it('shows one confirmation for two clicks, and stages once for two clicks on its Start import', async () => {
@@ -1582,7 +1568,7 @@ describe('NewImportPage: the people who must not be imported are left out', () =
     expect(sent).not.toMatch(/marketable|AgeAtDataEnd|IsTestingUser|SelfExclu|IsDemo|AnyDisabled/i)
   })
 
-  it('does the same for a warm import: the drawer gets only the people who are left, and no forbidden column', async () => {
+  it('does the same for a warm import: only the people who are left are sent, and no forbidden column', async () => {
     renderPage(status({ on: false }))
     const user = await chooseFile(archiveCsv(NOT_MARKETABLE_172), 'archive.csv')
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
@@ -1590,13 +1576,16 @@ describe('NewImportPage: the people who must not be imported are left out', () =
     await user.click(screen.getByTestId('start-import'))
     await confirmDialog(user)
 
-    expect(openDrawerWithFile).toHaveBeenCalledTimes(1)
-    const [, , handed] = openDrawerWithFile.mock.calls[0]
-    expect(handed.rows).toHaveLength(291)
-    expect(handed.rows[0][ARCHIVE_HEADERS.indexOf('EmailNormalized')]).toBe('qa+arc0173@example.test')
-    expect(handed.rows.every((row: string[]) => row[ARCHIVE_HEADERS.indexOf('Marketable')] === 'true')).toBe(true)
-    expect(Object.values(handed.mappings)).not.toContain('Marketable')
-    expect(Object.values(handed.mappings)).toContain('EmailNormalized')
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(3))
+    const contacts = batchImport.mock.calls.flatMap(([request]) => request.contacts)
+    expect(contacts).toHaveLength(291)
+    expect(contacts[0].email).toBe('qa+arc0173@example.test')
+    const sent = JSON.stringify(contacts)
+    expect(sent).not.toMatch(/arc00(0[1-9]|[1-9]\d|1[0-6]\d|17[0-2])@/)
+    expect(sent).not.toMatch(/marketable|AgeAtDataEnd|IsTestingUser|SelfExclu|IsDemo|AnyDisabled/i)
+    await waitFor(() => expect(screen.getByTestId('run-state')).toHaveTextContent('Finished'))
+    expect(screen.getByTestId('step-read')).toHaveTextContent('463 rows')
+    expect(screen.getByTestId('step-read')).toHaveTextContent('Left out: 172 who must not be mailed')
     expect(started()).toHaveLength(0)
   })
 
@@ -1661,7 +1650,7 @@ describe('NewImportPage: the people who must not be imported are left out', () =
     expect(screen.getByTestId('start-import')).toBeDisabled()
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
     expect(stage).not.toHaveBeenCalled()
-    expect(openDrawerWithFile).not.toHaveBeenCalled()
+    expect(batchImport).not.toHaveBeenCalled()
   })
 
   it('says one person in a file of one in the singular', async () => {
@@ -1770,9 +1759,11 @@ describe('NewImportPage: the values the flows need', () => {
     await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
     await user.click(screen.getByTestId('start-import'))
     await confirmDialog(user)
-    const [, , handed] = openDrawerWithFile.mock.calls[0]
-    expect(Object.keys(handed.mappings)).not.toEqual(expect.arrayContaining(['custom_string_3']))
-    expect(handed.mappings).not.toHaveProperty('custom_string_4')
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
+    for (const contact of batchImport.mock.calls[0][0].contacts) {
+      expect(contact).not.toHaveProperty('custom_string_3')
+      expect(contact).not.toHaveProperty('custom_string_4')
+    }
   })
 
   it('warns that people already in the CRM are updated too when Update them is chosen', async () => {
@@ -2089,10 +2080,10 @@ describe('NewImportPage: one confirmation, with the words each import needs', ()
     expect(dialog.querySelector('[data-testid]')).toBe(screen.getByTestId('confirm-unchecked'))
     expect(screen.queryByTestId('confirm-archive')).not.toBeInTheDocument()
     expect(screen.queryByTestId('confirm-no-list')).not.toBeInTheDocument()
-    expect(openDrawerWithFile).not.toHaveBeenCalled()
+    expect(batchImport).not.toHaveBeenCalled()
 
     await user.click(within(dialog).getByRole('button', { name: 'Start import' }))
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
   })
 
   it('starts nothing when the warm confirmation is cancelled', async () => {
@@ -2105,7 +2096,7 @@ describe('NewImportPage: one confirmation, with the words each import needs', ()
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(openDrawerWithFile).not.toHaveBeenCalled()
+    expect(batchImport).not.toHaveBeenCalled()
     expect(started()).toHaveLength(0)
   })
 
@@ -2180,7 +2171,7 @@ describe('NewImportPage: one confirmation, with the words each import needs', ()
     await user.click(within(dialog).getByRole('button', { name: 'Choose Cold (verified)' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('radio', { name: /Cold \(verified\)/ })).toBeChecked()
-    expect(openDrawerWithFile).not.toHaveBeenCalled()
+    expect(batchImport).not.toHaveBeenCalled()
   })
 
   it('adds a list from the archive without checking only when that button is pressed, not by Escape', async () => {
@@ -2193,10 +2184,10 @@ describe('NewImportPage: one confirmation, with the words each import needs', ()
     const dialog = await screen.findByRole('dialog')
     await user.keyboard('{Escape}')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(openDrawerWithFile).not.toHaveBeenCalled()
+    expect(batchImport).not.toHaveBeenCalled()
 
     await user.click(within(dialog).getByRole('button', { name: 'Add without checking' }))
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
   })
 
   it('takes the 14 columns of the archive template for a list from the archive', async () => {
@@ -2269,10 +2260,10 @@ describe('NewImportPage: the people who must not be imported are left out by per
     await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
     await user.click(screen.getByTestId('start-import'))
     await confirmDialog(user)
-    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
-    const [, , handed] = openDrawerWithFile.mock.calls[0]
-    expect(handed.rows).toHaveLength(1)
-    expect(handed.rows[0][ARCHIVE_HEADERS.indexOf('EmailNormalized')]).toBe('qa+arc0003@example.test')
+    await waitFor(() => expect(batchImport).toHaveBeenCalledTimes(1))
+    const { contacts } = batchImport.mock.calls[0][0]
+    expect(contacts).toHaveLength(1)
+    expect(contacts[0].email).toBe('qa+arc0003@example.test')
   })
 
   it('goes by the column the person matches to Email by hand', async () => {
