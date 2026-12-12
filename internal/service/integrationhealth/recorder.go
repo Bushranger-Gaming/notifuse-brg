@@ -130,6 +130,19 @@ func (r *Recorder) RecordAccepted(workspaceID, integrationID string) {
 	}
 }
 
+// RecordPaced notes that the provider answered a queued email with "too fast". The queue slows
+// down and sends it later by itself, so nobody has to act: it only proves the provider was reached.
+func (r *Recorder) RecordPaced(workspaceID, integrationID string) {
+	if r == nil || integrationID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s := r.stateFor(workspaceID, integrationID); s != nil {
+		s.reached = true
+	}
+}
+
 // RecordRefused notes that the provider refused an email: the class pkg/emailerror gave the
 // error, and its text, which is kept cut to 200 characters with every email address masked. A
 // refusal of class recipient is counted apart and never becomes the last error: a few bad

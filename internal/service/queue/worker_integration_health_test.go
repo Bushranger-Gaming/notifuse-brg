@@ -71,15 +71,37 @@ func TestEmailQueueWorker_ReportsOutcomesToIntegrationHealth(t *testing.T) {
 		assert.Equal(t, "provider", *healthOf(r, "ses-1").LastErrorClass)
 	})
 
-	t.Run("a refusal for the sending pace is a refusal that reached the provider, and counts", func(t *testing.T) {
+	t.Run("a refusal for the sending pace proves the provider was reached, and is no error", func(t *testing.T) {
 		lt := newLaneTest(t, DefaultWorkerConfig(), queuedRows("ses-1", 1)...)
 		r := withRecorder(lt)
 		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(errors.New("ThrottlingException: Rate exceeded"))
 
 		within(t, 5*time.Second, func() { lt.w.processWorkspace(queueWorkspace(nil)) })
 
-		assert.Equal(t, 1, *healthOf(r, "ses-1").ErrorsLastHour)
+		h := healthOf(r, "ses-1")
+		require.NotNil(t, h.ErrorsLastHour, "the provider answered")
+		assert.Equal(t, 0, *h.ErrorsLastHour, "the queue slows down and sends it later by itself")
+		assert.Nil(t, h.LastError)
+		assert.Nil(t, h.LastSentAt)
 		assert.Equal(t, 0, lt.queue.failedCount("ses-1"), "the row itself was only given back, as before")
+	})
+
+	t.Run("a pace the provider still refuses at its floor is an error: slowing down no longer helps", func(t *testing.T) {
+		lt := newLaneTest(t, DefaultWorkerConfig(), queuedRows("ses-1", 1)...)
+		r := withRecorder(lt)
+		lt.w.rateLimiter.floorDwell = 0 // every refusal at the floor is past the dwell
+		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(errors.New("ThrottlingException: Rate exceeded"))
+
+		workspace := queueWorkspace(nil)
+		for i := range workspace.Integrations {
+			workspace.Integrations[i].EmailProvider.RateLimitPerMinute = 1 // its own floor
+		}
+		within(t, 5*time.Second, func() { lt.w.processWorkspace(workspace) })
+
+		h := healthOf(r, "ses-1")
+		require.NotNil(t, h.ErrorsLastHour)
+		assert.Equal(t, 1, *h.ErrorsLastHour)
+		assert.Equal(t, "provider", *h.LastErrorClass)
 	})
 
 	t.Run("the recorder is optional", func(t *testing.T) {

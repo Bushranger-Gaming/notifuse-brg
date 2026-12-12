@@ -189,7 +189,8 @@
       last refusal's text and class, and how many of the integration's emails wait in the queue. It is the page behind "OK, last send 14:36"
       and "401 login refused, 14:31, 4 errors in 1 h".
 
-      Only outcomes that reached the provider count. A held sender domain, a switched-off integration, a wait for the throttle, a
+      Only outcomes that reached the provider count. A provider's "too fast" answer (429) to a queued email is no error while the
+      queue can answer it by slowing down: the email goes out later. A held sender domain, a switched-off integration, a wait for the throttle, a
       suppressed address or a send that never started is not an error and is not counted. The counts are kept in the server's memory, so a
       restart empties them: `since` says when this server started counting, and a field with nothing to say is `null`, never a zero that
       would read as healthy. Every email integration of the workspace is a key of `integrations`, one with nothing to report too; it is `{}`

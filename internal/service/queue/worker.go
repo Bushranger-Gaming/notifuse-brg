@@ -1372,12 +1372,6 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		// Classify the error
 		classifiedErr := w.errorClassifier.Classify(err, integration.EmailProvider.Kind)
 
-		// The provider refused it: reported whatever happens to the email next, a retry or a
-		// slower pace included. The same class the breaker is told below.
-		if w.health != nil {
-			w.health.RecordRefused(workspace.ID, integration.ID, string(classifiedErr.Type), err)
-		}
-
 		// Log the classification for debugging
 		w.logger.WithFields(map[string]interface{}{
 			"entry_id":    entry.ID,
@@ -1404,6 +1398,10 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 			}
 			if !outcome.AtFloor {
 				settled = true
+				if w.health != nil {
+					// No error to show anyone: the email goes out later at the lower pace.
+					w.health.RecordPaced(workspace.ID, integration.ID)
+				}
 				if ticket.Probe {
 					// Neither back nor down: the next probe goes once the lower pace
 					// gives a token.
@@ -1412,6 +1410,13 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 				w.releaseThrottled(workspace, integration, entry, err, marked)
 				return nil
 			}
+		}
+
+		// The provider refused it: reported whatever happens to the email next, a retry included,
+		// with the class the breaker is told here. A refusal for the pace gets this far only once
+		// slowing down no longer helps.
+		if w.health != nil {
+			w.health.RecordRefused(workspace.ID, integration.ID, string(classifiedErr.Type), err)
 		}
 
 		// Record failure to circuit breaker (only counts provider errors)

@@ -83,6 +83,9 @@ type IntegrationHealthRecorder interface {
 	// RecordRefused notes that the provider refused an email: its error text and the
 	// class pkg/emailerror gave it (one of IntegrationErrorClasses).
 	RecordRefused(workspaceID, integrationID, class string, cause error)
+	// RecordPaced notes that the provider answered "too fast" to a queued email, which goes
+	// back to the queue and is sent later: the provider was reached, and it is no error.
+	RecordPaced(workspaceID, integrationID string)
 }
 
 // IntegrationHealthReader is what the route reads: what happened since the server
