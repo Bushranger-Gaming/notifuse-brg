@@ -21518,8 +21518,8 @@ msgid "No flow will email these people: the values a flow needs are not set."
 msgstr "Nessuna automazione invierà email a queste persone: i valori richiesti da un'automazione non sono impostati."
 
 #: src/components/import_validation/FixedValues.tsx:33
-msgid "People already in the CRM are updated too, so these values replace theirs."
-msgstr "Anche le persone già nel CRM vengono aggiornate, quindi questi valori sostituiscono i loro."
+msgid "People already in the CRM keep the protection they have."
+msgstr "Le persone già nel CRM mantengono la protezione che hanno."
 
 #: src/components/import_validation/ExistingContactsChoice.tsx:88
 msgid "{count} of {total} people is already in the CRM."

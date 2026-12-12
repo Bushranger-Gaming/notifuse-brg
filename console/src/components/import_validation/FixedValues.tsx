@@ -6,7 +6,7 @@ interface FixedValuesProps {
   values: FixedValue[]
   on: boolean
   onChange: (on: boolean) => void
-  /** People already in the CRM are updated too, so their values would be replaced. */
+  /** People already in the CRM are updated too, and the server keeps a stricter value they already have. */
   updatesExisting: boolean
 }
 
@@ -30,7 +30,7 @@ export function FixedValues({ values, on, onChange, updatesExisting }: FixedValu
       </p>
       {on && updatesExisting ? (
         <p className="!m-0 pl-6 text-xs leading-[18px] text-[#5f6775]" data-testid="fixed-values-update">
-          {t`People already in the CRM are updated too, so these values replace theirs.`}
+          {t`People already in the CRM keep the protection they have.`}
         </p>
       ) : null}
     </div>

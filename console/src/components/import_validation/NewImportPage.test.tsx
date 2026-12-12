@@ -1780,7 +1780,7 @@ describe('NewImportPage: the values the flows need', () => {
     await screen.findByTestId('fixed-values')
     expect(screen.queryByTestId('fixed-values-update')).not.toBeInTheDocument()
     await user.click(screen.getByRole('radio', { name: /Update them/ }))
-    expect(screen.getByTestId('fixed-values-update')).toHaveTextContent('People already in the CRM are updated too, so these values replace theirs.')
+    expect(screen.getByTestId('fixed-values-update')).toHaveTextContent('People already in the CRM keep the protection they have.')
   })
 })
 
