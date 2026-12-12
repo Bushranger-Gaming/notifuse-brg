@@ -661,9 +661,12 @@ func capitalizeFirst(text string) string {
 
 const alreadyContactReason = "This address is already a contact, so it was not checked and nothing about it was changed"
 
-// suppressionReason says, in words, why an address on the suppression list is refused.
+// suppressionReason says, in words, why an address on the suppression list is refused: its cause, or
+// that a person blocked it, whatever cause it was stored under.
 func suppressionReason(cause string) string {
 	switch cause {
+	case domain.EmailSuppressionSourceManualPrefix:
+		return "This address was blocked by hand"
 	case addresscheck.CauseComplained:
 		return "This address complained about our email and stays suppressed"
 	case addresscheck.CauseBounced:
