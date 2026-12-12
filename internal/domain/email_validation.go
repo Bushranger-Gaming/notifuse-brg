@@ -226,6 +226,10 @@ const (
 	// 14 hours, never settled it. Rejected, never `invalid` and never added as not checked; such a
 	// row does not hold its address, so the person can be uploaded again.
 	EmailValidationReasonInDoubt = "in_doubt"
+	// EmailValidationReasonFullMailbox: the mailbox exists and is full. Mail to it bounces, so the
+	// person is rejected (Adrian, 12 Dec 2026), and an upload also remembers the address as
+	// bounced, with this word as its source, so these can be found and released later.
+	EmailValidationReasonFullMailbox = "full_mailbox"
 	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
 	EmailValidationReasonInvalidContact = "invalid_contact"
 )
