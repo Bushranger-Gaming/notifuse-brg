@@ -107,7 +107,7 @@ for (const viewport of WIDTHS) {
       expect(await main.innerText()).not.toContain('—')
 
       // A text the build's catalogue lacks shows as its id, so the help is read to its end.
-      await expect(main).toContainText('Bounce % turns red above 5%, once a domain has sent 100')
+      await expect(main).toContainText('Bounce % turns red at 5% or more, once a domain has sent 100')
 
       // The page never scrolls sideways; only the table inside it may.
       const page_ = await page.evaluate(() => ({
@@ -179,7 +179,12 @@ test('holds a domain and releases it, each with a reason, and the server has bot
   await expect(entry(page, FREE)).toContainText('held: manual')
 
   await block.getByRole('button', { name: 'Release' }).click()
+  // The server's own count, asked without writing: the domain is still held while it shows.
+  await expect(page.getByTestId('release-numbers')).toContainText('within the daily limits')
+  await expect(block).toContainText('held: manual')
   await page.getByTestId('hold-reason').fill('QA release')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'test-results/live/sender-domains-release-1440.png' })
   await page.locator('.ant-modal').getByRole('button', { name: 'Release' }).click()
   await expect(block).toContainText('active')
 

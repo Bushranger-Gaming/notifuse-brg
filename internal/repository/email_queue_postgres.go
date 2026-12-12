@@ -717,6 +717,32 @@ func (r *EmailQueueRepository) ListActiveSourcesByIntegration(ctx context.Contex
 	return sourceIDs, nil
 }
 
+// CountWaitingForIntegration counts the rows of one integration that are waiting for
+// it: pending and not out of attempts, or failed with a retry still to come — the mail
+// a switched-off integration is holding. Covered by idx_email_queue_integration.
+func (r *EmailQueueRepository) CountWaitingForIntegration(ctx context.Context, workspaceID string, integrationID string) (int64, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	// The two halves of what the worker's fetch calls due, without the dates: a row
+	// waiting for a retry that is not due yet is waiting all the same.
+	query := `
+		SELECT COUNT(*)
+		FROM email_queue
+		WHERE integration_id = $1
+		  AND ((status = 'pending' AND attempts < max_attempts)
+		       OR (status = 'failed' AND next_retry_at IS NOT NULL))
+	`
+
+	var count int64
+	if err := db.QueryRowContext(ctx, query, integrationID).Scan(&count); err != nil {
+		return 0, fmt.Errorf("failed to count waiting entries for integration: %w", err)
+	}
+	return count, nil
+}
+
 // MarkAsPermanentlyFailed records that an entry has spent every attempt.
 // The row stays: deleting it was what made the recipient unrecoverable and left the
 // broadcast reading as complete. processed_at is stamped here — this is its first

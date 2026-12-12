@@ -120,3 +120,63 @@
           application/json:
             schema:
               $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/workspaces.setIntegrationEnabled:
+  post:
+    summary: Switch an email integration on or off
+    description: |
+      Flips the on/off switch of one email integration. The switch is on unless it has been
+      switched off: an integration that never named it — every one stored before the switch
+      existed — is on. Switched off, the whole provider stops: the queue gives it no lane and
+      its queued emails wait, never fail and never move; a sender pool leaves its senders out
+      as a held domain's; transactional sends and test emails through it are refused at once,
+      by no other provider. Receiving keeps working: webhooks and the bounce and delivery sync
+      of a switched-off integration are untouched.
+
+      The reason is required both ways — switching off and back on — and each change is
+      recorded in the audit log with the switch's old and new value and that reason. Setting
+      what is already set succeeds and changes and audits nothing. An integration of another
+      type is refused (the mailbox probe's own enabled lives in its settings). The permission
+      is workspaces.updateIntegration's: an owner of the workspace. The switch is not
+      workspaces.updateIntegration's to change, whatever that request's body says or leaves
+      out.
+    operationId: setIntegrationEnabled
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/integration.yaml#/SetIntegrationEnabledRequest'
+    responses:
+      '200':
+        description: The switch was set (or already stood there)
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/integration.yaml#/SetIntegrationEnabledResponse'
+      '400':
+        description: Bad request - validation failed, the integration is not an email one, or it is not there
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller is not an owner of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '500':
+        description: Internal server error
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'

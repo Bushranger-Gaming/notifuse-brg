@@ -1176,6 +1176,9 @@ func (a *App) InitServices() error {
 		a.blogService,
 		a.licenseService,
 	)
+	// The integration switch answers how many of an integration's emails are waiting
+	// in the queue.
+	a.workspaceService.SetEmailQueueCounter(a.emailQueueRepo)
 
 	// Initialize and register segment build processor
 	segmentBuildProcessor := service.NewSegmentBuildProcessor(

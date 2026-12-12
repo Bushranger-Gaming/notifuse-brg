@@ -777,6 +777,15 @@ func (s *TransactionalNotificationService) SendNotification(
 				return "", err
 			}
 
+			// A switched-off integration refuses at once: there is no queue for a
+			// transactional send to wait in, and no other provider may send it instead.
+			if integration := workspace.GetIntegrationByID(integrationID); integration != nil && !integration.SendingEnabled() {
+				err := domain.NewValidationError(integration.SwitchedOffMessage())
+				tracing.MarkSpanError(childCtx, err)
+				childSpan.End()
+				return "", err
+			}
+
 			childSpan.AddAttributes(
 				trace.StringAttribute("provider.kind", string(emailProvider.Kind)),
 				trace.StringAttribute("integration_id", integrationID),
@@ -883,17 +892,25 @@ func (s *TransactionalNotificationService) TestTemplate(ctx context.Context, wor
 	emailContent := template.ResolveEmailContent(language, workspace.Settings.DefaultLanguage)
 
 	// Find the integration
-	var emailProvider *domain.EmailProvider
-	for _, integration := range workspace.Integrations {
-		if integration.ID == integrationID {
-			emailProvider = &integration.EmailProvider
+	var integration *domain.Integration
+	for i := range workspace.Integrations {
+		if workspace.Integrations[i].ID == integrationID {
+			integration = &workspace.Integrations[i]
 			break
 		}
 	}
 
-	if emailProvider == nil {
+	if integration == nil {
 		return fmt.Errorf("integration not found: %s", integrationID)
 	}
+
+	// A switched-off integration refuses the test at once, as it refuses a
+	// transactional send: the test exists to prove a send works, and nothing is sent
+	// by another provider instead.
+	if integration.Type == domain.IntegrationTypeEmail && !integration.SendingEnabled() {
+		return domain.NewValidationError(integration.SwitchedOffMessage())
+	}
+	emailProvider := &integration.EmailProvider
 
 	// Find the emailSender
 	emailSender := emailProvider.GetSender(senderID)
