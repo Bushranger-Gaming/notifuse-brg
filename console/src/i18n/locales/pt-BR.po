@@ -791,6 +791,100 @@ msgstr "Somente Microsoft"
 msgid "Providers {label} sends to"
 msgstr "Provedores para os quais {label} envia"
 
+#: src/components/messages/MessageHistoryTab.tsx:145
+#: src/components/messages/MessageHistoryTable.tsx:381
+msgid "Not delivered to the provider"
+msgstr "Não entregue ao provedor"
+
+#: src/components/messages/MessageHistoryTab.tsx:132
+#: src/components/messages/MessageHistoryTable.tsx:373
+msgid "Not sent"
+msgstr "Não enviado"
+
+#: src/components/messages/sendOutcome.ts:101
+msgid "On the block list"
+msgstr "Na lista de bloqueio"
+
+#: src/components/messages/sendOutcome.ts:97
+msgid "On the block list (bounced before)"
+msgstr "Na lista de bloqueio (já voltou antes)"
+
+#: src/components/messages/sendOutcome.ts:99
+msgid "On the block list (marked an email as spam)"
+msgstr "Na lista de bloqueio (marcou um e-mail como spam)"
+
+#: src/components/messages/sendOutcome.ts:107
+msgid "Our limit at the provider is used up"
+msgstr "Nosso limite no provedor acabou"
+
+#: src/components/messages/sendOutcome.ts:103
+msgid "Stopped by a check before sending"
+msgstr "Parado por uma verificação antes do envio"
+
+#: src/components/messages/sendOutcome.ts:121
+msgid "The email could not be built from its template"
+msgstr "Não foi possível criar o e-mail a partir do modelo"
+
+#: src/components/messages/sendOutcome.ts:109
+msgid "The provider asked us to send more slowly"
+msgstr "O provedor pediu que enviássemos mais devagar"
+
+#: src/components/messages/sendOutcome.ts:117
+msgid "The provider didn't answer"
+msgstr "O provedor não respondeu"
+
+#: src/components/messages/MessageHistoryTab.tsx:143
+msgid "The provider didn't take it"
+msgstr "O provedor não o aceitou"
+
+#: src/components/messages/sendOutcome.ts:111
+msgid "The provider doesn't accept this sender"
+msgstr "O provedor não aceita este remetente"
+
+#: src/components/messages/sendOutcome.ts:92
+msgid "The provider gave no reason"
+msgstr "O provedor não informou o motivo"
+
+#: src/components/messages/sendOutcome.ts:119
+msgid "The provider had a problem"
+msgstr "O provedor teve um problema"
+
+#: src/components/messages/sendOutcome.ts:105
+msgid "The provider never confirmed it, so it may have arrived"
+msgstr "O provedor nunca confirmou, então pode ter chegado"
+
+#: src/components/messages/sendOutcome.ts:113
+msgid "The provider refused our login"
+msgstr "O provedor recusou nosso login"
+
+#: src/components/messages/sendOutcome.ts:123
+msgid "The provider refused the email"
+msgstr "O provedor recusou o e-mail"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The provider refused this address"
+msgstr "O provedor recusou este endereço"
+
+#: src/components/messages/MessageHistoryTab.tsx:131
+msgid "We stopped it before sending"
+msgstr "Nós o paramos antes do envio"
+
+#: src/components/messages/sendOutcome.ts:119
+msgid "The mail server blocked the email"
+msgstr "O servidor de e-mail bloqueou o e-mail"
+
+#: src/components/messages/sendOutcome.ts:120
+msgid "The mail server returned the email"
+msgstr "O servidor de e-mail devolveu o e-mail"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The mailbox doesn't exist"
+msgstr "A caixa de correio não existe"
+
+#: src/components/messages/sendOutcome.ts:110
+msgid "The person marked it as spam"
+msgstr "A pessoa marcou como spam"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

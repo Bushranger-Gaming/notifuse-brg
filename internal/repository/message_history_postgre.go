@@ -1044,6 +1044,31 @@ func (r *MessageHistoryRepository) ListMessages(ctx context.Context, workspaceID
 		}
 	}
 
+	if params.IsSkipped != nil {
+		skipped := sq.And{sq.NotEq{"failed_at": nil}, sq.Like{"status_info": domain.MessageSkippedPrefix + "%"}}
+		if *params.IsSkipped {
+			queryBuilder = queryBuilder.Where(skipped)
+		} else {
+			// A NULL status_info is neither like nor unlike a pattern, so it is named.
+			queryBuilder = queryBuilder.Where(sq.Or{
+				sq.Eq{"failed_at": nil}, sq.Eq{"status_info": nil}, sq.NotLike{"status_info": domain.MessageSkippedPrefix + "%"},
+			})
+		}
+	}
+
+	if params.IsRefused != nil {
+		if *params.IsRefused {
+			queryBuilder = queryBuilder.Where(sq.And{
+				sq.NotEq{"failed_at": nil},
+				sq.Or{sq.Eq{"status_info": nil}, sq.NotLike{"status_info": domain.MessageSkippedPrefix + "%"}},
+			})
+		} else {
+			queryBuilder = queryBuilder.Where(sq.Or{
+				sq.Eq{"failed_at": nil}, sq.Like{"status_info": domain.MessageSkippedPrefix + "%"},
+			})
+		}
+	}
+
 	if params.IsOpened != nil {
 		if *params.IsOpened {
 			queryBuilder = queryBuilder.Where(sq.NotEq{"opened_at": nil})
