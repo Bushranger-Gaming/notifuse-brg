@@ -160,7 +160,8 @@ func (c *Checker) CheckBatchWith(ctx context.Context, emails []string, known Kno
 		if p.suggested != "" {
 			suggestion = p.local + "@" + p.suggested
 		}
-		switch states[p.domain] {
+		results[p.index].MXHosts = states[p.domain].hosts
+		switch states[p.domain].state {
 		case domainNoMail:
 			if p.suggested != "" {
 				// One edit from a popular domain, and no mail server: a slip of the finger.
@@ -201,25 +202,26 @@ func (c *Checker) isRole(local string) bool {
 }
 
 // lookupDomains resolves every domain once: from the cache when it holds a definite answer,
-// otherwise through the resolver, with a bounded number of lookups in flight.
-func (c *Checker) lookupDomains(ctx context.Context, domains map[string]struct{}) map[string]domainState {
-	states := make(map[string]domainState, len(domains))
+// otherwise through the resolver, with a bounded number of lookups in flight. It answers each
+// domain's state and, for a domain with MX records, their host names.
+func (c *Checker) lookupDomains(ctx context.Context, domains map[string]struct{}) map[string]domainFacts {
+	facts := make(map[string]domainFacts, len(domains))
 	if c.noDNS {
 		for domain := range domains {
-			states[domain] = domainMailable
+			facts[domain] = domainFacts{state: domainMailable}
 		}
-		return states
+		return facts
 	}
 	var toLookup []string
 	for domain := range domains {
-		if state, ok := c.cache.get(domain); ok {
-			states[domain] = state
+		if state, hosts, ok := c.cache.get(domain); ok {
+			facts[domain] = domainFacts{state: state, hosts: hosts}
 			continue
 		}
 		toLookup = append(toLookup, domain)
 	}
 	if len(toLookup) == 0 {
-		return states
+		return facts
 	}
 
 	var mu sync.Mutex
@@ -232,20 +234,20 @@ func (c *Checker) lookupDomains(ctx context.Context, domains map[string]struct{}
 			defer wg.Done()
 			defer func() { <-slots }()
 			lookupCtx, cancel := context.WithTimeout(ctx, c.timeout)
-			state := lookupDomain(lookupCtx, c.resolver, domain)
+			state, hosts := lookupDomain(lookupCtx, c.resolver, domain)
 			cancel()
 			// A lookup cut short by the caller's own cancellation says nothing about the domain.
 			if ctx.Err() != nil {
-				state = domainUnknown
+				state, hosts = domainUnknown, nil
 			}
-			c.cache.put(domain, state)
+			c.cache.put(domain, state, hosts)
 			mu.Lock()
-			states[domain] = state
+			facts[domain] = domainFacts{state: state, hosts: hosts}
 			mu.Unlock()
 		}(domain)
 	}
 	wg.Wait()
-	return states
+	return facts
 }
 
 func (r *Result) decide(status Status, code, reason, suggestion string) {

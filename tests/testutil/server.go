@@ -72,6 +72,7 @@ type AppInterface interface {
 	GetTransactionalNotificationService() domain.TransactionalNotificationService
 	GetEmailQueueWorker() *queue.EmailQueueWorker
 	GetEmailValidationService() *service.EmailValidationService
+	NewEmailValidationWorker() *service.EmailValidationWorker
 	// GetEmailService lets a test build a second queue worker on the same database.
 	GetEmailService() domain.EmailServiceInterface
 	GetAutomationScheduler() *service.AutomationScheduler
@@ -114,8 +115,8 @@ func NewServerManager(appFactory func(*config.Config) AppInterface, dbManager *D
 		Database: *dbManager.GetConfig(),
 		Security: security,
 		SMTP: config.SMTPConfig{
-			Host:      "localhost",
-			Port:      1025,
+			Host:      TestSMTPHost(),
+			Port:      TestSMTPPort(),
 			FromEmail: "test@example.com",
 			FromName:  "Test Notifuse",
 		},

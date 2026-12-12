@@ -591,15 +591,19 @@ func TestLookupDomain_ErrorKinds(t *testing.T) {
 	r := newFakeResolver()
 
 	r.mx["mx-err.example"] = resolverAnswer[[]*net.MX]{err: errors.New("boom")}
-	assert.Equal(t, domainUnknown, lookupDomain(ctx, r, "mx-err.example"), "an error that is not a DNS answer proves nothing")
+	state, _ := lookupDomain(ctx, r, "mx-err.example")
+	assert.Equal(t, domainUnknown, state, "an error that is not a DNS answer proves nothing")
 
 	// No MX records, and the address lookup fails for real: unknown, not dead.
 	r.hosts["host-err.example"] = resolverAnswer[[]string]{err: errServfail}
-	assert.Equal(t, domainUnknown, lookupDomain(ctx, r, "host-err.example"))
+	state, _ = lookupDomain(ctx, r, "host-err.example")
+	assert.Equal(t, domainUnknown, state)
 
 	// An MX answer with only a null MX and one real record is mailable.
 	r.mx["mixed.example"] = resolverAnswer[[]*net.MX]{value: []*net.MX{{Host: "."}, {Host: "mx.mixed.example."}}}
-	assert.Equal(t, domainMailable, lookupDomain(ctx, r, "mixed.example"))
+	state, hosts := lookupDomain(ctx, r, "mixed.example")
+	assert.Equal(t, domainMailable, state)
+	assert.Equal(t, []string{"mx.mixed.example"}, hosts, "the MX host names are answered with the state")
 }
 
 func TestCheckBatch_CancelledContextDoesNotInventAnAnswer(t *testing.T) {

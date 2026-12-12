@@ -464,7 +464,7 @@ func deliveredLinkHref(t *testing.T, body, text string) string {
 // deliveredCountTo counts the emails Mailpit holds for address.
 func deliveredCountTo(t *testing.T, address string) int {
 	t.Helper()
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://localhost:8025/api/v1/messages?limit=1000")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get(testutil.MailpitAPIURL() + "/api/v1/messages?limit=1000")
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 

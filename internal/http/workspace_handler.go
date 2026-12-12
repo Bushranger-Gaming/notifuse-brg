@@ -106,6 +106,9 @@ func (h *WorkspaceHandler) RegisterRoutes(mux *http.ServeMux) {
 	// The on/off switch of one email integration: the same permission as
 	// updateIntegration, its own reason, its own audit row.
 	mux.Handle("/api/workspaces.setIntegrationEnabled", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleSetIntegrationEnabled))))
+	// What the sends of each email integration did since the server started: read-only, for
+	// whoever can read the workspace, as the integrations page itself.
+	mux.Handle("/api/workspaces.integrationHealth", requireAuth(http.HandlerFunc(h.handleIntegrationHealth)))
 }
 
 func (h *WorkspaceHandler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -599,7 +602,8 @@ func (h *WorkspaceHandler) handleGetSendingRules(w http.ResponseWriter, r *http.
 	})
 }
 
-// POST /api/workspaces.updateSendingRules replaces the workspace's sending rules. Owners only.
+// POST /api/workspaces.updateSendingRules saves the workspace's sending rules: a rule the body names is
+// replaced whole, one it leaves out stays as it is. Owners only.
 func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -619,6 +623,13 @@ func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *ht
 	rules, err := h.workspaceService.UpdateSendingRules(r.Context(), req.WorkspaceID, req.SendingRules)
 	if err != nil {
 		if writeStaleCredential(w, err) {
+			return
+		}
+		// A change of the sending day's reset while the last one is still taking over is the
+		// caller's to read, not a fault of the server.
+		var invalid domain.ValidationError
+		if errors.As(err, &invalid) {
+			WriteJSONError(w, invalid.Message, http.StatusBadRequest)
 			return
 		}
 		if writeServiceError(w, err, "Failed to update sending rules") {
@@ -990,6 +1001,36 @@ func (h *WorkspaceHandler) handleSetIntegrationEnabled(w http.ResponseWriter, r 
 		"waiting":     waiting,
 		"release":     release,
 	})
+}
+
+// handleIntegrationHealth answers GET /api/workspaces.integrationHealth?workspace_id=...:
+// for every email integration of the workspace, when it last sent, its refusals of the last
+// hour and the last one's class and text, and how many of its emails wait in the queue.
+func (h *WorkspaceHandler) handleIntegrationHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	workspaceID := r.URL.Query().Get("workspace_id")
+	if workspaceID == "" {
+		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
+		return
+	}
+
+	health, err := h.workspaceService.GetIntegrationHealth(r.Context(), workspaceID)
+	if err != nil {
+		if writeServiceError(w, err, "Failed to read the integrations' health") {
+			return
+		}
+		h.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to read the integrations' health")
+		WriteJSONError(w, "Failed to read the integrations' health", http.StatusInternalServerError)
+		return
+	}
+	if health.Integrations == nil {
+		health.Integrations = map[string]domain.IntegrationHealth{}
+	}
+	writeJSON(w, http.StatusOK, health)
 }
 
 // handleDeleteIntegration handles the request to delete an integration

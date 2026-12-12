@@ -148,7 +148,16 @@ func senderDomainWorkspace() *domain.Workspace {
 		},
 		{ID: "crm", Name: "Supabase", Type: "supabase"},
 	}
+	rules := utcDayRules()
+	workspace.Settings.SendingRules = &rules
 	return workspace
+}
+
+// utcDayRules are the default rules with the sending day from 00:00 UTC, which these tests count in.
+func utcDayRules() domain.SendingRules {
+	rules := domain.DefaultSendingRules()
+	rules.SendingDayResetUTC = "00:00"
+	return rules
 }
 
 func TestSenderDomainServiceList(t *testing.T) {
@@ -564,7 +573,7 @@ func TestSenderDomainServiceUpdateRelease(t *testing.T) {
 	t.Run("a workspace's own rule is what the cancelling runs under", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.workspace = &domain.Workspace{ID: senderDomainWorkspaceID}
-		own := domain.DefaultSendingRules()
+		own := utcDayRules()
 		own.CancelOnRelease = domain.CancelOnReleaseRule{Checks: []domain.CancelOnReleaseCheck{
 			{Field: "custom_string_7", BlockIfEquals: []string{"yes"}},
 			{Field: "custom_string_9", BlockIfEquals: []string{"yes"}},

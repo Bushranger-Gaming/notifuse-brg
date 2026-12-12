@@ -69,6 +69,21 @@ func (r *contactListRepository) BulkAddContactsToLists(ctx context.Context, work
 		return fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
+	return bulkAddContactsToListsOn(ctx, workspaceDB, emails, listIDs, status)
+}
+
+// execContexter is what the statements of a bulk list write run on: the workspace connection, or
+// the transaction of a caller that has to write the contacts and their lists as one.
+type execContexter interface {
+	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+}
+
+// bulkAddContactsToListsOn is the cross-product insert of BulkAddContactsToLists on any executor.
+func bulkAddContactsToListsOn(ctx context.Context, workspaceDB execContexter, emails []string, listIDs []string, status domain.ContactListStatus) error {
+	if len(emails) == 0 || len(listIDs) == 0 {
+		return nil
+	}
+	var err error
 	now := time.Now().UTC()
 
 	// Calculate emails per batch based on cross-product size
@@ -356,14 +371,6 @@ func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID 
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
-	// A complaint is the stronger suppression and an opt-out must never be lost to a
-	// bounce, so both also escalate a bounced row.
-	fromStatuses := "('active', 'pending')"
-	switch status {
-	case domain.ContactListStatusComplained, domain.ContactListStatusUnsubscribed:
-		fromStatuses = "('active', 'pending', 'bounced')"
-	}
-
 	now := time.Now().UTC()
 	source, seenAt := "", now
 	if len(meta) > 0 {
@@ -379,19 +386,42 @@ func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	rows, err := suppressEmails(ctx, tx, emails, status, source, seenAt, now)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit suppression: %w", err)
+	}
+
+	return &domain.SuppressContactListsResult{Updated: rows, Emails: len(emails)}, nil
+}
+
+// suppressEmails is SuppressEmails on the caller's transaction: the lock of the addresses, the
+// address memory and the list rows. It answers how many list rows changed.
+func suppressEmails(ctx context.Context, tx *sql.Tx, emails []string, status domain.ContactListStatus, source string, seenAt, now time.Time) (int64, error) {
+	// A complaint is the stronger suppression and an opt-out must never be lost to a
+	// bounce, so both also escalate a bounced row.
+	fromStatuses := "('active', 'pending')"
+	switch status {
+	case domain.ContactListStatusComplained, domain.ContactListStatusUnsubscribed:
+		fromStatuses = "('active', 'pending', 'bounced')"
+	}
+
 	// Every address is locked first, in one global order (lockEmailAddresses): the message
 	// status function's row triggers write email_suppressions and list rows too, in the
 	// order a bulk update reaches its rows, and a writer that locks A then B against this one
 	// locking B then A would deadlock with it.
 	if err := lockEmailAddresses(ctx, tx, emails); err != nil {
-		return nil, err
+		return 0, err
 	}
 
 	// Remembered first: the address memory is the part that must not be lost, and the list
 	// update below is idempotent.
 	if status == domain.ContactListStatusBounced || status == domain.ContactListStatusComplained {
 		if _, err := tx.ExecContext(ctx, upsertEmailSuppressionsQuery, pq.Array(emails), string(status), source, seenAt); err != nil {
-			return nil, fmt.Errorf("failed to record email suppressions: %w", err)
+			return 0, fmt.Errorf("failed to record email suppressions: %w", err)
 		}
 	}
 
@@ -404,19 +434,14 @@ UPDATE contact_lists
 
 	result, err := tx.ExecContext(ctx, query, status, now, pq.Array(emails))
 	if err != nil {
-		return nil, fmt.Errorf("failed to suppress emails: %w", err)
+		return 0, fmt.Errorf("failed to suppress emails: %w", err)
 	}
 
 	rows, err := result.RowsAffected()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get affected rows: %w", err)
+		return 0, fmt.Errorf("failed to get affected rows: %w", err)
 	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("failed to commit suppression: %w", err)
-	}
-
-	return &domain.SuppressContactListsResult{Updated: rows, Emails: len(emails)}, nil
+	return rows, nil
 }
 
 // upsertEmailSuppressionsQuery writes one suppression per address. $1 is the addresses

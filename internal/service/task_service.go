@@ -253,6 +253,7 @@ func getTaskTypes() []string {
 		"check_segment_recompute",
 		"sync_integration",
 		domain.WebAnalyticsBackfillTaskType,
+		domain.EnrolMissedTaskType,
 	}
 }
 
@@ -695,6 +696,15 @@ func (s *TaskService) ExecuteTask(ctx context.Context, workspace, taskID string,
 
 	// For non-parallel tasks, use the standard execution flow
 	// Set up completion channel and context handling
+
+	// A processor that asks to be run again may also say when, by setting task.NextRunAfter
+	// to a later moment than the one it was handed. Remember what it was handed, so that only
+	// a value the processor wrote counts and the stored one never holds a task back.
+	var nextRunHandedOver time.Time
+	if task.NextRunAfter != nil {
+		nextRunHandedOver = *task.NextRunAfter
+	}
+
 	done := make(chan bool, 1)
 	processErr := make(chan error, 1)
 	bgCtx := context.Background()
@@ -939,6 +949,9 @@ func (s *TaskService) ExecuteTask(ctx context.Context, workspace, taskID string,
 			tracing.AddAttribute(pendingCtx, "workspace_id", workspace)
 
 			nextRun := time.Now().UTC()
+			if task.NextRunAfter != nil && task.NextRunAfter.After(nextRun) && !task.NextRunAfter.Equal(nextRunHandedOver) {
+				nextRun = task.NextRunAfter.UTC()
+			}
 			tracing.AddAttribute(pendingCtx, "next_run", nextRun.Format(time.RFC3339))
 			tracing.AddAttribute(pendingCtx, "progress", task.Progress)
 

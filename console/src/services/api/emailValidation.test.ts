@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // The router graph would come in through ./client otherwise; the call is what is under test.
 vi.mock('./client', () => ({
-  api: { post: vi.fn() }
+  api: { post: vi.fn(), get: vi.fn(), downloadFile: vi.fn() }
 }))
 
 import { api } from './client'
@@ -41,5 +41,45 @@ describe('testEmailValidationConnection', () => {
     vi.mocked(api.post).mockRejectedValue(failure)
 
     await expect(testEmailValidationConnection({ workspace_id: 'ws1' })).rejects.toBe(failure)
+  })
+})
+
+describe('the history and the validator status', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('reads the status block of the workspace', async () => {
+    const block = { configured: true, on: true, reachable: true, dnsbl: [], timezone: 'Australia/Brisbane' }
+    vi.mocked(api.get).mockResolvedValue(block)
+    const { getEmailValidationStatus } = await import('./emailValidation')
+
+    await expect(getEmailValidationStatus('ws 1')).resolves.toBe(block)
+    expect(api.get).toHaveBeenCalledWith('/api/emailValidation.status?workspace_id=ws+1')
+  })
+
+  it('reads the uploads of the workspace, newest first, as the server serves them', async () => {
+    vi.mocked(api.get).mockResolvedValue({ jobs: [{ id: 'j1' }, { id: 'j2' }] })
+    const { listEmailValidationJobs } = await import('./emailValidation')
+
+    await expect(listEmailValidationJobs('ws1', { kind: 'upload', limit: 50 })).resolves.toEqual([{ id: 'j1' }, { id: 'j2' }])
+    expect(api.get).toHaveBeenCalledWith('/api/emailValidation.jobs?workspace_id=ws1&kind=upload&limit=50')
+  })
+
+  it('has no jobs for an answer with none, never a failure', async () => {
+    vi.mocked(api.get).mockResolvedValue({})
+    const { listEmailValidationJobs } = await import('./emailValidation')
+
+    await expect(listEmailValidationJobs('ws1')).resolves.toEqual([])
+    expect(api.get).toHaveBeenCalledWith('/api/emailValidation.jobs?workspace_id=ws1')
+  })
+
+  it('downloads the report of a job', async () => {
+    const file = { blob: new Blob(['x']), filename: 'report.csv' }
+    vi.mocked(api.downloadFile).mockResolvedValue(file)
+    const { downloadEmailValidationReport } = await import('./emailValidation')
+
+    await expect(downloadEmailValidationReport('ws1', 'job-1')).resolves.toBe(file)
+    expect(api.downloadFile).toHaveBeenCalledWith('/api/emailValidation.jobReport?workspace_id=ws1&job_id=job-1')
   })
 })

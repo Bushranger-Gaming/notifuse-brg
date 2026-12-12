@@ -692,6 +692,18 @@ func (r *TaskRepository) SaveState(ctx context.Context, workspace, id string, pr
 	})
 }
 
+// taskStateValue is what an execution's write puts in the state column. An enrol-missed run's
+// control (pause, stop) is the console's to write, through EnrolMissedRunRepository.SetControl, at
+// any moment: the execution holds an older copy of it, so its write keeps the one in the row, in
+// the same statement. The row lock orders the two writes, and neither undoes the other.
+func taskStateValue(state *domain.TaskState, stateJSON []byte) interface{} {
+	if state == nil || state.EnrolMissed == nil {
+		return stateJSON
+	}
+	return sq.Expr(`CASE WHEN state #> '{enrol_missed,control}' IS NULL THEN ?::jsonb #- '{enrol_missed,control}'
+		ELSE jsonb_set(?::jsonb, '{enrol_missed,control}', state #> '{enrol_missed,control}', true) END`, stateJSON, stateJSON)
+}
+
 // SaveStateTx saves the current state of a running task within a transaction
 func (r *TaskRepository) SaveStateTx(ctx context.Context, tx *sql.Tx, workspace, id string, progress float64, state *domain.TaskState) error {
 	// Convert state to JSON
@@ -705,7 +717,7 @@ func (r *TaskRepository) SaveStateTx(ctx context.Context, tx *sql.Tx, workspace,
 
 	query := psql.Update("tasks").
 		Set("progress", progress).
-		Set("state", stateJSON).
+		Set("state", taskStateValue(state, stateJSON)).
 		Set("updated_at", now).
 		Where(sq.And{
 			sq.Eq{
@@ -814,7 +826,7 @@ func (r *TaskRepository) MarkAsCompletedTx(ctx context.Context, tx *sql.Tx, work
 	query := psql.Update("tasks").
 		Set("status", domain.TaskStatusCompleted).
 		Set("progress", 100).
-		Set("state", stateJSON).
+		Set("state", taskStateValue(state, stateJSON)).
 		Set("error_message", nil).
 		Set("updated_at", now).
 		Set("completed_at", now).
@@ -1010,7 +1022,7 @@ func (r *TaskRepository) MarkAsPendingTx(ctx context.Context, tx *sql.Tx, worksp
 	query := psql.Update("tasks").
 		Set("status", domain.TaskStatusPending).
 		Set("progress", progress).
-		Set("state", stateJSON).
+		Set("state", taskStateValue(state, stateJSON)).
 		Set("updated_at", now).
 		Set("next_run_after", nextRunAfter).
 		Set("timeout_after", nil).

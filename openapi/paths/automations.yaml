@@ -1,0 +1,63 @@
+/api/automations.enrolMissed:
+  post:
+    summary: Enrol the people who joined a flow's list while it was paused
+    description: |
+      Pausing a flow drops its database trigger, so someone who joins its list while it is paused never enters it, not even after a
+      resume. This route finds them and enrols them, at a set pace, as a background task that survives a restart.
+
+      The flow must be live and have a list trigger (someone subscribing, confirming or resubscribing). The people are the **active**
+      members of the trigger's list who joined after `joined_after`, who pass the trigger's own conditions, and who were never in this
+      flow: no `automation_trigger_log` row and no `contact_automations` row, whatever its status. Anyone suppressed, self-excluded
+      (`custom_string_3` is `true`, any case) or disabled (`custom_string_5` is `true`, any case) is left out. Each person is enrolled
+      through the same database function the live trigger calls, so the enrolled count, the timeline and the once-log stay right,
+      also for frequency `every_time`: the never-in-this-flow rule holds here too. Running it twice enrols nobody twice.
+
+      The order is highest lifetime deposits first when the workspace labels a numeric custom field "lifetime deposits" or "total
+      deposits" (`order_field` says which), and oldest member first otherwise.
+
+      `preview: true` answers the counts and changes nothing. `action` steers or reads the run: `pause` and `stop` are acted on
+      before the next person is enrolled, `resume` wakes a paused run, `status` answers the run and what is left. Needs write access
+      to automations. The call is recorded in the audit log with the numbers (no addresses).
+    operationId: enrolMissedAutomation
+    tags: [Automations]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/automations.yaml#/EnrolMissedRequest'
+    responses:
+      '200':
+        description: The counts and, unless it was a preview, the run
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/automations.yaml#/EnrolMissedResult'
+      '400':
+        description: |
+          Bad request - a missing or invalid field, a flow that is not live, a flow without a list trigger, or no run in progress to
+          pause, resume or stop
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller cannot write automations
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+      '409':
+        description: A run for this automation is already in progress; `task_id` names it
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/automations.yaml#/EnrolMissedRunningResponse'

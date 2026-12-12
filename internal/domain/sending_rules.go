@@ -33,9 +33,56 @@ type SendingRules struct {
 	// DefaultIntegrationThrottle is what a new email integration starts with, and what
 	// "apply to all email integrations" writes to the existing ones.
 	DefaultIntegrationThrottle DefaultIntegrationThrottle `json:"default_integration_throttle"`
+	// SendingDayResetUTC is the moment the sending day turns, as "HH:MM" in UTC — never
+	// the workspace's time zone. The 5% stop, the bounce count behind it, the warm-up
+	// day, its judgement and its history all run from one reset to the next; the daily
+	// cap itself stays the sliding 24 hours it always was.
+	SendingDayResetUTC string `json:"sending_day_reset_utc"`
+	// BounceStopScope is where the 5% stop applies, a choice per workspace: "all" (the
+	// default) every sender domain of the workspace that is not set to false, also one without
+	// a record; "listed" only the sender domains whose own bounce_stop_enabled is true.
+	BounceStopScope string `json:"bounce_stop_scope"`
+	// BounceStopSkipPlatforms are the mail platforms whose mail the 5% stop leaves out: a
+	// message sent through an integration whose platform is one of these words is neither the
+	// stop's sends nor its bounces. Empty by default: the stop covers every sender (Adrian,
+	// 12 Dec 2026, Postal included), and what decides is whether an integration reports results
+	// at all. The warm-up's judgement, the half-used rule and the daily caps count all mail
+	// whatever this says.
+	BounceStopSkipPlatforms []string `json:"bounce_stop_skip_platforms"`
+	// SendingDayResetChange is the server's own record of a change of the reset still
+	// settling: what the reset was before, and the moment the new one begins (the next
+	// reset of the old one). Whatever a client sends here is replaced on save.
+	SendingDayResetChange *SendingDayResetChange `json:"sending_day_reset_change,omitempty"`
 	// CancelOnRelease cancels the queued emails of the contacts its checks block, inside
 	// the transaction of every release of held mail, before any of the held mail goes.
 	CancelOnRelease CancelOnReleaseRule `json:"cancel_on_release"`
+
+	// omittedKeys are the rules an update's body did not name (UpdateSendingRulesRequest), so the
+	// save can keep the stored ones. Nil for rules assembled in Go: they are applied whole.
+	omittedKeys map[string]struct{}
+}
+
+// PreserveOmitted restores, from the rules in force, every rule the update's body did not name. The
+// console's page knows only some of them: without this a save of one number put the others back to
+// their defaults. To go back to a default, send the default.
+func (r *SendingRules) PreserveOmitted(stored SendingRules) {
+	if len(r.omittedKeys) == 0 {
+		return
+	}
+	kept := stored.Clone()
+	to, from := reflect.ValueOf(r).Elem(), reflect.ValueOf(kept)
+	for i := 0; i < to.NumField(); i++ {
+		if _, omitted := r.omittedKeys[sendingRuleKey(to.Type().Field(i))]; omitted {
+			to.Field(i).Set(from.Field(i))
+		}
+	}
+	r.omittedKeys = nil
+}
+
+// sendingRuleKey is a rule's name in the JSON document, "" for a field that is not in it.
+func sendingRuleKey(field reflect.StructField) string {
+	key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+	return key
 }
 
 // CancelOnReleaseRule is what a release of held mail cancels first: a player who
@@ -215,13 +262,23 @@ func DefaultSendingRules() SendingRules {
 				},
 			},
 		},
-		CancelOnRelease: DefaultCancelOnReleaseRule(),
+		SendingDayResetUTC: SendingDayResetDefaultUTC,
+		BounceStopScope:    BounceStopScopeAll,
+		// Never nil: the API answers a list.
+		BounceStopSkipPlatforms: []string{},
+		CancelOnRelease:         DefaultCancelOnReleaseRule(),
 	}
 }
 
 // Clone returns a copy that shares nothing with the original.
 func (r SendingRules) Clone() SendingRules {
 	r.DefaultIntegrationThrottle.Throttle = cloneThrottle(r.DefaultIntegrationThrottle.Throttle)
+	if r.SendingDayResetChange != nil {
+		change := *r.SendingDayResetChange
+		r.SendingDayResetChange = &change
+	}
+	r.BounceStopSkipPlatforms = append([]string{}, r.BounceStopSkipPlatforms...)
+	r.omittedKeys = nil
 	r.CancelOnRelease = r.CancelOnRelease.Clone()
 	return r
 }
@@ -322,7 +379,68 @@ func (r *SendingRules) Validate() error {
 	if err := r.CancelOnRelease.validate(); err != nil {
 		return fmt.Errorf("cancel_on_release: %w", err)
 	}
+	if _, err := ParseSendingDayResetUTC(r.SendingDayResetUTC); err != nil {
+		return fmt.Errorf("sending_day_reset_utc: %w", err)
+	}
+	if r.BounceStopScope != BounceStopScopeListed && r.BounceStopScope != BounceStopScopeAll {
+		return fmt.Errorf("bounce_stop_scope must be %q or %q", BounceStopScopeListed, BounceStopScopeAll)
+	}
+	seen := make(map[string]bool, len(r.BounceStopSkipPlatforms))
+	for _, platform := range r.BounceStopSkipPlatforms {
+		if !KnownMailPlatform(platform) {
+			return fmt.Errorf("bounce_stop_skip_platforms: %q is not a known mail platform (known: %s)",
+				platform, strings.Join(KnownMailPlatforms, ", "))
+		}
+		if seen[platform] {
+			return fmt.Errorf("bounce_stop_skip_platforms: %q is named twice", platform)
+		}
+		seen[platform] = true
+	}
 	return nil
+}
+
+// The two scopes of the 5% stop (the sending rule bounce_stop_scope).
+const (
+	// BounceStopScopeListed stops only the sender domains whose own bounce_stop_enabled is true.
+	BounceStopScopeListed = "listed"
+	// BounceStopScopeAll stops every sender domain of the workspace, also one without a record
+	// and one whose bounce_stop_enabled is null, but never one set to false. It is the default.
+	BounceStopScopeAll = "all"
+)
+
+// StopsAllDomains reports whether the 5% stop applies to every sender domain of the workspace.
+func (r SendingRules) StopsAllDomains() bool {
+	return r.BounceStopScope == BounceStopScopeAll
+}
+
+// SkipsPlatform reports whether the 5% stop leaves out the mail of this platform.
+func (r SendingRules) SkipsPlatform(platform string) bool {
+	for _, skipped := range r.BounceStopSkipPlatforms {
+		if platform == skipped {
+			return true
+		}
+	}
+	return false
+}
+
+// SkippedIntegrations are the email integrations whose mail the 5% stop leaves out under these
+// rules: every one whose platform is one of BounceStopSkipPlatforms. An integration that names no
+// platform is never one of them.
+func (r SendingRules) SkippedIntegrations(workspace *Workspace) map[string]bool {
+	skipped := map[string]bool{}
+	for _, integration := range workspace.GetIntegrationsByType(IntegrationTypeEmail) {
+		if platform := integration.EmailProvider.Platform; platform != nil && r.SkipsPlatform(*platform) {
+			skipped[integration.ID] = true
+		}
+	}
+	return skipped
+}
+
+// BounceStopApplies reports whether the 5% stop applies to a sender domain under these rules
+// (SenderDomain.BounceStopAppliesUnder): a domain whose own bounce_stop_enabled is true, and one
+// whose is null (or that has no record: nil) when the scope is "all"; never one set to false.
+func (r SendingRules) BounceStopApplies(record *SenderDomain) bool {
+	return record.BounceStopAppliesUnder(r.StopsAllDomains())
 }
 
 // validate holds the rule to its two checks: the cancelling has no off switch, so a rule that
@@ -493,11 +611,49 @@ func normalizedThrottle(t ThrottleSettings) ThrottleSettings {
 	return t
 }
 
-// UpdateSendingRulesRequest is the body of workspaces.updateSendingRules. The document
-// replaces the saved one whole; a field it leaves out takes its default.
+// UpdateSendingRulesRequest is the body of workspaces.updateSendingRules. A rule the document names
+// replaces the saved one whole (a field it lacks takes that field's default); a rule it leaves out stays
+// as it is saved.
 type UpdateSendingRulesRequest struct {
 	WorkspaceID  string        `json:"workspace_id"`
 	SendingRules *SendingRules `json:"sending_rules"`
+}
+
+// UnmarshalJSON decodes the request and records which rules the body left out, on the decoded rules:
+// they are all the service is given. A rule that is named and null counts as named.
+func (r *UpdateSendingRulesRequest) UnmarshalJSON(data []byte) error {
+	type wire UpdateSendingRulesRequest // sheds this method, so the decode does not recurse
+	var decoded wire
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = UpdateSendingRulesRequest(decoded)
+	if r.SendingRules == nil {
+		return nil
+	}
+	var body struct {
+		SendingRules map[string]json.RawMessage `json:"sending_rules"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		return err
+	}
+	// The decoder matches a key in any case, so what counts as named does too.
+	sent := make(map[string]bool, len(body.SendingRules))
+	for key := range body.SendingRules {
+		sent[strings.ToLower(key)] = true
+	}
+	rules := reflect.TypeOf(SendingRules{})
+	for i := 0; i < rules.NumField(); i++ {
+		key := sendingRuleKey(rules.Field(i))
+		if key == "" || sent[key] {
+			continue
+		}
+		if r.SendingRules.omittedKeys == nil {
+			r.SendingRules.omittedKeys = map[string]struct{}{}
+		}
+		r.SendingRules.omittedKeys[key] = struct{}{}
+	}
+	return nil
 }
 
 // Validate checks the request and the rules in it.

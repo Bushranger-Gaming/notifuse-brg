@@ -409,6 +409,7 @@ describe('SenderDomainsSettings — the sender state', () => {
     await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
     const modal = (await screen.findByTestId('hold-reason')).closest('.ant-modal') as HTMLElement
     expect(within(modal).getByText('Hold this domain?')).toBeInTheDocument()
+    expect(within(modal).getByLabelText("Reason (required, shown while it's held)")).toBeInTheDocument()
     await user.type(within(modal).getByTestId('hold-reason'), 'Bird refusing logins, 11 Dec')
     await user.click(within(modal).getByRole('button', { name: 'Hold domain' }))
 
@@ -448,6 +449,8 @@ describe('SenderDomainsSettings — the sender state', () => {
     await user.click(await screen.findByRole('button', { name: 'Release' }))
     const modal = (await screen.findByTestId('hold-reason')).closest('.ant-modal') as HTMLElement
     expect(within(modal).getByText('Release this domain?')).toBeInTheDocument()
+    // The reason of a release is shown nowhere afterwards, so the label promises nothing.
+    expect(within(modal).getByLabelText('Reason (required)')).toBeInTheDocument()
     expect(within(modal).getByRole('button', { name: 'Release' })).toBeDisabled()
     await user.type(within(modal).getByTestId('hold-reason'), 'Bird accepted the logins again')
     await user.click(within(modal).getByRole('button', { name: 'Release' }))

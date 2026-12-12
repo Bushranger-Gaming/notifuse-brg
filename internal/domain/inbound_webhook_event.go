@@ -38,6 +38,11 @@ const (
 	// EmailEventComplaint indicates a complaint was filed for the email
 	EmailEventComplaint EmailEventType = "complaint"
 
+	// EmailEventDeferred indicates the receiving server put the email off; the provider tries
+	// again. It is kept for the sender warm-up and has no effect of its own (no timeline
+	// entry either: the table's trigger leaves it out).
+	EmailEventDeferred EmailEventType = "deferred"
+
 	// EmailEventUnsubscribe indicates the recipient unsubscribed through the provider,
 	// as Mailjet's "unsub" event reports. It is recorded as the email's own unsubscribe
 	// link records an opt-out.
@@ -239,6 +244,7 @@ func (p *InboundWebhookEventListParams) Validate() error {
 			string(EmailEventDelivered),
 			string(EmailEventBounce),
 			string(EmailEventComplaint),
+			string(EmailEventDeferred),
 			string(EmailEventUnsubscribe),
 			string(EmailEventReply),
 			string(EmailEventAutoReply),

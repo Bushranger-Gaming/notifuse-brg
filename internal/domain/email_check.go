@@ -23,6 +23,11 @@ const (
 	// never subscribes it to a list. It is for the casino sync and the bridge sign-up, whose
 	// account and transactional mail must never be blocked by an address the check dislikes.
 	EmailCheckMarkOnly EmailCheckMode = "mark_only"
+	// EmailCheckVerified is the cold-upload mode of contacts.import: the rows are staged, not
+	// inserted, and a background worker checks each address (the rules, then the mailbox probe of
+	// the email validation integration) and inserts the ones that pass through the normal import
+	// path. The call returns at once with the job. Only contacts.import accepts it.
+	EmailCheckVerified EmailCheckMode = "verified"
 )
 
 // ParseEmailCheckMode reads the request's email_check field.
@@ -35,6 +40,19 @@ func ParseEmailCheckMode(value string) (EmailCheckMode, error) {
 	default:
 		return "", fmt.Errorf("invalid email_check: %q (use %q or leave it out)", value, EmailCheckMarkOnly)
 	}
+}
+
+// ParseImportEmailCheckMode is ParseEmailCheckMode for contacts.import, which also takes the
+// verified (cold) mode.
+func ParseImportEmailCheckMode(value string) (EmailCheckMode, error) {
+	if strings.TrimSpace(value) == string(EmailCheckVerified) {
+		return EmailCheckVerified, nil
+	}
+	mode, err := ParseEmailCheckMode(value)
+	if err != nil {
+		return "", fmt.Errorf("invalid email_check: %q (use %q, %q or leave it out)", value, EmailCheckMarkOnly, EmailCheckVerified)
+	}
+	return mode, nil
 }
 
 // RejectedContact is one row an import did not take because of its address. It is what the
@@ -75,6 +93,14 @@ type EmailCheckWrite struct {
 const (
 	EmailSuppressionCauseBounced    = "bounced"
 	EmailSuppressionCauseComplained = "complained"
+)
+
+// Sources of the addresses the mailbox check of an upload put on the block list, as stored in
+// email_suppressions.source, and the beginning of the source of those a person blocked.
+const (
+	EmailSuppressionSourceFullMailbox    = "full_mailbox"
+	EmailSuppressionSourceMailboxMissing = "mailbox_missing"
+	EmailSuppressionSourceManualPrefix   = "manual"
 )
 
 // EmailSuppression is an address that bounced or complained. It belongs to no contact: it is

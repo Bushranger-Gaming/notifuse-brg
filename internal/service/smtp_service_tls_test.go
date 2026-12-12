@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -267,6 +268,74 @@ func TestSendRawEmail_STARTTLS_Success(t *testing.T) {
 	}
 	assert.Equal(t, 2, ehloCount, "EHLO must be sent before and after the TLS upgrade")
 	assert.Greater(t, lastEhloIdx, starttlsIdx, "second EHLO must happen after STARTTLS")
+}
+
+// TestSendRawEmailWithSettings_CancelOnImplicitTLSUnblocksTheSend runs the whole
+// implicit-TLS path under -race: the handshake completes, the server never sends
+// its banner, and the send is cancelled while it waits. The cancellation must
+// unblock the send at once — and the watcher that unblocks it must not be reading
+// the connection variable the TLS upgrade reassigns, which is the race this test
+// is here to catch.
+func TestSendRawEmailWithSettings_CancelOnImplicitTLSUnblocksTheSend(t *testing.T) {
+	// Command and message timeouts long enough that only the cancellation can end
+	// the send.
+	t.Setenv("SMTP_COMMAND_TIMEOUT", "30s")
+	t.Setenv("SMTP_MESSAGE_TIMEOUT", "60s")
+
+	cert, pool := generateTestCert(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	var mu sync.Mutex
+	var conns []net.Conn
+	go func() {
+		for {
+			raw, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, raw)
+			mu.Unlock()
+			// The TLS handshake is answered; the banner never is: the send blocks on
+			// the greeting, over TLS.
+			tlsConn := tls.Server(raw, &tls.Config{Certificates: []tls.Certificate{cert}})
+			_ = tlsConn.Handshake()
+		}
+	}()
+	t.Cleanup(func() {
+		listener.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			c.Close()
+		}
+	})
+
+	port := listener.Addr().(*net.TCPAddr).Port
+	overrideImplicitTLSPort(t, port)
+	trustTestCert(t, pool)
+
+	settings := &domain.SMTPSettings{Host: "127.0.0.1", Port: port, UseTLS: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- sendRawEmailWithSettings(ctx, settings,
+			"sender@example.com", []string{"recipient@example.com"}, hangTestMessage, nil)
+	}()
+
+	// Give the handshake time to finish, so the send is blocked reading the greeting
+	// through the upgraded connection when the cancellation lands.
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cancelled", "the failure is the cancellation, not a timeout: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cancelled send is still blocked: cancellation must not wait for the next deadline")
+	}
 }
 
 func TestSetupService_TestSMTPConnection_ImplicitTLS(t *testing.T) {

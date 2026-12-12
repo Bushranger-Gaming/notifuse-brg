@@ -26,6 +26,9 @@ type AutomationService struct {
 	allowPrivateWebhookHosts bool
 	// novuBridge answers the workflow list of novu_message nodes; nil until SetNovuBridge.
 	novuBridge *NovuBridge
+	// enrolRepo and enrolRuns answer automations.enrolMissed; nil until SetEnrolMissed.
+	enrolRepo domain.EnrolMissedRepository
+	enrolRuns domain.EnrolMissedRunRepository
 }
 
 // NewAutomationService creates a new AutomationService
@@ -895,4 +898,226 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 		}
 	}
 	return nil
+}
+
+// SetEnrolMissed sets the repositories automations.enrolMissed works through. Without them the
+// route answers that the feature is not set up.
+func (s *AutomationService) SetEnrolMissed(repo domain.EnrolMissedRepository, runs domain.EnrolMissedRunRepository) {
+	s.enrolRepo = repo
+	s.enrolRuns = runs
+}
+
+// enrolMissedRunResult describes a run as the caller sees it.
+func enrolMissedRunResult(task *domain.Task) *domain.EnrolMissedResult {
+	result := &domain.EnrolMissedResult{TaskID: task.ID, Status: string(task.Status)}
+	if task.State == nil {
+		return result
+	}
+	result.Message = task.State.Message
+	if state := task.State.EnrolMissed; state != nil {
+		result.Control = state.Control
+		result.OrderField = state.OrderField
+		result.PerHour = state.PerHour
+		result.Enrolled = state.Enrolled
+		result.Refused = state.Refused
+	}
+	return result
+}
+
+// auditEnrolMissed puts the numbers of a run on the audit row of the call. Numbers only.
+func auditEnrolMissed(ctx context.Context, req *domain.EnrolMissedRequest, result *domain.EnrolMissedResult) {
+	audit := domain.AuditFromContext(ctx)
+	audit.AddMetadata("action", req.Action)
+	audit.AddMetadata("preview", req.Preview)
+	if result.TaskID != "" {
+		audit.AddMetadata("task_id", result.TaskID)
+	}
+	if result.OrderField != "" {
+		audit.AddMetadata("order_field", result.OrderField)
+	}
+	if result.PerHour > 0 {
+		audit.AddMetadata("per_hour", result.PerHour)
+	}
+	if c := result.Counts; c != nil {
+		audit.AddMetadata("would_enter", c.WouldEnter)
+		audit.AddMetadata("already_in_flow", c.AlreadyInFlow)
+		audit.AddMetadata("left_out_suppressed", c.LeftOut.Suppressed)
+		audit.AddMetadata("left_out_self_excluded", c.LeftOut.SelfExcluded)
+		audit.AddMetadata("left_out_disabled", c.LeftOut.Disabled)
+		audit.AddMetadata("left_out_conditions_not_met", c.LeftOut.ConditionsNotMet)
+	}
+	if req.Action == domain.EnrolMissedActionStart && req.JoinedAfter != nil {
+		audit.AddMetadata("joined_after", req.JoinedAfter.UTC().Format(time.RFC3339))
+	}
+}
+
+// EnrolMissed enrols the people who joined a flow's list while it was paused: its trigger is
+// dropped by Pause, so the ones who joined in between never entered, not even after a resume.
+//
+// start counts them and queues a paced background run; with Preview it only counts. pause,
+// resume and stop steer the run, and status reads it.
+func (s *AutomationService) EnrolMissed(ctx context.Context, req *domain.EnrolMissedRequest) (*domain.EnrolMissedResult, error) {
+	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, req.WorkspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate: %w", err)
+	}
+	if !userWorkspace.HasPermission(domain.PermissionResourceAutomations, domain.PermissionTypeWrite) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceAutomations,
+			domain.PermissionTypeWrite,
+			"Insufficient permissions: write access to automations required",
+		)
+	}
+	if s.enrolRepo == nil || s.enrolRuns == nil {
+		return nil, fmt.Errorf("enrolling missed members is not set up")
+	}
+
+	automation, err := s.repo.GetByID(ctx, req.WorkspaceID, req.AutomationID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get automation: %w", err)
+	}
+
+	var result *domain.EnrolMissedResult
+	switch req.Action {
+	case domain.EnrolMissedActionStart:
+		result, err = s.startEnrolMissed(ctx, req, automation)
+	case domain.EnrolMissedActionStatus:
+		result, err = s.enrolMissedStatus(ctx, req, automation)
+	default:
+		result, err = s.steerEnrolMissed(ctx, req)
+	}
+	if err != nil {
+		return nil, err
+	}
+	auditEnrolMissed(ctx, req, result)
+	return result, nil
+}
+
+func (s *AutomationService) startEnrolMissed(ctx context.Context, req *domain.EnrolMissedRequest, automation *domain.Automation) (*domain.EnrolMissedResult, error) {
+	// automation_enroll_contact refuses to enrol into an automation that is not live, and the
+	// run would only wait: say so now.
+	if automation.Status != domain.AutomationStatusLive {
+		return nil, &domain.EnrolMissedRefusedError{Message: "the automation must be live to enrol people into it"}
+	}
+
+	// Ordered by lifetime deposits when the workspace labels such a field; oldest member first
+	// otherwise.
+	orderField := domain.EnrolMissedOrderJoined
+	workspace, err := s.workspaceRepo.GetByID(ctx, req.WorkspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace: %w", err)
+	}
+	if workspace != nil {
+		if field := domain.FindLifetimeDepositsField(workspace.Settings.CustomFieldLabels); field != "" {
+			orderField = field
+		}
+	}
+
+	spec, err := EnrolMissedSpecFor(automation, "", *req.JoinedAfter, orderField)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.enrolRepo.Count(ctx, req.WorkspaceID, spec)
+	if err != nil {
+		var conditionErr *domain.TriggerConditionError
+		if errors.As(err, &conditionErr) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("failed to count the people to enrol: %w", err)
+	}
+
+	result := &domain.EnrolMissedResult{
+		Preview:    req.Preview,
+		OrderField: orderField,
+		PerHour:    req.PerHour,
+		Counts:     counts,
+	}
+	if req.Preview {
+		return result, nil
+	}
+	if counts.WouldEnter == 0 {
+		result.Message = "nobody to enrol"
+		return result, nil
+	}
+
+	now := time.Now().UTC()
+	task := &domain.Task{
+		WorkspaceID:   req.WorkspaceID,
+		Type:          domain.EnrolMissedTaskType,
+		Status:        domain.TaskStatusPending,
+		NextRunAfter:  &now,
+		MaxRuntime:    50,
+		MaxRetries:    3,
+		RetryInterval: 60,
+		State: &domain.TaskState{
+			Message: "Enrolment queued",
+			EnrolMissed: &domain.EnrolMissedState{
+				AutomationID:      automation.ID,
+				ListID:            spec.ListID,
+				JoinedAfter:       req.JoinedAfter.UTC(),
+				PerHour:           req.PerHour,
+				OrderField:        orderField,
+				WouldEnterAtStart: counts.WouldEnter,
+			},
+		},
+	}
+	existing, err := s.enrolRuns.Start(ctx, req.WorkspaceID, task)
+	if err != nil {
+		return nil, fmt.Errorf("failed to start the run: %w", err)
+	}
+	if existing != nil {
+		return nil, &domain.EnrolMissedRunningError{TaskID: existing.ID}
+	}
+	result.TaskID = task.ID
+	result.Status = string(task.Status)
+	return result, nil
+}
+
+func (s *AutomationService) enrolMissedStatus(ctx context.Context, req *domain.EnrolMissedRequest, automation *domain.Automation) (*domain.EnrolMissedResult, error) {
+	task, err := s.enrolRuns.Latest(ctx, req.WorkspaceID, req.AutomationID)
+	if err != nil {
+		return nil, err
+	}
+	if task == nil {
+		return &domain.EnrolMissedResult{Message: "no run for this automation"}, nil
+	}
+	result := enrolMissedRunResult(task)
+	// What is left, from the data as it is now.
+	if task.State != nil && task.State.EnrolMissed != nil && task.Status != domain.TaskStatusCompleted {
+		state := task.State.EnrolMissed
+		if spec, specErr := EnrolMissedSpecFor(automation, state.ListID, state.JoinedAfter, state.OrderField); specErr == nil {
+			if counts, countErr := s.enrolRepo.Count(ctx, req.WorkspaceID, spec); countErr == nil {
+				result.Counts = counts
+			}
+		}
+	}
+	return result, nil
+}
+
+func (s *AutomationService) steerEnrolMissed(ctx context.Context, req *domain.EnrolMissedRequest) (*domain.EnrolMissedResult, error) {
+	task, err := s.enrolRuns.Latest(ctx, req.WorkspaceID, req.AutomationID)
+	if err != nil {
+		return nil, err
+	}
+	if task == nil || task.Status == domain.TaskStatusCompleted || task.Status == domain.TaskStatusFailed {
+		return nil, &domain.EnrolMissedRefusedError{Message: "there is no run in progress for this automation"}
+	}
+
+	control := domain.EnrolMissedControlRun
+	switch req.Action {
+	case domain.EnrolMissedActionPause:
+		control = domain.EnrolMissedControlPause
+	case domain.EnrolMissedActionStop:
+		control = domain.EnrolMissedControlStop
+	}
+	found, err := s.enrolRuns.SetControl(ctx, req.WorkspaceID, task.ID, control)
+	if err != nil {
+		return nil, fmt.Errorf("failed to %s the run: %w", req.Action, err)
+	}
+	if !found {
+		return nil, &domain.EnrolMissedRefusedError{Message: "there is no run in progress for this automation"}
+	}
+	result := enrolMissedRunResult(task)
+	result.Control = control
+	return result, nil
 }

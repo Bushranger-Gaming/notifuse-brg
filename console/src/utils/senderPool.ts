@@ -1,4 +1,5 @@
-import type { SenderPool, SenderPoolMode } from '../services/api/senderPool'
+import type { SenderPool, SenderPoolMember, SenderPoolMode } from '../services/api/senderPool'
+import type { DestinationGroup } from '../services/api/workspace'
 import type { SenderOption, SenderOptionGroup, SenderSelectOption } from './marketingSenders'
 
 // The bounds and the shape rules of a sender pool, mirroring the back end's validation so
@@ -83,6 +84,52 @@ export const setPoolWeight = (pool: SenderPool, senderId: string, weight: number
     member.sender_id === senderId ? { ...member, weight } : member
   )
 })
+
+/** Who a sender of a pool sends to, as the one select beside it offers it. */
+export type PoolProviders = 'all' | 'only-microsoft' | 'not-microsoft'
+
+const isJustMicrosoft = (groups: readonly DestinationGroup[] | undefined): boolean =>
+  groups?.length === 1 && groups[0] === 'microsoft'
+
+// The choice a sender's lists stand for; 'custom' for lists only the API writes (Gmail and
+// Yahoo, say), which the select shows as they are and keeps until the user picks another.
+export const poolProvidersOf = (member: SenderPoolMember): PoolProviders | 'custom' => {
+  const only = member.only_groups ?? []
+  const except = member.except_groups ?? []
+  if (only.length === 0 && except.length === 0) return 'all'
+  if (except.length === 0 && isJustMicrosoft(only)) return 'only-microsoft'
+  if (only.length === 0 && isJustMicrosoft(except)) return 'not-microsoft'
+  return 'custom'
+}
+
+// Sets who a sender sends to. Both lists are dropped first: the server refuses an entry with
+// both, and an entry for all providers names neither.
+export const setPoolProviders = (
+  pool: SenderPool,
+  senderId: string,
+  providers: PoolProviders
+): SenderPool => ({
+  ...pool,
+  senders: pool.senders.map((member) => {
+    if (member.sender_id !== senderId) return member
+    const { only_groups, except_groups, ...rest } = member
+    void only_groups
+    void except_groups
+    if (providers === 'only-microsoft') return { ...rest, only_groups: ['microsoft'] }
+    if (providers === 'not-microsoft') return { ...rest, except_groups: ['microsoft'] }
+    return rest
+  })
+})
+
+// Whether the server may pick the sender for an address of the group (its own rule, ServesGroup).
+const servesGroup = (member: SenderPoolMember, group: DestinationGroup): boolean =>
+  (!member.only_groups?.length || member.only_groups.includes(group)) &&
+  !member.except_groups?.includes(group)
+
+// Whether a pool with senders leaves Microsoft addresses to none of them. The server then
+// sends to those people from the whole pool, which the user should hear of.
+export const leavesOutMicrosoft = (pool: SenderPool): boolean =>
+  pool.senders.length > 0 && !pool.senders.some((member) => servesGroup(member, 'microsoft'))
 
 export type SenderPoolIssue =
   | { kind: 'too-few' }

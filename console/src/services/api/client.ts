@@ -133,4 +133,19 @@ export const api = {
     await throwIfNotOk(response);
     return response.blob();
   },
+  // GETs a file the server builds for the request (a report) and returns it with the
+  // file name the server gave it, when it gave one.
+  downloadFile: async (
+    endpoint: string,
+  ): Promise<{ blob: Blob; filename: string | null }> => {
+    const response = await fetchWithAuth(endpoint);
+    await throwIfNotOk(response);
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const quoted = /filename="([^"]+)"/.exec(disposition);
+    const bare = /filename=([^;]+)/.exec(disposition);
+    return {
+      blob: await response.blob(),
+      filename: (quoted?.[1] ?? bare?.[1]?.trim()) || null,
+    };
+  },
 };

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -412,8 +413,8 @@ func (dm *DatabaseManager) seedInstallationSettings() error {
 		{"is_installed", "true"},
 		{"root_email", "test@example.com"},
 		{"api_endpoint", ""}, // Empty to trigger direct task execution in tests
-		{"smtp_host", "localhost"},
-		{"smtp_port", "1025"},
+		{"smtp_host", TestSMTPHost()},
+		{"smtp_port", strconv.Itoa(TestSMTPPort())},
 		{"smtp_from_email", "test@example.com"},
 		{"smtp_from_name", "Test Notifuse"},
 	}

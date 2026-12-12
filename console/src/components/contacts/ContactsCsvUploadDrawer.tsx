@@ -29,7 +29,8 @@ import { Contact } from '../../services/api/contacts'
 import { contactsApi } from '../../services/api/contacts'
 import { List } from '../../services/api/types'
 import { useAuth } from '../../contexts/AuthContext'
-import { getCustomFieldLabel } from '../../hooks/useCustomFieldLabel'
+import { useContactFields } from './useContactFields'
+import { contentFingerprint, mapRowToContact, progressIsForThisImport } from './csvRows'
 import { downloadFailedEmails, toFailedEmailRows } from './failedEmails'
 import type { FailedEmailRow } from './failedEmails'
 import {
@@ -55,6 +56,22 @@ const getProgressStorageKey = (workspaceId: string, fileName: string): string =>
   return `csv_upload_progress_${workspaceId}_${fileName}`
 }
 
+/**
+ * A file the Import and validation page has already read, with the column matches and the lists
+ * chosen there. The drawer then starts the import as it always did, without asking for the file
+ * and the matches again.
+ */
+export interface PreloadedCsv {
+  fileName: string
+  headers: string[]
+  rows: string[][]
+  /** Contact field -> CSV column header. */
+  mappings: Record<string, string>
+  listIds: string[]
+  /** Addresses pasted on the page, not a file: an earlier paste is never offered for a new one. */
+  isPaste?: boolean
+}
+
 export interface ContactsCsvUploadDrawerProps {
   workspaceId: string
   lists?: List[]
@@ -62,6 +79,7 @@ export interface ContactsCsvUploadDrawerProps {
   onSuccess?: () => void
   isVisible: boolean
   onClose: () => void
+  preloaded?: PreloadedCsv
 }
 
 // Create context is moved to ContactsCsvUploadProvider.tsx
@@ -87,6 +105,9 @@ interface SavedProgress {
   failureCount?: number
   rejectedCount?: number
   countsComplete?: boolean
+  // A fingerprint (a hash) of the columns and rows, never the rows. It tells a later session that a
+  // file of the same name is the same file. A progress saved before it existed has none.
+  fingerprint?: string
 }
 
 // The control of one run of the upload loop. The loop runs for many renders, so what stops it
@@ -106,13 +127,20 @@ interface ProgressSnapshot {
   gap: ResumeGap | null
 }
 
+// The lists and the matches of the page that opened the drawer on a file it read.
+interface PageChoices {
+  mappings: Record<string, string>
+  listIds: string[]
+}
+
 export function ContactsCsvUploadDrawer({
   workspaceId,
   lists = [],
   selectedList,
   onSuccess,
   isVisible,
-  onClose
+  onClose,
+  preloaded
 }: ContactsCsvUploadDrawerProps) {
   const { t } = useLingui()
   // Get workspace for custom field labels
@@ -120,89 +148,27 @@ export function ContactsCsvUploadDrawer({
   const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
 
   // Define contact fields for mapping with custom labels
-  const contactFields = [
-    { key: 'email', label: t`Email`, required: true },
-    { key: 'external_id', label: t`External ID` },
-    { key: 'first_name', label: t`First Name` },
-    { key: 'last_name', label: t`Last Name` },
-    { key: 'phone', label: t`Phone` },
-    { key: 'country', label: t`Country` },
-    { key: 'timezone', label: t`Timezone` },
-    { key: 'language', label: t`Language` },
-    { key: 'address_line_1', label: t`Address Line 1` },
-    { key: 'address_line_2', label: t`Address Line 2` },
-    { key: 'postcode', label: t`Postcode` },
-    { key: 'state', label: t`State` },
-    { key: 'job_title', label: t`Job Title` },
-    { key: 'tracking_opens_consent', label: t`Opens tracking consent (granted or denied)` },
-    { key: 'tracking_clicks_consent', label: t`Clicks tracking consent (granted or denied)` },
-    { key: 'custom_string_1', label: getCustomFieldLabel('custom_string_1', currentWorkspace) },
-    { key: 'custom_string_2', label: getCustomFieldLabel('custom_string_2', currentWorkspace) },
-    { key: 'custom_string_3', label: getCustomFieldLabel('custom_string_3', currentWorkspace) },
-    { key: 'custom_string_4', label: getCustomFieldLabel('custom_string_4', currentWorkspace) },
-    { key: 'custom_string_5', label: getCustomFieldLabel('custom_string_5', currentWorkspace) },
-    { key: 'custom_string_6', label: getCustomFieldLabel('custom_string_6', currentWorkspace) },
-    { key: 'custom_string_7', label: getCustomFieldLabel('custom_string_7', currentWorkspace) },
-    { key: 'custom_string_8', label: getCustomFieldLabel('custom_string_8', currentWorkspace) },
-    { key: 'custom_string_9', label: getCustomFieldLabel('custom_string_9', currentWorkspace) },
-    { key: 'custom_string_10', label: getCustomFieldLabel('custom_string_10', currentWorkspace) },
-    { key: 'custom_string_11', label: getCustomFieldLabel('custom_string_11', currentWorkspace) },
-    { key: 'custom_string_12', label: getCustomFieldLabel('custom_string_12', currentWorkspace) },
-    { key: 'custom_string_13', label: getCustomFieldLabel('custom_string_13', currentWorkspace) },
-    { key: 'custom_string_14', label: getCustomFieldLabel('custom_string_14', currentWorkspace) },
-    { key: 'custom_string_15', label: getCustomFieldLabel('custom_string_15', currentWorkspace) },
-    { key: 'custom_number_1', label: getCustomFieldLabel('custom_number_1', currentWorkspace) },
-    { key: 'custom_number_2', label: getCustomFieldLabel('custom_number_2', currentWorkspace) },
-    { key: 'custom_number_3', label: getCustomFieldLabel('custom_number_3', currentWorkspace) },
-    { key: 'custom_number_4', label: getCustomFieldLabel('custom_number_4', currentWorkspace) },
-    { key: 'custom_number_5', label: getCustomFieldLabel('custom_number_5', currentWorkspace) },
-    { key: 'custom_number_6', label: getCustomFieldLabel('custom_number_6', currentWorkspace) },
-    { key: 'custom_number_7', label: getCustomFieldLabel('custom_number_7', currentWorkspace) },
-    { key: 'custom_number_8', label: getCustomFieldLabel('custom_number_8', currentWorkspace) },
-    { key: 'custom_number_9', label: getCustomFieldLabel('custom_number_9', currentWorkspace) },
-    { key: 'custom_number_10', label: getCustomFieldLabel('custom_number_10', currentWorkspace) },
-    { key: 'custom_number_11', label: getCustomFieldLabel('custom_number_11', currentWorkspace) },
-    { key: 'custom_number_12', label: getCustomFieldLabel('custom_number_12', currentWorkspace) },
-    { key: 'custom_number_13', label: getCustomFieldLabel('custom_number_13', currentWorkspace) },
-    { key: 'custom_number_14', label: getCustomFieldLabel('custom_number_14', currentWorkspace) },
-    { key: 'custom_number_15', label: getCustomFieldLabel('custom_number_15', currentWorkspace) },
-    { key: 'custom_datetime_1', label: getCustomFieldLabel('custom_datetime_1', currentWorkspace) },
-    { key: 'custom_datetime_2', label: getCustomFieldLabel('custom_datetime_2', currentWorkspace) },
-    { key: 'custom_datetime_3', label: getCustomFieldLabel('custom_datetime_3', currentWorkspace) },
-    { key: 'custom_datetime_4', label: getCustomFieldLabel('custom_datetime_4', currentWorkspace) },
-    { key: 'custom_datetime_5', label: getCustomFieldLabel('custom_datetime_5', currentWorkspace) },
-    { key: 'custom_datetime_6', label: getCustomFieldLabel('custom_datetime_6', currentWorkspace) },
-    { key: 'custom_datetime_7', label: getCustomFieldLabel('custom_datetime_7', currentWorkspace) },
-    { key: 'custom_datetime_8', label: getCustomFieldLabel('custom_datetime_8', currentWorkspace) },
-    { key: 'custom_datetime_9', label: getCustomFieldLabel('custom_datetime_9', currentWorkspace) },
-    { key: 'custom_datetime_10', label: getCustomFieldLabel('custom_datetime_10', currentWorkspace) },
-    { key: 'custom_datetime_11', label: getCustomFieldLabel('custom_datetime_11', currentWorkspace) },
-    { key: 'custom_datetime_12', label: getCustomFieldLabel('custom_datetime_12', currentWorkspace) },
-    { key: 'custom_datetime_13', label: getCustomFieldLabel('custom_datetime_13', currentWorkspace) },
-    { key: 'custom_datetime_14', label: getCustomFieldLabel('custom_datetime_14', currentWorkspace) },
-    { key: 'custom_datetime_15', label: getCustomFieldLabel('custom_datetime_15', currentWorkspace) },
-    { key: 'custom_json_1', label: getCustomFieldLabel('custom_json_1', currentWorkspace) },
-    { key: 'custom_json_2', label: getCustomFieldLabel('custom_json_2', currentWorkspace) },
-    { key: 'custom_json_3', label: getCustomFieldLabel('custom_json_3', currentWorkspace) },
-    { key: 'custom_json_4', label: getCustomFieldLabel('custom_json_4', currentWorkspace) },
-    { key: 'custom_json_5', label: getCustomFieldLabel('custom_json_5', currentWorkspace) }
-  ]
+  const contactFields = useContactFields(currentWorkspace)
   // Replace form with direct state management
-  const [mappings, setMappings] = useState<Record<string, string>>({})
+  const [mappings, setMappings] = useState<Record<string, string>>(preloaded?.mappings ?? {})
   const [selectedListIds, setSelectedListIds] = useState<string[]>(
-    selectedList ? [selectedList] : []
+    preloaded?.listIds ?? (selectedList ? [selectedList] : [])
   )
 
-  const [csvData, setCsvData] = useState<CsvData | null>(null)
+  // A file read by the page that opened the drawer is the file here from the first render.
+  const preloadedCsv: CsvData | null = preloaded
+    ? { headers: preloaded.headers, rows: preloaded.rows, preview: preloaded.rows.slice(0, PREVIEW_ROWS) }
+    : null
+  const [csvData, setCsvData] = useState<CsvData | null>(preloadedCsv)
   // Add a ref to store parsed CSV data temporarily during parsing/restoration
-  const parsedCsvDataRef = useRef<CsvData | null>(null)
-  const [fileName, setFileName] = useState<string>('')
+  const parsedCsvDataRef = useRef<CsvData | null>(preloadedCsv)
+  const [fileName, setFileName] = useState<string>(preloaded?.fileName ?? '')
   const [uploading, setUploading] = useState<boolean>(false)
   const [uploadProgress, setUploadProgress] = useState<number>(0)
   const [currentBatch, setCurrentBatch] = useState<number>(0)
   const [totalBatches, setTotalBatches] = useState<number>(0)
   const [currentRow, setCurrentRow] = useState<number>(0)
-  const [totalRows, setTotalRows] = useState<number>(0)
+  const [totalRows, setTotalRows] = useState<number>(preloaded ? preloaded.rows.length : 0)
   const [paused, setPaused] = useState<boolean>(false)
   const [processingCancelled, setProcessingCancelled] = useState<boolean>(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -226,6 +192,10 @@ export function ContactsCsvUploadDrawer({
   // started earlier it would send that batch's rows again from a row that is not yet updated.
   const activeRunRef = useRef<RunControl | null>(null)
   const [stopping, setStopping] = useState<boolean>(false)
+  // A file the page read starts by itself, once the state it was opened with is in place. The
+  // setup below stays out of sight until then, and comes back if the start did not go ahead.
+  const [startRequested, setStartRequested] = useState<boolean>(false)
+  const [autoStarting, setAutoStarting] = useState<boolean>(Boolean(preloaded))
   const [errorDetails, setErrorDetails] = useState<ImportErrorDetail[]>([])
   const progressSaveInterval = useRef<number | null>(null)
   const uploadRef = useRef<{
@@ -244,6 +214,15 @@ export function ContactsCsvUploadDrawer({
       setSelectedListIds([selectedList])
     }
   }, [selectedList])
+
+  // The fingerprint of the file in hand, worked out once per file: a save runs after every batch.
+  const fingerprintCache = useRef<{ csv: CsvData; value: string } | null>(null)
+  const fingerprintOf = (csv: CsvData): string => {
+    if (fingerprintCache.current?.csv !== csv) {
+      fingerprintCache.current = { csv, value: contentFingerprint(csv.headers, csv.rows) }
+    }
+    return fingerprintCache.current.value
+  }
 
   // Save progress to localStorage. The upload loop passes its own snapshot: the state this
   // function closes over is that of the render the upload started in. The counts travel with the
@@ -278,6 +257,7 @@ export function ContactsCsvUploadDrawer({
         mappings,
         selectedListIds,
         timestamp: Date.now(),
+        fingerprint: fingerprintOf(csvData),
         ...savedCounts(
           { imported: now.successCount, failed: now.failureCount, rejected: now.rejectedCount },
           now.gap
@@ -331,7 +311,13 @@ export function ContactsCsvUploadDrawer({
   }
 
   // Handle restore progress with direct CSV data parameter
-  const handleRestoreProgress = (savedProgress: SavedProgress, directCsvData?: CsvData) => {
+  // `own` is the lists and matches of the page that opened the drawer on a file: they stay what the
+  // page said, whatever the earlier session had.
+  const handleRestoreProgress = (
+    savedProgress: SavedProgress,
+    directCsvData?: CsvData,
+    own?: PageChoices
+  ) => {
     // console.log('handleRestoreProgress csvData state', csvData)
     // console.log('handleRestoreProgress parsedCsvDataRef', parsedCsvDataRef.current)
     // console.log('handleRestoreProgress directCsvData', directCsvData)
@@ -354,8 +340,9 @@ export function ContactsCsvUploadDrawer({
 
     // Validate mappings against current CSV headers
     const validMappings: Record<string, string> = {}
-    if (savedProgress.mappings) {
-      Object.entries(savedProgress.mappings).forEach(([field, column]) => {
+    const mappingsToUse = own ? own.mappings : savedProgress.mappings
+    if (mappingsToUse) {
+      Object.entries(mappingsToUse).forEach(([field, column]) => {
         // Ensure the column exists in the current CSV file
         if (column && typeof column === 'string' && dataToUse.headers.includes(column)) {
           validMappings[field] = column
@@ -379,7 +366,7 @@ export function ContactsCsvUploadDrawer({
 
     // Update state with validated mappings
     setMappings(validMappings)
-    setSelectedListIds(savedProgress.selectedListIds || [])
+    setSelectedListIds(own ? own.listIds : savedProgress.selectedListIds || [])
 
     // Validate current row is within bounds
     const startRow =
@@ -431,6 +418,42 @@ export function ContactsCsvUploadDrawer({
       }
       onClose()
     }
+  }
+
+  // Asks whether to carry on from the progress an earlier session saved for this file. With
+  // `own` (the choices of a page that opened the drawer on a file it read) the chosen way is also
+  // started, with those choices.
+  const offerSavedProgress = (
+    savedProgress: SavedProgress,
+    file: { name: string },
+    csvDataObj: CsvData,
+    initialMappings: Record<string, string>,
+    own?: PageChoices
+  ) => {
+    const thenStart = own !== undefined
+    Modal.confirm({
+      title: t`Resume Previous Upload`,
+      content: t`A previous upload for "${file.name}" was found (${formatInTimezone(savedProgress.timestamp, undefined, 'LLLL')}). Would you like to resume from where you left off?`,
+      okText: t`Resume`,
+      cancelText: t`Start New`,
+      onOk: () => {
+        if (savedProgress) {
+          handleRestoreProgress(savedProgress, csvDataObj, own)
+        }
+        if (thenStart) setStartRequested(true)
+      },
+      onCancel: () => {
+        // Start fresh - clear saved progress
+        // console.log('Starting fresh, clearing progress for:', file.name)
+
+        // Use our improved clearSavedProgress function
+        clearSavedProgress(file.name)
+
+        // Set the initial mappings
+        setMappings(initialMappings)
+        if (thenStart) setStartRequested(true)
+      }
+    })
   }
 
   const beforeUpload = (file: File) => {
@@ -486,27 +509,7 @@ export function ContactsCsvUploadDrawer({
 
           // If there's saved progress, show modal to ask user
           if (savedProgress && !savedProgressExists) {
-            Modal.confirm({
-              title: t`Resume Previous Upload`,
-              content: t`A previous upload for "${file.name}" was found (${formatInTimezone(savedProgress.timestamp, undefined, 'LLLL')}). Would you like to resume from where you left off?`,
-              okText: t`Resume`,
-              cancelText: t`Start New`,
-              onOk: () => {
-                if (savedProgress) {
-                  handleRestoreProgress(savedProgress, csvDataObj)
-                }
-              },
-              onCancel: () => {
-                // Start fresh - clear saved progress
-                // console.log('Starting fresh, clearing progress for:', file.name)
-
-                // Use our improved clearSavedProgress function
-                clearSavedProgress(file.name)
-
-                // Set the initial mappings
-                setMappings(initialMappings)
-              }
-            })
+            offerSavedProgress(savedProgress, file, csvDataObj, initialMappings)
           }
         } else {
           message.error(t`The CSV file appears to be empty or invalid.`)
@@ -689,49 +692,9 @@ export function ContactsCsvUploadDrawer({
 
         const batchRows = dataToUse.rows.slice(rowIndex, end)
 
-        const contacts: Partial<Contact>[] = batchRows.map((row) => {
-          const contact: Partial<Contact> = {}
-
-          // Map CSV columns to contact fields using validated mappings
-          Object.entries(validMappings).forEach(([contactField, csvColumn]) => {
-            if (csvColumn) {
-              const columnIndex = dataToUse.headers.indexOf(csvColumn)
-              if (columnIndex !== -1 && row[columnIndex] !== undefined) {
-                let value = row[columnIndex]
-
-                // Handle special field types
-                if (contactField.startsWith('custom_json_') && value) {
-                  try {
-                    value = JSON.parse(String(value))
-                  } catch {
-                    // Set to null if not valid JSON
-                    value = null
-                  }
-                } else if (
-                  (contactField === 'tracking_opens_consent' ||
-                    contactField === 'tracking_clicks_consent') &&
-                  typeof value === 'string'
-                ) {
-                  // "Granted" and " denied " are what spreadsheets hold; an empty
-                  // cell stays empty and keeps the stored consent.
-                  value = value.trim().toLowerCase()
-                } else if (contactField.startsWith('custom_number_')) {
-                  if (typeof value === 'string' && value.trim() !== '') {
-                    const numValue = Number(value)
-                    // Handle NaN values
-                    value = isNaN(numValue) ? null : numValue
-                  } else {
-                    value = null
-                  }
-                }
-
-                ;(contact as Record<string, unknown>)[contactField] = value !== '' ? value : null
-              }
-            }
-          })
-
-          return contact
-        })
+        const contacts: Partial<Contact>[] = batchRows.map((row) =>
+          mapRowToContact(row, dataToUse.headers, validMappings)
+        )
 
         // Filter out contacts without email. fileLines keeps, for each row that stays, its row
         // number in the uploaded file (the header is row 1), which is what the error list and the
@@ -1000,6 +963,41 @@ export function ContactsCsvUploadDrawer({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- clearSavedProgress is stable
   }, [uploadComplete, fileName])
 
+  // A file the page read: carry on from saved progress when an earlier session left some, else
+  // start at once, as the page's Start import asked.
+  useEffect(() => {
+    if (!preloaded || !preloadedCsv) return
+    // Progress is offered only when it is for this very import: the same content, lists and matches.
+    // A name says nothing (every pasted list is called the same), and a paste is never resumed.
+    const saved = preloaded.isPaste ? null : checkForSavedProgress(preloaded.fileName)
+    const own: PageChoices = { mappings: preloaded.mappings, listIds: preloaded.listIds }
+    const sameImport =
+      saved !== null &&
+      progressIsForThisImport(saved, {
+        fingerprint: fingerprintOf(preloadedCsv),
+        totalRows: preloaded.rows.length,
+        listIds: preloaded.listIds,
+        mappings: preloaded.mappings
+      })
+    if (saved && sameImport) {
+      offerSavedProgress(saved, { name: preloaded.fileName }, preloadedCsv, preloaded.mappings, own)
+    } else {
+      // Another import's progress is not this one's: set aside, and the import starts at row 1.
+      clearSavedProgress(preloaded.fileName)
+      setStartRequested(true)
+    }
+    // Once, when the drawer opens on the file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!startRequested) return
+    setStartRequested(false)
+    startUpload().finally(() => setAutoStarting(false))
+    // startUpload is rebuilt every render and reads the state of this one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startRequested])
+
   return (
     <Drawer
       title={t`Import Contacts from CSV`}
@@ -1015,7 +1013,7 @@ export function ContactsCsvUploadDrawer({
       }}
       extra={
         <Space>
-          {!uploading && !uploadComplete && csvData && (
+          {!uploading && !uploadComplete && !autoStarting && csvData && (
             <Button type="primary" onClick={startUpload} disabled={stopping}>
               {currentRow > 0 ? t`Resume Upload` : t`Start Upload`}
             </Button>
@@ -1062,7 +1060,7 @@ export function ContactsCsvUploadDrawer({
         </Dragger>
       )}
 
-      {savedProgressExists && csvData && !uploading && !uploadComplete && (
+      {savedProgressExists && csvData && !autoStarting && !uploading && !uploadComplete && (
         <Alert
           description={t`You're continuing a previous upload session of "${fileName}". The upload will resume from row ${currentRow + 1} of ${totalRows}.`}
           type="info"
@@ -1197,7 +1195,7 @@ export function ContactsCsvUploadDrawer({
         </div>
       )}
 
-      {csvData && !uploading && !uploadComplete && (
+      {csvData && !autoStarting && !uploading && !uploadComplete && (
         <div
           style={
             {

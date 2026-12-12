@@ -383,6 +383,10 @@ func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, match
 	case domain.DeliveryEventComplaint:
 		eventType = domain.EmailEventComplaint
 		complaintFeedbackType = domain.TruncateUTF8(reason, 100)
+	case domain.DeliveryEventDeferred:
+		eventType = domain.EmailEventDeferred
+		bounceCategory = reported.Provider
+		bounceDiagnostic = reason
 	}
 
 	payload, _ := json.Marshal(map[string]interface{}{

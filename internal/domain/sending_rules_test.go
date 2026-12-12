@@ -32,6 +32,9 @@ const defaultSendingRulesJSON = `{
 			"group_limits": {"gmail": 15, "microsoft": 20, "yahoo": 10, "apple": 20, "other": 50}
 		}
 	},
+	"sending_day_reset_utc": "22:00",
+	"bounce_stop_scope": "all",
+	"bounce_stop_skip_platforms": [],
 	"cancel_on_release": {"rules": [
 		{"field": "custom_string_3", "block_if_equals": ["true"]},
 		{"field": "custom_string_5", "block_if_equals": ["true"]}
@@ -689,5 +692,100 @@ func TestCancelOnReleaseRule_UnmarshalReplacesTheDefaultChecksWhole(t *testing.T
 		var rules SendingRules
 		require.NoError(t, json.Unmarshal([]byte(`{"cancel_on_release": {}}`), &rules))
 		assert.Equal(t, DefaultCancelOnReleaseRule(), rules.CancelOnRelease)
+	})
+}
+
+// Where the 5% stop applies is a choice per workspace: all by default, listed on request.
+func TestSendingRulesBounceStopScope(t *testing.T) {
+	t.Run("the default is all, and a document that does not name it gets the default", func(t *testing.T) {
+		assert.Equal(t, BounceStopScopeAll, DefaultSendingRules().BounceStopScope)
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{}`), &rules))
+		assert.Equal(t, BounceStopScopeAll, rules.BounceStopScope)
+		assert.True(t, rules.StopsAllDomains())
+		require.NoError(t, json.Unmarshal([]byte(`{"bounce_stop_scope":"listed"}`), &rules))
+		assert.False(t, rules.StopsAllDomains())
+	})
+
+	t.Run("only listed and all are valid", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		for _, scope := range []string{BounceStopScopeListed, BounceStopScopeAll} {
+			rules.BounceStopScope = scope
+			assert.NoError(t, rules.Validate(), scope)
+		}
+		for _, scope := range []string{"", "everyone", "ALL"} {
+			rules.BounceStopScope = scope
+			err := rules.Validate()
+			require.Error(t, err, "%q", scope)
+			assert.Contains(t, err.Error(), "bounce_stop_scope")
+		}
+	})
+
+	t.Run("which domains it applies to: every combination of the domain's word and the scope", func(t *testing.T) {
+		listed, all := DefaultSendingRules(), DefaultSendingRules()
+		listed.BounceStopScope = BounceStopScopeListed
+		yes, no := true, false
+		withWord := func(word *bool) *SenderDomain { return &SenderDomain{BounceStopEnabled: word} }
+
+		assert.True(t, listed.BounceStopApplies(withWord(&yes)), "listed, true")
+		assert.False(t, listed.BounceStopApplies(withWord(&no)), "listed, false")
+		assert.False(t, listed.BounceStopApplies(withWord(nil)), "listed, null: follows the workspace, which lists")
+		assert.False(t, listed.BounceStopApplies(nil), "listed, no record")
+		assert.True(t, all.BounceStopApplies(withWord(&yes)), "all, true")
+		assert.False(t, all.BounceStopApplies(withWord(&no)), "all, false: a domain set to false is never stopped")
+		assert.True(t, all.BounceStopApplies(withWord(nil)), "all, null: follows the workspace")
+		assert.True(t, all.BounceStopApplies(nil), "all, no record: follows the workspace")
+	})
+
+	t.Run("the platforms the stop leaves out: none by default, and the answer is always a list", func(t *testing.T) {
+		for _, document := range []string{`{}`, `{"bounce_stop_scope":"listed"}`, `{"bounce_stop_skip_platforms": []}`} {
+			var rules SendingRules
+			require.NoError(t, json.Unmarshal([]byte(document), &rules))
+			assert.Empty(t, rules.BounceStopSkipPlatforms, document)
+			assert.False(t, rules.SkipsPlatform(MailPlatformPostal), "the stop covers Postal too")
+			encoded, err := json.Marshal(rules.Clone())
+			require.NoError(t, err)
+			assert.Contains(t, string(encoded), `"bounce_stop_skip_platforms":[]`, "never null")
+		}
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"bounce_stop_skip_platforms": ["postal"]}`), &rules))
+		assert.True(t, rules.SkipsPlatform(MailPlatformPostal), "the one switch")
+		assert.False(t, rules.SkipsPlatform(""))
+	})
+
+	t.Run("only known platforms, and none twice", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		assert.NoError(t, rules.Validate())
+		rules.BounceStopSkipPlatforms = []string{"Postal"}
+		err := rules.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "bounce_stop_skip_platforms")
+		rules.BounceStopSkipPlatforms = []string{MailPlatformPostal, MailPlatformPostal}
+		err = rules.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "named twice")
+	})
+
+	t.Run("a clone shares nothing with the original", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		rules.BounceStopSkipPlatforms = []string{MailPlatformPostal}
+		clone := rules.Clone()
+		clone.BounceStopSkipPlatforms[0] = "other"
+		assert.Equal(t, []string{MailPlatformPostal}, rules.BounceStopSkipPlatforms)
+	})
+
+	t.Run("the skipped integrations are the email integrations of the named platforms", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		rules.BounceStopSkipPlatforms = []string{MailPlatformPostal}
+		postal, clear := MailPlatformPostal, ""
+		workspace := &Workspace{Integrations: []Integration{
+			{ID: "postal-one", Type: IntegrationTypeEmail, EmailProvider: EmailProvider{Platform: &postal}},
+			{ID: "postal-two", Type: IntegrationTypeEmail, EmailProvider: EmailProvider{Platform: &postal}},
+			{ID: "no-platform", Type: IntegrationTypeEmail, EmailProvider: EmailProvider{Platform: nil}},
+			{ID: "cleared", Type: IntegrationTypeEmail, EmailProvider: EmailProvider{Platform: &clear}},
+			{ID: "supabase", Type: IntegrationTypeSupabase, EmailProvider: EmailProvider{Platform: &postal}},
+		}}
+		assert.Equal(t, map[string]bool{"postal-one": true, "postal-two": true}, rules.SkippedIntegrations(workspace))
+		assert.Empty(t, DefaultSendingRules().SkippedIntegrations(workspace), "nothing is left out by default")
 	})
 }

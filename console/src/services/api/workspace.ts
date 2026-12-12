@@ -164,6 +164,12 @@ export interface EmailProvider {
   sendgrid?: SendGridSettings
   senders: Sender[]
   rate_limit_per_minute: number
+  /**
+   * Which mail platform the integration sends through, one known word ("postal"), so that the
+   * sending rule bounce_stop_skip_platforms can leave its mail out of the 5% stop. The form does not know this field: a save
+   * that leaves it out keeps the stored one on the server, and "" clears it.
+   */
+  platform?: string
   throttle?: ThrottleSettings
   destination_slowdowns?: DestinationSlowdown[]
 }
@@ -300,6 +306,38 @@ export interface FirecrawlSettings {
 }
 
 /**
+ * Settings of one provider group of the email validation integration, under
+ * `groups.<gmail|apple|microsoft|yahoo|other>`. A group or a field left out keeps what is stored.
+ */
+export interface EmailValidationGroupSettings {
+  /**
+   * How the group is asked: off, smtp or browser. Only microsoft may be off or browser (it ships
+   * off); yahoo only has off - a save that names smtp or browser for it is refused.
+   */
+  method?: 'off' | 'smtp' | 'browser'
+  /** The most checks of this group started in a minute; 0 or absent means the default (2). */
+  pace_per_minute?: number
+  /** For a group asked less than once a minute: at least this many seconds between two checks (60 to 3600); 0 uses pace_per_minute. */
+  seconds_between_checks?: number
+  /**
+   * True stops the group's checks without deciding its people: they wait, asked nothing, whatever
+   * the method says, and unpausing goes on where it stopped. Paused wins over off: with the method
+   * off AND the group paused nobody is added as not checked either. Absent means false; a save
+   * that leaves it out keeps the stored value, and false sent is kept as sent.
+   */
+  paused?: boolean
+  /** Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft). */
+  safe_proves_mailbox?: boolean
+  /** What a real unknown of the group leads to after its one retry. */
+  unknown_policy?: 'reject_after_retry' | 'not_checked'
+  /**
+   * What the probe's headless trouble leads to after its one retry, once the checker is proven
+   * good: no_answer (the default) or not_checked.
+   */
+  unknown_page_policy?: 'no_answer' | 'not_checked'
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -329,6 +367,17 @@ export interface EmailValidationSettings {
   typo_suggestions?: boolean
   /** Disposable-domain check of the rules stage; absent means on. */
   disposable_check?: boolean
+  /**
+   * Not on the integration screen: the server keeps what a save does not name (the groups, the limits of the
+   * Microsoft stop, the control address, the probe's IP and the two checks of the rules stage), so the form sends only
+   * the fields it shows.
+   * Window A of the Microsoft stop: the most checks without an answer among the last 30 of every Microsoft domain except outlook.com.
+   */
+  web_stop_max?: number
+  /** Window B of the Microsoft stop: the same for outlook.com alone. */
+  web_stop_outlook_max?: number
+  /** By provider group. */
+  groups?: Record<string, EmailValidationGroupSettings>
 }
 
 /**
@@ -390,6 +439,29 @@ export interface Integration {
   disabled_by?: string
   created_at: string
   updated_at: string
+}
+
+/** What one email integration sent and failed to send since the server started. Times are UTC. */
+export interface IntegrationHealthEntry {
+  /** Every field but `waiting` is null until something reached the provider. */
+  last_sent_at: string | null
+  /** The sends the provider itself failed or refused; a bad address is counted apart. */
+  errors_last_hour: number | null
+  /** The sends refused for the address they went to: the list's fault, not the provider's. */
+  recipient_errors_last_hour: number | null
+  /** The provider's words, with every email address taken out by the server. */
+  last_error: string | null
+  last_error_class: string | null
+  last_error_at: string | null
+  /** The emails queued on the integration. */
+  waiting: number
+}
+
+export interface IntegrationHealthResponse {
+  /** When the server started: it counts in memory, so it knows nothing from before. */
+  since: string
+  /** By integration id; every email integration is there. */
+  integrations: Record<string, IntegrationHealthEntry>
 }
 
 export interface CreateWorkspaceRequest {
@@ -608,6 +680,18 @@ export interface SendingRules {
   sending_day_reset_utc?: string
   /** A saved change of that moment that has not taken over yet: the server's record, read only. */
   sending_day_reset_change?: { previous_utc: string; effective_from: string }
+  /**
+   * Where the 5% stop applies: 'all' (the default) every sender domain not set to false, also one
+   * without a record; 'listed' only the domains whose own bounce_stop_enabled is true. The form
+   * does not edit this field and leaves it out of a save: the server keeps the stored one.
+   */
+  bounce_stop_scope?: 'listed' | 'all'
+  /**
+   * The mail platforms whose mail the 5% stop leaves out (the integrations whose platform is one
+   * of these words). The default is an empty list: the stop covers every sender.
+   * The form does not edit this field and leaves it out of a save: the server keeps the stored one.
+   */
+  bounce_stop_skip_platforms?: string[]
 }
 
 export interface GetSendingRulesResponse {
@@ -839,6 +923,11 @@ export const workspaceService = {
 
   updateIntegration: (data: UpdateIntegrationRequest) =>
     api.post<UpdateIntegrationResponse>('/api/workspaces.updateIntegration', data),
+
+  integrationHealth: (workspaceId: string) =>
+    api.get<IntegrationHealthResponse>(
+      `/api/workspaces.integrationHealth?workspace_id=${encodeURIComponent(workspaceId)}`
+    ),
 
   setIntegrationEnabled: (data: SetIntegrationEnabledRequest) =>
     api.post<SetIntegrationEnabledResponse>('/api/workspaces.setIntegrationEnabled', data),

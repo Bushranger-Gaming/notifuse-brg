@@ -205,7 +205,7 @@ func TestEmailQueueMovedAsideCountIsOnTheRow(t *testing.T) {
 	integration, err := factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 		Kind:               domain.EmailProviderKindSMTP,
 		Senders:            resendSenders(),
-		SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+		SMTP:               &domain.SMTPSettings{Host: testutil.TestSMTPHost(), Port: testutil.TestSMTPPort()},
 		RateLimitPerMinute: 6000,
 	}))
 	require.NoError(t, err)

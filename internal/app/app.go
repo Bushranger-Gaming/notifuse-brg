@@ -22,6 +22,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/repository"
 	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/Notifuse/notifuse/internal/service/broadcast"
+	"github.com/Notifuse/notifuse/internal/service/integrationhealth"
 	"github.com/Notifuse/notifuse/internal/service/queue"
 	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/pkg/cache"
@@ -71,6 +72,9 @@ type AppInterface interface {
 	GetTransactionalNotificationService() domain.TransactionalNotificationService
 	GetEmailQueueWorker() *queue.EmailQueueWorker
 	GetEmailValidationService() *service.EmailValidationService
+	// NewEmailValidationWorker builds another worker over the same database and services: the
+	// integration tests run two to prove the gate lets one probe through at a time.
+	NewEmailValidationWorker() *service.EmailValidationWorker
 	GetEmailService() domain.EmailServiceInterface
 	GetAutomationScheduler() *service.AutomationScheduler
 	GetTaskScheduler() *service.TaskScheduler
@@ -125,6 +129,7 @@ type App struct {
 	transactionalNotificationRepo domain.TransactionalNotificationRepository
 	messageHistoryRepo            domain.MessageHistoryRepository
 	senderDomainRepo              domain.SenderDomainRepository
+	senderWarmupRepo              domain.SenderWarmupRepository
 	inboundWebhookEventRepo       domain.InboundWebhookEventRepository
 	telemetryRepo                 domain.TelemetryRepository
 	analyticsRepo                 domain.AnalyticsRepository
@@ -138,7 +143,10 @@ type App struct {
 	webhookSubscriptionRepo       domain.WebhookSubscriptionRepository
 	webhookDeliveryRepo           domain.WebhookDeliveryRepository
 	automationRepo                domain.AutomationRepository
+	enrolMissedRepo               domain.EnrolMissedRepository
+	enrolMissedRunRepo            domain.EnrolMissedRunRepository
 	emailQueueRepo                domain.EmailQueueRepository
+	integrationHealth             *integrationhealth.Recorder
 	webAnalyticsRepo              domain.WebAnalyticsRepository
 	annotationRepo                domain.AnnotationRepository
 	auditLogRepo                  domain.AuditLogRepository
@@ -208,8 +216,14 @@ type App struct {
 	integrationSlowdownService *service.IntegrationSlowdownService
 	// senderDomainService reads and writes the workspace's sender domain records
 	senderDomainService *service.SenderDomainService
+	// senderWarmupEngine judges the warming domains once a sending day, stops a domain whose
+	// hard bounces of the day reach its threshold and sets it sending again when the day turns
+	senderWarmupEngine *service.SenderWarmupEngine
 	// emailValidationService is the email validation API and its mailbox probe client
 	emailValidationService *service.EmailValidationService
+	// emailValidationRepo and emailValidationWorker run the verified (cold) uploads and "check a list"
+	emailValidationRepo   domain.EmailValidationRepository
+	emailValidationWorker *service.EmailValidationWorker
 
 	// Cache
 	blogCache         cache.Cache // Dedicated cache for blog rendering
@@ -616,6 +630,7 @@ func (a *App) InitRepositories() error {
 	a.transactionalNotificationRepo = repository.NewTransactionalNotificationRepository(a.workspaceRepo)
 	a.messageHistoryRepo = repository.NewMessageHistoryRepository(a.workspaceRepo)
 	a.senderDomainRepo = repository.NewSenderDomainRepository(a.workspaceRepo)
+	a.senderWarmupRepo = repository.NewSenderWarmupRepository(a.workspaceRepo)
 	a.inboundWebhookEventRepo = repository.NewInboundWebhookEventRepository(a.workspaceRepo)
 	a.telemetryRepo = repository.NewTelemetryRepository(a.workspaceRepo, a.logger)
 	a.analyticsRepo = repository.NewAnalyticsRepository(a.workspaceRepo, a.logger, a.config.AnalyticsWorkMem)
@@ -635,6 +650,8 @@ func (a *App) InitRepositories() error {
 	queryBuilder := service.NewQueryBuilder()
 	triggerGenerator := service.NewAutomationTriggerGenerator(queryBuilder)
 	a.automationRepo = repository.NewAutomationRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRepo = repository.NewEnrolMissedRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRunRepo = repository.NewEnrolMissedRunRepository(a.taskRepo)
 
 	// Initialize email queue repository
 	a.emailQueueRepo = repository.NewEmailQueueRepository(a.workspaceRepo)
@@ -920,11 +937,22 @@ func (a *App) InitServices() error {
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
 	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
-	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.logger)
+	a.senderDomainService.SetWarmupRepo(a.senderWarmupRepo)
+	a.senderWarmupEngine = service.NewSenderWarmupEngine(a.workspaceRepo, a.senderDomainRepo, a.senderWarmupRepo, a.logger)
+	a.emailValidationRepo = repository.NewEmailValidationRepository(a.workspaceRepo)
+	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.emailValidationRepo, a.listRepo, a.logger)
+	// The verified (cold) mode of contacts.import stages through it; its worker checks the rows
+	// (the rules, then the mailbox probe) and inserts the ones that pass through the contact service.
+	a.contactService.SetVerifiedStager(a.emailValidationService)
+	a.emailValidationWorker = service.NewEmailValidationWorker(a.emailValidationService, a.addressCheckService, a.contactService, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
+	// What the sends of each email integration did lately, kept in memory for
+	// workspaces.integrationHealth. The queue worker and the email service report to it.
+	a.integrationHealth = integrationhealth.New()
+
 	// Initialize email service
-	a.emailService = service.NewEmailService(
+	emailService := service.NewEmailService(
 		a.logger,
 		a.authService,
 		a.config.Security.SecretKey,
@@ -937,6 +965,8 @@ func (a *App) InitServices() error {
 		a.config.WebhookEndpoint,
 		a.config.APIEndpoint,
 	)
+	emailService.SetIntegrationHealth(a.integrationHealth)
+	a.emailService = emailService
 
 	// Initialize webhook registration service
 	a.webhookRegistrationService = service.NewWebhookRegistrationService(
@@ -1175,6 +1205,9 @@ func (a *App) InitServices() error {
 	// The integration switch answers how many of an integration's emails are waiting
 	// in the queue.
 	a.workspaceService.SetEmailQueueCounter(a.emailQueueRepo)
+	// workspaces.integrationHealth: what the sends did, and the queue's waiting count of each
+	// integration in one grouped query.
+	a.workspaceService.SetIntegrationHealth(a.integrationHealth, a.emailQueueRepo)
 
 	// Initialize and register segment build processor
 	segmentBuildProcessor := service.NewSegmentBuildProcessor(
@@ -1230,6 +1263,15 @@ func (a *App) InitServices() error {
 		a.logger,
 	))
 
+	// Enrolment of the members who joined a flow's list while it was paused
+	// (automations.enrolMissed).
+	a.taskService.RegisterProcessor(service.NewEnrolMissedProcessor(
+		a.enrolMissedRepo,
+		a.automationRepo,
+		a.taskRepo,
+		a.logger,
+	))
+
 	// Initialize webhook subscription service (before demo service so it can create subscriptions)
 	a.webhookSubscriptionService = service.NewWebhookSubscriptionService(
 		a.webhookSubscriptionRepo,
@@ -1253,6 +1295,7 @@ func (a *App) InitServices() error {
 	// automation executor sends through (see below).
 	a.novuBridge = newNovuBridge(a.config, service.NovuBridgeTimeout)
 	a.automationService.SetNovuBridge(a.novuBridge)
+	a.automationService.SetEnrolMissed(a.enrolMissedRepo, a.enrolMissedRunRepo)
 	if !a.novuBridge.Configured() && (a.config.NovuBridge.URL != "" || a.config.NovuBridge.Secret != "") {
 		a.logger.Warn("BRG_NOVU_BRIDGE_URL and BRG_NOVU_BRIDGE_SECRET must both be set: automation novu_message nodes cannot send until they are")
 	}
@@ -1409,6 +1452,8 @@ func (a *App) InitServices() error {
 	)
 	// Enable the stop-on-reply just-in-time guard for automation sends.
 	a.emailQueueWorker.SetAutomationRepo(a.automationRepo)
+	// Every send that reaches a provider reports its outcome, for workspaces.integrationHealth.
+	a.emailQueueWorker.SetIntegrationHealth(a.integrationHealth)
 	// Enable the per-sender-domain daily caps of the sender_domains records: every send
 	// counts against the cap of the domain its From address leaves from.
 	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
@@ -1936,6 +1981,12 @@ func (a *App) Start() error {
 		go a.auditLogPurgeWorker.Start(a.GetShutdownContext())
 	}
 
+	// The verified upload worker: staged rows are checked and inserted in the background, at the
+	// pace of the email validation integration. With no such integration it finds nothing to do.
+	if a.emailValidationWorker != nil && !a.config.IsDemo() {
+		go a.emailValidationWorker.Start(a.GetShutdownContext())
+	}
+
 	// Start internal task scheduler if enabled (with 30 second delay)
 	if a.config.TaskScheduler.Enabled && a.taskScheduler != nil {
 		go func() {
@@ -1959,6 +2010,13 @@ func (a *App) Start() error {
 				return
 			}
 		}()
+	}
+
+	// Start the sender warm-up engine with the task scheduler: it looks at every workspace every
+	// five minutes, so a domain whose bounces reach its threshold stops within minutes, and one
+	// stopped yesterday is sending again just after the sending day turns.
+	if a.config.TaskScheduler.Enabled && a.senderWarmupEngine != nil {
+		a.senderWarmupEngine.Start(a.GetShutdownContext())
 	}
 
 	// Start daily telemetry scheduler
@@ -2092,6 +2150,11 @@ func (a *App) Shutdown(ctx context.Context) error {
 	// Stop task scheduler first (before stopping server)
 	if a.taskScheduler != nil {
 		a.taskScheduler.Stop()
+	}
+
+	// Stop the sender warm-up engine
+	if a.senderWarmupEngine != nil {
+		a.senderWarmupEngine.Stop()
 	}
 
 	// Stop automation scheduler
@@ -2538,6 +2601,11 @@ func (a *App) GetTaskRepository() domain.TaskRepository {
 // its worker and point its connection test at a local probe).
 func (a *App) GetEmailValidationService() *service.EmailValidationService {
 	return a.emailValidationService
+}
+
+// NewEmailValidationWorker builds another verified upload worker over the same services.
+func (a *App) NewEmailValidationWorker() *service.EmailValidationWorker {
+	return service.NewEmailValidationWorker(a.emailValidationService, a.addressCheckService, a.contactService, a.logger)
 }
 
 func (a *App) GetEmailQueueWorker() *queue.EmailQueueWorker {

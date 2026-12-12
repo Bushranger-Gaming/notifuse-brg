@@ -678,8 +678,38 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			state_reason TEXT,
 			state_since TIMESTAMPTZ,
 			state_by TEXT NOT NULL DEFAULT '',
+			warmup_enabled BOOLEAN NOT NULL DEFAULT false,
+			warmup_start_cap INTEGER NOT NULL DEFAULT 500,
+			warmup_steps JSONB NOT NULL DEFAULT '[{"until_day":5,"growth_pct":25},{"until_day":10,"growth_pct":15},{"until_day":14,"growth_pct":10},{"until_day":null,"growth_pct":3}]',
+			warmup_bad_day_cut_pct NUMERIC NOT NULL DEFAULT 25,
+			warmup_min_use_pct NUMERIC NOT NULL DEFAULT 50,
+			warmup_cap NUMERIC,
+			feedback_source TEXT
+				CONSTRAINT sender_domains_feedback_source_check
+				CHECK (feedback_source IS NULL OR feedback_source IN ('delivery_events', 'message_history')),
+			bounce_stop_enabled BOOLEAN,
+			bounce_stop_reason TEXT,
+			bounce_stop_changed_by TEXT,
+			bounce_stop_changed_at TIMESTAMPTZ,
+			bounce_stop_threshold_pct NUMERIC NOT NULL DEFAULT 5,
+			bounce_stop_today_rate NUMERIC,
+			bounce_stop_at TIMESTAMPTZ,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_by TEXT NOT NULL DEFAULT ''
+		)`,
+		// What happened to a sender domain on each day: its judgement, its stop, its
+		// resume, and the engine's choice of a feedback source (V56 migration). (domain, day, kind) is the key: a day is judged once.
+		`CREATE TABLE IF NOT EXISTS sender_domain_log (
+			domain TEXT NOT NULL,
+			day DATE NOT NULL,
+			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume')),
+			outcome TEXT NOT NULL DEFAULT '',
+			detail TEXT NOT NULL DEFAULT '',
+			day_before INTEGER,
+			day_after INTEGER,
+			cap_after INTEGER,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (domain, day, kind)
 		)`,
 	}
 
@@ -709,36 +739,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		schema.ApplyMessageStatusToContactListsFunction(),
 		schema.TrackMessageHistoryChangesFunction(),
 		// Inbound webhook event changes trigger function
-		`CREATE OR REPLACE FUNCTION track_inbound_webhook_event_changes()
-		RETURNS TRIGGER AS $$
-		DECLARE
-			changes_json JSONB := '{}'::jsonb;
-			entity_id_value VARCHAR(255);
-			kind_value VARCHAR(50);
-		BEGIN
-			-- Use message_id if available, otherwise use inbound webhook event id
-			entity_id_value := COALESCE(NEW.message_id, NEW.id::text);
-
-			-- Reply / auto-reply events get dedicated timeline kinds so automations
-			-- can react to them (stop-on-reply); other inbound events keep the generic kind.
-			IF NEW.type = 'reply' THEN
-				kind_value := 'email.replied';
-			ELSIF NEW.type = 'auto_reply' THEN
-				kind_value := 'email.auto_reply';
-			ELSE
-				kind_value := 'insert_inbound_webhook_event';
-			END IF;
-
-			changes_json := jsonb_build_object('type', jsonb_build_object('new', NEW.type), 'source', jsonb_build_object('new', NEW.source));
-			IF NEW.bounce_type IS NOT NULL AND NEW.bounce_type != '' THEN changes_json := changes_json || jsonb_build_object('bounce_type', jsonb_build_object('new', NEW.bounce_type)); END IF;
-			IF NEW.bounce_category IS NOT NULL AND NEW.bounce_category != '' THEN changes_json := changes_json || jsonb_build_object('bounce_category', jsonb_build_object('new', NEW.bounce_category)); END IF;
-			IF NEW.bounce_diagnostic IS NOT NULL AND NEW.bounce_diagnostic != '' THEN changes_json := changes_json || jsonb_build_object('bounce_diagnostic', jsonb_build_object('new', NEW.bounce_diagnostic)); END IF;
-			IF NEW.complaint_feedback_type IS NOT NULL AND NEW.complaint_feedback_type != '' THEN changes_json := changes_json || jsonb_build_object('complaint_feedback_type', jsonb_build_object('new', NEW.complaint_feedback_type)); END IF;
-			INSERT INTO contact_timeline (email, operation, entity_type, kind, entity_id, changes, created_at)
-			VALUES (NEW.recipient_email, 'insert', 'inbound_webhook_event', kind_value, entity_id_value, changes_json, CURRENT_TIMESTAMP);
-			RETURN NEW;
-		END;
-		$$ LANGUAGE plpgsql;`,
+		schema.TrackInboundWebhookEventChangesFunction(),
 		// Contact segment changes trigger function
 		`CREATE OR REPLACE FUNCTION track_contact_segment_changes()
 		RETURNS TRIGGER AS $$
@@ -919,6 +920,9 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		// and the email_queue index of the flow delay's lookup (shared DDL with the v51
 		// migration). Must run after contacts and email_queue above.
 		{failure: "failed to create email check tables", statements: schema.EmailCheckTableDefinitions()},
+		// The verified (cold) upload pipeline: jobs, staged rows, the pace gate and the day roll-up
+		// (shared DDL with the v55 migration).
+		{failure: "failed to create email validation tables", statements: schema.EmailValidationTableDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},
 	}

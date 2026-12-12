@@ -1191,3 +1191,52 @@ describe('the sending day of the sending rules', () => {
     expect(screen.queryByTestId('sending-day')).not.toBeInTheDocument()
   })
 })
+
+describe('what the daily stop can see', () => {
+  const status = () => screen.findByTestId('bounce-status')
+
+  it('never says a domain is sending safely when nobody reports its bounces', async () => {
+    await openDrawer(
+      makeView({
+        bounce_stop_blind: true,
+        hard_bounce_rate_today: undefined,
+        bounce_stop_today: { sent: 0, hard_bounced: 0, left_out: 1640, no_results: ['Postal kanga'] }
+      })
+    )
+    expect(await status()).toHaveAttribute('data-status', 'blind')
+    expect(await status()).toHaveTextContent("Sending, but the stop can't see bounces")
+    expect(await status()).toHaveTextContent("The domain isn't protected until the first results arrive.")
+    expect(await status()).toHaveTextContent('No results from: Postal kanga.')
+  })
+
+  it("counts what the stop counts, not the whole day, and says what it leaves out", async () => {
+    await openDrawer(
+      makeView({
+        sent_today: 1640,
+        hard_bounced_today: 26,
+        hard_bounce_rate_today: 2.5,
+        bounce_stop_today: { sent: 1000, hard_bounced: 25, rate_pct: 2.5, left_out: 640, no_results: ['Postal kanga'] }
+      })
+    )
+    expect(await status()).toHaveTextContent('2.5% bounced so far today (25 of 1,000).')
+    expect(await screen.findByTestId('bounce-left-out')).toHaveTextContent(
+      "640 more emails today don't count: no delivery results from Postal kanga."
+    )
+  })
+
+  it('does not call a day empty whose emails the stop leaves out', async () => {
+    await openDrawer(
+      makeView({
+        hard_bounce_rate_today: undefined,
+        bounce_stop_today: { sent: 0, hard_bounced: 0, left_out: 12, no_results: [] }
+      })
+    )
+    expect(await status()).toHaveTextContent("None of today's 12 emails count towards the stop yet.")
+  })
+
+  it('names the platform that keeps a domain out of the stop', async () => {
+    await openDrawer(makeView({ bounce_stop_applies: false, bounce_stop_enabled: undefined, bounce_stop_skipped_platform: 'postal' }))
+    expect(await status()).toHaveAttribute('data-status', 'no-stop')
+    expect(await status()).toHaveTextContent('Emails sent through postal are left out of the stop.')
+  })
+})

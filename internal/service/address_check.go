@@ -41,10 +41,21 @@ func NewAddressCheckService(checker addressCheckingChecker, suppressions domain.
 	return &AddressCheckService{checker: checker, suppressions: suppressions, contacts: contacts, logger: log}
 }
 
+// optionedChecker is a checker that also takes the rule options (addresscheck.Checker does).
+type optionedChecker interface {
+	CheckBatchWith(ctx context.Context, emails []string, known addresscheck.Known, opts addresscheck.Options) []addresscheck.Result
+}
+
 // CheckEmails reads the workspace's facts about the addresses in batches, then runs the rules.
 // A failure to read them is an error, not a pass: an address whose suppression could not be
 // looked up must not be waved through as if it had none.
 func (s *AddressCheckService) CheckEmails(ctx context.Context, workspaceID string, emails []string) ([]addresscheck.Result, error) {
+	return s.CheckEmailsWith(ctx, workspaceID, emails, addresscheck.Options{})
+}
+
+// CheckEmailsWith is CheckEmails with rules switched off for a caller whose workspace chose so
+// (the email validation integration's typo and disposable options).
+func (s *AddressCheckService) CheckEmailsWith(ctx context.Context, workspaceID string, emails []string, opts addresscheck.Options) ([]addresscheck.Result, error) {
 	known := addresscheck.Known{
 		Suppressed: map[string]string{},
 		Delivered:  map[string]bool{},
@@ -89,6 +100,9 @@ func (s *AddressCheckService) CheckEmails(ctx context.Context, workspaceID strin
 		}
 	}
 
+	if with, ok := s.checker.(optionedChecker); ok {
+		return with.CheckBatchWith(ctx, emails, known, opts), nil
+	}
 	return s.checker.CheckBatch(ctx, emails, known), nil
 }
 

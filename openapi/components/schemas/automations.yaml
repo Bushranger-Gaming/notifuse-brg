@@ -1,0 +1,100 @@
+EnrolMissedRequest:
+  type: object
+  required: [workspace_id, automation_id]
+  properties:
+    workspace_id:
+      type: string
+    automation_id:
+      type: string
+    action:
+      type: string
+      enum: [start, pause, resume, stop, status]
+      default: start
+      description: '`start` counts and starts a run (or only counts, with `preview`). The others steer or read the run in progress.'
+    joined_after:
+      type: string
+      format: date-time
+      description: Only members who joined the list after this moment. Required to start or preview.
+    per_hour:
+      type: integer
+      minimum: 1
+      maximum: 3600
+      default: 250
+      description: How many people the run enrols an hour.
+    preview:
+      type: boolean
+      description: Count and change nothing.
+
+EnrolMissedCounts:
+  type: object
+  description: Numbers only.
+  required: [would_enter, already_in_flow, left_out]
+  properties:
+    would_enter:
+      type: integer
+      format: int64
+      description: Members who would be enrolled.
+    already_in_flow:
+      type: integer
+      format: int64
+      description: Members with a once-log row or a journey row in this flow, whatever its status.
+    left_out:
+      type: object
+      description: The others, by the first reason that applies, in this order.
+      required: [suppressed, self_excluded, disabled, conditions_not_met]
+      properties:
+        suppressed:
+          type: integer
+          format: int64
+        self_excluded:
+          type: integer
+          format: int64
+        disabled:
+          type: integer
+          format: int64
+        conditions_not_met:
+          type: integer
+          format: int64
+
+EnrolMissedResult:
+  type: object
+  required: [preview]
+  properties:
+    preview:
+      type: boolean
+    task_id:
+      type: string
+      description: The run, when one was started or read.
+    status:
+      type: string
+      enum: [pending, running, paused, completed, failed]
+    control:
+      type: string
+      enum: ['', pause, stop]
+      description: The last pause or stop request.
+    order_field:
+      type: string
+      description: The contact column members are ordered by, highest first, or `joined_at` for oldest member first.
+      example: joined_at
+    per_hour:
+      type: integer
+    counts:
+      $ref: '#/EnrolMissedCounts'
+    enrolled:
+      type: integer
+      format: int64
+    refused:
+      type: integer
+      format: int64
+      description: People the enrol function declined after they were picked (they entered by another route in the meantime).
+    message:
+      type: string
+
+EnrolMissedRunningResponse:
+  type: object
+  required: [error, task_id]
+  properties:
+    error:
+      type: string
+    task_id:
+      type: string

@@ -46,15 +46,15 @@ type Contact struct {
 	JobTitle     *NullableString `json:"job_title,omitempty" valid:"optional"`
 
 	// Custom fields
-	CustomString1 *NullableString `json:"custom_string_1,omitempty" valid:"optional"`
-	CustomString2 *NullableString `json:"custom_string_2,omitempty" valid:"optional"`
-	CustomString3 *NullableString `json:"custom_string_3,omitempty" valid:"optional"`
-	CustomString4 *NullableString `json:"custom_string_4,omitempty" valid:"optional"`
-	CustomString5 *NullableString `json:"custom_string_5,omitempty" valid:"optional"`
-	CustomString6 *NullableString `json:"custom_string_6,omitempty" valid:"optional"`
-	CustomString7 *NullableString `json:"custom_string_7,omitempty" valid:"optional"`
-	CustomString8 *NullableString `json:"custom_string_8,omitempty" valid:"optional"`
-	CustomString9 *NullableString `json:"custom_string_9,omitempty" valid:"optional"`
+	CustomString1  *NullableString `json:"custom_string_1,omitempty" valid:"optional"`
+	CustomString2  *NullableString `json:"custom_string_2,omitempty" valid:"optional"`
+	CustomString3  *NullableString `json:"custom_string_3,omitempty" valid:"optional"`
+	CustomString4  *NullableString `json:"custom_string_4,omitempty" valid:"optional"`
+	CustomString5  *NullableString `json:"custom_string_5,omitempty" valid:"optional"`
+	CustomString6  *NullableString `json:"custom_string_6,omitempty" valid:"optional"`
+	CustomString7  *NullableString `json:"custom_string_7,omitempty" valid:"optional"`
+	CustomString8  *NullableString `json:"custom_string_8,omitempty" valid:"optional"`
+	CustomString9  *NullableString `json:"custom_string_9,omitempty" valid:"optional"`
 	CustomString10 *NullableString `json:"custom_string_10,omitempty" valid:"optional"`
 	CustomString11 *NullableString `json:"custom_string_11,omitempty" valid:"optional"`
 	CustomString12 *NullableString `json:"custom_string_12,omitempty" valid:"optional"`
@@ -62,15 +62,15 @@ type Contact struct {
 	CustomString14 *NullableString `json:"custom_string_14,omitempty" valid:"optional"`
 	CustomString15 *NullableString `json:"custom_string_15,omitempty" valid:"optional"`
 
-	CustomNumber1 *NullableFloat64 `json:"custom_number_1,omitempty" valid:"optional"`
-	CustomNumber2 *NullableFloat64 `json:"custom_number_2,omitempty" valid:"optional"`
-	CustomNumber3 *NullableFloat64 `json:"custom_number_3,omitempty" valid:"optional"`
-	CustomNumber4 *NullableFloat64 `json:"custom_number_4,omitempty" valid:"optional"`
-	CustomNumber5 *NullableFloat64 `json:"custom_number_5,omitempty" valid:"optional"`
-	CustomNumber6 *NullableFloat64 `json:"custom_number_6,omitempty" valid:"optional"`
-	CustomNumber7 *NullableFloat64 `json:"custom_number_7,omitempty" valid:"optional"`
-	CustomNumber8 *NullableFloat64 `json:"custom_number_8,omitempty" valid:"optional"`
-	CustomNumber9 *NullableFloat64 `json:"custom_number_9,omitempty" valid:"optional"`
+	CustomNumber1  *NullableFloat64 `json:"custom_number_1,omitempty" valid:"optional"`
+	CustomNumber2  *NullableFloat64 `json:"custom_number_2,omitempty" valid:"optional"`
+	CustomNumber3  *NullableFloat64 `json:"custom_number_3,omitempty" valid:"optional"`
+	CustomNumber4  *NullableFloat64 `json:"custom_number_4,omitempty" valid:"optional"`
+	CustomNumber5  *NullableFloat64 `json:"custom_number_5,omitempty" valid:"optional"`
+	CustomNumber6  *NullableFloat64 `json:"custom_number_6,omitempty" valid:"optional"`
+	CustomNumber7  *NullableFloat64 `json:"custom_number_7,omitempty" valid:"optional"`
+	CustomNumber8  *NullableFloat64 `json:"custom_number_8,omitempty" valid:"optional"`
+	CustomNumber9  *NullableFloat64 `json:"custom_number_9,omitempty" valid:"optional"`
 	CustomNumber10 *NullableFloat64 `json:"custom_number_10,omitempty" valid:"optional"`
 	CustomNumber11 *NullableFloat64 `json:"custom_number_11,omitempty" valid:"optional"`
 	CustomNumber12 *NullableFloat64 `json:"custom_number_12,omitempty" valid:"optional"`
@@ -78,15 +78,15 @@ type Contact struct {
 	CustomNumber14 *NullableFloat64 `json:"custom_number_14,omitempty" valid:"optional"`
 	CustomNumber15 *NullableFloat64 `json:"custom_number_15,omitempty" valid:"optional"`
 
-	CustomDatetime1 *NullableTime `json:"custom_datetime_1,omitempty" valid:"optional"`
-	CustomDatetime2 *NullableTime `json:"custom_datetime_2,omitempty" valid:"optional"`
-	CustomDatetime3 *NullableTime `json:"custom_datetime_3,omitempty" valid:"optional"`
-	CustomDatetime4 *NullableTime `json:"custom_datetime_4,omitempty" valid:"optional"`
-	CustomDatetime5 *NullableTime `json:"custom_datetime_5,omitempty" valid:"optional"`
-	CustomDatetime6 *NullableTime `json:"custom_datetime_6,omitempty" valid:"optional"`
-	CustomDatetime7 *NullableTime `json:"custom_datetime_7,omitempty" valid:"optional"`
-	CustomDatetime8 *NullableTime `json:"custom_datetime_8,omitempty" valid:"optional"`
-	CustomDatetime9 *NullableTime `json:"custom_datetime_9,omitempty" valid:"optional"`
+	CustomDatetime1  *NullableTime `json:"custom_datetime_1,omitempty" valid:"optional"`
+	CustomDatetime2  *NullableTime `json:"custom_datetime_2,omitempty" valid:"optional"`
+	CustomDatetime3  *NullableTime `json:"custom_datetime_3,omitempty" valid:"optional"`
+	CustomDatetime4  *NullableTime `json:"custom_datetime_4,omitempty" valid:"optional"`
+	CustomDatetime5  *NullableTime `json:"custom_datetime_5,omitempty" valid:"optional"`
+	CustomDatetime6  *NullableTime `json:"custom_datetime_6,omitempty" valid:"optional"`
+	CustomDatetime7  *NullableTime `json:"custom_datetime_7,omitempty" valid:"optional"`
+	CustomDatetime8  *NullableTime `json:"custom_datetime_8,omitempty" valid:"optional"`
+	CustomDatetime9  *NullableTime `json:"custom_datetime_9,omitempty" valid:"optional"`
 	CustomDatetime10 *NullableTime `json:"custom_datetime_10,omitempty" valid:"optional"`
 	CustomDatetime11 *NullableTime `json:"custom_datetime_11,omitempty" valid:"optional"`
 	CustomDatetime12 *NullableTime `json:"custom_datetime_12,omitempty" valid:"optional"`
@@ -706,6 +706,22 @@ type BatchImportContactsRequest struct {
 	// EmailCheck is "mark_only" for a caller whose rows must never be rejected (the casino sync):
 	// an invalid address is imported, marked invalid and kept out of every list. Empty rejects.
 	EmailCheck string `json:"email_check,omitempty"`
+	// The fields below are for email_check "verified" only (the cold upload, staged and checked in
+	// the background) and refused with any other mode.
+	// VerifiedName labels the job; VerifiedJobID appends the rows to a running upload of an earlier
+	// request (a file sent in several calls); ImportAllAnyway stages addresses an earlier upload
+	// already holds; DryRun answers the new / already-in-a-job split and stages nothing;
+	// ContentHash is the hash of the whole file when it is sent in several calls.
+	VerifiedName    string `json:"verified_name,omitempty"`
+	VerifiedJobID   string `json:"verified_job_id,omitempty"`
+	ImportAllAnyway bool   `json:"import_all_anyway,omitempty"`
+	DryRun          bool   `json:"dry_run,omitempty"`
+	ContentHash     string `json:"content_hash,omitempty"`
+	// RowOffset is how many lines of the file come before this part (see EmailValidationStageRequest).
+	RowOffset *int `json:"row_offset,omitempty"`
+	// ExistingContacts is "skip" (the default: an address that is already a contact is not
+	// checked, not added to the lists and not changed) or "update" (it is checked and upserted).
+	ExistingContacts string `json:"existing_contacts,omitempty"`
 }
 
 func (r *BatchImportContactsRequest) Validate() (contacts []*Contact, workspaceID string, err error) {
@@ -773,6 +789,49 @@ func (r *UpsertContactRequest) Validate() (contact *Contact, workspaceID string,
 	return contact, r.WorkspaceID, nil
 }
 
+// VerifiedContactsWrite is what the verified pipeline writes for a batch of rows that passed.
+type VerifiedContactsWrite struct {
+	Contacts []*Contact
+	// Checks holds one address check result per contact.
+	Checks []EmailCheckWrite
+	// ListIDs are every list the contacts join: all of them or none.
+	ListIDs []string
+	// SkipExisting leaves an address that is already a contact alone.
+	SkipExisting bool
+}
+
+// VerifiedContactsOutcome says what became of each address of a VerifiedContactsWrite.
+type VerifiedContactsOutcome struct {
+	// Written are the addresses whose contact was created (or updated, when existing contacts
+	// are updated), now on every list.
+	Written []string
+	// AlreadyContact are the addresses that were already contacts when the write came (skip mode).
+	AlreadyContact []string
+	// Suppressed are the addresses in email_suppressions: not written.
+	Suppressed []string
+}
+
+// ExistingContacts says what an upload does with an address that is already a contact.
+const (
+	// ExistingContactsSkip (the default) leaves such an address alone: not checked, not added to
+	// the new lists, not changed in any field.
+	ExistingContactsSkip = "skip"
+	// ExistingContactsUpdate checks it like any other and upserts it into the new lists.
+	ExistingContactsUpdate = "update"
+)
+
+// VerifiedImportOptions are the options of a verified import.
+type VerifiedImportOptions struct {
+	Name            string
+	JobID           string
+	ImportAllAnyway bool
+	DryRun          bool
+	ContentHash     string
+	RowOffset       *int
+	// ExistingContacts is "skip" (default) or "update" (see ExistingContactsSkip).
+	ExistingContacts string
+}
+
 type BatchImportContactsResponse struct {
 	Operations []*UpsertContactOperation `json:"operations"`
 	// Rejected lists the rows left out because of their address, one entry per row, in request
@@ -780,6 +839,10 @@ type BatchImportContactsResponse struct {
 	// row is rejected is still a 200 with every row here and no operations.
 	Rejected []RejectedContact `json:"rejected"`
 	Error    string            `json:"error,omitempty"`
+	// Verified is the answer of a verified (cold) import: the job the rows were staged in and the
+	// new / already-in-a-job split. Operations and Rejected are empty then: nothing is inserted
+	// until the address passes.
+	Verified *EmailValidationStageResult `json:"verified,omitempty"`
 
 	// Err carries the typed error behind Error when the import was refused — for
 	// lack of a permission, or because the credential could not be authenticated
@@ -854,6 +917,10 @@ type ContactService interface {
 	// every list. Without a mode the check enforces.
 	BatchImportContacts(ctx context.Context, workspaceID string, contacts []*Contact, listIDs []string, mode ...EmailCheckMode) *BatchImportContactsResponse
 
+	// StageVerifiedImport is the verified (cold) mode of contacts.import: the rows are staged in a
+	// job, not inserted, and the answer says which are new and which an earlier upload holds.
+	StageVerifiedImport(ctx context.Context, workspaceID string, contacts []*Contact, listIDs []string, opts VerifiedImportOptions) (*EmailValidationStageResult, error)
+
 	// UpsertContact creates a new contact or updates an existing one. It runs no address check:
 	// the transactional send, the Supabase hook and the demo seeder call it, and their mail is
 	// never blocked on an address. The contacts.upsert endpoint calls UpsertContactChecked.
@@ -908,6 +975,13 @@ type ContactRepository interface {
 	// BulkUpsertContactsChecked is BulkUpsertContacts that also stores the address check results
 	// (one per address, for the contacts in this call) in the same transaction as the contacts.
 	BulkUpsertContactsChecked(ctx context.Context, workspaceID string, contacts []*Contact, checks []EmailCheckWrite) ([]BulkUpsertResult, error)
+
+	// WriteVerifiedContacts writes the contacts of the verified pipeline's passed rows, their
+	// address check results and their list memberships, ALL in the caller's transaction: nothing
+	// is written unless everything is, and the caller commits (it moves the rows' own state in
+	// the same transaction). An address in email_suppressions is not written. With SkipExisting
+	// an address that is already a contact is left exactly as it is (no field, no list).
+	WriteVerifiedContacts(ctx context.Context, tx *sql.Tx, write VerifiedContactsWrite) (*VerifiedContactsOutcome, error)
 
 	// DeliveredEmails returns the given addresses (lower-cased) that already have a delivered
 	// message in message_history: the mailbox is known to work.

@@ -3,7 +3,7 @@ import { Button } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
 import { List } from '../../services/api/types'
-import { ContactsCsvUploadDrawer } from './ContactsCsvUploadDrawer'
+import { ContactsCsvUploadDrawer, type PreloadedCsv } from './ContactsCsvUploadDrawer'
 import { useQueryClient } from '@tanstack/react-query'
 
 // Create a context for the singleton
@@ -14,6 +14,13 @@ export const CsvUploadContext = React.createContext<{
     workspaceId: string,
     lists?: List[],
     selectedList?: string,
+    refreshOnClose?: boolean
+  ) => void
+  // Opens the drawer on a file the Import and validation page already read: the import starts at once.
+  openDrawerWithFile: (
+    workspaceId: string,
+    lists: List[],
+    file: PreloadedCsv,
     refreshOnClose?: boolean
   ) => void
 } | null>(null)
@@ -29,6 +36,7 @@ export const ContactsCsvUploadProvider: React.FC<ContactsCsvUploadDrawerProvider
   const [contextLists, setContextLists] = useState<List[]>([])
   const [contextWorkspaceId, setContextWorkspaceId] = useState<string>('')
   const [selectedList, setSelectedList] = useState<string | undefined>(undefined)
+  const [preloaded, setPreloaded] = useState<PreloadedCsv | undefined>(undefined)
   const [shouldRefreshOnClose, setShouldRefreshOnClose] = useState(false)
   const queryClient = useQueryClient()
 
@@ -50,6 +58,7 @@ export const ContactsCsvUploadProvider: React.FC<ContactsCsvUploadDrawerProvider
     setContextWorkspaceId(workspaceId)
     setContextLists(lists)
     setSelectedList(undefined)
+    setPreloaded(undefined)
     setShouldRefreshOnClose(refreshOnClose)
     setDrawerVisible(true)
   }
@@ -63,18 +72,34 @@ export const ContactsCsvUploadProvider: React.FC<ContactsCsvUploadDrawerProvider
     setContextWorkspaceId(workspaceId)
     setContextLists(lists)
     setSelectedList(selectedList)
+    setPreloaded(undefined)
+    setShouldRefreshOnClose(refreshOnClose)
+    setDrawerVisible(true)
+  }
+
+  const openDrawerWithFile = (
+    workspaceId: string,
+    lists: List[],
+    file: PreloadedCsv,
+    refreshOnClose = true
+  ) => {
+    setContextWorkspaceId(workspaceId)
+    setContextLists(lists)
+    setSelectedList(undefined)
+    setPreloaded(file)
     setShouldRefreshOnClose(refreshOnClose)
     setDrawerVisible(true)
   }
 
   return (
-    <CsvUploadContext.Provider value={{ openDrawer, openDrawerWithSelectedList }}>
+    <CsvUploadContext.Provider value={{ openDrawer, openDrawerWithSelectedList, openDrawerWithFile }}>
       {children}
       {drawerVisible && (
         <ContactsCsvUploadDrawer
           workspaceId={contextWorkspaceId}
           lists={contextLists}
           selectedList={selectedList}
+          preloaded={preloaded}
           onSuccess={handleImportSuccess}
           isVisible={drawerVisible}
           onClose={handleDrawerClose}

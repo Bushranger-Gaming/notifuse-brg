@@ -250,7 +250,7 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
           </p>
         )}
         <label className="mb-1 block text-gray-500" htmlFor="sender-hold-reason">
-          {t`Reason (required, goes in the audit log)`}
+          {releasing ? t`Reason (required)` : t`Reason (required, shown while it's held)`}
         </label>
         <Input
           id="sender-hold-reason"

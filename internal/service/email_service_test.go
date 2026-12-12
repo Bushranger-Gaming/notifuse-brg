@@ -2200,6 +2200,8 @@ func TestEmailService_SendEmailForTemplate_StoresResolvedSender(t *testing.T) {
 	require.NotNil(t, history)
 	require.NotNil(t, history.ChannelOptions)
 	assert.Equal(t, "sender@example.com", history.ChannelOptions.FromAddress)
+	assert.Equal(t, "test-integration-id", history.ChannelOptions.IntegrationID,
+		"the history names the integration the email left through")
 }
 
 func TestEmailService_SendEmailForTemplate_WebIdentityAdditionalRecipients(t *testing.T) {

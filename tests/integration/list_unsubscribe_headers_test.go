@@ -355,7 +355,7 @@ func requestListUnsubscribeURL(t *testing.T, method string, u *url.URL, contentT
 func waitForEmailAndGetMessage(t *testing.T, recipientEmail string, timeout time.Duration) (*testutil.MailpitMessage, error) {
 	deadline := time.Now().Add(timeout)
 	pollInterval := 500 * time.Millisecond
-	mailpitURL := "http://localhost:8025/api/v1/messages"
+	mailpitURL := testutil.MailpitAPIURL() + "/api/v1/messages"
 
 	httpClient := &http.Client{Timeout: 5 * time.Second}
 

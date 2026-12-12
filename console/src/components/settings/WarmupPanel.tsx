@@ -457,10 +457,16 @@ function BounceStopCard({ view, timezone, canManage, members, sendingDay }: Warm
   const stopped = isStoppedToday(view)
   const rate = view.hard_bounce_rate_today ?? (stopped ? view.bounce_stop_today_rate : undefined)
   const bar = bounceBar(rate, threshold)
+  // The pair the stop itself counts: the emails somebody reports on, which can be fewer than the day's.
+  const today = view.bounce_stop_today
+  const countedSent = today?.sent ?? view.sent_today
+  const countedBounced = today?.hard_bounced ?? view.hard_bounced_today
   const counts =
-    view.hard_bounced_today !== undefined && view.sent_today !== undefined
-      ? { bounced: view.hard_bounced_today.toLocaleString(), sent: view.sent_today.toLocaleString() }
+    countedBounced !== undefined && countedSent !== undefined
+      ? { bounced: countedBounced.toLocaleString(), sent: countedSent.toLocaleString() }
       : undefined
+  const leftOut = today?.left_out ?? 0
+  const silent = (today?.no_results ?? []).join(', ')
   const thresholdOk = isPercentIn(typed, MIN_STOP_THRESHOLD_PCT, MAX_STOP_THRESHOLD_PCT)
   const thresholdMessage = t`The stop is a number from ${MIN_STOP_THRESHOLD_PCT} to ${MAX_STOP_THRESHOLD_PCT}`
   const domain = view.domain
@@ -547,6 +553,9 @@ function BounceStopCard({ view, timezone, canManage, members, sendingDay }: Warm
           <div className="mt-1">
             {t`If many emails bounce, this domain keeps sending. Gmail and Microsoft can then block it.`}
           </div>
+          {view.bounce_stop_skipped_platform && (
+            <div className="mt-1">{t`Emails sent through ${view.bounce_stop_skipped_platform} are left out of the stop.`}</div>
+          )}
           {switchedOffLine && (
             <div className="mt-1 break-words" data-testid="bounce-off-why">
               {switchedOffLine}
@@ -555,9 +564,28 @@ function BounceStopCard({ view, timezone, canManage, members, sendingDay }: Warm
         </div>
       )
     }
+    if (view.bounce_stop_blind) {
+      return (
+        <div
+          className="rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2"
+          data-testid="bounce-status"
+          data-status="blind"
+        >
+          <div className="flex items-center gap-1.5 font-medium">
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#fa8c16]" />
+            {t`Sending, but the stop can't see bounces`}
+          </div>
+          <div className="mt-1">
+            {t`Nobody reports delivery results for this domain, so the stop can't work. The domain isn't protected until the first results arrive.`}
+          </div>
+          {silent && <div className="mt-1 break-words">{t`No results from: ${silent}.`}</div>}
+        </div>
+      )
+    }
     let detail: string
     if (rate === undefined) {
-      detail = t`No emails sent yet today.`
+      const left = leftOut.toLocaleString()
+      detail = leftOut > 0 ? t`None of today's ${left} emails count towards the stop yet.` : t`No emails sent yet today.`
     } else {
       const percent = formatPercent(rate)
       const first = counts
@@ -566,7 +594,7 @@ function BounceStopCard({ view, timezone, canManage, members, sendingDay }: Warm
       const second =
         rate < threshold
           ? t`That is under the ${threshold}% stop.`
-          : (view.sent_today ?? 0) >= BOUNCE_GATE_MIN_SENDS
+          : (countedSent ?? 0) >= BOUNCE_GATE_MIN_SENDS
             ? // The engine looks every few minutes: the domain is over, and not stopped yet.
               t`That reaches the ${threshold}% stop: the domain stops at the next check, within minutes.`
             : t`The stop only counts once the domain has sent ${BOUNCE_GATE_MIN_SENDS} emails that day.`
@@ -582,6 +610,13 @@ function BounceStopCard({ view, timezone, canManage, members, sendingDay }: Warm
           )}
         </div>
         <div className="mt-1">{detail}</div>
+        {rate !== undefined && leftOut > 0 && (
+          <div className="mt-1 break-words" data-testid="bounce-left-out">
+            {silent
+              ? t`${leftOut.toLocaleString()} more emails today don't count: no delivery results from ${silent}.`
+              : t`${leftOut.toLocaleString()} more emails today don't count towards the stop.`}
+          </div>
+        )}
       </div>
     )
   }

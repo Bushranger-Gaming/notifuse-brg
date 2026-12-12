@@ -29,9 +29,19 @@ const SenderDomainCapWindow = 24 * time.Hour
 // per-domain pace, so the day the record appears changes no workspace's pace.
 const SenderDomainSeedDailyCap = 480
 
+// SenderDomainUnboundDailyCap is the daily_cap of a record the 5% stop makes for a sender
+// domain that had none (the workspace's bounce_stop_scope is "all"): a domain with no record
+// is not capped, so the record made for its stop must not cap it either. No real sender
+// reaches it; the number only keeps the record from binding the pace.
+const SenderDomainUnboundDailyCap = 100000000
+
 // MaxSenderDomainReason is the most characters the free-text warm-up reason of a sender
 // domain may hold, once trimmed.
 const MaxSenderDomainReason = 500
+
+// MinBounceStopReason is the fewest characters (after trimming) the reason for switching the 5%
+// stop off for a domain may have.
+const MinBounceStopReason = 10
 
 // Warm-up statuses, the same words the warm-up controller uses for its senders.
 const (
@@ -114,8 +124,12 @@ type SenderDomain struct {
 	WarmupGatesEnabled *bool `json:"warmup_gates_enabled,omitempty"`
 	// WarmupHold says the controller asked for the cap to be held where it is.
 	WarmupHold *bool `json:"warmup_hold,omitempty"`
-	// WarmupStartDate is the Brisbane day the ramp started.
+	// WarmupStartDate is the sending day the ramp started.
 	WarmupStartDate *time.Time `json:"warmup_start_date,omitempty"`
+	// WarmupStarts is in the answer of senderDomains.update only, and only for the request
+	// that switched the warm-up ON: from which day and with which limit it starts. It is
+	// never stored.
+	WarmupStarts *SenderWarmupStart `json:"warmup_starts,omitempty"`
 	// LastReason is why the last warm-up decision was what it was.
 	LastReason *string `json:"last_reason,omitempty"`
 	// BlocklistStatus, BlocklistSince and BlocklistCheckedAt are the domain checkers'
@@ -140,6 +154,42 @@ type SenderDomain struct {
 	StateReason *string    `json:"state_reason,omitempty"`
 	StateSince  *time.Time `json:"state_since,omitempty"`
 	StateBy     string     `json:"state_by"`
+	// WarmupEnabled says the warm-up owns the cap: while it is on, the domain's limit is
+	// WarmupCap (the start limit when it is NULL) moved one judged day at a time along
+	// WarmupSteps, and DailyCap is ignored; when it is off, the cap is DailyCap.
+	WarmupEnabled  bool `json:"warmup_enabled"`
+	WarmupStartCap int  `json:"warmup_start_cap"`
+	// WarmupSteps is the growth scale: what reaching each day adds (see WarmupStep). WarmupBadDayCutPct
+	// is the share a bad day cuts the limit by, never below the start limit; WarmupMinUsePct is the
+	// share of a day's limit that must be sent on a clean day before it grows, 0 switching the rule
+	// off. Changing the start limit or the steps never changes today's limit, only later days.
+	WarmupSteps        []WarmupStep `json:"warmup_steps"`
+	WarmupBadDayCutPct float64      `json:"warmup_bad_day_cut_pct"`
+	WarmupMinUsePct    float64      `json:"warmup_min_use_pct"`
+	// WarmupCap is today's exact limit, kept unrounded because it depends on what happened,
+	// not on the day number; NULL is the start limit. Rounded to the whole email only where
+	// it is used or shown.
+	WarmupCap *float64 `json:"warmup_cap,omitempty"`
+	// FeedbackSource is where the day's deferrals and block codes are read from: one of
+	// SenderFeedbackSources. Nil is delivery_events (FeedbackSourceName).
+	FeedbackSource *string `json:"feedback_source,omitempty"`
+	// BounceStopEnabled is the domain's own word on the 5% stop: true (it applies), false (it
+	// never applies, also when the workspace stops all sender domains) or null, which follows
+	// the workspace's sending rule bounce_stop_scope (BounceStopAppliesUnder). The column
+	// is nullable with no default, so nothing is switched on by the migration.
+	// BounceStopReason, BounceStopChangedBy and BounceStopChangedAt say why, by whom and
+	// when it was last changed through senderDomains.update (last_reason stays the engine's own).
+	// BounceStopThresholdPct: the domain stops for the rest of the sending
+	// day (state held_gate) when its hard bounces of the day are the threshold or more (5% or
+	// more by default) of the messages sent, with at least SenderBounceStopMinSent sent. BounceStopTodayRate is the last rate the engine read
+	// for today; BounceStopAt is when the domain last stopped.
+	BounceStopEnabled      *bool      `json:"bounce_stop_enabled"`
+	BounceStopReason       *string    `json:"bounce_stop_reason,omitempty"`
+	BounceStopChangedBy    *string    `json:"bounce_stop_changed_by,omitempty"`
+	BounceStopChangedAt    *time.Time `json:"bounce_stop_changed_at,omitempty"`
+	BounceStopThresholdPct float64    `json:"bounce_stop_threshold_pct"`
+	BounceStopTodayRate    *float64   `json:"bounce_stop_today_rate,omitempty"`
+	BounceStopAt           *time.Time `json:"bounce_stop_at,omitempty"`
 	// VendorInfo is what the provider's own API says about the domain (UniOne's limits,
 	// for example), refreshed by the sync. Read-only everywhere in this app.
 	VendorInfo json.RawMessage `json:"vendor_info,omitempty"`
@@ -184,8 +234,10 @@ func ReleasesHeldMail(before, after *SenderDomain) bool {
 	if before == nil || after == nil {
 		return false
 	}
-	held := before.SenderDomainHeld() || before.DailyCap == 0
-	sending := after.State == SenderDomainStateActive && after.DailyCap > 0
+	// The cap in force: while the warm-up is on it owns the limit, so a domain stopped by a
+	// daily cap of 0 is also released by switching its warm-up on.
+	held := before.SenderDomainHeld() || before.EffectiveDailyCap() == 0
+	sending := after.State == SenderDomainStateActive && after.EffectiveDailyCap() > 0
 	return held && sending
 }
 
@@ -255,12 +307,86 @@ type SenderDomainView struct {
 	Pools []SenderDomainPool `json:"pools"`
 	// Last24h is the domain's sends of the day behind now.
 	Last24h SenderDomainStats `json:"last_24h"`
+	// TodaysCap is the cap the domain is held to today (EffectiveDailyCap, the exact limit
+	// rounded), TomorrowsCapIfClean the one it would have tomorrow if today is judged clean
+	// and used, and TomorrowsCapIfBad the one a bad day would leave. All three are the daily
+	// cap while the warm-up is off.
+	TodaysCap           int `json:"todays_cap"`
+	TomorrowsCapIfClean int `json:"tomorrows_cap_if_clean"`
+	TomorrowsCapIfBad   int `json:"tomorrows_cap_if_bad"`
+	// NextGrowthPct is the growth, in percent, the next day's step of the scale adds; it is
+	// answered while the warm-up is on.
+	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`
+	// HardBounceRateToday is the share, in percent, of the messages sent on the current
+	// sending day that hard bounced; absent on a day with no sends.
+	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
+	// BounceStopApplies says whether the 5% stop applies to this domain under the workspace's
+	// bounce_stop_scope: under "all" always, under "listed" only when its record has its own
+	// bounce_stop_enabled on. It is false for one more kind of domain whatever the scope: one
+	// whose own word is null and every email integration it sends from sends through a platform
+	// the workspace's bounce_stop_skip_platforms leaves out — all of its mail is left out, so
+	// the stop has nothing to count. BounceStopSkippedPlatform names that platform then.
+	BounceStopApplies bool `json:"bounce_stop_applies"`
+	// BounceStopSkippedPlatform names the platform that leaves the domain's mail out of the 5%
+	// stop: every email integration the domain sends from sends through it, and the workspace's
+	// bounce_stop_skip_platforms names it. Empty for every other domain.
+	BounceStopSkippedPlatform string `json:"bounce_stop_skipped_platform,omitempty"`
+	// BounceStopBlind is true when the 5% stop applies to the domain but can see nothing: every
+	// one of its integrations that sends reports no results to us. The domain is not protected
+	// until the first results arrive.
+	BounceStopBlind bool `json:"bounce_stop_blind"`
+	// BounceStopToday is what the 5% stop counts of the current sending day: its own sends and
+	// hard bounces, the rate it reads, and what it leaves out. Absent when the day could not be
+	// read; SentToday and HardBouncedToday stay all mail whatever this says.
+	BounceStopToday *SenderBounceStopToday `json:"bounce_stop_today,omitempty"`
+	// Feedback is what the delivery events say of the domain's messages of the last three days.
+	// Absent when it could not be read. It is there for every domain, also before its warm-up is
+	// switched on: the check before a release reads it.
+	Feedback *SenderFeedbackSeen `json:"feedback,omitempty"`
+	// FeedbackMissing is true when the domain sent mail in the last three days and not one
+	// delivery event about it arrived, while its days are read from the delivery events: with the
+	// warm-up on every such day is held, the limit never grows.
+	FeedbackMissing bool `json:"feedback_missing"`
+	// SentToday and HardBouncedToday are the numbers behind that rate: the messages sent on
+	// the current sending day and how many of them hard bounced, read with the rate in one
+	// query. Both are 0 on a day with no sends; absent when the day could not be read.
+	SentToday        *int `json:"sent_today,omitempty"`
+	HardBouncedToday *int `json:"hard_bounced_today,omitempty"`
+	// BindingLimit is the one limit that holds the domain's pace, as a code (SenderLimit*),
+	// and BindingLimitText the same in plain words.
+	BindingLimit     string `json:"binding_limit"`
+	BindingLimitText string `json:"binding_limit_text"`
+	// StateResumesAt is when a domain the 5% stop holds sends again: the next sending-day
+	// reset, in UTC (RFC 3339). Null for every other hold, for a held_gate an API key wrote
+	// by other means, and for a stop whose day has ended while its judging has not
+	// succeeded yet — the moment has passed and would be a lie.
+	StateResumesAt *time.Time `json:"state_resumes_at"`
+	// History is the last 14 sending days, newest first: what the domain sent, the share
+	// that hard bounced, the limit that was in force that day, and what happened to it.
+	History []SenderHistoryDay `json:"history"`
 }
 
 // senderDomainSpace is the whitespace trimmed off an address and off a domain: the ASCII
 // set, which the SQL that reads the same From addresses out of the queue and message_history
 // (repository.senderDomainOfSQL) trims too, so both read one domain out of one address.
 const senderDomainSpace = " \t\r\n\v\f"
+
+// SenderBounceStopToday is what the 5% stop counts of one sending day: the pair it reads the
+// threshold from, the rate they make, and how many of the day's emails it leaves out.
+type SenderBounceStopToday struct {
+	// Sent is the day's messages the stop counts, HardBounced how many of them hard bounced.
+	Sent        int `json:"sent"`
+	HardBounced int `json:"hard_bounced"`
+	// RatePct is that pair as a percentage, one decimal; absent on a day the stop counts no
+	// sends of.
+	RatePct *float64 `json:"rate_pct,omitempty"`
+	// LeftOut is how many of the day's emails the stop leaves out: the skipped platforms' and
+	// those of the integrations that report no results to us.
+	LeftOut int `json:"left_out"`
+	// NoResults names the domain's integrations that sent mail in the last three days and
+	// reported nothing of it. An empty list when all report.
+	NoResults []string `json:"no_results"`
+}
 
 // SenderDomainOfEmail returns the lower-cased mail domain after the LAST "@" of an
 // address, or "" for an address with none. The last "@" is the one that starts the domain:
@@ -310,6 +436,28 @@ type UpdateSenderDomainRequest struct {
 	WarmupHold         *bool      `json:"warmup_hold,omitempty"`
 	WarmupStartDate    *time.Time `json:"warmup_start_date,omitempty"`
 	LastReason         *string    `json:"last_reason,omitempty"`
+
+	// The warm-up's own settings, the growth scale and where its feedback is read from, and
+	// the bounce stop's. Every one is a person's to write. Switching the warm-up on starts at
+	// day 1 and the start limit unless the request gives BOTH WarmupDay and WarmupCap, which
+	// is how the live day and limit are taken over at the switch (an API key or a person).
+	WarmupEnabled          *bool        `json:"warmup_enabled,omitempty"`
+	WarmupStartCap         *int         `json:"warmup_start_cap,omitempty"`
+	WarmupSteps            []WarmupStep `json:"warmup_steps,omitempty"`
+	WarmupBadDayCutPct     *float64     `json:"warmup_bad_day_cut_pct,omitempty"`
+	WarmupMinUsePct        *float64     `json:"warmup_min_use_pct,omitempty"`
+	WarmupCap              *float64     `json:"warmup_cap,omitempty"`
+	FeedbackSource         *string      `json:"feedback_source,omitempty"`
+	BounceStopEnabled      *bool        `json:"bounce_stop_enabled,omitempty"`
+	BounceStopThresholdPct *float64     `json:"bounce_stop_threshold_pct,omitempty"`
+	// BounceStopReason says why the stop is switched off for a domain it applied to: required
+	// then (at least MinBounceStopReason characters after trimming, at most
+	// MaxSenderDomainReason), kept on the record with who and when;
+	// switching it on takes one if given. It goes with bounce_stop_enabled.
+	BounceStopReason *string `json:"bounce_stop_reason,omitempty"`
+	// BounceStopScopeAll is the workspace's bounce_stop_scope as "all", set by the service
+	// from the sending rules before the write; a client's value is ignored.
+	BounceStopScopeAll bool `json:"-"`
 
 	// State and StateReason hold the domain: held_manual with a reason, or active to
 	// release it. The console's Hold button answers these two; held_gate and
@@ -371,6 +519,41 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.WarmupTargetCap != nil && *r.WarmupTargetCap < 0 {
 		return fmt.Errorf("warmup_target_cap must be at least 0")
 	}
+	if r.WarmupStartCap != nil && *r.WarmupStartCap < 1 {
+		return fmt.Errorf("warmup_start_cap must be at least 1")
+	}
+	if r.WarmupSteps != nil {
+		if err := ValidateWarmupSteps(r.WarmupSteps); err != nil {
+			return err
+		}
+	}
+	if r.WarmupBadDayCutPct != nil && (*r.WarmupBadDayCutPct < 0 || *r.WarmupBadDayCutPct > SenderWarmupMaxBadDayCutPct) {
+		return fmt.Errorf("warmup_bad_day_cut_pct must be between 0 and %g", SenderWarmupMaxBadDayCutPct)
+	}
+	if r.WarmupMinUsePct != nil && (*r.WarmupMinUsePct < 0 || *r.WarmupMinUsePct > SenderWarmupMaxMinUsePct) {
+		return fmt.Errorf("warmup_min_use_pct must be between 0 and %g", SenderWarmupMaxMinUsePct)
+	}
+	if r.WarmupCap != nil && *r.WarmupCap < 1 {
+		return fmt.Errorf("warmup_cap must be at least 1")
+	}
+	if r.BounceStopThresholdPct != nil && (*r.BounceStopThresholdPct < 1 || *r.BounceStopThresholdPct > SenderBounceStopMaxThresholdPct) {
+		return fmt.Errorf("bounce_stop_threshold_pct must be between 1 and %d", int(SenderBounceStopMaxThresholdPct))
+	}
+	if r.BounceStopReason != nil {
+		reason := strings.TrimSpace(*r.BounceStopReason)
+		if r.BounceStopEnabled == nil && reason != "" {
+			return fmt.Errorf("bounce_stop_reason goes with bounce_stop_enabled")
+		}
+		if reason != "" && utf8.RuneCountInString(reason) < MinBounceStopReason {
+			return fmt.Errorf("bounce_stop_reason must be at least %d characters", MinBounceStopReason)
+		}
+		if utf8.RuneCountInString(reason) > MaxSenderDomainReason {
+			return fmt.Errorf("bounce_stop_reason must be at most %d characters", MaxSenderDomainReason)
+		}
+	}
+	if r.FeedbackSource != nil && !knownSenderFeedbackSource(*r.FeedbackSource) {
+		return fmt.Errorf("feedback_source must be one of %s", strings.Join(SenderFeedbackSources, ", "))
+	}
 	if r.WarmupStatus != nil && !knownSenderWarmupStatus(*r.WarmupStatus) {
 		return fmt.Errorf("warmup_status must be one of %s", strings.Join(SenderWarmupStatuses, ", "))
 	}
@@ -422,11 +605,31 @@ func knownSenderBlocklistStatus(status string) bool {
 // changes its pace by accident.
 func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.Time, updatedBy string) SenderDomain {
 	record := SenderDomain{
-		Domain:   NormalizeSenderDomain(r.Domain),
-		DailyCap: SenderDomainSeedDailyCap,
+		Domain:                 NormalizeSenderDomain(r.Domain),
+		DailyCap:               SenderDomainSeedDailyCap,
+		WarmupStartCap:         SenderWarmupDefaultStartCap,
+		WarmupSteps:            DefaultWarmupSteps(),
+		WarmupBadDayCutPct:     SenderWarmupDefaultBadDayCutPct,
+		WarmupMinUsePct:        SenderWarmupDefaultMinUsePct,
+		BounceStopEnabled:      nil,
+		BounceStopThresholdPct: SenderBounceStopDefaultPct,
 	}
 	if existing != nil {
 		record.DailyCap = existing.DailyCap
+		record.WarmupEnabled = existing.WarmupEnabled
+		record.WarmupStartCap = existing.WarmupStartCap
+		record.WarmupSteps = existing.WarmupSteps
+		record.WarmupBadDayCutPct = existing.WarmupBadDayCutPct
+		record.WarmupMinUsePct = existing.WarmupMinUsePct
+		record.WarmupCap = existing.WarmupCap
+		record.FeedbackSource = existing.FeedbackSource
+		record.BounceStopEnabled = existing.BounceStopEnabled
+		record.BounceStopReason = existing.BounceStopReason
+		record.BounceStopChangedBy = existing.BounceStopChangedBy
+		record.BounceStopChangedAt = existing.BounceStopChangedAt
+		record.BounceStopThresholdPct = existing.BounceStopThresholdPct
+		record.BounceStopTodayRate = existing.BounceStopTodayRate
+		record.BounceStopAt = existing.BounceStopAt
 		record.WarmupDay = existing.WarmupDay
 		record.WarmupStatus = existing.WarmupStatus
 		record.WarmupGatesEnabled = existing.WarmupGatesEnabled
@@ -450,6 +653,79 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	}
 	if r.DailyCap != nil {
 		record.DailyCap = *r.DailyCap
+	}
+	if r.WarmupStartCap != nil {
+		record.WarmupStartCap = *r.WarmupStartCap
+	}
+	if r.WarmupSteps != nil {
+		record.WarmupSteps = r.WarmupSteps
+	}
+	if r.WarmupBadDayCutPct != nil {
+		record.WarmupBadDayCutPct = *r.WarmupBadDayCutPct
+	}
+	if r.WarmupMinUsePct != nil {
+		record.WarmupMinUsePct = *r.WarmupMinUsePct
+	}
+	if r.WarmupCap != nil {
+		limit := *r.WarmupCap
+		record.WarmupCap = &limit
+	}
+	if r.FeedbackSource != nil {
+		record.FeedbackSource = r.FeedbackSource
+	}
+	if r.BounceStopEnabled != nil {
+		value := *r.BounceStopEnabled
+		reason := ""
+		if r.BounceStopReason != nil {
+			reason = strings.TrimSpace(*r.BounceStopReason)
+		}
+		// Who, when and why are written when the word changes or a reason comes with it: a
+		// request that repeats the word as it stands changes nothing. A change with no
+		// reason clears the old one, which is not the new change's.
+		if existing == nil || existing.BounceStopEnabled == nil || *existing.BounceStopEnabled != value || reason != "" {
+			record.BounceStopEnabled = &value
+			by, at := updatedBy, now
+			record.BounceStopChangedBy, record.BounceStopChangedAt = &by, &at
+			record.BounceStopReason = nil
+			if reason != "" {
+				record.BounceStopReason = &reason
+			}
+		}
+	}
+	if r.BounceStopThresholdPct != nil {
+		record.BounceStopThresholdPct = *r.BounceStopThresholdPct
+	}
+	if r.WarmupEnabled != nil {
+		was := record.WarmupEnabled
+		record.WarmupEnabled = *r.WarmupEnabled
+		if record.WarmupEnabled && !was {
+			// Switching the warm-up on starts at day 1 and the start limit, unless the
+			// request names BOTH the day and the limit itself: that is how the live values
+			// are taken over at the switch, by an API key or a person. The day it is
+			// switched on is never judged: it only began.
+			record.WarmupCap = nil
+			// A hold left from before is cleared by switching on: the ramp begins free. A
+			// warmup_hold the same request names is applied below.
+			hold := false
+			record.WarmupHold = &hold
+			if r.WarmupDay != nil && r.WarmupCap != nil {
+				limit := *r.WarmupCap
+				record.WarmupCap = &limit
+			} else {
+				day := 1
+				record.WarmupDay = &day
+			}
+			start := now
+			record.WarmupStartDate = &start
+			status := SenderWarmupStatusWarming
+			if record.WarmupDay != nil && *record.WarmupDay >= SenderWarmupWarmFromDay {
+				status = SenderWarmupStatusWarm
+			}
+			record.WarmupStatus = &status
+		} else if !record.WarmupEnabled && was {
+			status := SenderWarmupStatusOff
+			record.WarmupStatus = &status
+		}
 	}
 	if r.WarmupDay != nil {
 		record.WarmupDay = r.WarmupDay
@@ -566,6 +842,37 @@ func (r *UpdateSenderDomainRequest) CheckWarmupTarget(record *SenderDomain) erro
 	return nil
 }
 
+// BounceStopAppliesUnder reports whether the 5% stop applies to the domain: when its own
+// bounce_stop_enabled is true, never when it is false (also if the workspace stops all sender
+// domains), and when it is null, or the domain has no record (a nil receiver), as the
+// workspace's scope says: all means it applies, listed means it does not.
+func (r *SenderDomain) BounceStopAppliesUnder(stopAll bool) bool {
+	if r == nil || r.BounceStopEnabled == nil {
+		return stopAll
+	}
+	return *r.BounceStopEnabled
+}
+
+// CheckBounceStopReason refuses the request that makes the 5% stop stop applying to a domain it
+// applied to unless it carries a reason (at least MinBounceStopReason characters, trimmed): the
+// switch-off is audited with its why. before is the record under the row's lock (nil for a domain
+// with no record, which follows the workspace), after the record the request makes of it. A
+// preview is asked before the person has typed a reason and is never refused here.
+func (r *UpdateSenderDomainRequest) CheckBounceStopReason(before, after *SenderDomain) error {
+	if r.BounceStopEnabled == nil || r.Preview {
+		return nil
+	}
+	if !before.BounceStopAppliesUnder(r.BounceStopScopeAll) || after.BounceStopAppliesUnder(r.BounceStopScopeAll) {
+		return nil
+	}
+	if r.BounceStopReason == nil || utf8.RuneCountInString(strings.TrimSpace(*r.BounceStopReason)) < MinBounceStopReason {
+		return NewValidationError(fmt.Sprintf(
+			"bounce_stop_reason is required (at least %d characters) to stop the 5%% stop applying to a domain it applied to: the reason is kept on its record",
+			MinBounceStopReason))
+	}
+	return nil
+}
+
 // stateHolderWords names, for the refusal a person gets, who holds each controller state and so
 // who lets it go.
 var stateHolderWords = map[string]string{
@@ -626,8 +933,9 @@ type SenderDomainRepository interface {
 	// runs everything up to the numbers, writes nothing, and answers the record the request
 	// would make.
 	Patch(ctx context.Context, workspaceID string, req *UpdateSenderDomainRequest, rules CancelOnReleaseRule, now time.Time, updatedBy string) (before, after *SenderDomain, release SenderDomainReleaseCounts, err error)
-	// DailyCaps returns the cap of every domain that has a record. A domain absent from
-	// the answer sends as it always did.
+	// DailyCaps returns the effective cap of every domain that has a record (the rounded
+	// warm-up limit while the warm-up is on, daily_cap when it is off), worked out in SQL.
+	// A domain absent from the answer sends as it always did.
 	DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error)
 	// PoolUsers returns every broadcast not yet finished and every automation not deleted
 	// that has a sender pool, with the ids of the senders in it.

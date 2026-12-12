@@ -391,6 +391,11 @@ type EmailQueueRepository interface {
 	// not part of it.
 	CountWaitingForIntegration(ctx context.Context, workspaceID string, integrationID string) (int64, error)
 
+	// CountWaitingByIntegration is that count for the given integrations of the workspace in one
+	// grouped query (an integration with nothing waiting is not a key). It is the `waiting` of
+	// workspaces.integrationHealth.
+	CountWaitingByIntegration(ctx context.Context, workspaceID string, integrationIDs []string) (map[string]int64, error)
+
 	// CancelExcluded cancels the queued emails of the players the rule blocks, over the whole
 	// queue and in one transaction, and answers the numbers (ReleasedWaiting stays empty). It is
 	// what a release that does not go through senderDomains.update does first.
