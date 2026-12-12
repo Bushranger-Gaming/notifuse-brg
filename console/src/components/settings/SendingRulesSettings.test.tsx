@@ -322,7 +322,15 @@ describe('SendingRulesSettings — reset to defaults', () => {
     expect(workspaceService.updateSendingRules).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await savedDocument()).toEqual(DEFAULT_SENDING_RULES)
+    // The page saves the rules it shows. The two of the 5% stop are not on it: the save leaves them
+    // out, and the server keeps what is stored.
+    const shown: Partial<SendingRules> = clone(DEFAULT_SENDING_RULES)
+    delete shown.bounce_stop_scope
+    delete shown.bounce_stop_skip_platforms
+    const saved = await savedDocument()
+    expect(saved).toEqual(shown)
+    expect(Object.keys(saved)).not.toContain('bounce_stop_scope')
+    expect(Object.keys(saved)).not.toContain('bounce_stop_skip_platforms')
   })
 
   it('drops the limits of a destination the defaults give none', async () => {

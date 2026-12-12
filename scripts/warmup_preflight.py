@@ -34,8 +34,10 @@ def check(view):
         return True, "sent nothing in three days: nothing to check yet"
     if view.get("feedback_missing"):
         return False, "sent mail and not one delivery event arrived"
+    if view.get("feedback_source") == "message_history":
+        return True, "read from our own failed sends (message_history), as someone chose"
     if not seen["reported"]:
-        return True, "read from %s, not from the delivery events" % view.get("feedback_source")
+        return False, "read from %s, which nothing fills" % view.get("feedback_source")
     sent, told = moment(seen["last_sent_at"]), moment(seen["last_event_at"])
     if sent - told > LATEST:
         return False, "delivery events stopped on %s, mail went out until %s" % tuple(

@@ -138,7 +138,8 @@ func (r *SenderWarmupRepository) IntegrationResults(ctx context.Context, workspa
 // feedbackSQL reads, for one domain, what the delivery events say of the messages it sent in
 // [$1, $2). An event is the day's its message was SENT on, however late it arrived, and belongs to
 // the domain of that message's own From address. Every count is of messages: one that was put off
-// eight times is one deferral. A soft bounce whose answer is a "not now" is a deferral too, unless
+// eight times is one deferral. Only messages that count as sent are read: an event about one that
+// did not go out is no news of the day's mail. A soft bounce whose answer is a "not now" is a deferral too, unless
 // the message hard bounced in the end (message_history holds that once).
 var feedbackSQL = `
 	SELECT
@@ -149,7 +150,7 @@ var feedbackSQL = `
 		COUNT(*)
 	FROM message_history mh
 	JOIN inbound_webhook_events e ON e.message_id = mh.id
-	WHERE mh.sent_at >= $1 AND mh.sent_at < $2 AND mh.channel = 'email'
+	WHERE mh.sent_at >= $1 AND mh.sent_at < $2 AND mh.channel = 'email' AND ` + messageWentOutSQL + `
 		AND e.type IN ('delivered', 'bounce', 'complaint', 'deferred')
 		AND ` + senderDomainOfSQL("mh.channel_options->>'from_address'") + ` = $3`
 

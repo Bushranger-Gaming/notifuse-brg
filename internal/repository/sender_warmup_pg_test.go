@@ -505,6 +505,8 @@ func TestWarmFeedbackIsReadFromTheDeliveryEvents(t *testing.T) {
 		rig.sends(name, 700, 0, yesterday)
 		rig.event(rig.sentMessage("other.example.org", yesterday), "delivered", "", yesterday)
 		rig.event(rig.sentMessage(name, yesterday.Add(-24*time.Hour)), "delivered", "", yesterday)
+		rig.insert(message{id: "never-left", from: from, sentAt: yesterday, failed: true})
+		rig.event("never-left", "delivered", "", yesterday)
 
 		rig.run(now)
 
