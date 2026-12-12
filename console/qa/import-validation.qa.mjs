@@ -260,6 +260,12 @@ async function newPage(browser, width) {
   return { context, page }
 }
 
+async function chooseListQa(page, ...labels) {
+  await page.getByTestId('list-select').locator('input').first().click()
+  for (const label of labels) await page.locator('.ant-select-item-option-content', { hasText: label }).first().click()
+  await page.keyboard.press('Escape')
+}
+
 function csv(rows, name = 'cold-batch-dec.csv') {
   return { name, mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) }
 }
@@ -1121,6 +1127,115 @@ async function main() {
         await importIcons.first().click()
         await page.waitForSelector('[data-testid=new-import-page]', { timeout: 20000 })
         check('the Import button of a list opens the start page with that list chosen', /\/contacts\/import\/new\?list=/.test(page.url()) && (await page.locator('.ant-drawer-open').count()) === 0, page.url())
+        await context.close()
+      }
+    }
+
+
+    // ===========================================================================================
+    // The two imports Adrian made on 12 December: the file without checks and without a list, then the same file as a cold
+    // import into a list, with "Skip them" left as it is. Every text on the way is read; then "Update them", after which
+    // the list holds the people. Made-up yahoo.com addresses (their checks are off, so they are added without a checker).
+    // ===========================================================================================
+    if (!ONLY || ONLY === 'archive') {
+      await ensureList('qadeposits', 'Deposits 5000-5050')
+      const N = 30
+      const file = (name) => csv(['email,first_name,language', ...Array.from({ length: N }, (_, i) => `qa+adr${String(i + 1).padStart(4, '0')}@yahoo.com,Adr${i + 1},English`)], name)
+      const known = Array.from({ length: N }, (_, i) => `qa+adr${String(i + 1).padStart(4, '0')}@yahoo.com`)
+      const inList = async () => {
+        let count = 0
+        let cursor = ''
+        for (let i = 0; i < 10; i++) {
+          const answer = await api('GET', `/api/contacts.list?workspace_id=${WS}&list_id=qadeposits&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+          count += (answer.contacts || []).filter((c) => c.email.startsWith('qa+adr')).length
+          cursor = answer.next_cursor || ''
+          if (!cursor) break
+        }
+        return count
+      }
+      const settle = async (jobId) => {
+        let job
+        for (let i = 0; i < 120; i++) {
+          job = (await api('GET', `/api/emailValidation.job?workspace_id=${WS}&job_id=${jobId}`)).job
+          if (['finished', 'failed', 'cancelled'].includes(job.state)) break
+          await sleep(1500)
+        }
+        return job
+      }
+      for (const width of [1440, 390]) {
+        // A fresh set of made-up people for each width: the prefix changes with the width.
+        const prefix = `adr${width}`
+        const rows = Array.from({ length: N }, (_, i) => `qa+${prefix}${String(i + 1).padStart(4, '0')}@yahoo.com,Adr${i + 1},English`)
+        const upload = (name) => csv(['email,first_name,language', ...rows], name)
+        const addresses = rows.map((row) => row.split(',')[0])
+        const { context, page } = await newPage(browser, width)
+
+        // 1. Warm, no list: the confirmation says it, in one dialog.
+        await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+        await page.setInputFiles('input[type=file]', upload(`deposits-${prefix}.csv`))
+        await page.waitForSelector('[data-testid=file-chosen]')
+        check(`[${width}] Cold (verified) is chosen to begin with`, await page.getByTestId('mode-cold').locator('input[type=radio]').isChecked())
+        await page.getByTestId('mode-warm').click()
+        await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled)
+        await page.getByTestId('start-import').click()
+        const dialog = page.locator('.ant-modal-confirm')
+        await dialog.waitFor({ timeout: 20000 })
+        const said = await dialog.innerText()
+        check(`[${width}] a warm import into no list asks first, in one dialog, and says nobody is checked and no list is chosen`, (await dialog.count()) === 1 && said.includes('Start this import?') && said.includes('These people are added without checking their mailboxes.') && said.includes("No list is chosen. Flows that start from a list won't email these people."), said.replace(/\s+/g, ' ').slice(0, 260))
+        await shot(page, '80-warm-no-list-confirmation', width, { settle: 400 })
+        await dialog.getByRole('button', { name: 'Start import' }).click()
+        await page.waitForSelector('.ant-drawer-open', { timeout: 20000 })
+        await page.waitForSelector('text=Upload Complete', { timeout: 60000 })
+        const stored = await raw('GET', `/api/contacts.getByEmail?workspace_id=${WS}&email=${encodeURIComponent(addresses[0])}`)
+        check(`[${width}] the warm import added the people to the CRM, into no list`, stored.status === 200 && (stored.json.contact?.contact_lists || []).length === 0, `${stored.status}`)
+        check(`[${width}] a language written out is stored as its code`, stored.json.contact?.language === 'en', String(stored.json.contact?.language))
+        await page.keyboard.press('Escape')
+
+        // 2. A cold import of the same people into a list that skips them: a job that added nobody, and its page says so.
+        const answer = await api('POST', '/api/contacts.import', {
+          workspace_id: WS, email_check: 'verified', verified_name: `skipped-${prefix}.csv`, subscribe_to_lists: ['qadeposits'], existing_contacts: 'skip',
+          contacts: [...addresses.map((email) => ({ email })), { email: 'not-an-address-1' }, { email: 'not-an-address-2' }]
+        })
+        const skippedId = answer.verified?.job_id || answer.job_id
+        const skippedJob = await settle(skippedId)
+        check(`[${width}] the cold import that skips everybody known finishes having added nobody`, skippedJob.state === 'finished' && (skippedJob.counts.inserted ?? 0) === 0 && (skippedJob.counts.already_in_crm ?? 0) === N, JSON.stringify(skippedJob.counts))
+        await open(page, `${BASE}/console/workspace/${WS}/contacts/import/jobs/${skippedId}`, '[data-testid=job-page]')
+        await page.waitForSelector('[data-testid=notice-nobody-added]', { timeout: 20000 })
+        const nobody = await page.getByTestId('notice-nobody-added').innerText()
+        check(`[${width}] the page of that import says why, from its own counts, biggest reason first, and what to do`, nobody.includes('Nobody was added.') && nobody.includes(`${N} people were already in the CRM and were skipped, 2 addresses were rejected.`) && nobody.includes('To check them and add them to the list, import the file again and choose Update them.'), nobody.replace(/\s+/g, ' '))
+        await shot(page, '81-nobody-was-added', width, { settle: 500 })
+        const noListAnswer = await api('POST', '/api/contacts.import', { workspace_id: WS, email_check: 'verified', verified_name: `skipped-nolist-${prefix}.csv`, existing_contacts: 'skip', contacts: addresses.map((email) => ({ email })) })
+        const noListId = noListAnswer.verified?.job_id || noListAnswer.job_id
+        await settle(noListId)
+        await open(page, `${BASE}/console/workspace/${WS}/contacts/import/jobs/${noListId}`, '[data-testid=job-page]')
+        await page.waitForSelector('[data-testid=notice-nobody-added]', { timeout: 20000 })
+        const noList = await page.getByTestId('notice-nobody-added').innerText()
+        check(`[${width}] an import into no list says it without the words about the list`, noList.includes('To check them, import the file again and choose Update them.') && !noList.includes('to the list'), noList.replace(/\s+/g, ' '))
+
+        // 3. The same file as a cold import into the list, with Skip them as it is: the page says so where the choice is made.
+        await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+        await page.setInputFiles('input[type=file]', upload(`deposits-${prefix}-again.csv`))
+        await page.waitForSelector('[data-testid=this-import]', { timeout: 30000 })
+        await chooseListQa(page, 'Deposits 5000-5050')
+        await page.waitForSelector('[data-testid=existing-skipped]', { timeout: 20000 })
+        const skippedText = await page.getByTestId('existing-skipped').innerText()
+        check(`[${width}] the cold import into a list says where the choice is made that they are skipped and will not get into the list`, skippedText.includes(`${N} of ${N} people are already in the CRM.`) && skippedText.includes("They are skipped and won't get into Deposits 5000-5050. Choose Update them to check them and add them to the list."), skippedText.replace(/\s+/g, ' '))
+        check(`[${width}] and Start says nobody is left to import`, (await page.getByTestId('start-import').isDisabled()) && (await page.getByTestId('start-hint').innerText()).includes('Nobody is left to import.'), (await page.getByTestId('start-hint').innerText()).replace(/\s+/g, ' ').slice(0, 160))
+        await shot(page, '82-skipped-notice', width, { settle: 400 })
+
+        // 4. "Update them" there: the choice switches, the server counts again, the import starts, and the list holds the people.
+        await page.getByTestId('existing-skipped-update').click()
+        await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled, null, { timeout: 30000 })
+        check(`[${width}] Update them switches the choice right there`, await page.getByTestId('existing-update').locator('input[type=radio]').isChecked() && (await page.getByTestId('existing-skipped').count()) === 0)
+        const before = await inList()
+        await page.getByTestId('start-import').click()
+        const confirm = page.locator('.ant-modal-confirm')
+        if (await confirm.waitFor({ timeout: 4000 }).then(() => true, () => false)) await confirm.getByRole('button', { name: 'Start import' }).click()
+        await page.waitForURL(/\/contacts\/import\/jobs\//, { timeout: 60000 })
+        const updateJob = await settle(page.url().split('/jobs/')[1])
+        const after = await inList()
+        check(`[${width}] after Update them the list holds the ${N} people (made-up yahoo.com addresses, added without a checker)`, updateJob.state === 'finished' && after - before === N, `${before} -> ${after}; ${JSON.stringify(updateJob.counts)}`)
+        await shot(page, '83-after-update-them', width, { settle: 500 })
         await context.close()
       }
     }
