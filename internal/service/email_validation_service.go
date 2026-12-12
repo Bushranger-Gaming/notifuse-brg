@@ -280,7 +280,8 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	for {
 		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
 			Now: s.now(), Lane: domain.EmailValidationLanePort25,
-			Group: domain.EmailValidationGroupOf(s.testAddress, nil), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
+			// A person waits for this answer: a provider asked less than once a minute does not hold it.
+			Group: settings2.ControlPaceGroup(domain.EmailValidationGroupOf(s.testAddress, nil)), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
 			Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), DailyCap: settings2.DailyCap, Token: token,
 		})
 		if err != nil {
@@ -788,7 +789,7 @@ func (s *EmailValidationService) validatorView(ctx context.Context, vc *validati
 	if err != nil {
 		return nil, err
 	}
-	pace, err := s.repo.PaceSnapshot(ctx, vc.workspace.ID, now)
+	pace, err := s.repo.PaceSnapshot(ctx, vc.workspace.ID, now, vc.settings.GroupWindows())
 	if err != nil {
 		return nil, err
 	}
@@ -858,6 +859,16 @@ func (v *validatorView) paceOf(group string) int {
 	return v.vc.settings.GroupPaceOf(group)
 }
 
+// windowOf is the rolling window paceOf counts in.
+func (v *validatorView) windowOf(group string) time.Duration {
+	return v.vc.settings.GroupWindowOf(group)
+}
+
+// timeFor is how long n checks of the group take at its pace (which must not be 0).
+func (v *validatorView) timeFor(group string, n int) time.Duration {
+	return time.Duration(n) * v.windowOf(group) / time.Duration(v.paceOf(group))
+}
+
 // nextStart is the earliest a probe of the job's own pending groups may start: the lane's lease,
 // the port-25 ceiling and the groups' own windows all push it back.
 func (v *validatorView) nextStart(pending map[string]int) time.Time {
@@ -888,7 +899,7 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 			continue
 		}
 		if oldest, ok := v.pace.OldestStartAt[group]; ok {
-			if open := oldest.Add(time.Minute); open.After(t) {
+			if open := oldest.Add(v.windowOf(group)); open.After(t) {
 				t = open
 			}
 		}
@@ -924,7 +935,7 @@ func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time 
 		if pace <= 0 {
 			continue // never asked: the rules stage decides these without a probe
 		}
-		groupFinish := start.Add(time.Duration(n) * time.Minute / time.Duration(pace))
+		groupFinish := start.Add(v.timeFor(group, n))
 		if groupFinish.After(finish) {
 			finish = groupFinish
 		}
@@ -966,16 +977,16 @@ func (v *validatorView) spreadTime(n int, pending map[string]int, ahead int) tim
 	for _, count := range pending {
 		total += count
 	}
-	rate := 0
+	rate := 0.0 // checks a minute
 	for _, group := range domain.EmailValidationGroupsInOrder {
 		if pace := v.paceOf(group); pace > 0 && (pending[group] > 0 || total == 0) {
-			rate += pace
+			rate += float64(pace) / v.windowOf(group).Minutes()
 		}
 	}
 	if rate <= 0 {
 		rate = domain.EmailValidationDefaultGroupPacePerMinute
 	}
-	return time.Duration(n) * time.Minute / time.Duration(rate)
+	return time.Duration(float64(n) / rate * float64(time.Minute))
 }
 
 // checkable is the part of a count per provider group that needs a mailbox check: the groups whose
@@ -1079,12 +1090,17 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		RowsAhead:       ahead,
 		SecondsPerProbe: int(time.Minute / domain.EmailValidationPort25LanePerMinute / time.Second),
 		PacePerGroup:    map[string]int{},
-		PendingByGroup:  shown,
-		NoCheck:         noCheck,
-		Groups:          map[string]domain.EmailValidationGroupETA{},
+
+		SecondsBetweenChecks: map[string]int{},
+		PendingByGroup:       shown,
+		NoCheck:              noCheck,
+		Groups:               map[string]domain.EmailValidationGroupETA{},
 	}
 	for _, group := range domain.EmailValidationGroupsInOrder {
 		eta.PacePerGroup[group] = v.paceOf(group)
+		if window := v.windowOf(group); window > time.Minute && v.paceOf(group) > 0 {
+			eta.SecondsBetweenChecks[group] = int(window / time.Second)
+		}
 	}
 	resets := v.vc.nextMidnight(v.now)
 	eta.CapResetsAt = &resets
@@ -1198,7 +1214,7 @@ func (v *validatorView) groupFinish(group string, n, ahead, need int, start time
 	if ahead > 0 && need > 0 {
 		rows += ahead * n / need
 	}
-	finish := start.Add(time.Duration(rows) * time.Minute / time.Duration(pace))
+	finish := start.Add(v.timeFor(group, rows))
 	return &finish
 }
 
