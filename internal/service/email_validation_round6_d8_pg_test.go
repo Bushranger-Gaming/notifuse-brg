@@ -146,6 +146,14 @@ func (c *d8Checker) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(local, "noanswer"):
 		mark("noanswer")
 		w.WriteHeader(524)
+	case strings.HasPrefix(local, "page"):
+		// The provider showed the probe's browser a page it has no rule for (D18): its headless
+		// trouble, the recorded shape of a HeadlessError. Only Microsoft's addresses are asked by the browser.
+		mark("page")
+		_, _ = w.Write(c.reply("unknown", "Headless", func(v map[string]any) {
+			v["debug"].(map[string]any)["smtp"].(map[string]any)["error"] = map[string]any{"type": "HeadlessError"}
+			v["smtp"].(map[string]any)["can_connect_smtp"] = false
+		}))
 	case strings.HasPrefix(local, "fault"):
 		// The checker fails on this one address every time and answers every other (D11).
 		mark("fault")
@@ -250,7 +258,7 @@ func runD8(t *testing.T, seed int64) {
 	kinds := []struct {
 		name string
 		w    int
-	}{{"safe", 52}, {"risky", 12}, {"invalid", 8}, {"unknown", 4}, {"noanswer", 2}, {"fault", 2}, {"rate", 3}, {"slow", 2}, {"skipped", 2}, {"known", 5}, {"supp", 4}, {"dup", 4}, {"bad", 2}}
+	}{{"safe", 52}, {"risky", 12}, {"invalid", 8}, {"unknown", 4}, {"noanswer", 2}, {"fault", 2}, {"page", 2}, {"rate", 3}, {"slow", 2}, {"skipped", 2}, {"known", 5}, {"supp", 4}, {"dup", 4}, {"bad", 2}}
 
 	// The file: 1,000 rows. A repeat is a copy of an earlier address of the file.
 	const fileRows = 1000
@@ -279,6 +287,9 @@ func runD8(t *testing.T, seed int64) {
 	for i := 0; len(file) < fileRows-tailRows; i++ {
 		kind := d8Pick(rng, kinds)
 		group := d8Pick(rng, groups)
+		if kind == "page" {
+			group = domain.EmailValidationGroupMicrosoft // only the browser lane meets a page it does not know
+		}
 		if kind == "dup" {
 			if len(rows) == 0 {
 				continue
@@ -448,7 +459,7 @@ func runD8(t *testing.T, seed int64) {
 		case "invalid":
 			assert.Equal(t, domain.EmailValidationRowRejected, state, "invalid")
 			assert.Equal(t, domain.EmailValidationReasonInvalid, code)
-		case "unknown", "noanswer", "skipped", "fault":
+		case "unknown", "noanswer", "skipped", "fault", "page":
 			assert.Equal(t, 2, attempts, "%s: the try and the one retry, no more", r.kind)
 			if rejectGroups[r.group] {
 				assert.Equal(t, domain.EmailValidationRowRejected, state, "%s in %s", r.kind, r.group)
@@ -562,7 +573,7 @@ func runD8(t *testing.T, seed int64) {
 			want = 1
 		case "invalid", "tail":
 			want = 1 + doubts
-		case "unknown", "noanswer", "skipped", "fault":
+		case "unknown", "noanswer", "skipped", "fault", "page":
 			want = 2
 		}
 		at := byAddress[r.email]
