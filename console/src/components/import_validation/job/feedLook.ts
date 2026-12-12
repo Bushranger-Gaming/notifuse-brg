@@ -57,6 +57,7 @@ export function useStageLabel() {
   const { t } = useLingui()
   return (row: EmailValidationRow): string => {
     if (feedTone(row) === 'delivered') return t`Delivery history`
+    if (row.detail === 'recent_check') return t`Earlier check`
     if (row.stage === 'probe') return t`Mailbox check`
     if (row.stage === 'rules') return t`Free rules`
     return NO_DATA

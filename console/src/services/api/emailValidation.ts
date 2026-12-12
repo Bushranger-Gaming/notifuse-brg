@@ -165,6 +165,8 @@ export interface EmailValidationJob {
   counts: EmailValidationJobCounts
   /** Rejected rows by reason code. */
   rejects: Record<string, number>
+  /** People of the CRM whose mailbox was checked less than 30 days ago: not asked again, and counted in passed or rejected. */
+  checked_recently?: number
   eta?: EmailValidationJobEta
 }
 

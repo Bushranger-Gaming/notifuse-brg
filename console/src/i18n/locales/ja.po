@@ -21771,3 +21771,11 @@ msgstr "メールサーバーがすべてのアドレスを受け付けるため
 #: src/components/contacts/emailCheckLabels.ts
 msgid "mailbox is switched off"
 msgstr "メールボックスは停止されています"
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
+msgstr "30日以内に確認済み: {0, plural, other {#人は再確認していません。}}以前の回答が有効です。"
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Earlier check"
+msgstr "以前の確認"

@@ -89,6 +89,9 @@ type VerifiedRow struct {
 	// Result is safe, risky or delivered; ReasonCode the caveat of a risky one.
 	Result     string
 	ReasonCode string
+	// CheckOnRecord: the row passed on the mailbox check its contact carries already. That one
+	// stays as it is, with its own date.
+	CheckOnRecord bool
 }
 
 // VerifiedImportOutcome is what an ImportVerified call did, by address.
@@ -130,6 +133,10 @@ func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspa
 			outcome.Failed[contact.Email] = fmt.Sprintf("the contact could not be written: %v", err)
 			continue
 		}
+		contacts = append(contacts, contact)
+		if row.CheckOnRecord {
+			continue
+		}
 		result := addresscheck.Result{Email: contact.Email, Status: addresscheck.StatusValid, Source: domain.EmailCheckSourceSMTPProbe}
 		switch row.Result {
 		case domain.EmailValidationResultRisky:
@@ -143,7 +150,6 @@ func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspa
 			result.Status = addresscheck.StatusUnchecked
 			result.ReasonCode = row.ReasonCode
 		}
-		contacts = append(contacts, contact)
 		checks = append(checks, emailCheckWrite(result, at))
 	}
 	written, err := s.repo.WriteVerifiedContacts(ctx, tx, domain.VerifiedContactsWrite{

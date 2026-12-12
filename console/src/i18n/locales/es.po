@@ -21771,3 +21771,11 @@ msgstr "el servidor de correo acepta todas las direcciones, así que no es segur
 #: src/components/contacts/emailCheckLabels.ts
 msgid "mailbox is switched off"
 msgstr "el buzón está desactivado"
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
+msgstr "Comprobados hace menos de 30 días: {0, plural, one {no se volvió a preguntar por # persona.} other {no se volvió a preguntar por # personas.}} Cuenta la respuesta anterior."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Earlier check"
+msgstr "Comprobación anterior"

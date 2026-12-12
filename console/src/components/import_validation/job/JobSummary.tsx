@@ -220,6 +220,15 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
       })} They unsubscribed, complained or bounced, and were refused before any check.`
     ])
   }
+  if ((job.checked_recently ?? 0) > 0) {
+    notes.push([
+      'checked-recently',
+      t`Checked less than 30 days ago: ${plural(job.checked_recently ?? 0, {
+        one: '# person was not asked again.',
+        other: '# people were not asked again.'
+      })} The earlier answer counts.`
+    ])
+  }
   const columns = COLUMNS[Math.min(7, Math.max(4, stats.length))]
 
   // What the server expects, and only that: where it gives no time, none is shown.

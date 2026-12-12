@@ -234,6 +234,14 @@ const (
 	EmailValidationReasonInvalidContact = "invalid_contact"
 )
 
+// EmailValidationRecentCheck is how long a mailbox check on record answers for an upload: a person
+// of the CRM whose mailbox was asked less than this ago is not asked again, and passes or is
+// rejected with that answer.
+const EmailValidationRecentCheck = 30 * 24 * time.Hour
+
+// EmailValidationDetailRecentCheck is the detail of a row decided by such an answer.
+const EmailValidationDetailRecentCheck = "recent_check"
+
 // What the contact's email_check_source says about a probed address.
 const EmailCheckSourceSMTPProbe = "smtp_probe"
 
@@ -299,6 +307,8 @@ type EmailValidationJob struct {
 	RejectReasons map[string]int
 	// KeptStricter is how many existing contacts kept a stricter protection than their row had.
 	KeptStricter int
+	// CheckedRecently is how many people were decided by a mailbox check already on record.
+	CheckedRecently int
 	// PendingGroups is the job's undecided addresses (staged, waiting, retry) per provider group.
 	PendingGroups map[string]int
 	// ExistingContacts is what an upload does with an address that is already a contact: "skip"
@@ -439,8 +449,12 @@ type EmailValidationJobView struct {
 	Rejects map[string]int `json:"rejects"`
 	// KeptStricter is how many people already in the CRM kept a stricter protection (self-excluded,
 	// account disabled, no marketing) than the file carried. They are inserted like the others.
-	KeptStricter int                 `json:"kept_stricter"`
-	ETA          *EmailValidationETA `json:"eta,omitempty"`
+	KeptStricter int `json:"kept_stricter"`
+	// CheckedRecently is how many people already in the CRM were not asked again, because their
+	// mailbox was checked less than 30 days ago: they passed or were rejected with that answer, and
+	// are counted there too.
+	CheckedRecently int                 `json:"checked_recently"`
+	ETA             *EmailValidationETA `json:"eta,omitempty"`
 }
 
 // EmailValidationValidatorSummary is the part of the validator's status a job poll carries.
@@ -894,6 +908,8 @@ type EmailValidationClaimedRow struct {
 	LastError string
 	// CheckedAt is when the row was decided last (nil if never): the moment an approved row passed.
 	CheckedAt *time.Time
+	// Detail is what the row was decided on (the probe's sub-reasons, or recent_check).
+	Detail string
 }
 
 // Outcomes of the insert of an approved row, other than "written".
@@ -1122,6 +1138,11 @@ type EmailValidationRepository interface {
 	// GroupAnswerWindow is the group's last real answers (safe, risky, invalid): how many and
 	// how many of them were invalid - the share brake reads.
 	GroupAnswerWindow(ctx context.Context, workspaceID, group string, window int) (answers, invalid int, err error)
+
+	// RecentMailboxChecks answers, for the given addresses (lower-cased), the mailbox checks their
+	// contacts carry since the moment: valid, risky or invalid, never one without an answer, what
+	// the rules of an import said, or a check whose address an owner has unblocked since.
+	RecentMailboxChecks(ctx context.Context, workspaceID string, emails []string, since time.Time) (map[string]EmailCheckWrite, error)
 	// SetBlocked records the fault that stops the worker; a successful Test connection clears it.
 	SetBlocked(ctx context.Context, workspaceID, reason string, at time.Time) error
 	// RecordCanary writes what the control inbox answered and when.

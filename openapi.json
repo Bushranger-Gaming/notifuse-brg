@@ -16978,7 +16978,7 @@
           },
           "detail": {
             "type": "string",
-            "description": "The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)"
+            "description": "The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable), or recent_check: decided on a mailbox check less than 30 days old, which the contact already had"
           },
           "suggestion": {
             "type": "string"
@@ -17145,6 +17145,10 @@
             "additionalProperties": {
               "type": "integer"
             }
+          },
+          "checked_recently": {
+            "type": "integer",
+            "description": "People already in the CRM whose mailbox was checked less than 30 days ago: not asked again, and passed or rejected with that answer. They are counted there too."
           },
           "eta": {
             "type": "object",
