@@ -12,6 +12,7 @@ import type {
   SenderHistoryDay,
   WarmupStep
 } from '../../services/api/senderDomains'
+import type { WorkspaceMember } from '../../services/api/workspace'
 
 i18n.loadAndActivate({ locale: 'en', messages: {} })
 
