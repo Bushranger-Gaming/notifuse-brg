@@ -22278,3 +22278,11 @@ msgstr "{left, plural, one {# list still says bounced, because nothing shows wha
 #: src/components/contacts/EmailCheck.tsx
 msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
 msgstr "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Blocked by hand: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Someone blocked this address on purpose. Lift it only if that block was a mistake."

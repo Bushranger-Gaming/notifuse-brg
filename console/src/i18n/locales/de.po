@@ -22278,3 +22278,11 @@ msgstr "{left, plural, one {# Liste steht weiter auf „zurückgewiesen“, weil
 #: src/components/contacts/EmailCheck.tsx
 msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
 msgstr "Die Adresse bekommt wieder E-Mails, auf den Listen, die wegen der Zurückweisung geschlossen wurden. Eine Abmeldung oder Beschwerde bleibt bestehen. Schreiben Sie den Grund dazu, damit die nächste Person ihn sieht."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Von Hand gesperrt: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Jemand hat diese Adresse absichtlich gesperrt. Heben Sie die Sperre nur auf, wenn sie ein Fehler war."

@@ -22278,3 +22278,11 @@ msgstr "{left, plural, one {# llista continua com a rebotada, perquè res no diu
 #: src/components/contacts/EmailCheck.tsx
 msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
 msgstr "L'adreça tornarà a rebre correus a les llistes que es van tancar perquè va rebotar. Una baixa o una queixa es manté. Digues per què, perquè la persona següent ho pugui veure."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Bloquejada a mà: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Algú ha bloquejat aquesta adreça a propòsit. Aixeca el bloqueig només si ha estat un error."

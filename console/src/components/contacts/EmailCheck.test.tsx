@@ -148,6 +148,62 @@ describe('EmailCheckPanel', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows a block set by hand with its source, and sends that source', async () => {
+    lift.mockRejectedValueOnce(
+      new ApiError('This address was blocked by hand (manual-owner). Name that source to lift it.', 409, {
+        error: 'This address was blocked by hand (manual-owner). Name that source to lift it.',
+        source: 'manual-owner',
+        by_hand: true
+      })
+    )
+    lift.mockResolvedValueOnce({ success: true })
+    const onLifted = renderPanel(contact({ email_check_status: 'invalid', email_check_reason: 'suppressed_bounced' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lift suppression' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(screen.queryByTestId('email-check-hand-source')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Reason'), 'it was a mistake')
+    const okButton = () => Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Lift suppression')!
+    await userEvent.click(okButton())
+
+    // The first try names no source and changed nothing; the dialog stays open and says who blocked it
+    await waitFor(() => expect(screen.getByTestId('email-check-hand-source')).toHaveTextContent('Blocked by hand: manual-owner'))
+    expect(lift).toHaveBeenCalledTimes(1)
+    expect(lift.mock.calls[0][0]).toEqual({ workspace_id: 'ws1', email: 'sam@example.com', reason: 'it was a mistake' })
+    expect(onLifted).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    await userEvent.click(okButton())
+    await waitFor(() => expect(lift).toHaveBeenCalledTimes(2))
+    expect(lift.mock.calls[1][0]).toEqual({
+      workspace_id: 'ws1',
+      email: 'sam@example.com',
+      reason: 'it was a mistake',
+      source: 'manual-owner'
+    })
+    await waitFor(() => expect(onLifted).toHaveBeenCalledTimes(1))
+  })
+
+  it('sends no source for a block that was not set by hand, and says a refusal that is not about one', async () => {
+    lift.mockRejectedValueOnce(
+      new ApiError('The block on this address has the source "bounce_sync", not the one named. Nothing was lifted.', 409, {
+        error: 'The block on this address has the source "bounce_sync", not the one named. Nothing was lifted.',
+        source: 'bounce_sync',
+        by_hand: false
+      })
+    )
+    renderPanel(contact({ email_check_status: 'invalid', email_check_reason: 'suppressed_bounced' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lift suppression' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(screen.getByLabelText('Reason'), 'x')
+    await userEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Lift suppression')!)
+
+    await waitFor(() => expect(lift).toHaveBeenCalledTimes(1))
+    expect(lift.mock.calls[0][0]).not.toHaveProperty('source')
+    expect(screen.queryByTestId('email-check-hand-source')).not.toBeInTheDocument()
+  })
+
   it('says so when there was nothing to lift', async () => {
     lift.mockRejectedValue(new ApiError('This address has no suppression', 404, null))
     const onLifted = renderPanel(

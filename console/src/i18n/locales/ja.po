@@ -22278,3 +22278,11 @@ msgstr "{left, plural, other {以前の状態がわからないため、#件の�
 #: src/components/contacts/EmailCheck.tsx
 msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
 msgstr "バウンスで閉じられたリストで、このアドレスに再びメールが送られます。配信停止や苦情はそのままです。次の人のために理由を書いてください。"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "手動でブロック: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "このアドレスは誰かが意図的にブロックしました。誤りだった場合のみ解除してください。"
