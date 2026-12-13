@@ -330,6 +330,21 @@ func TestDecideSend_AFactThatCannotBeReadIsUnknown(t *testing.T) {
 	})
 }
 
+// A sender domain the facts do not hold has no daily limit, but every domain has an unchecked share: a
+// marked email of it waits, because nobody counted its sends. Other emails go.
+func TestDecideSend_TheUncheckedShareOfADomainNobodyCounted(t *testing.T) {
+	facts := openFacts()
+	facts.Domains = Got(map[string]DomainFacts{})
+	q := decisionQuestion(ScopeEmail)
+	assert.Equal(t, []Wait{{Code: SendCodeUnknown, Detail: "could not be read: the sends of the unchecked share"}}, DecideSend(facts, q))
+	q.UncheckedFirst = false
+	assert.Empty(t, DecideSend(facts, q))
+	q.UncheckedFirst = true
+	q.SenderDomain = ""
+	facts.Lanes[LaneKey{Integration: decisionIntegration, Group: DestinationGroupGmail}] = LaneFacts{}
+	assert.Empty(t, DecideSend(facts, q), "an email with no sender domain has no share")
+}
+
 // A domain with no record, or none of its own limits, is not held: the question is about facts, and none says no.
 func TestDecideSend_ADomainWithNothingAgainstIt(t *testing.T) {
 	facts, q := openFacts(), decisionQuestion(ScopeEmail)

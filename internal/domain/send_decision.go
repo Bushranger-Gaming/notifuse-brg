@@ -163,8 +163,8 @@ type SendFacts struct {
 	Night Read[NightFacts]
 	// Records is the sender domain records.
 	Records Read[SenderRecordsFacts]
-	// Domains are the sender domains' buckets; a domain not in it has no limit. The read of the
-	// daily limits as a whole can fail too.
+	// Domains are the sender domains' buckets; a domain not in it has no daily limit and no window (its
+	// unchecked share is unknown then). The read of the daily limits as a whole can fail too.
 	Domains Read[map[string]DomainFacts]
 	// Integrations by id; one not in it is unknown.
 	Integrations map[string]IntegrationFacts
@@ -449,11 +449,14 @@ func (d *decision) providerShareFull() {
 // uncheckedShareFull holds a marked email (a first email to somebody without a good check) when the
 // domain's share of its day for them has no place left.
 func (d *decision) uncheckedShareFull() {
-	if !d.q.UncheckedFirst {
+	if !d.q.UncheckedFirst || d.q.SenderDomain == "" {
 		return
 	}
+	// Every sender domain has this share, also one with no limit and no record: one the facts do not
+	// hold is not one without a share, its sends were not counted.
 	known, ok := d.domainFacts()
 	if !ok {
+		d.cannotRead("the sends of the unchecked share")
 		return
 	}
 	if !known.Unchecked.OK {
