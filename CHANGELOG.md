@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [61.3] - unreleased
+
+- **Fix**: The plain-text part of an SMTP email opens with a name or a sentence, never with a long tracked address. A linked picture at the top (the logo) gives its alt text alone, one further down its alt text and the address, and one without an alt text nothing: the same place is nearly always linked in words as well. A link whose words end a sentence is followed by its address without a colon.
+
 ## [61.2] - unreleased
 
 - **Fix**: A warm-up that somebody holds (`warmup_hold`) no longer promises growth. `senderDomains.list` answers today's limit as `tomorrows_cap_if_clean` while it is held, and the new `tomorrows_cap_without_hold` says what a clean day would have brought; the sender's page says both. When the limits change is as before.
