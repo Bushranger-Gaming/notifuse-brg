@@ -300,7 +300,7 @@ func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceI
 	case w.mailGoodAnswer(vc.settings, gate, email, res):
 		w.mailConfirm(ctx, workspaceID, asked)
 		return false, nil
-	case res.Outcome == reacher.OutcomeInvalid && res.ProberTrouble == "" && !res.Skipped():
+	case res.Outcome == reacher.OutcomeInvalid && res.ProberTrouble == "" && !res.Skipped(), mailRefusalInDisguise(res):
 		return true, nil
 	case res.Outcome == reacher.OutcomeUnknown:
 		if vc.settings.SpecialAnswerShaped(res.ErrorText) {
@@ -325,14 +325,26 @@ const (
 	mailAnswered
 )
 
-// mailGoodAnswer says whether an answer of the mail-server lane shows that Microsoft's server still answers us:
-// safe or risky, or the special answer - which counts only while it is read as "exists" (the setting is on, the
-// address is of "others", the made-up control is good and fresh), as for a person.
+// mailGoodAnswer says whether an answer of the mail-server lane shows that Microsoft's server still answers us: "safe", or the
+// special answer, which counts only while it is read as "exists" (the setting is on, the address is of "others", the
+// made-up control is good and fresh), as for a person. "Risky" never does: Microsoft's server also says "risky" for a made-up
+// or a dead address (it accepts everything for a moment now and then: catch-all), and for a role name it refused.
 func (w *EmailValidationWorker) mailGoodAnswer(settings *domain.EmailValidationSettings, gate domain.EmailValidationGate, email string, res reacher.Result) bool {
-	if res.Outcome == reacher.OutcomeSafe || res.Outcome == reacher.OutcomeRisky {
+	if res.Outcome == reacher.OutcomeSafe {
 		return res.ProberTrouble == ""
 	}
 	return w.specialAnswerReads(settings, gate, email, res)
+}
+
+// mailRefusalInDisguise says an answer "risky" of the mail-server lane is a refusal of the address that Reacher calls
+// risky: it looks at a role name (info@, support@) before it looks at whether the address is deliverable, so a role name
+// that Microsoft refused comes back "risky" with is_deliverable false. Without a catch-all server and without a full
+// inbox (the other two things that make "risky" while not deliverable) nothing else is left, and it is handled exactly
+// like "invalid" (mailInvalid): nobody is let through on it and nobody is rejected on it. Other lanes keep such an answer
+// as it is: passed as risky, with the reason "role".
+func mailRefusalInDisguise(res reacher.Result) bool {
+	return res.Outcome == reacher.OutcomeRisky && res.ProberTrouble == "" && !res.Skipped() && !res.Deliverable &&
+		!hasSubReason(res, reacher.SubCatchAll) && !hasSubReason(res, reacher.SubFullInbox)
 }
 
 // specialAnswerReads says whether this answer is Microsoft's special answer and is to be read as "exists": the method

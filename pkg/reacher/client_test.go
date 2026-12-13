@@ -515,3 +515,37 @@ func TestParseResult_CarriesTheTextOfTheServersError(t *testing.T) {
 		}
 	}
 }
+
+// smtp.is_deliverable is read as Deliverable. Reacher says "risky" for a role name before it looks at it, so a refused
+// role name is risky with Deliverable false, and one that was taken is risky with Deliverable true.
+func TestParseResult_ReadsIsDeliverable(t *testing.T) {
+	safe, err := ParseResult(encode(t, fixture(t, "safe.json")), MethodSmtp)
+	require.NoError(t, err)
+	assert.True(t, safe.Deliverable)
+
+	refusedRole := func(v map[string]any) {
+		set(v, "risky", "is_reachable")
+		set(v, true, "misc", "is_role_account")
+		set(v, false, "smtp", "is_deliverable")
+	}
+	v := fixture(t, "safe.json")
+	refusedRole(v)
+	got, err := ParseResult(encode(t, v), MethodSmtp)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeRisky, got.Outcome)
+	assert.Equal(t, []string{SubRole}, got.SubReasons)
+	assert.False(t, got.Deliverable, "refused: risky only because it is a role name")
+
+	v = fixture(t, "safe.json")
+	set(v, "risky", "is_reachable")
+	set(v, true, "misc", "is_role_account")
+	got, err = ParseResult(encode(t, v), MethodSmtp)
+	require.NoError(t, err)
+	assert.True(t, got.Deliverable, "a role name the server took")
+
+	refused, err := os.ReadFile("testdata/ms-refused.json")
+	require.NoError(t, err)
+	got, err = ParseResult(refused, MethodSmtp)
+	require.NoError(t, err)
+	assert.False(t, got.Deliverable)
+}

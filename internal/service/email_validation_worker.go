@@ -1183,9 +1183,10 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
 	}
 	w.noteLaneCheck(ctx, workspaceID, vc, lane, row, true)
-	if lane == domain.EmailValidationLaneMicrosoftMail && (res.Outcome == reacher.OutcomeSafe || res.Outcome == reacher.OutcomeRisky) {
+	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe {
 		// A good answer of the mail-server lane shows that Microsoft's server still answers us: the "invalid"
-		// answers that wait for one are confirmed.
+		// answers that wait for one are confirmed. Only "safe" does (see mailGoodAnswer): a "risky" confirms nobody and
+		// does not start the count of refusals over, and it is no refusal either.
 		w.mailConfirm(ctx, workspaceID, now)
 	}
 
@@ -1206,6 +1207,11 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		}
 		d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultSafe
 	case reacher.OutcomeRisky:
+		if lane == domain.EmailValidationLaneMicrosoftMail && mailRefusalInDisguise(res) {
+			// A role name that Microsoft refused (see mailRefusalInDisguise): handled exactly like "invalid".
+			release(false)
+			return w.mailInvalid(ctx, workspaceID, row, group, at)
+		}
 		if hasSubReason(res, reacher.SubFullInbox) {
 			// Also on a server that accepts every address: "full" is said about this mailbox. The
 			// trust guard is not asked: it is there for the checker's "does not exist".

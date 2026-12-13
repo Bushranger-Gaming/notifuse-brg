@@ -3,7 +3,7 @@ package service_test
 // "Invalid" never rejects at once. When Microsoft's mail server refuses OUR server, Reacher says "invalid" with no text
 // (issue #1684, testdata/ms-answers/refused.json: only is_deliverable false), exactly as for a dead mailbox. So an
 // "invalid" of the mail-server lane makes the person wait undecided, and only a later good answer of the lane
-// (safe, risky, or the special answer) confirms it. Real PostgreSQL, a local checker with the real replies.
+// (safe, or the special answer) confirms it: a risky one does not (see TestMailRisky_*). Real PostgreSQL, a local checker with the real replies.
 
 import (
 	"fmt"
@@ -117,17 +117,6 @@ func TestMailInvalid_NobodyIsRejectedBeforeALaterGoodAnswer(t *testing.T) {
 	assert.Zero(t, b.laneGate().MailInvalidStreak, "a good answer starts the count again")
 	b.countersAddUp(res.JobID)
 	assert.GreaterOrEqual(t, b.probe.askedFor(domain.EmailValidationTestAddress), 1, "the control inbox was asked by the guard")
-}
-
-// A good answer is safe or risky: a risky one confirms too.
-func TestMailInvalid_ARiskyAnswerConfirmsToo(t *testing.T) {
-	b := mailInvalidBed(t)
-	res := b.upload("risky", append(refusedFile(1, 2), "mmrisky1@hotmail.com")...)
-	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
-	assert.Equal(t, 2, b.job(res.JobID).Rejected)
-	assert.Equal(t, 1, b.job(res.JobID).PassedRisky)
-	b.countersAddUp(res.JobID)
 }
 
 // The made-up refusal by itself, with no good answer and no mailbox that passed before: six in a row count for nobody.

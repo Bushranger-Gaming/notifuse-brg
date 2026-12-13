@@ -395,6 +395,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			_, _ = w.Write(msRisky)
 		case strings.HasPrefix(local, "mmrefused"):
 			_, _ = w.Write(msRefused)
+		case strings.HasPrefix(local, "mmrole"):
+			// A role name (info@, support@) that the server refused: Reacher calls it risky before it looks at
+			// is_deliverable, which is false; no catch-all, no full inbox.
+			_, _ = w.Write(msAnswer(t, "risky", func(v map[string]any) {
+				v["misc"].(map[string]any)["is_role_account"] = true
+				v["smtp"].(map[string]any)["is_catch_all"] = false
+				v["smtp"].(map[string]any)["is_deliverable"] = false
+			}))
 		case strings.HasPrefix(local, "mmspecial"):
 			_, _ = w.Write(msSpecial)
 		case strings.HasPrefix(local, "mmerr"):
