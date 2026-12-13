@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 
   **The way back to v59**: stop the server, `UPDATE settings SET value='59' WHERE key='db_version'` in the system database, start v59. Both columns may stay; v59 names every column it writes and reads, and ignores them. The share no longer holds anything then.
 
+- **Internal**: `domain.DecideSend`, one function that says why a waiting email may not go (every reason in order, with the time it ends), and the facts of a round it reads (`queue/send_facts.go`). Nothing uses it yet: the worker, the fetch, the pool and the broadcast send exactly as before, and the old checks stay until B1c removes them. The plan is in `docs/send-decision.md`.
+
 ## [59.0] - unreleased
 
 **Database Schema Changes** (automatic migration): four columns on `email_validation_state` (`web_rest_until`, `web_rest_hours`, `web_second_asked`, `web_second_answered`) and one on `email_validation_lane_checks` (`second`). No row is written. The way back: a v58 build refuses a database at 59, so `UPDATE settings SET value='58' WHERE key='db_version'` in the system database comes first, with the server stopped; v58 ignores the five columns.
