@@ -106,25 +106,35 @@ func TestMix_AFileNobodyCanCheckJoinsAtOnce(t *testing.T) {
 	assert.Len(t, b.importer.emails(), 3)
 }
 
-// Microsoft is paused by hand halfway: the others and Yahoo go on without it. With nobody else left the
-// rest of Yahoo joins; when Microsoft goes on later nobody joins twice.
+// Microsoft stands still, paused by hand or because its checks stopped themselves: the others and Yahoo go
+// on without it. With nobody else left the rest of Yahoo joins; when Microsoft goes on nobody joins twice.
 func TestMix_AProviderThatStandsStillHoldsNobodyBack(t *testing.T) {
-	b := newEvBed(t, "UTC", evBrowserSettings())
-	b.run(1, 6*time.Minute, nil)
-	file := append(mixFile(12, 6), msFine(1, 30)...)
-	paused := true
-	microsoft := b.ws.Integrations[0].EmailValidationSettings.Groups[domain.EmailValidationGroupMicrosoft]
-	microsoft.Paused = &paused
-	res := b.upload("with microsoft", file...)
-	b.run(400, 16*time.Second, func() bool { return len(yahooOf(b.importer.emails())) == 6 })
-	assert.Len(t, yahooOf(b.importer.emails()), 6, "%+v", b.job(res.JobID).Counts())
-	assert.Equal(t, 12, b.decidedByCheck(res.JobID))
-	assert.Equal(t, domain.EmailValidationJobRunning, b.job(res.JobID).State)
-	paused = false
-	b.run(400, 31*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
-	assert.Len(t, yahooOf(b.importer.emails()), 6, "once each")
-	assert.Len(t, b.importer.emails(), 10+6+30)
+	paused := false
+	for name, still := range map[string]func(b *evBed, on bool){
+		"paused by hand": func(_ *evBed, on bool) { paused = on },
+		"stopped itself": func(b *evBed, on bool) {
+			b.exec(`INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT DO NOTHING`)
+			b.exec(`UPDATE email_validation_state SET web_stopped = $1, web_stopped_at = $2`, on, b.clock.Now())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			paused = false
+			b := newEvBed(t, "UTC", evBrowserSettings())
+			b.ws.Integrations[0].EmailValidationSettings.Groups[domain.EmailValidationGroupMicrosoft].Paused = &paused
+			b.run(1, 6*time.Minute, nil)
+			still(b, true)
+			res := b.upload("with microsoft", append(mixFile(12, 6), msFine(1, 30)...)...)
+			b.run(400, 16*time.Second, func() bool { return len(yahooOf(b.importer.emails())) == 6 })
+			assert.Len(t, yahooOf(b.importer.emails()), 6, "%+v", b.job(res.JobID).Counts())
+			assert.Equal(t, 12, b.decidedByCheck(res.JobID))
+			assert.Equal(t, domain.EmailValidationJobRunning, b.job(res.JobID).State)
+			still(b, false)
+			b.run(400, 31*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+			require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
+			assert.Len(t, yahooOf(b.importer.emails()), 6, "once each")
+			assert.Len(t, b.importer.emails(), 10+6+30)
+		})
+	}
 }
 
 // Nobody has been checked and everybody who could be stands still: Yahoo would be all there is on the
