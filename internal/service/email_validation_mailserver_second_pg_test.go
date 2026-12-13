@@ -388,3 +388,59 @@ func TestMailSecond_OnlyTheLanesInvalidRejectsOfTheLast12HoursAreCounted(t *test
 	assert.Equal(t, 3, b.laneGate().Mail.RejectedBefore)
 	b.countersAddUp(jobID)
 }
+
+// ---- rule 4 -----------------------------------------------------------------------------------------------
+
+// Rule 4: ask_again_hours 48 and second_try_hours 12. A note made at T, a stop for silence, a start by hand at T+3h: the note's second question comes at
+// T+48h, not before. A second check without a note (its time T+40h, beyond the upper bound) is moved as now: to the start + 12 hours.
+func TestMailSecond_AStartByHandNeverMovesANoteEarlierThanItsOwnTime(t *testing.T) {
+	t.Parallel()
+	b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours, m.SecondTryHours = 48, 12 })
+	dead, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 6)
+	res := b.upload("dead", append(append([]string{}, dead...), good...)...)
+	b.run(400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
+	b.run(2, 20*time.Second, nil)
+	made := b.clock.Now() // T
+	for _, email := range dead {
+		d := b.detail(res.JobID, email)
+		require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, d.Reason, "%s\n%s", email, b.log.text())
+		require.NotNil(t, d.RetryAt)
+		require.WithinDuration(t, made.Add(48*time.Hour), *d.RetryAt, 10*time.Minute, email)
+	}
+	noted := map[string]time.Time{}
+	for _, email := range dead {
+		noted[email] = *b.detail(res.JobID, email).RetryAt
+	}
+	// A second check without a note, due at T+40h: beyond restart + second_try_hours.
+	plain := msSilent(1, 1)[0]
+	other := b.upload("plain", plain)
+	b.run(10, 20*time.Second, func() bool { return b.detail(other.JobID, plain).State == domain.EmailValidationRowRetry })
+	require.Equal(t, domain.EmailValidationRowRetry, b.detail(other.JobID, plain).State, "%s", b.log.text())
+	b.exec(`UPDATE email_validation_rows SET retry_at = $3 WHERE job_id = $1 AND email = $2`, other.JobID, plain, made.Add(40*time.Hour))
+
+	// A stop for silence, and the start by hand at T+3h.
+	_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, made.Add(time.Hour), "", b.mailSettings().MailRestsOf())
+	require.NoError(t, err)
+	restart := made.Add(3 * time.Hour)
+	b.clock.t = restart
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+
+	for _, email := range dead {
+		d := b.detail(res.JobID, email)
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidOnce, d.Reason, email)
+		require.NotNil(t, d.RetryAt, email)
+		assert.True(t, noted[email].Equal(*d.RetryAt), "asked at T+48h, not before: %s is %s, was %s", email, d.RetryAt, noted[email])
+	}
+	p := b.detail(other.JobID, plain)
+	require.NotNil(t, p.RetryAt)
+	assert.True(t, p.RetryAt.Equal(restart.Add(12*time.Hour)), "a second check without a note is moved as now: %s", p.RetryAt)
+	b.countersAddUp(res.JobID)
+	b.countersAddUp(other.JobID)
+
+	// Nobody asks the notes before T+48h.
+	b.clock.t = made.Add(47 * time.Hour)
+	b.runRestarting(res.JobID, 5, 20*time.Second, nil)
+	for _, email := range dead {
+		assert.Equal(t, 1, b.probe.askedFor(email), "not asked before T+48h: %s", email)
+	}
+}

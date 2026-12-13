@@ -3552,8 +3552,9 @@ const mailUnreliableRunOut = `, mail_hotmail_control_unreliable_check_id = NULL,
 const mailRestedForgotten = `, mail_hotmail_control_rested = FALSE, mail_hotmail_control_unreliable_at = NULL, mail_control_rested = FALSE, mail_control_unreliable_at = NULL`
 
 // RestartLane starts a stopped lane again and keeps who, when and why on the stop's own record. The
-// next rest is the first one again, and the second checks come between 2 and 12 hours from now: the
-// ones the long rest put later come earlier, the ones that were due before the first checks wait for them.
+// next rest is the first one again, and the second checks come between 2 and second_try_hours (12 by default) from now: the
+// ones the long rest put later come earlier, the ones that were due before the first checks wait for them. A second check that has a note
+// (ms_invalid_once) keeps its own time when that is later than the upper bound, for ask_again_hours may be longer than second_try_hours.
 func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time, rests domain.EmailValidationLaneRests) error {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -3590,11 +3591,14 @@ func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID
 			return err
 		}
 	}
+	// A second check that has a note (ms_invalid_once) has its own time, which ask_again_hours made (up to 48 hours, more than second_try_hours may
+	// be): it is never moved earlier than that, so only the lower bound applies to it, which moves it later.
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE email_validation_rows SET retry_at = LEAST(GREATEST(retry_at, $2), $3) WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1 AND (r.retry_at < $2 OR r.retry_at > $3)
+		UPDATE email_validation_rows SET retry_at = CASE WHEN reason_code = $4 THEN GREATEST(retry_at, $2) ELSE LEAST(GREATEST(retry_at, $2), $3) END WHERE id IN (
+			SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1
+			  AND (r.retry_at < $2 OR (r.retry_at > $3 AND r.reason_code IS DISTINCT FROM $4))
 			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
-		lane, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest), at.UTC().Add(rests.SecondTry())); err != nil {
+		lane, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest), at.UTC().Add(rests.SecondTry()), domain.EmailValidationReasonMSInvalidOnce); err != nil {
 		return err
 	}
 	return tx.Commit()
