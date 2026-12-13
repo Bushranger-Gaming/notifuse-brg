@@ -8413,7 +8413,7 @@
                     },
                     "pace_per_minute": {
                       "type": "integer",
-                      "description": "The older pace of the whole box (`email_validation_settings.pace_per_minute`, default 4): it limits no start, it only sizes `daily_capacity`. What limits the starts is each group's own pace and `mail_lane_per_minute` (1 to 4, default 4) on the port-25 slot"
+                      "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 4, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                     },
                     "daily_cap": {
                       "type": "integer",
@@ -8723,7 +8723,7 @@
                         },
                         "pace_per_minute": {
                           "type": "integer",
-                          "description": "The older pace of the whole box (`email_validation_settings.pace_per_minute`, default 4): it limits no start, it only sizes `daily_capacity`. What limits the starts is each group's own pace and `mail_lane_per_minute` (1 to 4, default 4) on the port-25 slot"
+                          "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 4, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                         }
                       }
                     }
@@ -18357,7 +18357,7 @@
             "minimum": 1,
             "maximum": 4,
             "default": 4,
-            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4, missing or 0 is 4. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. The older `pace_per_minute` of the same settings is not a limit on any start: the groups' own paces and this number are; `pace_per_minute` only sizes the daily capacity the dashboard shows (`daily_capacity`, 1,440 minutes of it), and this number does not change it"
+            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4, missing or 0 is 4. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: `daily_capacity` and the status's `pace_per_minute` are 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
           },
           "microsoft_mail_server": {
             "type": "object",
