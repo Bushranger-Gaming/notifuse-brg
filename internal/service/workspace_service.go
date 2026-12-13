@@ -2760,6 +2760,16 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		if updatedIntegration.EmailProvider.Platform == nil {
 			updatedIntegration.EmailProvider.Platform = existingIntegration.EmailProvider.Platform
 		}
+		// The same for the provider's own tracking: absent keeps, "" clears. It is carried over
+		// before the validation, which refuses "off" on a platform that has no header.
+		if updatedIntegration.EmailProvider.ProviderTracking == nil {
+			updatedIntegration.EmailProvider.ProviderTracking = existingIntegration.EmailProvider.ProviderTracking
+		}
+		// Said as a refusal of the request, with its sentence: the platform or the kind this save
+		// changes is what makes the stored "off" impossible.
+		if err := updatedIntegration.EmailProvider.ValidateProviderTracking(); err != nil {
+			return domain.NewValidationError(err.Error())
+		}
 		preserveEmailProviderSecrets(&updatedIntegration, existingIntegration)
 		// Derived state belongs to the server, not the client. Without this, any caller whose
 		// payload omits these fields — which is every API client that isn't our console —

@@ -1887,7 +1887,13 @@ func (r *UpdateIntegrationRequest) Validate(passphrase string) error {
 	// Validate provider/settings configuration based on what's provided
 	// Note: We don't validate the type here since it cannot be changed in updates
 	if r.Provider.Kind != "" {
-		if err := r.Provider.Validate(passphrase); err != nil {
+		provider := r.Provider
+		// A save that leaves the platform out keeps the stored one, and the stored platform is
+		// what "off" is checked against: the service does it, once it has put the platform back.
+		if provider.Platform == nil && provider.ProviderTracking != nil && *provider.ProviderTracking == ProviderTrackingOff {
+			provider.ProviderTracking = nil
+		}
+		if err := provider.Validate(passphrase); err != nil {
 			return fmt.Errorf("invalid provider configuration: %w", err)
 		}
 	} else if r.SupabaseSettings != nil {
