@@ -22291,3 +22291,69 @@ msgstr "A punt, entra amb els altres"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Entren barrejades amb les persones comprovades. Si no es pot comprovar ningú del fitxer, entren totes de cop."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:115
+msgid "Advanced"
+msgstr "Avançat"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:148
+msgid "All mail servers together get at most 4 checks a minute, Gmail included."
+msgstr "Tots els servidors de correu junts fan com a màxim 4 comprovacions per minut, Gmail inclòs."
+
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:170
+msgid "At most 200 characters"
+msgstr "Com a màxim 200 caràcters"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
+msgstr "Canvieu-ho només si el Microsoft canvia la seva formulació. Buit significa el text estàndard."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "Check hotmail.com addresses at their mail server"
+msgstr "Comprova les adreces hotmail.com al seu servidor de correu"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:99
+msgid "Check outlook.com, Live and MSN addresses at their mail server"
+msgstr "Comprova les adreces outlook.com, Live i MSN al seu servidor de correu"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:131
+msgid "Checks a minute by the mail server"
+msgstr "Comprovacions per minut al servidor de correu"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:254
+#: src/components/integrations/MicrosoftMailServer.tsx:144
+msgid "Enter a whole number from 1 to 4"
+msgstr "Introduïu un nombre enter d'1 a 4"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:84
+msgid "How Microsoft is asked"
+msgstr "Com es pregunta al Microsoft"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:155
+msgid "Microsoft's special reply contains"
+msgstr "La resposta especial del Microsoft conté"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:92
+msgid "On: these people are checked in about a second each. Off: they are checked through Microsoft's web page, slowly, as today."
+msgstr "Activat: aquestes persones es comproven en aproximadament un segon cadascuna. Desactivat: es comproven mitjançant la pàgina web del Microsoft, a poc a poc, com avui."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:100
+msgid "On: they are checked in about a second each, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, as today."
+msgstr "Activat: es comproven en aproximadament un segon cadascuna, i la resposta especial del Microsoft compta com «aquesta bústia existeix». Desactivat: es comproven mitjançant la pàgina web del Microsoft, com avui."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:78
+msgid "own text for the special reply"
+msgstr "text propi per a la resposta especial"
+
+#: src/components/integrations/MicrosoftPace.tsx:91
+msgid "This pace is for the addresses that are still asked through the web page."
+msgstr "Aquest ritme és per a les adreces que encara es comproven mitjançant la pàgina web."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:76
+msgid "{0, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{0, plural, one {# comprovació per minut} other {# comprovacions per minut}}"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:125
+msgid "<0/> checks a minute by the mail server"
+msgstr "<0/> comprovacions per minut al servidor de correu"

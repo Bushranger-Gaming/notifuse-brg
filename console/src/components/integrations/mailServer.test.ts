@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
+  advancedNonStandard,
   baseChecksPerMinute,
+  checksInRange,
+  mailServerError,
   mailServersOn,
   mailServerToSave,
   readMailServer,
@@ -52,11 +55,55 @@ describe('the number of checks a minute when its field is left', () => {
     expect(settleChecks(null, { checks_per_minute: 9 })).toBe(2)
   })
 
-  it('makes a typed number whole and keeps it from 1 to 4', () => {
+  it('keeps a typed number as it was typed: one outside 1 to 4 is refused by the save, not corrected here', () => {
     expect(settleChecks(3, undefined)).toBe(3)
-    expect(settleChecks(2.6, undefined)).toBe(3)
-    expect(settleChecks(0, undefined)).toBe(1)
-    expect(settleChecks(9, undefined)).toBe(4)
+    expect(settleChecks(2.5, undefined)).toBe(2.5)
+    expect(settleChecks(0, undefined)).toBe(0)
+    expect(settleChecks(9, undefined)).toBe(9)
+  })
+})
+
+describe('what a save refuses', () => {
+  it('takes a whole number from 1 to 4, the bounds included, and nothing else', () => {
+    for (const ok of [1, 2, 3, 4]) expect(checksInRange(ok)).toBe(true)
+    for (const bad of [0, 5, 2.5, -1, Number.NaN]) expect(checksInRange(bad)).toBe(false)
+  })
+
+  it('refuses a number outside 1 to 4 only while a switch is on and the field holds one', () => {
+    expect(mailServerError({ ...off, hotmail: true, checksPerMinute: 9 })).toBe('checks')
+    expect(mailServerError({ ...off, others: true, checksPerMinute: 0.5 })).toBe('checks')
+    // Both switches off: the number is not shown and never stops anything.
+    expect(mailServerError({ ...off, checksPerMinute: 9 })).toBeNull()
+    // An emptied field goes back on leaving; while it is empty there is nothing to refuse.
+    expect(mailServerError({ ...off, hotmail: true, checksPerMinute: null })).toBeNull()
+    // A whole number from 1 to 4 never stops anything.
+    expect(mailServerError({ ...off, hotmail: true, checksPerMinute: 4 })).toBeNull()
+  })
+
+  it('refuses a text over 200 characters only while the special switch is on', () => {
+    const long = 'a'.repeat(201)
+    expect(mailServerError({ ...off, others: true, text: long })).toBe('text')
+    expect(mailServerError({ ...off, hotmail: true, text: long })).toBeNull()
+    expect(mailServerError({ ...off, others: true, text: 'a'.repeat(200) })).toBeNull()
+  })
+})
+
+describe('what the closed Advanced line names', () => {
+  it('names the number only when it is not the standard 2 a minute', () => {
+    expect(advancedNonStandard({ ...off, hotmail: true, checksPerMinute: 2 }, 2)).toEqual({ checks: null, ownText: false })
+    expect(advancedNonStandard({ ...off, hotmail: true, checksPerMinute: 3 }, 2)).toEqual({ checks: 3, ownText: false })
+    expect(advancedNonStandard({ ...off, hotmail: true, checksPerMinute: 1 }, 2)).toEqual({ checks: 1, ownText: false })
+  })
+
+  it('counts an emptied field as the number that applies: the stored one, or 2', () => {
+    expect(advancedNonStandard({ ...off, hotmail: true, checksPerMinute: null }, 3)).toEqual({ checks: 3, ownText: false })
+    expect(advancedNonStandard({ ...off, hotmail: true, checksPerMinute: null }, 2)).toEqual({ checks: null, ownText: false })
+  })
+
+  it('names the text only when it says something: empty stands for the standard text, and spaces around it are nothing', () => {
+    expect(advancedNonStandard({ ...off, others: true, text: 'my words' }, 2)).toEqual({ checks: null, ownText: true })
+    expect(advancedNonStandard({ ...off, others: true, text: '' }, 2)).toEqual({ checks: null, ownText: false })
+    expect(advancedNonStandard({ ...off, others: true, text: '   ' }, 2)).toEqual({ checks: null, ownText: false })
   })
 })
 
@@ -103,12 +150,6 @@ describe('what a save sends', () => {
     expect(mailServerToSave(stored, { ...form, checksPerMinute: 4 })).toMatchObject({ checks_per_minute: 4, special_answer_text: 'abc' })
     expect(mailServerToSave(stored, { ...form, text: '  new words  ' })).toMatchObject({ special_answer_text: 'new words' })
     expect(mailServerToSave(stored, { ...form, text: '   ' })).toMatchObject({ special_answer_text: '' })
-  })
-
-  it('keeps the text to 200 characters and the number from 1 to 4', () => {
-    const sent = mailServerToSave(undefined, { hotmail: true, others: true, checksPerMinute: 9, text: 'a'.repeat(250) })
-    expect(sent?.special_answer_text).toHaveLength(200)
-    expect(sent?.checks_per_minute).toBe(4)
   })
 
   it('takes an emptied number as the stored one, or 2', () => {

@@ -22291,3 +22291,69 @@ msgstr "Prête, rejoint avec les autres"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Elles rejoignent mélangées aux personnes vérifiées. Si personne dans le fichier ne peut être vérifié, elles rejoignent toutes d'un coup."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:115
+msgid "Advanced"
+msgstr "Avancé"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:148
+msgid "All mail servers together get at most 4 checks a minute, Gmail included."
+msgstr "Tous les serveurs de messagerie ensemble ont droit au maximum à 4 vérifications par minute, Gmail compris."
+
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:170
+msgid "At most 200 characters"
+msgstr "200 caractères maximum"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
+msgstr "Ne changez ceci que si Microsoft change sa formulation. Vide signifie le texte standard."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "Check hotmail.com addresses at their mail server"
+msgstr "Vérifier les adresses hotmail.com sur leur serveur de messagerie"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:99
+msgid "Check outlook.com, Live and MSN addresses at their mail server"
+msgstr "Vérifier les adresses outlook.com, Live et MSN sur leur serveur de messagerie"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:131
+msgid "Checks a minute by the mail server"
+msgstr "Vérifications par minute sur le serveur de messagerie"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:254
+#: src/components/integrations/MicrosoftMailServer.tsx:144
+msgid "Enter a whole number from 1 to 4"
+msgstr "Saisissez un nombre entier de 1 à 4"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:84
+msgid "How Microsoft is asked"
+msgstr "Comment Microsoft est interrogé"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:155
+msgid "Microsoft's special reply contains"
+msgstr "La réponse spéciale de Microsoft contient"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:92
+msgid "On: these people are checked in about a second each. Off: they are checked through Microsoft's web page, slowly, as today."
+msgstr "Activé : ces personnes sont vérifiées en environ une seconde chacune. Désactivé : elles sont vérifiées via la page web de Microsoft, lentement, comme aujourd'hui."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:100
+msgid "On: they are checked in about a second each, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, as today."
+msgstr "Activé : elles sont vérifiées en environ une seconde chacune, et la réponse spéciale de Microsoft compte comme « cette boîte aux lettres existe ». Désactivé : elles sont vérifiées via la page web de Microsoft, comme aujourd'hui."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:78
+msgid "own text for the special reply"
+msgstr "texte propre pour la réponse spéciale"
+
+#: src/components/integrations/MicrosoftPace.tsx:91
+msgid "This pace is for the addresses that are still asked through the web page."
+msgstr "Cette cadence concerne les adresses encore vérifiées via la page web."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:76
+msgid "{0, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{0, plural, one {# vérification par minute} other {# vérifications par minute}}"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:125
+msgid "<0/> checks a minute by the mail server"
+msgstr "<0/> vérifications par minute sur le serveur de messagerie"

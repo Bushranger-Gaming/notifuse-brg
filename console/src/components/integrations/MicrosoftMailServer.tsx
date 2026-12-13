@@ -1,16 +1,12 @@
 import { useId, useState } from 'react'
 import { Input, InputNumber, Switch } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
-import { useLingui } from '@lingui/react/macro'
-import {
-  MAX_MAIL_SERVER_CHECKS_PER_MINUTE,
-  MAX_SPECIAL_TEXT_LENGTH,
-  MIN_MAIL_SERVER_CHECKS_PER_MINUTE,
-  STANDARD_SPECIAL_TEXT,
-  type MailServerForm
-} from './mailServer'
+import { Trans, useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
+import { advancedNonStandard, mailServerError, STANDARD_SPECIAL_TEXT, type MailServerForm } from './mailServer'
 
 const LINE = '!m-0 text-xs leading-[18px] text-[#4b5563]'
+const ERROR = '!m-0 text-xs leading-[18px] text-[#cf1322]'
 const LABEL = 'text-sm leading-[22px] text-[#1e1e1e]'
 
 export interface MicrosoftMailServerProps {
@@ -19,6 +15,8 @@ export interface MicrosoftMailServerProps {
   onChange: (patch: Partial<MailServerForm>) => void
   /** The number field was left: an emptied one goes back to the stored number, or 2. */
   onSettleChecks: () => void
+  /** The checks a minute that apply with nothing typed: the stored number, or 2. */
+  fallbackChecks: number
 }
 
 interface SwitchRowProps {
@@ -52,18 +50,33 @@ function SwitchRow({ checked, disabled, label, help, onChange, testId }: SwitchR
 /**
  * Under Microsoft's pace, while its choice is Check: whether Microsoft is asked by its mail server, for hotmail.com and
  * for outlook.com, Live and MSN, and (under Advanced, with at least one switch on) how often and which special reply it
- * reads as a yes. Everything counts from Save; the form holds it.
+ * reads as a yes. Everything counts from Save; the form holds it. A number that is not a whole number from 1 to 4, or a
+ * text over 200 characters, is said under its field and stops Save: nothing is corrected silently.
  */
-export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks }: MicrosoftMailServerProps) {
+export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks, fallbackChecks }: MicrosoftMailServerProps) {
   const { t } = useLingui()
   const [open, setOpen] = useState(false)
   const headingId = useId()
   const panelId = useId()
   const checksId = useId()
   const checksHelpId = useId()
+  const checksErrorId = useId()
   const textId = useId()
   const textHelpId = useId()
+  const textErrorId = useId()
   const anyOn = value.hotmail || value.others
+  const error = mailServerError(value)
+  const checksInvalid = error === 'checks'
+  const textInvalid = error === 'text'
+
+  // What the closed Advanced line names of what is not the standard: a number other than 2 a minute, a text of one's own.
+  const nonStandard = advancedNonStandard(value, fallbackChecks)
+  const summary = [
+    ...(nonStandard.checks !== null
+      ? [t`${plural(nonStandard.checks, { one: '# check a minute', other: '# checks a minute' })}`]
+      : []),
+    ...(nonStandard.ownText ? [t`own text for the special reply`] : [])
+  ].join(', ')
 
   return (
     <div className="flex flex-col gap-2.5" role="group" aria-labelledby={headingId} data-testid="microsoft-mail-server">
@@ -75,16 +88,16 @@ export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks }
         testId="mail-server-hotmail"
         checked={value.hotmail}
         disabled={!isOwner}
-        label={t`Ask hotmail.com by its mail server`}
-        help={t`Much faster than Microsoft's web page.`}
+        label={t`Check hotmail.com addresses at their mail server`}
+        help={t`On: these people are checked in about a second each. Off: they are checked through Microsoft's web page, slowly, as today.`}
         onChange={(hotmail) => onChange({ hotmail })}
       />
       <SwitchRow
         testId="mail-server-others"
         checked={value.others}
         disabled={!isOwner}
-        label={t`Ask outlook.com, Live and MSN by their mail server`}
-        help={t`Microsoft gives a special reply when one of these mailboxes exists. This reads that reply as a yes.`}
+        label={t`Check outlook.com, Live and MSN addresses at their mail server`}
+        help={t`On: they are checked in about a second each, and Microsoft's special reply counts as "this mailbox exists". Off: they are checked through Microsoft's web page, as today.`}
         onChange={(others) => onChange({ others })}
       />
 
@@ -97,8 +110,10 @@ export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks }
             aria-controls={panelId}
             disabled={!isOwner}
             onClick={() => setOpen((current) => !current)}
+            data-testid="mail-server-advanced"
           >
             {t`Advanced`}
+            {open || summary === '' ? '' : `: ${summary}`}
             <DownOutlined aria-hidden className={`text-[10px] transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
 
@@ -106,25 +121,29 @@ export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks }
             {open ? (
               <>
                 <div className="flex flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <label htmlFor={checksId} className={LABEL}>
-                      {t`Checks a minute by the mail server`}
-                    </label>
-                    <InputNumber
-                      id={checksId}
-                      size="small"
-                      min={MIN_MAIL_SERVER_CHECKS_PER_MINUTE}
-                      max={MAX_MAIL_SERVER_CHECKS_PER_MINUTE}
-                      step={1}
-                      precision={0}
-                      value={value.checksPerMinute}
-                      disabled={!isOwner}
-                      aria-describedby={checksHelpId}
-                      onChange={(checksPerMinute) => onChange({ checksPerMinute })}
-                      onBlur={onSettleChecks}
-                      style={{ width: 72 }}
-                    />
+                  <div className={`${LINE} flex flex-wrap items-center gap-x-1.5 gap-y-1`}>
+                    <Trans>
+                      <InputNumber
+                        id={checksId}
+                        size="small"
+                        step={1}
+                        value={value.checksPerMinute}
+                        aria-label={t`Checks a minute by the mail server`}
+                        disabled={!isOwner}
+                        aria-describedby={checksInvalid ? `${checksHelpId} ${checksErrorId}` : checksHelpId}
+                        aria-invalid={checksInvalid || undefined}
+                        onChange={(checksPerMinute) => onChange({ checksPerMinute })}
+                        onBlur={onSettleChecks}
+                        style={{ width: 72 }}
+                      />{' '}
+                      checks a minute by the mail server
+                    </Trans>
                   </div>
+                  {checksInvalid ? (
+                    <p id={checksErrorId} className={ERROR} role="alert" data-testid="mail-server-checks-error">
+                      {t`Enter a whole number from 1 to 4`}
+                    </p>
+                  ) : null}
                   <p id={checksHelpId} className={LINE}>
                     {t`All mail servers together get at most 4 checks a minute, Gmail included.`}
                   </p>
@@ -138,14 +157,19 @@ export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks }
                     <Input
                       id={textId}
                       size="small"
-                      maxLength={MAX_SPECIAL_TEXT_LENGTH}
                       value={value.text}
                       disabled={!isOwner}
+                      aria-describedby={textInvalid ? `${textHelpId} ${textErrorId}` : textHelpId}
+                      aria-invalid={textInvalid || undefined}
                       placeholder={STANDARD_SPECIAL_TEXT}
-                      aria-describedby={textHelpId}
                       onChange={(event) => onChange({ text: event.target.value })}
                       onBlur={() => onChange({ text: value.text.trim() })}
                     />
+                    {textInvalid ? (
+                      <p id={textErrorId} className={ERROR} role="alert" data-testid="mail-server-text-error">
+                        {t`At most 200 characters`}
+                      </p>
+                    ) : null}
                     <p id={textHelpId} className={LINE}>
                       {t`Change this only if Microsoft changes its wording. Empty means the standard text.`}
                     </p>

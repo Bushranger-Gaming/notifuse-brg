@@ -25,7 +25,15 @@ import {
   type Choices,
   type Provider
 } from './providerChoices'
-import { mailServersOn, mailServerToSave, readMailServer, settleChecks, type MailServerForm } from './mailServer'
+import {
+  baseChecksPerMinute,
+  mailServerError,
+  mailServersOn,
+  mailServerToSave,
+  readMailServer,
+  settleChecks,
+  type MailServerForm
+} from './mailServer'
 import { useWaitingPeople, waitingAt } from './useWaitingPeople'
 
 interface EmailValidationIntegrationProps {
@@ -238,6 +246,19 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       message.error(t`Only workspace owners can modify integrations`)
       return
     }
+    // A number that is not a whole number from 1 to 4, or a text over 200 characters, stops the save: the field under
+    // it says why, and the same words are said once more. The part is only refused while it is shown (Check chosen).
+    if (choices.microsoft === 'check') {
+      const error = mailServerError(mailServer)
+      if (error === 'checks') {
+        message.error(t`Enter a whole number from 1 to 4`)
+        return
+      }
+      if (error === 'text') {
+        message.error(t`At most 200 characters`)
+        return
+      }
+    }
     // A second press while the first is still deciding or saving does nothing.
     if (busy.current) return
     busy.current = true
@@ -275,7 +296,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         : Math.min(MAX_PACE_MINUTES, Math.max(MIN_PACE_MINUTES, Math.round(current * 2) / 2))
     )
 
-  // An emptied number of checks a minute goes back to the stored one (or 2) when its field is left; a typed one is made whole.
+  // An emptied number of checks a minute goes back to the stored one (or 2) when its field is left; a typed one stays
+  // as typed, even outside 1 to 4: that is said under the field and stops Save, not corrected here.
   const settleMailServerChecks = () =>
     setMailServer((current) => ({ ...current, checksPerMinute: settleChecks(current.checksPerMinute, storedMailServer) }))
 
@@ -526,7 +548,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         mailServer={{
           value: mailServer,
           onChange: (patch) => setMailServer((current) => ({ ...current, ...patch })),
-          onSettleChecks: settleMailServerChecks
+          onSettleChecks: settleMailServerChecks,
+          fallbackChecks: baseChecksPerMinute(storedMailServer)
         }}
       />
       {asking && named.length > 0 ? (
