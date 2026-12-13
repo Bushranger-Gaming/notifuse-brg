@@ -68,3 +68,23 @@ type MarketingPauseService interface {
 	// Get answers the switch; count adds how many emails wait for it, one count over the queue.
 	Get(ctx context.Context, workspaceID string, count bool) (*MarketingPauseAnswer, error)
 }
+
+// MarketingPausedMessage is what a refusal says while all marketing is paused and a person asks to send a
+// broadcast straight away.
+const MarketingPausedMessage = "All marketing is paused. Resume it to send this broadcast."
+
+// MarketingPausedError refuses a marketing send that would go out past the queue while all marketing is
+// paused. Nothing was wrong with the request: it works again after the resume, so it answers 409.
+type MarketingPausedError struct {
+	Message string
+}
+
+// Error implements the error interface.
+func (e *MarketingPausedError) Error() string {
+	return e.Message
+}
+
+// NewMarketingPausedError creates the refusal of a send while all marketing is paused.
+func NewMarketingPausedError() *MarketingPausedError {
+	return &MarketingPausedError{Message: MarketingPausedMessage}
+}

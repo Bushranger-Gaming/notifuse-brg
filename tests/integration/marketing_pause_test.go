@@ -125,9 +125,44 @@ func TestMarketingPause_HoldsMarketingOnly(t *testing.T) {
 	require.NotNil(t, state.Waiting)
 	assert.Equal(t, 2, *state.Waiting)
 
+	// A broadcast sent to one address goes straight through the provider, past the queue: refused with a 409
+	// while the pause is on, nothing sent.
+	list, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	recipient, err := factory.CreateContact(workspace.ID)
+	require.NoError(t, err)
+	_, err = factory.CreateContactList(workspace.ID, testutil.WithContactListEmail(recipient.Email),
+		testutil.WithContactListListID(list.ID), testutil.WithContactListStatus(domain.ContactListStatusActive))
+	require.NoError(t, err)
+	template1, err := factory.CreateTemplate(workspace.ID)
+	require.NoError(t, err)
+	template2, err := factory.CreateTemplate(workspace.ID)
+	require.NoError(t, err)
+	broadcast, err := factory.CreateBroadcast(workspace.ID, testutil.WithBroadcastABTesting([]string{template1.ID, template2.ID}),
+		testutil.WithBroadcastAudience(domain.AudienceSettings{List: list.ID, ExcludeUnsubscribed: true}))
+	require.NoError(t, err)
+	sendToOne := func() (int, map[string]interface{}) {
+		t.Helper()
+		resp, err := client.SendBroadcastToIndividual(map[string]interface{}{
+			"workspace_id": workspace.ID, "broadcast_id": broadcast.ID, "recipient_email": recipient.Email, "template_id": template1.ID,
+		})
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var body map[string]interface{}
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		return resp.StatusCode, body
+	}
+	code, body := sendToOne()
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Equal(t, "All marketing is paused. Resume it to send this broadcast.", body["error"])
+	assert.Zero(t, arrived(recipient.Email), "nothing was sent")
+
 	code, state = set(false)
 	require.Equal(t, http.StatusOK, code)
 	assert.False(t, state.On)
+	code, _ = sendToOne()
+	assert.Equal(t, http.StatusOK, code, "the same request goes after the resume")
+	require.Eventually(t, func() bool { return arrived(recipient.Email) == 1 }, 30*time.Second, 500*time.Millisecond)
 	require.Eventually(t, func() bool {
 		return arrived("paused-broadcast@example.com") == 1 && arrived("paused-welcome@example.com") == 1
 	}, 30*time.Second, 500*time.Millisecond, "both go after the resume")
