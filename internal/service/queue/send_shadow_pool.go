@@ -39,8 +39,9 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	now := s.w.clock()
 	hour := hourOf(now)
 	// The sender's own checks read the domain's buckets and nothing of a lane: only a domain the facts do not know yet is added.
-	round.facts.ask([]askedLane{{integrationID: ask.IntegrationID, senderDomain: ask.SenderDomain}})
-	facts := round.facts.get()
+	poolFacts := round.forPool()
+	poolFacts.ask([]askedLane{{integrationID: ask.IntegrationID, senderDomain: ask.SenderDomain}})
+	facts := poolFacts.get()
 	// What the pool could not read is a fact the function does not have either: it is asked as the pool was, without it.
 	if !ask.RecordsRead {
 		facts.Records = domain.Read[domain.SenderRecordsFacts]{}

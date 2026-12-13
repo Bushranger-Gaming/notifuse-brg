@@ -660,6 +660,8 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	w.processOrphans(workspace, integrations)
 
 	lanes.Wait()
+	// The round's sends are done: the comparison takes its second copy of the buckets, for the pools that ask before the next round.
+	shadow.finish()
 }
 
 // senderDomainCaps reads the daily caps of the workspace's sender domains, or says that it
@@ -1427,7 +1429,6 @@ passes:
 					if groupFull || (!domainFull && !classFull && !uncheckedFull) {
 						full[group] = struct{}{}
 					}
-					lane.refused(group, senderDomain, groupFull, domainFull, classFull, uncheckedFull)
 					<-slots
 					continue
 				}

@@ -71,9 +71,36 @@ type roundShadow struct {
 	space     *shadowSpace
 	workspace *domain.Workspace
 	reads     roundReads
-	// facts are the workspace's own, with no lane asked: the pool and the fifth number read them, and the integrations the
-	// round did not run a lane for are answered from them.
+	// facts are the workspace's own, with no lane asked, made from a copy taken at the start of the round: the fifth number reads them, and
+	// the integrations the round did not run a lane for are answered from them.
 	facts *shadowFacts
+	// poolFacts are made from a second copy, taken when the round's lanes are done: a pool that asks after the round, as a flow or a
+	// broadcast does between two rounds, asks the buckets as the round's own sends left them, with the round's own reads. Nil until the
+	// round is done, and then the pool asks the start's.
+	poolMu    sync.Mutex
+	poolFacts *shadowFacts
+}
+
+// finish is called when the round's lanes are done: it takes the second copy of the workspace's buckets for the pools.
+func (r *roundShadow) finish() {
+	if r == nil {
+		return
+	}
+	defer r.s.recoverIn(r.workspace.ID, domain.SendMomentShadow, "finish")
+	facts := newShadowFacts(r.s.w, r.workspace, r.reads, nil)
+	r.poolMu.Lock()
+	r.poolFacts = facts
+	r.poolMu.Unlock()
+}
+
+// forPool is the facts a pool asks: the buckets after the round's sends when the round is done, else the start's.
+func (r *roundShadow) forPool() *shadowFacts {
+	r.poolMu.Lock()
+	defer r.poolMu.Unlock()
+	if r.poolFacts != nil {
+		return r.poolFacts
+	}
+	return r.facts
 }
 
 // unreadable says the round's reads failed and no lane runs: every integration's emails are left out for one reason, which is
@@ -158,7 +185,9 @@ func (l *laneShadow) notFetched() {
 	l.rec.notAsked = true
 }
 
-// leftOut records what the lane leaves out of its fetch before it fetches: the groups with no place, the sender domains whose day
+// leftOut records what the lane leaves out of its fetch before it fetches, at the start of the round, which is the moment its facts are
+// copied at too (pass): what a place taken later in the round refuses is a consequence of the round's own sends and is not part of the
+// old answer, so the two answers are of one moment. The record: the groups with no place, the sender domains whose day
 // is spent (or whose pace window is full), the ones held by their state, the warming ones whose day is not judged, the (domain,
 // class) pairs, and the night pause's filter of the round.
 func (l *laneShadow) leftOut(groups []domain.DestinationGroup, spent, held, unjudged []string, pairs []domain.FullClassPair, night *roundNight) {
@@ -241,28 +270,6 @@ func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
 		return
 	}
 	l.facts.ask(asked)
-}
-
-// refused records what a place refused for a row left out of the rest of the round: the group's window, the domain's day or pace,
-// the pair's share. They are what the lane's own RefusedByFor said.
-func (l *laneShadow) refused(group domain.DestinationGroup, senderDomain string, groupFull, domainFull, classFull, uncheckedFull bool) {
-	if l == nil {
-		return
-	}
-	if groupFull || (!domainFull && !classFull && !uncheckedFull) {
-		l.rec.groups[group] = true
-	}
-	if domainFull {
-		l.leaveDomain(senderDomain, ruleDomainSpent)
-	}
-	if !domainFull && !groupFull {
-		if classFull {
-			l.leavePair(domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassOf(group)})
-		}
-		if uncheckedFull {
-			l.leavePair(domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassUncheckedFirst})
-		}
-	}
 }
 
 // publish hands the lane's record to the workspace's space: the step of the minute compares the groups with it.

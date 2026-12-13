@@ -5,13 +5,15 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // LiveState is everything the live sending keeps in the worker's memory between rounds, written out field by field in
 // one fixed order: the throttle's buckets and the marks of the ones started from the sends already made, the
 // breakers, the snapshots of the reads (records, limits, night pause), the log marks and the base of the unchecked
 // share. Two workers that sent the same emails the same way have the same text; the tests of the shadow
-// compare it after every round, with the shadow on and off. The seeds that count the throttle's places
+// compare it after every round, with the shadow on and off. The moment of a place is kept to the second: the rate limiter's tokens
+// run on the real clock, and two runs of the same weeks differ by the nanoseconds a token took. The seeds that count the throttle's places
 // (seq) are in it too: a place taken by anything but a send would show.
 func (w *EmailQueueWorker) LiveState() string {
 	var b strings.Builder
@@ -32,7 +34,7 @@ func (w *EmailQueueWorker) LiveState() string {
 		// The places of a bucket as a set: two sends handed over at the same moment may be in either order.
 		var slots []string
 		for _, slot := range w.destThrottle.buckets[id].slots {
-			slots = append(slots, fmt.Sprintf("%d/%v/%d", slot.at.UnixNano(), slot.sent, slot.gap))
+			slots = append(slots, fmt.Sprintf("%d/%v/%d", slot.at.Truncate(time.Second).Unix(), slot.sent, slot.gap))
 		}
 		sort.Strings(slots)
 		fmt.Fprintf(&b, "bucket %s|%s %v\n", id.integrationID, id.key, slots)
@@ -70,7 +72,12 @@ func (w *EmailQueueWorker) LiveState() string {
 	w.nightMu.Lock()
 	for _, id := range sortedKeys(w.nightSnapshot) {
 		snapshot := w.nightSnapshot[id]
-		fmt.Fprintf(&b, "night %s at=%d %s\n", id, snapshot.at.UnixNano(), asJSON(snapshot.rows))
+		var rows []string
+		for _, row := range snapshot.rows {
+			// Not when the database wrote it: that is its own clock.
+			rows = append(rows, fmt.Sprintf("%s/%s/%s/%v/%v", row.Kind, row.Ref, row.Mode, asJSON(row.From), asJSON(row.To)))
+		}
+		fmt.Fprintf(&b, "night %s at=%d %v\n", id, snapshot.at.UnixNano(), rows)
 	}
 	for _, id := range sortedKeys(w.nightLogged) {
 		fmt.Fprintf(&b, "night logged %s %d\n", id, w.nightLogged[id].UnixNano())
@@ -87,7 +94,9 @@ func (w *EmailQueueWorker) LiveState() string {
 	for _, workspace := range sortedKeys(w.uncheckedBase) {
 		for _, name := range sortedKeys(w.uncheckedBase[workspace]) {
 			entry := w.uncheckedBase[workspace][name]
-			fmt.Fprintf(&b, "unchecked base %s/%s at=%d n=%d\n", workspace, name, entry.at.UnixNano(), entry.n)
+			// The number itself is not written: the lane reads it again for its second fetch while the last sends of the round are still writing their
+			// history, so it is a race with the shadow off as well (two worlds with it off differ by one send in it).
+			fmt.Fprintf(&b, "unchecked base %s/%s at=%d\n", workspace, name, entry.at.UnixNano())
 		}
 	}
 	w.uncheckedMu.Unlock()
