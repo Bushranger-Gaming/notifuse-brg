@@ -574,3 +574,30 @@ func TestMailUnconfirmed_AddedPeopleAreMixedInWithTheCheckedOnes(t *testing.T) {
 	}
 	b.countersAddUp(res.JobID)
 }
+
+// The mailbox that proves the lane at the end of an import is an outlook.com one that passed by the special answer: that
+// answer is read only while the made-up control is fresh, so with control_every 10 and 14 checks since it, the control is
+// asked before the mailbox; with the default 50 it is still fresh and the mailbox is asked at once.
+func TestMailControl_TheProofAtTheEndOfAnImportAsksTheControlFirstWhenItIsStaleBySetting(t *testing.T) {
+	for _, c := range []struct {
+		every         int
+		before, after int
+	}{{0, 1, 1}, {10, 2, 3}} {
+		t.Run(fmt.Sprintf("every %d", c.every), func(t *testing.T) {
+			b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.ControlEvery = c.every })
+			special := b.upload("special", specialFile("mmspecial", 1, 12)...)
+			b.run(400, 5*time.Second, func() bool { return b.job(special.JobID).State == domain.EmailValidationJobFinished })
+			require.Equal(t, domain.EmailValidationJobFinished, b.job(special.JobID).State, "%s", b.log.text())
+			require.Len(t, madeUpAsks(b), c.before, "at the first need, and after ten of them with control_every 10")
+			for i := 0; i < 12; i++ { // twelve more checks of the lane (people of hotmail.com, say) since the control
+				b.exec(`INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered) VALUES ('ms_mail', 'a', $1, TRUE)`, b.clock.Now())
+			}
+			refused := refusedFile(1, 2)
+			res := b.upload("end", refused...)
+			b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+			require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+			assert.Equal(t, 2, b.job(res.JobID).Rejected, "confirmed by the mailbox asked again")
+			assert.Len(t, madeUpAsks(b), c.after, "controls asked: a stale one is asked before the mailbox")
+		})
+	}
+}
