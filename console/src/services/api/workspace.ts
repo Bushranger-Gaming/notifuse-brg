@@ -420,9 +420,9 @@ export interface EmailValidationSettings {
   encrypted_access_client_secret?: string
   /**
    * Off, verified uploads wait and nothing is inserted unchecked. A save that leaves it out, or sends `null`, keeps
-   * the stored switch on an update; on a create, or where nothing is stored, left out is off.
+   * the stored switch on an update; on a create, or where nothing is stored, left out is off. The answers always name it.
    */
-  enabled: boolean
+  enabled?: boolean
   /**
    * The older pace of the whole box: it means nothing any more. It limits no start and sizes no day: `mail_lane_per_minute` does
    * both (the groups' own paces limit their starts besides). Still loaded, validated (1 to 60) and saved as sent.

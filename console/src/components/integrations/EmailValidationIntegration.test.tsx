@@ -1,6 +1,6 @@
 import type React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { message } from 'antd'
 import { i18n } from '@lingui/core'
@@ -322,6 +322,53 @@ describe('EmailValidationIntegration — editing', () => {
     expect(screen.getByText('Leave blank to keep the stored secret')).toBeInTheDocument()
   })
 
+  it('sends enabled: false when the stored switch is on and it is switched off, and true for the way back', async () => {
+    const off = renderForm({ integration: storedIntegration() })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    await off.user.click(screen.getByRole('switch', { name: 'Enabled' }))
+    await off.submit()
+    await waitFor(() => expect(off.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(off.onSave)).toHaveProperty('enabled', false)
+    cleanup()
+
+    const back = renderForm({ integration: storedIntegration({ enabled: false }) })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    await back.user.click(screen.getByRole('switch', { name: 'Enabled' }))
+    await back.submit()
+    await waitFor(() => expect(back.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(back.onSave)).toHaveProperty('enabled', true)
+  })
+
+  it('does not send enabled when a number is changed, whatever the stored switch is: another owner may have changed it meanwhile', async () => {
+    for (const enabled of [true, false]) {
+      const { user, onSave, submit } = renderForm({ integration: storedIntegration({ enabled }) })
+      await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+      await typeInto(user, 'Daily cap', '700')
+      await submit()
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+      expect(savedSettings(onSave)).toMatchObject({ daily_cap: 700 })
+      expect(savedSettings(onSave)).not.toHaveProperty('enabled')
+      cleanup()
+    }
+  })
+
+  it('reads a missing switch as on: shown on, and a save sends nothing for it, while switching it off sends false', async () => {
+    const stored = renderForm({ integration: storedIntegration({ enabled: undefined }) })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toBeChecked()
+    await stored.submit()
+    await waitFor(() => expect(stored.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(stored.onSave)).not.toHaveProperty('enabled')
+    cleanup()
+
+    const off = renderForm({ integration: storedIntegration({ enabled: undefined }) })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    await off.user.click(screen.getByRole('switch', { name: 'Enabled' }))
+    await off.submit()
+    await waitFor(() => expect(off.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(off.onSave)).toHaveProperty('enabled', false)
+  })
+
   it('shows a disabled integration as disabled', async () => {
     renderForm({ integration: storedIntegration({ enabled: false }) })
 
@@ -361,11 +408,13 @@ describe('EmailValidationIntegration — editing', () => {
     const settings = savedSettings(onSave)
     expect(settings).not.toHaveProperty('access_client_secret')
     expect(settings).not.toHaveProperty('encrypted_access_client_secret')
+    // Opened and saved: no switch of the checker and no mail server part goes with it.
+    expect(settings).not.toHaveProperty('enabled')
+    expect(settings).not.toHaveProperty('microsoft_mail_server')
     expect(settings).toEqual({
       provider: 'reacher',
       endpoint_url: ENDPOINT,
       access_client_id: 'cf-client-1',
-      enabled: true,
       pace_per_minute: 6,
       daily_cap: 0,
       unknown_retry_minutes: 60,

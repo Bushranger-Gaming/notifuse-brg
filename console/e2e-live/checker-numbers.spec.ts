@@ -126,3 +126,23 @@ test('a longest rest below the first rest is refused in the form, and nothing is
   await expect(drawer.getByLabel('Longest rest, in hours')).toBeFocused()
   expect(await stored()).toEqual(before)
 })
+
+/** Needs a server that keeps the switches a save leaves out. */
+test('a switch another owner changed stays as it is when an older copy of the form is saved', async ({ page, context }) => {
+  const older = await openForm(page)
+
+  const other = await context.newPage()
+  const newer = await openForm(other)
+  await newer.getByRole('switch', { name: 'Check all other Microsoft addresses at their mail server' }).click()
+  await newer.getByRole('switch', { name: 'Check hotmail.com addresses at their mail server' }).click()
+  await newer.getByRole('switch', { name: 'Enabled' }).click()
+  await save(other)
+  const switched = { hotmail: false, others: true, special_answer_exists: true }
+  expect(await stored()).toMatchObject({ enabled: false, microsoft_mail_server: switched })
+
+  // The older copy still shows the switches as they were, and its owner changes a number only
+  await expect(older.getByRole('switch', { name: 'Check hotmail.com addresses at their mail server' })).toBeChecked()
+  await older.getByLabel('First rest, in hours').fill('7')
+  await save(page)
+  expect(await stored()).toMatchObject({ enabled: false, microsoft_mail_server: { ...switched, first_rest_hours: 7 } })
+})

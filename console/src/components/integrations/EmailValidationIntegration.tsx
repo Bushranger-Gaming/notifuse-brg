@@ -159,7 +159,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         access_client_id: settings.access_client_id || '',
         // The server never returns the secret, so the box starts empty and blank means keep.
         access_client_secret: '',
-        enabled: settings.enabled,
+        // Missing reads as on, like everywhere else.
+        enabled: settings.enabled !== false,
         // Missing, zero or out of range on the wire means "the default", which is the number in force.
         mail_lane_per_minute: readLane(settings.mail_lane_per_minute),
         // Zero is a real choice here (only the pace limits), so it is shown as it is.
@@ -214,6 +215,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const microsoftMailServer = picked.microsoft === 'check' ? mailServerToSave(stored?.microsoft_mail_server, mailServer) : undefined
       // Only when it differs from the number in force: opening and saving a form sends nothing of it.
       const mailLane = laneToSave(stored?.mail_lane_per_minute, values.mail_lane_per_minute)
+      const enabled = values.enabled ?? true
+      const enabledChanged = !integration || enabled !== (stored?.enabled !== false)
 
       const settings: EmailValidationSettings = {
         ...(stored?.provider ? { provider: stored.provider } : {}),
@@ -222,7 +225,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         // Only when typed. A blank secret on update is how the server is told to keep the stored
         // one, and the console has nothing else to send in its place.
         ...(secret ? { access_client_secret: secret } : {}),
-        enabled: values.enabled ?? true,
+        // On an update only when it differs from the stored switch (a missing one reads as on): the server keeps what a
+        // save leaves out, so another owner's switch is not put back. A new integration always sends it.
+        ...(enabledChanged ? { enabled } : {}),
         pace_per_minute: stored?.pace_per_minute ?? DEFAULT_PACE_PER_MINUTE,
         daily_cap: values.daily_cap ?? DEFAULT_DAILY_CAP,
         unknown_retry_minutes: values.unknown_retry_minutes ?? DEFAULT_UNKNOWN_RETRY_MINUTES,
@@ -231,7 +236,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         // Only the providers whose choice changed: the server keeps everything a save does not name.
         ...(groups ? { groups } : {}),
         ...(mailLane !== undefined ? { mail_lane_per_minute: mailLane } : {}),
-        // Whole, and only when something in it changed: the server keeps what a save leaves out.
+        // Only what changed in it (see mailServerToSave): the server keeps what a save leaves out.
         ...(microsoftMailServer ? { microsoft_mail_server: microsoftMailServer } : {})
       }
 
