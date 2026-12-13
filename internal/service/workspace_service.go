@@ -2317,6 +2317,12 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		integration.FirecrawlSettings = req.FirecrawlSettings
 	case domain.IntegrationTypeEmailValidation:
 		integration.EmailValidationSettings = req.EmailValidationSettings
+		// Servers named by a create are all new entries: ids from 2, one more than the last.
+		if integration.EmailValidationSettings != nil && integration.EmailValidationSettings.NamesServers() {
+			if err := integration.EmailValidationSettings.MergeServers(nil, 0); err != nil {
+				return "", domain.NewValidationError(err.Error())
+			}
+		}
 		// The special answer's switch time belongs to the server: a new integration has no distrust
 		// older than itself, and what the request carries is not kept.
 		integration.EmailValidationSettings.NoteSpecialAnswerSwitch(nil, time.Now())
@@ -2884,6 +2890,21 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 				return domain.NewValidationError(domain.EmailValidationYahooNotCheckableMessage)
 			}
 			updatedIntegration.EmailValidationSettings = req.EmailValidationSettings
+			// The list of checker servers, entry by entry: what the save does not name stays as stored (a form that was open for long puts
+			// nothing back), an entry without an id is added with the next id, remove_servers takes one out. Before the fields of today are
+			// kept, because the first server's entry is those fields. The id of a new server is one more than the highest ever used, which
+			// the state table knows too.
+			highest := 0
+			if domain.EmailValidationSettingsAddServers(req.EmailValidationSettings) {
+				var herr error
+				if highest, herr = s.highestEmailValidationServerID(ctx, req.WorkspaceID); herr != nil {
+					return herr
+				}
+			}
+			if err := updatedIntegration.EmailValidationSettings.MergeServers(existingIntegration.EmailValidationSettings, highest); err != nil {
+				s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).WithField("error", err.Error()).Warn("Email validation update refused: the servers do not hold together")
+				return domain.NewValidationError(err.Error())
+			}
 			// What the save does not name (the settings per provider, the Microsoft limits, the
 			// control inbox) is kept as it is stored.
 			updatedIntegration.EmailValidationSettings.KeepUnnamedFrom(existingIntegration.EmailValidationSettings)
@@ -2905,20 +2926,16 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 				return domain.NewValidationError(err.Error())
 			}
 			// Clearing the client id too is how a probe is moved off Cloudflare Access: the old
-			// secret then goes with it.
-			if req.EmailValidationSettings.AccessClientSecret == "" &&
-				req.EmailValidationSettings.EncryptedAccessClientSecret == "" &&
-				strings.TrimSpace(req.EmailValidationSettings.AccessClientID) != "" &&
-				existingIntegration.EmailValidationSettings != nil {
-				stored := existingIntegration.EmailValidationSettings
-				// The stored secret is only kept while the endpoint address is the stored one: a
-				// saved host, scheme or port that differs must not be handed the stored token.
-				if stored.EncryptedAccessClientSecret != "" &&
-					domain.EmailValidationEndpointChanged(stored.EndpointURL, req.EmailValidationSettings.EndpointURL) {
-					s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).Warn("Email validation update refused: the endpoint address changed and the access secret was left blank")
-					return domain.NewValidationError(domain.EmailValidationSecretRequiredMessage)
-				}
-				updatedIntegration.EmailValidationSettings.EncryptedAccessClientSecret = stored.EncryptedAccessClientSecret
+			// secret then goes with it. The stored secret is only kept while the endpoint address is
+			// the stored one: a saved host, scheme or port that differs must not be handed the stored
+			// token. The rule is one for every server of the list (KeepAccessSecretsFrom).
+			if err := updatedIntegration.EmailValidationSettings.KeepAccessSecretsFrom(existingIntegration.EmailValidationSettings); err != nil {
+				s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).Warn("Email validation update refused: the endpoint address changed and the access secret was left blank")
+				return domain.NewValidationError(err.Error())
+			}
+			// A server of the list with an access id and no secret (or the reverse) is the person's to fix too.
+			if err := updatedIntegration.EmailValidationSettings.ValidateServerSecrets(); err != nil {
+				return domain.NewValidationError(err.Error())
 			}
 		} else {
 			updatedIntegration.EmailValidationSettings = existingIntegration.EmailValidationSettings
@@ -3298,4 +3315,18 @@ func GenerateSecureKey(byteLength int) (string, error) {
 		return "", fmt.Errorf("failed to generate secure key: %w", err)
 	}
 	return hex.EncodeToString(key), nil
+}
+
+// highestEmailValidationServerID is the highest checker-server id the workspace's state table ever held (0 with none): a new server's id is one
+// more than that and than any id in the settings, so an id is never used again for another server.
+func (s *WorkspaceService) highestEmailValidationServerID(ctx context.Context, workspaceID string) (int, error) {
+	db, err := s.repo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read the checker servers' ids: %w", err)
+	}
+	var highest int
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM email_validation_state`).Scan(&highest); err != nil {
+		return 0, fmt.Errorf("failed to read the checker servers' ids: %w", err)
+	}
+	return highest, nil
 }

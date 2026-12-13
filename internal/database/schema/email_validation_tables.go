@@ -316,3 +316,81 @@ func EmailValidationMailLimitsDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_rejected_before INTEGER NOT NULL DEFAULT 0`,
 	}
 }
+
+// EmailValidationServersDefinitions are what v64 added, for one upload that is checked by several checker servers at once (any number, the
+// list in the settings has no upper bound). Server 1 is the server there always was; the rows of the others are made by the code when a
+// server is first used. Nothing is rewritten:
+//
+//   - email_validation_state: the CHECK (id = 1) becomes CHECK (id >= 1). The old one is found by its definition, never by a guessed name;
+//     the new one is found by its definition too, so running it twice is the same as once. Row 1 is not written; the row of another server
+//     is made when that server needs it.
+//   - server INTEGER NOT NULL DEFAULT 1 on email_validation_pace_starts, email_validation_lane_checks and email_validation_rows, and
+//     first_server INTEGER (null) on email_validation_rows. On PostgreSQL 11 and later a column added with a constant default is kept in
+//     the catalog and no row is rewritten (the table keeps its relfilenode): the existing rows read as server 1, which is what they are.
+//     rows.server is the server that gave the row's last answer; rows.first_server is the server whose refusal became the note
+//     ms_invalid_once, and is null when there is no note.
+//   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
+//   - one partial index on the rows that wait on a server's answer (see the statement), the only one EXPLAIN on 100,000 rows asked for.
+//
+// Every statement is idempotent.
+func EmailValidationServersDefinitions() []string {
+	// The definition of what the id may be, as PostgreSQL prints it: an old table has CHECK ((id = 1)), the new one CHECK ((id >= 1)).
+	const swapCheck = `DO $v64$
+DECLARE c TEXT;
+BEGIN
+	FOR c IN SELECT conname FROM pg_constraint
+		WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ~ '^CHECK \(+id = 1\)+$'
+	LOOP
+		EXECUTE format('ALTER TABLE email_validation_state DROP CONSTRAINT %I', c);
+	END LOOP;
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint
+		WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ~ '^CHECK \(+id >= 1\)+$') THEN
+		ALTER TABLE email_validation_state ADD CONSTRAINT email_validation_state_id_positive CHECK (id >= 1);
+	END IF;
+END
+$v64$`
+	return []string{
+		swapCheck,
+		`ALTER TABLE email_validation_pace_starts ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_lane_checks ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER`,
+		// The address (scheme, host and port) each server's row last asked through: another address is another sender, so what the row learned is
+		// from the old one and is forgotten, once, before the server's next question. Null until the server asks.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS asked_host TEXT`,
+		// The people who wait on a server's answer are few among the rows that wait: every pass of every server asks whether there are any that wait on a
+		// server that can not ask (R10), which would read every waiting row of a large upload without this. Found with EXPLAIN on 100,000 rows: the
+		// pace and answer windows need no index of their own for server (they read a few hundred rows by their time or their group), this does.
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers ON email_validation_rows (server, id)
+	WHERE state = 'waiting' AND reason_code IN ('ms_invalid_waiting', 'ms_invalid_confirmed', 'ms_invalid_waiting_again', 'ms_invalid_confirmed_again')`,
+	}
+}
+
+// EmailValidationServerDayDefinitions are what v65 added: the numbers of a day per checker server, and the asking counts of a person.
+//
+//   - email_validation_server_days: one row per server, day and provider group, with the counts the status shows: starts (the checks the server
+//     started that day: the equal split is judged on starts, not answers, for a server that asks and gets silence is not one that asks less),
+//     answers (the checks of that day that got an answer about the person), noes (the final noes, rejects for invalid, so that bounces can be
+//     split by server later). The pace starts are kept only for the pace window (an hour), so the counts of a day need their own place, written
+//     in the same transactions as the start and the decision they count.
+//   - email_validation_rows.asked: how often the person was asked, per server (e.g. {"1":2,"2":1}), counted with every answer or silence that
+//     was about this person and written with the decision. A server that is down never uses up a person's try (R13), and counts nowhere here.
+//   - email_validation_state.mail_refusal_people: at a stop for refusals in a row, how many different people the refusals came from ("5 refusals
+//     from 5 people"), for the stop's log line and the status.
+//
+// Every statement is idempotent; nothing is rewritten (a column with a constant default is kept in the catalog).
+func EmailValidationServerDayDefinitions() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS email_validation_server_days (
+			day DATE NOT NULL,
+			server INTEGER NOT NULL,
+			provider_group TEXT NOT NULL,
+			starts INTEGER NOT NULL DEFAULT 0,
+			answers INTEGER NOT NULL DEFAULT 0,
+			noes INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (server, day, provider_group)
+		)`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS asked JSONB NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_refusal_people INTEGER`,
+	}
+}

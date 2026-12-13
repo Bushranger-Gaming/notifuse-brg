@@ -61,10 +61,16 @@ type TestEmailValidationRequest struct {
 	EndpointURL        string `json:"endpoint_url,omitempty"`
 	AccessClientID     string `json:"access_client_id,omitempty"`
 	AccessClientSecret string `json:"access_client_secret,omitempty"`
+	// ServerID names the checker server the test is for (see EmailValidationServer); 0 or 1 is the first. A successful test of a server clears the
+	// fault that blocked it, as it always did for the first.
+	ServerID int `json:"server_id,omitempty"`
 }
 
 // Validate checks the request is usable.
 func (r *TestEmailValidationRequest) Validate() error {
+	if r.ServerID < 0 {
+		return fmt.Errorf("server_id must be a whole number from 1")
+	}
 	if strings.TrimSpace(r.WorkspaceID) == "" {
 		return fmt.Errorf("workspace_id is required")
 	}
@@ -1149,6 +1155,10 @@ type EmailValidationClaimedRow struct {
 	CheckedAt *time.Time
 	// Detail is what the row was decided on (the probe's sub-reasons, or recent_check).
 	Detail string
+	// Server is the checker server that gave the row's last answer (1 for a row from before there were several); FirstServer the server whose
+	// refusal became the note ms_invalid_once the row carries (0: none, or a note from before: server 1).
+	Server      int
+	FirstServer int
 }
 
 // Outcomes of the insert of an approved row, other than "written".
@@ -1204,6 +1214,11 @@ type EmailValidationDecision struct {
 	KeptStricter bool
 	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
 	Day string
+	// Server, when above 0, is the checker server whose check this decision comes from: it is written to the row (rows.server). A housekeeping
+	// decision (a confirmation, a release) leaves it 0 and changes nothing there. FirstServer, when above 0, is the server whose refusal made
+	// the note ms_invalid_once the decision gives the row; the repository clears it whenever the row has no note.
+	Server      int
+	FirstServer int
 }
 
 // The domain scope of a move to another lane: every domain of the group, hotmail.com only, or every domain
@@ -1490,7 +1505,36 @@ type EmailValidationSlot struct {
 }
 
 // EmailValidationRepository stores the verified upload pipeline.
+// EmailValidationServerFact is what one checker server's row of the gate says, for the rules that depend on whether a server can ask.
+type EmailValidationServerFact struct {
+	Server                                                int
+	Blocked                                               bool
+	IPListedAt, LastSuccessAt, LastErrorAt, LastStartedAt *time.Time
+	MailStopped, WebStopped                               bool
+}
+
 type EmailValidationRepository interface {
+	// ForServer is the repository bound to checker server n: every statement on the gate is for that server's row, its pace starts and its lane
+	// checks, and the statements on rows follow the rules of several servers (see the repository). n of 1 or less is the server there always was.
+	ForServer(n int) EmailValidationRepository
+	// WithPeers says, for the repository it returns, that another server can ask right now: a stop, a resume and a start by hand then do not
+	// move the second checks.
+	WithPeers(othersCanAsk bool) EmailValidationRepository
+	// EnsureServer makes the bound server's row of the gate when it is not there.
+	EnsureServer(ctx context.Context, workspaceID string) error
+	// ServerFacts is what every server's row says about whether it can ask (blocked, listed, last success and error, last start, stops).
+	ServerFacts(ctx context.Context, workspaceID string) ([]EmailValidationServerFact, error)
+	// ProviderStarts is every start since the time, per server and per pace key, oldest first.
+	ProviderStarts(ctx context.Context, workspaceID string, since time.Time) (map[int]map[string][]time.Time, error)
+	// ServersLeftWithPeople answers the servers, other than those that can ask, that still have people waiting on an answer of theirs.
+	ServersLeftWithPeople(ctx context.Context, workspaceID string, canAsk []int) ([]int, error)
+	// ForgetAddress keeps the address (scheme, host and port) the bound server asks through, and when it is another than the one its row last asked
+	// through forgets what the row learned (another address is another sender); true when something was forgotten.
+	ForgetAddress(ctx context.Context, workspaceID, host string, at time.Time) (bool, error)
+	// HoldServer holds the bound server's own lease until the time: its next question waits.
+	HoldServer(ctx context.Context, workspaceID string, until time.Time) error
+	// ReleaseServer gives the bound server's people back (see the repository); returns how many.
+	ReleaseServer(ctx context.Context, workspaceID string, at time.Time) (int, error)
 	// TightenJobRows writes strict protecting values (by address, then field) to the people of an
 	// upload that are in it already: to the row while it waits, to the contact once the row was
 	// inserted. Nobody else is touched and nothing is made looser.

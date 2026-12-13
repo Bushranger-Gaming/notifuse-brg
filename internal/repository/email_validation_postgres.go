@@ -22,12 +22,68 @@ import (
 // rows' own numbers.
 type emailValidationRepository struct {
 	workspaceRepo domain.WorkspaceRepository
+	// server is the checker server this repository is bound to (0 reads as 1, the server there always was). peers says another server can ask
+	// right now (set by the worker for the pass): see ForServer and WithPeers.
+	server int
+	peers  bool
 }
+
+// The rules of several checker servers (the owner, 13 Dec 2026: any number of them; nothing here knows how many). Written once, here, before the
+// code that follows them; every statement below that says which server it is for says it by the bound number.
+//
+//	R1  Everything a server learns is its own: lease, pace windows, control inbox, made-up controls, refusals in a row, silent windows, stops, rests,
+//	    brake, block list, blocked reason, proof pending, last success and error. They live in the server's own row of email_validation_state
+//	    (id = the server), its own pace starts and lane checks (column server). A stop, a rest or a pause of one never touches another's row.
+//	R2  A refusal is confirmed only by a good answer of the same server: ConfirmMailInvalid, NewestMailInvalidAt, HasMailInvalidWaiting,
+//	    releaseMailInvalidWaiting, the housekeeping lanes (confirmed, released) and countRejectedBefore take only rows with server = the bound one,
+//	    and so does the brake's window. So the trust guard of a reject is the guard of the server that refused.
+//	R3  A proven spell on server S takes back what S noted and nothing else: the notes (ms_invalid_once) whose first_server is S and whose time has
+//	    not come, the first confirmations with server S, and it makes the second confirmations with server S second checks again. A second refusal
+//	    S gave on a note of another server: the note stays, the second refusal goes. A note of S that was due already stays.
+//	R4  The second check goes to whichever server is free: a first no of server 1 (confirmed by a good answer of 1) and a second no of server 2
+//	    (confirmed by a good answer of 2) is a reject: two addresses were refused, each while its server was answered.
+//	R6  With one server able to ask (peers false) a stop, a resume and a start by hand move the second checks exactly as before. With another server
+//	    able to ask they are not moved: the server that rested does not ask second checks before RetryAfterRest after it went on (a condition in its
+//	    own claim), and the second confirmations and second waits its own stop turns into second checks are due 2 hours after the stop, not after the
+//	    rest.
+//	R7  The daily cap is one number over all servers, checked and counted atomically: AcquireProbeSlot locks the state rows in the order of their id
+//	    and adds their counts of the day. R8 the same for the people passed because Microsoft accepts everything (PassAcceptsAll).
+//	R9  Never more than a server's own checks_per_minute in any 60 seconds on that server (its own pace starts).
+//
+// Order of locks, for every transaction that takes both: the state rows first (in the order of their id), then email rows with FOR UPDATE SKIP LOCKED,
+// never the other way round. A transaction that holds email rows (the claim of a check) takes no state row lock that waits for another transaction that
+// wants email rows: every statement that wants email rows after a state row skips locked ones and never waits for them.
 
 // NewEmailValidationRepository creates the PostgreSQL email validation repository.
 func NewEmailValidationRepository(workspaceRepo domain.WorkspaceRepository) domain.EmailValidationRepository {
 	return &emailValidationRepository{workspaceRepo: workspaceRepo}
 }
+
+// ForServer is this repository bound to server n: every statement on email_validation_state is for its row, every read and write of the pace
+// starts and the lane checks for its server, and the statements on rows follow the rules above. n = 1 (or less) is the server there always was.
+func (r *emailValidationRepository) ForServer(n int) domain.EmailValidationRepository {
+	c := *r
+	c.server = n
+	return &c
+}
+
+// WithPeers says whether another server can ask right now (R6): the same repository, with that fact.
+func (r *emailValidationRepository) WithPeers(othersCanAsk bool) domain.EmailValidationRepository {
+	c := *r
+	c.peers = othersCanAsk
+	return &c
+}
+
+// serverID is the number of the bound server.
+func (r *emailValidationRepository) serverID() int {
+	if r.server < 1 {
+		return 1
+	}
+	return r.server
+}
+
+// sid is the bound server as SQL text (a number of ours, never a value of a request).
+func (r *emailValidationRepository) sid() string { return strconv.Itoa(r.serverID()) }
 
 func (r *emailValidationRepository) db(ctx context.Context, workspaceID string) (*sql.DB, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
@@ -907,7 +963,7 @@ func (r *emailValidationRepository) CancelJob(ctx context.Context, workspaceID, 
 		WITH locked AS (
 			SELECT id FROM email_validation_rows WHERE job_id = $1 AND state IN ('staged', 'waiting', 'retry') FOR UPDATE SKIP LOCKED
 		), moved AS (
-			UPDATE email_validation_rows r SET state = 'cancelled', reason_code = CASE WHEN r.reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE r.reason_code END
+			UPDATE email_validation_rows r SET state = 'cancelled', reason_code = CASE WHEN r.reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE r.reason_code END, first_server = NULL
 			FROM locked WHERE r.id = locked.id
 			RETURNING r.state AS new_state, 1 AS one
 		)
@@ -1004,13 +1060,13 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at, COALESCE(r.detail, '')`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at, COALESCE(r.detail, ''), r.server, COALESCE(r.first_server, 0)`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
 	var checkedAt sql.NullTime
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt, &c.Detail); err != nil {
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt, &c.Detail, &c.Server, &c.FirstServer); err != nil {
 		return c, err
 	}
 	c.Contact = contact
@@ -1140,7 +1196,7 @@ func storeCheckedList(ctx context.Context, db interface {
 
 // applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
 // roll-up by exactly what changed. It runs inside the claiming transaction.
-func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string) error {
+func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string, sid string) error {
 	deltas := map[string]*jobDeltas{}
 	rollup := map[rollupKey]int{}
 	cancelledJobs := map[string]bool{}
@@ -1224,10 +1280,14 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				reason = COALESCE(NULLIF($5, ''), reason), detail = COALESCE(NULLIF($6, ''), detail),
 				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
 				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at),
-				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane), doubts = $16`+contactClause+`
+				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane), doubts = $16,
+				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END,
+				first_server = CASE WHEN (CASE WHEN $17::boolean THEN NULL WHEN NULLIF($4, '') IS NOT NULL THEN $4
+					WHEN $2 <> 'waiting' AND reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE reason_code END) IN (`+mailNoteFamily+`)
+					THEN COALESCE(NULLIF($19::int, 0), first_server) ELSE NULL END`+contactClause+`
 			WHERE id = $1`,
 			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt,
-			nullable(d.ProviderGroup), nullable(d.Lane), d.ClearResult, d.Doubts, d.ClearReasonCode); err != nil {
+			nullable(d.ProviderGroup), nullable(d.Lane), d.ClearResult, d.Doubts, d.ClearReasonCode, d.Server, d.FirstServer); err != nil {
 			return fmt.Errorf("failed to write a decision: %w", err)
 		}
 
@@ -1321,7 +1381,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		}
 	}
 	for group, at := range answered {
-		if err := refreshBrake(ctx, tx, group, at); err != nil {
+		if err := refreshBrake(ctx, tx, group, at, sid); err != nil {
 			return err
 		}
 	}
@@ -1519,7 +1579,8 @@ func (r *emailValidationRepository) MoveToLane(ctx context.Context, workspaceID,
 	}
 	res, err := db.ExecContext(ctx, `
 		UPDATE email_validation_rows SET lane = $2, retry_at = CASE WHEN state = 'retry' THEN LEAST(retry_at, $4) WHEN reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE retry_at END,
-			reason_code = CASE WHEN reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE reason_code END WHERE id IN (
+			reason_code = CASE WHEN reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE reason_code END,
+			first_server = CASE WHEN reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE first_server END WHERE id IN (
 			SELECT r.id FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
 			WHERE j.state IN ('running', 'paused') AND j.n_waiting + j.n_retry > 0 AND r.state IN ('waiting', 'retry')
 			  AND r.provider_group = $1 AND r.lane <> $2`+scopeClause+` LIMIT $3 FOR UPDATE OF r SKIP LOCKED)`, group, lane, limit, retryBy.UTC())
@@ -1540,6 +1601,12 @@ const mailMarkers = `'` + domain.EmailValidationReasonMSInvalidWaiting + `', '` 
 // mailWaitingMarkers and mailConfirmedMarkers are the waiting ones and the confirmed ones of those, first round and second.
 const mailWaitingMarkers = `'` + domain.EmailValidationReasonMSInvalidWaiting + `', '` + domain.EmailValidationReasonMSInvalidWaitingAgain + `'`
 const mailConfirmedMarkers = `'` + domain.EmailValidationReasonMSInvalidConfirmed + `', '` + domain.EmailValidationReasonMSInvalidConfirmedAgain + `'`
+
+// mailNoteFamily are the reason codes that carry the memory of a first refusal and so the server that gave it (first_server): the note itself,
+// and the second round of the wait (the second refusal waiting for its confirmation, or confirmed), through which the memory is kept (it is
+// remembered again when the second refusal is released). The server of the note is cleared whenever the row leaves them.
+const mailNoteFamily = `'` + domain.EmailValidationReasonMSInvalidOnce + `', '` + domain.EmailValidationReasonMSInvalidWaitingAgain + `', '` +
+	domain.EmailValidationReasonMSInvalidConfirmedAgain + `'`
 
 // mailMarkersAll is mailMarkers and the memory of a first refusal (domain.EmailValidationReasonMSInvalidOnce, on a
 // second check that IS asked): what a move to another lane, a cancel and any other decision forget (a stop by silence or by the control
@@ -1596,7 +1663,7 @@ func (r *emailValidationRepository) processUndecided(ctx context.Context, worksp
 	if err != nil {
 		return 0, err
 	}
-	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, nil); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, nil, r.sid()); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1677,7 +1744,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 			KeptStricter: outcomes[c.ID].Kind == domain.EmailValidationInsertKeptStricter,
 		})
 	}
-	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf, r.sid()); err != nil {
 		return 0, dbCause(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -1849,13 +1916,20 @@ const emailValidationProbeRow = `((r.state = 'waiting' AND (r.retry_at IS NULL O
 // reports is what the other claims. A row whose "invalid" answer of the mail-server lane waits for a
 // good one, or is confirmed and to be decided without a check, is never asked (it has its own ways:
 // the two lanes of EmailValidationLaneMailConfirmed and ...Released), and is no first check due either.
-func emailValidationWebProbeRow(skipGroups []string) string {
+func (r *emailValidationRepository) emailValidationWebProbeRow(skipGroups []string, prefix string) string {
 	notMarked := func(alias string) string {
 		return ` AND COALESCE(` + alias + `.reason_code, '') NOT IN (` + mailMarkers + `)`
 	}
+	// The proof of a second check counts the bound server's own checks only (R6). With another server able to ask a stop and a resume do not
+	// move the second checks (R6), so this server does not ask them before RetryAfterRest after it went on by itself or was started by hand.
+	own, rested := ` AND c.server = `+r.sid(), ``
+	if r.peers {
+		rested = ` AND COALESCE((SELECT ` + prefix + `restarted_at FROM email_validation_state WHERE id = ` + r.sid() + `), '-infinity'::timestamptz) + INTERVAL '` +
+			strconv.Itoa(int(domain.EmailValidationLaneRetryAfterRest/time.Second)) + ` seconds' <= $1`
+	}
 	return `((r.state = 'waiting' AND (r.retry_at IS NULL OR r.retry_at <= $1)` + notMarked("r") + `)
-		OR (r.state = 'retry' AND r.retry_at <= $1` + notMarked("r") + ` AND (
-			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = $2 AND c.at > $3 AND c.answered AND NOT c.second) >= $4
+		OR (r.state = 'retry' AND r.retry_at <= $1` + notMarked("r") + rested + ` AND (
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = $2 AND c.at > $3 AND c.answered AND NOT c.second` + own + `) >= $4
 			OR NOT EXISTS (SELECT 1 FROM email_validation_rows f JOIN email_validation_jobs fj ON fj.id = f.job_id
 				WHERE fj.state = 'running' AND fj.n_waiting > 0 AND f.state = 'waiting' AND (f.retry_at IS NULL OR f.retry_at <= $1)
 				AND f.lane = $2` + notMarked("f") + emailValidationGroupClauseOf("f", skipGroups) + `))))
@@ -1863,20 +1937,27 @@ func emailValidationWebProbeRow(skipGroups []string) string {
 }
 
 // emailValidationProbeCondition is the condition of the rows a lane may probe now, and the arguments
-// it takes after now ($1) and the lane ($2): none for a lane without second-check proof.
-func emailValidationProbeCondition(now time.Time, lane string, skipGroups []string) (string, []any) {
+// it takes after now ($1) and the lane ($2): none for a lane without second-check proof. The two housekeeping lanes take the bound
+// server's own rows only (R2): a refusal is confirmed and decided through the guard of the server that refused.
+func (r *emailValidationRepository) emailValidationProbeCondition(now time.Time, lane string, skipGroups []string) (string, []any) {
 	switch lane {
 	case domain.EmailValidationLaneMailConfirmed:
-		return `r.state = 'waiting' AND r.reason_code IN (` + mailConfirmedMarkers + `) AND (r.retry_at IS NULL OR r.retry_at <= $1) AND r.lane = $2`,
+		return `r.state = 'waiting' AND r.reason_code IN (` + mailConfirmedMarkers + `) AND (r.retry_at IS NULL OR r.retry_at <= $1) AND r.lane = $2` + r.ownRows("r"),
 			[]any{now, domain.EmailValidationLaneMicrosoftMail}
 	case domain.EmailValidationLaneMailReleased:
-		return `r.state = 'waiting' AND r.reason_code IN (` + mailWaitingMarkers + `) AND r.retry_at <= $1 AND r.lane = $2`,
+		return `r.state = 'waiting' AND r.reason_code IN (` + mailWaitingMarkers + `) AND r.retry_at <= $1 AND r.lane = $2` + r.ownRows("r"),
 			[]any{now, domain.EmailValidationLaneMicrosoftMail}
 	case domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail:
 		since := now.Add(-domain.EmailValidationLaneRetryProofWindow).UTC()
-		return emailValidationWebProbeRow(skipGroups), []any{now, lane, since, domain.EmailValidationLaneRetryProofChecks}
+		return r.emailValidationWebProbeRow(skipGroups, lanePrefix(lane)), []any{now, lane, since, domain.EmailValidationLaneRetryProofChecks}
 	}
 	return emailValidationProbeRow, []any{now, lane}
+}
+
+// ownRows leaves the rows whose last answer another server gave to that server: with server 1 only, every row reads as its own (R11: the
+// statement is the one it always was).
+func (r *emailValidationRepository) ownRows(alias string) string {
+	return ` AND ` + alias + `.server = ` + r.sid()
 }
 
 func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (bool, error) {
@@ -1885,7 +1966,7 @@ func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceI
 		return false, err
 	}
 	groupClause := emailValidationGroupClause(skipGroups)
-	condition, args := emailValidationProbeCondition(now, lane, skipGroups)
+	condition, args := r.emailValidationProbeCondition(now, lane, skipGroups)
 	var has bool
 	err = db.QueryRowContext(ctx, `
 		SELECT EXISTS (
@@ -1907,7 +1988,7 @@ func (r *emailValidationRepository) NextProbeOrder(ctx context.Context, workspac
 	if err != nil {
 		return order, false, err
 	}
-	condition, args := emailValidationProbeCondition(now, lane, skipGroups)
+	condition, args := r.emailValidationProbeCondition(now, lane, skipGroups)
 	err = db.QueryRowContext(ctx, `
 		SELECT j.created_at, j.id, r.row_number, r.id FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
 		WHERE j.state = 'running' AND j.n_waiting + j.n_retry > 0 AND `+condition+emailValidationGroupClause(skipGroups)+`
@@ -1945,6 +2026,7 @@ func quotedGroups(groups []string) string {
 }
 
 func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string, probe func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return false, err
@@ -1960,7 +2042,7 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 		return false, err
 	}
 	groupClause := emailValidationGroupClause(skipGroups)
-	condition, args := emailValidationProbeCondition(now, lane, skipGroups)
+	condition, args := r.emailValidationProbeCondition(now, lane, skipGroups)
 	jobArg := fmt.Sprintf("$%d", len(args)+1)
 	var claimed *domain.EmailValidationClaimedRow
 	for _, jobID := range jobIDs {
@@ -1986,7 +2068,7 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 		return true, err
 	}
 	decision.RowID = claimed.ID
-	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{claimed.ID: *claimed}, []domain.EmailValidationDecision{decision}, nil); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{claimed.ID: *claimed}, []domain.EmailValidationDecision{decision}, nil, sid); err != nil {
 		return true, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -2068,7 +2150,7 @@ func timeAndCount(at sql.NullTime, checks sql.NullInt64) (*time.Time, *int) {
 
 func readGate(ctx context.Context, q interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}, forUpdate bool) (domain.EmailValidationGate, error) {
+}, forUpdate bool, sid string) (domain.EmailValidationGate, error) {
 	var g domain.EmailValidationGate
 	var day, lastErr, testStatus, testErr, blocked, controlState sql.NullString
 	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked sql.NullTime
@@ -2089,21 +2171,21 @@ func readGate(ctx context.Context, q interface {
 		` + laneStateColumns("mail_") + `,
 		mail_control_at, mail_control_state, mail_control_since,
 		CASE WHEN mail_control_check_id IS NULL THEN NULL ELSE
-			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.id > mail_control_check_id) END,
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_check_id) END,
 		mail_control_wanted, mail_invalid_streak, mail_confirm_asked_at,
 		mail_hotmail_control_at, mail_hotmail_control_state,
 		CASE WHEN mail_hotmail_control_check_id IS NULL THEN NULL ELSE
-			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.id > mail_hotmail_control_check_id) END,
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_hotmail_control_check_id) END,
 		mail_hotmail_control_wanted, mail_hotmail_control_accepted,
 		mail_hotmail_control_rested, mail_hotmail_control_unreliable_at,
 		CASE WHEN mail_hotmail_control_unreliable_check_id IS NULL THEN NULL ELSE
-			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.id > mail_hotmail_control_unreliable_check_id) END,
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_hotmail_control_unreliable_check_id) END,
 		mail_control_rested, mail_control_failed, mail_control_unreliable_at,
 		CASE WHEN mail_control_unreliable_check_id IS NULL THEN NULL ELSE
-			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.id > mail_control_unreliable_check_id) END,
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
 		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before
-		FROM email_validation_state WHERE id = 1`
+		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
@@ -2206,6 +2288,7 @@ func readGate(ctx context.Context, q interface {
 }
 
 func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, workspaceID string, req domain.EmailValidationSlotRequest) (domain.EmailValidationSlot, error) {
+	sid := r.sid()
 	var slot domain.EmailValidationSlot
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -2229,7 +2312,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	}
 	// The row lock is the single flight of both lanes: two workers asking at once are served one
 	// after the other, whatever lane they ask for.
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return slot, err
 	}
 	// Kept as long as the longest gap a group may have: forgotten earlier, a slow group would be
@@ -2237,7 +2320,16 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if _, err := tx.ExecContext(ctx, `DELETE FROM email_validation_pace_starts WHERE started_at < $1`, req.Now.Add(-domain.EmailValidationMaxPaceWindow-time.Minute)); err != nil {
 		return slot, err
 	}
-	previous, err := readGate(ctx, tx, true)
+	// R7: the daily cap is one number over all servers, checked and counted atomically. With a cap the state rows are locked in the order of their
+	// id, whatever server asks, and their counts of the day are added; two servers asking at the same moment never go over it by one. Without a cap
+	// only the bound server's own row is locked, as it always was.
+	capped := req.DailyCap > 0 && !req.DontCount
+	if capped {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM email_validation_state ORDER BY id FOR UPDATE`); err != nil {
+			return slot, fmt.Errorf("failed to lock the servers' rows: %w", err)
+		}
+	}
+	previous, err := readGate(ctx, tx, true, sid)
 	if err != nil {
 		return slot, fmt.Errorf("failed to read the pace gate: %w", err)
 	}
@@ -2266,7 +2358,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	var groupStarts, laneStarts int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT COUNT(*) FILTER (WHERE provider_group = $2 AND started_at > $4), COUNT(*) FILTER (WHERE lane = $3 AND started_at > $1)
-		FROM email_validation_pace_starts WHERE started_at > LEAST($1::timestamptz, $4::timestamptz)`,
+		FROM email_validation_pace_starts WHERE server = `+sid+` AND started_at > LEAST($1::timestamptz, $4::timestamptz)`,
 		req.Now.Add(-time.Minute), req.Group, lane, req.Now.Add(-groupWindow)).Scan(&groupStarts, &laneStarts); err != nil {
 		return slot, fmt.Errorf("failed to read the pace windows: %w", err)
 	}
@@ -2281,27 +2373,34 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 		today = 0
 	}
 	if !req.DontCount {
-		if req.DailyCap > 0 && today >= req.DailyCap {
-			return slot, nil
+		if capped {
+			// What every server started today (the rows are locked): the cap is theirs together. Each row keeps its own count.
+			var all int
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(probes_today), 0) FROM email_validation_state WHERE day = $1::date`, req.Day).Scan(&all); err != nil {
+				return slot, fmt.Errorf("failed to add the servers' counts of the day: %w", err)
+			}
+			if all >= req.DailyCap {
+				return slot, nil
+			}
 		}
 		today++
 	}
 	until := req.Now.Add(req.Lease)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_pace_starts (started_at, lane, provider_group) VALUES ($1, $2, $3)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_pace_starts (started_at, lane, provider_group, server) VALUES ($1, $2, $3, `+sid+`)`,
 		req.Now, lane, req.Group); err != nil {
 		return slot, err
 	}
 	if lane == domain.EmailValidationLaneWeb {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_state SET day = $1::date, probes_today = $2, last_started_at = $3,
-				web_in_flight_until = $4, web_in_flight_token = $5 WHERE id = 1`,
+				web_in_flight_until = $4, web_in_flight_token = $5 WHERE id = `+sid+``,
 			req.Day, today, req.Now, until, req.Token); err != nil {
 			return slot, err
 		}
 	} else {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_state SET day = $1::date, probes_today = $2, last_started_at = $3,
-				in_flight_until = $4, in_flight_token = $5 WHERE id = 1`,
+				in_flight_until = $4, in_flight_token = $5 WHERE id = `+sid+``,
 			req.Day, today, req.Now, until, req.Token); err != nil {
 			return slot, err
 		}
@@ -2322,6 +2421,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 }
 
 func (r *emailValidationRepository) ReleaseProbeSlot(ctx context.Context, workspaceID, token string, refund bool) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -2338,7 +2438,7 @@ func (r *emailValidationRepository) ReleaseProbeSlot(ctx context.Context, worksp
 			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_until END,
 			web_in_flight_token = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_token END,
 			probes_today = GREATEST(probes_today - (CASE WHEN in_flight_token = $1 OR web_in_flight_token = $1 THEN $2 ELSE 0 END), 0)
-		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, refundBy)
+		WHERE id = `+sid+` AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, refundBy)
 	return err
 }
 
@@ -2346,6 +2446,7 @@ func (r *emailValidationRepository) ReleaseProbeSlot(ctx context.Context, worksp
 // gives the call back to the day's count (when refund): the lane stays taken for the wait the
 // checker named, the claiming transaction of the row is never kept open for it.
 func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspaceID, token string, until time.Time, refund bool) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -2359,7 +2460,7 @@ func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspace
 			in_flight_until = CASE WHEN in_flight_token = $1 THEN $2::timestamptz ELSE in_flight_until END,
 			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN $2::timestamptz ELSE web_in_flight_until END,
 			probes_today = GREATEST(probes_today - (CASE WHEN in_flight_token = $1 OR web_in_flight_token = $1 THEN $3 ELSE 0 END), 0)
-		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, until.UTC(), refundBy)
+		WHERE id = `+sid+` AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, until.UTC(), refundBy)
 	return err
 }
 
@@ -2371,7 +2472,7 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 		return domain.EmailValidationPace{}, err
 	}
 	snapshot := domain.EmailValidationPace{GroupStarts: map[string]int{}, RecentStarts: map[string]int{}, OldestStartAt: map[string]time.Time{}, LastStartAt: map[string]time.Time{}}
-	gate, err := readGate(ctx, db, false)
+	gate, err := readGate(ctx, db, false, r.sid())
 	if errors.Is(err, sql.ErrNoRows) {
 		return snapshot, nil
 	}
@@ -2390,7 +2491,7 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 	// window, the same one AcquireProbeSlot counts in, and the lanes in the last minute.
 	rows, err := db.QueryContext(ctx, `
 		SELECT lane, COALESCE(provider_group, 'other'), started_at
-		FROM email_validation_pace_starts WHERE started_at > $1 ORDER BY started_at`, now.Add(-domain.EmailValidationMaxPaceWindow))
+		FROM email_validation_pace_starts WHERE server = `+r.sid()+` AND started_at > $1 ORDER BY started_at`, now.Add(-domain.EmailValidationMaxPaceWindow))
 	if err != nil {
 		return snapshot, err
 	}
@@ -2444,7 +2545,7 @@ func snapshotErr(rows *sql.Rows) error { return rows.Err() }
 // predicate is the one of idx_email_validation_rows_answers.
 const answerWindowSQL = `
 	SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'rejected') FROM (
-		SELECT state FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'
+		SELECT state FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe' AND server = $3
 			AND ((state IN ('approved', 'passed') AND result IN ('safe', 'risky'))
 				OR (state = 'rejected' AND reason_code = 'invalid'))
 		ORDER BY checked_at DESC, id DESC LIMIT $2) recent`
@@ -2485,18 +2586,18 @@ func brakeHolds(answers, invalid int) bool {
 
 // refreshBrake reads the group's window again and keeps the brake on the gate's row: set, with
 // the moment it began to hold, while it holds; cleared when the window recovers.
-func refreshBrake(ctx context.Context, tx *sql.Tx, group string, at time.Time) error {
+func refreshBrake(ctx context.Context, tx *sql.Tx, group string, at time.Time, sid string) error {
 	var answers, invalid int
-	if err := tx.QueryRowContext(ctx, answerWindowSQL, group, domain.EmailValidationBrakeWindow).Scan(&answers, &invalid); err != nil {
+	if err := tx.QueryRowContext(ctx, answerWindowSQL, group, domain.EmailValidationBrakeWindow, sid).Scan(&answers, &invalid); err != nil {
 		return fmt.Errorf("failed to read the group's answer window: %w", err)
 	}
 	if !brakeHolds(answers, invalid) {
-		_, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET brakes = brakes - $1::text WHERE id = 1 AND brakes ? $1::text`, group)
+		_, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET brakes = brakes - $1::text WHERE id = `+sid+` AND brakes ? $1::text`, group)
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET brakes = jsonb_set(brakes, ARRAY[$1::text],
-			jsonb_build_object('invalid', $2::int, 'of', $3::int, 'since', COALESCE(brakes -> $1::text -> 'since', to_jsonb($4::text)))) WHERE id = 1`,
+			jsonb_build_object('invalid', $2::int, 'of', $3::int, 'since', COALESCE(brakes -> $1::text -> 'since', to_jsonb($4::text)))) WHERE id = `+sid+``,
 		group, invalid, answers, at.UTC().Format(time.RFC3339Nano))
 	return err
 }
@@ -2532,7 +2633,7 @@ func (r *emailValidationRepository) GroupAnswerWindow(ctx context.Context, works
 		return 0, 0, err
 	}
 	var answers, invalid int
-	err = db.QueryRowContext(ctx, answerWindowSQL, group, window).Scan(&answers, &invalid)
+	err = db.QueryRowContext(ctx, answerWindowSQL, group, window, r.serverID()).Scan(&answers, &invalid)
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to read the group's answer window: %w", err)
 	}
@@ -2541,6 +2642,7 @@ func (r *emailValidationRepository) GroupAnswerWindow(ctx context.Context, works
 
 // SetBlocked records the fault that stops the worker; an empty reason clears it.
 func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID, reason string, at time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -2551,7 +2653,7 @@ func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID,
 		reasonArg, atArg = reason, at
 	}
 	_, err = db.ExecContext(ctx, `
-		UPDATE email_validation_state SET blocked_reason = $1, blocked_at = $2 WHERE id = 1`, reasonArg, atArg)
+		UPDATE email_validation_state SET blocked_reason = $1, blocked_at = $2 WHERE id = `+sid+``, reasonArg, atArg)
 	return err
 }
 
@@ -2563,6 +2665,7 @@ func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID,
 // or miscount, the count is read back from the stored checks, and both windows' counts are kept on
 // the gate's row for the status. The columns are the lane's by prefix: one counter, one code.
 func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspaceID, lane, window string, at time.Time, answered, second bool, limits domain.EmailValidationLaneLimits) (domain.EmailValidationLaneCheckResult, error) {
+	sid := r.sid()
 	var result domain.EmailValidationLaneCheckResult
 	if window != domain.EmailValidationLaneWindowB {
 		window = domain.EmailValidationLaneWindowA
@@ -2577,29 +2680,29 @@ func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspa
 		return result, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
 	var already bool
 	var since int64
 	var lastRest int
-	if err := tx.QueryRowContext(ctx, `SELECT `+prefix+`stopped, `+prefix+`since_check_id, `+prefix+`rest_hours FROM email_validation_state WHERE id = 1 FOR UPDATE`).Scan(&already, &since, &lastRest); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT `+prefix+`stopped, `+prefix+`since_check_id, `+prefix+`rest_hours FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&already, &since, &lastRest); err != nil {
 		return result, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered, second) VALUES ($1, $2, $3, $4, $5)`, lane, window, at.UTC(), answered, second); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered, second, server) VALUES ($1, $2, $3, $4, $5, `+sid+`)`, lane, window, at.UTC(), answered, second); err != nil {
 		return result, err
 	}
 	var of, silent int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT answered) FROM (
-			SELECT answered FROM email_validation_lane_checks WHERE lane = $1 AND lane_window = $2 AND id > $3 ORDER BY id DESC LIMIT $4) w`,
+			SELECT answered FROM email_validation_lane_checks WHERE lane = $1 AND server = `+sid+` AND lane_window = $2 AND id > $3 ORDER BY id DESC LIMIT $4) w`,
 		lane, window, since, domain.EmailValidationLaneWindow).Scan(&of, &silent); err != nil {
 		return result, err
 	}
 	// Only the last hundred checks of each window are kept: more than the window ever reads.
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM email_validation_lane_checks WHERE lane = $1 AND lane_window = $2 AND id < COALESCE(
-			(SELECT id FROM email_validation_lane_checks WHERE lane = $1 AND lane_window = $2 ORDER BY id DESC OFFSET 100 LIMIT 1), 0)`, lane, window); err != nil {
+		DELETE FROM email_validation_lane_checks WHERE lane = $1 AND server = `+sid+` AND lane_window = $2 AND id < COALESCE(
+			(SELECT id FROM email_validation_lane_checks WHERE lane = $1 AND server = `+sid+` AND lane_window = $2 ORDER BY id DESC OFFSET 100 LIMIT 1), 0)`, lane, window); err != nil {
 		return result, err
 	}
 	limit := limits.A
@@ -2607,11 +2710,11 @@ func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspa
 	if window == domain.EmailValidationLaneWindowB {
 		limit, column = limits.B, prefix+"b"
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET `+column+`_silent = $1, `+column+`_of = $2 WHERE id = 1`, silent, of); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET `+column+`_silent = $1, `+column+`_of = $2 WHERE id = `+sid+``, silent, of); err != nil {
 		return result, err
 	}
 	if !already && silent > limit {
-		stop, err := stopLane(ctx, tx, lane, at, window, silent, of, lastRest, since, "", limits.Rests, time.Time{})
+		stop, err := stopLane(ctx, tx, sid, r.peers, lane, at, window, silent, of, lastRest, since, "", limits.Rests, time.Time{})
 		if err != nil {
 			return result, err
 		}
@@ -2619,7 +2722,7 @@ func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspa
 		result.RestUntil, result.RestHours = stop.until, stop.hours
 	}
 	var aSilent, aOf, bSilent, bOf int
-	if err := tx.QueryRowContext(ctx, `SELECT `+prefix+`a_silent, `+prefix+`a_of, `+prefix+`b_silent, `+prefix+`b_of FROM email_validation_state WHERE id = 1`).Scan(&aSilent, &aOf, &bSilent, &bOf); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT `+prefix+`a_silent, `+prefix+`a_of, `+prefix+`b_silent, `+prefix+`b_of FROM email_validation_state WHERE id = `+sid+``).Scan(&aSilent, &aOf, &bSilent, &bOf); err != nil {
 		return result, err
 	}
 	result.A = domain.EmailValidationLaneWindowCount{Silent: aSilent, Of: aOf, Max: limits.A}
@@ -2643,11 +2746,11 @@ type laneStopped struct {
 // "at": every one of them was on a second confirmation, for nobody is rejected on one. It runs where a spell of refusals is proven, so that
 // the stop's log line and the status can say who was rejected on answers that may have been the spell's. The WHERE names the partial index
 // idx_email_validation_rows_answers (provider group, checked_at), whose predicate is the probe's real answers; the lane is the filter.
-func countRejectedBefore(ctx context.Context, tx *sql.Tx, at time.Time) (int, error) {
+func countRejectedBefore(ctx context.Context, tx *sql.Tx, sid string, at time.Time) (int, error) {
 	var n int
 	err := tx.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM email_validation_rows r WHERE r.provider_group = $1 AND r.stage = $2 AND r.state = $3 AND r.reason_code = $4
-		  AND r.lane = $5 AND r.checked_at >= $6 AND r.checked_at <= $7`,
+		  AND r.lane = $5 AND r.checked_at >= $6 AND r.checked_at <= $7 AND r.server = `+sid+``,
 		domain.EmailValidationGroupMicrosoft, domain.EmailValidationStageProbe, domain.EmailValidationRowRejected, domain.EmailValidationReasonInvalid,
 		domain.EmailValidationLaneMicrosoftMail, at.UTC().Add(-domain.EmailValidationMailRejectedLookBack), at.UTC()).Scan(&n)
 	if err != nil {
@@ -2672,10 +2775,10 @@ func countRejectedBefore(ctx context.Context, tx *sql.Tx, at time.Time) (int, er
 // forgets it, and only at a stop that proves a spell of refusals or when the proof was refused and the next one answered. Rows that were already confirmed (ms_invalid_confirmed, ...again) stay confirmed. Rows held by a worker right now are
 // skipped, never waited for. dueBy leaves the rows whose wait was over by then to the worker, which ends it with a try used
 // (a paused job's are still there when the rest is over). Returns how many were released.
-func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time, secondCheckAt time.Time) (int, error) {
+func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, sid string, dueBy *time.Time, secondCheckAt time.Time) (int, error) {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = NULL, retry_at = NULL WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $3
+			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $3 AND r.server = `+sid+`
 			  AND ($2::timestamptz IS NULL OR r.retry_at > $2)
 			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
 		domain.EmailValidationLaneMicrosoftMail, dueBy, domain.EmailValidationReasonMSInvalidWaiting)
@@ -2690,7 +2793,7 @@ func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time
 	err = tx.QueryRowContext(ctx, `
 		WITH moved AS (
 			UPDATE email_validation_rows SET state = 'retry', reason_code = $3, retry_at = $4 WHERE id IN (
-				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $5
+				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $5 AND r.server = `+sid+`
 				  AND ($2::timestamptz IS NULL OR r.retry_at > $2)
 				ORDER BY r.id FOR UPDATE SKIP LOCKED)
 			RETURNING job_id
@@ -2728,10 +2831,11 @@ func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time
 //
 // It must run before the stop moves the times. On the open transaction, which holds the gate's row; rows held by a worker are skipped, never
 // waited for. Returns how many were taken back or made second checks again.
-func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, at, secondCheckAt time.Time) (int, error) {
+func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, sid string, at, secondCheckAt time.Time) (int, error) {
 	res, err := tx.ExecContext(ctx, `
-		UPDATE email_validation_rows SET reason_code = NULL WHERE id IN (
+		UPDATE email_validation_rows SET reason_code = NULL, first_server = NULL WHERE id IN (
 			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'retry' AND r.reason_code = $2 AND r.retry_at > $3
+			  AND COALESCE(r.first_server, 1) = `+sid+`
 			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
 		domain.EmailValidationLaneMicrosoftMail, domain.EmailValidationReasonMSInvalidOnce, at.UTC())
 	if err != nil {
@@ -2741,9 +2845,22 @@ func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, at, secondCheckAt time.
 	if err != nil {
 		return 0, err
 	}
-	res, err = tx.ExecContext(ctx, `
+	rest, err := releaseConfirmedMail(ctx, tx, sid, secondCheckAt)
+	if err != nil {
+		return 0, err
+	}
+	return int(n) + rest, nil
+}
+
+// releaseConfirmedMail makes what a good answer of server sid confirmed and housekeeping has not decided yet undecided again, on the open
+// transaction: a first confirmation (ms_invalid_confirmed, no note yet) is an ordinary waiting row again, the marker and the time gone, the tries and the
+// place kept (the row is waiting before and after, so the job's counters do not move); a second confirmation (ms_invalid_confirmed_again) is a second
+// check again with the first refusal remembered (state retry, ms_invalid_once, due at secondCheckAt), and its job's counters move with it. Rows held by
+// a worker are skipped, never waited for. Returns how many.
+func releaseConfirmedMail(ctx context.Context, tx *sql.Tx, sid string, secondCheckAt time.Time) (int, error) {
+	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = NULL, retry_at = NULL WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $2
+			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $2 AND r.server = `+sid+`
 			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
 		domain.EmailValidationLaneMicrosoftMail, domain.EmailValidationReasonMSInvalidConfirmed)
 	if err != nil {
@@ -2758,7 +2875,7 @@ func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, at, secondCheckAt time.
 	err = tx.QueryRowContext(ctx, `
 		WITH moved AS (
 			UPDATE email_validation_rows SET state = 'retry', reason_code = $2, retry_at = $3 WHERE id IN (
-				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $4
+				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $4 AND r.server = `+sid+`
 				ORDER BY r.id FOR UPDATE SKIP LOCKED)
 			RETURNING job_id
 		), per_job AS (
@@ -2773,7 +2890,7 @@ func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, at, secondCheckAt time.
 	if err != nil {
 		return 0, fmt.Errorf("failed to make the second confirmations of a spell of refusals second checks again: %w", err)
 	}
-	return int(n) + int(confirmed) + again, nil
+	return int(confirmed) + again, nil
 }
 
 // stopLane stops the lane on the open transaction, which holds the gate's row: the rest is the next of 12, 24
@@ -2785,16 +2902,22 @@ func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, at, secondCheckAt time.
 // it ("" and 0 for a stop that is no count: a refusal text, six refusals in a row); why says in words what
 // stopped it when it was no count. The row being checked right now is held by its worker, which gives it the
 // same time (RestUntil): it is skipped here, never waited for.
-func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window string, silent, of, lastRest int, since int64, why string, rests domain.EmailValidationLaneRests, notBefore time.Time) (laneStopped, error) {
+func stopLane(ctx context.Context, tx *sql.Tx, sid string, peers bool, lane string, at time.Time, window string, silent, of, lastRest int, since int64, why string, rests domain.EmailValidationLaneRests, notBefore time.Time) (laneStopped, error) {
 	prefix := lanePrefix(lane)
 	var made int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = $1 AND id > $2`, lane, since).Scan(&made); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = $1 AND server = `+sid+` AND id > $2`, lane, since).Scan(&made); err != nil {
 		return laneStopped{}, err
 	}
 	hours := rests.NextRestHours(lastRest, made)
 	until := at.UTC().Add(time.Duration(hours) * time.Hour)
 	if until.Before(notBefore) {
 		until = notBefore.UTC()
+	}
+	// The second checks that this stop turns into second checks again are due behind the rest, as always; with another server able to ask (R6)
+	// they are due 2 hours after the stop, for that server may go on asking them.
+	secondAt := until.Add(domain.EmailValidationLaneRetryAfterRest)
+	if peers {
+		secondAt = at.UTC().Add(domain.EmailValidationLaneRetryAfterRest)
 	}
 	rejectedBefore := 0
 	if lane == domain.EmailValidationLaneMicrosoftMail && (domain.EmailValidationMailStopIsRefusals(why) || why == domain.EmailValidationMailStopRefused) {
@@ -2806,16 +2929,16 @@ func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window
 		// (NoteMailProofRefused), and nobody can have confirmed anybody since (ConfirmMailInvalid waits while it is pending): doing it again
 		// would take back the notes that moment made of the second confirmations.
 		var pending bool
-		if err := tx.QueryRowContext(ctx, `SELECT mail_proof_pending FROM email_validation_state WHERE id = 1`).Scan(&pending); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT mail_proof_pending FROM email_validation_state WHERE id = `+sid+``).Scan(&pending); err != nil {
 			return laneStopped{}, err
 		}
 		if !pending {
-			if _, err := takeBackYoungNotes(ctx, tx, at, until.Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
+			if _, err := takeBackYoungNotes(ctx, tx, sid, at, secondAt); err != nil {
 				return laneStopped{}, err
 			}
 		}
 		var err error
-		if rejectedBefore, err = countRejectedBefore(ctx, tx, at); err != nil {
+		if rejectedBefore, err = countRejectedBefore(ctx, tx, sid, at); err != nil {
 			return laneStopped{}, err
 		}
 	}
@@ -2827,16 +2950,20 @@ func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET `+prefix+`stopped = TRUE, `+prefix+`stopped_at = $1, `+prefix+`stopped_silent = $2, `+prefix+`stopped_of = $3, `+prefix+`stopped_window = $4,
 			`+prefix+`rest_until = $5, `+prefix+`rest_hours = $6, `+prefix+`stop_reason = $7,
-			`+prefix+`restarted_at = NULL, `+prefix+`restarted_by = NULL, `+prefix+`restart_reason = NULL`+rejectedColumn+mailFreshnessReset(lane)+` WHERE id = 1`,
+			`+prefix+`restarted_at = NULL, `+prefix+`restarted_by = NULL, `+prefix+`restart_reason = NULL`+rejectedColumn+mailFreshnessReset(lane)+` WHERE id = `+sid+``,
 		at.UTC(), silent, of, nullable(window), until, hours, nullable(why)); err != nil {
 		return laneStopped{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE email_validation_rows SET retry_at = $2 WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1 AND r.retry_at < $2
-			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
-		lane, until.Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
-		return laneStopped{}, err
+	if !peers {
+		// With another server able to ask the second checks are not moved (R6): the server that rested does not ask them before the time after
+		// its rest (a condition in its own claim), and the others go on asking them.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_rows SET retry_at = $2 WHERE id IN (
+				SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1 AND r.retry_at < $2
+				ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
+			lane, until.Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
+			return laneStopped{}, err
+		}
 	}
 	// Whatever stopped the mail lane, an "invalid" from before the stop is not confirmed by a good answer after the rest.
 	switch {
@@ -2846,14 +2973,14 @@ func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window
 		// stop the lane after every rest for ever.
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_rows SET retry_at = $2 WHERE id IN (
-				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`)
+				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`) AND r.server = `+sid+`
 				ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
 			lane, until); err != nil {
 			return laneStopped{}, err
 		}
 	case lane == domain.EmailValidationLaneMicrosoftMail:
 		// The ones waiting for a second confirmation become second checks, behind the rest like the others.
-		if _, err := releaseMailInvalidWaiting(ctx, tx, nil, until.Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
+		if _, err := releaseMailInvalidWaiting(ctx, tx, sid, nil, secondAt); err != nil {
 			return laneStopped{}, err
 		}
 	}
@@ -2862,6 +2989,7 @@ func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window
 
 // StopLane: see the interface.
 func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, lane string, at time.Time, why string, rests domain.EmailValidationLaneRests) (domain.EmailValidationLaneCheckResult, error) {
+	sid := r.sid()
 	var result domain.EmailValidationLaneCheckResult
 	prefix := lanePrefix(lane)
 	db, err := r.db(ctx, workspaceID)
@@ -2873,19 +3001,19 @@ func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, l
 		return result, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
 	var already bool
 	var since int64
 	var lastRest int
-	if err := tx.QueryRowContext(ctx, `SELECT `+prefix+`stopped, `+prefix+`since_check_id, `+prefix+`rest_hours FROM email_validation_state WHERE id = 1 FOR UPDATE`).Scan(&already, &since, &lastRest); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT `+prefix+`stopped, `+prefix+`since_check_id, `+prefix+`rest_hours FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&already, &since, &lastRest); err != nil {
 		return result, err
 	}
 	if already {
 		return result, tx.Commit()
 	}
-	stop, err := stopLane(ctx, tx, lane, at, "", 0, 0, lastRest, since, why, rests, time.Time{})
+	stop, err := stopLane(ctx, tx, sid, r.peers, lane, at, "", 0, 0, lastRest, since, why, rests, time.Time{})
 	if err != nil {
 		return result, err
 	}
@@ -2899,6 +3027,7 @@ func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, l
 // NoteMailInvalid: see the interface. The gate's row is locked first, then the rows (held ones skipped, never waited
 // for): the same order as every other statement of the lanes, so two workers never wait for each other.
 func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int, rests domain.EmailValidationLaneRests) (domain.EmailValidationMailInvalid, error) {
+	sid := r.sid()
 	var result domain.EmailValidationMailInvalid
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -2909,14 +3038,14 @@ func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspa
 		return result, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
 	var streak, lastRest int
 	var already bool
 	var since int64
 	var restUntil sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT mail_invalid_streak, mail_stopped, mail_since_check_id, mail_rest_hours, mail_rest_until FROM email_validation_state WHERE id = 1 FOR UPDATE`).
+	if err := tx.QueryRowContext(ctx, `SELECT mail_invalid_streak, mail_stopped, mail_since_check_id, mail_rest_hours, mail_rest_until FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).
 		Scan(&streak, &already, &since, &lastRest, &restUntil); err != nil {
 		return result, err
 	}
@@ -2928,20 +3057,20 @@ func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspa
 		if restUntil.Valid {
 			result.RestUntil = restUntil.Time
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0 WHERE id = 1`); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0 WHERE id = `+sid+``); err != nil {
 			return result, err
 		}
 		result.Released = true
 		return result, tx.Commit()
 	}
 	if streak < limit {
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = $1 WHERE id = 1`, streak); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = $1 WHERE id = `+sid+``, streak); err != nil {
 			return result, err
 		}
 		return result, tx.Commit()
 	}
 	// The sixth: none of them is ever confirmed. Their rows wait for the end of the rest (see stopLane).
-	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopRefusalsText(limit), rests, time.Time{})
+	stop, err := stopLane(ctx, tx, sid, r.peers, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopRefusalsText(limit), rests, time.Time{})
 	if err != nil {
 		return result, err
 	}
@@ -2951,6 +3080,7 @@ func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspa
 
 // ConfirmMailInvalid: see the interface.
 func (r *emailValidationRepository) ConfirmMailInvalid(ctx context.Context, workspaceID string, askedAt time.Time) (int, error) {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -2960,14 +3090,14 @@ func (r *emailValidationRepository) ConfirmMailInvalid(ctx context.Context, work
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return 0, err
 	}
 	// A good answer that comes in while the lane rests is from before the stop and confirms nobody.
 	// Nor does one while the first refusal of the mailbox that proves the lane waits for the next one's answer: that refusal may be the first
 	// sign of a spell, and a good answer in between is how a spell confirms people (ReleaseMailInvalidAfterProof).
 	var resting, pending bool
-	if err := tx.QueryRowContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0 WHERE id = 1 RETURNING mail_stopped, mail_proof_pending`).Scan(&resting, &pending); err != nil {
+	if err := tx.QueryRowContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0 WHERE id = `+sid+` RETURNING mail_stopped, mail_proof_pending`).Scan(&resting, &pending); err != nil {
 		return 0, err
 	}
 	if resting || pending {
@@ -2975,7 +3105,7 @@ func (r *emailValidationRepository) ConfirmMailInvalid(ctx context.Context, work
 	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = CASE reason_code WHEN $2 THEN $3 ELSE $4 END, retry_at = NULL WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`) AND r.retry_at > $6 AND r.retry_at <= $5
+			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`) AND r.retry_at > $6 AND r.retry_at <= $5 AND r.server = `+sid+`
 			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
 		domain.EmailValidationLaneMicrosoftMail, domain.EmailValidationReasonMSInvalidWaiting, domain.EmailValidationReasonMSInvalidConfirmed,
 		domain.EmailValidationReasonMSInvalidConfirmedAgain, askedAt.UTC().Add(domain.EmailValidationMailInvalidWait), askedAt.UTC())
@@ -2997,7 +3127,7 @@ func (r *emailValidationRepository) NewestMailInvalidAt(ctx context.Context, wor
 	}
 	var until sql.NullTime
 	if err := db.QueryRowContext(ctx, `
-		SELECT MAX(r.retry_at) FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`)`,
+		SELECT MAX(r.retry_at) FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`) AND r.server = `+r.sid(),
 		domain.EmailValidationLaneMicrosoftMail).Scan(&until); err != nil {
 		return nil, err
 	}
@@ -3017,7 +3147,7 @@ func (r *emailValidationRepository) HasMailInvalidWaiting(ctx context.Context, w
 	var has bool
 	err = db.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM email_validation_jobs j WHERE j.state = 'running' AND j.n_waiting > 0
-			AND EXISTS (SELECT 1 FROM email_validation_rows r WHERE r.job_id = j.id AND r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`)))`,
+			AND EXISTS (SELECT 1 FROM email_validation_rows r WHERE r.job_id = j.id AND r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`) AND r.server = `+r.sid()+`))`,
 		domain.EmailValidationLaneMicrosoftMail).Scan(&has)
 	if err != nil {
 		return false, fmt.Errorf("failed to look for the answers that wait for a good one: %w", err)
@@ -3060,6 +3190,7 @@ func (r *emailValidationRepository) newestMailSafe(ctx context.Context, workspac
 // younger than ask_again_hours are taken back and the second confirmations not decided yet are second checks again (takeBackYoungNotes), for the first refused proof may be the first sign of a spell of refusals
 // and the lane may never hear of a second one (it may stop for silence, be paused or be started by hand, which forget the pending refusal).
 func (r *emailValidationRepository) NoteMailProofRefused(ctx context.Context, workspaceID, email string, at time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -3070,12 +3201,12 @@ func (r *emailValidationRepository) NoteMailProofRefused(ctx context.Context, wo
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO email_validation_state (id, mail_proof_refused, mail_proof_refused_at, mail_proof_pending) VALUES (1, $1, $2, TRUE)
+		INSERT INTO email_validation_state (id, mail_proof_refused, mail_proof_refused_at, mail_proof_pending) VALUES (`+sid+`, $1, $2, TRUE)
 		ON CONFLICT (id) DO UPDATE SET mail_proof_refused = EXCLUDED.mail_proof_refused, mail_proof_refused_at = EXCLUDED.mail_proof_refused_at, mail_proof_pending = TRUE`,
 		email, at.UTC()); err != nil {
 		return err
 	}
-	if _, err := takeBackYoungNotes(ctx, tx, at, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
+	if _, err := takeBackYoungNotes(ctx, tx, sid, at, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -3087,6 +3218,7 @@ func (r *emailValidationRepository) NoteMailProofRefused(ctx context.Context, wo
 // again when the first refusal was pending (NoteMailProofRefused), so that is not done a second time then; with none pending (a stale answer after a
 // pause) it is done here.
 func (r *emailValidationRepository) ReleaseMailInvalidAfterProof(ctx context.Context, workspaceID string, at time.Time) (released, rejectedBefore int, err error) {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, 0, err
@@ -3096,14 +3228,14 @@ func (r *emailValidationRepository) ReleaseMailInvalidAfterProof(ctx context.Con
 		return 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return 0, 0, err
 	}
 	var resting, pending bool
-	if err := tx.QueryRowContext(ctx, `SELECT mail_stopped, mail_proof_pending FROM email_validation_state WHERE id = 1 FOR UPDATE`).Scan(&resting, &pending); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT mail_stopped, mail_proof_pending FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&resting, &pending); err != nil {
 		return 0, 0, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0, mail_proof_pending = FALSE WHERE id = 1`); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0, mail_proof_pending = FALSE WHERE id = `+sid+``); err != nil {
 		return 0, 0, err
 	}
 	if resting {
@@ -3114,17 +3246,17 @@ func (r *emailValidationRepository) ReleaseMailInvalidAfterProof(ctx context.Con
 	if !pending {
 		// With the first refusal pending the notes were taken back when it was refused (NoteMailProofRefused), and nobody has been confirmed
 		// since: doing it again would take back the notes that moment made of the second confirmations.
-		if _, err := takeBackYoungNotes(ctx, tx, at, secondCheckAt); err != nil {
+		if _, err := takeBackYoungNotes(ctx, tx, sid, at, secondCheckAt); err != nil {
 			return 0, 0, err
 		}
 	}
-	if rejectedBefore, err = countRejectedBefore(ctx, tx, at); err != nil {
+	if rejectedBefore, err = countRejectedBefore(ctx, tx, sid, at); err != nil {
 		return 0, 0, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_rejected_before = $1 WHERE id = 1`, rejectedBefore); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_rejected_before = $1 WHERE id = `+sid+``, rejectedBefore); err != nil {
 		return 0, 0, err
 	}
-	released, err = releaseMailInvalidWaiting(ctx, tx, nil, secondCheckAt)
+	released, err = releaseMailInvalidWaiting(ctx, tx, sid, nil, secondCheckAt)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -3133,18 +3265,20 @@ func (r *emailValidationRepository) ReleaseMailInvalidAfterProof(ctx context.Con
 
 // SetMailConfirmAsked: see the interface.
 func (r *emailValidationRepository) SetMailConfirmAsked(ctx context.Context, workspaceID string, at time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO email_validation_state (id, mail_confirm_asked_at) VALUES (1, $1)
+		INSERT INTO email_validation_state (id, mail_confirm_asked_at) VALUES (`+sid+`, $1)
 		ON CONFLICT (id) DO UPDATE SET mail_confirm_asked_at = EXCLUDED.mail_confirm_asked_at`, at.UTC())
 	return err
 }
 
 // RecordMailControl: see the interface.
 func (r *emailValidationRepository) RecordMailControl(ctx context.Context, workspaceID, state string, at time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -3154,20 +3288,20 @@ func (r *emailValidationRepository) RecordMailControl(ctx context.Context, works
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return err
 	}
 	// Fresh for the next 50 checks of the lane: counted from the last one made now. A distrust has no freshness.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET mail_control_at = $1, mail_control_since = CASE WHEN mail_control_state = $2 THEN COALESCE(mail_control_since, $1) ELSE $1 END,
 			mail_control_state = $2, mail_control_wanted = FALSE,
-			mail_control_check_id = CASE WHEN $2 = $3 THEN COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4), 0) ELSE NULL END
-		WHERE id = 1`, at.UTC(), state, domain.EmailValidationControlGood, domain.EmailValidationLaneMicrosoftMail); err != nil {
+			mail_control_check_id = CASE WHEN $2 = $3 THEN COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4 AND server = `+sid+`), 0) ELSE NULL END
+		WHERE id = `+sid+``, at.UTC(), state, domain.EmailValidationControlGood, domain.EmailValidationLaneMicrosoftMail); err != nil {
 		return err
 	}
 	// A good control ends what a bad one after a rest began: the lane rests first again when it goes bad, nothing is read for what it is worth.
 	if state == domain.EmailValidationControlGood {
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_rested = FALSE, mail_control_failed = 0, mail_control_unreliable_at = NULL, mail_control_unreliable_check_id = NULL WHERE id = 1`); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_rested = FALSE, mail_control_failed = 0, mail_control_unreliable_at = NULL, mail_control_unreliable_check_id = NULL WHERE id = `+sid+``); err != nil {
 			return err
 		}
 	}
@@ -3176,18 +3310,20 @@ func (r *emailValidationRepository) RecordMailControl(ctx context.Context, works
 
 // SetMailControlWanted: see the interface.
 func (r *emailValidationRepository) SetMailControlWanted(ctx context.Context, workspaceID string, wanted bool) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO email_validation_state (id, mail_control_wanted) VALUES (1, $1)
+		INSERT INTO email_validation_state (id, mail_control_wanted) VALUES (`+sid+`, $1)
 		ON CONFLICT (id) DO UPDATE SET mail_control_wanted = EXCLUDED.mail_control_wanted`, wanted)
 	return err
 }
 
 // RecordHotmailControlGood: see the interface.
 func (r *emailValidationRepository) RecordHotmailControlGood(ctx context.Context, workspaceID string, at time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -3197,14 +3333,14 @@ func (r *emailValidationRepository) RecordHotmailControlGood(ctx context.Context
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET mail_hotmail_control_at = $1, mail_hotmail_control_state = $2, mail_hotmail_control_wanted = FALSE,
 			mail_hotmail_control_accepted = 0, mail_hotmail_control_failed = 0, mail_hotmail_control_rested = FALSE, mail_hotmail_control_unreliable_at = NULL, mail_hotmail_control_unreliable_check_id = NULL,
-			mail_hotmail_control_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $3), 0)
-		WHERE id = 1`, at.UTC(), domain.EmailValidationControlGood, domain.EmailValidationLaneMicrosoftMail); err != nil {
+			mail_hotmail_control_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $3 AND server = `+sid+`), 0)
+		WHERE id = `+sid+``, at.UTC(), domain.EmailValidationControlGood, domain.EmailValidationLaneMicrosoftMail); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -3212,6 +3348,7 @@ func (r *emailValidationRepository) RecordHotmailControlGood(ctx context.Context
 
 // NoteHotmailControlAccepted: see the interface. The gate's row is locked first, as for every statement of the lanes.
 func (r *emailValidationRepository) NoteHotmailControlAccepted(ctx context.Context, workspaceID string, at time.Time, limit int, rests domain.EmailValidationLaneRests) (domain.EmailValidationHotmailAccepted, error) {
+	sid := r.sid()
 	var result domain.EmailValidationHotmailAccepted
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -3222,14 +3359,14 @@ func (r *emailValidationRepository) NoteHotmailControlAccepted(ctx context.Conte
 		return result, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
 	var accepted, lastRest int
 	var already, rested bool
 	var since int64
 	var unreliableAt sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT mail_hotmail_control_accepted, mail_stopped, mail_since_check_id, mail_rest_hours, mail_hotmail_control_rested, mail_hotmail_control_unreliable_at FROM email_validation_state WHERE id = 1 FOR UPDATE`).
+	if err := tx.QueryRowContext(ctx, `SELECT mail_hotmail_control_accepted, mail_stopped, mail_since_check_id, mail_rest_hours, mail_hotmail_control_rested, mail_hotmail_control_unreliable_at FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).
 		Scan(&accepted, &already, &since, &lastRest, &rested, &unreliableAt); err != nil {
 		return result, err
 	}
@@ -3244,7 +3381,7 @@ func (r *emailValidationRepository) NoteHotmailControlAccepted(ctx context.Conte
 		// Not good, and owed again: asked again at the next slot.
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_state SET mail_hotmail_control_accepted = $1, mail_hotmail_control_state = '', mail_hotmail_control_at = $2,
-				mail_hotmail_control_check_id = NULL, mail_hotmail_control_wanted = TRUE WHERE id = 1`, accepted, at.UTC()); err != nil {
+				mail_hotmail_control_check_id = NULL, mail_hotmail_control_wanted = TRUE WHERE id = `+sid+``, accepted, at.UTC()); err != nil {
 			return result, err
 		}
 		return result, tx.Commit()
@@ -3256,20 +3393,20 @@ func (r *emailValidationRepository) NoteHotmailControlAccepted(ctx context.Conte
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_state SET mail_hotmail_control_accepted = 0, mail_hotmail_control_state = '', mail_hotmail_control_at = $1, mail_hotmail_control_wanted = FALSE,
 				mail_hotmail_control_check_id = NULL, mail_hotmail_control_unreliable_at = $1,
-				mail_hotmail_control_unreliable_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $2), 0)
-			WHERE id = 1`, at.UTC(), domain.EmailValidationLaneMicrosoftMail); err != nil {
+				mail_hotmail_control_unreliable_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $2 AND server = `+sid+`), 0)
+			WHERE id = `+sid+``, at.UTC(), domain.EmailValidationLaneMicrosoftMail); err != nil {
 			return result, err
 		}
 		result.AcceptsAll, result.Began = true, true
 		return result, tx.Commit()
 	}
-	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests, time.Time{})
+	stop, err := stopLane(ctx, tx, sid, r.peers, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests, time.Time{})
 	if err != nil {
 		return result, err
 	}
 	// Nobody was decided on it, and nothing is owed: what the people at hotmail.com need is a good control after the rest. If it is
 	// not good then either, the lane does not rest again (see above).
-	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE, mail_hotmail_control_rested = TRUE WHERE id = 1`); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE, mail_hotmail_control_rested = TRUE WHERE id = `+sid+``); err != nil {
 		return result, err
 	}
 	result.Stopped, result.RestUntil, result.RestHours = true, stop.until, stop.hours
@@ -3295,6 +3432,7 @@ var (
 // noteControlFailed counts one silent or unknown answer of a made-up control while the lane rested for it already and it was not good since.
 // The gate's row is locked first, as for every statement of the lanes.
 func (r *emailValidationRepository) noteControlFailed(ctx context.Context, workspaceID string, at time.Time, limit int, c controlColumns) (domain.EmailValidationControlFailed, error) {
+	sid := r.sid()
 	var result domain.EmailValidationControlFailed
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -3305,13 +3443,13 @@ func (r *emailValidationRepository) noteControlFailed(ctx context.Context, works
 		return result, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
 	var failed int
 	var rested, already bool
 	var unreliableAt sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT `+c.prefix+`failed, `+c.prefix+`rested, mail_stopped, `+c.prefix+`unreliable_at FROM email_validation_state WHERE id = 1 FOR UPDATE`).
+	if err := tx.QueryRowContext(ctx, `SELECT `+c.prefix+`failed, `+c.prefix+`rested, mail_stopped, `+c.prefix+`unreliable_at FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).
 		Scan(&failed, &rested, &already, &unreliableAt); err != nil {
 		return result, err
 	}
@@ -3326,7 +3464,7 @@ func (r *emailValidationRepository) noteControlFailed(ctx context.Context, works
 	failed++
 	result.Failed = failed
 	if failed < limit {
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET `+c.prefix+`failed = $1 WHERE id = 1`, failed); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET `+c.prefix+`failed = $1 WHERE id = `+sid+``, failed); err != nil {
 			return result, err
 		}
 		return result, tx.Commit()
@@ -3335,8 +3473,8 @@ func (r *emailValidationRepository) noteControlFailed(ctx context.Context, works
 	// as a good control would be fresh, and the control is not owed until it has run out.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET `+c.prefix+`failed = 0, `+c.prefix+`wanted = FALSE, `+c.prefix+`unreliable_at = $1,
-			`+c.prefix+`unreliable_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $2), 0)`+c.alsoWhenBegun+`
-		WHERE id = 1`, at.UTC(), domain.EmailValidationLaneMicrosoftMail); err != nil {
+			`+c.prefix+`unreliable_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $2 AND server = `+sid+`), 0)`+c.alsoWhenBegun+`
+		WHERE id = `+sid+``, at.UTC(), domain.EmailValidationLaneMicrosoftMail); err != nil {
 		return result, err
 	}
 	result.Failed, result.Began = 0, c.beganEvery || !unreliableAt.Valid
@@ -3345,12 +3483,13 @@ func (r *emailValidationRepository) noteControlFailed(ctx context.Context, works
 
 // setControlRested records that the lane rested because of a made-up control: its next failure does not stop the lane again.
 func (r *emailValidationRepository) setControlRested(ctx context.Context, workspaceID string, c controlColumns) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO email_validation_state (id, `+c.prefix+`rested) VALUES (1, TRUE)
+		INSERT INTO email_validation_state (id, `+c.prefix+`rested) VALUES (`+sid+`, TRUE)
 		ON CONFLICT (id) DO UPDATE SET `+c.prefix+`rested = TRUE`)
 	return err
 }
@@ -3383,6 +3522,7 @@ func nextMidnightUTC(t time.Time) time.Time {
 
 // PassAcceptsAll: see the interface. The gate's row is locked first, as for every statement of the lanes.
 func (r *emailValidationRepository) PassAcceptsAll(ctx context.Context, workspaceID string, at time.Time, day string, limit int, rests domain.EmailValidationLaneRests) (domain.EmailValidationAcceptsAllPass, error) {
+	sid := r.sid()
 	var result domain.EmailValidationAcceptsAllPass
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -3393,19 +3533,28 @@ func (r *emailValidationRepository) PassAcceptsAll(ctx context.Context, workspac
 		return result, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
-	var passed, lastRest int
+	// R8: at most EmailValidationAcceptsAllPerDay people a day over ALL servers together: the state rows are locked in the order of their id and
+	// the counts of the day added, so two servers at the same moment never pass one too many. Each row keeps its own count.
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM email_validation_state ORDER BY id FOR UPDATE`); err != nil {
+		return result, err
+	}
+	var own, lastRest int
 	var already bool
 	var since int64
 	var storedDay sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT mail_accepts_all_passed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_stopped, mail_since_check_id, mail_rest_hours FROM email_validation_state WHERE id = 1 FOR UPDATE`).
-		Scan(&passed, &storedDay, &already, &since, &lastRest); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT mail_accepts_all_passed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_stopped, mail_since_check_id, mail_rest_hours FROM email_validation_state WHERE id = `+sid).
+		Scan(&own, &storedDay, &already, &since, &lastRest); err != nil {
 		return result, err
 	}
 	if storedDay.String != day {
-		passed = 0
+		own = 0
+	}
+	var passed int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(mail_accepts_all_passed), 0) FROM email_validation_state WHERE mail_accepts_all_day = $1::date`, day).Scan(&passed); err != nil {
+		return result, err
 	}
 	if already {
 		// An answer that comes in while the lane rests (a check that began before the stop) is decided by nobody now.
@@ -3415,7 +3564,7 @@ func (r *emailValidationRepository) PassAcceptsAll(ctx context.Context, workspac
 	if passed >= limit {
 		// The day's limit: this person is not passed, keeps her try and her place, and the lane rests as the first time, with the hours it
 		// would rest anyway, but not before the next 00:00 UTC, when the count starts anew: the lane does not stop a second time for the same day's limit.
-		stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests, nextMidnightUTC(at))
+		stop, err := stopLane(ctx, tx, sid, r.peers, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests, nextMidnightUTC(at))
 		if err != nil {
 			return result, err
 		}
@@ -3423,7 +3572,8 @@ func (r *emailValidationRepository) PassAcceptsAll(ctx context.Context, workspac
 		return result, tx.Commit()
 	}
 	passed++
-	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_accepts_all_day = $1::date, mail_accepts_all_passed = $2 WHERE id = 1`, day, passed); err != nil {
+	own++
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_accepts_all_day = $1::date, mail_accepts_all_passed = $2 WHERE id = `+sid, day, own); err != nil {
 		return result, err
 	}
 	result.Allowed, result.Passed = true, passed
@@ -3432,12 +3582,13 @@ func (r *emailValidationRepository) PassAcceptsAll(ctx context.Context, workspac
 
 // SetHotmailControlWanted: see the interface.
 func (r *emailValidationRepository) SetHotmailControlWanted(ctx context.Context, workspaceID string, wanted bool) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO email_validation_state (id, mail_hotmail_control_wanted) VALUES (1, $1)
+		INSERT INTO email_validation_state (id, mail_hotmail_control_wanted) VALUES (`+sid+`, $1)
 		ON CONFLICT (id) DO UPDATE SET mail_hotmail_control_wanted = EXCLUDED.mail_hotmail_control_wanted`, wanted)
 	return err
 }
@@ -3445,6 +3596,7 @@ func (r *emailValidationRepository) SetHotmailControlWanted(ctx context.Context,
 // InvalidateMailControl: see the interface. A pause of Microsoft is like a stop for the "invalid" answers that wait: the
 // gate's row is locked first, then the rows, and they are ordinary waiting rows again.
 func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, workspaceID string, at time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -3454,13 +3606,13 @@ func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, w
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE`+mailUnreliableRunOut+mailRestedForgotten+` WHERE id = 1`); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE`+mailUnreliableRunOut+mailRestedForgotten+` WHERE id = `+sid+``); err != nil {
 		return err
 	}
-	if _, err := releaseMailInvalidWaiting(ctx, tx, nil, at); err != nil {
+	if _, err := releaseMailInvalidWaiting(ctx, tx, sid, nil, at); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -3468,13 +3620,14 @@ func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, w
 
 // RecordLaneSecondTry: see the interface.
 func (r *emailValidationRepository) RecordLaneSecondTry(ctx context.Context, workspaceID, lane string, answered bool) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	prefix := lanePrefix(lane)
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO email_validation_state (id, `+prefix+`second_asked, `+prefix+`second_answered) VALUES (1, 1, $1)
+		INSERT INTO email_validation_state (id, `+prefix+`second_asked, `+prefix+`second_answered) VALUES (`+sid+`, 1, $1)
 		ON CONFLICT (id) DO UPDATE SET `+prefix+`second_asked = email_validation_state.`+prefix+`second_asked + 1,
 			`+prefix+`second_answered = email_validation_state.`+prefix+`second_answered + EXCLUDED.`+prefix+`second_answered`, map[bool]int{true: 1}[answered])
 	return err
@@ -3484,6 +3637,7 @@ func (r *emailValidationRepository) RecordLaneSecondTry(ctx context.Context, wor
 // second worker waits for the first to commit and then finds the lane running. The second checks are
 // moved in the same transaction, behind rows another worker holds (they are skipped, never waited for).
 func (r *emailValidationRepository) ResumeLane(ctx context.Context, workspaceID, lane string, at time.Time, rests domain.EmailValidationLaneRests) (bool, error) {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return false, err
@@ -3498,8 +3652,8 @@ func (r *emailValidationRepository) ResumeLane(ctx context.Context, workspaceID,
 		UPDATE email_validation_state SET `+prefix+`stopped = FALSE, `+prefix+`restarted_at = $1, `+prefix+`restarted_by = $2,
 			`+prefix+`restart_reason = NULL, `+prefix+`rest_until = NULL, `+prefix+`rest_hours = CASE WHEN `+prefix+`rest_hours <= 0 THEN $3 ELSE `+prefix+`rest_hours END,
 			`+prefix+`a_silent = 0, `+prefix+`a_of = 0, `+prefix+`b_silent = 0, `+prefix+`b_of = 0,
-			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4), 0)`+mailFreshnessReset(lane)+`
-		WHERE id = 1 AND `+prefix+`stopped AND `+restUntilSQL(prefix)+` <= $1`,
+			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4 AND server = `+sid+`), 0)`+mailFreshnessReset(lane)+`
+		WHERE id = `+sid+` AND `+prefix+`stopped AND `+restUntilSQL(prefix)+` <= $1`,
 		at.UTC(), domain.EmailValidationLaneRestartedBySelf, rests.Normal().FirstHours, lane)
 	if err != nil {
 		return false, err
@@ -3509,18 +3663,21 @@ func (r *emailValidationRepository) ResumeLane(ctx context.Context, workspaceID,
 		return false, err
 	}
 	if lane == domain.EmailValidationLaneMicrosoftMail {
-		if _, err := releaseMailInvalidWaiting(ctx, tx, &at, at); err != nil {
+		if _, err := releaseMailInvalidWaiting(ctx, tx, sid, &at, at); err != nil {
 			return false, err
 		}
 	}
 	// Whoever left the second checks where they are (the version before, a server that was down, a
-	// pause that outlasted the rest), none of them comes before the first checks of people never asked.
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE email_validation_rows SET retry_at = $2 WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1 AND r.retry_at < $2
-			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
-		lane, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
-		return false, err
+	// pause that outlasted the rest), none of them comes before the first checks of people never asked. With another server able to ask (R6) they
+	// are not moved: this server does not ask them before RetryAfterRest after it went on (a condition in its own claim), and the others may.
+	if !r.peers {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_rows SET retry_at = $2 WHERE id IN (
+				SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1 AND r.retry_at < $2
+				ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
+			lane, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
+			return false, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
@@ -3556,6 +3713,7 @@ const mailRestedForgotten = `, mail_hotmail_control_rested = FALSE, mail_hotmail
 // ones the long rest put later come earlier, the ones that were due before the first checks wait for them. A second check that has a note
 // (ms_invalid_once) keeps its own time when that is later than the upper bound, for ask_again_hours may be longer than second_try_hours.
 func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time, rests domain.EmailValidationLaneRests) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -3567,7 +3725,7 @@ func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID
 	defer func() { _ = tx.Rollback() }()
 	prefix := lanePrefix(lane)
 	var stopped bool
-	err = tx.QueryRowContext(ctx, `SELECT `+prefix+`stopped FROM email_validation_state WHERE id = 1 FOR UPDATE`).Scan(&stopped)
+	err = tx.QueryRowContext(ctx, `SELECT `+prefix+`stopped FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&stopped)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !stopped) {
 		return domain.ErrEmailValidationLaneNotStopped
 	}
@@ -3582,35 +3740,40 @@ func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID
 		UPDATE email_validation_state SET `+prefix+`stopped = FALSE, `+prefix+`restarted_at = $1, `+prefix+`restarted_by = $2, `+prefix+`restart_reason = $3,
 			`+prefix+`rest_until = NULL, `+prefix+`rest_hours = 0,
 			`+prefix+`a_silent = 0, `+prefix+`a_of = 0, `+prefix+`b_silent = 0, `+prefix+`b_of = 0,
-			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4), 0)`+mailFreshnessReset(lane)+forgotten+` WHERE id = 1`,
+			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4 AND server = `+sid+`), 0)`+mailFreshnessReset(lane)+forgotten+` WHERE id = `+sid+``,
 		at.UTC(), by, reason, lane); err != nil {
 		return err
 	}
 	if lane == domain.EmailValidationLaneMicrosoftMail {
-		if _, err := releaseMailInvalidWaiting(ctx, tx, nil, at); err != nil {
+		if _, err := releaseMailInvalidWaiting(ctx, tx, sid, nil, at); err != nil {
 			return err
 		}
 	}
 	// A second check that has a note (ms_invalid_once) has its own time, which ask_again_hours made (up to 48 hours, more than second_try_hours may
-	// be): it is never moved earlier than that, so only the lower bound applies to it, which moves it later.
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE email_validation_rows SET retry_at = CASE WHEN reason_code = $4 THEN GREATEST(retry_at, $2) ELSE LEAST(GREATEST(retry_at, $2), $3) END WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1
-			  AND (r.retry_at < $2 OR (r.retry_at > $3 AND r.reason_code IS DISTINCT FROM $4))
-			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
-		lane, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest), at.UTC().Add(rests.SecondTry()), domain.EmailValidationReasonMSInvalidOnce); err != nil {
-		return err
+	// be): it is never moved earlier than that, so only the lower bound applies to it, which moves it later. With another server able to ask (R6)
+	// nothing is moved: this server does not ask second checks before RetryAfterRest after it was started (a condition in its own claim), and
+	// the others go on asking them; a note is never moved earlier by anybody (R5).
+	if !r.peers {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_rows SET retry_at = CASE WHEN reason_code = $4 THEN GREATEST(retry_at, $2) ELSE LEAST(GREATEST(retry_at, $2), $3) END WHERE id IN (
+				SELECT r.id FROM email_validation_rows r WHERE r.state = 'retry' AND r.lane = $1
+				  AND (r.retry_at < $2 OR (r.retry_at > $3 AND r.reason_code IS DISTINCT FROM $4))
+				ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
+			lane, at.UTC().Add(domain.EmailValidationLaneRetryAfterRest), at.UTC().Add(rests.SecondTry()), domain.EmailValidationReasonMSInvalidOnce); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
 
 // SetCanaryWanted records that a control check is owed (or no longer).
 func (r *emailValidationRepository) SetCanaryWanted(ctx context.Context, workspaceID string, wanted bool) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_wanted = $1 WHERE id = 1`, wanted)
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_wanted = $1 WHERE id = `+sid+``, wanted)
 	return err
 }
 
@@ -3640,6 +3803,7 @@ func (r *emailValidationRepository) ProbeTimes(ctx context.Context, workspaceID,
 
 // SetIPListed records that the probe's IP is listed (at), or clears it (nil).
 func (r *emailValidationRepository) SetIPListed(ctx context.Context, workspaceID string, at *time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -3648,39 +3812,42 @@ func (r *emailValidationRepository) SetIPListed(ctx context.Context, workspaceID
 	if at != nil {
 		arg = at.UTC()
 	}
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET ip_listed_at = $1 WHERE id = 1`, arg)
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET ip_listed_at = $1 WHERE id = `+sid+``, arg)
 	return err
 }
 
 // RecordCanary writes what the control inbox answered and when.
 func (r *emailValidationRepository) RecordCanary(ctx context.Context, workspaceID string, at time.Time, ok bool) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2, canary_wanted = FALSE WHERE id = 1`, at, ok)
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2, canary_wanted = FALSE WHERE id = `+sid+``, at, ok)
 	return err
 }
 
 // NoteNoAnswer records a probe attempt that ended without an answer and answers the streak.
 func (r *emailValidationRepository) NoteNoAnswer(ctx context.Context, workspaceID string, at time.Time) (int, error) {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
 	}
 	var streak int
 	err = db.QueryRowContext(ctx, `
-		UPDATE email_validation_state SET no_answer_streak = no_answer_streak + 1 WHERE id = 1 RETURNING no_answer_streak`).Scan(&streak)
+		UPDATE email_validation_state SET no_answer_streak = no_answer_streak + 1 WHERE id = `+sid+` RETURNING no_answer_streak`).Scan(&streak)
 	return streak, err
 }
 
 // NoteAnswered resets the streak without an answer.
 func (r *emailValidationRepository) NoteAnswered(ctx context.Context, workspaceID string, at time.Time) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET no_answer_streak = 0 WHERE id = 1`)
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET no_answer_streak = 0 WHERE id = `+sid+``)
 	return err
 }
 
@@ -3689,7 +3856,7 @@ func (r *emailValidationRepository) GateState(ctx context.Context, workspaceID, 
 	if err != nil {
 		return domain.EmailValidationGate{}, err
 	}
-	g, err := readGate(ctx, db, false)
+	g, err := readGate(ctx, db, false, r.sid())
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.EmailValidationGate{Day: day}, nil
 	}
@@ -3704,25 +3871,27 @@ func (r *emailValidationRepository) GateState(ctx context.Context, workspaceID, 
 }
 
 func (r *emailValidationRepository) RecordProbeResult(ctx context.Context, workspaceID string, at time.Time, errText string) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	if errText == "" {
-		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_success_at = $1 WHERE id = 1`, at)
+		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_success_at = $1 WHERE id = `+sid+``, at)
 	} else {
-		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_error = $2, last_error_at = $1 WHERE id = 1`, at, errText)
+		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_error = $2, last_error_at = $1 WHERE id = `+sid+``, at, errText)
 	}
 	return err
 }
 
 func (r *emailValidationRepository) RecordTest(ctx context.Context, workspaceID string, test domain.EmailValidationLastTest) error {
+	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	_, err = db.ExecContext(ctx, `
-		INSERT INTO email_validation_state (id, last_test_at, last_test_ok, last_test_status, last_test_error) VALUES (1, $1, $2, $3, $4)
+		INSERT INTO email_validation_state (id, last_test_at, last_test_ok, last_test_status, last_test_error) VALUES (`+sid+`, $1, $2, $3, $4)
 		ON CONFLICT (id) DO UPDATE SET last_test_at = EXCLUDED.last_test_at, last_test_ok = EXCLUDED.last_test_ok,
 			last_success_at = CASE WHEN EXCLUDED.last_test_ok THEN GREATEST(COALESCE(email_validation_state.last_success_at, EXCLUDED.last_test_at), EXCLUDED.last_test_at) ELSE email_validation_state.last_success_at END,
 			last_test_status = EXCLUDED.last_test_status, last_test_error = EXCLUDED.last_test_error,

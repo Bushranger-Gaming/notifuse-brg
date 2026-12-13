@@ -81,6 +81,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) CancelJob(arg0, arg1, arg2,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).CancelJob), arg0, arg1, arg2, arg3)
 }
 
+// ConfirmMailInvalid mocks base method.
+func (m *MockEmailValidationRepository) ConfirmMailInvalid(arg0 context.Context, arg1 string, arg2 time.Time) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConfirmMailInvalid", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ConfirmMailInvalid indicates an expected call of ConfirmMailInvalid.
+func (mr *MockEmailValidationRepositoryMockRecorder) ConfirmMailInvalid(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).ConfirmMailInvalid), arg0, arg1, arg2)
+}
+
 // CreateJob mocks base method.
 func (m *MockEmailValidationRepository) CreateJob(arg0 context.Context, arg1 string, arg2 *domain.EmailValidationJob, arg3 []domain.EmailValidationNewRow) (int, error) {
 	m.ctrl.T.Helper()
@@ -96,18 +111,18 @@ func (mr *MockEmailValidationRepositoryMockRecorder) CreateJob(arg0, arg1, arg2,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).CreateJob), arg0, arg1, arg2, arg3)
 }
 
-// TightenJobRows mocks base method.
-func (m *MockEmailValidationRepository) TightenJobRows(arg0 context.Context, arg1, arg2 string, arg3 map[string]map[string]string, arg4 domain.ContactProtection) error {
+// EnsureServer mocks base method.
+func (m *MockEmailValidationRepository) EnsureServer(arg0 context.Context, arg1 string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "TightenJobRows", arg0, arg1, arg2, arg3, arg4)
+	ret := m.ctrl.Call(m, "EnsureServer", arg0, arg1)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// TightenJobRows indicates an expected call of TightenJobRows.
-func (mr *MockEmailValidationRepositoryMockRecorder) TightenJobRows(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+// EnsureServer indicates an expected call of EnsureServer.
+func (mr *MockEmailValidationRepositoryMockRecorder) EnsureServer(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TightenJobRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).TightenJobRows), arg0, arg1, arg2, arg3, arg4)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnsureServer", reflect.TypeOf((*MockEmailValidationRepository)(nil).EnsureServer), arg0, arg1)
 }
 
 // ExistingUploadAddresses mocks base method.
@@ -170,6 +185,35 @@ func (mr *MockEmailValidationRepositoryMockRecorder) FinishDoneJobs(arg0, arg1, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishDoneJobs", reflect.TypeOf((*MockEmailValidationRepository)(nil).FinishDoneJobs), arg0, arg1, arg2)
 }
 
+// ForServer mocks base method.
+func (m *MockEmailValidationRepository) ForServer(arg0 int) domain.EmailValidationRepository {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ForServer", arg0)
+	ret0, _ := ret[0].(domain.EmailValidationRepository)
+	return ret0
+}
+
+// ForServer indicates an expected call of ForServer.
+func (mr *MockEmailValidationRepositoryMockRecorder) ForServer(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForServer", reflect.TypeOf((*MockEmailValidationRepository)(nil).ForServer), arg0)
+}
+
+// ForgetAddress mocks base method.
+func (m *MockEmailValidationRepository) ForgetAddress(arg0 context.Context, arg1, arg2 string, arg3 time.Time) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ForgetAddress", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ForgetAddress indicates an expected call of ForgetAddress.
+func (mr *MockEmailValidationRepositoryMockRecorder) ForgetAddress(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetAddress", reflect.TypeOf((*MockEmailValidationRepository)(nil).ForgetAddress), arg0, arg1, arg2, arg3)
+}
+
 // GateState mocks base method.
 func (m *MockEmailValidationRepository) GateState(arg0 context.Context, arg1, arg2 string) (domain.EmailValidationGate, error) {
 	m.ctrl.T.Helper()
@@ -216,6 +260,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) GroupAnswerWindow(arg0, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GroupAnswerWindow", reflect.TypeOf((*MockEmailValidationRepository)(nil).GroupAnswerWindow), arg0, arg1, arg2, arg3)
 }
 
+// HasMailInvalidWaiting mocks base method.
+func (m *MockEmailValidationRepository) HasMailInvalidWaiting(arg0 context.Context, arg1 string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasMailInvalidWaiting", arg0, arg1)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasMailInvalidWaiting indicates an expected call of HasMailInvalidWaiting.
+func (mr *MockEmailValidationRepositoryMockRecorder) HasMailInvalidWaiting(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasMailInvalidWaiting", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasMailInvalidWaiting), arg0, arg1)
+}
+
 // HasProbeWork mocks base method.
 func (m *MockEmailValidationRepository) HasProbeWork(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 []string) (bool, error) {
 	m.ctrl.T.Helper()
@@ -229,6 +288,63 @@ func (m *MockEmailValidationRepository) HasProbeWork(arg0 context.Context, arg1 
 func (mr *MockEmailValidationRepositoryMockRecorder) HasProbeWork(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasProbeWork", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasProbeWork), arg0, arg1, arg2, arg3, arg4)
+}
+
+// HasSwitchedOffWork mocks base method.
+func (m *MockEmailValidationRepository) HasSwitchedOffWork(arg0 context.Context, arg1 string, arg2 []string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasSwitchedOffWork", arg0, arg1, arg2)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasSwitchedOffWork indicates an expected call of HasSwitchedOffWork.
+func (mr *MockEmailValidationRepositoryMockRecorder) HasSwitchedOffWork(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasSwitchedOffWork", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasSwitchedOffWork), arg0, arg1, arg2)
+}
+
+// HoldProbeSlot mocks base method.
+func (m *MockEmailValidationRepository) HoldProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HoldProbeSlot", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// HoldProbeSlot indicates an expected call of HoldProbeSlot.
+func (mr *MockEmailValidationRepositoryMockRecorder) HoldProbeSlot(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HoldProbeSlot", reflect.TypeOf((*MockEmailValidationRepository)(nil).HoldProbeSlot), arg0, arg1, arg2, arg3, arg4)
+}
+
+// HoldServer mocks base method.
+func (m *MockEmailValidationRepository) HoldServer(arg0 context.Context, arg1 string, arg2 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HoldServer", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// HoldServer indicates an expected call of HoldServer.
+func (mr *MockEmailValidationRepositoryMockRecorder) HoldServer(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HoldServer", reflect.TypeOf((*MockEmailValidationRepository)(nil).HoldServer), arg0, arg1, arg2)
+}
+
+// InvalidateMailControl mocks base method.
+func (m *MockEmailValidationRepository) InvalidateMailControl(arg0 context.Context, arg1 string, arg2 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InvalidateMailControl", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InvalidateMailControl indicates an expected call of InvalidateMailControl.
+func (mr *MockEmailValidationRepositoryMockRecorder) InvalidateMailControl(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).InvalidateMailControl), arg0, arg1, arg2)
 }
 
 // ListJobs mocks base method.
@@ -276,6 +392,69 @@ func (mr *MockEmailValidationRepositoryMockRecorder) MoveToLane(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MoveToLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).MoveToLane), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 }
 
+// NewestHotmailSafe mocks base method.
+func (m *MockEmailValidationRepository) NewestHotmailSafe(arg0 context.Context, arg1, arg2 string) (string, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NewestHotmailSafe", arg0, arg1, arg2)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// NewestHotmailSafe indicates an expected call of NewestHotmailSafe.
+func (mr *MockEmailValidationRepositoryMockRecorder) NewestHotmailSafe(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestHotmailSafe", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestHotmailSafe), arg0, arg1, arg2)
+}
+
+// NewestMailInvalidAt mocks base method.
+func (m *MockEmailValidationRepository) NewestMailInvalidAt(arg0 context.Context, arg1 string) (*time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NewestMailInvalidAt", arg0, arg1)
+	ret0, _ := ret[0].(*time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NewestMailInvalidAt indicates an expected call of NewestMailInvalidAt.
+func (mr *MockEmailValidationRepositoryMockRecorder) NewestMailInvalidAt(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestMailInvalidAt", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestMailInvalidAt), arg0, arg1)
+}
+
+// NewestMailSafe mocks base method.
+func (m *MockEmailValidationRepository) NewestMailSafe(arg0 context.Context, arg1, arg2 string) (string, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NewestMailSafe", arg0, arg1, arg2)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// NewestMailSafe indicates an expected call of NewestMailSafe.
+func (mr *MockEmailValidationRepositoryMockRecorder) NewestMailSafe(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestMailSafe", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestMailSafe), arg0, arg1, arg2)
+}
+
+// NextProbeOrder mocks base method.
+func (m *MockEmailValidationRepository) NextProbeOrder(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 []string) (domain.EmailValidationProbeOrder, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NextProbeOrder", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(domain.EmailValidationProbeOrder)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// NextProbeOrder indicates an expected call of NextProbeOrder.
+func (mr *MockEmailValidationRepositoryMockRecorder) NextProbeOrder(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NextProbeOrder", reflect.TypeOf((*MockEmailValidationRepository)(nil).NextProbeOrder), arg0, arg1, arg2, arg3, arg4)
+}
+
 // NoteAnswered mocks base method.
 func (m *MockEmailValidationRepository) NoteAnswered(arg0 context.Context, arg1 string, arg2 time.Time) error {
 	m.ctrl.T.Helper()
@@ -288,6 +467,80 @@ func (m *MockEmailValidationRepository) NoteAnswered(arg0 context.Context, arg1 
 func (mr *MockEmailValidationRepositoryMockRecorder) NoteAnswered(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteAnswered", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteAnswered), arg0, arg1, arg2)
+}
+
+// NoteHotmailControlAccepted mocks base method.
+func (m *MockEmailValidationRepository) NoteHotmailControlAccepted(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int, arg4 domain.EmailValidationLaneRests) (domain.EmailValidationHotmailAccepted, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteHotmailControlAccepted", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(domain.EmailValidationHotmailAccepted)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NoteHotmailControlAccepted indicates an expected call of NoteHotmailControlAccepted.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteHotmailControlAccepted(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteHotmailControlAccepted", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteHotmailControlAccepted), arg0, arg1, arg2, arg3, arg4)
+}
+
+// NoteHotmailControlFailed mocks base method.
+func (m *MockEmailValidationRepository) NoteHotmailControlFailed(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int) (domain.EmailValidationControlFailed, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteHotmailControlFailed", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(domain.EmailValidationControlFailed)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NoteHotmailControlFailed indicates an expected call of NoteHotmailControlFailed.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteHotmailControlFailed(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteHotmailControlFailed", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteHotmailControlFailed), arg0, arg1, arg2, arg3)
+}
+
+// NoteMailControlFailed mocks base method.
+func (m *MockEmailValidationRepository) NoteMailControlFailed(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int) (domain.EmailValidationControlFailed, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteMailControlFailed", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(domain.EmailValidationControlFailed)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NoteMailControlFailed indicates an expected call of NoteMailControlFailed.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailControlFailed(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailControlFailed", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailControlFailed), arg0, arg1, arg2, arg3)
+}
+
+// NoteMailInvalid mocks base method.
+func (m *MockEmailValidationRepository) NoteMailInvalid(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int, arg4 domain.EmailValidationLaneRests) (domain.EmailValidationMailInvalid, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteMailInvalid", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(domain.EmailValidationMailInvalid)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NoteMailInvalid indicates an expected call of NoteMailInvalid.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailInvalid(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailInvalid), arg0, arg1, arg2, arg3, arg4)
+}
+
+// NoteMailProofRefused mocks base method.
+func (m *MockEmailValidationRepository) NoteMailProofRefused(arg0 context.Context, arg1, arg2 string, arg3 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteMailProofRefused", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// NoteMailProofRefused indicates an expected call of NoteMailProofRefused.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailProofRefused(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailProofRefused", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailProofRefused), arg0, arg1, arg2, arg3)
 }
 
 // NoteNoAnswer mocks base method.
@@ -320,6 +573,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) PaceSnapshot(arg0, arg1, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PaceSnapshot", reflect.TypeOf((*MockEmailValidationRepository)(nil).PaceSnapshot), arg0, arg1, arg2, arg3)
 }
 
+// PassAcceptsAll mocks base method.
+func (m *MockEmailValidationRepository) PassAcceptsAll(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 int, arg5 domain.EmailValidationLaneRests) (domain.EmailValidationAcceptsAllPass, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PassAcceptsAll", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].(domain.EmailValidationAcceptsAllPass)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PassAcceptsAll indicates an expected call of PassAcceptsAll.
+func (mr *MockEmailValidationRepositoryMockRecorder) PassAcceptsAll(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PassAcceptsAll", reflect.TypeOf((*MockEmailValidationRepository)(nil).PassAcceptsAll), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
 // PauseJob mocks base method.
 func (m *MockEmailValidationRepository) PauseJob(arg0 context.Context, arg1, arg2 string) error {
 	m.ctrl.T.Helper()
@@ -332,6 +600,53 @@ func (m *MockEmailValidationRepository) PauseJob(arg0 context.Context, arg1, arg
 func (mr *MockEmailValidationRepositoryMockRecorder) PauseJob(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PauseJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).PauseJob), arg0, arg1, arg2)
+}
+
+// PendingAhead mocks base method.
+func (m *MockEmailValidationRepository) PendingAhead(arg0 context.Context, arg1 string, arg2 *domain.EmailValidationJob) (map[string]int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PendingAhead", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[string]int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PendingAhead indicates an expected call of PendingAhead.
+func (mr *MockEmailValidationRepositoryMockRecorder) PendingAhead(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingAhead", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingAhead), arg0, arg1, arg2)
+}
+
+// PendingMicrosoftByDomain mocks base method.
+func (m *MockEmailValidationRepository) PendingMicrosoftByDomain(arg0 context.Context, arg1, arg2 string) (int, int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PendingMicrosoftByDomain", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(int)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// PendingMicrosoftByDomain indicates an expected call of PendingMicrosoftByDomain.
+func (mr *MockEmailValidationRepositoryMockRecorder) PendingMicrosoftByDomain(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingMicrosoftByDomain", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingMicrosoftByDomain), arg0, arg1, arg2)
+}
+
+// ProbeTimes mocks base method.
+func (m *MockEmailValidationRepository) ProbeTimes(arg0 context.Context, arg1, arg2 string, arg3 time.Time) (bool, *time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProbeTimes", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(*time.Time)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ProbeTimes indicates an expected call of ProbeTimes.
+func (mr *MockEmailValidationRepositoryMockRecorder) ProbeTimes(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProbeTimes", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProbeTimes), arg0, arg1, arg2, arg3)
 }
 
 // ProcessApproved mocks base method.
@@ -347,242 +662,6 @@ func (m *MockEmailValidationRepository) ProcessApproved(arg0 context.Context, ar
 func (mr *MockEmailValidationRepositoryMockRecorder) ProcessApproved(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProcessApproved", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProcessApproved), arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
-}
-
-// NextProbeOrder mocks base method.
-func (m *MockEmailValidationRepository) NextProbeOrder(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 []string) (domain.EmailValidationProbeOrder, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NextProbeOrder", arg0, arg1, arg2, arg3, arg4)
-	ret0, _ := ret[0].(domain.EmailValidationProbeOrder)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// NextProbeOrder indicates an expected call of NextProbeOrder.
-func (mr *MockEmailValidationRepositoryMockRecorder) NextProbeOrder(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NextProbeOrder", reflect.TypeOf((*MockEmailValidationRepository)(nil).NextProbeOrder), arg0, arg1, arg2, arg3, arg4)
-}
-
-// NoteMailInvalid mocks base method.
-func (m *MockEmailValidationRepository) NoteMailInvalid(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int, arg4 domain.EmailValidationLaneRests) (domain.EmailValidationMailInvalid, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NoteMailInvalid", arg0, arg1, arg2, arg3, arg4)
-	ret0, _ := ret[0].(domain.EmailValidationMailInvalid)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// NoteMailInvalid indicates an expected call of NoteMailInvalid.
-func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailInvalid(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailInvalid), arg0, arg1, arg2, arg3, arg4)
-}
-
-// ConfirmMailInvalid mocks base method.
-func (m *MockEmailValidationRepository) ConfirmMailInvalid(arg0 context.Context, arg1 string, arg2 time.Time) (int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ConfirmMailInvalid", arg0, arg1, arg2)
-	ret0, _ := ret[0].(int)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ConfirmMailInvalid indicates an expected call of ConfirmMailInvalid.
-func (mr *MockEmailValidationRepositoryMockRecorder) ConfirmMailInvalid(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).ConfirmMailInvalid), arg0, arg1, arg2)
-}
-
-// NewestMailInvalidAt mocks base method.
-func (m *MockEmailValidationRepository) NewestMailInvalidAt(arg0 context.Context, arg1 string) (*time.Time, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NewestMailInvalidAt", arg0, arg1)
-	ret0, _ := ret[0].(*time.Time)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// NewestMailInvalidAt indicates an expected call of NewestMailInvalidAt.
-func (mr *MockEmailValidationRepositoryMockRecorder) NewestMailInvalidAt(arg0, arg1 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestMailInvalidAt", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestMailInvalidAt), arg0, arg1)
-}
-
-// HasMailInvalidWaiting mocks base method.
-func (m *MockEmailValidationRepository) HasMailInvalidWaiting(arg0 context.Context, arg1 string) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "HasMailInvalidWaiting", arg0, arg1)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// HasMailInvalidWaiting indicates an expected call of HasMailInvalidWaiting.
-func (mr *MockEmailValidationRepositoryMockRecorder) HasMailInvalidWaiting(arg0, arg1 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasMailInvalidWaiting", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasMailInvalidWaiting), arg0, arg1)
-}
-
-// NewestMailSafe mocks base method.
-func (m *MockEmailValidationRepository) NewestMailSafe(arg0 context.Context, arg1, arg2 string) (string, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NewestMailSafe", arg0, arg1, arg2)
-	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// NewestMailSafe indicates an expected call of NewestMailSafe.
-func (mr *MockEmailValidationRepositoryMockRecorder) NewestMailSafe(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestMailSafe", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestMailSafe), arg0, arg1, arg2)
-}
-
-// NewestHotmailSafe mocks base method.
-func (m *MockEmailValidationRepository) NewestHotmailSafe(arg0 context.Context, arg1, arg2 string) (string, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NewestHotmailSafe", arg0, arg1, arg2)
-	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// NewestHotmailSafe indicates an expected call of NewestHotmailSafe.
-func (mr *MockEmailValidationRepositoryMockRecorder) NewestHotmailSafe(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestHotmailSafe", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestHotmailSafe), arg0, arg1, arg2)
-}
-
-// SetMailConfirmAsked mocks base method.
-func (m *MockEmailValidationRepository) SetMailConfirmAsked(arg0 context.Context, arg1 string, arg2 time.Time) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetMailConfirmAsked", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetMailConfirmAsked indicates an expected call of SetMailConfirmAsked.
-func (mr *MockEmailValidationRepositoryMockRecorder) SetMailConfirmAsked(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailConfirmAsked", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailConfirmAsked), arg0, arg1, arg2)
-}
-
-// RecordMailControl mocks base method.
-func (m *MockEmailValidationRepository) RecordMailControl(arg0 context.Context, arg1 string, arg2 string, arg3 time.Time) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RecordMailControl", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// RecordMailControl indicates an expected call of RecordMailControl.
-func (mr *MockEmailValidationRepositoryMockRecorder) RecordMailControl(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordMailControl), arg0, arg1, arg2, arg3)
-}
-
-// SetMailControlWanted mocks base method.
-func (m *MockEmailValidationRepository) SetMailControlWanted(arg0 context.Context, arg1 string, arg2 bool) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetMailControlWanted", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetMailControlWanted indicates an expected call of SetMailControlWanted.
-func (mr *MockEmailValidationRepositoryMockRecorder) SetMailControlWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailControlWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailControlWanted), arg0, arg1, arg2)
-}
-
-// RecordHotmailControlGood mocks base method.
-func (m *MockEmailValidationRepository) RecordHotmailControlGood(arg0 context.Context, arg1 string, arg2 time.Time) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RecordHotmailControlGood", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// RecordHotmailControlGood indicates an expected call of RecordHotmailControlGood.
-func (mr *MockEmailValidationRepositoryMockRecorder) RecordHotmailControlGood(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordHotmailControlGood", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordHotmailControlGood), arg0, arg1, arg2)
-}
-
-// NoteHotmailControlAccepted mocks base method.
-func (m *MockEmailValidationRepository) NoteHotmailControlAccepted(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int, arg4 domain.EmailValidationLaneRests) (domain.EmailValidationHotmailAccepted, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NoteHotmailControlAccepted", arg0, arg1, arg2, arg3, arg4)
-	ret0, _ := ret[0].(domain.EmailValidationHotmailAccepted)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// NoteHotmailControlAccepted indicates an expected call of NoteHotmailControlAccepted.
-func (mr *MockEmailValidationRepositoryMockRecorder) NoteHotmailControlAccepted(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteHotmailControlAccepted", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteHotmailControlAccepted), arg0, arg1, arg2, arg3, arg4)
-}
-
-// SetHotmailControlWanted mocks base method.
-func (m *MockEmailValidationRepository) SetHotmailControlWanted(arg0 context.Context, arg1 string, arg2 bool) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetHotmailControlWanted", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetHotmailControlWanted indicates an expected call of SetHotmailControlWanted.
-func (mr *MockEmailValidationRepositoryMockRecorder) SetHotmailControlWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetHotmailControlWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetHotmailControlWanted), arg0, arg1, arg2)
-}
-
-// NoteMailControlFailed mocks base method.
-func (m *MockEmailValidationRepository) NoteMailControlFailed(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int) (domain.EmailValidationControlFailed, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NoteMailControlFailed", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(domain.EmailValidationControlFailed)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// NoteMailControlFailed indicates an expected call of NoteMailControlFailed.
-func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailControlFailed(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailControlFailed", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailControlFailed), arg0, arg1, arg2, arg3)
-}
-
-// SetMailControlRested mocks base method.
-func (m *MockEmailValidationRepository) SetMailControlRested(arg0 context.Context, arg1 string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetMailControlRested", arg0, arg1)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetMailControlRested indicates an expected call of SetMailControlRested.
-func (mr *MockEmailValidationRepositoryMockRecorder) SetMailControlRested(arg0, arg1 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailControlRested", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailControlRested), arg0, arg1)
-}
-
-// InvalidateMailControl mocks base method.
-func (m *MockEmailValidationRepository) InvalidateMailControl(arg0 context.Context, arg1 string, arg2 time.Time) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InvalidateMailControl", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// InvalidateMailControl indicates an expected call of InvalidateMailControl.
-func (mr *MockEmailValidationRepositoryMockRecorder) InvalidateMailControl(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).InvalidateMailControl), arg0, arg1, arg2)
 }
 
 // ProcessNextProbe mocks base method.
@@ -624,70 +703,25 @@ func (m *MockEmailValidationRepository) ProcessSwitchedOff(arg0 context.Context,
 	return ret0, ret1
 }
 
-// HasSwitchedOffWork mocks base method.
-func (m *MockEmailValidationRepository) HasSwitchedOffWork(arg0 context.Context, arg1 string, arg2 []string) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "HasSwitchedOffWork", arg0, arg1, arg2)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// HasSwitchedOffWork indicates an expected call of HasSwitchedOffWork.
-func (mr *MockEmailValidationRepositoryMockRecorder) HasSwitchedOffWork(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasSwitchedOffWork", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasSwitchedOffWork), arg0, arg1, arg2)
-}
-
-// RunningPendingByGroup mocks base method.
-func (m *MockEmailValidationRepository) RunningPendingByGroup(arg0 context.Context, arg1 string) (map[string]int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RunningPendingByGroup", arg0, arg1)
-	ret0, _ := ret[0].(map[string]int)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// RunningPendingByGroup indicates an expected call of RunningPendingByGroup.
-func (mr *MockEmailValidationRepositoryMockRecorder) RunningPendingByGroup(arg0, arg1 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunningPendingByGroup", reflect.TypeOf((*MockEmailValidationRepository)(nil).RunningPendingByGroup), arg0, arg1)
-}
-
-// RunningPendingInLane mocks base method.
-func (m *MockEmailValidationRepository) RunningPendingInLane(arg0 context.Context, arg1, arg2 string) (int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RunningPendingInLane", arg0, arg1, arg2)
-	ret0, _ := ret[0].(int)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// RunningPendingInLane indicates an expected call of RunningPendingInLane.
-func (mr *MockEmailValidationRepositoryMockRecorder) RunningPendingInLane(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunningPendingInLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).RunningPendingInLane), arg0, arg1, arg2)
-}
-
-// UploadsWaitingByGroup mocks base method.
-func (m *MockEmailValidationRepository) UploadsWaitingByGroup(arg0 context.Context, arg1 string) (map[string]int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UploadsWaitingByGroup", arg0, arg1)
-	ret0, _ := ret[0].(map[string]int)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// UploadsWaitingByGroup indicates an expected call of UploadsWaitingByGroup.
-func (mr *MockEmailValidationRepositoryMockRecorder) UploadsWaitingByGroup(arg0, arg1 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UploadsWaitingByGroup", reflect.TypeOf((*MockEmailValidationRepository)(nil).UploadsWaitingByGroup), arg0, arg1)
-}
-
 // ProcessSwitchedOff indicates an expected call of ProcessSwitchedOff.
 func (mr *MockEmailValidationRepositoryMockRecorder) ProcessSwitchedOff(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProcessSwitchedOff", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProcessSwitchedOff), arg0, arg1, arg2, arg3, arg4)
+}
+
+// ProviderStarts mocks base method.
+func (m *MockEmailValidationRepository) ProviderStarts(arg0 context.Context, arg1 string, arg2 time.Time) (map[int]map[string][]time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProviderStarts", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[int]map[string][]time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProviderStarts indicates an expected call of ProviderStarts.
+func (mr *MockEmailValidationRepositoryMockRecorder) ProviderStarts(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProviderStarts", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProviderStarts), arg0, arg1, arg2)
 }
 
 // Purge mocks base method.
@@ -705,6 +739,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) Purge(arg0, arg1, arg2, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Purge", reflect.TypeOf((*MockEmailValidationRepository)(nil).Purge), arg0, arg1, arg2, arg3)
 }
 
+// RecentMailboxChecks mocks base method.
+func (m *MockEmailValidationRepository) RecentMailboxChecks(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string]domain.EmailCheckWrite, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecentMailboxChecks", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(map[string]domain.EmailCheckWrite)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RecentMailboxChecks indicates an expected call of RecentMailboxChecks.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecentMailboxChecks(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecentMailboxChecks", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecentMailboxChecks), arg0, arg1, arg2, arg3)
+}
+
 // RecordCanary mocks base method.
 func (m *MockEmailValidationRepository) RecordCanary(arg0 context.Context, arg1 string, arg2 time.Time, arg3 bool) error {
 	m.ctrl.T.Helper()
@@ -717,6 +766,63 @@ func (m *MockEmailValidationRepository) RecordCanary(arg0 context.Context, arg1 
 func (mr *MockEmailValidationRepositoryMockRecorder) RecordCanary(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordCanary", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordCanary), arg0, arg1, arg2, arg3)
+}
+
+// RecordHotmailControlGood mocks base method.
+func (m *MockEmailValidationRepository) RecordHotmailControlGood(arg0 context.Context, arg1 string, arg2 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecordHotmailControlGood", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RecordHotmailControlGood indicates an expected call of RecordHotmailControlGood.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecordHotmailControlGood(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordHotmailControlGood", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordHotmailControlGood), arg0, arg1, arg2)
+}
+
+// RecordLaneCheck mocks base method.
+func (m *MockEmailValidationRepository) RecordLaneCheck(arg0 context.Context, arg1, arg2, arg3 string, arg4 time.Time, arg5, arg6 bool, arg7 domain.EmailValidationLaneLimits) (domain.EmailValidationLaneCheckResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecordLaneCheck", arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
+	ret0, _ := ret[0].(domain.EmailValidationLaneCheckResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RecordLaneCheck indicates an expected call of RecordLaneCheck.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecordLaneCheck(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordLaneCheck", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordLaneCheck), arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
+}
+
+// RecordLaneSecondTry mocks base method.
+func (m *MockEmailValidationRepository) RecordLaneSecondTry(arg0 context.Context, arg1, arg2 string, arg3 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecordLaneSecondTry", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RecordLaneSecondTry indicates an expected call of RecordLaneSecondTry.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecordLaneSecondTry(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordLaneSecondTry", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordLaneSecondTry), arg0, arg1, arg2, arg3)
+}
+
+// RecordMailControl mocks base method.
+func (m *MockEmailValidationRepository) RecordMailControl(arg0 context.Context, arg1, arg2 string, arg3 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecordMailControl", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RecordMailControl indicates an expected call of RecordMailControl.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecordMailControl(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordMailControl), arg0, arg1, arg2, arg3)
 }
 
 // RecordProbeResult mocks base method.
@@ -762,91 +868,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) RecountJob(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecountJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecountJob), arg0, arg1, arg2)
 }
 
-// HoldProbeSlot mocks base method.
-func (m *MockEmailValidationRepository) HoldProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 bool) error {
+// ReleaseMailInvalidAfterProof mocks base method.
+func (m *MockEmailValidationRepository) ReleaseMailInvalidAfterProof(arg0 context.Context, arg1 string, arg2 time.Time) (int, int, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "HoldProbeSlot", arg0, arg1, arg2, arg3, arg4)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// HoldProbeSlot indicates an expected call of HoldProbeSlot.
-func (mr *MockEmailValidationRepositoryMockRecorder) HoldProbeSlot(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HoldProbeSlot", reflect.TypeOf((*MockEmailValidationRepository)(nil).HoldProbeSlot), arg0, arg1, arg2, arg3, arg4)
-}
-
-// SetIPListed mocks base method.
-func (m *MockEmailValidationRepository) SetIPListed(arg0 context.Context, arg1 string, arg2 *time.Time) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetIPListed", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetIPListed indicates an expected call of SetIPListed.
-func (mr *MockEmailValidationRepositoryMockRecorder) SetIPListed(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetIPListed", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetIPListed), arg0, arg1, arg2)
-}
-
-// SetCanaryWanted mocks base method.
-func (m *MockEmailValidationRepository) SetCanaryWanted(arg0 context.Context, arg1 string, arg2 bool) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetCanaryWanted", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetCanaryWanted indicates an expected call of SetCanaryWanted.
-func (mr *MockEmailValidationRepositoryMockRecorder) SetCanaryWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetCanaryWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetCanaryWanted), arg0, arg1, arg2)
-}
-
-// ProbeTimes mocks base method.
-func (m *MockEmailValidationRepository) ProbeTimes(arg0 context.Context, arg1, arg2 string, arg3 time.Time) (bool, *time.Time, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ProbeTimes", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(*time.Time)
+	ret := m.ctrl.Call(m, "ReleaseMailInvalidAfterProof", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(int)
 	ret2, _ := ret[2].(error)
 	return ret0, ret1, ret2
 }
 
-// ProbeTimes indicates an expected call of ProbeTimes.
-func (mr *MockEmailValidationRepositoryMockRecorder) ProbeTimes(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+// ReleaseMailInvalidAfterProof indicates an expected call of ReleaseMailInvalidAfterProof.
+func (mr *MockEmailValidationRepositoryMockRecorder) ReleaseMailInvalidAfterProof(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProbeTimes", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProbeTimes), arg0, arg1, arg2, arg3)
-}
-
-// RecordLaneCheck mocks base method.
-func (m *MockEmailValidationRepository) RecordLaneCheck(arg0 context.Context, arg1, arg2, arg3 string, arg4 time.Time, arg5, arg6 bool, arg7 domain.EmailValidationLaneLimits) (domain.EmailValidationLaneCheckResult, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RecordLaneCheck", arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
-	ret0, _ := ret[0].(domain.EmailValidationLaneCheckResult)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// RecordLaneCheck indicates an expected call of RecordLaneCheck.
-func (mr *MockEmailValidationRepositoryMockRecorder) RecordLaneCheck(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordLaneCheck", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordLaneCheck), arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
-}
-
-// RestartLane mocks base method.
-func (m *MockEmailValidationRepository) RestartLane(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 time.Time, arg6 domain.EmailValidationLaneRests) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RestartLane", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// RestartLane indicates an expected call of RestartLane.
-func (mr *MockEmailValidationRepositoryMockRecorder) RestartLane(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).RestartLane), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseMailInvalidAfterProof", reflect.TypeOf((*MockEmailValidationRepository)(nil).ReleaseMailInvalidAfterProof), arg0, arg1, arg2)
 }
 
 // ReleaseProbeSlot mocks base method.
@@ -863,6 +898,35 @@ func (mr *MockEmailValidationRepositoryMockRecorder) ReleaseProbeSlot(arg0, arg1
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseProbeSlot", reflect.TypeOf((*MockEmailValidationRepository)(nil).ReleaseProbeSlot), arg0, arg1, arg2, arg3)
 }
 
+// ReleaseServer mocks base method.
+func (m *MockEmailValidationRepository) ReleaseServer(arg0 context.Context, arg1 string, arg2 time.Time) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseServer", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReleaseServer indicates an expected call of ReleaseServer.
+func (mr *MockEmailValidationRepositoryMockRecorder) ReleaseServer(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseServer", reflect.TypeOf((*MockEmailValidationRepository)(nil).ReleaseServer), arg0, arg1, arg2)
+}
+
+// RestartLane mocks base method.
+func (m *MockEmailValidationRepository) RestartLane(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 time.Time, arg6 domain.EmailValidationLaneRests) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestartLane", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RestartLane indicates an expected call of RestartLane.
+func (mr *MockEmailValidationRepositoryMockRecorder) RestartLane(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).RestartLane), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+}
+
 // ResumeJob mocks base method.
 func (m *MockEmailValidationRepository) ResumeJob(arg0 context.Context, arg1, arg2 string) error {
 	m.ctrl.T.Helper()
@@ -875,6 +939,21 @@ func (m *MockEmailValidationRepository) ResumeJob(arg0 context.Context, arg1, ar
 func (mr *MockEmailValidationRepositoryMockRecorder) ResumeJob(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResumeJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).ResumeJob), arg0, arg1, arg2)
+}
+
+// ResumeLane mocks base method.
+func (m *MockEmailValidationRepository) ResumeLane(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 domain.EmailValidationLaneRests) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResumeLane", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResumeLane indicates an expected call of ResumeLane.
+func (mr *MockEmailValidationRepositoryMockRecorder) ResumeLane(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResumeLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).ResumeLane), arg0, arg1, arg2, arg3, arg4)
 }
 
 // RowsAhead mocks base method.
@@ -892,6 +971,36 @@ func (mr *MockEmailValidationRepositoryMockRecorder) RowsAhead(arg0, arg1, arg2 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RowsAhead", reflect.TypeOf((*MockEmailValidationRepository)(nil).RowsAhead), arg0, arg1, arg2)
 }
 
+// RunningPendingByGroup mocks base method.
+func (m *MockEmailValidationRepository) RunningPendingByGroup(arg0 context.Context, arg1 string) (map[string]int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RunningPendingByGroup", arg0, arg1)
+	ret0, _ := ret[0].(map[string]int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RunningPendingByGroup indicates an expected call of RunningPendingByGroup.
+func (mr *MockEmailValidationRepositoryMockRecorder) RunningPendingByGroup(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunningPendingByGroup", reflect.TypeOf((*MockEmailValidationRepository)(nil).RunningPendingByGroup), arg0, arg1)
+}
+
+// RunningPendingInLane mocks base method.
+func (m *MockEmailValidationRepository) RunningPendingInLane(arg0 context.Context, arg1, arg2 string) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RunningPendingInLane", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RunningPendingInLane indicates an expected call of RunningPendingInLane.
+func (mr *MockEmailValidationRepositoryMockRecorder) RunningPendingInLane(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunningPendingInLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).RunningPendingInLane), arg0, arg1, arg2)
+}
+
 // RunningToDo mocks base method.
 func (m *MockEmailValidationRepository) RunningToDo(arg0 context.Context, arg1 string) (int, error) {
 	m.ctrl.T.Helper()
@@ -907,6 +1016,36 @@ func (mr *MockEmailValidationRepositoryMockRecorder) RunningToDo(arg0, arg1 inte
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunningToDo", reflect.TypeOf((*MockEmailValidationRepository)(nil).RunningToDo), arg0, arg1)
 }
 
+// ServerFacts mocks base method.
+func (m *MockEmailValidationRepository) ServerFacts(arg0 context.Context, arg1 string) ([]domain.EmailValidationServerFact, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ServerFacts", arg0, arg1)
+	ret0, _ := ret[0].([]domain.EmailValidationServerFact)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ServerFacts indicates an expected call of ServerFacts.
+func (mr *MockEmailValidationRepositoryMockRecorder) ServerFacts(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ServerFacts", reflect.TypeOf((*MockEmailValidationRepository)(nil).ServerFacts), arg0, arg1)
+}
+
+// ServersLeftWithPeople mocks base method.
+func (m *MockEmailValidationRepository) ServersLeftWithPeople(arg0 context.Context, arg1 string, arg2 []int) ([]int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ServersLeftWithPeople", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ServersLeftWithPeople indicates an expected call of ServersLeftWithPeople.
+func (mr *MockEmailValidationRepositoryMockRecorder) ServersLeftWithPeople(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ServersLeftWithPeople", reflect.TypeOf((*MockEmailValidationRepository)(nil).ServersLeftWithPeople), arg0, arg1, arg2)
+}
+
 // SetBlocked mocks base method.
 func (m *MockEmailValidationRepository) SetBlocked(arg0 context.Context, arg1, arg2 string, arg3 time.Time) error {
 	m.ctrl.T.Helper()
@@ -919,6 +1058,120 @@ func (m *MockEmailValidationRepository) SetBlocked(arg0 context.Context, arg1, a
 func (mr *MockEmailValidationRepositoryMockRecorder) SetBlocked(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetBlocked", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetBlocked), arg0, arg1, arg2, arg3)
+}
+
+// SetCanaryWanted mocks base method.
+func (m *MockEmailValidationRepository) SetCanaryWanted(arg0 context.Context, arg1 string, arg2 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetCanaryWanted", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetCanaryWanted indicates an expected call of SetCanaryWanted.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetCanaryWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetCanaryWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetCanaryWanted), arg0, arg1, arg2)
+}
+
+// SetHotmailControlRested mocks base method.
+func (m *MockEmailValidationRepository) SetHotmailControlRested(arg0 context.Context, arg1 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetHotmailControlRested", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetHotmailControlRested indicates an expected call of SetHotmailControlRested.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetHotmailControlRested(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetHotmailControlRested", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetHotmailControlRested), arg0, arg1)
+}
+
+// SetHotmailControlWanted mocks base method.
+func (m *MockEmailValidationRepository) SetHotmailControlWanted(arg0 context.Context, arg1 string, arg2 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetHotmailControlWanted", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetHotmailControlWanted indicates an expected call of SetHotmailControlWanted.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetHotmailControlWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetHotmailControlWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetHotmailControlWanted), arg0, arg1, arg2)
+}
+
+// SetIPListed mocks base method.
+func (m *MockEmailValidationRepository) SetIPListed(arg0 context.Context, arg1 string, arg2 *time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetIPListed", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetIPListed indicates an expected call of SetIPListed.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetIPListed(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetIPListed", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetIPListed), arg0, arg1, arg2)
+}
+
+// SetMailConfirmAsked mocks base method.
+func (m *MockEmailValidationRepository) SetMailConfirmAsked(arg0 context.Context, arg1 string, arg2 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMailConfirmAsked", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetMailConfirmAsked indicates an expected call of SetMailConfirmAsked.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetMailConfirmAsked(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailConfirmAsked", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailConfirmAsked), arg0, arg1, arg2)
+}
+
+// SetMailControlRested mocks base method.
+func (m *MockEmailValidationRepository) SetMailControlRested(arg0 context.Context, arg1 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMailControlRested", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetMailControlRested indicates an expected call of SetMailControlRested.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetMailControlRested(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailControlRested", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailControlRested), arg0, arg1)
+}
+
+// SetMailControlWanted mocks base method.
+func (m *MockEmailValidationRepository) SetMailControlWanted(arg0 context.Context, arg1 string, arg2 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMailControlWanted", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetMailControlWanted indicates an expected call of SetMailControlWanted.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetMailControlWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailControlWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailControlWanted), arg0, arg1, arg2)
+}
+
+// StagingFacts mocks base method.
+func (m *MockEmailValidationRepository) StagingFacts(arg0 context.Context, arg1 string, arg2 []string, arg3 bool) (map[string]struct{}, map[string]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StagingFacts", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(map[string]struct{})
+	ret1, _ := ret[1].(map[string]string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// StagingFacts indicates an expected call of StagingFacts.
+func (mr *MockEmailValidationRepositoryMockRecorder) StagingFacts(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StagingFacts", reflect.TypeOf((*MockEmailValidationRepository)(nil).StagingFacts), arg0, arg1, arg2, arg3)
 }
 
 // StopLane mocks base method.
@@ -950,6 +1203,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) StreamRows(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StreamRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).StreamRows), arg0, arg1, arg2, arg3)
 }
 
+// TightenJobRows mocks base method.
+func (m *MockEmailValidationRepository) TightenJobRows(arg0 context.Context, arg1, arg2 string, arg3 map[string]map[string]string, arg4 domain.ContactProtection) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TightenJobRows", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// TightenJobRows indicates an expected call of TightenJobRows.
+func (mr *MockEmailValidationRepositoryMockRecorder) TightenJobRows(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TightenJobRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).TightenJobRows), arg0, arg1, arg2, arg3, arg4)
+}
+
 // Totals mocks base method.
 func (m *MockEmailValidationRepository) Totals(arg0 context.Context, arg1, arg2 string) ([]domain.EmailValidationDailyTotal, error) {
 	m.ctrl.T.Helper()
@@ -965,167 +1232,31 @@ func (mr *MockEmailValidationRepositoryMockRecorder) Totals(arg0, arg1, arg2 int
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Totals", reflect.TypeOf((*MockEmailValidationRepository)(nil).Totals), arg0, arg1, arg2)
 }
 
-// StagingFacts mocks base method.
-func (m *MockEmailValidationRepository) StagingFacts(arg0 context.Context, arg1 string, arg2 []string, arg3 bool) (map[string]struct{}, map[string]string, error) {
+// UploadsWaitingByGroup mocks base method.
+func (m *MockEmailValidationRepository) UploadsWaitingByGroup(arg0 context.Context, arg1 string) (map[string]int, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "StagingFacts", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(map[string]struct{})
-	ret1, _ := ret[1].(map[string]string)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// StagingFacts indicates an expected call of StagingFacts.
-func (mr *MockEmailValidationRepositoryMockRecorder) StagingFacts(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StagingFacts", reflect.TypeOf((*MockEmailValidationRepository)(nil).StagingFacts), arg0, arg1, arg2, arg3)
-}
-
-// PendingMicrosoftByDomain mocks base method.
-func (m *MockEmailValidationRepository) PendingMicrosoftByDomain(arg0 context.Context, arg1, arg2 string) (int, int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PendingMicrosoftByDomain", arg0, arg1, arg2)
-	ret0, _ := ret[0].(int)
-	ret1, _ := ret[1].(int)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// PendingMicrosoftByDomain indicates an expected call of PendingMicrosoftByDomain.
-func (mr *MockEmailValidationRepositoryMockRecorder) PendingMicrosoftByDomain(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingMicrosoftByDomain", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingMicrosoftByDomain), arg0, arg1, arg2)
-}
-
-// PendingAhead mocks base method.
-func (m *MockEmailValidationRepository) PendingAhead(arg0 context.Context, arg1 string, arg2 *domain.EmailValidationJob) (map[string]int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PendingAhead", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "UploadsWaitingByGroup", arg0, arg1)
 	ret0, _ := ret[0].(map[string]int)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// PendingAhead indicates an expected call of PendingAhead.
-func (mr *MockEmailValidationRepositoryMockRecorder) PendingAhead(arg0, arg1, arg2 interface{}) *gomock.Call {
+// UploadsWaitingByGroup indicates an expected call of UploadsWaitingByGroup.
+func (mr *MockEmailValidationRepositoryMockRecorder) UploadsWaitingByGroup(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingAhead", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingAhead), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UploadsWaitingByGroup", reflect.TypeOf((*MockEmailValidationRepository)(nil).UploadsWaitingByGroup), arg0, arg1)
 }
 
-// RecentMailboxChecks mocks base method.
-func (m *MockEmailValidationRepository) RecentMailboxChecks(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string]domain.EmailCheckWrite, error) {
+// WithPeers mocks base method.
+func (m *MockEmailValidationRepository) WithPeers(arg0 bool) domain.EmailValidationRepository {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RecentMailboxChecks", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(map[string]domain.EmailCheckWrite)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// RecentMailboxChecks indicates an expected call of RecentMailboxChecks.
-func (mr *MockEmailValidationRepositoryMockRecorder) RecentMailboxChecks(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecentMailboxChecks", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecentMailboxChecks), arg0, arg1, arg2, arg3)
-}
-
-// RecordLaneSecondTry mocks base method.
-func (m *MockEmailValidationRepository) RecordLaneSecondTry(arg0 context.Context, arg1, arg2 string, arg3 bool) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RecordLaneSecondTry", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(error)
+	ret := m.ctrl.Call(m, "WithPeers", arg0)
+	ret0, _ := ret[0].(domain.EmailValidationRepository)
 	return ret0
 }
 
-// RecordLaneSecondTry indicates an expected call of RecordLaneSecondTry.
-func (mr *MockEmailValidationRepositoryMockRecorder) RecordLaneSecondTry(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+// WithPeers indicates an expected call of WithPeers.
+func (mr *MockEmailValidationRepositoryMockRecorder) WithPeers(arg0 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordLaneSecondTry", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordLaneSecondTry), arg0, arg1, arg2, arg3)
-}
-
-// ResumeLane mocks base method.
-func (m *MockEmailValidationRepository) ResumeLane(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 domain.EmailValidationLaneRests) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ResumeLane", arg0, arg1, arg2, arg3, arg4)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ResumeLane indicates an expected call of ResumeLane.
-func (mr *MockEmailValidationRepositoryMockRecorder) ResumeLane(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResumeLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).ResumeLane), arg0, arg1, arg2, arg3, arg4)
-}
-
-// NoteMailProofRefused mocks base method.
-func (m *MockEmailValidationRepository) NoteMailProofRefused(arg0 context.Context, arg1, arg2 string, arg3 time.Time) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NoteMailProofRefused", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// NoteMailProofRefused indicates an expected call of NoteMailProofRefused.
-func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailProofRefused(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailProofRefused", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailProofRefused), arg0, arg1, arg2, arg3)
-}
-
-// ReleaseMailInvalidAfterProof mocks base method.
-func (m *MockEmailValidationRepository) ReleaseMailInvalidAfterProof(arg0 context.Context, arg1 string, arg2 time.Time) (int, int, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReleaseMailInvalidAfterProof", arg0, arg1, arg2)
-	ret0, _ := ret[0].(int)
-	ret1, _ := ret[1].(int)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// ReleaseMailInvalidAfterProof indicates an expected call of ReleaseMailInvalidAfterProof.
-func (mr *MockEmailValidationRepositoryMockRecorder) ReleaseMailInvalidAfterProof(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseMailInvalidAfterProof", reflect.TypeOf((*MockEmailValidationRepository)(nil).ReleaseMailInvalidAfterProof), arg0, arg1, arg2)
-}
-
-// PassAcceptsAll mocks base method.
-func (m *MockEmailValidationRepository) PassAcceptsAll(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 int, arg5 domain.EmailValidationLaneRests) (domain.EmailValidationAcceptsAllPass, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PassAcceptsAll", arg0, arg1, arg2, arg3, arg4, arg5)
-	ret0, _ := ret[0].(domain.EmailValidationAcceptsAllPass)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// PassAcceptsAll indicates an expected call of PassAcceptsAll.
-func (mr *MockEmailValidationRepositoryMockRecorder) PassAcceptsAll(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PassAcceptsAll", reflect.TypeOf((*MockEmailValidationRepository)(nil).PassAcceptsAll), arg0, arg1, arg2, arg3, arg4, arg5)
-}
-
-// NoteHotmailControlFailed mocks base method.
-func (m *MockEmailValidationRepository) NoteHotmailControlFailed(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int) (domain.EmailValidationControlFailed, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "NoteHotmailControlFailed", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(domain.EmailValidationControlFailed)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// NoteHotmailControlFailed indicates an expected call of NoteHotmailControlFailed.
-func (mr *MockEmailValidationRepositoryMockRecorder) NoteHotmailControlFailed(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteHotmailControlFailed", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteHotmailControlFailed), arg0, arg1, arg2, arg3)
-}
-
-// SetHotmailControlRested mocks base method.
-func (m *MockEmailValidationRepository) SetHotmailControlRested(arg0 context.Context, arg1 string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetHotmailControlRested", arg0, arg1)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SetHotmailControlRested indicates an expected call of SetHotmailControlRested.
-func (mr *MockEmailValidationRepositoryMockRecorder) SetHotmailControlRested(arg0, arg1 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetHotmailControlRested", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetHotmailControlRested), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithPeers", reflect.TypeOf((*MockEmailValidationRepository)(nil).WithPeers), arg0)
 }

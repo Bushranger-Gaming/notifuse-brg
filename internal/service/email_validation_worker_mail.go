@@ -205,9 +205,12 @@ func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID
 	group := domain.EmailValidationGroupMicrosoft
 	if row.ReasonCode != domain.EmailValidationReasonMSInvalidConfirmedAgain {
 		retryAt := at.Add(vc.settings.MailAskAgainAfter())
+		// The first refusal is confirmed: the note is made, and it remembers the server whose refusal it was (the row's own server: a
+		// refusal is confirmed only by a good answer of the same server).
 		return domain.EmailValidationDecision{
 			State: domain.EmailValidationRowRetry, Attempts: row.Attempts, Doubts: row.Doubts, RetryAt: &retryAt,
 			ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail, ReasonCode: domain.EmailValidationReasonMSInvalidOnce,
+			FirstServer: w.serverID(),
 		}, nil
 	}
 	d := domain.EmailValidationDecision{
@@ -596,6 +599,9 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
 		}
 		w.service.noteReachability(workspaceID, settings, false, text)
+		_ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false)
+		held = true
+		w.holdDown(ctx, workspaceID, vc, "")
 		return reacher.Result{}, mailNotAsked, nil
 	}
 	return res, mailAnswered, nil
