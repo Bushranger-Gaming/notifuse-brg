@@ -252,7 +252,7 @@ func TestRefreshUncheckedFirst_OnlyTurnsTrueIntoFalse(t *testing.T) {
 		"postal@example.test": true, "wasgood@example.test": false}, marks())
 
 	// Nothing changed: nothing is touched.
-	changed, err := repo.RefreshUncheckedFirst(ctx, "ws")
+	changed, err := repo.RefreshUncheckedFirst(ctx, "ws", nil)
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, changed)
 
@@ -263,11 +263,63 @@ func TestRefreshUncheckedFirst_OnlyTurnsTrueIntoFalse(t *testing.T) {
 	_, err = db.Exec(`UPDATE contacts SET email_check_status = 'invalid' WHERE email = 'wasgood@example.test'`)
 	require.NoError(t, err)
 
-	changed, err = repo.RefreshUncheckedFirst(ctx, "ws")
+	changed, err = repo.RefreshUncheckedFirst(ctx, "ws", nil)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, changed)
 	assert.Equal(t, map[string]bool{"stays@example.test": true, "checked@example.test": false, "delivered@example.test": false,
 		"postal@example.test": false, "wasgood@example.test": false}, marks(), "false never turns into true")
+}
+
+// A row somebody else has locked doesn't hold the refresh up: it is passed over and the others are
+// done, at once; the next refresh takes it. And a flow whose category was added to the left-out ones
+// after its emails were queued gets them freed.
+func TestRefreshUncheckedFirst_WaitsForNobodyAndFreesLeftOutFlows(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	ctx := context.Background()
+	_, err := db.Exec(`INSERT INTO automations (id, workspace_id, name, status, category, trigger_config, root_node_id, created_at, updated_at)
+		SELECT v.id, 'ws', v.id, 'live', v.category, '{}'::jsonb, 'n', NOW(), NOW() FROM (VALUES ('hello', ' WELCOME '), ('cold', 'Cold')) AS v(id, category)`)
+	require.NoError(t, err)
+	var entries []*domain.EmailQueueEntry
+	for _, id := range []string{"hello", "cold", "locked", "free"} {
+		source, kind := id, domain.EmailQueueSourceAutomation
+		if id == "locked" || id == "free" {
+			source, kind = "b", domain.EmailQueueSourceBroadcast
+		}
+		entries = append(entries, &domain.EmailQueueEntry{ID: id, SourceType: kind, SourceID: source, IntegrationID: "intg-1",
+			ProviderKind: domain.EmailProviderKindSMTP, ContactEmail: id + "@example.test", MessageID: "m-" + id, TemplateID: "tpl", AskUncheckedFirst: true})
+	}
+	require.NoError(t, repo.Enqueue(ctx, "ws", entries))
+	marked := func() (ids []string) {
+		rows, err := db.Query(`SELECT id FROM email_queue WHERE unchecked_first ORDER BY id`)
+		require.NoError(t, err)
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			require.NoError(t, rows.Scan(&id))
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	require.Equal(t, []string{"cold", "free", "hello", "locked"}, marked())
+	ufInsertContact(t, db, "locked@example.test", ufChecks[4])
+	ufInsertContact(t, db, "free@example.test", ufChecks[4])
+
+	somebody, err := db.Begin()
+	require.NoError(t, err)
+	_, err = somebody.Exec(`UPDATE email_queue SET updated_at = NOW() WHERE id = 'locked'`)
+	require.NoError(t, err)
+	began := time.Now()
+	changed, err := repo.RefreshUncheckedFirst(ctx, "ws", []string{"Welcome"})
+	require.NoError(t, err)
+	assert.Less(t, time.Since(began), 3*time.Second, "it waits for nobody's lock")
+	assert.EqualValues(t, 2, changed)
+	assert.Equal(t, []string{"cold", "locked"}, marked())
+
+	require.NoError(t, somebody.Rollback())
+	changed, err = repo.RefreshUncheckedFirst(ctx, "ws", []string{"Welcome"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, changed)
+	assert.Equal(t, []string{"cold"}, marked())
 }
 
 // The last look reads the check and the history, and the function decides: the same answer as

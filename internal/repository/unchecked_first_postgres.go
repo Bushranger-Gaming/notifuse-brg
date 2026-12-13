@@ -66,21 +66,37 @@ func markUncheckedFirst(ctx context.Context, tx *sql.Tx, entries []*domain.Email
 }
 
 // refreshUncheckedFirstSQL turns off the marks that are no longer true: a good check or a
-// delivery came in since the email was queued. It only ever turns true into false.
+// delivery came in since the email was queued, or the flow's category ($2, trimmed and without
+// capitals) is left out of the share now. It only ever turns true into false. A row somebody
+// else has locked is passed over: the worker runs this before its sends, which must not wait.
 var refreshUncheckedFirstSQL = `
-	WITH ` + schema.UncheckedFirstSilentCTE("$1") + `
-	UPDATE email_queue
-	SET unchecked_first = false
-	WHERE unchecked_first AND NOT ` + schema.UncheckedFirstSQL("email_queue.contact_email", "$1")
+	WITH ` + schema.UncheckedFirstSilentCTE("$1") + `,
+	gone AS (
+		SELECT email_queue.id FROM email_queue
+		WHERE unchecked_first AND (
+			NOT ` + schema.UncheckedFirstSQL("email_queue.contact_email", "$1") + `
+			OR (source_type = 'automation' AND EXISTS (
+				SELECT 1 FROM automations a
+				WHERE a.id = email_queue.source_id AND lower(btrim(COALESCE(a.category, ''))) = ANY($2::text[])
+			))
+		)
+		FOR UPDATE OF email_queue SKIP LOCKED
+	)
+	UPDATE email_queue SET unchecked_first = false FROM gone WHERE email_queue.id = gone.id`
 
 // RefreshUncheckedFirst turns off, in one UPDATE, the marks of the waiting emails that are no
-// longer first emails to somebody without a good check, and answers how many. Never false into true.
-func (r *EmailQueueRepository) RefreshUncheckedFirst(ctx context.Context, workspaceID string) (int64, error) {
+// longer first emails to somebody without a good check or whose flow's category is left out of
+// the share, and answers how many. Never false into true.
+func (r *EmailQueueRepository) RefreshUncheckedFirst(ctx context.Context, workspaceID string, skipCategories []string) (int64, error) {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get database connection: %w", err)
 	}
-	result, err := db.ExecContext(ctx, refreshUncheckedFirstSQL, time.Now().UTC())
+	skipped := make([]string, len(skipCategories))
+	for i, category := range skipCategories {
+		skipped[i] = domain.NormalizeUncheckedShareCategory(category)
+	}
+	result, err := db.ExecContext(ctx, refreshUncheckedFirstSQL, time.Now().UTC(), pq.Array(skipped))
 	if err != nil {
 		return 0, fmt.Errorf("failed to refresh the marks of the first emails: %w", err)
 	}

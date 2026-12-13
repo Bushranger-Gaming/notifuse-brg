@@ -124,8 +124,10 @@ func (r SendingRules) UncheckedShareLeavesOut(category string) bool {
 type UncheckedFirstStore interface {
 	// RefreshUncheckedFirst turns the mark of the waiting emails that are no longer first emails
 	// to somebody without a good check (a good check or a delivery came in since they were
-	// queued) from true to false, in one UPDATE, and answers how many. It never turns a mark on.
-	RefreshUncheckedFirst(ctx context.Context, workspaceID string) (int64, error)
+	// queued) from true to false, in one UPDATE, and answers how many; also those of the flows
+	// whose category is left out of the share now. It never turns a mark on, and it passes over
+	// a row somebody else holds: the next refresh takes it.
+	RefreshUncheckedFirst(ctx context.Context, workspaceID string, skipCategories []string) (int64, error)
 
 	// ClearUncheckedFirst turns one row's mark off: the last look found it no longer true.
 	ClearUncheckedFirst(ctx context.Context, workspaceID string, id string) error

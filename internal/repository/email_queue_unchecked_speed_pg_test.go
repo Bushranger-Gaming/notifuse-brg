@@ -67,7 +67,7 @@ func TestEmailQueueFetch_UncheckedPair_AtSixtyThousandWaitingEmails(t *testing.T
 	// The refresh every five minutes reads every marked row's contact and history: 40,000 of them, none
 	// of which changes.
 	started := time.Now()
-	changed, err := repo.RefreshUncheckedFirst(ctx, emailQueueFetchPGWorkspace)
+	changed, err := repo.RefreshUncheckedFirst(ctx, emailQueueFetchPGWorkspace, nil)
 	refresh := time.Since(started)
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, changed)

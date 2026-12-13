@@ -147,23 +147,25 @@ func TestEmailQueueWorker_UncheckedFirst_TheRefreshRunsEveryFiveMinutes(t *testi
 	l.w.SetUncheckedFirstStore(store)
 	l.w.now = l.clock.Now
 	workspace := capsWorkspace("news.example.com")
+	rules := domain.DefaultSendingRules()
+	workspace.Settings.SendingRules = &rules
 
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1").Return(int64(0), nil).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(0), nil).Times(1)
 	l.round(t, workspace)
 	l.clock.Advance(4 * time.Minute)
 	l.round(t, workspace)
 
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1").Return(int64(3), nil).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(3), nil).Times(1)
 	l.clock.Advance(time.Minute + time.Second)
 	l.round(t, workspace)
 
 	// A refresh that fails is tried again in a minute, not in five.
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1").Return(int64(0), errors.New("down")).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(0), errors.New("down")).Times(1)
 	l.clock.Advance(5 * time.Minute)
 	l.round(t, workspace)
 	l.clock.Advance(30 * time.Second)
 	l.round(t, workspace)
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1").Return(int64(0), nil).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(0), nil).Times(1)
 	l.clock.Advance(31 * time.Second)
 	l.round(t, workspace)
 }

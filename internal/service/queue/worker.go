@@ -1682,6 +1682,10 @@ func (w *EmailQueueWorker) SetSenderDomainRepo(repo domain.SenderDomainRepositor
 // uncheckedRefreshInterval is how often a workspace's marks of the unchecked share are refreshed.
 const uncheckedRefreshInterval = 5 * time.Minute
 
+// uncheckedRefreshTimeout is the longest one refresh may take: it runs before the workspace's
+// sends, and somebody's lock on the queue's table must not hold them up.
+const uncheckedRefreshTimeout = 5 * time.Second
+
 // SetUncheckedFirstStore injects what the worker refreshes and reads the mark of the unchecked
 // share through. Optional; when unset the worker sends as it always did.
 func (w *EmailQueueWorker) SetUncheckedFirstStore(store domain.UncheckedFirstStore) {
@@ -1705,7 +1709,9 @@ func (w *EmailQueueWorker) refreshUncheckedMarks(workspace *domain.Workspace) {
 	w.lastUncheckedRefresh[workspace.ID] = now
 	w.uncheckedMu.Unlock()
 
-	if _, err := w.uncheckedStore.RefreshUncheckedFirst(w.ctx, workspace.ID); err != nil {
+	ctx, cancel := context.WithTimeout(w.ctx, uncheckedRefreshTimeout)
+	defer cancel()
+	if _, err := w.uncheckedStore.RefreshUncheckedFirst(ctx, workspace.ID, workspace.Settings.EffectiveSendingRules().UncheckedShareSkipCategories); err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
 				"workspace_id": workspace.ID,
