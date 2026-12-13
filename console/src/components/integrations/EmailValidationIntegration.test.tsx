@@ -250,10 +250,9 @@ describe('EmailValidationIntegration — a new integration', () => {
     await user.tab()
     await submit()
 
-    // Left alone it is the default 4: nothing to send for it.
+    // 500 is held to the most the server takes, 16.
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    expect(savedSettings(onSave)).toMatchObject({ unknown_retry_minutes: 30 })
-    expect(savedSettings(onSave)).not.toHaveProperty('mail_lane_per_minute')
+    expect(savedSettings(onSave)).toMatchObject({ unknown_retry_minutes: 30, mail_lane_per_minute: 16 })
   })
 
   it('needs an endpoint and sends nothing without one', async () => {

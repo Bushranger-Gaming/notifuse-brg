@@ -274,7 +274,7 @@ export function MicrosoftMailServer({
   }
 
   // The checks a minute the two switches share: the number as typed while it is a whole one from 1 to
-  // 4, else the number that applies with nothing typed. The texts promise no more than this, and the
+  // 16, else the number that applies with nothing typed. The texts promise no more than this, and the
   // number in them follows the field while somebody types.
   const checksPerMinute =
     value.checksPerMinute !== null && checksInRange(value.checksPerMinute) ? value.checksPerMinute : fallbackChecks
@@ -410,7 +410,7 @@ export function MicrosoftMailServer({
                   </div>
                   {checksInvalid ? (
                     <p id={checksErrorId} className={ERROR} role="alert" data-testid="mail-server-checks-error">
-                      {t`Enter a whole number from 1 to 4`}
+                      {t`Enter a whole number from 1 to 16`}
                     </p>
                   ) : null}
                   <p id={checksHelpId} className={LINE}>
