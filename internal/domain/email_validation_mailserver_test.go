@@ -175,10 +175,11 @@ func TestMailServerSetting_ASaveThatLeavesTheObjectOutKeepsTheStoredOne(t *testi
 	assert.NotSame(t, stored.MicrosoftMailServer, save.MicrosoftMailServer, "a copy, not the stored object")
 	assert.NoError(t, save.ValidateForUpdate())
 
-	// A value the save names is what is stored, "off" included: an empty object is a choice.
+	// A value the save names is what is stored, "off" included: an empty object is a choice. The pace it leaves out is the stored one, like
+	// every other number (checks_per_minute no longer falls back to 2 when the object is named without it).
 	named := msBrowserSettings(&EmailValidationMicrosoftMailServer{})
 	named.KeepUnnamedFrom(stored)
-	assert.Equal(t, EmailValidationMicrosoftMailServer{}, *named.MicrosoftMailServer)
+	assert.Equal(t, EmailValidationMicrosoftMailServer{ChecksPerMinute: 3}, *named.MicrosoftMailServer)
 
 	// A value stored out of range does not make a save that does not name it fail: it is kept as it reads.
 	bad := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, Others: true, ChecksPerMinute: 99, SpecialAnswerText: "x"})

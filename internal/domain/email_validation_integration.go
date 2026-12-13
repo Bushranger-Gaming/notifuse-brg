@@ -807,8 +807,8 @@ func (s *EmailValidationSettings) UnknownPagePolicyOf(group string) string {
 // inbox, the pace, the wait before the retry and the two options of the rules. A screen or a script that knows only some of the settings
 // must not reset the others by saving: Microsoft would fall back to "off" and its people would be
 // added as not checked without anybody having chosen that. A value the save names, a default
-// included, is what is saved. Of mail_lane_per_minute and the mail-server way's five numbers only
-// exactly 0 (or missing) means "left out"; every other value, a stored one a save carries over
+// included, is what is saved. Of mail_lane_per_minute and the mail-server way's numbers (checks_per_minute too, when the save
+// names the object) only exactly 0 (or missing) means "left out"; every other value, a stored one a save carries over
 // included, goes on to the validation as sent, so one out of range refuses the save naming the
 // field. A number only STORED out of range (a row edited by hand) that the save does not name is carried over
 // as it reads, 0, its default: it must not make the save of something else fail. The on/off switch, the endpoint and the daily cap are the caller's
@@ -870,6 +870,9 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 			kept.Unconfirmed = ""
 		}
 		now := s.MicrosoftMailServer
+		if now.ChecksPerMinute == 0 {
+			now.ChecksPerMinute = kept.ChecksPerMinute
+		}
 		if now.FirstRestHours == 0 {
 			now.FirstRestHours = kept.FirstRestHours
 		}
