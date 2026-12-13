@@ -212,14 +212,16 @@ func TestSignedLinkMembershipStateMatrix(t *testing.T) {
 		"removed active", "removed pending", "removed unsubscribed", "removed bounced", "removed complained"}
 
 	// The outcome table. An unsubscribe leaves the contact unsubscribed, except that a
-	// bounced or complained row is kept: it says more than an opt-out, and is never mailed.
+	// complained row is kept: it says more than an opt-out, and is never mailed. A bounced
+	// row takes the opt-out (the address stays blocked in email_suppressions), so lifting the
+	// block later cannot put the person back on the list.
 	// A removed contact stays removed, the opt-out recorded on their row: back on the list
 	// as unsubscribed, they would be in reach of broadcasts that include unsubscribed
 	// contacts.
 	afterUnsubscribe := func(before string) string {
 		status, removed := strings.CutPrefix(before, "removed ")
 		after := "unsubscribed"
-		if status == "bounced" || status == "complained" {
+		if status == "complained" {
 			after = status
 		}
 		if removed {
