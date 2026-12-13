@@ -102,7 +102,7 @@ func TestOnOneLine(t *testing.T) {
 	assert.Equal(t, "Subject: a\r\nX-UNIONE: {}\r\n\r\nbody", string(onOneLine([]byte(last), "X-UNIONE")), "the last header")
 
 	for _, same := range []string{
-		"Message-ID: <a@example.com>\r\n\r\nbody", "no headers at all", "", "X-UNIONE:\r\n " + strings.Repeat("a", 990) + "\r\n\r\nbody",
+		"Message-ID: <a@example.com>\r\n\r\nbody", "no headers at all", "", "X-UNIONE:\r\n " + strings.Repeat("a", 291) + "\r\n\r\nbody",
 	} {
 		assert.Equal(t, same, string(onOneLine([]byte(same), "Message-ID", "X-UNIONE")))
 	}

@@ -29,7 +29,10 @@ func TestPlainTextFromHTML_Rules(t *testing.T) {
 			"Body"},
 		{"hidden preview text, display:none", `<div style="display:none;font-size:1px;max-height:0px;">Preview text</div><p>Shown</p>`, "Shown"},
 		{"hidden preview text, display: none !important, in capitals", `<div style="COLOR:red; Display : None !important">Preview</div><p>Shown</p>`, "Shown"},
-		{"hidden by mso-hide", `<span style="mso-hide:all">Outlook hides</span><p>Shown</p>`, "Shown"},
+		{"a button only Outlook hides is read", `<!--[if mso]><v:rect href="https://example.com/x">Play</v:rect><![endif]--><a style="color:#fff;mso-hide:all" href="https://example.com/x">Play</a>`, "Play: https://example.com/x"},
+		{"hidden by its height", `<div style="max-height:0;overflow:hidden">Preview</div><p>Shown</p>`, "Shown"},
+		{"hidden by its opacity", `<div style="opacity: 0.0">Preview</div><p style="opacity:0.8">Shown</p><p style="max-height:0.5em">Also</p>`, "Shown\n\nAlso"},
+		{"an address with a line break in it", "<a href=\"https://example.com/a\n\tb\">Go</a>", "Go: https://example.com/ab"},
 		{"hidden by visibility", `<span style="visibility:hidden">Invisible</span><p>Shown</p>`, "Shown"},
 		{"hidden attribute", `<p hidden>Hidden</p><p>Shown</p>`, "Shown"},
 		{"what is hidden takes what is inside it", `<div style="display:none"><p>One</p><a href="https://example.com/x">Two</a></div><p>Shown</p>`, "Shown"},
@@ -138,21 +141,22 @@ func TestPlainTextFromHTML_NastyInputs(t *testing.T) {
 		html     string
 		wantText bool
 	}{
-		{"2 MB of paragraphs", repeat("<p>Some text of an email, <a href=\"https://example.com/x\">a link</a>.</p>\n", 2*1024*1024/70), true},
-		{"2 MB of one text", "<p>" + repeat("word ", 2*1024*1024/5) + "</p>", true},
-		{"2 MB of unclosed tags", repeat("<div><span>", 2*1024*1024/11), false},
+		{"nearly 1 MB of paragraphs", repeat("<p>Some text of an email, <a href=\"https://example.com/x\">a link</a>.</p>\n", 1000*1000/76), true},
+		{"2 MB: the HTML goes alone", repeat("<p>Some text of an email, <a href=\"https://example.com/x\">a link</a>.</p>\n", 2*1024*1024/70), false},
+		{"1 MB of one text", "<p>" + repeat("word ", 1000*1000/5) + "</p>", true},
+		{"1 MB of unclosed tags", repeat("<div><span>", 1000*1000/11), false},
 		{"nesting 10,000 divs deep", repeat("<div>", 10000) + "Deep" + repeat("</div>", 10000), false},
 		{"nesting 10,000 divs deep, never closed", repeat("<div>", 10000) + "Deep", false},
 		{"nesting 10,000 tables deep", repeat("<table><tr><td>", 10000) + "Deep" + repeat("</td></tr></table>", 10000), false},
 		{"nesting 10,000 spans deep", repeat("<span>", 10000) + "Deep", false},
 		{"nesting 10,000 bold tags deep", repeat("<b>", 10000) + "Deep", false},
 		{"nesting 10,000 lists deep", repeat("<ul><li>", 10000) + "Deep", false},
-		{"nesting 10,000 links deep", repeat(`<a href="https://example.com/x">`, 10000) + "Deep", false},
+		{"nesting 10,000 links deep", repeat(`<a href="https://example.com/x">`, 10000) + "Deep", true},
 		{"10,000 anchors in a row", repeat(`<a href="https://example.com/x">link</a> `, 10000), true},
 		{"100,000 breaks", "a" + repeat("<br>", 100000) + "b", true},
-		{"a very long attribute", `<a href="` + repeat("x", 1<<20) + `">Long</a>`, true},
+		{"a very long attribute", `<a href="` + repeat("x", 1000*1000) + `">Long</a>`, true},
 		{"many attributes", `<p ` + repeat(`a="1" `, 100000) + `>Text</p>`, true},
-		{"1 MB of comments", repeat("<!-- c -->", 100000) + "<p>Text</p>", true},
+		{"1 MB of comments", repeat("<!-- c -->", 99000) + "<p>Text</p>", true},
 		{"a link address of 100,000 characters", `<a href="https://example.com/` + repeat("a", 100000) + `">Long link</a>`, true},
 	}
 	for _, tc := range cases {
@@ -163,9 +167,7 @@ func TestPlainTextFromHTML_NastyInputs(t *testing.T) {
 			elapsed := time.Since(start)
 			t.Logf("%d bytes in %s, %d bytes of text", len(tc.html), elapsed, len(got))
 			assert.Less(t, elapsed, 10*time.Second, "a bounded time")
-			if tc.wantText {
-				assert.NotEmpty(t, got)
-			}
+			assert.Equal(t, tc.wantText, got != "")
 			assert.NotContains(t, got, "\n\n\n", "never more than one empty line")
 		})
 	}

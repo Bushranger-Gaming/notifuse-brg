@@ -75,34 +75,37 @@ func validMessageIDDomain(host string) bool {
 	return true
 }
 
+// maxHeaderLine is the longest header line onOneLine makes: UniOne takes 300 characters and no more.
+const maxHeaderLine = 300
+
 // onOneLine writes the named headers of a raw message on one line each. go-mail breaks a value longer
 // than 76 characters right after the header's name ("Message-ID:" and the id on the next line). That is
 // allowed, but a value without a space in it gains nothing from it and not every receiver reads it. Only
-// the headers of the message itself are touched, and no line gets longer than the 998 characters the
-// standard allows.
+// the headers of the message itself are touched. It works in place: an email can carry megabytes of
+// attachments.
 func onOneLine(raw []byte, names ...string) []byte {
-	end := bytes.Index(raw, []byte("\r\n\r\n"))
-	if end < 0 {
-		return raw
-	}
-	headers, rest := raw[:end], raw[end:]
 	for _, name := range names {
-		broken := []byte("\r\n" + name + ":\r\n ")
-		at := bytes.Index(append([]byte("\r\n"), headers...), broken)
-		if at < 0 {
+		end := bytes.Index(raw, []byte("\r\n\r\n"))
+		if end < 0 {
+			return raw
+		}
+		broken := []byte(name + ":\r\n ")
+		at := 0
+		if !bytes.HasPrefix(raw[:end], broken) {
+			at = bytes.Index(raw[:end], append([]byte("\r\n"), broken...)) + 2
+			if at < 2 {
+				continue
+			}
+		}
+		value := at + len(broken)
+		length := bytes.Index(raw[value:], []byte("\r\n"))
+		if len(name)+2+length > maxHeaderLine {
 			continue
 		}
-		value := at + len(broken) - 2 // the line break put in front is not in headers
-		length := bytes.Index(headers[value:], []byte("\r\n"))
-		if length < 0 {
-			length = len(headers) - value
-		}
-		if len(name)+2+length > 998 {
-			continue
-		}
-		joined := append([]byte{}, headers[:at]...)
-		joined = append(joined, name+": "...)
-		headers = append(joined, headers[value:]...)
+		// "Name:" and everything before it move up over the line break; the space stays.
+		colon := at + len(name) + 1
+		copy(raw[2:colon+2], raw[:colon])
+		raw = raw[2:]
 	}
-	return append(append([]byte{}, headers...), rest...)
+	return raw
 }

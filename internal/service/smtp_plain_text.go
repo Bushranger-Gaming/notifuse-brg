@@ -15,6 +15,10 @@ import (
 // email carries both. The text is made from the HTML that is sent (after Liquid and link
 // tracking), never from the template, so the two parts say the same and carry the same links.
 
+// maxHTMLForText is the largest HTML a text part is made from. Gmail shows about 100 kB of an email; one
+// ten times as large goes out with its HTML alone rather than cost the sender memory and the relay size.
+const maxHTMLForText = 1 << 20
+
 // plainTextFromHTML returns the readable text of an HTML email, or "" when there is none (the
 // caller then sends the HTML alone, as it did before). It never panics and never fails: a
 // message that cannot be read is a message without a text part, not a message that is not sent.
@@ -24,7 +28,7 @@ func plainTextFromHTML(source string) (text string) {
 			text = ""
 		}
 	}()
-	if strings.TrimSpace(source) == "" {
+	if len(source) > maxHTMLForText || strings.TrimSpace(source) == "" {
 		return ""
 	}
 	root, err := html.Parse(strings.NewReader(strings.ToValidUTF8(source, "")))
@@ -144,20 +148,22 @@ func breakAfterOf(n *html.Node) int { return breakBeforeOf(n) }
 
 var (
 	displayNone    = regexp.MustCompile(`(?i)(^|;)\s*display\s*:\s*none\s*(!\s*important\s*)?(;|$)`)
-	msoHidden      = regexp.MustCompile(`(?i)(^|;)\s*mso-hide\s*:\s*all\s*(!\s*important\s*)?(;|$)`)
+	noHeight       = regexp.MustCompile(`(?i)(^|;)\s*max-height\s*:\s*0(px)?\s*(!\s*important\s*)?(;|$)`)
+	transparent    = regexp.MustCompile(`(?i)(^|;)\s*opacity\s*:\s*0(\.0+)?\s*(!\s*important\s*)?(;|$)`)
 	visibilityHide = regexp.MustCompile(`(?i)(^|;)\s*visibility\s*:\s*hidden\s*(!\s*important\s*)?(;|$)`)
 )
 
 // isHidden says whether an element is one a reader never sees: the preview text MJML and other
-// builders put in the body (display:none, mso-hide:all, visibility:hidden, the hidden attribute)
-// is for the inbox list, and would be read as the first paragraph of the text.
+// builders put in the body (display:none, visibility:hidden, max-height:0, opacity:0, the hidden
+// attribute) is for the inbox list, and would be read as the first paragraph of the text. mso-hide is not
+// hidden: it hides from Outlook alone, and the buttons everybody else sees are made that way.
 func isHidden(n *html.Node) bool {
 	for _, a := range n.Attr {
 		switch strings.ToLower(a.Key) {
 		case "hidden":
 			return true
 		case "style":
-			if displayNone.MatchString(a.Val) || msoHidden.MatchString(a.Val) || visibilityHide.MatchString(a.Val) {
+			if displayNone.MatchString(a.Val) || noHeight.MatchString(a.Val) || transparent.MatchString(a.Val) || visibilityHide.MatchString(a.Val) {
 				return true
 			}
 		}
@@ -178,7 +184,8 @@ func attr(n *html.Node, key string) string {
 // content: an anchor to a place in the same email, one with no address, and one whose address
 // is not one a reader can use (javascript:, data:).
 func linkText(a *html.Node) (string, bool) {
-	href := strings.TrimSpace(attr(a, "href"))
+	// As a browser reads it: a tab or a line break inside an address is not part of it.
+	href := strings.TrimSpace(strings.NewReplacer("\t", "", "\r", "", "\n", "").Replace(attr(a, "href")))
 	lower := strings.ToLower(href)
 	switch {
 	case href == "", strings.HasPrefix(href, "#"),
