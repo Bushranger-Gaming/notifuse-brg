@@ -546,6 +546,25 @@ func emailValidationGroupWord(group string) string {
 	}
 }
 
+// mixOf names the provider groups whose people are not going to be checked and those whose checks stand
+// still, which decide how the people without a check are mixed in. Paused wins over off, as everywhere.
+func (w *EmailValidationWorker) mixOf(ctx context.Context, workspaceID string, vc *validationContext, now time.Time) (domain.EmailValidationMix, error) {
+	var mix domain.EmailValidationMix
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
+	if err != nil {
+		return mix, err
+	}
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		switch {
+		case vc.settings.PausedOf(group), gate.WebStopped && vc.settings.LaneOf(group) == domain.EmailValidationLaneWeb:
+			mix.Still = append(mix.Still, group)
+		case vc.settings.MethodOf(group) == domain.EmailValidationMethodOff:
+			mix.Off = append(mix.Off, group)
+		}
+	}
+	return mix, nil
+}
+
 // insertStage inserts the contacts of approved rows through the normal import path, on the
 // transaction that moves the rows' own state: the contact, every list of the job and the row's
 // "inserted" state are all written, or none of them (the rows stay approved). A row whose address
@@ -553,7 +572,11 @@ func emailValidationGroupWord(group string) string {
 // suppression list is refused, each ending as its own outcome.
 func (w *EmailValidationWorker) insertStage(ctx context.Context, workspaceID string, vc *validationContext) (int, error) {
 	now := w.now()
-	return w.repo.ProcessApproved(ctx, workspaceID, emailValidationInsertBatch, now, vc.day(now), vc.day, func(tx *sql.Tx, rows []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
+	mix, err := w.mixOf(ctx, workspaceID, vc, now)
+	if err != nil {
+		return 0, err
+	}
+	return w.repo.ProcessApproved(ctx, workspaceID, emailValidationInsertBatch, mix, now, vc.day(now), vc.day, func(tx *sql.Tx, rows []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
 		outcomes := map[int64]domain.EmailValidationInsertOutcome{}
 		verified := make([]VerifiedRow, 0, len(rows))
 		ids := map[string]int64{}
