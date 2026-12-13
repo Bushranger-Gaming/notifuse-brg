@@ -4,7 +4,9 @@ package service_test
 // Real PostgreSQL, the real worker with its clock set, and one local fake checker per server over HTTP. Never a real checker, never a provider.
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"slices"
 	"sort"
 	"strings"
@@ -743,4 +745,180 @@ func TestServers_T6_TheDailyCapAndTheAcceptsAllLimitAreOneNumberOverAllServers(t
 			}
 		})
 	}
+}
+
+// ---- a server that can not ask strands nobody ---------------------------------------------------------------------------------------
+
+// evListedFor answers the block lists as a resolver that lists one IP only (and answers the canary, as a working list does).
+type evListedFor struct{ ip string }
+
+func (d *evListedFor) LookupHost(_ context.Context, host string) ([]string, error) {
+	for _, zone := range []string{"zen.spamhaus.org", "b.barracudacentral.org"} {
+		if !strings.HasSuffix(host, "."+zone) {
+			continue
+		}
+		name := strings.TrimSuffix(host, "."+zone)
+		if name == "2.0.0.127" {
+			return []string{"127.0.0.2"}, nil
+		}
+		parts := strings.Split(d.ip, ".")
+		if len(parts) == 4 && name == parts[3]+"."+parts[2]+"."+parts[1]+"."+parts[0] {
+			return []string{"127.0.0.2"}, nil
+		}
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
+// duals are people that server 2 refuses and the others answer safe.
+func duals(n int) []string { return mailFile("dual", "hotmail.com", 1, n) }
+
+// noOneIsAskedByTwoServersAtOnce: no person is asked by two servers at the very same moment (a row in work is invisible to the other server).
+func (b *multiBed) noOneIsAskedByTwoServersAtOnce() {
+	b.t.Helper()
+	seen := map[string]int{}
+	for id := range b.probes {
+		for _, a := range b.asksOf(id) {
+			key := a.email + "@" + a.at.Format(time.RFC3339Nano)
+			if other, dup := seen[key]; dup && other != id {
+				b.t.Errorf("%s was asked by server %d and server %d at the same moment", a.email, other, id)
+			}
+			seen[key] = id
+		}
+	}
+}
+
+// T7 (R10): a server that can not ask strands nobody. Server 2 refuses the people of a job (they wait for a good answer of server 2) and then can not ask:
+// it is switched off with a check in flight, taken out of the settings, blocked by a fault, hangs (the connection is cut each time), or fails with a 5xx each
+// time for an hour. Every person ends decided by the others, the tries are right (none was used by the refusals, one by the answer), nobody is rejected,
+// and nobody is asked by two servers at once.
+func TestServers_T7_AServerThatCanNotAskStrandsNobody(t *testing.T) {
+	people := append(duals(4), mailFile("mmsafe", "hotmail.com", 1, 6)...)
+	kills := map[string]func(b *multiBed){
+		"switched off with a check in flight": nil, // below: needs a check that is in flight
+		"taken out of the settings":           func(b *multiBed) { b.removeServer(2) },
+		"blocked by a fault": func(b *multiBed) {
+			b.exec(`UPDATE email_validation_state SET blocked_reason = 'a fault', blocked_at = $1 WHERE id = 2`, b.clock.Now())
+		},
+		"the connection hangs for an hour": func(b *multiBed) {
+			b.clock.Advance(time.Minute)
+			b.probes[2].delay = 600 * time.Millisecond
+			b.worker.SetProbeTimeout(150 * time.Millisecond)
+			b.runOn([]int{2}, 3, 20*time.Second, nil) // it tries, and the control inbox hangs too
+			b.worker.SetProbeTimeout(5 * time.Second)
+			b.clock.Advance(61 * time.Minute)
+		},
+		"a 5xx every time for an hour": func(b *multiBed) {
+			b.clock.Advance(time.Minute)
+			b.probes[2].mu.Lock()
+			b.probes[2].allFault = true
+			b.probes[2].mu.Unlock()
+			b.runOn([]int{2}, 3, 20*time.Second, nil)
+			b.clock.Advance(61 * time.Minute)
+		},
+	}
+	for name, kill := range kills {
+		t.Run(name, func(t *testing.T) {
+			b := newMailBed(t, 2)
+			b.answers(2, dualAnswers("mmrefused"))
+			res := b.upload("strand", people...)
+			// Server 2 asks the first four, who are refused: they wait for a good answer of server 2.
+			b.runOn([]int{2}, 12, 40*time.Second, func() bool {
+				for _, p := range duals(4) {
+					if b.facts(res.JobID, p).Reason != domain.EmailValidationReasonMSInvalidWaiting {
+						return false
+					}
+				}
+				return true
+			})
+			for _, p := range duals(4) {
+				f := b.facts(res.JobID, p)
+				require.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, f.Reason, "%s: waits on server 2\n%s", p, b.log.text())
+				require.Equal(t, 2, f.Server)
+			}
+			if kill == nil {
+				// A check of server 2 is in flight when it is switched off: it is asked about the next person, whose answer takes a moment.
+				b.probes[2].delay = 500 * time.Millisecond
+				b.exec(`UPDATE email_validation_rows SET email = email WHERE job_id = $1`, res.JobID)
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					b.worker.ProcessWorkspaceServers(b.ctx, b.ws, 2)
+				}()
+				time.Sleep(150 * time.Millisecond)
+				b.switchServer(2, false)
+				<-done
+				b.probes[2].delay = 0
+			} else {
+				kill(b)
+			}
+			b.runOn([]int{1}, 400, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+			require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "everybody ends decided: %+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+			job := b.job(res.JobID)
+			assert.Equal(t, len(people), job.PassedSafe, "%+v", job.Counts())
+			assert.Zero(t, job.Rejected, "nobody is rejected on a server that could not ask")
+			assert.Zero(t, b.count(`SELECT COUNT(*) FROM email_suppressions`), "nobody is blocked")
+			for _, p := range duals(4) {
+				d := b.detail(res.JobID, p)
+				assert.Equal(t, domain.EmailValidationRowPassed, d.State, p)
+				assert.Equal(t, 1, d.Attempts, "the refusals used no try, the answer that decided it used one: %s", p)
+				assert.Equal(t, 1, b.facts(res.JobID, p).Server, "decided by server 1: %s", p)
+			}
+			b.noOneIsAskedByTwoServersAtOnce()
+			b.countersAddUp(res.JobID)
+			assert.Contains(t, b.log.text(), "gave back the people", "said in the log")
+		})
+	}
+}
+
+// T8 (R13, R2): the control inbox fails on server 2 only: its refusals reject nobody, server 1's count. The block list names server 2's IP only: the same.
+func TestServers_T8_TheTrustGuardOfARejectIsTheGuardOfTheServerThatRefused(t *testing.T) {
+	for name, fail := range map[string]func(b *multiBed){
+		"the control inbox fails on server 2": func(b *multiBed) {
+			b.answers(2, func(email string) string {
+				if email == domain.EmailValidationTestAddress {
+					return "invalid1"
+				}
+				return ""
+			})
+			b.exec(`UPDATE email_validation_state SET canary_at = $1 WHERE id = 2`, b.clock.Now().Add(-time.Hour))
+		},
+		"the block list names server 2's IP only": func(b *multiBed) {
+			b.svc.SetDNSBLResolver(&evListedFor{ip: "203.0.113.2"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newMailBed(t, 2)
+			mine, theirs := "dual1@hotmail.com", "dual2@hotmail.com"
+			res := b.upload("guard", mine, theirs)
+			// Both were refused twice, each by its own server, and are confirmed: housekeeping decides them through the guard of the server that refused.
+			b.seedRow(res.JobID, mine, "waiting", domain.EmailValidationReasonMSInvalidConfirmedAgain, 1, intRef(1), 1, b.clock.Now().Add(-time.Minute))
+			b.seedRow(res.JobID, theirs, "waiting", domain.EmailValidationReasonMSInvalidConfirmedAgain, 2, intRef(2), 1, b.clock.Now().Add(-time.Minute))
+			fail(b)
+			b.runAll(res.JobID, 12, 20*time.Second, func() bool { return b.facts(res.JobID, mine).State == domain.EmailValidationRowRejected })
+			assert.Equal(t, domain.EmailValidationRowRejected, b.facts(res.JobID, mine).State, "server 1's guard holds: its refusal counts\n%s", b.log.text())
+			f := b.facts(res.JobID, theirs)
+			assert.Equal(t, domain.EmailValidationRowWaiting, f.State, "server 2's guard does not hold: its refusal rejects nobody")
+			assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmedAgain, f.Reason)
+			assert.Equal(t, 1, b.count(`SELECT COUNT(*) FROM email_suppressions`), "only the one who was rejected is blocked")
+		})
+	}
+}
+
+// R13: a 5xx for one address while the same server answers its control inbox safe is that person's own try, as always: the first time the person is
+// asked again later, the second time the group's unknown policy ends it. After two such tries (here by the servers' 500 for the address alone) the person
+// is REJECTED with the reason no_answer (never invalid), has no result, and is NOT on the block list (email_suppressions).
+func TestServers_R13_TwoTriesThatEndInNoAnswerRejectNobodyForInvalidAndBlockNobody(t *testing.T) {
+	b := newMultiBed(t, 2, defaultEvSettings())
+	person := "fault1@example.test"
+	res := b.upload("fault", append([]string{person}, mixedPeople(6)...)...)
+	b.runAll(res.JobID, 400, 5*time.Minute, b.finished(res.JobID))
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	d := b.detail(res.JobID, person)
+	assert.Equal(t, domain.EmailValidationRowRejected, d.State)
+	assert.Equal(t, domain.EmailValidationReasonNoAnswer, d.Reason, "no answer, never invalid")
+	assert.Equal(t, 2, d.Attempts, "two tries")
+	assert.Empty(t, d.Result)
+	assert.Equal(t, 2, b.probes[1].askedFor(person)+b.probes[2].askedFor(person), "asked twice in all")
+	assert.Zero(t, b.count(`SELECT COUNT(*) FROM email_suppressions`), "not on the block list")
+	assert.Equal(t, map[string]int{domain.EmailValidationReasonNoAnswer: 1}, b.job(res.JobID).RejectReasons)
 }

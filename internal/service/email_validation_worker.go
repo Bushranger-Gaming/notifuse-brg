@@ -1576,7 +1576,14 @@ func (w *EmailValidationWorker) noAnswerDecision(settings *domain.EmailValidatio
 // time - no_answer (the default) goes on to the group's unknown policy, not_checked adds the
 // address as not checked.
 func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string, unknownPage bool) (domain.EmailValidationDecision, error) {
-	switch w.control(ctx, workspaceID, vc) {
+	proof := w.control(ctx, workspaceID, vc)
+	if vc.settings.ServerCount() > 1 {
+		// R13: a server that is down never uses up a person's try. With several servers the control inbox is asked now, through the server that failed:
+		// an answer from minutes ago proves nothing about a server that may have gone down since (alone, the control inbox's fresh minutes stand, as
+		// they always did).
+		proof = w.askCanary(ctx, workspaceID, vc)
+	}
+	switch proof {
 	case controlNotAsked:
 		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
 			return domain.EmailValidationDecision{}, err
