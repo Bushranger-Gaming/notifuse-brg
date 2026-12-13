@@ -717,11 +717,13 @@ func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID stri
 func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) (bool, error) {
 	settings := vc.settings
 	now := w.now()
-	if gate.BlockedReason != "" {
-		return false, nil
-	}
+	// A pause counts also while a fault stops the worker: what the lane learned is from before it, so the answers that wait for a good
+	// one are released even then. It is looked at first.
 	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
 		return false, w.mailLaneSwitchedOff(ctx, workspaceID, gate)
+	}
+	if gate.BlockedReason != "" {
+		return false, nil
 	}
 	if gate.Mail.Stopped {
 		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now)
