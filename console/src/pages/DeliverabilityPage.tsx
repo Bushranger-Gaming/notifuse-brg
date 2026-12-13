@@ -22,6 +22,7 @@ import {
 import { ErrorAlert } from '../components/common/ErrorAlert'
 import { Count } from '../components/common/Count'
 import { formatRate } from '../lib/format'
+import { useWorkspaceTimezone } from '../hooks/useWorkspaceTimezone'
 
 const { Text } = Typography
 
@@ -36,6 +37,9 @@ function dayRow(day: DeliverabilityDay) {
   return {
     key: day.date,
     date: day.date,
+    // Emails went out and nothing came back about any of them: a sending service that reports nothing
+    // (our Postal). Zeros would read as a day without a single delivery.
+    reported: day.sent === 0 || day.delivered + day.bounce_hard + day.bounce_soft + day.complaint > 0,
     sent: day.sent,
     delivered: day.delivered,
     deliveredRate: formatRate(day.delivered, day.sent),
@@ -59,10 +63,11 @@ type DayRow = ReturnType<typeof dayRow>
 export function DeliverabilityPage() {
   const { t } = useLingui()
   const { workspaceId } = useParams({ strict: false })
-  const [range, setRange] = useState<[Dayjs, Dayjs]>([
-    dayjs().utc().subtract(6, 'day'),
-    dayjs().utc()
-  ])
+  const timezone = useWorkspaceTimezone(workspaceId)
+  // Until a range is picked: the last seven days where the workspace is
+  const [picked, setPicked] = useState<[Dayjs, Dayjs] | null>(null)
+  const today = dayjs().tz(timezone)
+  const range = picked ?? [today.subtract(6, 'day'), today]
   // Where the amber and red of the rates begin is the owners' to set, under Settings, Sending rules.
   const thresholds = useDeliverabilityThresholds(workspaceId)
   const from = range[0].format('YYYY-MM-DD')
@@ -76,8 +81,8 @@ export function DeliverabilityPage() {
     isRefetching: statsRefetching,
     isFetching: statsFetching
   } = useQuery({
-    queryKey: ['deliverability-daily', workspaceId, from, to],
-    queryFn: () => getDailyStats(workspaceId ?? '', from, to),
+    queryKey: ['deliverability-daily', workspaceId, from, to, timezone],
+    queryFn: () => getDailyStats(workspaceId ?? '', from, to, timezone),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
     refetchOnWindowFocus: false,
@@ -94,8 +99,8 @@ export function DeliverabilityPage() {
     isRefetching: reasonsRefetching,
     isFetching: reasonsFetching
   } = useQuery({
-    queryKey: ['deliverability-reasons', workspaceId, from, to],
-    queryFn: () => getTopBounceReasons(workspaceId ?? '', from, to, 10),
+    queryKey: ['deliverability-reasons', workspaceId, from, to, timezone],
+    queryFn: () => getTopBounceReasons(workspaceId ?? '', from, to, timezone, 10),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
     refetchOnWindowFocus: false,
@@ -135,32 +140,34 @@ export function DeliverabilityPage() {
     hard_bounce_red_pct: hardBounceRed
   } = thresholds
 
+  const notReported = <span className="text-gray-500">{t`Not reported`}</span>
+
   const dayColumns: ColumnsType<DayRow> = [
-    { title: t`Date (UTC)`, dataIndex: 'date', key: 'date' },
+    { title: t`Date`, dataIndex: 'date', key: 'date' },
     { title: t`Sent`, dataIndex: 'sent', key: 'sent', align: 'right' },
     {
       title: t`Delivered`,
       key: 'delivered',
       align: 'right',
-      render: (_, row) => countWithRate(row.delivered, row.deliveredRate)
+      render: (_, row) => (row.reported ? countWithRate(row.delivered, row.deliveredRate) : notReported)
     },
     {
       title: t`Hard bounces`,
       key: 'bounceHard',
       align: 'right',
-      render: (_, row) => countWithRate(row.bounceHard, row.bounceHardRate, statusOf('hard_bounce', row.bounceHardPct))
+      render: (_, row) => !row.reported ? notReported : countWithRate(row.bounceHard, row.bounceHardRate, statusOf('hard_bounce', row.bounceHardPct))
     },
     {
       title: t`Soft bounces`,
       key: 'bounceSoft',
       align: 'right',
-      render: (_, row) => countWithRate(row.bounceSoft, row.bounceSoftRate)
+      render: (_, row) => (row.reported ? countWithRate(row.bounceSoft, row.bounceSoftRate) : notReported)
     },
     {
       title: t`Complaints`,
       key: 'complaint',
       align: 'right',
-      render: (_, row) => countWithRate(row.complaint, row.complaintRate, statusOf('complaint', row.complaintPct))
+      render: (_, row) => !row.reported ? notReported : countWithRate(row.complaint, row.complaintRate, statusOf('complaint', row.complaintPct))
     }
   ]
 
@@ -187,7 +194,7 @@ export function DeliverabilityPage() {
           value={range}
           onChange={(value) => {
             if (value && value[0] && value[1]) {
-              setRange([value[0], value[1]])
+              setPicked([value[0], value[1]])
             }
           }}
           allowClear={false}

@@ -10,6 +10,7 @@ import {
   SafetyCertificateOutlined,
   SlidersOutlined
 } from '@ant-design/icons'
+import { useLicense } from '../../hooks/useLicense'
 import { useLingui } from '@lingui/react/macro'
 import type { ConsoleSections } from '../../lib/consoleSections'
 
@@ -59,6 +60,8 @@ export function SettingsSidebar({
   consoleSections
 }: SettingsSidebarProps) {
   const { t } = useLingui()
+  const { has, entitlements } = useLicense()
+  const hasNoLicence = entitlements?.state === 'none'
 
   const menuItems = [
     {
@@ -168,7 +171,8 @@ export function SettingsSidebar({
   if (!consoleSections.smtpBridge) hiddenKeys.add('smtp-bridge')
 
   // Retention is an owner's decision; the log itself is read under Logs → Audit logs.
-  if (isOwner) {
+  // Without a licence no log is kept, so the page is not listed; its address still opens it.
+  if (isOwner && (has('audit_logs') || activeSection === 'audit-logs')) {
     menuItems.push({
       key: 'audit-logs',
       icon: <AuditOutlined />,
@@ -178,7 +182,8 @@ export function SettingsSidebar({
 
   // The licence panel names the licensee and takes a key, so it follows the server's root gate
   // rather than workspace ownership.
-  if (isRoot) {
+  // A deployment that never had one is not offered one here: /settings/licence still opens the panel.
+  if (isRoot && (!hasNoLicence || activeSection === 'licence')) {
     menuItems.push({
       key: 'licence',
       icon: <SafetyCertificateOutlined />,

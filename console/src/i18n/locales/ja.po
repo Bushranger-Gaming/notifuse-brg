@@ -1351,6 +1351,124 @@ msgstr "本日のほか {0} 件のメールは停止の計算に含まれませ�
 msgid "{0} more emails today don't count: no delivery results from {silent}."
 msgstr "本日のほか {0} 件のメールは含まれません: {silent} からの配信結果がありません。"
 
+#: src/components/messages/MessageHistoryTable.tsx:343
+msgid "Broadcast to the list {listName}"
+msgstr "リスト「{listName}」へのブロードキャスト"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:305
+msgid "Change"
+msgstr "変更"
+
+#: src/components/messages/MessageHistoryTable.tsx:329
+msgid "Deleted flow"
+msgstr "削除済みのフロー"
+
+#: src/components/messages/MessageHistoryTable.tsx:313
+msgid "Deleted template"
+msgstr "削除済みのテンプレート"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:302
+msgid "Developers call it by the name {notificationId}."
+msgstr "開発者は {notificationId} という名前で呼び出します。"
+
+#: src/components/messages/MessageHistoryTable.tsx:219
+#: src/components/messages/MessageHistoryTable.tsx:320
+msgid "Flow or broadcast"
+msgstr "フローまたはブロードキャスト"
+
+#. placeholder {0}: list.id
+#. placeholder {0}: template.id
+#: src/components/lists/ListDrawer.tsx:264
+#: src/components/templates/CreateTemplateDrawer.tsx:932
+msgid "ID, for developers: {0}"
+msgstr "ID(開発者向け):{0}"
+
+#: src/components/import_validation/NewListButton.tsx:62
+msgid "Make a new list"
+msgstr "新しいリストを作成"
+
+#: src/components/import_validation/NewListButton.tsx:93
+msgid "Make list"
+msgstr "リストを作成"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:313
+msgid "Name for developers"
+msgstr "開発者向けの名前"
+
+#: src/components/import_validation/NewListButton.tsx:80
+#: src/components/import_validation/NewListButton.tsx:81
+msgid "Name of the new list"
+msgstr "新しいリストの名前"
+
+#: src/components/analytics/LiveFlowsTable.tsx:195
+#: src/components/automations/AutomationStatsDrawer.tsx:235
+#: src/components/common/MessageStatTiles.tsx:109
+#: src/pages/DeliverabilityPage.tsx:143
+msgid "Not reported"
+msgstr "報告なし"
+
+#: src/components/messages/MessageHistoryTab.tsx:540
+msgid "Nothing found"
+msgstr "見つかりません"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:316
+msgid "Please enter a name for developers"
+msgstr "開発者向けの名前を入力してください"
+
+#: src/components/messages/MessageHistoryTab.tsx:261
+#: src/components/messages/MessageHistoryTab.tsx:268
+#: src/components/messages/MessageHistoryTab.tsx:275
+#: src/components/messages/MessageHistoryTab.tsx:282
+msgid "Search by name"
+msgstr "名前で検索"
+
+#: src/components/import_validation/NewListButton.tsx:72
+msgid "The list could not be made: {reason}"
+msgstr "リストを作成できませんでした:{reason}"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:314
+msgid "The name a program uses to send this notification through the API"
+msgstr "プログラムが API からこの通知を送るときに使う名前"
+
+#: src/components/analytics/LiveFlowsTable.tsx:191
+#: src/components/common/MessageStatTiles.tsx:95
+msgid "The sending service reported no bounces for these emails. Some services never do."
+msgstr "送信サービスはこれらのメールのバウンスを報告していません。まったく報告しないサービスもあります。"
+
+#: src/components/analytics/LiveFlowsTable.tsx:192
+#: src/components/common/MessageStatTiles.tsx:96
+msgid "The sending service reported no complaints for these emails. Some services never do."
+msgstr "送信サービスはこれらのメールの苦情を報告していません。まったく報告しないサービスもあります。"
+
+#: src/components/common/MessageStatTiles.tsx:94
+msgid "The sending service reported no deliveries for these emails. Some services never do."
+msgstr "送信サービスはこれらのメールの配信を報告していません。まったく報告しないサービスもあります。"
+
+#: src/components/import_validation/NewListButton.tsx:70
+msgid "There is already a list with this name."
+msgstr "同じ名前のリストがすでにあります。"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:323
+msgid "Use at most {TRANSACTIONAL_ID_MAX_LENGTH} characters"
+msgstr "{TRANSACTIONAL_ID_MAX_LENGTH} 文字以内で入力してください"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:319
+msgid "Use only lowercase letters, numbers, and underscores"
+msgstr "小文字、数字、アンダースコアのみ使えます"
+
+#. placeholder {0}: record.template_version
+#: src/components/messages/MessageHistoryTable.tsx:314
+msgid "Version {0}"
+msgstr "バージョン {0}"
+
+#: src/pages/LogsPage.tsx:101
+msgid "What happened to each email, and the messages between the CRM and the sending services"
+msgstr "各メールがどうなったか、および CRM と送信サービスの間のメッセージ"
+
+#: src/components/messages/MessageHistoryTab.tsx
+msgid "The names could not be loaded. Try again later."
+msgstr "名前を読み込めませんでした。後でもう一度お試しください。"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
@@ -2816,14 +2934,6 @@ msgstr "APIエンドポイント"
 #: src/pages/SetupWizard.tsx:382
 msgid "API endpoint is required"
 msgstr "APIエンドポイントは必須です"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:297
-msgid "API Identifier"
-msgstr "API識別子"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:307
-msgid "API identifier must be at most {TRANSACTIONAL_ID_MAX_LENGTH} characters long"
-msgstr "API識別子は{TRANSACTIONAL_ID_MAX_LENGTH}文字以内にしてください"
 
 #: src/components/settings/ZapierSettings.tsx:259
 msgid "API key"
@@ -5892,12 +6002,6 @@ msgstr "破線"
 msgid "Date"
 msgstr "日付"
 
-#: src/components/deliverability/SuppressedTable.tsx:227
-#: src/components/deliverability/SuppressedTable.tsx:274
-#: src/pages/DeliverabilityPage.tsx:139
-msgid "Date (UTC)"
-msgstr "日付（UTC）"
-
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:146
 msgid "Date is required"
 msgstr "日付は必須です"
@@ -7342,10 +7446,6 @@ msgstr "オレンジの値より大きく100以下の数値を入力してくだ
 #: src/components/settings/SendingRulesSettings.tsx:492
 msgid "Enter a number from 0.05 to 1"
 msgstr "0.05〜1の数値を入力してください"
-
-#: src/components/lists/ListDrawer.tsx:222
-msgid "Enter a unique alphanumeric ID"
-msgstr "一意の英数字IDを入力"
 
 #: src/components/settings/SendingRulesSettings.tsx:437
 msgid "Enter a whole number from 1 to 10,000,000"
@@ -9247,10 +9347,6 @@ msgstr "例: 高額利用者..."
 msgid "i.e: Welcome Email"
 msgstr "例: ウェルカムメール"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:962
-msgid "i.e: welcome-email"
-msgstr "例: welcome-email"
-
 #: src/components/settings/LogoInput.tsx:45
 msgid "Icon detected successfully"
 msgstr "アイコンを正常に検出しました"
@@ -9284,10 +9380,6 @@ msgstr "ID"
 msgid "ID can only contain lowercase letters and numbers"
 msgstr "IDは小文字の英字と数字のみ使用できます"
 
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:303
-msgid "ID can only contain lowercase letters, numbers, and underscores"
-msgstr "IDは小文字の英字、数字、アンダースコアのみ使用できます"
-
 #: src/pages/BroadcastsPage.tsx:1995
 #: src/pages/ListsPage.tsx:594
 msgid "ID doesn't match"
@@ -9300,18 +9392,6 @@ msgstr "API用ID:"
 #: src/pages/CreateWorkspacePage.tsx:174
 msgid "ID is automatically generated but can be modified if needed"
 msgstr "IDは自動生成されますが、必要に応じて変更できます"
-
-#: src/components/lists/ListDrawer.tsx:218
-msgid "ID must be alphanumeric"
-msgstr "IDは英数字である必要があります"
-
-#: src/components/lists/ListDrawer.tsx:219
-msgid "ID must be less than 32 characters"
-msgstr "IDは32文字未満である必要があります"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:932
-msgid "ID must contain only lowercase letters, numbers, underscores, and hyphens"
-msgstr "IDは小文字の英字、数字、アンダースコア、ハイフンのみ使用できます"
 
 #: src/components/timeline/ContactTimeline.tsx:847
 #: src/pages/DashboardPage.tsx:96
@@ -10262,11 +10342,6 @@ msgstr "ダブルオプトインやテンプレート設定を含め、すべて
 msgid "List everything one contact is subscribed to (also needs Contacts read)"
 msgstr "1件のコンタクトが購読しているものをすべて一覧表示する (コンタクトの読み取りも必要)"
 
-#: src/components/lists/ListDrawer.tsx:215
-#: src/components/messages/MessageHistoryTab.tsx:230
-msgid "List ID"
-msgstr "リストID"
-
 #. placeholder {0}: record.list_id
 #: src/components/contacts/ContactDetailsDrawer.tsx:1186
 msgid "List ID: {0}"
@@ -10936,10 +11011,6 @@ msgstr "控えめなブランディング"
 #~ msgid "Monitor message delivery status and webhook events"
 #~ msgstr "メッセージ配信ステータスとWebhookイベントを監視"
 
-#: src/pages/LogsPage.tsx:96
-msgid "Monitor message delivery status, webhook events and the audit trail"
-msgstr "メッセージの配信状況、Webhook イベント、監査ログを監視します"
-
 #: src/components/web_analytics/toolbar.tsx:25
 msgid "Month to date"
 msgstr "今月 (月初から今日まで)"
@@ -11214,11 +11285,6 @@ msgstr "オートメーションがまだありません"
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "バックフィルはまだ実行されていません。過去のセッションとゴールにこれらのルールを適用するには、バックフィルを実行してください。"
 
-#: src/components/analytics/LiveFlowsTable.tsx:189
-#: src/components/common/MessageStatTiles.tsx:92
-msgid "No bounce feedback yet - it appears once the sending provider reports it"
-msgstr "バウンスのフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
-
 #: src/pages/DeliverabilityPage.tsx:249
 msgid "No bounces in this period"
 msgstr "この期間にバウンスはありません"
@@ -11282,11 +11348,6 @@ msgstr "都市のデータがありません"
 msgid "No comparison"
 msgstr "比較なし"
 
-#: src/components/analytics/LiveFlowsTable.tsx:190
-#: src/components/common/MessageStatTiles.tsx:93
-msgid "No complaint feedback yet - it appears once the sending provider reports it"
-msgstr "苦情のフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
-
 #: src/components/automations/nodes/FilterNode.tsx:61
 msgid "No conditions"
 msgstr "条件なし"
@@ -11342,10 +11403,6 @@ msgstr "データが返されませんでした"
 #: src/components/templates/TemplatePreviewDrawer.tsx:300
 msgid "No default sender configured"
 msgstr "デフォルトの差出人が設定されていません"
-
-#: src/components/common/MessageStatTiles.tsx:91
-msgid "No delivery feedback yet - it appears once the sending provider reports it"
-msgstr "配信のフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
 
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:240
 #: src/pages/WebAnalyticsLivePage.tsx:187
@@ -12632,10 +12689,6 @@ msgstr "カスタムラベルを入力してください"
 msgid "Please enter a label for this connection"
 msgstr "この接続のラベルを入力してください"
 
-#: src/components/lists/ListDrawer.tsx:217
-msgid "Please enter a list ID"
-msgstr "リストIDを入力してください"
-
 #: src/components/lists/ListDrawer.tsx:206
 msgid "Please enter a list name"
 msgstr "リスト名を入力してください"
@@ -12720,10 +12773,6 @@ msgstr "最初にウェブサイトURLを入力してください"
 #: src/pages/CreateWorkspacePage.tsx:131
 msgid "Please enter a workspace name"
 msgstr "ワークスペース名を入力してください"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:300
-msgid "Please enter an API identifier"
-msgstr "API識別子を入力してください"
 
 #: src/components/settings/WorkspaceMembers.tsx:304
 #: src/components/settings/WorkspaceMembers.tsx:560
@@ -16297,22 +16346,6 @@ msgstr "テンプレートが正常に削除されました"
 msgid "Template Error"
 msgstr "テンプレートエラー"
 
-#: src/components/messages/MessageHistoryTab.tsx:231
-msgid "Template ID"
-msgstr "テンプレートID"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:924
-msgid "Template ID (utm_content)"
-msgstr "テンプレートID（utm_content）"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:952
-msgid "Template ID already exists"
-msgstr "テンプレートIDは既に存在します"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:936
-msgid "Template ID must be at most {TEMPLATE_ID_MAX_LENGTH} characters long"
-msgstr "テンプレートIDは{TEMPLATE_ID_MAX_LENGTH}文字以内にしてください"
-
 #: src/components/templates/ImportExportButton.tsx:181
 msgid "Template imported successfully"
 msgstr "テンプレートが正常にインポートされました"
@@ -17065,25 +17098,13 @@ msgstr "この機能は各受信者のメール送信前にHTTPリクエスト�
 msgid "This hook never blocks Supabase user creation for errors. However, if 'Reject Disposable Email Addresses' is enabled and a disposable email is detected, the user signup will be rejected by Supabase."
 msgstr "このフックはエラー時にSupabaseユーザー作成をブロックしません。ただし、「使い捨てメールアドレスを拒否」が有効で、使い捨てメールが検出された場合、ユーザー登録はSupabaseによって拒否されます。"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:951
-msgid "This ID belongs to a deleted template and can't be reused"
-msgstr "このIDは削除されたテンプレートのものであり、再利用できません"
-
 #: src/pages/CreateWorkspacePage.tsx:151
 msgid "This ID will be used in URLs and API requests. It can only contain lowercase letters and numbers."
 msgstr "このIDはURLとAPIリクエストで使用されます。小文字と数字のみ使用できます。"
 
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:298
-msgid "This ID will be used when triggering the notification via API"
-msgstr "このIDはAPI経由で通知をトリガーする際に使用されます"
-
 #: src/pages/AcceptInvitationPage.tsx:122
 msgid "This invitation link is invalid or has expired."
 msgstr "この招待リンクは無効または期限切れです。"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:925
-msgid "This is the ID that will be used as the utm_content parameter in the links URL to track the template"
-msgstr "これはテンプレートを追跡するためにリンクURLのutm_contentパラメータとして使用されるIDです"
 
 #: src/services/api/permissions.ts:727
 msgid "This is where delivery statistics live, not under Broadcasts: a key that may create and send a broadcast still cannot read its open, click or bounce numbers without Message History read. The log carries recipient addresses and the rendered message data, so it is contact data by another name."

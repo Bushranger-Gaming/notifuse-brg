@@ -89,16 +89,21 @@ export interface ReenableResult {
   results: ReenableListResult[]
 }
 
-/** Per-day sent/delivered/bounce/complaint counts for a UTC date range (inclusive). */
+/**
+ * Per-day sent/delivered/bounce/complaint counts for a date range (inclusive). The days are the
+ * calendar days of `timezone`.
+ */
 export function getDailyStats(
   workspaceId: string,
   from: string,
-  to: string
+  to: string,
+  timezone: string
 ): Promise<DailyStatsResult> {
   const queryParams = new URLSearchParams()
   queryParams.append('workspace_id', workspaceId)
   queryParams.append('from', from)
   queryParams.append('to', to)
+  queryParams.append('timezone', timezone)
   return api.get<DailyStatsResult>(`/api/deliverability.dailyStats?${queryParams.toString()}`)
 }
 
@@ -107,12 +112,14 @@ export function getTopBounceReasons(
   workspaceId: string,
   from: string,
   to: string,
+  timezone: string,
   limit?: number
 ): Promise<TopBounceReasonsResult> {
   const queryParams = new URLSearchParams()
   queryParams.append('workspace_id', workspaceId)
   queryParams.append('from', from)
   queryParams.append('to', to)
+  queryParams.append('timezone', timezone)
   if (limit) queryParams.append('limit', String(limit))
   return api.get<TopBounceReasonsResult>(
     `/api/deliverability.topBounceReasons?${queryParams.toString()}`

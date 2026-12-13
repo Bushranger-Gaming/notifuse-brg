@@ -1016,6 +1016,10 @@ func (r *MessageHistoryRepository) ListMessages(ctx context.Context, workspaceID
 		queryBuilder = queryBuilder.Where(sq.Eq{"broadcast_id": params.BroadcastID})
 	}
 
+	if params.AutomationID != "" {
+		queryBuilder = queryBuilder.Where(sq.Eq{"automation_id": params.AutomationID})
+	}
+
 	if params.TemplateID != "" {
 		queryBuilder = queryBuilder.Where(sq.Eq{"template_id": params.TemplateID})
 	}

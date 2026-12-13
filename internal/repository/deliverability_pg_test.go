@@ -296,3 +296,36 @@ func TestDeliverabilityPG_FlatListStillAnswers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, result.Contacts, 5)
 }
+
+// An email of 08:00 in Brisbane is of that day there and of the day before in UTC; its soft bounce counts with it.
+func TestDeliverabilityPG_DaysAreTheZones(t *testing.T) {
+	repo, db := newDeliverabilityPG(t)
+	_, err := db.Exec(`INSERT INTO contacts (email) VALUES ('qa@example.test')`)
+	require.NoError(t, err)
+	for id, at := range map[string]string{"early": "2026-12-06 22:00+00", "late": "2026-12-07 13:59+00", "next": "2026-12-07 14:00+00"} {
+		_, err := db.Exec(`INSERT INTO message_history (id, contact_email, template_id, template_version, channel, message_data, sent_at, created_at, updated_at)
+			VALUES ($1, 'qa@example.test', 'qa', 1, 'email', '{}', $2, $2, $2)`, id, at)
+		require.NoError(t, err)
+	}
+	_, err = db.Exec(`INSERT INTO inbound_webhook_events (id, type, source, integration_id, recipient_email, message_id, timestamp, raw_payload, bounce_diagnostic, created_at)
+		VALUES ('00000000-0000-4000-8000-000000000001', 'bounce', 'smtp', 'int', 'qa@example.test', 'early', '2026-12-06 22:05+00', '{}', 'full', now())`)
+	require.NoError(t, err)
+
+	day := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	brisbane := domain.DeliverabilityStatsParams{From: day, To: day, Timezone: "Australia/Brisbane"}
+	days, err := repo.DailyStats(context.Background(), deliverabilityTestWorkspace, brisbane)
+	require.NoError(t, err)
+	require.Len(t, days, 1)
+	assert.Equal(t, domain.DeliverabilityDay{Date: "2026-12-07", Sent: 2, BounceSoft: 1}, days[0])
+	reasons, err := repo.TopBounceReasons(context.Background(), deliverabilityTestWorkspace, brisbane, 10)
+	require.NoError(t, err)
+	assert.Len(t, reasons, 1)
+
+	days, err = repo.DailyStats(context.Background(), deliverabilityTestWorkspace, domain.DeliverabilityStatsParams{From: day, To: day})
+	require.NoError(t, err)
+	require.Len(t, days, 1)
+	assert.Equal(t, domain.DeliverabilityDay{Date: "2026-12-07", Sent: 2}, days[0])
+	reasons, err = repo.TopBounceReasons(context.Background(), deliverabilityTestWorkspace, domain.DeliverabilityStatsParams{From: day, To: day}, 10)
+	require.NoError(t, err)
+	assert.Empty(t, reasons)
+}
