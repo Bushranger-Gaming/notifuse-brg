@@ -161,14 +161,14 @@ func containsGroup(list []domain.DestinationGroup, group domain.DestinationGroup
 	return false
 }
 
-// shareClasses are the classes a warming domain's day is shared out over: today the
-// destination groups.
+// shareClasses are the classes a sender domain's day is shared out over: the destination
+// groups, and the first emails to people without a good check.
 var shareClasses = func() []domain.ShareClass {
-	classes := make([]domain.ShareClass, len(domain.DestinationGroups))
-	for i, group := range domain.DestinationGroups {
-		classes[i] = domain.ShareClassOf(group)
+	classes := make([]domain.ShareClass, 0, len(domain.DestinationGroups)+1)
+	for _, group := range domain.DestinationGroups {
+		classes = append(classes, domain.ShareClassOf(group))
 	}
-	return classes
+	return append(classes, domain.ShareClassUncheckedFirst)
 }()
 
 func containsClassPair(list []domain.FullClassPair, pair domain.FullClassPair) bool {
@@ -304,6 +304,9 @@ type EmailQueueWorker struct {
 	// lastUncheckedRefresh is when each workspace's marks were last refreshed.
 	uncheckedMu          sync.Mutex
 	lastUncheckedRefresh map[string]time.Time
+	// uncheckedHeld are, per workspace, the sender domains with no cap whose class could not
+	// be started from the sends already made: their marked emails wait.
+	uncheckedHeld map[string]map[string]bool
 
 	// reboundLogged is when each (workspace, From, integration) triple last had its move of
 	// queued rows to the integration that owns the From logged at Info: one line an hour says
@@ -694,13 +697,22 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		}
 		return true
 	}
+	// The unchecked share holds every sender domain, so the domains with no cap are started
+	// from their day too: the unchecked class and the domain's own count of its day (the day of a
+	// domain without a daily limit is what it sent in the last 24 hours).
 	var unseeded []string
 	for name := range caps {
 		if !fullySeeded(name) {
 			unseeded = append(unseeded, name)
 		}
 	}
+	for _, name := range uncappedSenderDomains(workspace, caps) {
+		if !fullySeeded(name) {
+			unseeded = append(unseeded, name)
+		}
+	}
 	if len(unseeded) == 0 {
+		w.setUncheckedHeld(workspace.ID, nil)
 		return caps, true
 	}
 	sort.Strings(unseeded)
@@ -716,25 +728,83 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		for name, limit := range caps {
 			held[name] = limit
 		}
+		// A capped domain is held whole; a domain with no cap sends, and its first emails to
+		// people without a good check wait for the day they have already made to be read.
+		waiting := map[string]bool{}
 		for _, name := range unseeded {
-			held[name] = 0
+			if _, capped := caps[name]; capped {
+				held[name] = 0
+			} else {
+				waiting[name] = true
+			}
 		}
+		w.setUncheckedHeld(workspace.ID, waiting)
 		return held, true
 	}
+	w.setUncheckedHeld(workspace.ID, nil)
 	for _, name := range unseeded {
 		// The day's sends, whichever group they went to, start the domain's day; the same
 		// sends in their classes (a send's class is its destination group) start each
 		// pair's day.
 		var day []time.Time
-		byClass := make(map[domain.ShareClass][]time.Time, len(sends[name].ByGroup))
+		byClass := make(map[domain.ShareClass][]time.Time, len(sends[name].ByGroup)+1)
 		for group, times := range sends[name].ByGroup {
 			day = append(day, times...)
 			byClass[domain.ShareClassOf(group)] = times
 		}
+		byClass[domain.ShareClassUncheckedFirst] = sends[name].UncheckedFirst
 		w.destThrottle.SeedDomain(workspace.ID, name, day)
 		w.destThrottle.SeedDomainClasses(workspace.ID, name, shareClasses, byClass)
 	}
 	return caps, true
+}
+
+// uncappedSenderDomains are the sender domains of the workspace's email integrations that have
+// no cap of their own (no record), in order: the ones whose day is what they sent in the last 24
+// hours.
+func uncappedSenderDomains(workspace *domain.Workspace, caps map[string]int) []string {
+	seen := map[string]struct{}{}
+	var names []string
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		for _, sender := range integration.EmailProvider.Senders {
+			name := domain.SenderDomainOfEmail(sender.Email)
+			if name == "" {
+				continue
+			}
+			if _, capped := caps[name]; capped {
+				continue
+			}
+			if _, done := seen[name]; done {
+				continue
+			}
+			seen[name] = struct{}{}
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// setUncheckedHeld records the sender domains with no cap whose sends of the day could not be
+// read this round, so that their first emails to people without a good check wait.
+func (w *EmailQueueWorker) setUncheckedHeld(workspaceID string, held map[string]bool) {
+	w.uncheckedMu.Lock()
+	defer w.uncheckedMu.Unlock()
+	if len(held) == 0 {
+		delete(w.uncheckedHeld, workspaceID)
+		return
+	}
+	if w.uncheckedHeld == nil {
+		w.uncheckedHeld = make(map[string]map[string]bool)
+	}
+	w.uncheckedHeld[workspaceID] = held
+}
+
+// uncheckedHeldFor is what setUncheckedHeld last recorded for the workspace.
+func (w *EmailQueueWorker) uncheckedHeldFor(workspaceID string) map[string]bool {
+	w.uncheckedMu.Lock()
+	defer w.uncheckedMu.Unlock()
+	return w.uncheckedHeld[workspaceID]
 }
 
 // logUnreadable says, once an hour for a workspace, that its marketing waits because what
@@ -1030,46 +1100,58 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// taken for a round that cannot send it.
 	throttleKey := workspace.ID + "/" + integration.ID
 	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, domainCaps, w.destThrottle.now())
-	if policy != nil {
-		// A domain whose warm-up is on paces itself: ceil(today's cap / the day's open
-		// windows) in a 15-minute window of its own, whatever per-window total the
-		// integration was hand-set to. The open windows are the day's 96 less the ones the
-		// domain's night pause closes (its own setting, else the workspace's): 68 for
-		// 01:00-08:00, so 500 a day is 8 a window, not 6.
-		rules := workspace.Settings.EffectiveSendingRules()
-		for name, record := range domainRecords {
-			if record.WarmupEnabled {
-				var own *domain.NightPauseRow
-				if night != nil {
-					if row, ok := night.own[domain.NightPauseKey{Kind: domain.NightPauseKindSender, Ref: name}]; ok {
-						own = &row
-					}
+	if policy == nil {
+		// Nothing limits the integration, but the unchecked share holds every sender domain.
+		policy = emptyDestinationPolicy()
+	}
+	// A domain whose warm-up is on paces itself: ceil(today's cap / the day's open
+	// windows) in a 15-minute window of its own, whatever per-window total the
+	// integration was hand-set to. The open windows are the day's 96 less the ones the
+	// domain's night pause closes (its own setting, else the workspace's): 68 for
+	// 01:00-08:00, so 500 a day is 8 a window, not 6.
+	rules := workspace.Settings.EffectiveSendingRules()
+	for name, record := range domainRecords {
+		if record.WarmupEnabled {
+			var own *domain.NightPauseRow
+			if night != nil {
+				if row, ok := night.own[domain.NightPauseKey{Kind: domain.NightPauseKindSender, Ref: name}]; ok {
+					own = &row
 				}
-				policy.warm(name, domainCaps[name], domain.NightPauseRowOpenWindows(own, rules.NightPause))
-				policy.providerShare(name, record.ProviderShares)
 			}
+			policy.warm(name, domainCaps[name], domain.NightPauseRowOpenWindows(own, rules.NightPause))
+			policy.providerShare(name, record.ProviderShares)
 		}
 	}
-	var fullGroups []domain.DestinationGroup
-	var fullDomains []string
-	var fullClassPairs []domain.FullClassPair
-	if policy != nil {
-		var allFull bool
-		fullGroups, allFull = w.destThrottle.Blocked(throttleKey, policy, w.destThrottle.now().Add(w.config.RoundWindow))
-		if allFull {
-			return
+	// The share of first emails to people without a good check, for every sender domain of the
+	// lane, warming or not: the domain's own percent, else the default.
+	held := w.uncheckedHeldFor(workspace.ID)
+	for _, name := range laneSenderDomains(integration, domainCaps) {
+		pct := domain.UncheckedFirstSharePctDefault
+		if record, ok := domainRecords[name]; ok {
+			pct, _ = record.UncheckedShare()
 		}
-		// The sender domains that have spent their day are left out of the fetch the same
-		// way: their rows are the oldest in the queue and none of them goes until the day
-		// slides, so left in they would fill every batch and starve the other domains.
-		fullDomains = w.destThrottle.BlockedDomains(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
-		// The pairs that have spent their share of a warming domain's day - or of its
-		// pacing window - are left out of the fetch the same way, as pairs: a full pair's
-		// rows are the oldest of the domain's for that provider and, left in, they would
-		// fill each batch ahead of the rows that may go. Rows of the same domain to other
-		// groups, and of other domains to the same group, are still fetched.
-		fullClassPairs = w.destThrottle.BlockedClassPairs(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
+		policy.uncheckedShare(name, pct, held[name])
 	}
+	now := w.destThrottle.now()
+	roundEnd := now.Add(w.config.RoundWindow)
+	// The groups whose window is full for this round are left out of the fetch, and when every
+	// group is full there is nothing to fetch.
+	fullGroups, allFull := w.destThrottle.Blocked(throttleKey, policy, roundEnd)
+	if allFull {
+		return
+	}
+	// The sender domains that have spent their day are left out of the fetch the same
+	// way: their rows are the oldest in the queue and none of them goes until the day
+	// slides, so left in they would fill every batch and starve the other domains.
+	fullDomains := w.destThrottle.BlockedDomains(workspace.ID, policy, roundEnd)
+	// The pairs that have spent their share of a warming domain's day - or of its
+	// pacing window - are left out of the fetch the same way, as pairs: a full pair's
+	// rows are the oldest of the domain's for that provider and, left in, they would
+	// fill each batch ahead of the rows that may go. Rows of the same domain to other
+	// groups, and of other domains to the same group, are still fetched. So are the pairs
+	// of a domain and the unchecked class: its first emails to people without a good check
+	// that have no place left, the marked rows, while the domain's checked mail goes on.
+	fullClassPairs := w.destThrottle.BlockedClassPairs(workspace.ID, policy, roundEnd)
 	// The sender domains held by their state — a person, the warm-up gate, a blocklist
 	// listing — are left out of the fetch the same way a spent domain's are: their rows
 	// can never go while the hold is on, and fetched they would be claimed and released
@@ -1196,23 +1278,29 @@ passes:
 			// (with the group, when the group is what was full), so that the domain's
 			// remaining rows cannot fill the batches ahead of the other domains'.
 			var destSlot DestinationSlot
-			if policy != nil {
+			{
 				group := domain.DestinationGroupOf(entry.ContactEmail)
 				senderDomain := entrySenderDomain(&integration.EmailProvider, entry)
 				var reserved bool
-				destSlot, reserved = w.destThrottle.Reserve(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
+				destSlot, reserved = w.destThrottle.ReserveFor(throttleKey, workspace.ID, policy, group, senderDomain, entry.UncheckedFirst, throttleDeadline)
 				if !reserved {
-					groupFull, domainFull, classFull := w.destThrottle.RefusedBy(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
+					groupFull, domainFull, classFull, uncheckedFull := w.destThrottle.RefusedByFor(throttleKey, workspace.ID, policy, group, senderDomain, entry.UncheckedFirst, throttleDeadline)
 					if domainFull {
 						fullSenders[senderDomain] = struct{}{}
 					}
-					if !domainFull && !groupFull && classFull {
-						// Only the pair was full: its rows are left out of the next fetch of
-						// the round as a pair - the domain's rows to other groups, and other
-						// domains' rows to the group, go on being fetched and sent.
-						fullClassPairs[domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassOf(group)}] = struct{}{}
+					if !domainFull && !groupFull {
+						// Only a pair was full: its rows are left out of the next fetch of the
+						// round as a pair - the domain's rows to other groups, other domains'
+						// rows to the group, and the domain's checked mail, go on being fetched
+						// and sent.
+						if classFull {
+							fullClassPairs[domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassOf(group)}] = struct{}{}
+						}
+						if uncheckedFull {
+							fullClassPairs[domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassUncheckedFirst}] = struct{}{}
+						}
 					}
-					if groupFull || (!domainFull && !classFull) {
+					if groupFull || (!domainFull && !classFull && !uncheckedFull) {
 						full[group] = struct{}{}
 					}
 					<-slots
@@ -1340,6 +1428,30 @@ passes:
 			w.onCircuitOpen(workspace.ID, integration.ID, openedErr)
 		}
 	}
+}
+
+// laneSenderDomains are the sender domains a lane's rows can be sent from: the domains of the
+// integration's senders and the domains with a cap, in order.
+func laneSenderDomains(integration *domain.Integration, caps map[string]int) []string {
+	seen := map[string]struct{}{}
+	var names []string
+	add := func(name string) {
+		if name == "" {
+			return
+		}
+		if _, done := seen[name]; !done {
+			seen[name] = struct{}{}
+			names = append(names, name)
+		}
+	}
+	for _, sender := range integration.EmailProvider.Senders {
+		add(domain.SenderDomainOfEmail(sender.Email))
+	}
+	for name := range caps {
+		add(name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // fetchLaneRows fetches up to limit due rows of the integration, leaving out the rows of the
@@ -1767,6 +1879,12 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// the pause counts at once for the waiting emails. An email whose provider call has
 	// begun is past this point and finishes.
 	if !w.checkNightPause(workspace, integration, entry, night) {
+		return nil
+	}
+
+	// The unchecked share, asked one last time with what is read now: a row that waited for
+	// days may have got a good check or a delivery since it was marked. Marked rows only.
+	if !w.checkUncheckedFirst(workspace, integration, entry, &place) {
 		return nil
 	}
 
@@ -2281,6 +2399,48 @@ func (w *EmailQueueWorker) checkNotOptedOut(workspace *domain.Workspace, integra
 	case domain.ContactListStatusComplained:
 		w.settleNotEligible(workspace, entry, domain.MessageSkippedPrefix+" the person complained after this email was queued")
 		return false
+	}
+	return true
+}
+
+// checkUncheckedFirst is the last look at the mark of the unchecked share, for a marked row
+// only, right before the provider call: domain.IsUncheckedFirst is asked again with the
+// contact's check and the address's history read now. Still true: the email goes on as a first
+// email, counted in the class. No longer true (a good check or a delivery came in since the row
+// was marked): the mark is cleared, the place the email holds in the class is given back, and the
+// email goes on, counted in its provider's class only. A read that fails makes the email wait:
+// it is put back, due in a while, with nothing sent. It reports whether the send may go on.
+func (w *EmailQueueWorker) checkUncheckedFirst(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, place *DestinationSlot) bool {
+	if w.uncheckedStore == nil || !entry.UncheckedFirst {
+		return true
+	}
+	check, sends, err := w.uncheckedStore.UncheckedFirstFacts(w.sendCtx, workspace.ID, entry.ContactEmail)
+	if err != nil {
+		if w.sendCtx.Err() != nil {
+			// Cancelled because the shutdown grace ran out: nothing was sent.
+			return false
+		}
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":     entry.ID,
+			"workspace_id": workspace.ID,
+			"error":        err.Error(),
+		}).Warn("Reading the check and the history of the address failed; the email waits and will be retried")
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: reading the check and the history of the address failed: "+err.Error(),
+			domain.CalculateNextRetryTime(entry.Attempts+1))
+		return false
+	}
+	if domain.IsUncheckedFirst(check, domain.HasDelivery(sends, w.clock()), false) {
+		return true
+	}
+	entry.UncheckedFirst = false
+	*place = w.destThrottle.ReleaseClass(*place, domain.ShareClassUncheckedFirst)
+	if err := w.uncheckedStore.ClearUncheckedFirst(w.writeCtx, workspace.ID, entry.ID); err != nil {
+		// The row is sent next, and deleted: the stale mark does not outlive it.
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id": entry.ID,
+			"error":    err.Error(),
+		}).Warn("Failed to clear the mark of a first email that is no longer one")
 	}
 	return true
 }

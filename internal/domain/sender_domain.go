@@ -617,13 +617,13 @@ type UpdateSenderDomainRequest struct {
 	// ProviderShares writes the domain's own shares of its day per destination group
 	// (SettableProviderShares): left out, nothing changes; null or an empty object,
 	// back to the integration's own ratio for every group; an object, the shares named.
-	ProviderShares         SettableProviderShares `json:"provider_shares,omitempty"`
+	ProviderShares SettableProviderShares `json:"provider_shares,omitempty"`
 	// UncheckedSharePct writes the domain's own share of its day for first emails to people
 	// without a good check (SettableUncheckedSharePct): left out, nothing changes; null, the
 	// default share; a number from 0 to 100, the domain's own.
-	UncheckedSharePct SettableUncheckedSharePct `json:"unchecked_share_pct,omitempty"`
-	BounceStopEnabled      *bool                  `json:"bounce_stop_enabled,omitempty"`
-	BounceStopThresholdPct *float64               `json:"bounce_stop_threshold_pct,omitempty"`
+	UncheckedSharePct      SettableUncheckedSharePct `json:"unchecked_share_pct,omitempty"`
+	BounceStopEnabled      *bool                     `json:"bounce_stop_enabled,omitempty"`
+	BounceStopThresholdPct *float64                  `json:"bounce_stop_threshold_pct,omitempty"`
 	// BounceStopReason says why the stop is switched off for a domain it applied to: required
 	// then (at least MinBounceStopReason characters after trimming, at most
 	// MaxSenderDomainReason), kept on the record with who and when;

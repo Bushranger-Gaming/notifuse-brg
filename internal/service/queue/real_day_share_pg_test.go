@@ -38,6 +38,11 @@ type shareDayOptions struct {
 	notWarming bool
 	// pause keeps the workspace's default night pause (01:00 to 08:00 in Brisbane)
 	pause bool
+	// skipCategories replaces the workspace's unchecked_share_skip_categories (the default is
+	// Welcome); a non-nil empty list is an empty list
+	skipCategories []string
+	// freeDomain adds free.example.com, a sender domain with no record: no daily limit
+	freeDomain bool
 }
 
 // shareDayStart is the moment the sending day turns (22:00 UTC): a warm-up that starts now has
@@ -69,6 +74,10 @@ func newShareDay(t *testing.T, o shareDayOptions) *realDay {
 	}
 	d.workspace = &domain.Workspace{ID: "ws-1", Integrations: domain.Integrations{
 		{ID: "intg-1", Name: "Mail", Type: domain.IntegrationTypeEmail, EmailProvider: provider(first...)}}}
+	if o.freeDomain {
+		first = append(first, domain.EmailSender{ID: "s4", Email: "news@free.example.com", Name: "News"})
+		d.workspace.Integrations[0].EmailProvider.Senders = first
+	}
 	if o.integrations > 1 {
 		d.workspace.Integrations = append(d.workspace.Integrations, domain.Integration{ID: "intg-2", Name: "Mail 2", Type: domain.IntegrationTypeEmail,
 			EmailProvider: provider(domain.EmailSender{ID: "s3", Email: "news@warm.example.com", Name: "News 2", IsDefault: true})})
@@ -76,6 +85,9 @@ func newShareDay(t *testing.T, o shareDayOptions) *realDay {
 	rules := domain.DefaultSendingRules()
 	if !o.pause {
 		rules.NightPause = domain.NightPauseRule{Mode: domain.NightPauseModeNever, TimeZone: "Australia/Brisbane"}
+	}
+	if o.skipCategories != nil {
+		rules.UncheckedShareSkipCategories = o.skipCategories
 	}
 	d.workspace.Settings.SendingRules = &rules
 	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()

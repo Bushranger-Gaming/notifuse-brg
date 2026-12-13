@@ -101,7 +101,22 @@ type bucketSpec struct {
 type bucketRef struct {
 	key  string
 	spec bucketSpec
+	// share, when set, says the bucket's limit is a share of what the sender domain has sent in
+	// its day so far, read from the throttle's own count of the domain when the bucket is asked
+	// about (the day of a domain without a daily limit is what it sent in the last 24 hours):
+	// spec.limit is replaced by domain.ShareDayLimit of that count.
+	share *dayShare
 }
+
+// dayShare is the share of the sends of a domain's day, in percent.
+type dayShare struct {
+	domain string
+	pct    float64
+}
+
+// unlimitedBucket is the limit of a bucket that only counts: the sends of a domain without a
+// daily limit, and a class whose share is the whole day.
+const unlimitedBucket = 1 << 30
 
 // destinationPolicy is what an integration asks of its sends right now: the buckets they
 // draw from, derived from its throttle settings, its slowdowns in force and the caps of
@@ -137,6 +152,22 @@ type destinationPolicy struct {
 	// slowdownGroups is the part of groups a slowdown made, which a warming domain's sends
 	// still draw from.
 	slowdownGroups map[domain.DestinationGroup]bucketSpec
+	// unchecked holds, for each sender domain, its share of the day for first emails to people
+	// without a good check (domain.ShareClassUncheckedFirst). It holds every sender domain the
+	// round knows, warming or not, capped or not. A domain that is not in it takes no place in the class.
+	unchecked map[string]uncheckedShare
+	// counted holds the sender domains with no daily cap: every send of theirs is counted in the
+	// domain's own day bucket, with no limit, because the day of such a domain is what it sent in
+	// the last 24 hours and the unchecked share is a part of it.
+	counted map[string]struct{}
+}
+
+// uncheckedShare is a domain's share for first emails to people without a good check: the
+// percent (0 to 100), and held, which says the sends the class has already made could not be
+// read after a restart: the class takes no place until they can be.
+type uncheckedShare struct {
+	pct  float64
+	held bool
 }
 
 // destinationPolicyFor derives the policy of an email provider at now. It returns nil when
@@ -175,6 +206,8 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 		warming:        map[string]bucketSpec{},
 		providerShares: map[string]map[domain.DestinationGroup]int{},
 		slowdownGroups: map[domain.DestinationGroup]bucketSpec{},
+		unchecked:      map[string]uncheckedShare{},
+		counted:        map[string]struct{}{},
 	}
 	if enabled {
 		base := bucketSpec{limit: throttle.MaxPerWindow, window: throttle.Window(), spread: throttle.SpreadRandomly}
@@ -214,6 +247,72 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 		policy.domains[name] = bucketSpec{limit: cap, window: domain.SenderDomainCapWindow}
 	}
 	return policy
+}
+
+// emptyDestinationPolicy is a policy that limits nothing by itself: what a lane with no throttle,
+// no slowdown and no capped domain asks the unchecked share through.
+func emptyDestinationPolicy() *destinationPolicy {
+	return &destinationPolicy{
+		groups:         map[domain.DestinationGroup]bucketSpec{},
+		domains:        map[string]bucketSpec{},
+		warming:        map[string]bucketSpec{},
+		providerShares: map[string]map[domain.DestinationGroup]int{},
+		slowdownGroups: map[domain.DestinationGroup]bucketSpec{},
+		unchecked:      map[string]uncheckedShare{},
+		counted:        map[string]struct{}{},
+	}
+}
+
+// uncheckedShare puts a sender domain's share for first emails to people without a good check
+// in the policy, as a percent: 0 is none at all, 100 and more no limit. A domain with no daily cap
+// is counted (every send of its own day), since the day of such a domain is what it sent.
+func (p *destinationPolicy) uncheckedShare(name string, pct int, held bool) {
+	if name == "" {
+		return
+	}
+	p.unchecked[name] = uncheckedShare{pct: float64(pct), held: held}
+	if _, capped := p.domains[name]; !capped {
+		p.counted[name] = struct{}{}
+	}
+}
+
+// uncheckedRefs are the buckets a first email to somebody without a good check draws from
+// beside its provider's: the share of the domain's day and, where the domain has a window of
+// its own (it is warming), the share of that window. The day is floor(share of the domain's
+// cap), at least 1 unless the share is 0, and the window ceil(share of its window limit). A
+// domain with no cap has no fixed day: its day is what it has sent in the last 24 hours, read
+// when the bucket is asked about. A share of 100 or more only counts. Nothing for a domain the
+// policy does not know.
+func (p *destinationPolicy) uncheckedRefs(name string) []bucketRef {
+	share, ok := p.unchecked[name]
+	if !ok || name == "" {
+		return nil
+	}
+	pct := share.pct
+	if share.held {
+		pct = 0
+	}
+	var refs []bucketRef
+	if pacing, warming := p.warming[name]; warming {
+		limit := unlimitedBucket
+		if pct < 100 {
+			limit = shareCeil(pacing.limit, pct)
+		}
+		refs = append(refs, bucketRef{key: classWindowKey(name, domain.ShareClassUncheckedFirst),
+			spec: bucketSpec{limit: limit, window: domain.SenderWarmupWindow}})
+	}
+	day := bucketRef{key: classDayKey(name, domain.ShareClassUncheckedFirst), spec: bucketSpec{window: domain.SenderDomainCapWindow}}
+	switch dayCap, capped := p.domains[name]; {
+	case pct >= 100:
+		day.spec.limit = unlimitedBucket
+	case pct <= 0:
+		day.spec.limit = 0
+	case capped:
+		day.spec.limit = shareFloor(dayCap.limit, pct)
+	default:
+		day.share = &dayShare{domain: name, pct: pct}
+	}
+	return append(refs, day)
 }
 
 // warm puts a sender domain's warm-up pacing in the policy: its window is
@@ -323,6 +422,27 @@ func (p *destinationPolicy) fetchChain(group domain.DestinationGroup) []bucketRe
 
 // chain lists the buckets a send to the group, from the domain senderDomain, draws from.
 func (p *destinationPolicy) chain(group domain.DestinationGroup, senderDomain string) []bucketRef {
+	return p.chainFor(group, senderDomain, false)
+}
+
+// chainFor is chain for a send that may be a first email to somebody without a good check
+// (unchecked): it draws from the domain's share of the class beside its provider's, and both
+// must have room. Every send of a domain with no daily cap is counted in the domain's own day.
+func (p *destinationPolicy) chainFor(group domain.DestinationGroup, senderDomain string, unchecked bool) []bucketRef {
+	refs := p.groupChain(group, senderDomain)
+	if senderDomain != "" {
+		if _, counted := p.counted[senderDomain]; counted {
+			refs = append(refs, bucketRef{key: senderDomainBucketPrefix + senderDomain, spec: bucketSpec{limit: unlimitedBucket, window: domain.SenderDomainCapWindow}})
+		}
+	}
+	if unchecked {
+		refs = append(refs, p.uncheckedRefs(senderDomain)...)
+	}
+	return refs
+}
+
+// groupChain is the chain of the group and the domain's own limits, without the unchecked share.
+func (p *destinationPolicy) groupChain(group domain.DestinationGroup, senderDomain string) []bucketRef {
 	var refs []bucketRef
 	if window, ok := p.warming[senderDomain]; ok && senderDomain != "" {
 		// A warming domain: its own pace and its day, its provider share of each for this
@@ -550,11 +670,39 @@ func (t *DestinationThrottle) earliestOfChainLocked(integrationID, domainScope s
 		if domainScopedKey(ref.key) {
 			id = destBucketID{domainScope, ref.key}
 		}
-		if at := t.earliestLocked(id, ref.spec, now); at.After(earliest) {
+		if at := t.earliestLocked(id, t.resolveLocked(domainScope, ref).spec, now); at.After(earliest) {
 			earliest = at
 		}
 	}
 	return earliest
+}
+
+// resolveLocked gives a bucket whose limit is a share of what its domain has sent today the
+// limit it has now: domain.ShareDayLimit of that count. Any other bucket is as it is. Callers
+// hold the mutex.
+func (t *DestinationThrottle) resolveLocked(domainScope string, ref bucketRef) bucketRef {
+	if ref.share == nil {
+		return ref
+	}
+	ref.spec.limit = domain.ShareDayLimit(t.sentTodayLocked(domainScope, ref.share.domain), ref.share.pct)
+	ref.share = nil
+	return ref
+}
+
+// sentTodayLocked is DomainSentToday for a caller that holds the mutex.
+func (t *DestinationThrottle) sentTodayLocked(domainScope, name string) int {
+	bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]
+	if !ok {
+		return 0
+	}
+	cutoff := t.now().Add(-retainedDomainHistory)
+	sent := 0
+	for _, slot := range bucket.slots {
+		if slot.sent && slot.at.After(cutoff) {
+			sent++
+		}
+	}
+	return sent
 }
 
 // Reserve takes the next place for a send to the group, from the domain senderDomain, if
@@ -563,7 +711,14 @@ func (t *DestinationThrottle) earliestOfChainLocked(integrationID, domainScope s
 // domainScope names the workspace, which the domain buckets are keyed by: a domain's cap
 // counts its sends on every integration it is sent from.
 func (t *DestinationThrottle) Reserve(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (DestinationSlot, bool) {
-	chain := policy.chain(group, senderDomain)
+	return t.ReserveFor(integrationID, domainScope, policy, group, senderDomain, false, deadline)
+}
+
+// ReserveFor is Reserve for a send that is, or is not, a first email to somebody without a
+// good check (unchecked): such a send takes its place in the domain's share of that class too,
+// and waits for the latest of all the buckets it draws from.
+func (t *DestinationThrottle) ReserveFor(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, unchecked bool, deadline time.Time) (DestinationSlot, bool) {
+	chain := policy.chainFor(group, senderDomain, unchecked)
 	if len(chain) == 0 {
 		return DestinationSlot{}, true
 	}
@@ -589,13 +744,14 @@ func (t *DestinationThrottle) Reserve(integrationID, domainScope string, policy 
 			bucket = &destBucket{}
 			t.buckets[id] = bucket
 		}
+		spec := t.resolveLocked(domainScope, ref).spec
 		reserved := destSlot{seq: t.seq, at: at}
-		if ref.spec.spread {
-			reserved.gap = t.spreadGap(ref.spec)
+		if spec.spread {
+			reserved.gap = t.spreadGap(spec)
 		}
 		bucket.slots = append(bucket.slots, reserved)
 		slot.ids = append(slot.ids, id)
-		slot.specs = append(slot.specs, ref.spec)
+		slot.specs = append(slot.specs, spec)
 	}
 	return slot, true
 }
@@ -716,6 +872,44 @@ func (t *DestinationThrottle) Cancel(slot DestinationSlot) {
 			delete(t.buckets, id)
 		}
 	}
+}
+
+// ReleaseClass gives back the places a reservation holds in one class's buckets (the domain's
+// day and window of the class), and keeps the others: the send is no longer of that class (the
+// last look found that the address has a good check or a delivery now) and its place in the
+// class is free for the next one. It answers the reservation without them.
+func (t *DestinationThrottle) ReleaseClass(slot DestinationSlot, class domain.ShareClass) DestinationSlot {
+	if len(slot.ids) == 0 {
+		return slot
+	}
+	suffix := "/" + string(class)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	kept := DestinationSlot{Delay: slot.Delay, at: slot.at, seq: slot.seq}
+	for i, id := range slot.ids {
+		isClass := (strings.HasPrefix(id.key, senderDomainClassPrefix) || strings.HasPrefix(id.key, senderDomainClassWindowPrefix)) &&
+			strings.HasSuffix(id.key, suffix)
+		if !isClass {
+			kept.ids = append(kept.ids, id)
+			kept.specs = append(kept.specs, slot.specs[i])
+			continue
+		}
+		bucket, ok := t.buckets[id]
+		if !ok {
+			continue
+		}
+		for j, reserved := range bucket.slots {
+			if reserved.seq == slot.seq {
+				bucket.slots = append(bucket.slots[:j], bucket.slots[j+1:]...)
+				break
+			}
+		}
+		if len(bucket.slots) == 0 {
+			delete(t.buckets, id)
+		}
+	}
+	return kept
 }
 
 // Blocked reports the groups that cannot take a send by deadline, and whether that is
@@ -870,7 +1064,7 @@ func (t *DestinationThrottle) BlockedDomains(domainScope string, policy *destina
 // the oldest of the queue's for that class and, left in, they would fill each batch ahead
 // of the rows that may go. The classes there are today are the destination groups.
 func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *destinationPolicy, deadline time.Time) []domain.FullClassPair {
-	if len(policy.warming) == 0 {
+	if len(policy.warming) == 0 && len(policy.unchecked) == 0 {
 		return nil
 	}
 	t.mu.Lock()
@@ -899,6 +1093,19 @@ func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *dest
 			}
 		}
 	}
+	// The unchecked class of every domain, warming or not: its share of the day, or of the
+	// domain's window, is spent.
+	unchecked := make([]string, 0, len(policy.unchecked))
+	for name := range policy.unchecked {
+		unchecked = append(unchecked, name)
+	}
+	sort.Strings(unchecked)
+	for _, name := range unchecked {
+		refs := policy.uncheckedRefs(name)
+		if len(refs) > 0 && t.earliestOfChainLocked("", domainScope, refs, now).After(deadline) {
+			blocked = append(blocked, domain.FullClassPair{Domain: name, Class: domain.ShareClassUncheckedFirst})
+		}
+	}
 	return blocked
 }
 
@@ -911,19 +1118,7 @@ func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *dest
 func (t *DestinationThrottle) DomainSentToday(domainScope, name string) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
-	bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]
-	if !ok {
-		return 0
-	}
-	cutoff := t.now().Add(-retainedDomainHistory)
-	sent := 0
-	for _, slot := range bucket.slots {
-		if slot.sent && slot.at.After(cutoff) {
-			sent++
-		}
-	}
-	return sent
+	return t.sentTodayLocked(domainScope, name)
 }
 
 // RefusedBy tells which limit a send that Reserve refused ran into: the group's chain (the
@@ -932,6 +1127,14 @@ func (t *DestinationThrottle) DomainSentToday(domainScope, name string) int {
 // the send would be taken. The lane leaves out of its next fetch what the answer names:
 // the group, the domain, or only the pair.
 func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (groupFull, domainFull, classFull bool) {
+	groupFull, domainFull, classFull, _ = t.RefusedByFor(integrationID, domainScope, policy, group, senderDomain, false, deadline)
+	return groupFull, domainFull, classFull
+}
+
+// RefusedByFor is RefusedBy for a send that is, or is not, a first email to somebody without a
+// good check (unchecked): uncheckedFull says the domain's share of that class is what is full,
+// of the day or of its window, so that the lane leaves out that pair only.
+func (t *DestinationThrottle) RefusedByFor(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, unchecked bool, deadline time.Time) (groupFull, domainFull, classFull, uncheckedFull bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -966,7 +1169,12 @@ func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, polic
 		}
 		classFull = t.earliestOfChainLocked(integrationID, domainScope, chain, now).After(deadline)
 	}
-	return groupFull, domainFull, classFull
+	if unchecked {
+		if refs := policy.uncheckedRefs(senderDomain); len(refs) > 0 {
+			uncheckedFull = t.earliestOfChainLocked(integrationID, domainScope, refs, now).After(deadline)
+		}
+	}
+	return groupFull, domainFull, classFull, uncheckedFull
 }
 
 // Sweep forgets the buckets with nothing left that any window can count. A bucket is emptied
