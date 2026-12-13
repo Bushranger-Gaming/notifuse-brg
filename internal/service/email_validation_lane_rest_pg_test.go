@@ -174,8 +174,8 @@ func TestLaneRest_TheSecondCheckComes12HoursLater(t *testing.T) {
 	assert.Greater(t, microsoft.Sub(b.clock.Now()), 11*time.Hour)
 	assert.Less(t, other.Sub(b.clock.Now()), time.Hour)
 
-	require.NoError(t, b.repo.RecordLaneSecondTry(b.ctx, evWS, true))
-	require.NoError(t, b.repo.RecordLaneSecondTry(b.ctx, evWS, false))
+	require.NoError(t, b.repo.RecordLaneSecondTry(b.ctx, evWS, domain.EmailValidationLaneWeb, true))
+	require.NoError(t, b.repo.RecordLaneSecondTry(b.ctx, evWS, domain.EmailValidationLaneWeb, false))
 	gate := b.laneGate()
 	assert.Equal(t, 2, gate.WebSecondAsked)
 	assert.Equal(t, 1, gate.WebSecondAnswered)

@@ -224,12 +224,45 @@ END $$`,
 // lane by hand since), how many second checks were made and answered, and on each stored check of the
 // lane whether it was a second one (false for every check of the version before, which never stored
 // one: the default also lets that version insert into the table).
+//
+// The mail-server way of Microsoft (lane ms_mail) has its own stop, counted apart, in the same
+// one-row table: the stop's columns a second time with the prefix mail_ (the web_ ones of the browser
+// lane are the first time), the reason a lane stopped (both prefixes), and the state of the
+// made-up control that guards Microsoft's special answer and of the "invalid" answers that wait
+// for a good one. Same release as the rest, so no version of its own.
 func EmailValidationLaneRestDefinitions() []string {
-	return []string{
+	statements := []string{
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_rest_until TIMESTAMPTZ`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_rest_hours INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_second_asked INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_second_answered INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE email_validation_lane_checks ADD COLUMN IF NOT EXISTS second BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stop_reason TEXT`,
 	}
+	// The stop of the mail-server lane: the web_ columns again, by the same names after the prefix.
+	for _, column := range []string{
+		"stopped_window TEXT", "a_silent INTEGER NOT NULL DEFAULT 0", "a_of INTEGER NOT NULL DEFAULT 0",
+		"b_silent INTEGER NOT NULL DEFAULT 0", "b_of INTEGER NOT NULL DEFAULT 0", "stopped BOOLEAN NOT NULL DEFAULT FALSE",
+		"stopped_at TIMESTAMPTZ", "stopped_silent INTEGER NOT NULL DEFAULT 0", "stopped_of INTEGER NOT NULL DEFAULT 0",
+		"restarted_at TIMESTAMPTZ", "restarted_by TEXT", "restart_reason TEXT", "since_check_id BIGINT NOT NULL DEFAULT 0",
+		"rest_until TIMESTAMPTZ", "rest_hours INTEGER NOT NULL DEFAULT 0", "second_asked INTEGER NOT NULL DEFAULT 0",
+		"second_answered INTEGER NOT NULL DEFAULT 0", "stop_reason TEXT",
+	} {
+		statements = append(statements, `ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_`+column)
+	}
+	return append(statements,
+		// The made-up control of Microsoft's special answer: when it was asked, whether it was good or
+		// distrusted ("" before the first), since when, the last check of the lane when it was asked
+		// (NULL: not fresh, a rest, a pause or a restart by hand made it ask again), and whether it is
+		// owed (a special answer came while it was not fresh).
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_state TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_since TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_check_id BIGINT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_wanted BOOLEAN NOT NULL DEFAULT FALSE`,
+		// "Invalid" answers of the mail lane in a row without a good answer between them, and when the
+		// mailbox that confirms them (one that passed before) was last asked for.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_invalid_streak INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_confirm_asked_at TIMESTAMPTZ`,
+	)
 }

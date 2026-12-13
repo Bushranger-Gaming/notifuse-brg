@@ -439,6 +439,20 @@ components:
     properties:
       web_stop_max: {type: integer, minimum: 1, maximum: 29, default: 5, description: 'Window A of the Microsoft lane''s stop: more than this many of the last 30 checks without an answer, across every Microsoft domain except outlook.com, stops the lane'}
       web_stop_outlook_max: {type: integer, minimum: 1, maximum: 29, default: 15, description: 'Window B: more than this many of the last 30 checks of outlook.com (that domain only) without an answer stops the whole lane'}
+      microsoft_mail_server:
+        type: object
+        description: >-
+          Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser (the browser way stays as it is, and is what every
+          domain left out here keeps). Missing or empty: everything as before. A save that leaves the object out keeps the stored one. A value out of range is
+          refused and the error names the field; a value stored anyway reads as its default, never as "no limit". While Microsoft's method is off or the group
+          is paused nobody is asked either way. `others` without `special_answer_exists` is refused with "Reading Microsoft's special answer has to be on for
+          this".
+        properties:
+          hotmail: {type: boolean, default: false, description: 'hotmail.com is asked by its mail server'}
+          others: {type: boolean, default: false, description: 'Every other Microsoft consumer domain too (outlook.com, live, msn, the country versions, hotmail.com.au included). Needs `special_answer_exists`'}
+          special_answer_exists: {type: boolean, default: false, description: 'Microsoft''s special answer (a temporary error that says the recipients belong to multiple regions) means the mailbox exists. It is read so only after a made-up address at outlook.com, asked before and again every 50 checks, did not get it; if that address gets it the answer is read as unknown for everybody until this is switched off and on again'}
+          special_answer_text: {type: string, minLength: 10, maxLength: 200, default: 'belong to multiple regions', description: 'The words that make an answer the special one (the error text must also contain 4.5.3; case does not matter). Empty is the default'}
+          checks_per_minute: {type: integer, minimum: 1, maximum: 4, default: 2, description: 'How many Microsoft checks by mail server may start in a minute, 1 to 4; 0 or missing is 2. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser''s'}
       groups:
         type: object
         description: By provider group (gmail, apple, microsoft, yahoo, other)
