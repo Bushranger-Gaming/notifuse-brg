@@ -1472,7 +1472,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 		summary.Configured = true
 		summary.On = settings.Ready()
 		summary.DailyCapacity = settings.DailyCapacity()
-		summary.PacePerMinute = settings.EffectivePacePerMinute()
+		summary.PacePerMinute = settings.MailLanePerMinuteOf()
 		if settings.DailyCap > 0 {
 			cap := settings.DailyCap
 			summary.DailyCap = &cap
@@ -1883,7 +1883,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	status.Configured = true
 	status.On = settings.Ready()
 	status.DailyCapacity = settings.DailyCapacity()
-	status.PacePerMinute = settings.EffectivePacePerMinute()
+	status.PacePerMinute = settings.MailLanePerMinuteOf()
 	if settings.DailyCap > 0 {
 		cap := settings.DailyCap
 		status.DailyCap = &cap

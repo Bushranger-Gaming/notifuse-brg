@@ -1335,6 +1335,35 @@ func TestEmailValidationService_Status(t *testing.T) {
 	assert.Equal(t, before+1, atomic.LoadInt32(&b.probe.pings))
 }
 
+// The status's pace and the day's capacity answer mail_lane_per_minute, bounded by the daily cap;
+// the older pace_per_minute changes neither of them. With nothing set every number stays what it
+// was (4 a minute, 5,760 a day).
+func TestEmailValidationService_StatusAnswersTheMailLaneNotTheOlderPace(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	status := func(t *testing.T) *domain.EmailValidationStatus {
+		t.Helper()
+		status, err := b.svc.Status(b.ctx, evWS)
+		require.NoError(t, err)
+		return status
+	}
+	s := status(t)
+	assert.Equal(t, 4, s.PacePerMinute)
+	assert.Equal(t, 4*24*60, s.DailyCapacity)
+
+	b.ws.Integrations[0].EmailValidationSettings.PacePerMinute = 10
+	b.ws.Integrations[0].EmailValidationSettings.MailLanePerMinute = 2
+	s = status(t)
+	assert.Equal(t, 2, s.PacePerMinute, "the checks a minute in all are the mail lane's, not the older pace_per_minute's")
+	assert.Equal(t, 2*24*60, s.DailyCapacity, "a stored pace_per_minute of 10 changes neither field")
+
+	// The cap is measured against the lane's day (2,880), not the older pace's (1,440 at a pace of 1).
+	b.ws.Integrations[0].EmailValidationSettings.PacePerMinute = 1
+	b.ws.Integrations[0].EmailValidationSettings.DailyCap = 2000
+	s = status(t)
+	assert.Equal(t, 2, s.PacePerMinute)
+	assert.Equal(t, 2000, s.DailyCapacity, "a daily cap below the lane's day is the day's capacity")
+}
+
 // A resolver that cannot answer for a list (its canary does not read as listed) is "can't tell",
 // never "not listed".
 func TestEmailValidationService_BlocklistWithoutCanaryIsCantTell(t *testing.T) {

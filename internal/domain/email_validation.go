@@ -544,7 +544,8 @@ type EmailValidationValidatorSummary struct {
 	// DailyCap is the integration's cap of probes a day, beside ProbesToday; null when the
 	// integration has none.
 	DailyCap *int `json:"daily_cap"`
-	// PacePerMinute is the pace in force.
+	// PacePerMinute is the checks a minute in all: MailLanePerMinuteOf, the starts a minute of the
+	// port-25 slot.
 	PacePerMinute int `json:"pace_per_minute"`
 }
 
@@ -745,10 +746,12 @@ type EmailValidationStatus struct {
 	// ProbeIP is the address the block lists were asked about.
 	ProbeIP string         `json:"probe_ip,omitempty"`
 	DNSBL   []DNSBLVerdict `json:"dnsbl"`
-	// ProbesToday is the probes started in the workspace's day; DailyCapacity what the pace and
-	// the daily cap allow in a day.
+	// ProbesToday is the probes started in the workspace's day; DailyCapacity what the mail lane's
+	// pace and the daily cap allow in a day.
 	ProbesToday   int `json:"probes_today"`
 	DailyCapacity int `json:"daily_capacity"`
+	// PacePerMinute is the checks a minute in all: MailLanePerMinuteOf, the starts a minute of the
+	// port-25 slot.
 	PacePerMinute int `json:"pace_per_minute"`
 	// DailyCap is the integration's cap of probes a day; null when it has none (as in a job's
 	// validator summary).

@@ -71,15 +71,24 @@ func TestMailLanePerMinute_ASaveThatLeavesItOutKeepsTheStoredOneAndAnOldRowLoads
 		assert.Equal(t, want, after[key], "%s survives a load and a save", key)
 	}
 	assert.NotContains(t, string(out), "mail_lane_per_minute", "a default adds nothing to the row")
-	assert.Equal(t, 3, old.EffectivePacePerMinute(), "the older pace_per_minute is untouched")
+	assert.Equal(t, 3, old.PacePerMinute, "the older pace_per_minute is untouched: still loaded and saved as stored")
 }
 
-func TestMailLanePerMinute_PacePerMinuteStaysWhatItWas(t *testing.T) {
-	// pace_per_minute limits no start: it only sizes the day's capacity the dashboard shows. The new setting does not touch it.
+// The day's capacity follows the mail lane, never the older pace_per_minute: with nothing set every
+// number stays what it was (4 a minute, 5,760 a day).
+func TestMailLanePerMinute_TheDayAnswersTheLaneNotTheOlderPacePerMinute(t *testing.T) {
+	nothing := &EmailValidationSettings{}
+	assert.Equal(t, 4, nothing.MailLanePerMinuteOf())
+	assert.Equal(t, 4*24*60, nothing.DailyCapacity())
+
+	// A stored pace_per_minute of 10 changes neither field; the lane at 2 gives 2,880 a day.
 	s := &EmailValidationSettings{PacePerMinute: 10, MailLanePerMinute: 2}
-	assert.Equal(t, 10, s.EffectivePacePerMinute())
-	assert.Equal(t, 10*24*60, s.DailyCapacity())
 	assert.Equal(t, 2, s.MailLanePerMinuteOf())
+	assert.Equal(t, 2*24*60, s.DailyCapacity())
+
+	// A daily cap below the lane's day wins; the older pace's own day (1,440 at a pace of 1) is nobody's measure.
+	s = &EmailValidationSettings{PacePerMinute: 1, MailLanePerMinute: 2, DailyCap: 2000}
+	assert.Equal(t, 2000, s.DailyCapacity())
 }
 
 // ---- the mail-server lane's rests, refusals, control and what becomes of the unconfirmed ------------------------

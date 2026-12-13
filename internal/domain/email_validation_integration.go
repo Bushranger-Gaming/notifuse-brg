@@ -174,9 +174,9 @@ type EmailValidationSettings struct {
 	AccessClientSecret string `json:"access_client_secret,omitempty"`
 	// Enabled switches the probe on. Off, verified uploads wait and nothing is inserted.
 	Enabled bool `json:"enabled"`
-	// PacePerMinute is the older pace of the whole box: it limits nothing the worker starts (every start is limited by
-	// the groups' own paces and by MailLanePerMinute); it only sizes the day's capacity the dashboard shows
-	// (DailyCapacity, 1,440 minutes of it). Zero means the default.
+	// PacePerMinute is the older pace of the whole box: it means nothing any more. Every start is limited by
+	// the groups' own paces and by MailLanePerMinute, which also sizes the day (DailyCapacity, 1,440 minutes
+	// of it). This one is still loaded, validated and saved exactly as it always was; no form shows it.
 	PacePerMinute int `json:"pace_per_minute"`
 	// MailLanePerMinute is how many checks may start in a minute on the port-25 slot, every provider and the control
 	// inbox together: 1 to 4, missing or 0 is 4 (EmailValidationDefaultMailLanePerMinute). Never more than 4. A value
@@ -968,14 +968,6 @@ func (s *EmailValidationSettings) ProviderName() string {
 	return s.Provider
 }
 
-// EffectivePacePerMinute is the pace in force.
-func (s *EmailValidationSettings) EffectivePacePerMinute() int {
-	if s.PacePerMinute <= 0 {
-		return EmailValidationDefaultPacePerMinute
-	}
-	return s.PacePerMinute
-}
-
 // EffectiveUnknownRetryMinutes is the wait before the retry in force.
 func (s *EmailValidationSettings) EffectiveUnknownRetryMinutes() int {
 	if s.UnknownRetryMinutes <= 0 {
@@ -994,10 +986,11 @@ func (s *EmailValidationSettings) DisposableCheckOn() bool {
 	return s.DisposableCheck == nil || *s.DisposableCheck
 }
 
-// DailyCapacity is how many probes a day the pace allows: the most the dashboard can show as the
-// day's capacity. With a daily cap below it, the cap is the capacity.
+// DailyCapacity is how many probes a day the mail lane allows (MailLanePerMinuteOf, 1,440 minutes
+// of it): the most the dashboard can show as the day's capacity. With a daily cap below it, the cap
+// is the capacity.
 func (s *EmailValidationSettings) DailyCapacity() int {
-	capacity := s.EffectivePacePerMinute() * 24 * 60
+	capacity := s.MailLanePerMinuteOf() * 24 * 60
 	if s.DailyCap > 0 && s.DailyCap < capacity {
 		return s.DailyCap
 	}

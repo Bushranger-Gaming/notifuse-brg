@@ -254,7 +254,7 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsWhatTheSaveDoesNo
 		assert.Equal(t, want.Groups, got.Groups, "every provider's settings stay")
 		assert.Equal(t, domain.EmailValidationMethodBrowser, got.MethodOf(domain.EmailValidationGroupMicrosoft), "Microsoft is not switched off by it")
 		assert.Equal(t, domain.EmailValidationLaneLimits{A: 7, B: 20}, got.WebStopLimits())
-		assert.Equal(t, 3, got.EffectivePacePerMinute())
+		assert.Equal(t, 3, got.PacePerMinute, "the older pace_per_minute is kept as stored though it means nothing")
 		assert.Equal(t, 60, got.EffectiveUnknownRetryMinutes())
 		assert.Equal(t, "203.0.113.7", got.ProbeIP)
 		assert.Equal(t, "qa@example.test", got.ControlAddress)
