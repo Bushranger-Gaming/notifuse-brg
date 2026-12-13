@@ -338,6 +338,46 @@ export interface EmailValidationGroupSettings {
 }
 
 /**
+ * What a person whom Microsoft's mail server refused twice, while nothing confirmed that the server still answers us
+ * honestly, becomes: `leave_out` (the default) rejects them as `in_doubt`; `add_unchecked` adds them without a check,
+ * like any other person added unchecked.
+ */
+export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
+
+/**
+ * Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser, and the numbers of
+ * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: missing or 0 is its default, a
+ * value out of range is refused by a save with the field's name, and one stored anyway reads as its default. A save that
+ * names the object but leaves a number out keeps the stored number. Types only: no screen sets them yet.
+ */
+export interface EmailValidationMicrosoftMailServer {
+  /** hotmail.com is asked by its mail server. */
+  hotmail?: boolean
+  /** Every other Microsoft consumer domain too; needs `special_answer_exists`. */
+  others?: boolean
+  /** Microsoft's special answer ("belong to multiple regions") means the mailbox exists. */
+  special_answer_exists?: boolean
+  /** The words that make an answer the special one, 10 to 200 characters; empty is the default. */
+  special_answer_text?: string
+  /** Checks of this way started in a minute, 1 to 4; 0 or missing is 2. */
+  checks_per_minute?: number
+  /** The first rest of a stopped lane in hours, 1 to 48; 0 or missing is 12. The rests double up to `longest_rest_hours`. */
+  first_rest_hours?: number
+  /** The longest rest in hours, `first_rest_hours` to 168; 0 or missing is 48. */
+  longest_rest_hours?: number
+  /** How long a person whose first check got no answer waits for the second, in hours, 1 to 48; 0 or missing is 12. */
+  second_try_hours?: number
+  /** This many "invalid" answers in a row, with no good answer between them, rest the lane: 3 to 20; 0 or missing is 6. */
+  refusals_in_a_row?: number
+  /** A good made-up control is asked again after this many checks of the lane: 10 to 200; 0 or missing is 50. */
+  control_every?: number
+  /** What becomes of a person refused twice and never confirmed; absent or anything else reads as `leave_out`. */
+  unconfirmed?: EmailValidationUnconfirmed
+  /** Server-owned: when `special_answer_exists` was last switched on. A request's value is ignored. */
+  special_answer_on_since?: string
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -357,8 +397,16 @@ export interface EmailValidationSettings {
   encrypted_access_client_secret?: string
   /** Off, verified uploads wait and nothing is inserted unchecked. */
   enabled: boolean
-  /** Probes started per minute, one at a time; 1 to 60 (0 on the wire means the default, 4). */
+  /**
+   * Probes started per minute; 1 to 60 (0 on the wire means the default, 4). The older pace of the whole box: it limits no
+   * start (the groups' paces and `mail_lane_per_minute` do); it only sizes the daily capacity the dashboard shows.
+   */
   pace_per_minute: number
+  /**
+   * How many checks may start in a minute on the port-25 slot, every provider and the control inbox together: 1 to 4;
+   * missing or 0 is 4. Never more than 4: the checker box holds no more. A save with a number out of range is refused.
+   */
+  mail_lane_per_minute?: number
   /** Probes started per UTC day; 0 means only the pace limits. */
   daily_cap: number
   /** Minutes an address the probe could not judge waits before its one retry; 30 to 1440. */
@@ -378,6 +426,8 @@ export interface EmailValidationSettings {
   web_stop_outlook_max?: number
   /** By provider group. */
   groups?: Record<string, EmailValidationGroupSettings>
+  /** Microsoft by its own mail server and the numbers of that way; missing means everything as before. */
+  microsoft_mail_server?: EmailValidationMicrosoftMailServer
 }
 
 /**
