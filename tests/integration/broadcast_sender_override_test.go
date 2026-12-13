@@ -91,9 +91,6 @@ func subscribeSenderOverrideContact(t *testing.T, factory *testutil.TestDataFact
 	t.Helper()
 	contact, err := factory.CreateContact(workspaceID, testutil.WithContactEmail(email))
 	require.NoError(t, err)
-	// A person whose mailbox was checked: these tests are about senders, not about the share of a sender
-	// domain's day that goes to first emails to people without a good check.
-	require.NoError(t, factory.GiveContactsGoodChecks(workspaceID))
 	_, err = factory.CreateContactList(workspaceID,
 		testutil.WithContactListEmail(contact.Email),
 		testutil.WithContactListListID(listID),

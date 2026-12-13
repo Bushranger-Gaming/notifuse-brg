@@ -468,6 +468,7 @@ func TestBroadcastCircuitBreakerPause(t *testing.T) {
 	}
 	importResp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	defer importResp.Body.Close()
 	require.Equal(t, http.StatusOK, importResp.StatusCode)
 
