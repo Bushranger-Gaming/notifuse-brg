@@ -441,3 +441,31 @@ func TestARealDay_NightPause_TheResetInsideARound(t *testing.T) {
 	assert.Equal(t, 2, before)
 	assert.Equal(t, 4, after)
 }
+
+// The table of the sender domains cannot be read from 13:00 to 14:15: the emails of 13:00 go on what
+// was read last, those of 14:00 wait until it can be read again.
+func TestARealDay_DomainsThatCannotBeReadHoldTheMail(t *testing.T) {
+	start := time.Date(2026, 12, 5, 2, 0, 0, 0, time.UTC)
+	d := newRealDay(t, start)
+	gone, back := start.Add(time.Hour), start.Add(135*time.Minute)
+	d.noEngine = func(now time.Time) bool { return !now.Before(gone) && !now.After(back) }
+	d.atStep = func(now time.Time) {
+		var err error
+		switch {
+		case now.Equal(gone):
+			_, err = d.db.Exec(`ALTER TABLE sender_domains RENAME TO sender_domains_away`)
+		case now.Equal(back):
+			_, err = d.db.Exec(`ALTER TABLE sender_domains_away RENAME TO sender_domains`)
+		}
+		require.NoError(t, err)
+	}
+
+	queued := d.run(4)
+
+	assert.Empty(t, d.late(queued, func(_ string, at time.Time) time.Time {
+		if at.After(gone) && at.Before(back) {
+			return back
+		}
+		return at
+	}))
+}
