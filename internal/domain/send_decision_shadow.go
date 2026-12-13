@@ -97,7 +97,7 @@ type WaitingGroup struct {
 	ExampleEntryID string
 }
 
-//go:generate mockgen -destination mocks/mock_send_decision_store.go -package mocks github.com/Notifuse/notifuse/internal/domain SendDecisionStore,SendDecisionPoolShadow
+//go:generate mockgen -destination mocks/mock_send_decision_store.go -package mocks github.com/Notifuse/notifuse/internal/domain SendDecisionStore,SendDecisionPoolShadow,SendDecisionService
 
 // SendDecisionStore is what the comparison reads and writes. It is the only door to the two tables and to the queue's
 // groups; with the rule off nothing of it is called.
@@ -174,6 +174,12 @@ type SendDecisionReport struct {
 	UnexplainedKinds []SendDecisionDifference   `json:"unexplained_examples"`
 	SilentHours      []time.Time                `json:"silent_hours"`
 	OneClock         []SendDecisionOneClockHour `json:"one_clock"`
+}
+
+// SendDecisionService answers the route sendDecision.differences: the counts of the last 14 days, read from the two small tables, with no
+// work on the queue.
+type SendDecisionService interface {
+	Differences(ctx context.Context, workspaceID string) (*SendDecisionReport, error)
 }
 
 // SendDecisionKeepDays is how long the hours are kept: older rows are deleted by the flush, once an hour.

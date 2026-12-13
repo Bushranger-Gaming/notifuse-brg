@@ -219,6 +219,11 @@ type App struct {
 	integrationSlowdownService *service.IntegrationSlowdownService
 	// senderDomainService reads and writes the workspace's sender domain records
 	senderDomainService *service.SenderDomainService
+	// sendDecisionRepo and sendDecisionService are the comparison of the send decision's counts and the route that reads them;
+	// sendDecisionPools is what the pools tell their answers to, which takes them once the queue worker is built.
+	sendDecisionRepo    *repository.SendDecisionRepository
+	sendDecisionService *service.SendDecisionService
+	sendDecisionPools   *lateSendDecisionShadow
 	// senderWarmupEngine judges the warming domains once a sending day, stops a domain whose
 	// hard bounces of the day reach its threshold and sets it sending again when the day turns
 	senderWarmupEngine *service.SenderWarmupEngine
@@ -1128,6 +1133,10 @@ func (a *App) InitServices() error {
 	// A broadcast's sender pools leave out the senders whose sender domain is held: the queue
 	// worker would hold their rows back anyway, and the other senders share the volume.
 	broadcastFactory.SetSenderDomainRepo(a.senderDomainRepo)
+	// The pools tell the comparison of the send decision what they found free, once its rule is on and the queue worker, built below, is
+	// there to take the answers.
+	a.sendDecisionPools = &lateSendDecisionShadow{}
+	broadcastFactory.SetSendDecisionShadow(a.sendDecisionPools)
 
 	// Register the broadcast factory with the task service
 	broadcastFactory.RegisterWithTaskService(a.taskService)
@@ -1467,6 +1476,12 @@ func (a *App) InitServices() error {
 	// counts against the cap of the domain its From address leaves from.
 	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
 	a.emailQueueWorker.SetNightPauseRepo(a.nightPauseRepo)
+	// The comparison of the send decision beside the sending (sending rule decision_shadow, off by default): its store, and the
+	// answers of the pools.
+	a.sendDecisionRepo = repository.NewSendDecisionRepository(a.workspaceRepo)
+	a.emailQueueWorker.SetSendDecisionStore(a.sendDecisionRepo)
+	a.sendDecisionPools.set(a.emailQueueWorker.SendDecisionPools())
+	a.sendDecisionService = service.NewSendDecisionService(a.authService, a.sendDecisionRepo, a.logger)
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
@@ -1540,6 +1555,7 @@ func (a *App) InitServices() error {
 		newOutgoingWebhookClient(a.config.Webhook.AllowPrivateDeliveryHosts, a.config.Tracing.Enabled, 30*time.Second),
 		a.novuBridge,
 	)
+	automationExecutor.SetSendDecisionShadow(a.sendDecisionPools)
 	a.automationScheduler = service.NewAutomationScheduler(
 		automationExecutor,
 		a.logger,
@@ -1781,6 +1797,7 @@ func (a *App) InitHandlers() error {
 	sesHandler := httpHandler.NewSESHandler(a.sesDiscoveryService, getJWTSecret, a.logger)
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
 	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
+	sendDecisionHandler := httpHandler.NewSendDecisionHandler(a.sendDecisionService, getJWTSecret, a.logger)
 	nightPauseHandler := httpHandler.NewNightPauseHandler(a.nightPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	marketingPauseHandler := httpHandler.NewMarketingPauseHandler(a.marketingPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	emailValidationHandler := httpHandler.NewEmailValidationHandler(a.emailValidationService, getJWTSecret, a.logger, a.config.IsDemo())
@@ -1885,6 +1902,7 @@ func (a *App) InitHandlers() error {
 	sesHandler.RegisterRoutes(a.mux)
 	integrationSlowdownHandler.RegisterRoutes(a.mux)
 	senderDomainHandler.RegisterRoutes(a.mux)
+	sendDecisionHandler.RegisterRoutes(a.mux)
 	nightPauseHandler.RegisterRoutes(a.mux)
 	marketingPauseHandler.RegisterRoutes(a.mux)
 	emailValidationHandler.RegisterRoutes(a.mux)

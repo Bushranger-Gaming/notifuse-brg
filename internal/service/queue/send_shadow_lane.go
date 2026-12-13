@@ -30,8 +30,16 @@ func (f *shadowFacts) get() domain.SendFacts {
 func (f *shadowFacts) ask(asked []askedLane) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.builder.ask(asked)
-	f.cur = f.builder.facts()
+	if f.builder.ask(asked) {
+		f.cur = f.builder.facts()
+	}
+}
+
+// oneClockOf counts a sender domain's day both ways from the copy (see factsBuilder.oneClockOf), under the lock the asks take.
+func (f *shadowFacts) oneClockOf(name string) (oneClockCount, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.builder.oneClockOf(name)
 }
 
 // at is the facts as they were read, with the clock of another moment: what the function says at the moment of a last look

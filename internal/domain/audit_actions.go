@@ -358,6 +358,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"segments.get":                     {},
 	"segments.list":                    {},
 	"senderDomains.list":               {},
+	"sendDecision.differences":         {},
 	"nightPause.list":                  {},
 	"marketingPause.get":               {},
 	"ses.listConfigurationSets":        {},

@@ -22,6 +22,13 @@ type Factory struct {
 	eventBus           domain.EventBus
 	useQueueSender     bool
 	senderDomainRepo   domain.SenderDomainRepository
+	sendDecisionShadow domain.SendDecisionPoolShadow
+}
+
+// SetSendDecisionShadow gives the queue sender the comparison of the send decision, which its sender pools tell what they found
+// free. Without it, or while the workspace's rule is off, nothing is called beyond its Enabled.
+func (f *Factory) SetSendDecisionShadow(shadow domain.SendDecisionPoolShadow) {
+	f.sendDecisionShadow = shadow
 }
 
 // SetSenderDomainRepo gives the queue sender the sender domain records: the senders of a broadcast's
@@ -87,6 +94,7 @@ func (f *Factory) CreateMessageSender() MessageSender {
 		)
 		if queued, ok := sender.(*queueMessageSender); ok {
 			queued.senderDomainRepo = f.senderDomainRepo
+			queued.sendDecisionShadow = f.sendDecisionShadow
 		}
 		return sender
 	}

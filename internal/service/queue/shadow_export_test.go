@@ -79,7 +79,9 @@ func (w *EmailQueueWorker) ShadowCounts(workspaceID string) map[string]int64 {
 }
 
 // ShadowOn says whether the comparison of the workspace is on, as the last round saw its rule.
-func (w *EmailQueueWorker) ShadowOn(workspaceID string) bool { return w.shadow.spaceOf(workspaceID) != nil }
+func (w *EmailQueueWorker) ShadowOn(workspaceID string) bool {
+	return w.shadow.spaceOf(workspaceID) != nil
+}
 
 // DomainSentToday is what the last look counts of a sender domain's day.
 func (w *EmailQueueWorker) DomainSentToday(workspaceID, name string) int {

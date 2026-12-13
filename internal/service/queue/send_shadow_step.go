@@ -330,7 +330,7 @@ func (s *sendShadow) sampleOneClock(space *shadowSpace, workspaceID string, now 
 		if done {
 			continue
 		}
-		clock, ok := b.oneClockOf(name)
+		clock, ok := round.facts.oneClockOf(name)
 		if !ok {
 			continue
 		}

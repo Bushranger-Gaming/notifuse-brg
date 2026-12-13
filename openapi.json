@@ -8214,6 +8214,74 @@
         }
       }
     },
+    "/api/sendDecision.differences": {
+      "get": {
+        "summary": "Where the new send decision and the sending disagree",
+        "description": "The comparison of the send decision (sending rule `decision_shadow`) asks the new function `DecideSend` the questions the old checks answer and counts every\ndisagreement, by hour, in the workspace's database. This route reads those counts: the last 14 days by hour, the totals by name, the newest\nexample of every kind of unexplained difference, and the hours in which emails were sent and no question was asked (zero differences with\nzero questions is not a pass). It reads two small tables and does no work on the queue.\n\nFor workspace owners and for an API key that may read the workspace (the key that reads the sender domains). An example holds the queue id\nof one email and the facts of its question (limits, counts, states); it holds no address and no name.\n",
+        "operationId": "getSendDecisionDifferences",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts of the last 14 days. Empty lists while the rule has never been on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendDecisionDifferencesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner or an API key that can read the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/emailValidation.testConnection": {
       "post": {
         "summary": "Test the email validation (Reacher) connection",
@@ -16878,6 +16946,150 @@
             }
           }
         ]
+      },
+      "SendDecisionHour": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "asked": {
+            "type": "object",
+            "description": "Questions asked in the hour, by moment (\"1\" an email leaves, \"2\" a claim is given back, \"3\" the groups of waiting emails, \"4\" a pool picks a sender).",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "emails_sent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Emails the provider took in the hour while the comparison was on."
+          },
+          "differences": {
+            "type": "object",
+            "description": "Differences of the hour, by name.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "SendDecisionExample": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "moment": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "old_code": {
+            "type": "string",
+            "description": "What the old way said (`sent`, a reason put back with, the rule that left a group out, or what a pool found)."
+          },
+          "new_code": {
+            "type": "string",
+            "description": "What the new function said, its codes in order joined by `+`, or `may_go`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "example_entry_id": {
+            "type": "string",
+            "description": "The queue id of one email of the kind."
+          },
+          "example_facts": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The limits, counts and states of the example's question. No address and no name."
+          }
+        }
+      },
+      "SendDecisionOneClockHour": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sender": {
+            "type": "string",
+            "description": "The sender domain."
+          },
+          "more": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fewer": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SendDecisionDifferencesResponse": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The start of the first hour the answer covers (14 days back)."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hours": {
+            "type": "array",
+            "description": "One entry per hour in which anything was asked, counted or sent, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionHour"
+            }
+          },
+          "totals_by_name": {
+            "type": "object",
+            "description": "Differences over all the hours, by name: `two_seconds`, `pool_read_failed`, `not_read`, `last_look_only`, `began_meanwhile` (the known ones),\n`unexplained`, and `shadow_failed` (the comparison itself failing: a panic, a read of the groups over two seconds, a write that failed). The fifth number is not here.\n",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "unexplained_examples": {
+            "type": "array",
+            "description": "The newest example of each kind of unexplained difference (moment, old answer, new answer).",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionExample"
+            }
+          },
+          "silent_hours": {
+            "type": "array",
+            "description": "Hours in which emails were sent and no question was asked at any moment.",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "one_clock": {
+            "type": "array",
+            "description": "The fifth number, counted beside the differences and never mixed with them: per sender domain and hour, how many emails one clock for the daily limit\n(the limit counted from the last reset of the sending day instead of the last 24 hours, at the same pace) would have allowed more or fewer.\n",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionOneClockHour"
+            }
+          }
+        }
       },
       "WarmupStep": {
         "type": "object",

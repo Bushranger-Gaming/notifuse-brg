@@ -25,6 +25,14 @@ type AutomationExecutor struct {
 	apiEndpoint     string
 }
 
+// SetSendDecisionShadow gives the email step's pool pick the comparison of the send decision to tell its answers to (see
+// EmailNodeExecutor.SetSendDecisionShadow).
+func (e *AutomationExecutor) SetSendDecisionShadow(shadow domain.SendDecisionPoolShadow) {
+	if emailExecutor, ok := e.nodeExecutors[domain.NodeTypeEmail].(*EmailNodeExecutor); ok {
+		emailExecutor.SetSendDecisionShadow(shadow)
+	}
+}
+
 // NewAutomationExecutor creates a new AutomationExecutor
 func NewAutomationExecutor(
 	automationRepo domain.AutomationRepository,

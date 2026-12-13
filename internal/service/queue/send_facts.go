@@ -275,17 +275,19 @@ func (w *EmailQueueWorker) newFactsBuilder(workspace *domain.Workspace, reads ro
 	return b
 }
 
-// ask adds the domains and lanes given to the facts, from the copy the builder holds.
-func (b *factsBuilder) ask(asked []askedLane) {
+// ask adds the domains and lanes given to the facts, from the copy the builder holds, and says whether anything was added.
+func (b *factsBuilder) ask(asked []askedLane) bool {
 	if !b.capsAnswered {
-		return
+		return false
 	}
+	changed := false
 	// The domains' own buckets are the same in every integration's policy: the first one answers.
 	domainPolicy := b.policies[b.integrations[0].ID]
 	for _, name := range factsDomainNames(b.integrations, b.reads, asked) {
 		if _, done := b.domains[name]; done {
 			continue
 		}
+		changed = true
 		for _, policy := range b.policies {
 			if _, known := policy.unchecked[name]; !known {
 				b.w.factsUncheckedShare(b.view, policy, b.workspace.ID, b.reads, name)
@@ -299,9 +301,11 @@ func (b *factsBuilder) ask(asked []askedLane) {
 			continue
 		}
 		if policy, ok := b.policies[key.Integration]; ok {
+			changed = true
 			b.lanes[key] = b.w.laneFactsOf(b.workspace.ID, b.view, policy, key, b.seeded[key.Domain] || key.Domain == "", b.deadline)
 		}
 	}
+	return changed
 }
 
 // facts is the facts as they stand: a value that shares no map with the builder, so that a later ask
