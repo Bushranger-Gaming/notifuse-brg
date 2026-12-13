@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [61.3] - unreleased
+
+- **Feature**: A sender can have a reply address of its own (`reply_to` of an entry of `email_provider.senders`). It wins over the template's for the emails of flows and broadcasts, also for those already waiting; transactional emails keep theirs, and so does a flow that stops when the contact replies. A save that leaves it out keeps the stored one, `""` clears it. Nothing changes until somebody sets it.
+
 ## [61.2] - unreleased
 
 - **Internal**: `domain.DecideSend`, one function that says why a waiting email may not go (every reason in order, with the time it ends), and the facts of a round it reads (`queue/send_facts.go`). Nothing uses it yet: the worker, the fetch, the pool and the broadcast send exactly as before, and the old checks stay until B1c removes them. The plan is in `docs/send-decision.md`.

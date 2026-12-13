@@ -1662,7 +1662,7 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		Content:       *compiledTemplate.HTML,
 		Provider:      emailProvider,
 		EmailOptions: domain.EmailOptions{
-			ReplyTo: emailContent.ReplyTo,
+			ReplyTo: emailProvider.ReplyToOf(emailSender.Email, emailContent.ReplyTo),
 		},
 	}
 

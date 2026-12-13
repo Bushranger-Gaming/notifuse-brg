@@ -154,6 +154,38 @@ type EmailSender struct {
 	// Purpose says what this sender is for (for example "Kanga's official domain"). Free text for
 	// the console to show; nothing reads it to send. Absent when empty.
 	Purpose string `json:"purpose,omitempty"`
+	// ReplyTo is where a reply to a flow's or a broadcast's email from this sender goes, whatever the
+	// template says (EmailProvider.ReplyToOf). Nil is not named: a save that leaves it out keeps the
+	// stored one of the sender with the same id; "" clears it, and the template's address counts again.
+	ReplyTo *string `json:"reply_to,omitempty"`
+}
+
+// ReplyToOf is the Reply-To of a flow's or a broadcast's email from fromAddress: the address the sender
+// has of its own, else the template's.
+func (e *EmailProvider) ReplyToOf(fromAddress, templateReplyTo string) string {
+	if e == nil {
+		return templateReplyTo
+	}
+	for i := range e.Senders {
+		if sender := &e.Senders[i]; sender.ReplyTo != nil && *sender.ReplyTo != "" && strings.EqualFold(sender.Email, fromAddress) {
+			return *sender.ReplyTo
+		}
+	}
+	return templateReplyTo
+}
+
+// KeepSenderReplyTo gives every sender whose reply_to a save left out the one it has in the stored
+// provider, by its id: a form that does not know the field must not clear it.
+func (e *EmailProvider) KeepSenderReplyTo(stored *EmailProvider) {
+	known := make(map[string]*string, len(stored.Senders))
+	for _, sender := range stored.Senders {
+		known[sender.ID] = sender.ReplyTo
+	}
+	for i := range e.Senders {
+		if e.Senders[i].ReplyTo == nil {
+			e.Senders[i].ReplyTo = known[e.Senders[i].ID]
+		}
+	}
 }
 
 // NewEmailSender creates a new sender with the given email and name
@@ -249,6 +281,13 @@ func (e *EmailProvider) Validate(passphrase string) error {
 		}
 		e.Senders[i].Route = route
 		e.Senders[i].Purpose = purpose
+		if sender.ReplyTo != nil {
+			replyTo := strings.TrimSpace(*sender.ReplyTo)
+			if replyTo != "" && !govalidator.IsEmail(replyTo) {
+				return fmt.Errorf("invalid reply_to address: %s for sender at index %d", replyTo, i)
+			}
+			e.Senders[i].ReplyTo = &replyTo
+		}
 		// If ID is set but not a valid UUID, generate a new one
 		if sender.ID != "" && !govalidator.IsUUID(sender.ID) {
 			newUUID := uuid.New().String()

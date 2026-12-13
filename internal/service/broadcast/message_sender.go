@@ -426,7 +426,7 @@ func (s *messageSender) SendToRecipient(ctx context.Context, workspaceID string,
 		Content:       *compiledTemplate.HTML,
 		Provider:      emailProvider,
 		EmailOptions: domain.EmailOptions{
-			ReplyTo: emailContent.ReplyTo,
+			ReplyTo: emailProvider.ReplyToOf(emailSender.Email, emailContent.ReplyTo),
 		},
 	}
 
