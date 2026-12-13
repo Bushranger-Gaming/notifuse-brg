@@ -1,0 +1,295 @@
+package queue
+
+import (
+	"sync"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+)
+
+// shadowFacts are the facts of one copy of the buckets, made once and extended with the lanes a later fetch of the round
+// brings. A question reads a value that no later ask changes (factsBuilder.facts copies its maps).
+type shadowFacts struct {
+	mu      sync.Mutex
+	builder *factsBuilder
+	cur     domain.SendFacts
+}
+
+func newShadowFacts(w *EmailQueueWorker, workspace *domain.Workspace, reads roundReads, asked []askedLane) *shadowFacts {
+	b := w.newFactsBuilder(workspace, reads, asked)
+	return &shadowFacts{builder: b, cur: b.facts()}
+}
+
+func (f *shadowFacts) get() domain.SendFacts {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cur
+}
+
+// ask adds lanes to the facts, from the copy they were first made from.
+func (f *shadowFacts) ask(asked []askedLane) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.builder.ask(asked)
+	f.cur = f.builder.facts()
+}
+
+// at is the facts as they were read, with the clock of another moment: what the function says at the moment of a last look
+// when the pause or the day it asks about changed since the round's reads. The warming domains whose day is not judged yet
+// are counted again for that moment, as the last look counts them.
+func (f *shadowFacts) at(now time.Time) domain.SendFacts {
+	facts := f.get()
+	b := f.builder
+	facts.Now = now
+	facts.NextReset = b.workspace.Settings.EffectiveSendingRules().SendingDay().NextDayStart(now)
+	if facts.Records.OK {
+		records := domain.SenderRecordsFacts{ByDomain: facts.Records.Value.ByDomain, Unjudged: map[string]bool{}}
+		if b.reads.night != nil {
+			for name := range b.reads.records {
+				if b.reads.night.warmupHold(name, now) {
+					records.Unjudged[name] = true
+				}
+			}
+		}
+		facts.Records = domain.Got(records)
+	}
+	return facts
+}
+
+// roundShadow is what one round hands the comparison: the workspace, the reads it made and a copy of its own buckets
+// made right after them. It is nil while the rule is off, and a nil handle does nothing.
+type roundShadow struct {
+	s         *sendShadow
+	space     *shadowSpace
+	workspace *domain.Workspace
+	reads     roundReads
+	// facts are the workspace's own, with no lane asked: the pool and the fifth number read them, and the integrations the
+	// round did not run a lane for are answered from them.
+	facts *shadowFacts
+}
+
+// unreadable says the round's reads failed and no lane runs: every integration's emails are left out for one reason, which is
+// that nobody could know.
+func (r *roundShadow) unreadable() {
+	if r == nil {
+		return
+	}
+	defer r.s.recoverIn(r.workspace.ID, domain.SendMomentGroups, "round unreadable")
+	for _, integration := range r.workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		r.publishAllOut(integration, ruleReadFailed)
+	}
+}
+
+// off says the integration is switched off: it has no lane, and its emails are left where they are.
+func (r *roundShadow) off(integration *domain.Integration) {
+	if r == nil {
+		return
+	}
+	defer r.s.recoverIn(r.workspace.ID, domain.SendMomentGroups, "integration off")
+	r.publishAllOut(integration, ruleIntegrationOff)
+}
+
+func (r *roundShadow) publishAllOut(integration *domain.Integration, rule string) {
+	rec := &laneRecord{at: r.s.w.clock(), facts: r.facts, allOut: rule}
+	r.space.mu.Lock()
+	r.space.lanes[integration.ID] = rec
+	r.space.mu.Unlock()
+}
+
+// lane is the comparison's handle on one integration's lane of the round.
+func (r *roundShadow) lane(integration *domain.Integration) *laneShadow {
+	if r == nil {
+		return nil
+	}
+	return &laneShadow{r: r, integration: integration, rec: &laneRecord{
+		at: r.s.w.clock(), domains: map[string]map[string]bool{}, pairs: map[domain.FullClassPair]string{}, groups: map[domain.DestinationGroup]bool{},
+		reached: map[reachKey]struct{}{}}}
+}
+
+// reachKey is a group of rows the lane's fetch brought: the domain, the destination group, the campaign and the mark.
+type reachKey struct {
+	domain    string
+	group     domain.DestinationGroup
+	source    domain.EmailQueueSourceType
+	sourceID  string
+	unchecked bool
+}
+
+// laneRecord is what one lane left out of its fetch in a round, and by which rule: the third moment's old answer, made from
+// the lane's own excluded groups, domains, pairs and night filter, not worked out again. It is published when the lane is done
+// and not changed after.
+type laneRecord struct {
+	at    time.Time
+	facts *shadowFacts
+	// allOut is the one rule that left every group of the integration out: the lane did not run.
+	allOut string
+	// notAsked says the lane did not get as far as a fetch (its next token was not due): nothing is known of its groups.
+	notAsked bool
+	groups   map[domain.DestinationGroup]bool
+	// domains are the sender domains left out, each by the rules that name it.
+	domains map[string]map[string]bool
+	pairs   map[domain.FullClassPair]string
+	night   *domain.NightPauseFetchFilter
+	reached map[reachKey]struct{}
+}
+
+// laneShadow is the lane's own handle, used by its goroutine and by the sends it starts.
+type laneShadow struct {
+	r           *roundShadow
+	integration *domain.Integration
+	rec         *laneRecord
+	facts       *shadowFacts
+	published   bool
+}
+
+// notFetched says the lane returned before it fetched anything.
+func (l *laneShadow) notFetched() {
+	if l == nil {
+		return
+	}
+	l.rec.notAsked = true
+}
+
+// leftOut records what the lane leaves out of its fetch before it fetches: the groups with no place, the sender domains whose day
+// is spent (or whose pace window is full), the ones held by their state, the warming ones whose day is not judged, the (domain,
+// class) pairs, and the night pause's filter of the round.
+func (l *laneShadow) leftOut(groups []domain.DestinationGroup, spent, held, unjudged []string, pairs []domain.FullClassPair, night *roundNight) {
+	if l == nil {
+		return
+	}
+	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "left out")
+	for _, group := range groups {
+		l.rec.groups[group] = true
+	}
+	for _, name := range spent {
+		l.leaveDomain(name, ruleDomainSpent)
+	}
+	for _, name := range held {
+		l.leaveDomain(name, ruleDomainHeld)
+	}
+	for _, name := range unjudged {
+		l.leaveDomain(name, ruleDomainUnjudged)
+	}
+	for _, pair := range pairs {
+		l.leavePair(pair)
+	}
+	if night != nil && !night.filter.Empty() {
+		l.rec.night = night.filter
+	}
+}
+
+func (l *laneShadow) leaveDomain(name, rule string) {
+	name = domain.NormalizeSenderDomain(name)
+	if l.rec.domains[name] == nil {
+		l.rec.domains[name] = map[string]bool{}
+	}
+	l.rec.domains[name][rule] = true
+}
+
+func (l *laneShadow) leavePair(pair domain.FullClassPair) {
+	pair.Domain = domain.NormalizeSenderDomain(pair.Domain)
+	rule := rulePairShare
+	if pair.Class == domain.ShareClassUncheckedFirst {
+		rule = rulePairUnchecked
+	}
+	l.rec.pairs[pair] = rule
+}
+
+// allOut ends the lane's record with one rule that left every group out (the circuit is open), and publishes it.
+func (l *laneShadow) allOut(rule string) {
+	if l == nil {
+		return
+	}
+	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "all out")
+	l.rec.allOut = rule
+	// The facts are the lane's own moment: the breaker's answer is the one the lane has just been given.
+	l.rec.facts = newShadowFacts(l.r.s.w, l.r.workspace, l.r.reads, nil)
+	l.publish()
+}
+
+// pass is called before each fetch's rows are reserved, after the lane has made its domains ready: the first time it takes the
+// lane's copy of the buckets (before the lane takes a single place of the round, so that no email's own place is in it) and
+// makes the lane's facts; later it adds the lanes the rows of a later fetch bring. The rows are the groups the round reached.
+func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
+	if l == nil {
+		return
+	}
+	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentLeaves, "pass")
+	provider := &l.integration.EmailProvider
+	var asked []askedLane
+	seen := map[askedLane]struct{}{}
+	for _, entry := range entries {
+		lane := askedLane{integrationID: l.integration.ID, senderDomain: entrySenderDomain(provider, entry),
+			group: domain.DestinationGroupOf(entry.ContactEmail), unchecked: entry.UncheckedFirst}
+		if _, done := seen[lane]; !done {
+			seen[lane] = struct{}{}
+			asked = append(asked, lane)
+		}
+		l.rec.reached[reachKey{domain.NormalizeSenderDomain(lane.senderDomain), lane.group, entry.SourceType, entry.SourceID, entry.UncheckedFirst}] = struct{}{}
+	}
+	if l.facts == nil {
+		l.facts = newShadowFacts(l.r.s.w, l.r.workspace, l.r.reads, asked)
+		l.rec.facts = l.facts
+		return
+	}
+	l.facts.ask(asked)
+}
+
+// refused records what a place refused for a row left out of the rest of the round: the group's window, the domain's day or pace,
+// the pair's share. They are what the lane's own RefusedByFor said.
+func (l *laneShadow) refused(group domain.DestinationGroup, senderDomain string, groupFull, domainFull, classFull, uncheckedFull bool) {
+	if l == nil {
+		return
+	}
+	if groupFull || (!domainFull && !classFull && !uncheckedFull) {
+		l.rec.groups[group] = true
+	}
+	if domainFull {
+		l.leaveDomain(senderDomain, ruleDomainSpent)
+	}
+	if !domainFull && !groupFull {
+		if classFull {
+			l.leavePair(domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassOf(group)})
+		}
+		if uncheckedFull {
+			l.leavePair(domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassUncheckedFirst})
+		}
+	}
+}
+
+// publish hands the lane's record to the workspace's space: the step of the minute compares the groups with it.
+func (l *laneShadow) publish() {
+	if l == nil || l.published {
+		return
+	}
+	l.published = true
+	if l.rec.facts == nil && !l.rec.notAsked {
+		// No row was reached, so no copy was made: what the lane left out is still an answer, and is asked of the round's own facts.
+		l.rec.facts = l.r.facts
+	}
+	l.r.space.mu.Lock()
+	l.r.space.lanes[l.integration.ID] = l.rec
+	l.r.space.mu.Unlock()
+}
+
+// shadowSend is a send of the lane being compared, found by the queue id.
+type shadowSend struct {
+	lane  *laneShadow
+	probe bool
+}
+
+// attach tells the places that give a claim back which lane the email belongs to. The lane calls it before it starts the email's
+// goroutine, and the goroutine calls detach when the email is done.
+func (l *laneShadow) attach(entry *domain.EmailQueueEntry, probe bool) {
+	if l == nil || l.facts == nil {
+		return
+	}
+	l.r.s.sends.Store(entry.ID, &shadowSend{lane: l, probe: probe})
+}
+
+func (l *laneShadow) detach(entry *domain.EmailQueueEntry) {
+	if l == nil {
+		return
+	}
+	l.r.s.sends.Delete(entry.ID)
+}

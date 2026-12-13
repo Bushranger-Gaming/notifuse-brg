@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	"github.com/Notifuse/notifuse/internal/repository"
@@ -77,10 +78,18 @@ func weeksAt(day int, hour, minute int) time.Time {
 	return weeksStart.Add(time.Duration(day)*24*time.Hour + time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
 }
 
-func newWeeks(t *testing.T) *weeks {
+func newWeeks(t *testing.T) *weeks { return newWeeksWith(t, false) }
+
+// newWeeksWith is newWeeks with the comparison of the send decision on (the sending rule decision_shadow and the store of its counts
+// wired), or off: the rest is the same world.
+func newWeeksWith(t *testing.T, shadow bool) *weeks {
 	t.Helper()
 	ctx := context.Background()
 	db := realDayDatabase(t)
+	for _, statement := range schema.SendDecisionTableDefinitions() {
+		_, err := db.Exec(statement)
+		require.NoError(t, err)
+	}
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
@@ -100,6 +109,9 @@ func newWeeks(t *testing.T) *weeks {
 				{ID: "s4", Email: "news@w3.example.com", Name: "News", IsDefault: true}, {ID: "s5", Email: "news@p2.example.com", Name: "News"}}}},
 	}}
 	rules := domain.DefaultSendingRules()
+	if shadow {
+		rules.DecisionShadow = domain.DecisionShadowOn
+	}
 	d.workspace.Settings.SendingRules = &rules
 	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
 	workspaceRepo.EXPECT().GetByID(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
@@ -159,6 +171,7 @@ func newWeeks(t *testing.T) *weeks {
 		return nil
 	}).AnyTimes()
 	d.startWorker(200)
+	d.worker.SetSendDecisionStore(repository.NewSendDecisionRepository(workspaceRepo))
 	// The clock runs in real time inside a step, as a clock does: a send that waits for a place the
 	// throttle lent from the next two seconds is at its last look when the place is there. On a clock that
 	// stands still until the next step the worker would find the place not yet free, and the old way would
@@ -471,7 +484,11 @@ func (w *weeks) events(now time.Time) {
 	}
 }
 
-func (w *weeks) run(days int) {
+func (w *weeks) run(days int) { w.runWith(days, w.round) }
+
+// runWith is the weeks with the round the test gives: B1a's compares what the worker did with what the function said before it;
+// the comparison of the send decision's tests let the worker make its round and look at what it counted.
+func (w *weeks) runWith(days int, round func()) {
 	w.t.Helper()
 	ctx := context.Background()
 	engineAway := func(now time.Time) bool { // away at the reset of day 7 for two hours, and while the records it reads are away
@@ -500,7 +517,7 @@ func (w *weeks) run(days int) {
 			require.NoError(w.t, w.engine.RunWorkspace(ctx, "ws-1", now))
 			w.spent["the warm-up engine"] += time.Since(began)
 		}
-		w.round()
+		round()
 		began := time.Now()
 		w.stamp(w.roundSent, now)
 		w.spent["history stamp"] += time.Since(began)

@@ -15,6 +15,8 @@ import (
 
 // The moments the two answers are compared at, and the fifth number counted beside them.
 const (
+	// SendMomentShadow is no moment of the sending: it is the comparison itself, for the counts of its own failures (shadow_failed).
+	SendMomentShadow = 0
 	// SendMomentLeaves is an email that leaves, right before the provider call: it goes, so the function must say "may go".
 	SendMomentLeaves = 1
 	// SendMomentPutBack is an email taken from the queue and put back: the reason it was put back with must be in the answer.
@@ -134,8 +136,10 @@ type PoolSenderAsk struct {
 	Pool          string
 	IntegrationID string
 	SenderDomain  string
-	// Free is the pool's answer: the sender may be picked as far as these checks say.
-	Free bool
+	// Free is the pool's answer: the sender may be picked as far as these checks say. OldCode is the check that
+	// held it when it is not free: integration_off, domain_held or domain_day_spent.
+	Free    bool
+	OldCode SendCode
 	// Checked are the checks of the pool, as codes of the function.
 	Checked []SendCode
 	// RecordsRead and CountsRead say the pool's own reads worked: with one that failed the pool goes on, and a

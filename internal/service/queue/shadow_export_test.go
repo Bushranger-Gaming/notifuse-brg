@@ -1,0 +1,106 @@
+package queue
+
+import (
+	"context"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+)
+
+// What the tests outside the package (the weeks on a real PostgreSQL, which need the real repositories and import this package) may
+// do with the comparison of the send decision: turn its knobs, wait for it, write what it holds now, and look at it.
+
+// SetShadowDrop makes the comparison's function lose one code from every answer: a function with one check taken out.
+func (w *EmailQueueWorker) SetShadowDrop(code domain.SendCode) {
+	hooks := w.shadowHooksCopy()
+	hooks.drop = code
+	w.shadow.hooks.Store(hooks)
+}
+
+// SetShadowPanic makes the comparison's function panic whenever it is asked.
+func (w *EmailQueueWorker) SetShadowPanic(on bool) {
+	hooks := w.shadowHooksCopy()
+	hooks.panicInDecide = on
+	w.shadow.hooks.Store(hooks)
+}
+
+// SetShadowAskAfterPlace makes the first moment ask with a copy of the buckets made after the email took its place: the way it must not be done.
+func (w *EmailQueueWorker) SetShadowAskAfterPlace(on bool) {
+	hooks := w.shadowHooksCopy()
+	hooks.askAfterPlace = on
+	w.shadow.hooks.Store(hooks)
+}
+
+func (w *EmailQueueWorker) shadowHooksCopy() *shadowHooks {
+	hooks := &shadowHooks{}
+	if current := w.shadow.hooks.Load(); current != nil {
+		*hooks = *current
+	}
+	return hooks
+}
+
+// ShadowWait waits for the minute's step to be done, if one is running.
+func (w *EmailQueueWorker) ShadowWait() { w.shadow.steps.Wait() }
+
+// ShadowFlushNow writes what the comparison holds in memory, now, as the minute's step would.
+func (w *EmailQueueWorker) ShadowFlushNow(workspaceID string) {
+	w.shadow.steps.Wait()
+	if space := w.shadow.spaceOf(workspaceID); space != nil {
+		w.shadow.flush(context.Background(), space, workspaceID, w.clock())
+	}
+}
+
+// ShadowStepNow runs the whole minute's step synchronously: the groups, the comparison, the fifth number and the write.
+func (w *EmailQueueWorker) ShadowStepNow(workspaceID string) {
+	w.shadow.steps.Wait()
+	if space := w.shadow.spaceOf(workspaceID); space != nil {
+		w.shadow.runStep(context.Background(), space, workspaceID)
+	}
+}
+
+// ShadowCounts is what the comparison holds in memory, by kind: for the tests that look at what a write that failed kept.
+func (w *EmailQueueWorker) ShadowCounts(workspaceID string) map[string]int64 {
+	out := map[string]int64{}
+	space := w.shadow.spaceOf(workspaceID)
+	if space == nil {
+		return out
+	}
+	space.mu.Lock()
+	defer space.mu.Unlock()
+	for key, entry := range space.diffs {
+		out[key.name] += entry.count
+	}
+	for key, n := range space.asked {
+		out["asked:"+strconv.Itoa(key.moment)] += n
+	}
+	return out
+}
+
+// ShadowOn says whether the comparison of the workspace is on, as the last round saw its rule.
+func (w *EmailQueueWorker) ShadowOn(workspaceID string) bool { return w.shadow.spaceOf(workspaceID) != nil }
+
+// DomainSentToday is what the last look counts of a sender domain's day.
+func (w *EmailQueueWorker) DomainSentToday(workspaceID, name string) int {
+	return w.destThrottle.DomainSentToday(workspaceID, name)
+}
+
+// ShadowKinds is the kinds of difference the comparison holds, sorted, for a message.
+func (w *EmailQueueWorker) ShadowKinds(workspaceID string) []string {
+	space := w.shadow.spaceOf(workspaceID)
+	if space == nil {
+		return nil
+	}
+	space.mu.Lock()
+	defer space.mu.Unlock()
+	var kinds []string
+	for key := range space.diffs {
+		kinds = append(kinds, key.name+" "+key.old+" -> "+key.new)
+	}
+	sort.Strings(kinds)
+	return kinds
+}
+
+// ShadowClockNow is the worker's clock, for the tests that put the comparison's hours beside it.
+func (w *EmailQueueWorker) ShadowClockNow() time.Time { return w.clock() }

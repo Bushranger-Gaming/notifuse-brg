@@ -10,12 +10,12 @@ package schema
 // cannot drift.
 func SendDecisionTableDefinitions() []string {
 	return []string{
-		// moment 1 to 4 are the places the two answers are compared at; 5 is the number of emails one clock for the daily
+		// moment 1 to 4 are the places the two answers are compared at; 0 counts the comparison's own failures; 5 is the number of emails one clock for the daily
 		// limit would have allowed more or fewer, counted beside the differences (old_code is the sender domain, new_code
 		// "more" or "fewer"). example_facts holds limits, counts and states of one example and never an address or a name.
 		`CREATE TABLE IF NOT EXISTS send_decision_differences (
 	hour TIMESTAMPTZ NOT NULL,
-	moment SMALLINT NOT NULL CHECK (moment BETWEEN 1 AND 5),
+	moment SMALLINT NOT NULL CHECK (moment BETWEEN 0 AND 5),
 	old_code TEXT NOT NULL,
 	new_code TEXT NOT NULL,
 	name TEXT NOT NULL,
@@ -27,7 +27,7 @@ func SendDecisionTableDefinitions() []string {
 )`,
 		`CREATE TABLE IF NOT EXISTS send_decision_questions (
 	hour TIMESTAMPTZ NOT NULL,
-	moment SMALLINT NOT NULL CHECK (moment BETWEEN 1 AND 5),
+	moment SMALLINT NOT NULL CHECK (moment BETWEEN 0 AND 5),
 	asked BIGINT NOT NULL DEFAULT 0,
 	emails_sent BIGINT NOT NULL DEFAULT 0,
 	PRIMARY KEY (hour, moment)
