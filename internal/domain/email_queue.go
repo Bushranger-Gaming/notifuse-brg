@@ -87,6 +87,15 @@ type EmailQueueEntry struct {
 	// Serialized payload for sending (contains all data needed to send)
 	Payload EmailQueuePayload `json:"payload"`
 
+	// SenderDomain is the mail domain of the From address, read the way every place reads
+	// it (domain.SenderDomainOfEmail): the database column email_queue.sender_domain,
+	// generated from the payload, and carried here so the fetches — which need it in
+	// WHERE clauses of their own — can name it in the rows they return. "" for a row
+	// with no From address, which no cap and no pair ever matches; the worker's own
+	// reading of a row's domain (entrySenderDomain) still resolves such a row through
+	// the sender it names.
+	SenderDomain string `json:"sender_domain,omitempty"`
+
 	// Retry tracking
 	Attempts    int        `json:"attempts"`
 	MaxAttempts int        `json:"max_attempts"`
@@ -134,6 +143,13 @@ type EmailQueuePayload struct {
 	TemplateVersion int                    `json:"template_version"`        // Needed for message_history
 	ListID          string                 `json:"list_id,omitempty"`       // List the email is sent for (broadcasts and automations)
 	TemplateData    map[string]interface{} `json:"template_data,omitempty"` // For message history logging
+
+	// IgnoresOptOut is set when the email goes to unsubscribed people on purpose: a flow's
+	// email whose template is not marketing or blog, and a broadcast that keeps the list's
+	// unsubscribed contacts (a notice). The worker then skips its last look at the list.
+	// Rows queued before it existed have no field: a flow's row is checked, a broadcast's
+	// row only when it carries a List-Unsubscribe URL (a notice carries none).
+	IgnoresOptOut bool `json:"ignores_opt_out,omitempty"`
 
 	// MovedAside is how many times the worker has put this row back in the queue because it
 	// could neither send it nor settle it for a reason that is not the provider's or a
@@ -283,8 +299,12 @@ type EmailQueueRepository interface {
 	// rows of a campaign paused by its own rule, and the rows of a campaign with no rule of
 	// its own whose sender domain's answer (that domain's own rule, else the workspace's)
 	// is paused. Without it a paused campaign's rows, first in the queue and never sent,
-	// would fill every batch and keep the rows that may go from being fetched at all.
-	FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string, night *NightPauseFetchFilter) ([]*EmailQueueEntry, error)
+	// would fill every batch and keep the rows that may go from being fetched at all. The
+	// fullClassPairs it is given, each a (sender domain, class) pair whose share of a warming
+	// domain's day is spent (the classes there are today are the destination groups), leave
+	// out their rows the same way — as pairs: rows of the same domain in other classes, and
+	// of other domains in the same class, are still fetched.
+	FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string, fullClassPairs []FullClassPair, night *NightPauseFetchFilter) ([]*EmailQueueEntry, error)
 
 	// FetchPendingOrphans returns up to limit due rows whose integration is not in
 	// integrationIDs, so that rows of a deleted integration still reach a terminal

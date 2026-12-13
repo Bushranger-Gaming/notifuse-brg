@@ -469,3 +469,97 @@ func TestReleasesHeldMail(t *testing.T) {
 		})
 	}
 }
+
+// The provider_shares field of a request tells a body that leaves it out from one that names
+// it: only UnmarshalJSON can see the difference, because a field that is not in the body is
+// never unmarshalled at all. Null is named and nil — back to the integration's own ratio —
+// and an object is named and mapped, its keys left as they are for the validation to refuse
+// any it does not know.
+func TestSettableProviderSharesReadsNullFromAbsent(t *testing.T) {
+	type body struct {
+		ProviderShares SettableProviderShares `json:"provider_shares,omitempty"`
+	}
+	t.Run("a body without the field names nothing", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{}`), &one))
+		assert.False(t, one.ProviderShares.Named)
+		assert.Nil(t, one.ProviderShares.Shares)
+	})
+	t.Run("null is named, and nil", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": null}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.Nil(t, one.ProviderShares.Shares)
+	})
+	t.Run("an object is named, and mapped", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": {"microsoft": 40}}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.Equal(t, map[DestinationGroup]int{DestinationGroupMicrosoft: 40}, one.ProviderShares.Shares)
+	})
+	t.Run("an empty object is named, and names no group", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": {}}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.Empty(t, one.ProviderShares.Shares)
+	})
+	t.Run("an unknown group stays an unknown group, for the validation to refuse", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": {"interprovider": 40}}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.NotEqual(t, DestinationGroupGmail, DestinationGroup("interprovider"),
+			"the key is read as its own word, not folded into a known group")
+		assert.Equal(t, 40, one.ProviderShares.Shares[DestinationGroup("interprovider")])
+	})
+}
+
+// The provider shares a request carries: what the validation refuses, and what the write
+// makes of the record — a field left out keeps what is there, null takes every group back
+// to the integration's own ratio, and an object is the shares named.
+func TestUpdateSenderDomainRequestProviderShares(t *testing.T) {
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	existing := &SenderDomain{Domain: "warm.example.com", ProviderShares: map[DestinationGroup]int{DestinationGroupMicrosoft: 40}}
+
+	t.Run("an unknown group is refused", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true,
+			Shares: map[DestinationGroup]int{DestinationGroup("aol"): 40}}
+		err := req.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "provider_shares names an unknown group")
+	})
+	t.Run("over 100 and under 0 are refused", func(t *testing.T) {
+		for _, pct := range []int{101, -1} {
+			req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+			req.ProviderShares = SettableProviderShares{Named: true,
+				Shares: map[DestinationGroup]int{DestinationGroupGmail: pct}}
+			err := req.Validate()
+			require.Error(t, err, "provider_shares for gmail of %d", pct)
+			assert.Contains(t, err.Error(), "provider_shares for gmail must be between 0 and 100")
+		}
+	})
+	t.Run("the known groups, 0 and 100 included, pass", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true,
+			Shares: map[DestinationGroup]int{DestinationGroupMicrosoft: 40, DestinationGroupOther: 100, DestinationGroupGmail: 0}}
+		assert.NoError(t, req.Validate())
+	})
+	t.Run("left out, the shares are kept", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		record := req.AppliedTo(existing, now, "user-1")
+		assert.Equal(t, existing.ProviderShares, record.ProviderShares)
+	})
+	t.Run("null takes every group back to the integration's own ratio", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true}
+		record := req.AppliedTo(existing, now, "user-1")
+		assert.Nil(t, record.ProviderShares)
+	})
+	t.Run("an object is the shares named", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true,
+			Shares: map[DestinationGroup]int{DestinationGroupYahoo: 60}}
+		record := req.AppliedTo(existing, now, "user-1")
+		assert.Equal(t, map[DestinationGroup]int{DestinationGroupYahoo: 60}, record.ProviderShares)
+	})
+}

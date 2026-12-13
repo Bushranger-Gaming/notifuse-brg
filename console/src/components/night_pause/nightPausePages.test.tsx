@@ -8,6 +8,7 @@ import { App, Button, Form } from 'antd'
 import { nightPauseApi, type NightPauseInForce, type NightPauseItem, type NightPauseRule, type NightPauseSetting } from '../../services/api/nightPause'
 import { BroadcastNightPause } from './BroadcastNightPause'
 import { NightPauseDrawer } from './NightPauseDrawer'
+import { NightPausePanel } from './NightPausePanel'
 
 vi.mock('../../services/api/nightPause', () => ({ nightPauseApi: { list: vi.fn(), set: vi.fn() } }))
 
@@ -180,5 +181,52 @@ describe('the night pause in the form of a broadcast', () => {
     await waitFor(() => expect(onFinish).toHaveBeenCalled())
     expect(onFinish.mock.calls[0][0]).not.toHaveProperty('night_pause')
     expect(screen.queryByTestId('broadcast-night-pause')).not.toBeInTheDocument()
+  })
+})
+
+describe('the night pause in the drawer of a sender', () => {
+  const renderPanel = () =>
+    render(
+      <NightPausePanel workspaceId="ws1" saved={{ mode: 'follow' }} value={{ mode: 'follow' }} onChange={vi.fn()} canManage />,
+      { wrapper: Wrapper }
+    )
+
+  it('says so when the pause could not be read, and that nothing has changed', async () => {
+    vi.mocked(nightPauseApi.list).mockRejectedValue(new Error('down'))
+    renderPanel()
+    const block = await screen.findByTestId('sender-night-pause-error')
+    expect(within(block).getByRole('heading', { name: 'Night pause' })).toBeInTheDocument()
+    expect(within(block).getByRole('alert')).toHaveTextContent('The night pause could not be loaded.')
+    expect(block).toHaveTextContent('Nothing has changed. The pause that was set still applies.')
+    expect(within(block).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByTestId('sender-night-pause')).not.toBeInTheDocument()
+  })
+
+  it('asks again, shows that it is busy, and then shows the pause', async () => {
+    vi.mocked(nightPauseApi.list).mockRejectedValueOnce(new Error('down'))
+    let release: () => void = () => undefined
+    vi.mocked(nightPauseApi.list).mockImplementationOnce(
+      () => new Promise((resolve) => { release = () => resolve({ workspace: { rule, in_force: open }, items: [] }) })
+    )
+    renderPanel()
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    await userEvent.click(retry)
+    await waitFor(() => expect(nightPauseApi.list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Try again/ })).toHaveClass('ant-btn-loading'))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    release()
+    expect(await screen.findByTestId('sender-night-pause')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sender-night-pause-error')).not.toBeInTheDocument()
+  })
+
+  it('shows no error while it is still loading', async () => {
+    vi.mocked(nightPauseApi.list).mockImplementation(() => new Promise(() => undefined))
+    renderPanel()
+    await waitFor(() => expect(nightPauseApi.list).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sender-night-pause')).not.toBeInTheDocument()
   })
 })

@@ -161,6 +161,25 @@ func containsGroup(list []domain.DestinationGroup, group domain.DestinationGroup
 	return false
 }
 
+// shareClasses are the classes a warming domain's day is shared out over: today the
+// destination groups.
+var shareClasses = func() []domain.ShareClass {
+	classes := make([]domain.ShareClass, len(domain.DestinationGroups))
+	for i, group := range domain.DestinationGroups {
+		classes[i] = domain.ShareClassOf(group)
+	}
+	return classes
+}()
+
+func containsClassPair(list []domain.FullClassPair, pair domain.FullClassPair) bool {
+	for _, one := range list {
+		if one == pair {
+			return true
+		}
+	}
+	return false
+}
+
 func containsString(list []string, s string) bool {
 	for _, item := range list {
 		if item == s {
@@ -252,6 +271,11 @@ type EmailQueueWorker struct {
 	// to an address that bounced or complained. Injected via SetEmailSuppressionRepo; the app
 	// always wires it.
 	suppressionRepo domain.EmailSuppressionRepository
+	// contactListRepo is optional; when set, the worker reads the recipient's row on the
+	// email's list right before the provider send and does not send to someone who
+	// unsubscribed or complained since it was queued. Injected via SetContactListRepo; the
+	// app always wires it.
+	contactListRepo domain.ContactListRepository
 	// historyResender is optional; when set, the worker marks in message_history, right before
 	// the provider call, that a message whose last attempt failed is being sent again, and moves
 	// out of the window a row whose history cannot be written (see recordResend). Injected via
@@ -643,9 +667,23 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 	// warm-up is on), so this bucket needs none of the separately read records to get it right,
 	// and a records read that fails does not turn a warming domain back to daily_cap.
 
+	// A domain needs its seed when its day has not been started, or when any of its pairs'
+	// days has not (a process that predates the pairs leaves the day marked and the pairs
+	// not): one read answers both, and while it fails the domain waits.
+	fullySeeded := func(name string) bool {
+		if !w.destThrottle.DomainSeeded(workspace.ID, name) {
+			return false
+		}
+		for _, class := range shareClasses {
+			if !w.destThrottle.ClassSeeded(workspace.ID, name, class) {
+				return false
+			}
+		}
+		return true
+	}
 	var unseeded []string
 	for name := range caps {
-		if !w.destThrottle.DomainSeeded(workspace.ID, name) {
+		if !fullySeeded(name) {
 			unseeded = append(unseeded, name)
 		}
 	}
@@ -671,7 +709,17 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		return held, true
 	}
 	for _, name := range unseeded {
-		w.destThrottle.SeedDomain(workspace.ID, name, sends[name])
+		// The day's sends, whichever group they went to, start the domain's day; the same
+		// sends in their classes (a send's class is its destination group) start each
+		// pair's day.
+		var day []time.Time
+		byClass := make(map[domain.ShareClass][]time.Time, len(sends[name]))
+		for group, times := range sends[name] {
+			day = append(day, times...)
+			byClass[domain.ShareClassOf(group)] = times
+		}
+		w.destThrottle.SeedDomain(workspace.ID, name, day)
+		w.destThrottle.SeedDomainClasses(workspace.ID, name, shareClasses, byClass)
 	}
 	return caps, true
 }
@@ -985,11 +1033,13 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 					}
 				}
 				policy.warm(name, domainCaps[name], domain.NightPauseRowOpenWindows(own, rules.NightPause))
+				policy.providerShare(name, record.ProviderShares)
 			}
 		}
 	}
 	var fullGroups []domain.DestinationGroup
 	var fullDomains []string
+	var fullClassPairs []domain.FullClassPair
 	if policy != nil {
 		var allFull bool
 		fullGroups, allFull = w.destThrottle.Blocked(throttleKey, policy, w.destThrottle.now().Add(w.config.RoundWindow))
@@ -1000,6 +1050,12 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		// way: their rows are the oldest in the queue and none of them goes until the day
 		// slides, so left in they would fill every batch and starve the other domains.
 		fullDomains = w.destThrottle.BlockedDomains(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
+		// The pairs that have spent their share of a warming domain's day - or of its
+		// pacing window - are left out of the fetch the same way, as pairs: a full pair's
+		// rows are the oldest of the domain's for that provider and, left in, they would
+		// fill each batch ahead of the rows that may go. Rows of the same domain to other
+		// groups, and of other domains to the same group, are still fetched.
+		fullClassPairs = w.destThrottle.BlockedClassPairs(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
 	}
 	// The sender domains held by their state — a person, the warm-up gate, a blocklist
 	// listing — are left out of the fetch the same way a spent domain's are: their rows
@@ -1040,7 +1096,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}()
 
-	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains, night)
+	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains, fullClassPairs, night)
 	if err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
@@ -1090,12 +1146,14 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// start, and the ones the round found had none left as it went.
 	excluded := fullGroups
 	excludedDomains := fullDomains
+	excludedClassPairs := fullClassPairs
 
 passes:
 	for {
 		// The groups and the sender domains with no place left for a row of this fetch.
 		full := map[domain.DestinationGroup]struct{}{}
 		fullSenders := map[string]struct{}{}
+		fullClassPairs := map[domain.FullClassPair]struct{}{}
 
 		for _, entry := range entries {
 			if _, done := taken[entry.ID]; done {
@@ -1131,11 +1189,17 @@ passes:
 				var reserved bool
 				destSlot, reserved = w.destThrottle.Reserve(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
 				if !reserved {
-					groupFull, domainFull := w.destThrottle.RefusedBy(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
+					groupFull, domainFull, classFull := w.destThrottle.RefusedBy(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
 					if domainFull {
 						fullSenders[senderDomain] = struct{}{}
 					}
-					if groupFull || !domainFull {
+					if !domainFull && !groupFull && classFull {
+						// Only the pair was full: its rows are left out of the next fetch of
+						// the round as a pair - the domain's rows to other groups, and other
+						// domains' rows to the group, go on being fetched and sent.
+						fullClassPairs[domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassOf(group)}] = struct{}{}
+					}
+					if groupFull || (!domainFull && !classFull) {
 						full[group] = struct{}{}
 					}
 					<-slots
@@ -1202,7 +1266,7 @@ passes:
 		// that are full are left out of the next fetch, until the round has seen every group
 		// it can send to. Each fetch leaves out at least one group more than the last, so
 		// there are no more fetches than groups.
-		if (len(full) == 0 && len(fullSenders) == 0) || room == 0 {
+		if (len(full) == 0 && len(fullSenders) == 0 && len(fullClassPairs) == 0) || room == 0 {
 			break
 		}
 		grew := false
@@ -1218,6 +1282,12 @@ passes:
 				grew = true
 			}
 		}
+		for pair := range fullClassPairs {
+			if !containsClassPair(excludedClassPairs, pair) {
+				excludedClassPairs = append(excludedClassPairs, pair)
+				grew = true
+			}
+		}
 		// A fetch that leaves out nothing it had not left out already would return the same
 		// rows (a row with no From address is not told apart by the fetch), and the round
 		// has seen all it can.
@@ -1226,7 +1296,7 @@ passes:
 		}
 		// The rows already dispatched are due until their sends claim them, and may come back:
 		// the fetch is longer by as many.
-		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains, night)
+		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains, excludedClassPairs, night)
 		if err != nil {
 			if w.ctx.Err() == nil {
 				w.logger.WithFields(map[string]interface{}{
@@ -1270,9 +1340,19 @@ passes:
 // through the provider's sender, not the payload), which puts it back and lets the rows behind it
 // go out, so it costs one place in one round, not the window. The night pause leaves no-From rows
 // to the same check for the same reason.
-func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string, night *roundNight) ([]*domain.EmailQueueEntry, error) {
+func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string, excludedClassPairs []domain.FullClassPair, night *roundNight) ([]*domain.EmailQueueEntry, error) {
+	if len(excludedClassPairs) > 0 {
+		// The pairs are part of the night-pause fetch's filter, carried by it whether the
+		// round's pause holds anything or not (an empty pause filter adds nothing, and the
+		// repository's fetch delegates downwards on its own).
+		var filter *domain.NightPauseFetchFilter
+		if night != nil {
+			filter = night.filter
+		}
+		return w.queueRepo.FetchPendingForIntegrationWithNightPause(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains, excludedClassPairs, filter)
+	}
 	if night != nil && !night.filter.Empty() {
-		return w.queueRepo.FetchPendingForIntegrationWithNightPause(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains, night.filter)
+		return w.queueRepo.FetchPendingForIntegrationWithNightPause(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains, nil, night.filter)
 	}
 	if len(excludedDomains) > 0 {
 		return w.queueRepo.FetchPendingForIntegrationExcludingSenderDomains(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains)
@@ -1398,6 +1478,12 @@ func (w *EmailQueueWorker) SetSenderDomainRepo(repo domain.SenderDomainRepositor
 // Optional; when unset (a test harness) the lookup is skipped.
 func (w *EmailQueueWorker) SetEmailSuppressionRepo(repo domain.EmailSuppressionRepository) {
 	w.suppressionRepo = repo
+}
+
+// SetContactListRepo injects the repository the worker reads a person's row on a list
+// through. Optional; when unset (a test harness) the opt-out check is skipped.
+func (w *EmailQueueWorker) SetContactListRepo(repo domain.ContactListRepository) {
+	w.contactListRepo = repo
 }
 
 // SetNightPauseRepo injects the repository the worker reads the night pause settings
@@ -1603,6 +1689,12 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// deletion is still blocked. The same last-moment position as the eligibility check, for
 	// the same reason: the row can have waited hours behind rate limits since it was queued.
 	if !w.checkNotSuppressed(workspace, integration, entry) {
+		return nil
+	}
+
+	// Someone who unsubscribed after this email was queued is not mailed either: the list
+	// status was read when the email was queued, and it can have waited up to two days.
+	if !w.checkNotOptedOut(workspace, integration, entry) {
 		return nil
 	}
 
@@ -2092,6 +2184,53 @@ func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integ
 	}
 	w.settleNotEligible(workspace, entry, fmt.Sprintf("%s address suppressed (%s)", domain.MessageSkippedPrefix, suppression.Cause))
 	return false
+}
+
+// checkNotOptedOut reads the recipient's row on the email's list right before the provider
+// send and reports whether the email may go out. The list status was read when the email was
+// queued and the email can have waited two days; an unsubscribe writes the list row and not
+// email_suppressions, so checkNotSuppressed cannot see it. A removed membership keeps its
+// opt-out, so it counts. Unsubscribed or complained is settled as skipped. Bounced is left to
+// email_suppressions: a flow's one retry after a sender-side rejection goes out to a contact
+// still marked bounced on purpose. No row, or any other status, sends.
+// A read that fails is handled as checkNotSuppressed handles it: the email waits. The address
+// is not logged.
+//
+// Rows queued before IgnoresOptOut existed have no field: a flow's row is checked, a
+// broadcast's row only when it carries a List-Unsubscribe URL (a notice carries none).
+func (w *EmailQueueWorker) checkNotOptedOut(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry) bool {
+	if w.contactListRepo == nil || entry.Payload.ListID == "" || entry.Payload.IgnoresOptOut {
+		return true
+	}
+	if entry.SourceType == domain.EmailQueueSourceBroadcast && entry.Payload.EmailOptions.ListUnsubscribeURL == "" {
+		return true
+	}
+	row, err := w.contactListRepo.GetContactListIncludingRemoved(w.sendCtx, workspace.ID, entry.ContactEmail, entry.Payload.ListID)
+	if err != nil {
+		var notFound *domain.ErrContactListNotFound
+		if errors.As(err, &notFound) {
+			return true
+		}
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":     entry.ID,
+			"workspace_id": workspace.ID,
+			"list_id":      entry.Payload.ListID,
+			"error":        err.Error(),
+		}).Warn("Reading the contact's list status failed; the email will be retried")
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: reading the contact's list status failed: "+err.Error(),
+			domain.CalculateNextRetryTime(entry.Attempts+1))
+		return false
+	}
+	switch row.Status {
+	case domain.ContactListStatusUnsubscribed:
+		w.settleNotEligible(workspace, entry, domain.MessageSkippedPrefix+" the person unsubscribed after this email was queued")
+		return false
+	case domain.ContactListStatusComplained:
+		w.settleNotEligible(workspace, entry, domain.MessageSkippedPrefix+" the person complained after this email was queued")
+		return false
+	}
+	return true
 }
 
 // settleNotEligible settles a queued email a send-time check refused (the suppression

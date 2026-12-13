@@ -7,6 +7,7 @@ import { plural } from '@lingui/core/macro'
 import { ArrowLeft } from 'lucide-react'
 import { useDebounce } from 'use-debounce'
 import { useAuth, useWorkspacePermissions } from '../../contexts/AuthContext'
+import { formatCount } from '../../lib/format'
 import { contactsApi } from '../../services/api/contacts'
 import { testEmailValidationConnection } from '../../services/api/emailValidation'
 import type { EmailValidationJobRef, ExistingContactsMode } from '../../services/api/emailValidation'
@@ -17,7 +18,7 @@ import { isArchiveFile } from './archiveFile'
 import { BeforeYouStart } from './BeforeYouStart'
 import { DuplicateNotices } from './DuplicateNotices'
 import { ImportFileStep, type FileSource } from './ImportFileStep'
-import { ExistingContactsChoice } from './ExistingContactsChoice'
+import { ExistingContactsChoice, type AskedPeople } from './ExistingContactsChoice'
 import { FixedValues } from './FixedValues'
 import { FlowsPreview } from './FlowsPreview'
 import { LeftOutNotice } from './LeftOutNotice'
@@ -111,6 +112,11 @@ export function NewImportPage() {
   const [importAll, setImportAll] = useState(false)
   // People already in the CRM: left alone unless asked.
   const [existing, setExisting] = useState<ExistingContactsMode>('skip')
+  // When most of the file is already in the CRM the choice is a question. The dry run's numbers that raised it are kept: the
+  // answer changes what the dry run counts, and the question must not change or come back because of that.
+  const [asked, setAsked] = useState<AskedPeople | null>(null)
+  const [answered, setAnswered] = useState(false)
+  const [askedFor, setAskedFor] = useState<string | null>(null)
   const [blindConfirmed, setBlindConfirmed] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
@@ -205,6 +211,17 @@ export function NewImportPage() {
       existing_contacts: existing,
       ...(all ? { import_all_anyway: true } : {})
     })
+  // The answer belongs to this file and this email column; other lists and fixed values leave it be.
+  const askKey = file && emailColumn ? `${file.id}:${emailColumn}` : null
+  if (askKey !== askedFor) {
+    // Adjusted while rendering, so no dry run is sent for the new file with the old answer. Every file starts from Skip and
+    // unanswered, also the first one: a click on "Update them" before any file was there must not decide what its dry run
+    // counts, or the question would never be asked.
+    setAskedFor(askKey)
+    setExisting('skip')
+    setAsked(null)
+    setAnswered(false)
+  }
   const dryRun = useQuery({
     queryKey: ['import-dry-run', workspaceId, file?.id, emailColumn, existing],
     enabled: askable,
@@ -245,11 +262,19 @@ export function NewImportPage() {
   // People of the file who are already in the CRM are skipped: with a list chosen they would not get into it, and
   // the page says so where the choice is made. The numbers are the dry run's own.
   const inCrm = split?.already_in_crm ?? 0
+  const usable = split ? Math.max(inCrm, split.total_rows - split.unusable - split.duplicates_in_file) : 0
+  if (askKey === askedFor && !asked && mode === 'cold' && existing === 'skip' && file && !problem && split && inCrm > 0 && inCrm * 2 >= usable) {
+    // Only a server that counts them (already_in_crm is there) can raise it, and only from its answer for Skip.
+    setAsked({ count: inCrm, total: usable, left: split.new_rows })
+  }
+  // What skipping leaves to import is said for the choice of "Import all anyway" in force. With it on, that is its own answer, asked
+  // with Skip; until that is there (or when Update was chosen, which it was not asked with) no number is said.
+  const leftAfterSkip = !asked ? null : !importAll ? asked.left : existing === 'skip' && dryRunAll.data ? dryRunAll.data.new_rows : null
   const skippedPeople =
     mode === 'cold' && existing === 'skip' && !noList && file && !problem && split && inCrm > 0
       ? {
           count: inCrm,
-          total: Math.max(inCrm, split.total_rows - split.unusable - split.duplicates_in_file),
+          total: usable,
           listName: listNames.get(listIds[0]) ?? ''
         }
       : null
@@ -489,6 +514,13 @@ export function NewImportPage() {
     } else if (dryRun.isError) {
       startDisabled = true
       startHint = t`The file could not be checked against earlier imports.`
+    } else if (asked && !answered) {
+      startDisabled = true
+      const count = formatCount(asked.count)
+      startHint =
+        asked.count === 1
+          ? t`Say above whether the person already in the CRM is updated or skipped.`
+          : t`Say above whether the ${count} people already in the CRM are updated or skipped.`
     } else if (importAll && (dryRunAll.isLoading || dryRunAll.isFetching)) {
       startDisabled = true
       startHint = t`Counting everyone for Import all anyway.`
@@ -638,7 +670,17 @@ export function NewImportPage() {
           />
 
           {mode === 'cold' ? (
-            <ExistingContactsChoice value={existing} onChange={setExisting} several={several} noList={noList} skipped={skippedPeople} />
+            <ExistingContactsChoice
+              value={asked && !answered ? null : existing}
+              onChange={(chosen) => {
+                setExisting(chosen)
+                setAnswered(true)
+              }}
+              several={several}
+              noList={noList}
+              skipped={skippedPeople}
+              asked={asked && { ...asked, left: leftAfterSkip }}
+            />
           ) : null}
 
           {file && !problem ? (
@@ -684,6 +726,7 @@ export function NewImportPage() {
           split={counted}
           allAnyway={importAll}
           existing={existing}
+          existingAsked={Boolean(asked) && !answered}
           toStage={toStage}
           rowsAhead={rowsAhead(jobs ?? [])}
           testing={testing}

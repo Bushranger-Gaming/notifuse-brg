@@ -5321,3 +5321,66 @@ func TestParseEmailNodeConfig_Priority(t *testing.T) {
 	_, err = parseEmailNodeConfig(map[string]interface{}{"template_id": "tpl123", "priority": 1})
 	assert.Error(t, err, "a number cannot be read as a priority")
 }
+
+// The email a flow queues says whether it goes to unsubscribed people on purpose: a template
+// that is not marketing or blog does, and the worker's last look at the list leaves it alone.
+func TestEmailNodeExecutor_Execute_SetsIgnoresOptOutByCategory(t *testing.T) {
+	for _, tc := range []struct {
+		category string
+		want     bool
+	}{
+		{"marketing", false},
+		{"blog", false},
+		{"transactional", true},
+		{"welcome", true},
+		{"opt_in", true},
+		{"other", true},
+		{"", true},
+	} {
+		t.Run("category "+tc.category, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			mockEmailQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+			mockTemplateRepo := mocks.NewMockTemplateRepository(ctrl)
+			mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+			mockListRepo := mocks.NewMockListRepository(ctrl)
+			mockContactListRepo := mocks.NewMockContactListRepository(ctrl)
+			mockLogger := setupMockLoggerForNodeExecutor(ctrl)
+			executor := NewEmailNodeExecutor(mockEmailQueueRepo, mockTemplateRepo, mockWorkspaceRepo, mockListRepo, mockContactListRepo, "https://api.example.com", mockLogger)
+
+			mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(createTestWorkspaceWithEmailProvider(), nil)
+			mockTemplateRepo.EXPECT().GetTemplateByID(gomock.Any(), "ws1", "tpl123", int64(0)).Return(createTestTemplateWithCategory(tc.category), nil)
+			if isSubscriptionSensitiveCategory(tc.category) {
+				mockContactListRepo.EXPECT().
+					GetContactListIncludingRemoved(gomock.Any(), "ws1", "recipient@example.com", "list1").
+					Return(&domain.ContactList{Email: "recipient@example.com", ListID: "list1", Status: domain.ContactListStatusActive}, nil)
+			}
+			mockListRepo.EXPECT().GetListByID(gomock.Any(), "ws1", "list1").Return(&domain.List{ID: "list1", Name: "Test List"}, nil)
+
+			var queued *domain.EmailQueueEntry
+			mockEmailQueueRepo.EXPECT().Enqueue(gomock.Any(), "ws1", gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry) error {
+					require.Len(t, entries, 1)
+					queued = entries[0]
+					return nil
+				})
+
+			_, err := executor.Execute(context.Background(), NodeExecutionParams{
+				WorkspaceID: "ws1",
+				Node: &domain.AutomationNode{
+					ID:         "email_node1",
+					Type:       domain.NodeTypeEmail,
+					NextNodeID: strPtr("next_node"),
+					Config:     map[string]interface{}{"template_id": "tpl123"},
+				},
+				Contact:     &domain.ContactAutomation{ID: "ca1", ContactEmail: "recipient@example.com"},
+				ContactData: &domain.Contact{Email: "recipient@example.com"},
+				Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+			})
+			require.NoError(t, err)
+			require.NotNil(t, queued)
+			assert.Equal(t, tc.want, queued.Payload.IgnoresOptOut)
+		})
+	}
+}
