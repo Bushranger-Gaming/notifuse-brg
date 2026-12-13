@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -162,4 +163,68 @@ func (r *emailValidationRepository) HoldServer(ctx context.Context, workspaceID 
 			web_in_flight_until = GREATEST(COALESCE(web_in_flight_until, $1::timestamptz), $1::timestamptz)
 		WHERE id = `+r.sid(), until.UTC())
 	return err
+}
+
+// ForgetAddress is "another address is another sender" (13 Dec 2026): when the address the bound server asks through is not the one its row last asked
+// through (asked_host), what the row learned is from the old address, and is forgotten, once, before the server's next question. The same as a pause
+// does (InvalidateMailControl: the made-up controls and the refusals in a row start over, the answers that wait for a good one are ordinary again, the
+// second waits are second checks again with their note), and besides its control inbox, its streak without an answer, its listing and its blocked
+// reason, the silent windows start anew, and a first or second confirmation that is not decided yet is undecided again (a second one is a second check
+// again with its note, due now). The notes and the tries stay, no note is moved earlier, and a stop and its rest stay. The first time a server asks
+// there is nothing to forget: its address is only kept. Rows held by a worker are skipped, never waited for. One cheap read in every pass; true when
+// something was forgotten.
+func (r *emailValidationRepository) ForgetAddress(ctx context.Context, workspaceID, host string, at time.Time) (bool, error) {
+	sid := r.sid()
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	var known sql.NullString
+	err = db.QueryRowContext(ctx, `SELECT asked_host FROM email_validation_state WHERE id = `+sid).Scan(&known)
+	if err == nil && known.Valid && known.String == host {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return false, err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT asked_host FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&known); err != nil {
+		return false, err
+	}
+	if known.Valid && known.String == host {
+		return false, tx.Commit()
+	}
+	if !known.Valid || known.String == "" {
+		_, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET asked_host = $1 WHERE id = `+sid, host)
+		if err != nil {
+			return false, err
+		}
+		return false, tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_state SET asked_host = $1,
+			canary_at = NULL, canary_ok = NULL, canary_wanted = FALSE, no_answer_streak = 0, ip_listed_at = NULL, blocked_reason = NULL, blocked_at = NULL,
+			mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE,
+			mail_control_at = NULL, mail_control_state = '', mail_control_since = NULL, mail_control_wanted = FALSE,
+			mail_hotmail_control_at = NULL, mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE,
+			web_a_silent = 0, web_a_of = 0, web_b_silent = 0, web_b_of = 0, mail_a_silent = 0, mail_a_of = 0, mail_b_silent = 0, mail_b_of = 0,
+			web_since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = 'web' AND server = `+sid+`), 0),
+			mail_since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = 'ms_mail' AND server = `+sid+`), 0)`+
+		mailUnreliableRunOut+mailRestedForgotten+` WHERE id = `+sid, host); err != nil {
+		return false, err
+	}
+	if _, err := releaseMailInvalidWaiting(ctx, tx, sid, nil, at.UTC()); err != nil {
+		return false, err
+	}
+	if _, err := releaseConfirmedMail(ctx, tx, sid, at.UTC()); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }

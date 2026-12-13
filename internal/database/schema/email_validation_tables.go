@@ -329,6 +329,7 @@ func EmailValidationMailLimitsDefinitions() []string {
 //     the catalog and no row is rewritten (the table keeps its relfilenode): the existing rows read as server 1, which is what they are.
 //     rows.server is the server that gave the row's last answer; rows.first_server is the server whose refusal became the note
 //     ms_invalid_once, and is null when there is no note.
+//   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
 //   - one partial index on the rows that wait on a server's answer (see the statement), the only one EXPLAIN on 100,000 rows asked for.
 //
 // Every statement is idempotent.
@@ -354,6 +355,9 @@ $v64$`
 		`ALTER TABLE email_validation_lane_checks ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER`,
+		// The address (scheme, host and port) each server's row last asked through: another address is another sender, so what the row learned is
+		// from the old one and is forgotten, once, before the server's next question. Null until the server asks.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS asked_host TEXT`,
 		// The people who wait on a server's answer are few among the rows that wait: every pass of every server asks whether there are any that wait on a
 		// server that can not ask (R10), which would read every waiting row of a large upload without this. Found with EXPLAIN on 100,000 rows: the
 		// pace and answer windows need no index of their own for server (they read a few hundred rows by their time or their group), this does.

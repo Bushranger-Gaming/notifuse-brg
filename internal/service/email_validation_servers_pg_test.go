@@ -1355,3 +1355,124 @@ func workerGoroutines() int {
 	}
 	return n
 }
+
+// ---- another address is another sender ----------------------------------------------------------------------------------------------------
+
+// Another address is another sender: when the address a server is asked through changes (another scheme, host or port), what the server's row learned is from
+// the old address and is forgotten, once, before its next question: the control inbox, the streak, the listing, the blocked reason, the made-up controls and
+// the refusals in a row, the silent windows; the answers that wait for a good one are ordinary again, a second confirmation that is not decided yet is a
+// second check again with its note. The notes and the tries stay, no note is moved earlier, a stop and its rest stay, and a row a worker holds in flight is
+// skipped, never waited for. It holds with one server configured, and a change of one server touches no other's row.
+func TestServers_AnotherAddressIsAnotherSender(t *testing.T) {
+	for _, n := range []int{1, 2} {
+		t.Run(fmt.Sprintf("the address of server %d changes", n), func(t *testing.T) {
+			b := newMailBed(t, 2)
+			if n == 1 {
+				// One server configured: the exception to "one server is as before".
+				b.removeServer(2)
+			}
+			changed := n
+			mkRow := func(name string) string { return name + "@hotmail.com" }
+			res := b.upload("states", mkRow("waiting1"), mkRow("confirmed1"), mkRow("note1"), mkRow("again1"), mkRow("confirmedagain1"), mkRow("inflight1"))
+			// The server asks once (its address is kept) and what it learns afterwards is from that address.
+			b.runOn([]int{changed}, 1, time.Second, nil)
+			require.Equal(t, 1, b.count(`SELECT COUNT(*) FROM email_validation_state WHERE id = $1 AND asked_host IS NOT NULL`, changed))
+			now := b.clock.Now()
+			far := now.Add(30 * time.Hour)
+			b.seedRow(res.JobID, mkRow("waiting1"), "waiting", domain.EmailValidationReasonMSInvalidWaiting, changed, nil, 0, far)
+			b.seedRow(res.JobID, mkRow("confirmed1"), "waiting", domain.EmailValidationReasonMSInvalidConfirmed, changed, nil, 0, now)
+			b.seedRow(res.JobID, mkRow("note1"), "retry", domain.EmailValidationReasonMSInvalidOnce, changed, intRef(changed), 1, far)
+			b.seedRow(res.JobID, mkRow("again1"), "waiting", domain.EmailValidationReasonMSInvalidWaitingAgain, changed, intRef(changed), 1, far)
+			b.seedRow(res.JobID, mkRow("confirmedagain1"), "waiting", domain.EmailValidationReasonMSInvalidConfirmedAgain, changed, intRef(changed), 1, now)
+			b.seedRow(res.JobID, mkRow("inflight1"), "waiting", domain.EmailValidationReasonMSInvalidWaiting, changed, nil, 0, far)
+			// What the row learned, and a stop with its rest.
+			rest := now.Add(20 * time.Hour)
+			for _, id := range []int{1, 2} {
+				b.exec(`UPDATE email_validation_state SET canary_at = $2, canary_ok = FALSE, no_answer_streak = 4, ip_listed_at = $2, blocked_reason = 'a fault', blocked_at = $2,
+					mail_invalid_streak = 3, mail_control_state = 'good', mail_control_at = $2, mail_hotmail_control_accepted = 2, mail_a_silent = 3, mail_a_of = 9,
+					mail_stopped = TRUE, mail_stopped_at = $2, mail_rest_until = $3, mail_rest_hours = 24 WHERE id = $1`, id, now, rest)
+			}
+			b.exec(`UPDATE email_validation_rows SET attempts = 1 WHERE email = $1`, mkRow("note1"))
+			require.NoError(t, b.repo.PauseJob(b.ctx, evWS, res.JobID)) // nothing is claimed in the pass: only what is forgotten is seen
+
+			// A check is in flight: a worker holds this row.
+			holder, err := b.db.Begin()
+			require.NoError(t, err)
+			_, err = holder.Exec(`SELECT id FROM email_validation_rows WHERE email = $1 FOR UPDATE`, mkRow("inflight1"))
+			require.NoError(t, err)
+
+			// A path alone is not another address.
+			b.setServer(changed, func(e *domain.EmailValidationServer) {})
+			settings := b.mailSettings()
+			if changed == 1 {
+				settings.EndpointURL += "/other/path"
+			} else {
+				settings.OtherServers[0].EndpointURL += "/other/path"
+			}
+			b.runOn([]int{changed}, 1, time.Second, nil)
+			assert.Equal(t, 3, b.gateOf(changed).MailInvalidStreak, "a path alone is the same sender: nothing is forgotten")
+
+			// Another host: a new fake checker.
+			other := newEvProbe(t, b.clock.Now)
+			b.probes[changed] = other
+			if changed == 1 {
+				settings.EndpointURL = other.server.URL
+			} else {
+				settings.OtherServers[0].EndpointURL = other.server.URL
+			}
+			b.runOn([]int{changed}, 1, time.Second, nil)
+			require.NoError(t, holder.Rollback())
+
+			// The state row forgot what it learned from the old address...
+			gate := b.gateOf(changed)
+			assert.Nil(t, gate.CanaryAt)
+			assert.Nil(t, gate.CanaryOK)
+			assert.Zero(t, gate.NoAnswerStreak)
+			assert.Nil(t, gate.IPListedAt)
+			assert.Empty(t, gate.BlockedReason)
+			assert.Zero(t, gate.MailInvalidStreak)
+			assert.Empty(t, gate.MailControl.State)
+			assert.Zero(t, gate.HotmailControl.Accepted)
+			assert.Zero(t, gate.Mail.ASilent, "the silent windows start anew")
+			// ... and a stop and its rest stay.
+			assert.True(t, gate.Mail.Stopped)
+			require.NotNil(t, gate.Mail.RestUntil)
+			assert.WithinDuration(t, rest, *gate.Mail.RestUntil, time.Second)
+			// The rows: the answers that waited for a good one are ordinary again, the second ones are second checks again with their note,
+			// a note stays as it was (never moved earlier), the tries stay, and the row in flight was skipped.
+			f := b.facts(res.JobID, mkRow("waiting1"))
+			assert.Equal(t, domain.EmailValidationRowWaiting, f.State)
+			assert.Empty(t, f.Reason, "an answer of the old address that waited for a good one is ordinary again")
+			f = b.facts(res.JobID, mkRow("confirmed1"))
+			assert.Empty(t, f.Reason, "a first confirmation that was not decided is ordinary again")
+			f = b.facts(res.JobID, mkRow("note1"))
+			assert.Equal(t, domain.EmailValidationReasonMSInvalidOnce, f.Reason, "a note stays")
+			assert.Equal(t, domain.EmailValidationRowRetry, f.State)
+			require.NotNil(t, f.FirstServer)
+			assert.Equal(t, changed, *f.FirstServer)
+			assert.Equal(t, 1, f.Attempts, "the tries stay")
+			assert.False(t, f.RetryAt.Before(far.Add(-time.Second)), "no note is moved earlier")
+			for _, name := range []string{"again1", "confirmedagain1"} {
+				f = b.facts(res.JobID, mkRow(name))
+				assert.Equal(t, domain.EmailValidationRowRetry, f.State, "%s: a second check again", name)
+				assert.Equal(t, domain.EmailValidationReasonMSInvalidOnce, f.Reason, "%s: with its note", name)
+				assert.Equal(t, 1, f.Attempts, name)
+				require.NotNil(t, f.FirstServer, name)
+				assert.Equal(t, changed, *f.FirstServer, name)
+				assert.False(t, f.RetryAt.After(b.clock.Now()), "%s: due now", name)
+			}
+			f = b.facts(res.JobID, mkRow("inflight1"))
+			assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, f.Reason, "the row a worker holds is skipped, never waited for")
+			// Once: the same address again forgets nothing.
+			b.exec(`UPDATE email_validation_state SET mail_invalid_streak = 2 WHERE id = $1`, changed)
+			b.runOn([]int{changed}, 1, time.Second, nil)
+			assert.Equal(t, 2, b.gateOf(changed).MailInvalidStreak, "forgotten once")
+			assert.Equal(t, 1, strings.Count(b.log.text(), "the address of this checker server changed"))
+			// Nobody else's row was touched.
+			if n == 2 {
+				assert.Equal(t, 3, b.gateOf(1).MailInvalidStreak, "a change of server 2's address touches server 1's row in no way")
+				assert.NotNil(t, b.gateOf(1).CanaryAt)
+			}
+		})
+	}
+}

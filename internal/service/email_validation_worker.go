@@ -738,6 +738,7 @@ func reacherMethodsFor(settings *domain.EmailValidationSettings, group, lane str
 // one address per pass; the pass interval and the lanes' pace windows do the rest.
 func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) {
 	settings := vc.settings
+	w.forgetOldAddress(ctx, workspaceID, vc, logged)
 	steps := []func() error{func() error { return w.probePhysical(ctx, workspaceID, vc, logged) }}
 	if slices.Contains(settings.MicrosoftLanes(), domain.EmailValidationLaneWeb) {
 		steps = append(steps, func() error { return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLaneWeb, logged) })
@@ -1907,4 +1908,22 @@ func probeIPOf(settings *domain.EmailValidationSettings) string {
 		return DefaultProbeIP
 	}
 	return ""
+}
+
+// forgetOldAddress is "another address is another sender": before this server's next question, when the address it is asked through is not the one its
+// row last asked through, what the row learned is from the old address and is forgotten (once: the address is kept). It holds with one server configured too,
+// which is the one thing that does (see ForgetAddress). The log names the server when there is more than one, and never an address.
+func (w *EmailValidationWorker) forgetOldAddress(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) {
+	key := domain.EmailValidationEndpointKey(vc.settings.EndpointURL)
+	if key == "" {
+		return
+	}
+	forgotten, err := w.repo.ForgetAddress(ctx, workspaceID, key, w.now())
+	if err != nil {
+		logged.WithField("error", err.Error()).Warn("Email validation could not look at the address its checker server is asked through")
+		return
+	}
+	if forgotten {
+		logged.Warn("Email validation: the address of this checker server changed, so what its state had learned (the control inbox, the refusals in a row, the made-up controls, the block-list look, the answers that waited for a good one) is from another sender and was forgotten")
+	}
 }

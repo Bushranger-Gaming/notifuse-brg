@@ -199,6 +199,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) ForServer(arg0 interface{})
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForServer", reflect.TypeOf((*MockEmailValidationRepository)(nil).ForServer), arg0)
 }
 
+// ForgetAddress mocks base method.
+func (m *MockEmailValidationRepository) ForgetAddress(arg0 context.Context, arg1, arg2 string, arg3 time.Time) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ForgetAddress", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ForgetAddress indicates an expected call of ForgetAddress.
+func (mr *MockEmailValidationRepositoryMockRecorder) ForgetAddress(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForgetAddress", reflect.TypeOf((*MockEmailValidationRepository)(nil).ForgetAddress), arg0, arg1, arg2, arg3)
+}
+
 // GateState mocks base method.
 func (m *MockEmailValidationRepository) GateState(arg0 context.Context, arg1, arg2 string) (domain.EmailValidationGate, error) {
 	m.ctrl.T.Helper()

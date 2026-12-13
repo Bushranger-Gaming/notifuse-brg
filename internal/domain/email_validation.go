@@ -1522,6 +1522,9 @@ type EmailValidationRepository interface {
 	ProviderStarts(ctx context.Context, workspaceID string, since time.Time) (map[int]map[string][]time.Time, error)
 	// ServersLeftWithPeople answers the servers, other than those that can ask, that still have people waiting on an answer of theirs.
 	ServersLeftWithPeople(ctx context.Context, workspaceID string, canAsk []int) ([]int, error)
+	// ForgetAddress keeps the address (scheme, host and port) the bound server asks through, and when it is another than the one its row last asked
+	// through forgets what the row learned (another address is another sender); true when something was forgotten.
+	ForgetAddress(ctx context.Context, workspaceID, host string, at time.Time) (bool, error)
 	// HoldServer holds the bound server's own lease until the time: its next question waits.
 	HoldServer(ctx context.Context, workspaceID string, until time.Time) error
 	// ReleaseServer gives the bound server's people back (see the repository); returns how many.

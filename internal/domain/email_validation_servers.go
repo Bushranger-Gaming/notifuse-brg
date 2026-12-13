@@ -657,3 +657,13 @@ func EmailValidationSettingsAddServers(s *EmailValidationSettings) bool {
 	}
 	return false
 }
+
+// EmailValidationEndpointKey is the address a server is asked through, as far as it makes it another sender: scheme, host and port, in lower case (a
+// difference in the path alone is the same server, as EmailValidationEndpointChanged reads it). "" for an address that can not be read.
+func EmailValidationEndpointKey(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}

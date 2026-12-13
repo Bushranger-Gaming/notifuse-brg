@@ -69,7 +69,7 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		}
 		text += statement + "\n"
 		if !strings.HasPrefix(statement, "DO ") {
-			assert.Regexp(t, `^(ALTER TABLE email_validation_(pace_starts|lane_checks|rows) ADD COLUMN IF NOT EXISTS |CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers )`, statement, "safe to run twice")
+			assert.Regexp(t, `^(ALTER TABLE email_validation_(pace_starts|lane_checks|rows|state) ADD COLUMN IF NOT EXISTS |CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers )`, statement, "safe to run twice")
 		}
 	}
 	for _, want := range []string{
@@ -77,6 +77,7 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		"email_validation_lane_checks ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1",
 		"email_validation_rows ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1",
 		"email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER",
+		"email_validation_state ADD COLUMN IF NOT EXISTS asked_host TEXT",
 		"CHECK (id >= 1)",
 		"pg_get_constraintdef(oid)",
 		"idx_email_validation_rows_mail_markers ON email_validation_rows (server, id)",
@@ -109,6 +110,7 @@ func asV62(t *testing.T, db *sql.DB) {
 		`ALTER TABLE email_validation_lane_checks DROP COLUMN server`,
 		`ALTER TABLE email_validation_rows DROP COLUMN server`,
 		`ALTER TABLE email_validation_rows DROP COLUMN first_server`,
+		`ALTER TABLE email_validation_state DROP COLUMN asked_host`,
 		`DO $$ DECLARE c TEXT; BEGIN
 			FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' LOOP
 				EXECUTE format('ALTER TABLE email_validation_state DROP CONSTRAINT %I', c);
