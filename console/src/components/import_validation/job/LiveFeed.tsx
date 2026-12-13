@@ -21,7 +21,7 @@ interface LiveFeedProps {
   onRetry: () => void
   timezone: string
   /** The job the rows belong to: a row says when it is asked again only while the job is running. */
-  job: Pick<EmailValidationJob, 'state' | 'waiting_reason'>
+  job: Pick<EmailValidationJob, 'state'>
 }
 
 /**

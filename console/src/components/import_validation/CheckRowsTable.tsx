@@ -27,7 +27,7 @@ interface RowsTableProps {
   /** False while the check runs and the person has not asked for the results so far. */
   enabled: boolean
   /** The check the rows belong to: a row says when it is asked again only while the check is running. */
-  job: Pick<EmailValidationJob, 'state' | 'waiting_reason'>
+  job: Pick<EmailValidationJob, 'state'>
 }
 
 /**

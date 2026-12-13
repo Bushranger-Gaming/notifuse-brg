@@ -1489,7 +1489,7 @@ describe('When Microsoft stops answering: the people refused twice', () => {
 })
 
 describe('When Microsoft stops answering: what a save sends', () => {
-  it('sends none of the seven when a form with stored numbers is opened and saved', async () => {
+  it('sends none of them when a form with stored numbers is opened and saved', async () => {
     const { user, save } = await open({
       integration: stored({
         hotmail: true,

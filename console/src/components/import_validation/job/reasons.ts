@@ -71,12 +71,12 @@ export function useAskedAgain() {
   const { t } = useLingui()
   return (
     row: Pick<EmailValidationRow, 'state' | 'asked_again_at'>,
-    job: Pick<EmailValidationJob, 'state' | 'waiting_reason'>,
+    job: Pick<EmailValidationJob, 'state'>,
     timezone: string,
     now: Date = new Date()
   ): string => {
     if (row.state !== 'retry' || !row.asked_again_at) return ''
-    if (job.state !== 'running' || job.waiting_reason === 'paused') return ''
+    if (job.state !== 'running') return ''
     const at = dayjs(row.asked_again_at)
     if (!at.isValid() || !at.isAfter(now)) return ''
     const when = formatDayAndClock(row.asked_again_at, timezone)
