@@ -2630,13 +2630,22 @@ func (r *emailValidationRepository) HasMailInvalidWaiting(ctx context.Context, w
 
 // NewestMailSafe: see the interface.
 func (r *emailValidationRepository) NewestMailSafe(ctx context.Context, workspaceID string) (string, bool, error) {
+	return r.newestMailSafe(ctx, workspaceID, "")
+}
+
+// NewestHotmailSafe: see the interface.
+func (r *emailValidationRepository) NewestHotmailSafe(ctx context.Context, workspaceID string) (string, bool, error) {
+	return r.newestMailSafe(ctx, workspaceID, ` AND lower(split_part(email, '@', 2)) = '`+domain.EmailValidationHotmailDomain+`'`)
+}
+
+func (r *emailValidationRepository) newestMailSafe(ctx context.Context, workspaceID, only string) (string, bool, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return "", false, err
 	}
 	var email string
 	err = db.QueryRowContext(ctx, `
-		SELECT email FROM email_validation_rows WHERE lane = $1 AND state IN ('approved', 'passed') AND result = 'safe' AND checked_at IS NOT NULL
+		SELECT email FROM email_validation_rows WHERE lane = $1 AND state IN ('approved', 'passed') AND result = 'safe' AND checked_at IS NOT NULL`+only+`
 		ORDER BY checked_at DESC, id DESC LIMIT 1`, domain.EmailValidationLaneMicrosoftMail).Scan(&email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil

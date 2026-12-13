@@ -1450,6 +1450,9 @@ type EmailValidationRepository interface {
 	// NewestMailSafe is the address that passed as safe through the mail-server lane most recently, in any job
 	// (false: none): the mailbox that is asked again to show that the lane is answered.
 	NewestMailSafe(ctx context.Context, workspaceID string) (string, bool, error)
+	// NewestHotmailSafe is NewestMailSafe among the addresses at hotmail.com only: its "safe" is a real answer of
+	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
+	NewestHotmailSafe(ctx context.Context, workspaceID string) (string, bool, error)
 	// SetMailConfirmAsked records when the mailbox that confirms the waiting "invalid" answers was last asked for.
 	SetMailConfirmAsked(ctx context.Context, workspaceID string, at time.Time) error
 	// RecordMailControl writes the verdict of the made-up control of Microsoft's special answer: good (it was not given

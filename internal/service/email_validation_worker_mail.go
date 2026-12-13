@@ -177,7 +177,9 @@ func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain
 // is due, so nobody would ever ask. One mailbox that passed as safe through the lane before (the newest, in any job)
 // is asked again, and a good answer confirms. At most once an hour; with none to ask, or with no good answer, the
 // people wait their 24 hours and are ordinary waiting rows again. It takes a slot like any check, is no row and
-// counts in no window and no figure.
+// counts in no window and no figure. When the mailbox is not at hotmail.com its "safe" may be the special answer: if the
+// made-up control is not fresh it is asked first (and the mailbox at the next pass), and while the special answer is
+// distrusted or off the mailbox is the newest one at hotmail.com, none when there is none.
 func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) error {
 	now := w.now()
 	if gate.MailConfirmAskedAt != nil && now.Sub(*gate.MailConfirmAskedAt) < domain.EmailValidationMailConfirmEvery {
@@ -190,12 +192,28 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 	if err != nil || !waiting {
 		return err
 	}
-	email, ok, err := w.repo.NewestMailSafe(ctx, workspaceID)
+	// The special answer of a mailbox at outlook.com is read as "safe" only while the made-up control is good and fresh.
+	// While the special answer is distrusted or off nobody reads it, so the mailbox asked again is one at hotmail.com.
+	settings := vc.settings
+	special := settings.SpecialAnswerOn() && !gate.MailControl.Distrusted(settings)
+	var email string
+	var ok bool
+	if special {
+		email, ok, err = w.repo.NewestMailSafe(ctx, workspaceID)
+	} else {
+		email, ok, err = w.repo.NewestHotmailSafe(ctx, workspaceID)
+	}
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return w.repo.SetMailConfirmAsked(ctx, workspaceID, now)
+	}
+	if special && specialAnswerDomain(email) && !gate.MailControl.Fresh() {
+		// Its "safe" may have been the special answer, which is not read before the control is asked: nobody is due, so
+		// nobody would ask it and the people who wait would wait their 24 hours. The control first; the mailbox is
+		// asked at the next pass (the hour's mark is left as it is).
+		return w.askMailControl(ctx, workspaceID, vc)
 	}
 	res, state, err := w.askMail(ctx, workspaceID, vc, email)
 	if err != nil || state == mailNotAsked {

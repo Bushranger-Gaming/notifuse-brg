@@ -426,6 +426,22 @@ func (mr *MockEmailValidationRepositoryMockRecorder) NewestMailSafe(arg0, arg1 i
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestMailSafe", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestMailSafe), arg0, arg1)
 }
 
+// NewestHotmailSafe mocks base method.
+func (m *MockEmailValidationRepository) NewestHotmailSafe(arg0 context.Context, arg1 string) (string, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NewestHotmailSafe", arg0, arg1)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// NewestHotmailSafe indicates an expected call of NewestHotmailSafe.
+func (mr *MockEmailValidationRepositoryMockRecorder) NewestHotmailSafe(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestHotmailSafe", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestHotmailSafe), arg0, arg1)
+}
+
 // SetMailConfirmAsked mocks base method.
 func (m *MockEmailValidationRepository) SetMailConfirmAsked(arg0 context.Context, arg1 string, arg2 time.Time) error {
 	m.ctrl.T.Helper()
