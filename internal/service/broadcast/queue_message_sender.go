@@ -531,6 +531,9 @@ func (s *queueMessageSender) buildQueueEntry(
 			TemplateVersion: int(template.Version),
 			ListID:          broadcast.Audience.List,
 			TemplateData:    data, // Store template data for message history
+			// A notice that keeps the list's unsubscribed contacts is meant for them; the
+			// worker's last look at the list leaves it alone.
+			IgnoresOptOut: !broadcast.Audience.ExcludeUnsubscribed,
 		},
 		MaxAttempts: 3,
 		CreatedAt:   time.Now().UTC(),

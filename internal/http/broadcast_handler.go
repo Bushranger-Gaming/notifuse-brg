@@ -49,6 +49,7 @@ func (h *BroadcastHandler) RegisterRoutes(mux *http.ServeMux) {
 	// Register RPC-style endpoints with dot notation
 	mux.Handle("/api/broadcasts.list", requireAuth(http.HandlerFunc(h.HandleList)))
 	mux.Handle("/api/broadcasts.get", requireAuth(http.HandlerFunc(h.HandleGet)))
+	mux.Handle("/api/broadcasts.recipients", requireAuth(http.HandlerFunc(h.HandleRecipients)))
 	mux.Handle("/api/broadcasts.create", requireAuth(http.HandlerFunc(h.HandleCreate)))
 	mux.Handle("/api/broadcasts.update", requireAuth(http.HandlerFunc(h.HandleUpdate)))
 	mux.Handle("/api/broadcasts.schedule", restrictedInDemo(requireAuth(http.HandlerFunc(h.HandleSchedule))))
@@ -290,6 +291,36 @@ func (h *BroadcastHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+// HandleRecipients answers how many people a broadcast goes to as its audience stands now, for the
+// question before it is sent.
+func (h *BroadcastHandler) HandleRecipients(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	workspaceID, id := r.URL.Query().Get("workspace_id"), r.URL.Query().Get("id")
+	if workspaceID == "" || id == "" {
+		WriteJSONError(w, "workspace_id and id are required", http.StatusBadRequest)
+		return
+	}
+
+	recipients, err := h.service.CountRecipients(r.Context(), workspaceID, id)
+	if err != nil {
+		if writePermissionError(w, err) {
+			return
+		}
+		var notFound *domain.ErrBroadcastNotFound
+		if errors.As(err, &notFound) {
+			WriteJSONError(w, "Broadcast not found", http.StatusNotFound)
+			return
+		}
+		h.logger.WithField("broadcast_id", id).WithField("error", err.Error()).Error("Failed to count a broadcast's recipients")
+		WriteJSONError(w, "Failed to count the recipients", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"recipients": recipients})
+}
+
 // HandleSchedule handles the broadcast schedule request
 func (h *BroadcastHandler) HandleSchedule(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -515,6 +546,12 @@ func (h *BroadcastHandler) HandleSendToIndividual(w http.ResponseWriter, r *http
 		}
 		if _, ok := err.(*domain.ErrBroadcastNotFound); ok {
 			WriteJSONError(w, "Broadcast not found", http.StatusNotFound)
+			return
+		}
+		// All marketing is paused: nothing is wrong with the request, it works after the resume.
+		var pausedErr *domain.MarketingPausedError
+		if errors.As(err, &pausedErr) {
+			WriteJSONError(w, pausedErr.Message, http.StatusConflict)
 			return
 		}
 		// The caller can read why, such as an integration that is switched off.

@@ -1252,11 +1252,15 @@ describe('NewImportPage: people already in the CRM', () => {
   it('shows the people already in the CRM and the suppressed ones in the split, when the server counts them', async () => {
     answerStage(split({ already_in_crm: 7, suppressed: 2 }))
     renderPage()
-    await chooseFile()
+    const user = await chooseFile()
 
     const panel = await screen.findByTestId('this-import')
-    await waitFor(() => expect(panel).toHaveTextContent('7 people are already in the CRM and are skipped.'))
+    // 7 of 3 rows is most of the file: the question is open, so nothing is said about skipping yet.
+    await waitFor(() => expect(panel).toHaveTextContent('7 people are already in the CRM.'))
+    expect(panel).not.toHaveTextContent('and are skipped')
     expect(panel).toHaveTextContent('2 people are suppressed and are refused before any check.')
+    await user.click(screen.getByRole('radio', { name: /Skip them/ }))
+    await waitFor(() => expect(panel).toHaveTextContent('7 people are already in the CRM and are skipped.'))
   })
 
   it('words the count as updated when they are updated, and says nothing when the server counts none', async () => {
@@ -1322,8 +1326,11 @@ describe('NewImportPage: nobody is left to import', () => {
   it('names the real reason when everybody is already in the CRM, and what can be chosen', async () => {
     answerStage(split({ total_rows: 3, new_rows: 0, already_in_crm: 3 }))
     renderPage()
-    await chooseFile()
+    const user = await chooseFile()
 
+    // Everybody is known, so the question comes first; the reasons are said once Skip is chosen.
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether the 3 people already in the CRM are updated or skipped.'))
+    await user.click(screen.getByRole('radio', { name: /Skip them/ }))
     await waitFor(() =>
       expect(hint()).toHaveTextContent('Nobody is left to import. 3 people are already in the CRM. Choose Update them to import the people already in the CRM.')
     )
@@ -1357,6 +1364,8 @@ describe('NewImportPage: nobody is left to import', () => {
     answerStage(split({ total_rows: 3, new_rows: 0, already_in_crm: 3 }))
     renderPage()
     const user = await chooseFile()
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether'))
+    await user.click(screen.getByRole('radio', { name: /Skip them/ }))
     await waitFor(() => expect(hint()).toHaveTextContent('Choose Update them'))
 
     await user.click(screen.getByRole('radio', { name: /Update them/ }))
@@ -1954,43 +1963,7 @@ describe('NewImportPage: a list chosen by the link', () => {
 describe('NewImportPage: people already in the CRM are skipped, and the list says it would not get them', () => {
   const CHOOSE = 'Kanga cold – Dec'
 
-  it('says it in a yellow notice where the choice is made, from the dry run, when they are most of the file', async () => {
-    answerStage(split({ total_rows: 259, new_rows: 7, already_in_crm: 252 }))
-    renderPage()
-    const user = await chooseFile()
-    await chooseLists(user, CHOOSE)
-
-    const notice = await screen.findByTestId('existing-skipped')
-    expect(notice).toHaveTextContent('252 of 259 people are already in the CRM.')
-    expect(notice).toHaveTextContent("They are skipped and won't get into Kanga cold – Dec. Choose Update them to check them and add them to the list.")
-    expect(notice).toHaveAttribute('role', 'status')
-    expect(screen.getByTestId('existing-contacts')).toContainElement(notice)
-  })
-
-  it('has a button that switches the choice there, asks the server again, and takes the notice away', async () => {
-    answerStage(split({ total_rows: 259, new_rows: 7, already_in_crm: 252 }))
-    renderPage()
-    const user = await chooseFile()
-    await chooseLists(user, CHOOSE)
-    const notice = await screen.findByTestId('existing-skipped')
-
-    await user.click(within(notice).getByRole('button', { name: 'Update them' }))
-
-    expect(screen.getByRole('radio', { name: /Update them/ })).toBeChecked()
-    expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
-    await waitFor(() => expect(dryRuns().some((request) => request.existing_contacts === 'update')).toBe(true))
-  })
-
-  it('says "the chosen lists" for several lists', async () => {
-    answerStage(split({ total_rows: 10, new_rows: 2, already_in_crm: 8 }))
-    renderPage()
-    const user = await chooseFile()
-    await chooseLists(user, CHOOSE, 'Kanga players')
-    const notice = await screen.findByTestId('existing-skipped')
-    expect(notice).toHaveTextContent("They are skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists.")
-  })
-
-  it('is a quiet line, not a yellow notice, when they are less than half of the people', async () => {
+  it('says it in a quiet line with a button that switches the choice, when they are less than half', async () => {
     answerStage(split({ total_rows: 100, new_rows: 90, already_in_crm: 10 }))
     renderPage()
     const user = await chooseFile()
@@ -1998,52 +1971,50 @@ describe('NewImportPage: people already in the CRM are skipped, and the list say
     const line = await screen.findByTestId('existing-skipped-quiet')
     expect(line).toHaveTextContent('10 of 100 people are already in the CRM. They are skipped and won\'t get into Kanga cold – Dec.')
     expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
-    expect(within(line).getByRole('button', { name: 'Update them' })).toBeInTheDocument()
-  })
+    // Fewer than half: the choice is not a question, Skip stays preselected.
+    expect(screen.getByRole('radio', { name: /Skip them \(recommended\)/ })).toBeChecked()
 
-  it('is a yellow notice at exactly half', async () => {
-    answerStage(split({ total_rows: 10, new_rows: 5, already_in_crm: 5 }))
-    renderPage()
-    const user = await chooseFile()
-    await chooseLists(user, CHOOSE)
-    expect(await screen.findByTestId('existing-skipped')).toBeInTheDocument()
-  })
+    await user.click(within(line).getByRole('button', { name: 'Update them' }))
 
-  it('counts the people who could be imported, not the rows of the file', async () => {
-    answerStage(split({ total_rows: 12, new_rows: 2, already_in_crm: 8, unusable: 1, duplicates_in_file: 1 }))
-    renderPage()
-    const user = await chooseFile()
-    await chooseLists(user, CHOOSE)
-    expect(await screen.findByTestId('existing-skipped')).toHaveTextContent('8 of 10 people are already in the CRM.')
+    expect(screen.getByRole('radio', { name: /Update them/ })).toBeChecked()
+    expect(screen.queryByTestId('existing-skipped-quiet')).not.toBeInTheDocument()
+    await waitFor(() => expect(dryRuns().some((request) => request.existing_contacts === 'update')).toBe(true))
   })
 
   it('says it in the singular for one person', async () => {
-    answerStage(split({ total_rows: 2, new_rows: 1, already_in_crm: 1 }))
+    answerStage(split({ total_rows: 3, new_rows: 2, already_in_crm: 1 }))
     renderPage()
     const user = await chooseFile()
     await chooseLists(user, CHOOSE)
-    const notice = await screen.findByTestId('existing-skipped')
-    expect(notice).toHaveTextContent('1 of 2 people is already in the CRM.')
-    expect(notice).toHaveTextContent("That person is skipped and won't get into Kanga cold – Dec.")
+    const line = await screen.findByTestId('existing-skipped-quiet')
+    expect(line).toHaveTextContent('1 of 3 people is already in the CRM.')
+    expect(line).toHaveTextContent("That person is skipped and won't get into Kanga cold – Dec.")
   })
 
-  it('says nothing without a list, when the choice is Update them, for a warm import, or when nobody is in the CRM', async () => {
-    answerStage(split({ total_rows: 259, new_rows: 7, already_in_crm: 252 }))
+  it('says it for several lists, and counts the people who could be imported, not the rows', async () => {
+    answerStage(split({ total_rows: 12, new_rows: 6, already_in_crm: 4, unusable: 1, duplicates_in_file: 1 }))
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, CHOOSE, 'Kanga players')
+    const line = await screen.findByTestId('existing-skipped-quiet')
+    expect(line).toHaveTextContent('4 of 10 people are already in the CRM.')
+    expect(line).toHaveTextContent("They are skipped and won't get into the chosen lists.")
+  })
+
+  it('says nothing without a list, or for a warm import', async () => {
+    answerStage(split({ total_rows: 100, new_rows: 90, already_in_crm: 10 }))
     renderPage()
     const user = await chooseFile()
     await waitFor(() => expect(screen.getByTestId('people-count')).toBeInTheDocument())
-    expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('existing-skipped-quiet')).not.toBeInTheDocument()
 
     await chooseLists(user, CHOOSE)
-    expect(await screen.findByTestId('existing-skipped')).toBeInTheDocument()
+    expect(await screen.findByTestId('existing-skipped-quiet')).toBeInTheDocument()
 
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
-    expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('existing-skipped-quiet')).not.toBeInTheDocument()
     await user.click(screen.getByRole('radio', { name: /Cold \(verified\)/ }))
-    expect(await screen.findByTestId('existing-skipped')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('radio', { name: /Update them/ }))
-    expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
+    expect(await screen.findByTestId('existing-skipped-quiet')).toBeInTheDocument()
   })
 
   it('says nothing when nobody of the file is in the CRM', async () => {
@@ -2054,6 +2025,415 @@ describe('NewImportPage: people already in the CRM are skipped, and the list say
     await waitFor(() => expect(screen.getByTestId('people-count')).toBeInTheDocument())
     expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
     expect(screen.queryByTestId('existing-skipped-quiet')).not.toBeInTheDocument()
+  })
+})
+
+describe('NewImportPage: most of the file is already in the CRM, so it asks: update or skip?', () => {
+  const CHOOSE = 'Kanga cold – Dec'
+  const question = () => screen.getByTestId('existing-contacts')
+  const hint = () => screen.getByTestId('start-hint')
+  const skipRadio = () => screen.getByRole('radio', { name: /Skip them/ })
+  const updateRadio = () => screen.getByRole('radio', { name: /Update them/ })
+  const TITLE = '1,240 of 1,500 people are already in the CRM. Update them or skip them?'
+
+  /** A server that counts like the real one: Update counts nobody as already in the CRM. */
+  function answerByChoice(skip: EmailValidationStageResult, update: EmailValidationStageResult) {
+    stage.mockImplementation(async (params: { dry_run?: boolean; name?: string; existing_contacts?: string }) => {
+      const dry = params.existing_contacts === 'update' ? update : skip
+      return params.dry_run ? dry : { ...dry, dry_run: false, job_id: 'job-new', job: job({ id: 'job-new', name: params.name ?? 'Upload' }) }
+    })
+  }
+  const MOSTLY_KNOWN = split({ total_rows: 1500, new_rows: 260, already_in_crm: 1240 })
+  const ALL_NEW = split({ total_rows: 1500, new_rows: 1500, already_in_crm: 0 })
+  /** The radios are there before the numbers are: wait for the question, then press Update them. */
+  const answerUpdate = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByRole('heading', { name: TITLE })
+    await user.click(updateRadio())
+  }
+  const started = () => stage.mock.calls.map(([request]) => request).filter((request) => !request.dry_run)
+
+  it('asks with the numbers, preselects nothing, and says the result under Skip them', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, CHOOSE)
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument())
+    expect(skipRadio()).not.toBeChecked()
+    expect(updateRadio()).not.toBeChecked()
+    expect(question()).not.toHaveTextContent('(recommended)')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
+    // The two choices keep their explanations.
+    expect(question()).toHaveTextContent('They are left alone: not checked, not changed and not added to the list. Only new people go through the checks.')
+    expect(question()).toHaveTextContent('They go through the same steps as new people, are updated from the file and added to the list.')
+    // The question replaces the yellow notice.
+    expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('existing-skipped-quiet')).not.toBeInTheDocument()
+    // It is announced as required.
+    expect(within(question()).getByRole('radiogroup')).toHaveAttribute('aria-required', 'true')
+  })
+
+  it('asks at exactly half and not just below it', async () => {
+    answerStage(split({ total_rows: 10, new_rows: 5, already_in_crm: 5 }))
+    const half = renderPage()
+    await chooseFile()
+    expect(await screen.findByRole('heading', { name: '5 of 10 people are already in the CRM. Update them or skip them?' })).toBeInTheDocument()
+    half.unmount()
+
+    stage.mockReset()
+    answerStage(split({ total_rows: 11, new_rows: 6, already_in_crm: 5 }))
+    renderPage()
+    await chooseFile()
+    await waitFor(() => expect(screen.getByTestId('people-count')).toBeInTheDocument())
+    expect(screen.getByRole('heading', { name: 'People already in the CRM' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Skip them \(recommended\)/ })).toBeChecked()
+    expect(within(question()).getByRole('radiogroup')).not.toHaveAttribute('aria-required')
+  })
+
+  it('asks without a list too, and for several lists', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(question()).toHaveTextContent('They are left alone: not checked and not changed. Only new people go through the checks.')
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+
+    await chooseLists(user, CHOOSE, 'Kanga players')
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(question()).toHaveTextContent('not added to the lists.')
+    expect(skipRadio()).not.toBeChecked()
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+  })
+
+  it('keeps Start disabled and says why, until one answer is pressed', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, CHOOSE)
+
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether the 1,240 people already in the CRM are updated or skipped.'))
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+
+    await user.click(skipRadio())
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    expect(hint()).not.toHaveTextContent('Say above')
+  })
+
+  it('sends Skip with the start when it is the answer', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, CHOOSE)
+    await screen.findByRole('heading', { name: TITLE })
+    await user.click(skipRadio())
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].existing_contacts).toBe('skip')
+    expect(skipRadio()).toBeChecked()
+  })
+
+  it('sends Update with the start when it is the answer, and the question does not change, flicker or come back', async () => {
+    answerByChoice(MOSTLY_KNOWN, ALL_NEW)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, CHOOSE)
+    await screen.findByRole('heading', { name: TITLE })
+
+    await user.click(updateRadio())
+
+    // While the dry run for Update loads and after it has answered, the question is the same and answered.
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(updateRadio()).toBeChecked()
+    await waitFor(() => expect(dryRuns().some((request) => request.existing_contacts === 'update')).toBe(true))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(updateRadio()).toBeChecked()
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
+    expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].existing_contacts).toBe('update')
+  })
+
+  it('does not ask again when the answer goes back to Skip', async () => {
+    answerByChoice(MOSTLY_KNOWN, ALL_NEW)
+    renderPage()
+    const user = await chooseFile()
+    await answerUpdate(user)
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(skipRadio())
+
+    expect(skipRadio()).toBeChecked()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    expect(hint()).not.toHaveTextContent('Say above')
+  })
+
+  it('asks again for another file, counted with Skip again', async () => {
+    answerByChoice(MOSTLY_KNOWN, ALL_NEW)
+    renderPage()
+    const user = await chooseFile()
+    await answerUpdate(user)
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    await user.upload(input, new File([CSV.replace('qa+cold0003', 'qa+cold0004')], 'another.csv', { type: 'text/csv' }))
+
+    await waitFor(() => expect(skipRadio()).not.toBeChecked())
+    expect(updateRadio()).not.toBeChecked()
+    expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument()
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether'))
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+    // The new file is counted with Skip: nothing of the old answer travels with it.
+    expect(dryRuns().at(-1)?.existing_contacts).toBe('skip')
+  })
+
+  it('asks again for another paste', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByText('Paste addresses'))
+    await user.type(screen.getByTestId('paste-addresses'), 'Email{enter}qa+a@example.test{enter}qa+b@example.test')
+    await screen.findByRole('heading', { name: TITLE }, { timeout: 3000 })
+    await user.click(updateRadio())
+    expect(updateRadio()).toBeChecked()
+
+    await user.type(screen.getByTestId('paste-addresses'), '{enter}qa+c@example.test')
+
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether'), { timeout: 3000 })
+    expect(updateRadio()).not.toBeChecked()
+    expect(skipRadio()).not.toBeChecked()
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether'))
+  })
+
+  it('asks again for another email column', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile(['Contact,Alt', 'qa+one@example.test,qa+uno@example.test', 'qa+two@example.test,qa+dos@example.test'].join('\n'))
+    await answerUpdate(user)
+    expect(updateRadio()).toBeChecked()
+
+    const pick = async (header: string, label: string) => {
+      await user.click(within(screen.getByTestId(`match-row-${header}`)).getByRole('combobox'))
+      const options = await screen.findAllByText(label, { selector: '.ant-select-item-option-content' })
+      await user.click(options[options.length - 1])
+    }
+    await pick('Contact', 'Not imported')
+    await pick('Alt', 'Email')
+
+    await waitFor(() => expect(updateRadio()).not.toBeChecked())
+    expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument()
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether'))
+  })
+
+  it('keeps the answer when the list changes', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, CHOOSE)
+    await answerUpdate(user)
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await chooseLists(user, 'Kanga players')
+    expect(updateRadio()).toBeChecked()
+    await user.click(within(screen.getByTestId('list-select')).getByRole('combobox'))
+    await user.click(await screen.findByText(CHOOSE, { selector: '.ant-select-item-option-content' }))
+    await user.keyboard('{Escape}')
+
+    expect(updateRadio()).toBeChecked()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    expect(hint()).not.toHaveTextContent('Say above')
+  })
+
+  it('keeps the answer when Warm is chosen and Cold again, and asks nothing of a warm import', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    await answerUpdate(user)
+
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    expect(screen.queryByTestId('existing-contacts')).not.toBeInTheDocument()
+    expect(hint()).not.toHaveTextContent('Say above')
+    await user.click(screen.getByRole('radio', { name: /Cold \(verified\)/ }))
+
+    expect(updateRadio()).toBeChecked()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+  })
+
+  it('says it in the singular for one person, and says when nobody is left', async () => {
+    answerStage(split({ total_rows: 2, new_rows: 1, already_in_crm: 1 }))
+    const two = renderPage()
+    await chooseFile()
+    expect(await screen.findByRole('heading', { name: '1 of 2 people is already in the CRM. Update or skip that person?' })).toBeInTheDocument()
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('1 person is left to import.')
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above'))
+    two.unmount()
+
+    stage.mockReset()
+    answerStage(split({ total_rows: 1, new_rows: 0, already_in_crm: 1 }))
+    renderPage()
+    await chooseFile()
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether the person already in the CRM is updated or skipped.'))
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('Nobody is left to import.')
+  })
+
+  it('asks the question of a file even when Update them was clicked before the file was there, counted with Skip', async () => {
+    answerByChoice(MOSTLY_KNOWN, ALL_NEW)
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(updateRadio())
+    expect(updateRadio()).toBeChecked()
+
+    await chooseFile()
+
+    expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(skipRadio()).not.toBeChecked()
+    expect(updateRadio()).not.toBeChecked()
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether'))
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+    // The first dry run of the file was asked with Skip, so it could count the people already in the CRM.
+    expect(dryRuns()[0].existing_contacts).toBe('skip')
+    expect(dryRuns().every((request) => request.existing_contacts === 'skip')).toBe(true)
+  })
+
+  it('says it is announced once: the question is read out when it appears, and not again after the answer', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    const announcement = () => within(question()).getByRole('status')
+
+    await waitFor(() => expect(announcement()).toHaveTextContent(TITLE))
+    expect(announcement()).toHaveAttribute('aria-live', 'polite')
+    await user.click(skipRadio())
+    await waitFor(() => expect(announcement()).toBeEmptyDOMElement())
+    // The question stays on the page, answered; the region stays quiet.
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    await user.click(updateRadio())
+    expect(announcement()).toBeEmptyDOMElement()
+  })
+
+  it('does not say the people already in the CRM are skipped until the question is answered', async () => {
+    answerByChoice(MOSTLY_KNOWN, ALL_NEW)
+    renderPage()
+    const user = await chooseFile()
+
+    const inCrm = await screen.findByTestId('split-in-crm')
+    expect(inCrm).toHaveTextContent(/^1,?240 people are already in the CRM\.$/)
+    expect(inCrm).not.toHaveTextContent('skipped')
+    await user.click(skipRadio())
+    expect(await screen.findByTestId('split-in-crm')).toHaveTextContent(/^1,?240 people are already in the CRM and are skipped\.$/)
+  })
+
+  it('says it in the singular, for one person of one, in the question and in the panel', async () => {
+    answerStage(split({ total_rows: 1, new_rows: 0, already_in_crm: 1 }))
+    renderPage()
+    await chooseFile()
+
+    expect(await screen.findByRole('heading', { name: '1 of 1 person is already in the CRM. Update or skip that person?' })).toBeInTheDocument()
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('Nobody is left to import.')
+    expect(screen.getByTestId('split-in-crm')).toHaveTextContent(/^1 person is already in the CRM\.$/)
+  })
+
+  it('asks nothing while the numbers load', async () => {
+    stage.mockImplementation(() => new Promise(() => {}))
+    renderPage()
+    await chooseFile()
+
+    await waitFor(() => expect(hint()).toHaveTextContent('Checking the file against earlier imports.'))
+    expect(screen.getByRole('heading', { name: 'People already in the CRM' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Skip them \(recommended\)/ })).toBeChecked()
+  })
+
+  it('asks nothing when the dry run failed, and Start behaves as before', async () => {
+    stage.mockRejectedValue(new Error('boom'))
+    renderPage()
+    await chooseFile()
+
+    expect(await screen.findByTestId('dry-run-error')).toBeInTheDocument()
+    expect(hint()).toHaveTextContent('The file could not be checked against earlier imports.')
+    expect(screen.getByRole('heading', { name: 'People already in the CRM' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Skip them \(recommended\)/ })).toBeChecked()
+  })
+
+  it('asks nothing of an older server that does not count the people already in the CRM', async () => {
+    answerStage(split({ total_rows: 1500, new_rows: 1500 }))
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, CHOOSE)
+
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    expect(screen.getByRole('heading', { name: 'People already in the CRM' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Skip them \(recommended\)/ })).toBeChecked()
+  })
+
+  it('works next to Import all anyway', async () => {
+    answerStage(
+      split({ total_rows: 10, new_rows: 3, already_in_job: 2, already_in_crm: 5 }),
+      split({ total_rows: 10, new_rows: 5, already_in_job: 0, already_in_crm: 5 })
+    )
+    renderPage()
+    const user = await chooseFile()
+    expect(await screen.findByRole('heading', { name: "5 of 10 people are already in the CRM. Update them or skip them?" })).toBeInTheDocument()
+    expect(hint()).toHaveTextContent('Say above whether the 5 people')
+
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    await user.click(skipRadio())
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await confirmDialog(user)
+
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0]).toMatchObject({ import_all_anyway: true, existing_contacts: 'skip' })
+  })
+
+  it('says the count of Import all anyway under Skip them, and no line while that is not counted', async () => {
+    let release: (answer: EmailValidationStageResult) => void = () => {}
+    const skipAll = split({ total_rows: 1500, new_rows: 410, already_in_job: 0, already_in_crm: 1090 })
+    stage.mockImplementation((params: { dry_run?: boolean; import_all_anyway?: boolean }) => {
+      if (params.import_all_anyway) return new Promise((resolve) => (release = resolve))
+      return Promise.resolve(params.dry_run ? split({ total_rows: 1500, new_rows: 260, already_in_job: 150, already_in_crm: 1240 }) : {})
+    })
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByRole('heading', { name: TITLE })
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
+
+    // Asked of the server and not there yet: nothing is said, and the question itself stays as it was.
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    await waitFor(() => expect(dryRuns().some((request) => request.import_all_anyway)).toBe(true))
+    expect(screen.queryByTestId('existing-skip-result')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(skipRadio()).not.toBeChecked()
+
+    // Its answer, asked with Skip, is the count: more than without it.
+    await act(async () => release(skipAll))
+    expect(await screen.findByTestId('existing-skip-result')).toHaveTextContent('410 people are left to import.')
+    expect(dryRuns().filter((request) => request.import_all_anyway).every((request) => request.existing_contacts === 'skip')).toBe(true)
+
+    // Back to the first choice: the first count again, without a new question.
+    await user.click(screen.getByRole('radio', { name: /Import only the 260 new/ }))
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+  })
+
+  it('says no count under Skip them when Update is chosen with Import all anyway, as that answer was not asked with Skip', async () => {
+    answerByChoice(
+      split({ total_rows: 1500, new_rows: 260, already_in_job: 150, already_in_crm: 1240 }),
+      split({ total_rows: 1500, new_rows: 1500, already_in_crm: 0 })
+    )
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByRole('heading', { name: TITLE })
+
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    await user.click(updateRadio())
+
+    expect(updateRadio()).toBeChecked()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(screen.queryByTestId('existing-skip-result')).not.toBeInTheDocument()
   })
 })
 

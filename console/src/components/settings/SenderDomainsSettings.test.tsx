@@ -7,6 +7,7 @@ import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
 import { SenderDomainsSettings } from './SenderDomainsSettings'
 import { senderDomainService } from '../../services/api/senderDomains'
+import { nightPauseApi } from '../../services/api/nightPause'
 import type { SenderDomainView } from '../../services/api/senderDomains'
 import type { WorkspaceMember } from '../../services/api/workspace'
 
@@ -18,6 +19,8 @@ vi.mock('../../services/api/senderDomains', () => ({
     update: vi.fn()
   }
 }))
+
+vi.mock('../../services/api/nightPause', () => ({ nightPauseApi: { list: vi.fn(), set: vi.fn() } }))
 
 // The workspace's clock, ahead of the test runner's UTC, so a date read on the wrong one shows.
 vi.mock('../../contexts/AuthContext', () => ({
@@ -726,5 +729,81 @@ describe('SenderDomainsSettings: what a release will do, said before it', () => 
     await user.clear(cap)
     await user.type(cap, '500')
     expect(await screen.findByTestId('cap-change')).toHaveTextContent(/Waiting emails start going out/)
+  })
+})
+
+describe('SenderDomainsSettings: the night pause of a domain', () => {
+  const follows: Partial<SenderDomainView> = {
+    night_pause: { mode: 'follow' },
+    night_pause_in_force: { mode: 'hours', from: '01:00', to: '08:00', source: 'workspace', paused_now: false }
+  }
+  const openPause = async (view: SenderDomainView, canManage = true) => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [view] })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: view })
+    vi.mocked(nightPauseApi.set).mockResolvedValue({ night_pause: { mode: 'never' }, night_pause_in_force: follows.night_pause_in_force! })
+    vi.mocked(nightPauseApi.list).mockResolvedValue({
+      workspace: {
+        rule: { mode: 'hours', from: '01:00', to: '08:00', time_zone: 'Australia/Brisbane' },
+        in_force: follows.night_pause_in_force!
+      },
+      items: [
+        { type: 'sender', id: 'other.example.com', name: 'other.example.com', night_pause: { mode: 'never' } },
+        { type: 'automation', id: 'f1', name: 'Welcome series', night_pause: { mode: 'never' } }
+      ]
+    })
+    const user = userEvent.setup()
+    renderPage({ canManage })
+    await user.click(await screen.findByText(view.domain))
+    await screen.findByTestId('sender-domain-hold-block')
+    return user
+  }
+
+  it('says what is in force, and which flows keep their own', async () => {
+    await openPause(makeView(follows))
+    const card = await screen.findByTestId('sender-night-pause')
+    expect(within(card).getByRole('radio', { name: 'Follow Sending rules' })).toBeChecked()
+    expect(card).toHaveTextContent('Pauses 01:00 to 08:00, from Sending rules.')
+    expect(card).toHaveTextContent('Flows and broadcasts with their own setting keep it, also from this sender: Welcome series.')
+    expect(card).not.toHaveTextContent('other.example.com')
+  })
+
+  it('saves the pause on its own when nothing else changed', async () => {
+    const user = await openPause(makeView(follows))
+    await user.click(await screen.findByRole('radio', { name: 'Never pause' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(nightPauseApi.set).toHaveBeenCalledWith({ workspace_id: 'ws1', kind: 'sender', id: 'mail.example.com', mode: 'never' })
+    )
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+  })
+
+  it('saves a changed cap without naming the pause', async () => {
+    const user = await openPause(makeView(follows))
+    const cap = screen.getByLabelText('Cap per day')
+    await user.clear(cap)
+    await user.type(cap, '600')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(senderDomainService.update).toHaveBeenCalledTimes(1))
+    expect(nightPauseApi.set).not.toHaveBeenCalled()
+  })
+
+  it('stays open with the reason when the pause cannot be saved', async () => {
+    const user = await openPause(makeView(follows))
+    vi.mocked(nightPauseApi.set).mockRejectedValue(new Error('no such sender'))
+    await user.click(await screen.findByRole('radio', { name: 'Never pause' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('no such sender')).toBeInTheDocument()
+    expect(screen.getByTestId('sender-night-pause')).toBeInTheDocument()
+  })
+
+  it('can be read without the right to change it', async () => {
+    await openPause(makeView(follows), false)
+    expect(await screen.findByRole('radio', { name: 'Never pause' })).toBeDisabled()
+  })
+
+  it('is not there for a server without it', async () => {
+    await openPause(makeView())
+    expect(screen.queryByTestId('sender-night-pause')).not.toBeInTheDocument()
+    expect(nightPauseApi.list).not.toHaveBeenCalled()
   })
 })

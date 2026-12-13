@@ -1496,6 +1496,11 @@ type WorkspaceRepository interface {
 	// a snapshot read earlier, never touches a credential and has no use for the secret key. It
 	// returns ErrWorkspaceNotFound for a workspace that does not exist.
 	ApplyDefaultIntegrationThrottle(ctx context.Context, workspaceID string) (*ApplyDefaultThrottleResult, error)
+
+	// SetMarketingPause writes the switch of the pause of all marketing, and nothing else of the
+	// settings, under the lock of the workspace row. It answers the switch as it now stands: one that
+	// already stood that way stays as it was, with its first time, person and reason, and changed is false.
+	SetMarketingPause(ctx context.Context, workspaceID string, pause MarketingPause) (stands MarketingPause, changed bool, err error)
 	Delete(ctx context.Context, id string) error
 
 	// User workspace management

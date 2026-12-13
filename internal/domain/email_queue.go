@@ -135,6 +135,13 @@ type EmailQueuePayload struct {
 	ListID          string                 `json:"list_id,omitempty"`       // List the email is sent for (broadcasts and automations)
 	TemplateData    map[string]interface{} `json:"template_data,omitempty"` // For message history logging
 
+	// IgnoresOptOut is set when the email goes to unsubscribed people on purpose: a flow's
+	// email whose template is not marketing or blog, and a broadcast that keeps the list's
+	// unsubscribed contacts (a notice). The worker then skips its last look at the list.
+	// Rows queued before it existed have no field: a flow's row is checked, a broadcast's
+	// row only when it carries a List-Unsubscribe URL (a notice carries none).
+	IgnoresOptOut bool `json:"ignores_opt_out,omitempty"`
+
 	// MovedAside is how many times the worker has put this row back in the queue because it
 	// could neither send it nor settle it for a reason that is not the provider's or a
 	// throttle's (its history cannot be written). It lives on the row, so a restart of the
@@ -371,6 +378,10 @@ type EmailQueueRepository interface {
 	// window. They hold one recipient's compiled email, so they cannot be kept
 	// forever; the window is what a retry has to be used within.
 	DeleteTerminallyFailedOlderThan(ctx context.Context, workspaceID string, days int) (int64, error)
+
+	// CountDue is how many queued emails are due now: pending, or failed with their retry due. The queue
+	// holds marketing only, so while all marketing is paused these are the emails that wait for it.
+	CountDue(ctx context.Context, workspaceID string) (int, error)
 
 	// GetStats returns queue statistics for a workspace
 	GetStats(ctx context.Context, workspaceID string) (*EmailQueueStats, error)

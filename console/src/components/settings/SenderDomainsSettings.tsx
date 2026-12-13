@@ -36,6 +36,10 @@ import {
 import { WarmupPanel } from './WarmupPanel'
 import { sameSteps, sendingDayOf, stopApplies, warmupColumn, withNullEnd } from './warmupRules'
 import type { StepDraft } from './warmupRules'
+import { useSetNightPause } from '../../hooks/useNightPauses'
+import { NightPausePanel } from '../night_pause/NightPausePanel'
+import { cleanSetting, isValidPause, samePause } from '../night_pause/nightPause'
+import type { NightPauseSetting } from '../../services/api/nightPause'
 
 interface SenderDomainsSettingsProps {
   workspaceId: string
@@ -342,11 +346,14 @@ export function SenderDomainsSettings({
   const { data, isLoading, isError, refetch } = useSenderDomains(workspaceId)
   const { data: rules } = useSendingRules(workspaceId)
   const update = useUpdateSenderDomain(workspaceId)
+  const writePause = useSetNightPause(workspaceId)
   const [form] = Form.useForm<SenderDomainFormValues>()
   // The name only: the drawer reads the record from the list, so a hold or a release made in
   // it shows there as soon as the list is read again.
   const [editingDomain, setEditingDomain] = useState<string | null>(null)
   const [openedWith, setOpenedWith] = useState<SenderDomainFormValues | null>(null)
+  // The night pause of the open domain as it stands on the page; undefined for a server without one.
+  const [nightPause, setNightPause] = useState<NightPauseSetting | undefined>(undefined)
   const typedCap = Form.useWatch('daily_cap', form)
 
   const domains = useMemo(() => data?.sender_domains ?? [], [data])
@@ -366,6 +373,7 @@ export function SenderDomainsSettings({
   const openDrawer = (view: SenderDomainView) => {
     const values = formValuesOf(view)
     setEditingDomain(view.domain)
+    setNightPause(view.night_pause)
     setOpenedWith(values)
     form.setFieldsValue(values)
   }
@@ -552,12 +560,20 @@ export function SenderDomainsSettings({
     if (changed.bounce_stop_enabled === false && stopOffReason) {
       changed.bounce_stop_reason = stopOffReason
     }
-    if (Object.keys(changed).length === 0) {
+    const pauseChanged =
+      nightPause !== undefined && editing.night_pause !== undefined && !samePause(nightPause, editing.night_pause)
+    // The control already says beside the hours what is wrong with them.
+    if (pauseChanged && !isValidPause(nightPause)) return
+    const fieldsChanged = Object.keys(changed).length > 0
+    if (!fieldsChanged && !pauseChanged) {
       closeDrawer()
       return
     }
     try {
-      await update.mutateAsync({ domain: editing.domain, ...changed })
+      if (fieldsChanged) await update.mutateAsync({ domain: editing.domain, ...changed })
+      if (pauseChanged) {
+        await writePause.mutateAsync({ kind: 'sender', id: editing.domain, ...cleanSetting(nightPause) })
+      }
       message.success(t`Sender domain updated`)
       closeDrawer()
     } catch (error) {
@@ -720,7 +736,7 @@ export function SenderDomainsSettings({
           canManage ? (
             <div className="flex justify-end gap-2">
               <Button onClick={closeDrawer}>{t`Cancel`}</Button>
-              <Button type="primary" loading={update.isPending} onClick={save}>
+              <Button type="primary" loading={update.isPending || writePause.isPending} onClick={save}>
                 {t`Save`}
               </Button>
             </div>
@@ -816,6 +832,18 @@ export function SenderDomainsSettings({
                 />
               )}
             </Form>
+
+            {editing.night_pause && nightPause && (
+              <NightPausePanel
+                key={workspaceId}
+                workspaceId={workspaceId}
+                saved={editing.night_pause}
+                inForce={editing.night_pause_in_force}
+                value={nightPause}
+                onChange={setNightPause}
+                canManage={canManage}
+              />
+            )}
 
             <div className="mt-6 text-xs" data-testid="sender-domain-facts">
               <div className="mb-2 flex items-center gap-2">
