@@ -993,6 +993,10 @@ func TestServers_T2_AServerThatStopsForRefusalsLeavesTheOthersGoingAndTakesBackO
 			assert.False(t, b.gateOf(stopping).Mail.Stopped, "its rest is over: it went on by itself")
 			assert.Equal(t, domain.EmailValidationJobFinished, b.job(last.JobID).State, "and asked again\n%s", b.log.text())
 			assert.Contains(t, b.log.text(), "the rest of the Microsoft lane is over")
+			// The log lines of its stop and its resume name the server (its id and its name), never an address or a token.
+			assert.Contains(t, b.log.text(), fmt.Sprintf("server=server %d (Checker %d)", stopping, stopping))
+			assert.NotContains(t, b.log.text(), "http://127.0.0.1")
+			assert.NotContains(t, b.log.text(), "qa-secret-value")
 		})
 	}
 }
@@ -1468,6 +1472,9 @@ func TestServers_AnotherAddressIsAnotherSender(t *testing.T) {
 			b.runOn([]int{changed}, 1, time.Second, nil)
 			assert.Equal(t, 2, b.gateOf(changed).MailInvalidStreak, "forgotten once")
 			assert.Equal(t, 1, strings.Count(b.log.text(), "the address of this checker server changed"))
+			if n == 1 {
+				assert.NotContains(t, b.log.text(), "server=server", "with one server configured the log lines name none")
+			}
 			// Nobody else's row was touched.
 			if n == 2 {
 				assert.Equal(t, 3, b.gateOf(1).MailInvalidStreak, "a change of server 2's address touches server 1's row in no way")

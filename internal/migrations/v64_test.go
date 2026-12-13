@@ -184,7 +184,7 @@ func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
 		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg(to_jsonb(r)::text, '|' ORDER BY id), '') FROM
 			(SELECT id, job_id, row_number, email, state, result, reason_code, retry_at, lane, provider_group, attempts, last_error, checked_at FROM email_validation_rows) r`).Scan(&out))
 		var state string
-		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg(to_jsonb(s)::text, '|' ORDER BY id), '') FROM email_validation_state s`).Scan(&state))
+		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg((to_jsonb(s) - 'asked_host')::text, '|' ORDER BY id), '') FROM email_validation_state s`).Scan(&state))
 		return out + "#" + state
 	}
 	before := snapshot()
