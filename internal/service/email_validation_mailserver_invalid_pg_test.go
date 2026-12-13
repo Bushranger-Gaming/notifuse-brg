@@ -214,7 +214,8 @@ func TestMailInvalid_DeadMailboxesInARowAreProvenByOneThatPassedBefore(t *testin
 	b := mailInvalidBed(t)
 	good, dead, tail := mailFile("mmsafe", "hotmail.com", 1, 20), refusedFile(1, 8), mailFile("mmsafe", "hotmail.com", 21, 2)
 	res := b.upload("dead", append(append(append([]string{}, good...), dead...), tail...)...)
-	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool {
+	// A minute at a time: the second check of a person refused once comes after 12 hours.
+	b.runRestarting(res.JobID, 3000, time.Minute, func() bool {
 		require.False(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
 		return b.job(res.JobID).State == domain.EmailValidationJobFinished
 	})
@@ -393,7 +394,7 @@ func TestMailInvalid_TheEndOfAnImportAsksAMailboxThatPassedBefore(t *testing.T) 
 	b := mailInvalidBed(t)
 	good, refused := mailFile("mmsafe", "hotmail.com", 1, 12), refusedFile(1, 5)
 	res := b.upload("end", append(append([]string{}, good...), refused...)...)
-	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	b.runRestarting(res.JobID, 3000, time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
 	for _, email := range refused {
 		assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, email).State, email)
@@ -555,7 +556,7 @@ func TestMailInvalid_AConfirmedRowStillGoesThroughTheTrustGuard(t *testing.T) {
 		"238.64.7.187.zen.spamhaus.org": {"127.0.0.4"},
 	}
 	b.svc.SetDNSBLResolver(listed)
-	b.clock.Advance(2 * time.Hour)
+	b.clock.Advance(domain.EmailValidationMailAskAgainAfter + time.Hour)
 	asked := b.probe.count()
 	b.run(10, 20*time.Second, nil)
 	assert.Equal(t, asked, b.probe.count(), "nothing new is asked while it is listed")
@@ -611,9 +612,9 @@ func TestMailInvalid_ARestartChangesNothing(t *testing.T) {
 		res := b.upload("same", file...)
 		done := func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished }
 		if restart {
-			b.runRestarting(res.JobID, 800, 20*time.Second, done)
+			b.runRestarting(res.JobID, 3000, time.Minute, done)
 		} else {
-			b.run(800, 20*time.Second, done)
+			b.run(3000, time.Minute, done)
 		}
 		require.True(t, done(), "restart=%v\n%s", restart, b.log.text())
 		out := map[string]string{}

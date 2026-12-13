@@ -79,7 +79,17 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 		ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail,
 	}
 	if result.Released {
-		// It came in while the lane rests: an ordinary waiting row, the tries kept.
+		// It came in while the lane rests: an ordinary waiting row, the tries kept. The second check of a person who was
+		// refused once is again a second check with the first refusal remembered (that was confirmed and stays true), behind
+		// the rest like the others.
+		if row.ReasonCode == domain.EmailValidationReasonMSInvalidOnce {
+			retryAt := at
+			if !result.RestUntil.IsZero() {
+				retryAt = result.RestUntil.Add(domain.EmailValidationLaneRetryAfterRest)
+			}
+			d.State, d.ReasonCode, d.RetryAt = domain.EmailValidationRowRetry, domain.EmailValidationReasonMSInvalidOnce, &retryAt
+			return d, nil
+		}
 		d.ClearReasonCode = true
 		return d, nil
 	}
@@ -165,7 +175,11 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 //
 // Why a row cannot go round for ever: the second round has no third. It ends in a reject when a good answer confirms it;
 // when none does it ends after 24 hours (releaseWaiting: one try used, the second time in doubt); any answer that is not
-// "invalid" decides the row; and every release forgets the memory but never the tries.
+// "invalid" decides the row. A first refusal that WAS confirmed is true whatever happens afterwards: a stop, a pause, a
+// start by hand, the end of a rest do not forget it (only a move to another lane does: the browser decides there by its
+// own answer alone, and when the row comes back it is an ordinary row). Only the answers that still wait for their
+// confirmation are released: a first one is an ordinary waiting row, a second one is a second check again with the first
+// refusal remembered. The tries are never forgotten.
 func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 	at := w.now()
 	group := domain.EmailValidationGroupMicrosoft
@@ -186,7 +200,8 @@ func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID
 // releaseWaiting is what 24 hours of waiting for a confirmation that did not come comes to. The first time the row is
 // an ordinary row again with one try used (a second check, behind the first ones); the second time it ends as in_doubt,
 // like an "invalid" the brake never let through: never as invalid, which nobody could confirm, and never added as not
-// checked, because cold emails go to checked people only.
+// checked, because cold emails go to checked people only. A row of the second round (ms_invalid_waiting_again) keeps the
+// memory of its first refusal through the release: it is a second check again, with that refusal remembered.
 func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain.EmailValidationClaimedRow) domain.EmailValidationDecision {
 	at := w.now()
 	d := domain.EmailValidationDecision{
@@ -195,6 +210,10 @@ func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain
 	}
 	if row.Attempts == 0 {
 		d.State, d.RetryAt = domain.EmailValidationRowRetry, &at
+		if row.ReasonCode == domain.EmailValidationReasonMSInvalidWaitingAgain {
+			// A second refusal that was never confirmed: the second check again, the first refusal (which was confirmed) remembered.
+			d.ReasonCode, d.ClearReasonCode = domain.EmailValidationReasonMSInvalidOnce, false
+		}
 		d.Reason = "Microsoft's mail server's refusal could not be confirmed; it will be asked again later"
 		return d
 	}

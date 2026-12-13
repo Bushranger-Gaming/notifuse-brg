@@ -500,17 +500,17 @@ func (mr *MockEmailValidationRepositoryMockRecorder) SetMailControlWanted(arg0, 
 }
 
 // InvalidateMailControl mocks base method.
-func (m *MockEmailValidationRepository) InvalidateMailControl(arg0 context.Context, arg1 string) error {
+func (m *MockEmailValidationRepository) InvalidateMailControl(arg0 context.Context, arg1 string, arg2 time.Time) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InvalidateMailControl", arg0, arg1)
+	ret := m.ctrl.Call(m, "InvalidateMailControl", arg0, arg1, arg2)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // InvalidateMailControl indicates an expected call of InvalidateMailControl.
-func (mr *MockEmailValidationRepositoryMockRecorder) InvalidateMailControl(arg0, arg1 interface{}) *gomock.Call {
+func (mr *MockEmailValidationRepositoryMockRecorder) InvalidateMailControl(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).InvalidateMailControl), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).InvalidateMailControl), arg0, arg1, arg2)
 }
 
 // ProcessNextProbe mocks base method.

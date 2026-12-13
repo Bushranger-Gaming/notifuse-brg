@@ -307,40 +307,6 @@ func TestMailAskAgain_AnyOtherAnswerAtTheSecondCheckDecidesTheRow(t *testing.T) 
 	}
 }
 
-// A stop between the two refusals forgets the first: the row is an ordinary second check, and an "invalid" it gets then is
-// a first refusal again (it waits as the first round, not the second).
-func TestMailAskAgain_AStopBetweenTheTwoRefusalsForgetsTheFirst(t *testing.T) {
-	b := mailInvalidBed(t)
-	dead, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 5)
-	res := b.upload("stop", append(append([]string{}, dead...), good...)...)
-	b.untilOnce(res.JobID, dead, 400, 20*time.Second)
-	stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
-	require.NoError(t, err)
-	require.True(t, stop.Stopped)
-	for _, email := range dead {
-		d := b.detail(res.JobID, email)
-		assert.Equal(t, domain.EmailValidationRowRetry, d.State, email)
-		assert.Empty(t, d.Reason, "forgotten by the stop: %s", email)
-		assert.Zero(t, d.Attempts, "tries kept: %s", email)
-	}
-	b.countersAddUp(res.JobID)
-	// After the rest they are asked, refused again: that is a first refusal again.
-	b.clock.t = stop.RestUntil.Add(time.Hour)
-	b.runRestarting(res.JobID, 600, time.Minute, func() bool {
-		return b.detail(res.JobID, dead[0]).Reason == domain.EmailValidationReasonMSInvalidWaiting && b.detail(res.JobID, dead[1]).Reason == domain.EmailValidationReasonMSInvalidWaiting
-	})
-	for _, email := range dead {
-		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, b.detail(res.JobID, email).Reason, "the first round again: %s\n%s", email, b.log.text())
-	}
-	assert.Zero(t, b.job(res.JobID).Rejected)
-	b.countersAddUp(res.JobID)
-	b.untilJobFinished(res.JobID)
-	for _, email := range dead {
-		assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, email).State, email)
-		assert.Equal(t, 3, b.probe.askedFor(email), "refused, refused after the rest (a first refusal again), refused once more: never rejected on one: %s", email)
-	}
-}
-
 // The 24 hours without a confirmation stay as they are for either refusal: after the second refusal the person waits at
 // most 24 hours; then it is an ordinary row again with one try used.
 func TestMailAskAgain_TheSecondRefusalWaitsAtMost24Hours(t *testing.T) {
@@ -366,12 +332,13 @@ func TestMailAskAgain_TheSecondRefusalWaitsAtMost24Hours(t *testing.T) {
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
 	for _, email := range dead {
-		// The first pass released it (an ordinary row, one try used), the second asked it as a second check (no first check
-		// is due) and it was refused: a first refusal again, not the second.
+		// The first pass released it (a second check again, one try used, the first refusal that was confirmed remembered), the
+		// second asked it as a second check (no first check is due) and it was refused: the second round again, since the
+		// first refusal is still true.
 		d := b.detail(res.JobID, email)
 		assert.Equal(t, 1, d.Attempts, "one try used: %s", email)
 		assert.Equal(t, 3, b.probe.askedFor(email), email)
-		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, d.Reason, "the memory of the first refusal is gone: %s", email)
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaitingAgain, d.Reason, "a row in the second round keeps the memory of its first refusal through the release: %s", email)
 	}
 	assert.Zero(t, b.job(res.JobID).Rejected)
 	b.countersAddUp(res.JobID)

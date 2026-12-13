@@ -1486,7 +1486,8 @@ const mailWaitingMarkers = `'` + domain.EmailValidationReasonMSInvalidWaiting + 
 const mailConfirmedMarkers = `'` + domain.EmailValidationReasonMSInvalidConfirmed + `', '` + domain.EmailValidationReasonMSInvalidConfirmedAgain + `'`
 
 // mailMarkersAll is mailMarkers and the memory of a first refusal (domain.EmailValidationReasonMSInvalidOnce, on a
-// second check that IS asked): what a release, a move to another lane, a cancel and any other decision forget.
+// second check that IS asked): what a move to another lane, a cancel and any other decision forget (a stop, a pause, a start by
+// hand and the end of a rest do not).
 const mailMarkersAll = mailMarkers + `, '` + domain.EmailValidationReasonMSInvalidOnce + `'`
 
 // processUndecided claims undecided rows of the jobs and rows the two conditions name, in file
@@ -2520,23 +2521,29 @@ type laneStopped struct {
 	hours int
 }
 
-// releaseMailInvalidWaiting makes every row that waits for a confirmation of its "invalid" answer (marker
-// ms_invalid_waiting, or ms_invalid_waiting_again in the second round) an ordinary waiting row again, on the open
-// transaction, which holds the gate's row: the marker and the time are gone, the tries and the place are kept. An "invalid"
-// of the mail-server lane may have been a refusal of our own server, so one from before a stop, a pause or a start by hand
-// is never confirmed by a good answer after it: the person is asked again. The memory of a first refusal
-// (ms_invalid_once, on a second check that is due in an hour) is forgotten the same way, whatever its time: the row is an
-// ordinary second check, and a refusal it gets then is the first again. Rows that were already confirmed
-// (ms_invalid_confirmed, ...again) stay confirmed. Rows held by a worker right now are skipped, never waited for. dueBy leaves
-// the rows whose wait was over by then to the worker, which ends it with a try used (a paused job's are still there when the
-// rest is over). Returns how many were released.
-func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time) (int, error) {
+// releaseMailInvalidWaiting frees every row that waits for a confirmation of its "invalid" answer, on the open
+// transaction, which holds the gate's row. An "invalid" of the mail-server lane may have been a refusal of our own server, so
+// one from before a stop, a pause or a start by hand is never confirmed by a good answer after it: the person is asked
+// again. What it becomes depends on the round:
+//
+//   - A first refusal that waits (ms_invalid_waiting) is an ordinary waiting row again: the marker and the time are gone,
+//     the tries and the place are kept.
+//   - A second refusal that waits (ms_invalid_waiting_again) is a second check again, with the first refusal remembered
+//     (state retry, ms_invalid_once), due at secondCheckAt: the first refusal WAS confirmed, and that stays true. The row
+//     changes from waiting to retry here, so the job's counters (n_waiting, n_retry) move with it, by the same number per
+//     job, in the same statement.
+//
+// The memory of a first refusal that was confirmed (ms_invalid_once on a second check) is not touched: nothing here forgets
+// it. Rows that were already confirmed (ms_invalid_confirmed, ...again) stay confirmed. Rows held by a worker right now are
+// skipped, never waited for. dueBy leaves the rows whose wait was over by then to the worker, which ends it with a try used
+// (a paused job's are still there when the rest is over). Returns how many were released.
+func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time, secondCheckAt time.Time) (int, error) {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = NULL, retry_at = NULL WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`)
+			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $3
 			  AND ($2::timestamptz IS NULL OR r.retry_at > $2)
 			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
-		domain.EmailValidationLaneMicrosoftMail, dueBy)
+		domain.EmailValidationLaneMicrosoftMail, dueBy, domain.EmailValidationReasonMSInvalidWaiting)
 	if err != nil {
 		return 0, fmt.Errorf("failed to release the answers that wait for a good one: %w", err)
 	}
@@ -2544,23 +2551,27 @@ func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time
 	if err != nil {
 		return 0, err
 	}
-	m, err := forgetMailInvalidOnce(ctx, tx)
-	return int(n) + m, err
-}
-
-// forgetMailInvalidOnce drops the memory of a first refusal (ms_invalid_once) from every second check that carries it, on the
-// open transaction: the time stays, the row is an ordinary second check. Returns how many.
-func forgetMailInvalidOnce(ctx context.Context, tx *sql.Tx) (int, error) {
-	res, err := tx.ExecContext(ctx, `
-		UPDATE email_validation_rows SET reason_code = NULL WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'retry' AND r.reason_code = $2
-			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
-		domain.EmailValidationLaneMicrosoftMail, domain.EmailValidationReasonMSInvalidOnce)
+	var second int
+	err = tx.QueryRowContext(ctx, `
+		WITH moved AS (
+			UPDATE email_validation_rows SET state = 'retry', reason_code = $3, retry_at = $4 WHERE id IN (
+				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $5
+				  AND ($2::timestamptz IS NULL OR r.retry_at > $2)
+				ORDER BY r.id FOR UPDATE SKIP LOCKED)
+			RETURNING job_id
+		), per_job AS (
+			SELECT job_id, COUNT(*) AS n FROM moved GROUP BY job_id
+		), counted AS (
+			UPDATE email_validation_jobs j SET n_waiting = j.n_waiting - p.n, n_retry = j.n_retry + p.n, updated_at = NOW()
+			FROM per_job p WHERE j.id = p.job_id RETURNING p.n
+		)
+		SELECT COALESCE((SELECT SUM(n) FROM per_job), 0)`,
+		domain.EmailValidationLaneMicrosoftMail, dueBy, domain.EmailValidationReasonMSInvalidOnce, secondCheckAt.UTC(),
+		domain.EmailValidationReasonMSInvalidWaitingAgain).Scan(&second)
 	if err != nil {
-		return 0, fmt.Errorf("failed to forget the first refusals: %w", err)
+		return 0, fmt.Errorf("failed to make the second refusals that wait second checks: %w", err)
 	}
-	n, err := res.RowsAffected()
-	return int(n), err
+	return int(n) + second, nil
 }
 
 // stopLane stops the lane on the open transaction, which holds the gate's row: the rest is the next of 12, 24
@@ -2605,11 +2616,9 @@ func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window
 			lane, until); err != nil {
 			return laneStopped{}, err
 		}
-		if _, err := forgetMailInvalidOnce(ctx, tx); err != nil {
-			return laneStopped{}, err
-		}
 	case lane == domain.EmailValidationLaneMicrosoftMail:
-		if _, err := releaseMailInvalidWaiting(ctx, tx, nil); err != nil {
+		// The ones waiting for a second confirmation become second checks, behind the rest like the others.
+		if _, err := releaseMailInvalidWaiting(ctx, tx, nil, until.Add(domain.EmailValidationLaneRetryAfterRest)); err != nil {
 			return laneStopped{}, err
 		}
 	}
@@ -2671,15 +2680,19 @@ func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspa
 	var streak, lastRest int
 	var already bool
 	var since int64
-	if err := tx.QueryRowContext(ctx, `SELECT mail_invalid_streak, mail_stopped, mail_since_check_id, mail_rest_hours FROM email_validation_state WHERE id = 1 FOR UPDATE`).
-		Scan(&streak, &already, &since, &lastRest); err != nil {
+	var restUntil sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT mail_invalid_streak, mail_stopped, mail_since_check_id, mail_rest_hours, mail_rest_until FROM email_validation_state WHERE id = 1 FOR UPDATE`).
+		Scan(&streak, &already, &since, &lastRest, &restUntil); err != nil {
 		return result, err
 	}
 	streak++
 	result.Streak = streak
 	if already {
 		// An answer that comes in while the lane rests (a check that began before the stop) is from before it too: it waits
-		// for nothing. The ones before it have what the stop gave them.
+		// for nothing. The ones before it have what the stop gave them (RestUntil is what the worker gives a second check).
+		if restUntil.Valid {
+			result.RestUntil = restUntil.Time
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0 WHERE id = 1`); err != nil {
 			return result, err
 		}
@@ -2856,7 +2869,7 @@ func (r *emailValidationRepository) SetMailControlWanted(ctx context.Context, wo
 
 // InvalidateMailControl: see the interface. A pause of Microsoft is like a stop for the "invalid" answers that wait: the
 // gate's row is locked first, then the rows, and they are ordinary waiting rows again.
-func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, workspaceID string) error {
+func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, workspaceID string, at time.Time) error {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -2872,7 +2885,7 @@ func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, w
 	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_check_id = NULL, mail_invalid_streak = 0 WHERE id = 1`); err != nil {
 		return err
 	}
-	if _, err := releaseMailInvalidWaiting(ctx, tx, nil); err != nil {
+	if _, err := releaseMailInvalidWaiting(ctx, tx, nil, at); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -2921,7 +2934,7 @@ func (r *emailValidationRepository) ResumeLane(ctx context.Context, workspaceID,
 		return false, err
 	}
 	if lane == domain.EmailValidationLaneMicrosoftMail {
-		if _, err := releaseMailInvalidWaiting(ctx, tx, &at); err != nil {
+		if _, err := releaseMailInvalidWaiting(ctx, tx, &at, at); err != nil {
 			return false, err
 		}
 	}
@@ -2981,7 +2994,7 @@ func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID
 		return err
 	}
 	if lane == domain.EmailValidationLaneMicrosoftMail {
-		if _, err := releaseMailInvalidWaiting(ctx, tx, nil); err != nil {
+		if _, err := releaseMailInvalidWaiting(ctx, tx, nil, at); err != nil {
 			return err
 		}
 	}

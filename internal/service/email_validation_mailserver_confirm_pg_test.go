@@ -68,7 +68,7 @@ func TestMailConfirmAsk_TheMailboxAtOutlookNeedsAFreshControlFirst(t *testing.T)
 	b.makeControlStale() // a pause, or over 50 checks
 	from, began := len(b.asked(nil)), b.clock.Now()
 
-	// The first confirmation: nobody is rejected on one refusal, the three are second checks due in an hour.
+	// The first confirmation: nobody is rejected on one refusal, the three are second checks due in 12 hours.
 	b.untilOnce(job.id, refused, 600, 20*time.Second)
 	var order []string
 	for _, e := range b.askedSince(from) {
@@ -85,7 +85,7 @@ func TestMailConfirmAsk_TheMailboxAtOutlookNeedsAFreshControlFirst(t *testing.T)
 		assert.Equal(t, 2, b.probe.askedFor(email), "asked once more before it was rejected: %s", email)
 	}
 	assert.Equal(t, 3, b.job(job.id).Rejected)
-	assert.Less(t, b.clock.Now().Sub(began), 6*time.Hour, "nobody hung for 24 hours")
+	assert.Less(t, b.clock.Now().Sub(began), 14*time.Hour, "nobody hung for 24 hours: the second check comes after 12 hours, the rest within two more")
 	assert.Equal(t, 1, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email = $2`, job.id, special), "the mailbox asked again is no row")
 	b.countersAddUp(job.id)
 }

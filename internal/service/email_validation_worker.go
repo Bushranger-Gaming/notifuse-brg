@@ -741,7 +741,7 @@ func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspa
 	if gate.MailControl.ChecksSince == nil && gate.MailInvalidStreak == 0 {
 		return nil
 	}
-	return w.repo.InvalidateMailControl(ctx, workspaceID)
+	return w.repo.InvalidateMailControl(ctx, workspaceID, w.now())
 }
 
 // withoutGroups is the groups of skip plus every group that is not one of only: the groups left aside to

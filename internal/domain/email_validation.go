@@ -255,8 +255,11 @@ const (
 	// second check (state retry) due EmailValidationMailAskAgainAfter later, with its tries kept, and the fact that it
 	// was refused once is this code. EmailValidationReasonMSInvalidWaitingAgain and ...ConfirmedAgain are the
 	// waiting and the confirmed marker of that second round: a row with them is the second time "invalid" (and the
-	// confirmed one is the only one that is rejected). Every release (a stop, a pause, a start by hand, the end of a
-	// rest, a move to another lane) and every other answer of the second check forgets all three.
+	// confirmed one is the only one that is rejected). A first refusal that was confirmed stays true whatever happens
+	// afterwards: a stop, a pause, a start by hand and the end of a rest keep this code on the row (a second refusal that
+	// still waits for its confirmation is a second check again, with this code). Forgotten are only the answers that wait
+	// for their confirmation, a move to another lane (the browser decides there alone) and every other answer of the
+	// second check.
 	EmailValidationReasonMSInvalidOnce           = "ms_invalid_once"
 	EmailValidationReasonMSInvalidWaitingAgain   = "ms_invalid_waiting_again"
 	EmailValidationReasonMSInvalidConfirmedAgain = "ms_invalid_confirmed_again"
@@ -1508,9 +1511,10 @@ type EmailValidationRepository interface {
 	// SetMailControlWanted records that the made-up control is owed (a special answer came while it was not fresh), or no longer.
 	SetMailControlWanted(ctx context.Context, workspaceID string, wanted bool) error
 	// InvalidateMailControl makes a good control not fresh (a pause made it stale): it must be asked again before the
-	// special answer is read, and the "invalid" answers that wait for a good one are ordinary waiting rows again (one from
-	// before a pause is never confirmed after it). A distrust is left as it is.
-	InvalidateMailControl(ctx context.Context, workspaceID string) error
+	// special answer is read, and the "invalid" answers that wait for a good one are from before the pause and are never
+	// confirmed after it: a first refusal that waits is an ordinary waiting row again, a second one is a second check due at
+	// at (the first refusal that was confirmed is still remembered). A distrust is left as it is.
+	InvalidateMailControl(ctx context.Context, workspaceID string, at time.Time) error
 	// StopLane stops a lane (web or ms_mail) at once for a reason that is no count of checks without an
 	// answer, by the same rests (12, 24, 48 hours) as any stop; why says it in words for the status and the
 	// log. Stopped is false when the lane was stopped already.
@@ -1552,8 +1556,9 @@ type EmailValidationDailyTotal struct {
 type EmailValidationMailInvalid struct {
 	// Streak is how many are in a row now.
 	Streak int
-	// Released: this was the one that made six, none of them counts, and the lane rests until RestUntil (Stopped
-	// is false when it was stopped already).
+	// Released: the answer came in while the lane rests (a check that began before the stop): it waits for nothing, and
+	// RestUntil is when the rest is over. Stopped: this was the one that made six, none of them counts, and the lane
+	// rests until RestUntil.
 	Released  bool
 	Stopped   bool
 	RestUntil time.Time
