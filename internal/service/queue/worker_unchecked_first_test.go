@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -166,28 +167,49 @@ func TestEmailQueueWorker_UncheckedFirst_TheRefreshRunsEveryFiveMinutes(t *testi
 	l.round(t, workspace)
 }
 
+// uncheckedRepoLane is a lane over a sender domain with no record whose repository answers what a
+// process that restarts mid-day is told by message_history: the day's sends and the first emails
+// among them, and the count of the day.
+func uncheckedRepoLane(t *testing.T, history func() (map[string]domain.DomainSends, error), counts func() (map[string]int, error), rows ...*domain.EmailQueueEntry) (*throttleLane, *mocks.MockSenderDomainRepository) {
+	t.Helper()
+	l := newThrottleLane(t, batchOf(10), 0, rows...)
+	repo := mocks.NewMockSenderDomainRepository(gomock.NewController(t))
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, nil).AnyTimes()
+	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{}, nil).AnyTimes()
+	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string]domain.DomainSends, error) {
+			return history()
+		}).AnyTimes()
+	repo.EXPECT().SendCountsSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string]int, error) { return counts() }).AnyTimes()
+	l.w.SetSenderDomainRepo(repo)
+	l.w.now = l.clock.Now
+	return l, repo
+}
+
 func TestEmailQueueWorker_UncheckedFirst_ARestartKeepsTheDay(t *testing.T) {
-	// A domain with no record: the seed reads its day, the unchecked class among it. Two first emails
-	// were sent in the last day out of 100, and the share of 5% is five: three more may go.
+	// A domain with no record: the seed reads the first emails it sent today and the day's count. Two
+	// first emails were sent in the last day out of 100: floor(5% of 100) is five, so three more may go.
 	now := newFakeClock().Now()
-	sends := func(n int, age time.Duration) []time.Time {
+	sends := func(n int) []time.Time {
 		out := make([]time.Time, n)
 		for i := range out {
-			out[i] = now.Add(-age)
+			out[i] = now.Add(-time.Hour)
 		}
 		return out
-	}
-	history := func(*throttleLane) (map[string]domain.DomainSends, error) {
-		return map[string]domain.DomainSends{"news.example.com": {
-			ByGroup:        map[domain.DestinationGroup][]time.Time{domain.DestinationGroupOther: sends(100, time.Hour)},
-			UncheckedFirst: sends(2, time.Hour),
-		}}, nil
 	}
 	rows := make([]*domain.EmailQueueEntry, 6)
 	for i := range rows {
 		rows[i] = markedRow(numbered("m%d@example.net", 6)[i])
 	}
-	l := warmingLaneWithHistory(t, batchOf(10), nil, history, rows...)
+	l, _ := uncheckedRepoLane(t,
+		func() (map[string]domain.DomainSends, error) {
+			return map[string]domain.DomainSends{"news.example.com": {
+				ByGroup:        map[domain.DestinationGroup][]time.Time{domain.DestinationGroupOther: sends(100)},
+				UncheckedFirst: sends(2),
+			}}, nil
+		},
+		func() (map[string]int, error) { return map[string]int{"news.example.com": 100}, nil }, rows...)
 
 	l.round(t, capsWorkspace("news.example.com"))
 
@@ -195,11 +217,46 @@ func TestEmailQueueWorker_UncheckedFirst_ARestartKeepsTheDay(t *testing.T) {
 }
 
 func TestEmailQueueWorker_UncheckedFirst_ASeedThatCannotBeReadHoldsTheMarkedEmails(t *testing.T) {
-	failing := func(*throttleLane) (map[string]domain.DomainSends, error) { return nil, errors.New("down") }
 	rows := []*domain.EmailQueueEntry{markedRow("marked@example.net"), capsRow("plain@example.net", "news.example.com")}
-	l := warmingLaneWithHistory(t, batchOf(10), nil, failing, rows...)
+	l, _ := uncheckedRepoLane(t,
+		func() (map[string]domain.DomainSends, error) { return nil, errors.New("down") },
+		func() (map[string]int, error) { return map[string]int{}, nil }, rows...)
 
 	l.round(t, capsWorkspace("news.example.com"))
 
 	assert.Equal(t, []string{"plain@example.net"}, l.sent(), "the day's first emails cannot be counted: they wait, the checked mail goes on")
+}
+
+func TestEmailQueueWorker_UncheckedFirst_TheDayOfADomainWithNoCapIsReadOnceAMinute(t *testing.T) {
+	reads := 0
+	rows := make([]*domain.EmailQueueEntry, 4)
+	for i := range rows {
+		rows[i] = markedRow(numbered("m%d@example.net", 4)[i])
+	}
+	l, _ := uncheckedRepoLane(t,
+		func() (map[string]domain.DomainSends, error) { return map[string]domain.DomainSends{}, nil },
+		func() (map[string]int, error) { reads++; return map[string]int{"news.example.com": 1000}, nil }, rows...)
+	workspace := capsWorkspace("news.example.com")
+
+	l.round(t, workspace)
+	l.round(t, workspace)
+	assert.Equal(t, 1, reads, "read once for the first round and kept")
+	assert.Len(t, l.sent(), 4, "floor(5% of 1,000) is 50: all four go")
+
+	l.clock.Advance(2 * time.Minute)
+	l.round(t, workspace)
+	assert.Equal(t, 2, reads, "and read again when it is a minute old")
+}
+
+func TestEmailQueueWorker_UncheckedFirst_AWorkspaceWithNothingMarkedReadsNothingForIt(t *testing.T) {
+	// No expectation on SendTimesSince or SendCountsSince for the domain with no cap: a call fails the test.
+	l := newThrottleLane(t, batchOf(10), 0, capsRow("plain@example.net", "news.example.com"))
+	repo := mocks.NewMockSenderDomainRepository(gomock.NewController(t))
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, nil).AnyTimes()
+	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{}, nil).AnyTimes()
+	l.w.SetSenderDomainRepo(repo)
+
+	l.round(t, capsWorkspace("news.example.com"))
+
+	assert.Equal(t, []string{"plain@example.net"}, l.sent())
 }

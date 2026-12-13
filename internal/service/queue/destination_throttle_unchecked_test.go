@@ -51,15 +51,18 @@ func TestUncheckedRefs(t *testing.T) {
 		policy := uncheckedPolicy(t, now, map[string]int{"z.example.com": 480, "h.example.com": 480}, map[string]int{"z.example.com": 0, "h.example.com": 100})
 		assert.Equal(t, 0, policy.uncheckedRefs("z.example.com")[0].spec.limit)
 		assert.Equal(t, unlimitedBucket, policy.uncheckedRefs("h.example.com")[0].spec.limit)
+		free := uncheckedPolicy(t, now, nil, map[string]int{"free.example.com": 100})
+		assert.Equal(t, unlimitedBucket, free.uncheckedRefs("free.example.com")[0].spec.limit, "a domain with no cap and a share of 100: no limit, whatever it sent")
 	})
-	t.Run("a domain with no cap has a day that follows what it sent", func(t *testing.T) {
+	t.Run("a domain with no cap has a day of what it sent: floor(5% of it), at least one", func(t *testing.T) {
 		policy := uncheckedPolicy(t, now, nil, map[string]int{"free.example.com": 5})
 		refs := policy.uncheckedRefs("free.example.com")
 		require.Len(t, refs, 1)
-		require.NotNil(t, refs[0].share)
-		assert.Equal(t, 5.0, refs[0].share.pct)
-		_, counted := policy.counted["free.example.com"]
-		assert.True(t, counted, "every send of such a domain is counted in its own day")
+		assert.Equal(t, 1, refs[0].spec.limit, "nothing known of its day: the one send the share has at least")
+		policy.uncheckedBase["free.example.com"] = 1000
+		assert.Equal(t, 50, policy.uncheckedRefs("free.example.com")[0].spec.limit)
+		policy.uncheckedBase["free.example.com"] = 39
+		assert.Equal(t, 1, policy.uncheckedRefs("free.example.com")[0].spec.limit, "5% of 39 is under 2")
 	})
 	t.Run("a domain the policy does not know takes no place", func(t *testing.T) {
 		assert.Nil(t, uncheckedPolicy(t, now, nil, nil).uncheckedRefs("other.example.com"))
@@ -130,26 +133,6 @@ func TestDestinationThrottle_UncheckedClass(t *testing.T) {
 		clock.Advance(domain.SenderWarmupWindow + time.Second)
 		_, ok = th.ReserveFor("intg", "ws", policy, domain.DestinationGroupOther, "w.example.com", true, deadline(clock))
 		assert.True(t, ok)
-	})
-
-	t.Run("a domain with no cap: the day is what it sent, at least one send, and the share follows", func(t *testing.T) {
-		th, clock := clockedThrottle(0)
-		policy := uncheckedPolicy(t, clock.Now(), nil, map[string]int{"free.example.com": 5})
-		send := func(unchecked bool) bool {
-			slot, ok := th.ReserveFor("intg", "ws", policy, domain.DestinationGroupOther, "free.example.com", unchecked, deadline(clock))
-			if ok {
-				require.True(t, th.Handoff(t.Context(), slot))
-			}
-			return ok
-		}
-		assert.True(t, send(true), "nothing sent yet: at least one")
-		assert.False(t, send(true), "5% of one send is under one: still one in all")
-		for i := 0; i < 39; i++ {
-			require.True(t, send(false))
-		}
-		assert.Equal(t, 40, th.DomainSentToday("ws", "free.example.com"), "every send of the domain is counted in its own day")
-		assert.True(t, send(true), "floor(5% of 40) is two")
-		assert.False(t, send(true))
 	})
 
 	t.Run("the place of a send that is no longer of the class is given back, the others kept", func(t *testing.T) {

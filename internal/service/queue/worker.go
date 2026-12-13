@@ -304,9 +304,9 @@ type EmailQueueWorker struct {
 	// lastUncheckedRefresh is when each workspace's marks were last refreshed.
 	uncheckedMu          sync.Mutex
 	lastUncheckedRefresh map[string]time.Time
-	// uncheckedHeld are, per workspace, the sender domains with no cap whose class could not
-	// be started from the sends already made: their marked emails wait.
-	uncheckedHeld map[string]map[string]bool
+	// uncheckedBase is, per workspace and sender domain with no cap, what it sent in the last 24
+	// hours when it was last read: its day for the unchecked share.
+	uncheckedBase map[string]map[string]uncheckedBaseEntry
 
 	// reboundLogged is when each (workspace, From, integration) triple last had its move of
 	// queued rows to the integration that owns the From logged at Info: one line an hour says
@@ -697,22 +697,13 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		}
 		return true
 	}
-	// The unchecked share holds every sender domain, so the domains with no cap are started
-	// from their day too: the unchecked class and the domain's own count of its day (the day of a
-	// domain without a daily limit is what it sent in the last 24 hours).
 	var unseeded []string
 	for name := range caps {
 		if !fullySeeded(name) {
 			unseeded = append(unseeded, name)
 		}
 	}
-	for _, name := range uncappedSenderDomains(workspace, caps) {
-		if !fullySeeded(name) {
-			unseeded = append(unseeded, name)
-		}
-	}
 	if len(unseeded) == 0 {
-		w.setUncheckedHeld(workspace.ID, nil)
 		return caps, true
 	}
 	sort.Strings(unseeded)
@@ -728,20 +719,11 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		for name, limit := range caps {
 			held[name] = limit
 		}
-		// A capped domain is held whole; a domain with no cap sends, and its first emails to
-		// people without a good check wait for the day they have already made to be read.
-		waiting := map[string]bool{}
 		for _, name := range unseeded {
-			if _, capped := caps[name]; capped {
-				held[name] = 0
-			} else {
-				waiting[name] = true
-			}
+			held[name] = 0
 		}
-		w.setUncheckedHeld(workspace.ID, waiting)
 		return held, true
 	}
-	w.setUncheckedHeld(workspace.ID, nil)
 	for _, name := range unseeded {
 		// The day's sends, whichever group they went to, start the domain's day; the same
 		// sends in their classes (a send's class is its destination group) start each
@@ -759,52 +741,114 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 	return caps, true
 }
 
-// uncappedSenderDomains are the sender domains of the workspace's email integrations that have
-// no cap of their own (no record), in order: the ones whose day is what they sent in the last 24
-// hours.
-func uncappedSenderDomains(workspace *domain.Workspace, caps map[string]int) []string {
-	seen := map[string]struct{}{}
-	var names []string
-	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
-		for _, sender := range integration.EmailProvider.Senders {
-			name := domain.SenderDomainOfEmail(sender.Email)
-			if name == "" {
-				continue
-			}
-			if _, capped := caps[name]; capped {
-				continue
-			}
-			if _, done := seen[name]; done {
-				continue
-			}
-			seen[name] = struct{}{}
-			names = append(names, name)
+// uncheckedBaseTTL is how long what a sender domain with no cap sent in the last 24 hours, its
+// day for the unchecked share, is kept before it is read again.
+const uncheckedBaseTTL = time.Minute
+
+// uncheckedBaseEntry is one such number and when it was read.
+type uncheckedBaseEntry struct {
+	at time.Time
+	n  int
+}
+
+// readyUncheckedDomains gets the sender domains with no cap that have marked emails in hand ready for
+// the unchecked share: their class started from the sends already made (once for each, from
+// message_history), and their day, what they sent in the last 24 hours, read again when it is
+// older than uncheckedBaseTTL. Only domains with marked emails are asked about, so a workspace whose
+// domains all have a cap, or that has nothing marked waiting, reads nothing. The policy is told the
+// day of each, and the domains whose reads fail are held: their marked emails wait this round
+// rather than being counted from an empty day, and the checked mail goes on.
+func (w *EmailQueueWorker) readyUncheckedDomains(workspace *domain.Workspace, policy *destinationPolicy, names []string, pcts map[string]int) {
+	if len(names) == 0 || w.senderDomainRepo == nil {
+		return
+	}
+	held := map[string]bool{}
+	var unseeded []string
+	for _, name := range names {
+		if !w.destThrottle.ClassSeeded(workspace.ID, name, domain.ShareClassUncheckedFirst) {
+			unseeded = append(unseeded, name)
 		}
+	}
+	if len(unseeded) > 0 {
+		sends, err := w.senderDomainRepo.SendTimesSince(w.ctx, workspace.ID, unseeded, w.destThrottle.now().Add(-domain.SenderDomainCapWindow))
+		if err != nil {
+			if w.ctx.Err() == nil {
+				w.logger.WithFields(map[string]interface{}{
+					"workspace_id": workspace.ID,
+					"error":        err.Error(),
+				}).Error("Failed to read the first emails to people without a good check the sender domains already sent today: those emails wait this round")
+			}
+			for _, name := range unseeded {
+				held[name] = true
+			}
+		} else {
+			for _, name := range unseeded {
+				w.destThrottle.SeedDomainClasses(workspace.ID, name, []domain.ShareClass{domain.ShareClassUncheckedFirst},
+					map[domain.ShareClass][]time.Time{domain.ShareClassUncheckedFirst: sends[name].UncheckedFirst})
+			}
+		}
+	}
+
+	now := w.clock()
+	var stale []string
+	w.uncheckedMu.Lock()
+	for _, name := range names {
+		if entry, ok := w.uncheckedBase[workspace.ID][name]; !ok || now.Sub(entry.at) >= uncheckedBaseTTL {
+			stale = append(stale, name)
+		}
+	}
+	w.uncheckedMu.Unlock()
+	if len(stale) > 0 {
+		counts, err := w.senderDomainRepo.SendCountsSince(w.ctx, workspace.ID, stale, w.destThrottle.now().Add(-domain.SenderDomainCapWindow))
+		w.uncheckedMu.Lock()
+		if err == nil {
+			if w.uncheckedBase == nil {
+				w.uncheckedBase = make(map[string]map[string]uncheckedBaseEntry)
+			}
+			if w.uncheckedBase[workspace.ID] == nil {
+				w.uncheckedBase[workspace.ID] = make(map[string]uncheckedBaseEntry)
+			}
+			for _, name := range stale {
+				w.uncheckedBase[workspace.ID][name] = uncheckedBaseEntry{at: now, n: counts[name]}
+			}
+		} else {
+			for _, name := range stale {
+				// The last number read stands in; with none, the domain's emails wait.
+				if _, ok := w.uncheckedBase[workspace.ID][name]; !ok {
+					held[name] = true
+				}
+			}
+		}
+		w.uncheckedMu.Unlock()
+		if err != nil && w.ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
+				"workspace_id": workspace.ID,
+				"error":        err.Error(),
+			}).Warn("Failed to read what the sender domains sent in the last 24 hours: the last reading stands in")
+		}
+	}
+	w.uncheckedMu.Lock()
+	for _, name := range names {
+		policy.uncheckedBase[name] = w.uncheckedBase[workspace.ID][name].n
+	}
+	w.uncheckedMu.Unlock()
+	for _, name := range names {
+		policy.uncheckedShare(name, pcts[name], held[name])
+	}
+}
+
+// knownUncheckedDomains are the sender domains with no cap whose day was read before: the lane
+// refreshes their numbers, so that a domain whose full share left its marked emails out of the
+// fetch is looked at again when its day has grown.
+func (w *EmailQueueWorker) knownUncheckedDomains(workspaceID string) []string {
+	w.uncheckedMu.Lock()
+	defer w.uncheckedMu.Unlock()
+	names := make([]string, 0, len(w.uncheckedBase[workspaceID]))
+	for name := range w.uncheckedBase[workspaceID] {
+		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names
-}
-
-// setUncheckedHeld records the sender domains with no cap whose sends of the day could not be
-// read this round, so that their first emails to people without a good check wait.
-func (w *EmailQueueWorker) setUncheckedHeld(workspaceID string, held map[string]bool) {
-	w.uncheckedMu.Lock()
-	defer w.uncheckedMu.Unlock()
-	if len(held) == 0 {
-		delete(w.uncheckedHeld, workspaceID)
-		return
-	}
-	if w.uncheckedHeld == nil {
-		w.uncheckedHeld = make(map[string]map[string]bool)
-	}
-	w.uncheckedHeld[workspaceID] = held
-}
-
-// uncheckedHeldFor is what setUncheckedHeld last recorded for the workspace.
-func (w *EmailQueueWorker) uncheckedHeldFor(workspaceID string) map[string]bool {
-	w.uncheckedMu.Lock()
-	defer w.uncheckedMu.Unlock()
-	return w.uncheckedHeld[workspaceID]
 }
 
 // logUnreadable says, once an hour for a workspace, that its marketing waits because what
@@ -1123,15 +1167,29 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}
 	// The share of first emails to people without a good check, for every sender domain of the
-	// lane, warming or not: the domain's own percent, else the default.
-	held := w.uncheckedHeldFor(workspace.ID)
+	// lane, warming or not: the domain's own percent, else the default. The day of a domain with
+	// no cap, what it sent in the last 24 hours, is read when it has marked emails in hand (see
+	// readyUncheckedDomains); the ones read before are kept up to date.
+	pcts := map[string]int{}
 	for _, name := range laneSenderDomains(integration, domainCaps) {
 		pct := domain.UncheckedFirstSharePctDefault
 		if record, ok := domainRecords[name]; ok {
 			pct, _ = record.UncheckedShare()
 		}
-		policy.uncheckedShare(name, pct, held[name])
+		pcts[name] = pct
+		policy.uncheckedShare(name, pct, false)
 	}
+	ready := map[string]struct{}{}
+	var known []string
+	for _, name := range w.knownUncheckedDomains(workspace.ID) {
+		_, capped := domainCaps[name]
+		_, inLane := pcts[name]
+		if !capped && inLane {
+			known = append(known, name)
+			ready[name] = struct{}{}
+		}
+	}
+	w.readyUncheckedDomains(workspace, policy, known, pcts)
 	now := w.destThrottle.now()
 	roundEnd := now.Add(w.config.RoundWindow)
 	// The groups whose window is full for this round are left out of the fetch, and when every
@@ -1249,6 +1307,28 @@ passes:
 		full := map[domain.DestinationGroup]struct{}{}
 		fullSenders := map[string]struct{}{}
 		fullClassPairs := map[domain.FullClassPair]struct{}{}
+
+		// The sender domains with no cap that have marked emails in this fetch are made ready for the
+		// unchecked share before their emails are reserved.
+		var unready []string
+		for _, entry := range entries {
+			if !entry.UncheckedFirst {
+				continue
+			}
+			name := entrySenderDomain(&integration.EmailProvider, entry)
+			if _, capped := domainCaps[name]; capped || name == "" {
+				continue
+			}
+			if _, inLane := pcts[name]; !inLane {
+				continue
+			}
+			if _, done := ready[name]; !done {
+				ready[name] = struct{}{}
+				unready = append(unready, name)
+			}
+		}
+		sort.Strings(unready)
+		w.readyUncheckedDomains(workspace, policy, unready, pcts)
 
 		for _, entry := range entries {
 			if _, done := taken[entry.ID]; done {

@@ -101,21 +101,9 @@ type bucketSpec struct {
 type bucketRef struct {
 	key  string
 	spec bucketSpec
-	// share, when set, says the bucket's limit is a share of what the sender domain has sent in
-	// its day so far, read from the throttle's own count of the domain when the bucket is asked
-	// about (the day of a domain without a daily limit is what it sent in the last 24 hours):
-	// spec.limit is replaced by domain.ShareDayLimit of that count.
-	share *dayShare
 }
 
-// dayShare is the share of the sends of a domain's day, in percent.
-type dayShare struct {
-	domain string
-	pct    float64
-}
-
-// unlimitedBucket is the limit of a bucket that only counts: the sends of a domain without a
-// daily limit, and a class whose share is the whole day.
+// unlimitedBucket is the limit of a bucket that only counts: a class whose share is the whole day.
 const unlimitedBucket = 1 << 30
 
 // destinationPolicy is what an integration asks of its sends right now: the buckets they
@@ -156,10 +144,10 @@ type destinationPolicy struct {
 	// without a good check (domain.ShareClassUncheckedFirst). It holds every sender domain the
 	// round knows, warming or not, capped or not. A domain that is not in it takes no place in the class.
 	unchecked map[string]uncheckedShare
-	// counted holds the sender domains with no daily cap: every send of theirs is counted in the
-	// domain's own day bucket, with no limit, because the day of such a domain is what it sent in
-	// the last 24 hours and the unchecked share is a part of it.
-	counted map[string]struct{}
+	// uncheckedBase is, for a sender domain with no daily cap, what it sent in the last 24 hours:
+	// its day, which the unchecked share is a part of. Read by the worker when the domain has
+	// marked emails waiting, and kept for a minute.
+	uncheckedBase map[string]int
 }
 
 // uncheckedShare is a domain's share for first emails to people without a good check: the
@@ -207,7 +195,7 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 		providerShares: map[string]map[domain.DestinationGroup]int{},
 		slowdownGroups: map[domain.DestinationGroup]bucketSpec{},
 		unchecked:      map[string]uncheckedShare{},
-		counted:        map[string]struct{}{},
+		uncheckedBase:  map[string]int{},
 	}
 	if enabled {
 		base := bucketSpec{limit: throttle.MaxPerWindow, window: throttle.Window(), spread: throttle.SpreadRandomly}
@@ -259,29 +247,26 @@ func emptyDestinationPolicy() *destinationPolicy {
 		providerShares: map[string]map[domain.DestinationGroup]int{},
 		slowdownGroups: map[domain.DestinationGroup]bucketSpec{},
 		unchecked:      map[string]uncheckedShare{},
-		counted:        map[string]struct{}{},
+		uncheckedBase:  map[string]int{},
 	}
 }
 
 // uncheckedShare puts a sender domain's share for first emails to people without a good check
-// in the policy, as a percent: 0 is none at all, 100 and more no limit. A domain with no daily cap
-// is counted (every send of its own day), since the day of such a domain is what it sent.
+// in the policy, as a percent: 0 is none at all, 100 and more no limit.
 func (p *destinationPolicy) uncheckedShare(name string, pct int, held bool) {
 	if name == "" {
 		return
 	}
 	p.unchecked[name] = uncheckedShare{pct: float64(pct), held: held}
-	if _, capped := p.domains[name]; !capped {
-		p.counted[name] = struct{}{}
-	}
 }
 
 // uncheckedRefs are the buckets a first email to somebody without a good check draws from
 // beside its provider's: the share of the domain's day and, where the domain has a window of
 // its own (it is warming), the share of that window. The day is floor(share of the domain's
 // cap), at least 1 unless the share is 0, and the window ceil(share of its window limit). A
-// domain with no cap has no fixed day: its day is what it has sent in the last 24 hours, read
-// when the bucket is asked about. A share of 100 or more only counts. Nothing for a domain the
+// domain with no cap has no fixed day: its day is what it has sent in the last 24 hours
+// (uncheckedBase), unknown it is nothing, which still leaves the one send the share has at
+// least. A share of 100 or more only counts. Nothing for a domain the
 // policy does not know.
 func (p *destinationPolicy) uncheckedRefs(name string) []bucketRef {
 	share, ok := p.unchecked[name]
@@ -310,7 +295,7 @@ func (p *destinationPolicy) uncheckedRefs(name string) []bucketRef {
 	case capped:
 		day.spec.limit = shareFloor(dayCap.limit, pct)
 	default:
-		day.share = &dayShare{domain: name, pct: pct}
+		day.spec.limit = shareFloor(p.uncheckedBase[name], pct)
 	}
 	return append(refs, day)
 }
@@ -427,14 +412,9 @@ func (p *destinationPolicy) chain(group domain.DestinationGroup, senderDomain st
 
 // chainFor is chain for a send that may be a first email to somebody without a good check
 // (unchecked): it draws from the domain's share of the class beside its provider's, and both
-// must have room. Every send of a domain with no daily cap is counted in the domain's own day.
+// must have room.
 func (p *destinationPolicy) chainFor(group domain.DestinationGroup, senderDomain string, unchecked bool) []bucketRef {
 	refs := p.groupChain(group, senderDomain)
-	if senderDomain != "" {
-		if _, counted := p.counted[senderDomain]; counted {
-			refs = append(refs, bucketRef{key: senderDomainBucketPrefix + senderDomain, spec: bucketSpec{limit: unlimitedBucket, window: domain.SenderDomainCapWindow}})
-		}
-	}
 	if unchecked {
 		refs = append(refs, p.uncheckedRefs(senderDomain)...)
 	}
@@ -670,39 +650,11 @@ func (t *DestinationThrottle) earliestOfChainLocked(integrationID, domainScope s
 		if domainScopedKey(ref.key) {
 			id = destBucketID{domainScope, ref.key}
 		}
-		if at := t.earliestLocked(id, t.resolveLocked(domainScope, ref).spec, now); at.After(earliest) {
+		if at := t.earliestLocked(id, ref.spec, now); at.After(earliest) {
 			earliest = at
 		}
 	}
 	return earliest
-}
-
-// resolveLocked gives a bucket whose limit is a share of what its domain has sent today the
-// limit it has now: domain.ShareDayLimit of that count. Any other bucket is as it is. Callers
-// hold the mutex.
-func (t *DestinationThrottle) resolveLocked(domainScope string, ref bucketRef) bucketRef {
-	if ref.share == nil {
-		return ref
-	}
-	ref.spec.limit = domain.ShareDayLimit(t.sentTodayLocked(domainScope, ref.share.domain), ref.share.pct)
-	ref.share = nil
-	return ref
-}
-
-// sentTodayLocked is DomainSentToday for a caller that holds the mutex.
-func (t *DestinationThrottle) sentTodayLocked(domainScope, name string) int {
-	bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]
-	if !ok {
-		return 0
-	}
-	cutoff := t.now().Add(-retainedDomainHistory)
-	sent := 0
-	for _, slot := range bucket.slots {
-		if slot.sent && slot.at.After(cutoff) {
-			sent++
-		}
-	}
-	return sent
 }
 
 // Reserve takes the next place for a send to the group, from the domain senderDomain, if
@@ -744,14 +696,13 @@ func (t *DestinationThrottle) ReserveFor(integrationID, domainScope string, poli
 			bucket = &destBucket{}
 			t.buckets[id] = bucket
 		}
-		spec := t.resolveLocked(domainScope, ref).spec
 		reserved := destSlot{seq: t.seq, at: at}
-		if spec.spread {
-			reserved.gap = t.spreadGap(spec)
+		if ref.spec.spread {
+			reserved.gap = t.spreadGap(ref.spec)
 		}
 		bucket.slots = append(bucket.slots, reserved)
 		slot.ids = append(slot.ids, id)
-		slot.specs = append(slot.specs, spec)
+		slot.specs = append(slot.specs, ref.spec)
 	}
 	return slot, true
 }
@@ -1118,7 +1069,19 @@ func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *dest
 func (t *DestinationThrottle) DomainSentToday(domainScope, name string) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.sentTodayLocked(domainScope, name)
+
+	bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]
+	if !ok {
+		return 0
+	}
+	cutoff := t.now().Add(-retainedDomainHistory)
+	sent := 0
+	for _, slot := range bucket.slots {
+		if slot.sent && slot.at.After(cutoff) {
+			sent++
+		}
+	}
+	return sent
 }
 
 // RefusedBy tells which limit a send that Reserve refused ran into: the group's chain (the
