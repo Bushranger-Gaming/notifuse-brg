@@ -104,11 +104,16 @@ func TestMailServerSetting_ASaveRefusesWhatIsOutOfRangeAndNamesTheField(t *testi
 	assert.NoError(t, check(&EmailValidationMicrosoftMailServer{SpecialAnswerText: "ünïcode text — ten or more"}), "characters, not bytes")
 	assert.Error(t, check(&EmailValidationMicrosoftMailServer{SpecialAnswerText: strings.Repeat("é", 9)}), "nine characters of two bytes each are still nine")
 
-	err := check(&EmailValidationMicrosoftMailServer{Others: true})
+	// The pairing of others and special_answer_exists is judged by the whole Validate (on the
+	// values after a save's unnamed fields are kept), not by the raw request's ValidateForUpdate.
+	full := func(mail *EmailValidationMicrosoftMailServer) error {
+		return msBrowserSettings(mail).Validate("")
+	}
+	err := full(&EmailValidationMicrosoftMailServer{Others: true})
 	require.Error(t, err)
 	assert.Equal(t, "Reading Microsoft's special answer has to be on for this", err.Error())
-	assert.NoError(t, check(&EmailValidationMicrosoftMailServer{Others: true, SpecialAnswerExists: true}))
-	assert.NoError(t, check(&EmailValidationMicrosoftMailServer{Hotmail: true}), "hotmail needs no special answer")
+	assert.NoError(t, full(&EmailValidationMicrosoftMailServer{Others: true, SpecialAnswerExists: true}))
+	assert.NoError(t, full(&EmailValidationMicrosoftMailServer{Hotmail: true}), "hotmail needs no special answer")
 }
 
 func TestMailServerSetting_AnOutOfRangeValueThatIsStoredReadsAsTheDefaultNeverAsNoLimit(t *testing.T) {
@@ -152,6 +157,7 @@ func TestMailServerSetting_TheJSONShapeIsTheOneTheConsoleIsBuiltOn(t *testing.T)
 	raw := `{"hotmail":true,"others":true,"special_answer_exists":true,"special_answer_text":"belong to multiple regions","checks_per_minute":3}`
 	var got EmailValidationMicrosoftMailServer
 	require.NoError(t, json.Unmarshal([]byte(raw), &got))
+	got.fromJSON = mailServerJSONPresence{} // the shape only: the presence notes are not part of it
 	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, Others: true, SpecialAnswerExists: true, SpecialAnswerText: "belong to multiple regions", ChecksPerMinute: 3}, got)
 
 	out, err := json.Marshal(EmailValidationSettings{EndpointURL: "https://v.test", MicrosoftMailServer: &got})
@@ -175,8 +181,10 @@ func TestMailServerSetting_ASaveThatLeavesTheObjectOutKeepsTheStoredOne(t *testi
 	assert.NotSame(t, stored.MicrosoftMailServer, save.MicrosoftMailServer, "a copy, not the stored object")
 	assert.NoError(t, save.ValidateForUpdate())
 
-	// A value the save names is what is stored, "off" included: an empty object is a choice. The pace it leaves out is the stored one, like
-	// every other number (checks_per_minute no longer falls back to 2 when the object is named without it).
+	// A value a struct built in Go names is what is stored, "off" included: it names everything (a JSON
+	// empty object leaves the switches out and keeps the stored ones; see the switch tests). The pace it
+	// leaves out is the stored one, like every other number (checks_per_minute no longer falls back to 2
+	// when the object is named without it).
 	named := msBrowserSettings(&EmailValidationMicrosoftMailServer{})
 	named.KeepUnnamedFrom(stored)
 	assert.Equal(t, EmailValidationMicrosoftMailServer{ChecksPerMinute: 3}, *named.MicrosoftMailServer)

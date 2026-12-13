@@ -316,6 +316,7 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	set := `{"hotmail":true,"first_rest_hours":2,"longest_rest_hours":6,"second_try_hours":3,"ask_again_hours":24,"refusals_in_a_row":4,"control_every":10,"unconfirmed":"add_unchecked","checks_per_minute":2}`
 	var got EmailValidationMicrosoftMailServer
 	require.NoError(t, json.Unmarshal([]byte(set), &got))
+	got.fromJSON = mailServerJSONPresence{} // the shape only: the presence notes are not part of it
 	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, AskAgainHours: 24, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: "add_unchecked", ChecksPerMinute: 2}, got)
 	again, err := json.Marshal(got)
 	require.NoError(t, err)

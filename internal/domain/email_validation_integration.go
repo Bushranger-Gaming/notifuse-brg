@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
@@ -173,7 +175,9 @@ type EmailValidationSettings struct {
 	// AccessClientSecret is the decrypted secret. Never stored, and blanked by Redact before
 	// any API response.
 	AccessClientSecret string `json:"access_client_secret,omitempty"`
-	// Enabled switches the probe on. Off, verified uploads wait and nothing is inserted.
+	// Enabled switches the probe on. Off, verified uploads wait and nothing is inserted. A save
+	// that leaves it out (or sends null) keeps the stored switch on an update; on a create, or
+	// where nothing is stored, left out is off. False sent is a value and switches it off.
 	Enabled bool `json:"enabled"`
 	// PacePerMinute is the older pace of the whole box: it means nothing any more. Every start is limited by
 	// the groups' own paces and by MailLanePerMinute, which also sizes the day (DailyCapacity, 1,440 minutes
@@ -212,6 +216,54 @@ type EmailValidationSettings struct {
 	// MicrosoftMailServer says which Microsoft consumer domains are asked by Microsoft's mail server
 	// instead of the browser. Missing or empty: everything as before (see EmailValidationMicrosoftMailServer).
 	MicrosoftMailServer *EmailValidationMicrosoftMailServer `json:"microsoft_mail_server,omitempty"`
+
+	// fromJSON notes what the JSON that built the settings named, so a save can tell "left out"
+	// from false (a Go bool cannot). UnmarshalJSON alone writes it and no marshal reads it.
+	fromJSON settingsJSONPresence
+}
+
+// keyNamed says the JSON named the key with a value other than null: null counts as left out,
+// exactly as a missing key does (a serializer writing out an empty optional must not read as a
+// choice of false).
+func keyNamed(keys map[string]json.RawMessage, key string) bool {
+	raw, present := keys[key]
+	return present && !bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+// settingsJSONPresence is which of the switch-like keys the JSON that built the settings named.
+// A struct built in Go keeps the zero value, which says every field was named: what a Go caller
+// sets stands as set (Enabled: false means false), and only a JSON decode can leave a field out.
+type settingsJSONPresence struct {
+	decoded bool
+	enabled bool
+}
+
+// keepsEnabled says the JSON left "enabled" out (or sent null): a save keeps the stored switch.
+func (p settingsJSONPresence) keepsEnabled() bool { return p.decoded && !p.enabled }
+
+// EnabledSpecified reports whether the JSON that built the settings named "enabled" with a value
+// other than null; false means a save keeps the stored switch. A struct built in Go reports
+// true: it names everything.
+func (s *EmailValidationSettings) EnabledSpecified() bool {
+	return s == nil || !s.fromJSON.keepsEnabled()
+}
+
+// UnmarshalJSON decodes the settings and notes whether the body named "enabled": a save that
+// leaves it out keeps the stored switch (see KeepUnnamedFrom), as a create or a settings block
+// that is not there at all does not.
+func (s *EmailValidationSettings) UnmarshalJSON(data []byte) error {
+	type plain EmailValidationSettings // sheds this method, so the decode does not recurse
+	in := plain(*s)
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+	*s = EmailValidationSettings(in)
+	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled")}
+	return nil
 }
 
 // The bounds and defaults of the mail-server way for Microsoft (setting microsoft_mail_server).
@@ -272,15 +324,19 @@ const (
 // browser to Microsoft's own mail server (13 Dec 2026). Both ways are off by default; with both off
 // nothing changes. The shape is the one the console is built against.
 type EmailValidationMicrosoftMailServer struct {
-	// Hotmail: hotmail.com is asked by its mail server.
+	// Hotmail: hotmail.com is asked by its mail server. A save that leaves it out (or sends null)
+	// keeps the stored switch; false switches it off.
 	Hotmail bool `json:"hotmail"`
 	// Others: every other Microsoft consumer domain too (outlook.com, live, msn, the country versions,
 	// hotmail.com.au included). It makes no sense without SpecialAnswerExists: Microsoft's mail server
-	// answers a real person at those domains with its special answer.
+	// answers a real person at those domains with its special answer. A save that leaves it out (or
+	// sends null) keeps the stored switch; false switches it off.
 	Others bool `json:"others"`
-	// SpecialAnswerExists: the special answer means the mailbox exists.
+	// SpecialAnswerExists: the special answer means the mailbox exists. A save that leaves it out
+	// (or sends null) keeps the stored switch; false switches it off.
 	SpecialAnswerExists bool `json:"special_answer_exists"`
-	// SpecialAnswerText is the words that make an answer the special one ("" is the default).
+	// SpecialAnswerText is the words that make an answer the special one. A save that leaves it out
+	// (or sends null) keeps the stored text; "" is the standard text.
 	SpecialAnswerText string `json:"special_answer_text"`
 	// ChecksPerMinute is the pace of the mail-server way, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored.
 	ChecksPerMinute int `json:"checks_per_minute"`
@@ -312,6 +368,77 @@ type EmailValidationMicrosoftMailServer struct {
 	// it (a save sets it; what a request carries is ignored): a distrust of the special answer older
 	// than this is over (an owner switched the setting off and on again).
 	SpecialAnswerOnSince *time.Time `json:"special_answer_on_since,omitempty"`
+
+	// fromJSON notes what the JSON that built the object named, so a save can tell "left out" from
+	// false (a Go bool cannot). UnmarshalJSON alone writes it and no marshal reads it.
+	fromJSON mailServerJSONPresence
+}
+
+// mailServerJSONPresence is which of the switch-like keys the JSON that built the object named.
+// A struct built in Go keeps the zero value, which says every field was named: what a Go caller
+// sets stands as set (Hotmail: false means false), and only a JSON decode can leave a field out.
+type mailServerJSONPresence struct {
+	decoded             bool
+	hotmail             bool
+	others              bool
+	specialAnswerExists bool
+	specialAnswerText   bool
+}
+
+// keepsHotmail (and its kind) says the JSON left the field out (or sent null): a save keeps the
+// stored value.
+func (p mailServerJSONPresence) keepsHotmail() bool { return p.decoded && !p.hotmail }
+
+func (p mailServerJSONPresence) keepsOthers() bool { return p.decoded && !p.others }
+
+func (p mailServerJSONPresence) keepsSpecialAnswerExists() bool {
+	return p.decoded && !p.specialAnswerExists
+}
+
+func (p mailServerJSONPresence) keepsSpecialAnswerText() bool {
+	return p.decoded && !p.specialAnswerText
+}
+
+// HotmailSpecified (and its kind) reports whether the JSON that built the object named the field
+// with a value other than null; false means a save keeps the stored value. A struct built in Go
+// reports true: it names everything.
+func (m *EmailValidationMicrosoftMailServer) HotmailSpecified() bool {
+	return m == nil || !m.fromJSON.keepsHotmail()
+}
+
+func (m *EmailValidationMicrosoftMailServer) OthersSpecified() bool {
+	return m == nil || !m.fromJSON.keepsOthers()
+}
+
+func (m *EmailValidationMicrosoftMailServer) SpecialAnswerExistsSpecified() bool {
+	return m == nil || !m.fromJSON.keepsSpecialAnswerExists()
+}
+
+func (m *EmailValidationMicrosoftMailServer) SpecialAnswerTextSpecified() bool {
+	return m == nil || !m.fromJSON.keepsSpecialAnswerText()
+}
+
+// UnmarshalJSON decodes the object and notes which of the switches and the text the body named:
+// a save that leaves one out keeps the stored value (see KeepUnnamedFrom).
+func (m *EmailValidationMicrosoftMailServer) UnmarshalJSON(data []byte) error {
+	type plain EmailValidationMicrosoftMailServer // sheds this method, so the decode does not recurse
+	in := plain(*m)
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+	*m = EmailValidationMicrosoftMailServer(in)
+	m.fromJSON = mailServerJSONPresence{
+		decoded:             true,
+		hotmail:             keyNamed(keys, "hotmail"),
+		others:              keyNamed(keys, "others"),
+		specialAnswerExists: keyNamed(keys, "special_answer_exists"),
+		specialAnswerText:   keyNamed(keys, "special_answer_text"),
+	}
+	return nil
 }
 
 // ChecksPerMinuteOf is the pace in force: 1 to 4 as set, else 2. A value out of range that is stored
@@ -443,7 +570,16 @@ func (m *EmailValidationMicrosoftMailServer) validate() error {
 	} else {
 		m.SpecialAnswerText = ""
 	}
-	if m.Others && !m.SpecialAnswerExists {
+	return nil
+}
+
+// validatePairing refuses "others" without the reading of the special answer. It is judged on
+// the values AFTER the fields a save does not name are kept (KeepUnnamedFrom): a save that names
+// others while the stored special_answer_exists is on, and one that names special_answer_exists
+// false while others is stored on, are both refused here — but only once the settings are whole,
+// which is why ValidateForUpdate, the raw request's check, does not run it.
+func (m *EmailValidationMicrosoftMailServer) validatePairing() error {
+	if m != nil && m.Others && !m.SpecialAnswerExists {
 		return fmt.Errorf("%s", EmailValidationOthersNeedSpecialMessage)
 	}
 	return nil
@@ -809,18 +945,26 @@ func (s *EmailValidationSettings) UnknownPagePolicyOf(group string) string {
 
 // KeepUnnamedFrom carries over from the stored settings what a save does not name: the settings per
 // provider group, field by field, the limits of the Microsoft stop, the probe's IP, the control
-// inbox, the pace, the wait before the retry and the two options of the rules. A screen or a script that knows only some of the settings
+// inbox, the pace, the wait before the retry, the two options of the rules, the on/off switch and
+// the mail-server way's switches and text. A screen or a script that knows only some of the settings
 // must not reset the others by saving: Microsoft would fall back to "off" and its people would be
 // added as not checked without anybody having chosen that. A value the save names, a default
 // included, is what is saved. Of mail_lane_per_minute and the mail-server way's numbers (checks_per_minute too, when the save
 // names the object) only exactly 0 (or missing) means "left out"; every other value, a stored one a save carries over
 // included, goes on to the validation as sent, so one out of range refuses the save naming the
 // field. A number only STORED out of range (a row edited by hand) that the save does not name is carried over
-// as it reads, 0, its default: it must not make the save of something else fail. The on/off switch, the endpoint and the daily cap are the caller's
-// own: 0 is a real daily cap (none).
+// as it reads, 0, its default: it must not make the save of something else fail. The switches (the
+// on/off switch, hotmail, others, special_answer_exists) and the special answer's text are told
+// apart the same way only when the save came out of a JSON body, which notes what it named: left
+// out (null is the same) keeps the stored value, and false or "" sent is a value that is saved as
+// sent. A struct built in Go names everything, so a Go caller's Enabled: false or Hotmail: false
+// stands as set. The endpoint and the daily cap are the caller's own: 0 is a real daily cap (none).
 func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSettings) {
 	if s == nil || stored == nil {
 		return
+	}
+	if s.fromJSON.keepsEnabled() {
+		s.Enabled = stored.Enabled
 	}
 	if s.PacePerMinute == 0 {
 		s.PacePerMinute = stored.PacePerMinute
@@ -874,6 +1018,12 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		if kept.Unconfirmed != EmailValidationUnconfirmedAddUnchecked {
 			kept.Unconfirmed = ""
 		}
+		// The switches and the text read as they read, as the numbers do: a stored "others" without the special
+		// answer (a row edited by hand) reads as off, and a stored text out of range reads as the default.
+		kept.Others = kept.Others && kept.SpecialAnswerExists
+		if kept.SpecialAnswerText != "" {
+			kept.SpecialAnswerText = kept.SpecialAnswerTextOf()
+		}
 		now := s.MicrosoftMailServer
 		if now.ChecksPerMinute == 0 {
 			now.ChecksPerMinute = kept.ChecksPerMinute
@@ -898,6 +1048,21 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		}
 		if now.Unconfirmed == "" {
 			now.Unconfirmed = kept.Unconfirmed
+		}
+		// A JSON body that names the object but leaves a switch or the text out keeps the stored one,
+		// as it keeps the numbers; false and "" sent are values that are saved as sent. A struct built
+		// in Go names everything, so its values stand as set.
+		if now.fromJSON.keepsHotmail() {
+			now.Hotmail = kept.Hotmail
+		}
+		if now.fromJSON.keepsOthers() {
+			now.Others = kept.Others
+		}
+		if now.fromJSON.keepsSpecialAnswerExists() {
+			now.SpecialAnswerExists = kept.SpecialAnswerExists
+		}
+		if now.fromJSON.keepsSpecialAnswerText() {
+			now.SpecialAnswerText = kept.SpecialAnswerText
 		}
 	}
 	for group, old := range stored.Groups {
@@ -1232,13 +1397,31 @@ func (s *EmailValidationSettings) validateShape() error {
 
 // ValidateForUpdate checks an update request's settings before the stored secret is put back:
 // a blank secret there means "keep the stored one", so the id/secret pairing is not judged yet.
+// Neither is the pairing of others and special_answer_exists: that one is judged on the values
+// after the fields the body does not name are kept (see validatePairing), by ValidateMerged and
+// by the Validate the service runs on the merged settings.
 func (s *EmailValidationSettings) ValidateForUpdate() error {
 	return s.validateShape()
+}
+
+// ValidateMerged judges the settings as a whole once the fields a save does not name have been
+// kept: their shape and the pairing of others and special_answer_exists, without the passphrase.
+// The secret's own pairing and its encryption stay with Validate, which the service runs once
+// the stored secret is back in place; a refusal here is the person's to fix, so it reaches them
+// as a 400 with its sentence, and nothing is written.
+func (s *EmailValidationSettings) ValidateMerged() error {
+	if err := s.validateShape(); err != nil {
+		return err
+	}
+	return s.MicrosoftMailServer.validatePairing()
 }
 
 // Validate checks the settings and encrypts the secret, as every integration's Validate does.
 func (s *EmailValidationSettings) Validate(passphrase string) error {
 	if err := s.validateShape(); err != nil {
+		return err
+	}
+	if err := s.MicrosoftMailServer.validatePairing(); err != nil {
 		return err
 	}
 	hasSecret := s.AccessClientSecret != "" || s.EncryptedAccessClientSecret != ""

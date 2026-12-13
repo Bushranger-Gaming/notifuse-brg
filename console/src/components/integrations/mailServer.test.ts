@@ -132,15 +132,23 @@ describe('what a save refuses', () => {
     expect(mailServerError({ ...off, others: true, text: 'a'.repeat(9) })).toBe('text')
   })
 
-  it('lets a stored text outside the bounds stop nothing until it or the part is changed', () => {
+  it('lets a stored text outside the bounds stop nothing while the text stays and the special switch stays on', () => {
     const stored = { others: true, special_answer_exists: true, special_answer_text: 'abc' }
     // Shown as it is stored, and a save with nothing touched sends nothing of the part.
     expect(mailServerError(readMailServer(stored), stored)).toBeNull()
     // The text changed: the bounds apply.
     expect(mailServerError({ ...readMailServer(stored), text: 'ab' }, stored)).toBe('text')
     expect(mailServerError({ ...readMailServer(stored), text: 'a'.repeat(201) }, stored)).toBe('text')
-    // The part changed elsewhere: the save would send the stored text, and the server refuses a set text outside the bounds.
-    expect(mailServerError({ ...readMailServer(stored), hotmail: true }, stored)).toBe('text')
+    // The part changed elsewhere: the text is not sent, so it stops nothing.
+    expect(mailServerError({ ...readMailServer(stored), hotmail: true }, stored)).toBeNull()
+    expect(mailServerError({ ...readMailServer(stored), checksPerMinute: 3 }, stored)).toBeNull()
+    // The special switch being switched on sets the text, and the server refuses one outside the bounds.
+    const half = { special_answer_text: 'abc' }
+    expect(mailServerError({ ...readMailServer(half), others: true }, half)).toBe('text')
+    expect(mailServerError({ ...readMailServer(half), others: true, text: 'long enough text' }, half)).toBeNull()
+    expect(mailServerError({ ...readMailServer(half), hotmail: true }, half)).toBeNull()
+    // Switched off, the text is not shown: nothing is refused.
+    expect(mailServerError({ ...readMailServer(stored), others: false, text: 'ab' }, stored)).toBeNull()
     // A stored text with spaces around it goes on the wire trimmed: still nothing sent, still nothing stopped.
     const spaced = { others: true, special_answer_exists: true, special_answer_text: ' abc ' }
     expect(mailServerError(readMailServer(spaced), spaced)).toBeNull()
@@ -199,56 +207,69 @@ describe('what a save sends', () => {
     expect(mailServerToSave(spaced, readMailServer(spaced))).toBeUndefined()
   })
 
-  it('sends the whole object when the hotmail switch changed', () => {
-    expect(mailServerToSave(undefined, { ...off, hotmail: true })).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2
-    })
+  it('sends the hotmail switch alone when only it changed, on and off', () => {
+    expect(mailServerToSave(undefined, { ...off, hotmail: true })).toEqual({ hotmail: true })
+    const stored = { hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'abc', checks_per_minute: 3 }
+    // false is a change like any other: it is sent, not dropped.
+    expect(mailServerToSave(stored, { ...readMailServer(stored), hotmail: false })).toEqual({ hotmail: false })
   })
 
-  it('sets others and special_answer_exists together, and clears both together', () => {
-    expect(mailServerToSave(undefined, { ...off, others: true })).toMatchObject({ others: true, special_answer_exists: true })
+  it('sends others and special_answer_exists together, and only when the special switch changed', () => {
+    expect(mailServerToSave(undefined, { ...off, others: true })).toEqual({ others: true, special_answer_exists: true })
     const stored = { others: true, special_answer_exists: true }
-    expect(mailServerToSave(stored, { ...off })).toMatchObject({ others: false, special_answer_exists: false })
+    expect(mailServerToSave(stored, { ...off })).toEqual({ others: false, special_answer_exists: false })
+    // The other switch alone leaves both out.
+    expect(mailServerToSave(stored, { ...readMailServer(stored), hotmail: true })).toEqual({ hotmail: true })
   })
 
-  it('sends a stored half state as both false once something else is saved, as the form showed it', () => {
-    expect(mailServerToSave({ others: true }, { ...off, hotmail: true })).toMatchObject({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false
-    })
+  it('sends both for a stored half state when the special switch is switched on, as the form showed it off', () => {
+    expect(mailServerToSave({ others: true }, { ...off, others: true })).toEqual({ others: true, special_answer_exists: true })
+    // Something else saved: the half state is not touched.
+    expect(mailServerToSave({ others: true }, { ...off, hotmail: true })).toEqual({ hotmail: true })
   })
 
-  it('sends a changed number and a changed text, the text trimmed and empty as an empty string', () => {
+  it('sends the checks a minute alone when only the number changed', () => {
+    const stored = { hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'abc', checks_per_minute: 3 }
+    expect(mailServerToSave(stored, { ...readMailServer(stored), checksPerMinute: 4 })).toEqual({ checks_per_minute: 4 })
+    // Back to the default 2 is a change from 3.
+    expect(mailServerToSave(stored, { ...readMailServer(stored), checksPerMinute: 2 })).toEqual({ checks_per_minute: 2 })
+  })
+
+  it('sends the text alone when only the trimmed text changed: trimmed, and empty as an empty string', () => {
     const stored = { others: true, special_answer_exists: true, special_answer_text: 'abc', checks_per_minute: 3 }
     const form = readMailServer(stored)
-    expect(mailServerToSave(stored, { ...form, checksPerMinute: 4 })).toMatchObject({ checks_per_minute: 4, special_answer_text: 'abc' })
-    expect(mailServerToSave(stored, { ...form, text: '  new words  ' })).toMatchObject({ special_answer_text: 'new words' })
-    expect(mailServerToSave(stored, { ...form, text: '   ' })).toMatchObject({ special_answer_text: '' })
+    expect(mailServerToSave(stored, { ...form, text: '  new words  ' })).toEqual({ special_answer_text: 'new words' })
+    expect(mailServerToSave(stored, { ...form, text: '   ' })).toEqual({ special_answer_text: '' })
+    // Spaces around the same text are no change.
+    expect(mailServerToSave(stored, { ...form, text: '  abc ' })).toBeUndefined()
+  })
+
+  it('sends the text with the two when the special switch is switched on and the text typed', () => {
+    expect(mailServerToSave(undefined, { ...off, others: true, text: 'some own words' })).toEqual({
+      others: true,
+      special_answer_exists: true,
+      special_answer_text: 'some own words'
+    })
   })
 
   it('takes an emptied number as the stored one, or 2', () => {
     expect(mailServerToSave({ hotmail: true, checks_per_minute: 3 }, { ...off, hotmail: true, checksPerMinute: null })).toBeUndefined()
-    expect(mailServerToSave(undefined, { ...off, hotmail: true, checksPerMinute: null })).toMatchObject({ checks_per_minute: 2 })
+    // Nothing stored: 2 is what it reads as, so the emptied number is no change.
+    expect(mailServerToSave(undefined, { ...off, hotmail: true, checksPerMinute: null })).toEqual({ hotmail: true })
   })
 
-  it('keeps what is not shown as it is stored: the number with both switches off, the text with the special switch off', () => {
+  it('does not send what is not shown: the number with both switches off, the text with the special switch off', () => {
     const stored = { hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'abc', checks_per_minute: 3 }
     // Everything off: typed number and text are not shown and not sent.
     expect(mailServerToSave(stored, { ...off, hotmail: false, others: false, checksPerMinute: 1, text: 'zzz' })).toEqual({
       hotmail: false,
       others: false,
-      special_answer_exists: false,
-      special_answer_text: 'abc',
-      checks_per_minute: 3
+      special_answer_exists: false
     })
     // Only hotmail on: the number counts, the text does not.
-    expect(mailServerToSave(stored, { ...off, hotmail: true, others: false, checksPerMinute: 1, text: 'zzz' })).toMatchObject({
-      special_answer_text: 'abc',
+    expect(mailServerToSave(stored, { ...off, hotmail: true, others: false, checksPerMinute: 1, text: 'zzz' })).toEqual({
+      others: false,
+      special_answer_exists: false,
       checks_per_minute: 1
     })
   })
@@ -392,13 +413,8 @@ describe('the time before a person is asked again', () => {
     expect(mailServerError({ ...on, askAgain: 48 })).toBeNull()
   })
 
-  it('goes with the five when it is the one that changed, by its own name', () => {
+  it('goes alone when it is the one that changed, by its own name', () => {
     expect(mailServerToSave({ hotmail: true }, { ...readMailServer({ hotmail: true }), askAgain: 14 })).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2,
       ask_again_hours: 14
     })
   })
@@ -428,28 +444,21 @@ describe('the rest group: what a save sends', () => {
     ]) {
       expect(mailServerToSave(stored, { ...readMailServer(stored) })).toBeUndefined()
     }
-    // A switch changed: the five go, none of the seven.
+    // A switch changed: it goes alone, none of the seven.
     const sent = mailServerToSave({ first_rest_hours: 24 }, { ...readMailServer({ first_rest_hours: 24 }), hotmail: true })
-    expect(sent).toEqual({ hotmail: true, others: false, special_answer_exists: false, special_answer_text: '', checks_per_minute: 2 })
+    expect(sent).toEqual({ hotmail: true })
   })
 
-  it.each(REST_FIELDS)('sends the five whole plus %s alone when only that one changed', (field) => {
+  it.each(REST_FIELDS)('sends %s alone when only that one changed, and nothing with both switches off', (field) => {
     const stored = undefined
     const value = field === 'longestRest' ? 60 : REST_DEFAULTS[field] + 1
-    expect(mailServerToSave(stored, { ...on, [field]: value })).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2,
-      [WIRE[field]]: value
-    })
+    expect(mailServerToSave(stored, { ...off, [field]: value })).toBeUndefined()
+    expect(mailServerToSave({ hotmail: true }, { ...on, [field]: value })).toEqual({ [WIRE[field]]: value })
   })
 
-  it('sends the five whole plus the unconfirmed choice when only it changed', () => {
+  it('sends the unconfirmed choice alone when only it changed', () => {
     const stored = { hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'abc', checks_per_minute: 3 }
     expect(mailServerToSave(stored, { ...readMailServer(stored), unconfirmed: 'add_unchecked' })).toEqual({
-      ...stored,
       unconfirmed: 'add_unchecked'
     })
   })
@@ -457,11 +466,6 @@ describe('the rest group: what a save sends', () => {
   it('sends only the ones that changed when two did', () => {
     const stored = { hotmail: true, second_try_hours: 24 }
     expect(mailServerToSave(stored, { ...readMailServer(stored), refusals: 10, controlEvery: 100 })).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2,
       refusals_in_a_row: 10,
       control_every: 100
     })
@@ -484,13 +488,7 @@ describe('the rest group: what a save sends', () => {
   it('sends none of the seven with both switches off, and never a number outside its range', () => {
     const stored = { hotmail: true, first_rest_hours: 24 }
     const typed = { ...readMailServer(stored), firstRest: 30, unconfirmed: 'add_unchecked' as const }
-    expect(mailServerToSave(stored, { ...typed, hotmail: false })).toEqual({
-      hotmail: false,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2
-    })
+    expect(mailServerToSave(stored, { ...typed, hotmail: false })).toEqual({ hotmail: false })
     expect(mailServerToSave(stored, { ...readMailServer(stored), firstRest: 99 })).toBeUndefined()
     // The longest rest is held against the first rest in the form.
     expect(mailServerToSave(stored, { ...readMailServer(stored), longestRest: 20 })).toBeUndefined()

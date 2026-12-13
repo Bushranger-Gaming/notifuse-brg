@@ -2895,6 +2895,15 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 				// The kept old value of v55: Yahoo reads as off everywhere now.
 				g.Method = domain.EmailValidationMethodOff
 			}
+			// The merged settings are judged as a whole before anything is written. What this
+			// refuses — a switch this save names against the one it keeps, a rest the keeping
+			// has made longer than the longest — is the person's to fix, so it goes back as a
+			// 400 with its sentence, not the 500 a plain error from the later Validate became.
+			// That Validate stays: it also judges the secret, once the stored one is back below.
+			if err := updatedIntegration.EmailValidationSettings.ValidateMerged(); err != nil {
+				s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).WithField("error", err.Error()).Warn("Email validation update refused: the merged settings do not hold together")
+				return domain.NewValidationError(err.Error())
+			}
 			// Clearing the client id too is how a probe is moved off Cloudflare Access: the old
 			// secret then goes with it.
 			if req.EmailValidationSettings.AccessClientSecret == "" &&
