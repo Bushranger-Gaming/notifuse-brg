@@ -69,7 +69,7 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		}
 		text += statement + "\n"
 		if !strings.HasPrefix(statement, "DO ") {
-			assert.Regexp(t, `^ALTER TABLE email_validation_(pace_starts|lane_checks|rows) ADD COLUMN IF NOT EXISTS `, statement, "safe to run twice")
+			assert.Regexp(t, `^(ALTER TABLE email_validation_(pace_starts|lane_checks|rows) ADD COLUMN IF NOT EXISTS |CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers )`, statement, "safe to run twice")
 		}
 	}
 	for _, want := range []string{
@@ -79,6 +79,7 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		"email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER",
 		"CHECK (id >= 1)",
 		"pg_get_constraintdef(oid)",
+		"idx_email_validation_rows_mail_markers ON email_validation_rows (server, id)",
 	} {
 		assert.Contains(t, text, want)
 	}
@@ -103,6 +104,7 @@ func TestV64Migration_LeavesV62WithItsOwnColumns(t *testing.T) {
 func asV62(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, statement := range []string{
+		`DROP INDEX IF EXISTS idx_email_validation_rows_mail_markers`,
 		`ALTER TABLE email_validation_pace_starts DROP COLUMN server`,
 		`ALTER TABLE email_validation_lane_checks DROP COLUMN server`,
 		`ALTER TABLE email_validation_rows DROP COLUMN server`,
@@ -206,6 +208,9 @@ func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
 	for _, c := range [][2]string{{"email_validation_pace_starts", "server"}, {"email_validation_lane_checks", "server"}, {"email_validation_rows", "server"}, {"email_validation_rows", "first_server"}} {
 		assert.Equal(t, columnShape(t, fresh, c[0], c[1]), columnShape(t, db, c[0], c[1]), c[0]+"."+c[1])
 	}
+	var markerIndexes int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_email_validation_rows_mail_markers'`).Scan(&markerIndexes))
+	assert.Equal(t, 1, markerIndexes, "the one index that EXPLAIN on 100,000 rows asked for")
 	assert.Equal(t, before, snapshot(), "row 1 and every row are as they were")
 	assert.Equal(t, rowsFile, relfilenode(t, db, "email_validation_rows"), "no rewrite of the rows")
 	assert.Equal(t, pacesFile, relfilenode(t, db, "email_validation_pace_starts"))

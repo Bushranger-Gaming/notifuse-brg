@@ -92,14 +92,23 @@ func TestMigrationFiles_MatchTheRegistry(t *testing.T) {
 	assert.Len(t, GetRegisteredMigrations(), len(fromFiles), "every migration file registers itself")
 }
 
+// reservedByAnotherBranch are the versions a branch that is not merged here yet will take: this branch skips them on purpose (it has to take the next
+// free one above, or the two would collide when merged). Empty them as the branches land: a number listed here that a file claims is refused.
+var reservedByAnotherBranch = map[float64]bool{63: true}
+
 // A gap in the numbers is a migration someone meant to ship and did not, or a number skipped to
-// avoid a collision instead of taking the next free one.
+// avoid a collision instead of taking the next free one. The one gap that is allowed is a version another branch has reserved.
 func TestMigrationFiles_VersionsAreContiguous(t *testing.T) {
 	registered := GetRegisteredMigrations()
 	require.NotEmpty(t, registered)
-	first := registered[0].GetMajorVersion()
-	for i, migration := range registered {
-		assert.Equal(t, first+float64(i), migration.GetMajorVersion(), fmt.Sprintf("the migration after %v", first+float64(i)-1))
+	expected := registered[0].GetMajorVersion()
+	for _, migration := range registered {
+		for reservedByAnotherBranch[expected] {
+			expected++
+		}
+		assert.Equal(t, expected, migration.GetMajorVersion(), fmt.Sprintf("the migration after %v", expected-1))
+		assert.False(t, reservedByAnotherBranch[migration.GetMajorVersion()], "version %v is reserved by another branch", migration.GetMajorVersion())
+		expected = migration.GetMajorVersion() + 1
 	}
 }
 
