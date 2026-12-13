@@ -507,6 +507,10 @@ export const PERMISSION_DESCRIPTORS: Record<
           action: msg`Read one broadcast's full configuration`,
         },
         {
+          endpoint: "/api/broadcasts.recipients",
+          action: msg`Count the people a broadcast goes to`,
+        },
+        {
           endpoint: "/api/broadcasts.getTestResults",
           action: msg`Read A/B test results for a broadcast`,
         },

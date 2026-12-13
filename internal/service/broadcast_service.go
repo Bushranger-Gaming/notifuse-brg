@@ -379,6 +379,17 @@ func (s *BroadcastService) GetBroadcast(ctx context.Context, workspaceID, broadc
 	return broadcast, nil
 }
 
+// CountRecipients answers how many people the broadcast's audience holds now: the same people the
+// send pages through. People join and leave the list until the broadcast starts, and a blocked address
+// is only left out when its email is made, so the send may reach fewer.
+func (s *BroadcastService) CountRecipients(ctx context.Context, workspaceID, broadcastID string) (int, error) {
+	broadcast, err := s.GetBroadcast(ctx, workspaceID, broadcastID)
+	if err != nil {
+		return 0, err
+	}
+	return s.contactRepo.CountContactsForBroadcast(ctx, workspaceID, broadcast.Audience)
+}
+
 // UpdateBroadcast updates an existing broadcast
 func (s *BroadcastService) UpdateBroadcast(ctx context.Context, request *domain.UpdateBroadcastRequest) (*domain.Broadcast, error) {
 	// Authenticate user for workspace

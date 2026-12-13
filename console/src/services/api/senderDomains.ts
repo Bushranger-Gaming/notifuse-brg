@@ -172,6 +172,11 @@ export interface SenderDomainView {
   hard_bounce_rate_today?: number
   binding_limit?: string
   binding_limit_text?: string
+  /**
+   * The number those words name: about how many emails the domain sends in a day. 0 while it sends
+   * nothing; absent when no limit holds it, and from an older server.
+   */
+  pace_per_day?: number
   /** The last 14 days, newest first. */
   history?: SenderHistoryDay[]
   /** What the domain sent on the current sending day. */

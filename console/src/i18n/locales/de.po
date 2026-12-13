@@ -1732,8 +1732,170 @@ msgstr "Der Versandtag beginnt um {0}, egal wie die Pause ist"
 msgid "These do something else"
 msgstr "Diese machen etwas anderes"
 
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "{count} people"
+msgstr "{count} Personen"
+
+#: src/components/broadcasts/SendSummary.tsx:111
+msgid "{days, plural, one {spread over # sending day} other {spread over # sending days}}"
+msgstr "{days, plural, one {verteilt auf # Sendetag} other {verteilt auf # Sendetage}}"
+
+#: src/components/broadcasts/SendSummary.tsx:151
+msgid "{stopped} is not sending now. The emails wait until it sends again."
+msgstr "{stopped} sendet gerade nicht. Die E-Mails warten, bis wieder gesendet wird."
+
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "1 person"
+msgstr "1 Person"
+
+#: src/components/broadcasts/SendSummary.tsx:114
+msgid "An estimate from what the sender may send in a day. Other flows and broadcasts of the same sender make it later."
+msgstr "Eine Schätzung danach, was der Absender pro Tag senden darf. Andere Flows und Kampagnen desselben Absenders verschieben es nach hinten."
+
+#: src/components/broadcasts/SendSummary.tsx:78
+msgid "Blocked addresses are left out while it sends, so it can be a few fewer."
+msgstr "Gesperrte Adressen werden beim Senden ausgelassen, es können also ein paar weniger sein."
+
+#: src/components/broadcasts/SendSummary.tsx:123
+msgid "Choose a date and a time first"
+msgstr "Zuerst Datum und Uhrzeit wählen"
+
+#: src/services/api/permissions.ts:511
+msgid "Count the people a broadcast goes to"
+msgstr "Zählen, an wie viele Personen eine Kampagne geht"
+
+#: src/components/broadcasts/SendSummary.tsx:74
+msgid "First the A/B test, to {firstCount} of them. The rest get the winner once it is chosen."
+msgstr "Zuerst der A/B-Test, an {firstCount} davon. Die übrigen bekommen den Gewinner, sobald er feststeht."
+
+#: src/components/broadcasts/SendSummary.tsx:142
+msgid "No sender: choose one in the broadcast or its template."
+msgstr "Kein Absender: Wähle einen in der Kampagne oder ihrer Vorlage."
+
+#: src/components/broadcasts/SendSummary.tsx:148
+msgid "Nobody would get this broadcast. Check its list and segments."
+msgstr "Niemand würde diese Kampagne bekommen. Prüfe ihre Liste und Segmente."
+
+#: src/components/broadcasts/SendSummary.tsx:119
+msgid "Not before the sender is released"
+msgstr "Nicht, bevor der Absender freigegeben ist"
+
+#: src/components/broadcasts/SendSummary.tsx:121
+msgid "Not known"
+msgstr "Nicht bekannt"
+
+#: src/components/broadcasts/SendSummary.tsx:125
+msgid "Not known: the limits of the sender could not be read"
+msgstr "Nicht bekannt: Die Limits des Absenders konnten nicht gelesen werden"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}"
+msgstr "auf der Liste {list}"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}, in the chosen segments"
+msgstr "auf der Liste {list}, in den gewählten Segmenten"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably on {date}"
+msgstr "Wahrscheinlich am {date}"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably today"
+msgstr "Wahrscheinlich heute"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:204
+msgid "Send this broadcast?"
+msgstr "Diese Kampagne senden?"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:198
+msgid "Send to {count} people"
+msgstr "An {count} Personen senden"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:197
+msgid "Send to 1 person"
+msgstr "An 1 Person senden"
+
+#: src/components/broadcasts/SendSummary.tsx:145
+msgid "Test done"
+msgstr "Test fertig"
+
+#: src/components/broadcasts/SendSummary.tsx:85
+msgid "The number of people could not be counted."
+msgstr "Die Zahl der Personen konnte nicht ermittelt werden."
+
+#: src/components/broadcasts/SendSummary.tsx:132
+msgid "To"
+msgstr "An"
+
+#. placeholder {0}: state.feedsOn
+#: src/components/broadcasts/moreOptions.ts:58
+msgid "{0, plural, one {# data feed} other {# data feeds}}"
+msgstr "{0, plural, one {# Daten-Feed} other {# Daten-Feeds}}"
+
+#: src/components/broadcasts/moreOptions.ts:46
+msgid "{tagCount, plural, one {# tag} other {# tags}}"
+msgstr "{tagCount, plural, one {# Tag} other {# Tags}}"
+
+#: src/components/broadcasts/moreOptions.ts:41
+msgid "A/B test on"
+msgstr "A/B-Test an"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:938
+msgid "Category and tags"
+msgstr "Kategorie und Tags"
+
+#: src/components/broadcasts/moreOptions.ts:44
+msgid "Category: {category}"
+msgstr "Kategorie: {category}"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1000
+msgid "Data Feeds"
+msgstr "Daten-Feeds"
+
+#: src/components/broadcasts/moreOptions.ts:67
+msgid "night pause {from} to {to}"
+msgstr "Nachtpause {from} bis {to}"
+
+#: src/components/broadcasts/moreOptions.ts:63
+msgid "no night pause"
+msgstr "keine Nachtpause"
+
+#: src/components/broadcasts/moreOptions.ts:48
+msgid "no tracking"
+msgstr "kein Tracking"
+
+#: src/components/broadcasts/moreOptions.ts:55
+msgid "own UTM values"
+msgstr "eigene UTM-Werte"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:679
+msgid "Show the A/B test"
+msgstr "A/B-Test anzeigen"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:676
+msgid "The A/B test below chooses the emails."
+msgstr "Der A/B-Test unten wählt die E-Mails aus."
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1022
+msgid "Unsubscribed people"
+msgstr "Abgemeldete Personen"
+
+#: src/components/broadcasts/moreOptions.ts:71
+msgid "unsubscribed people included"
+msgstr "abgemeldete Personen inklusive"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "Not before marketing is resumed"
+msgstr "Nicht, bevor das Marketing fortgesetzt wird"
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "All marketing is paused. The emails wait until somebody resumes it."
+msgstr "Das gesamte Marketing ist pausiert. Die E-Mails warten, bis es jemand fortsetzt."
+
 #~ msgid "—"
 #~ msgstr ""
 
@@ -2335,10 +2497,6 @@ msgstr "1 Minute"
 msgid "1 page"
 msgstr "1 Seite"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:602
-msgid "1. Audience"
-msgstr "1. Zielgruppe"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:861
 msgid "1. Settings"
 msgstr "1. Einstellungen"
@@ -2360,17 +2518,9 @@ msgstr "2. Vorlage"
 msgid "2. Template ({0})"
 msgstr "2. Vorlage ({0})"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:606
-msgid "2. Web Analytics"
-msgstr "2. Web-Analyse"
-
 #: src/components/email_builder/ui/FontStyleInput.tsx:112
 msgid "200 - Extra Light"
 msgstr "200 - Extra leicht"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:610
-msgid "3. Data Feeds"
-msgstr "3. Daten-Feeds"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:873
 msgid "3. Translations"
@@ -2379,10 +2529,6 @@ msgstr "3. Übersetzungen"
 #: src/components/email_builder/ui/FontStyleInput.tsx:113
 msgid "300 - Light"
 msgstr "300 - Leicht"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:614
-msgid "4. Content"
-msgstr "4. Inhalt"
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:114
 msgid "400 - Normal"
@@ -6890,11 +7036,6 @@ msgstr "Möchten Sie löschen"
 #: src/components/file_manager/fileManager.tsx:948
 msgid "Do you want to permanently delete this file from your storage?"
 msgstr "Möchten Sie diese Datei dauerhaft aus Ihrem Speicher löschen?"
-
-#. placeholder {0}: broadcast.name
-#: src/components/broadcasts/SendOrScheduleModal.tsx:194
-msgid "Do you want to send \"{0}\" immediately or schedule it for later?"
-msgstr "Möchten Sie \\\"{0}\\\" sofort senden oder für später planen?"
 
 #: src/layouts/WorkspaceLayout.tsx:683
 #~ msgid "Documentation"
@@ -15287,10 +15428,6 @@ msgstr "Jetzt senden"
 #: src/pages/BroadcastsPage.tsx:853
 msgid "Send or Schedule"
 msgstr "Senden oder planen"
-
-#: src/components/broadcasts/SendOrScheduleModal.tsx:164
-msgid "Send or Schedule Broadcast"
-msgstr "Kampagne senden oder planen"
 
 #: src/components/automations/config/EmailConfigForm.tsx:289
 msgid "Send recently active players first"

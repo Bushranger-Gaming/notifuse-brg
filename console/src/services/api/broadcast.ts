@@ -426,6 +426,12 @@ export const broadcastApi = {
     return api.post<GetBroadcastResponse>('/api/broadcasts.update', params)
   },
 
+  /** How many people the broadcast goes to as its audience stands now. */
+  recipients: async (workspaceId: string, id: string): Promise<{ recipients: number }> => {
+    const query = new URLSearchParams({ workspace_id: workspaceId, id })
+    return api.get<{ recipients: number }>(`/api/broadcasts.recipients?${query.toString()}`)
+  },
+
   schedule: async (params: ScheduleBroadcastRequest): Promise<{ success: boolean }> => {
     return api.post<{ success: boolean }>('/api/broadcasts.schedule', params)
   },

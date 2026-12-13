@@ -24,7 +24,8 @@ export interface NightPauseInForce {
   mode: 'hours' | 'never'
   from?: string
   to?: string
-  source: 'campaign' | 'sender' | 'workspace'
+  /** 'all' is the pause of all marketing: it has no end of its own, so resumes_at is absent. */
+  source: 'campaign' | 'sender' | 'workspace' | 'all'
   paused_now: boolean
   /** When the pause ends; only while it holds. */
   resumes_at?: string

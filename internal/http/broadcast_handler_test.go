@@ -2716,3 +2716,34 @@ func TestHandleList_ClassificationFilters(t *testing.T) {
 		assert.Contains(t, w.Body.String(), `"tags":[]`)
 	})
 }
+
+func TestHandleRecipients(t *testing.T) {
+	handler, service, _, log, ctrl := setupBroadcastHandler(t)
+	defer ctrl.Finish()
+	log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+	log.EXPECT().Error(gomock.Any()).AnyTimes()
+
+	call := func(method, query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handler.HandleRecipients(w, httptest.NewRequest(method, "/api/broadcasts.recipients"+query, nil))
+		return w
+	}
+	const both = "?workspace_id=w1&id=b1"
+
+	service.EXPECT().CountRecipients(gomock.Any(), "w1", "b1").Return(4210, nil)
+	w := call(http.MethodGet, both)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"recipients":4210}`, w.Body.String())
+
+	assert.Equal(t, http.StatusMethodNotAllowed, call(http.MethodPost, both).Code)
+	assert.Equal(t, http.StatusBadRequest, call(http.MethodGet, "?workspace_id=w1").Code)
+
+	for want, err := range map[int]error{
+		http.StatusNotFound:            &domain.ErrBroadcastNotFound{ID: "b1"},
+		http.StatusForbidden:           domain.NewPermissionError(domain.PermissionResourceBroadcasts, domain.PermissionTypeRead, "no"),
+		http.StatusInternalServerError: errors.New("database is down"),
+	} {
+		service.EXPECT().CountRecipients(gomock.Any(), "w1", "b1").Return(0, err)
+		assert.Equal(t, want, call(http.MethodGet, both).Code)
+	}
+}

@@ -413,8 +413,21 @@ func TestSenderPaceCountsTheOpenHours(t *testing.T) {
 		{"five a quarter hour, never paused", plain, fiveAQuarter, 96, SenderLimitIntegration, "About 480 a day"},
 		{"five a quarter hour, paused 01:00-08:00", plain, fiveAQuarter, 68, SenderLimitIntegration, "About 340 a day"},
 	} {
-		code, words := SenderPace(&c.record, true, c.via, c.windows)
+		code, words, perDay := SenderDayPace(&c.record, true, c.via, c.windows)
+		require.NotNil(t, perDay, c.what)
+		assert.Contains(t, words, "About "+thousands(*perDay)+" a day", c.what)
 		assert.Equal(t, c.code, code, c.what)
 		assert.Contains(t, words, c.words, c.what)
 	}
+}
+
+func TestSenderDayPaceOfADomainThatSendsNothingAndOfOneWithoutALimit(t *testing.T) {
+	held := SenderDomain{Domain: "held.example.com", State: SenderDomainStateHeldManual, DailyCap: 500}
+	_, _, perDay := SenderDayPace(&held, true, nil, 96)
+	require.NotNil(t, perDay)
+	assert.Equal(t, 0, *perDay)
+	free := SenderDomain{Domain: "free.example.com", State: SenderDomainStateActive}
+	code, _, perDay := SenderDayPace(&free, false, nil, 96)
+	assert.Equal(t, SenderLimitNone, code)
+	assert.Nil(t, perDay)
 }
