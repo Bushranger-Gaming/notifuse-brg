@@ -243,7 +243,7 @@ function WarmupCard({ view, timezone, canManage, capField, sendingDay }: WarmupP
               className="mb-3 rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2 text-[#ad4e00]"
               data-testid="warmup-held-by-hand"
             >
-              {t`Held by hand: the limit does not move.`}
+              {t`Held by hand: the limit does not grow until the hold is taken off.`}
             </div>
           )}
 
@@ -415,6 +415,12 @@ function WarmupCard({ view, timezone, canManage, capField, sendingDay }: WarmupP
               {note?.kind === 'both' && (
                 <p className={`!mb-0 !mt-3 ${HELP}`} data-testid="tomorrow-note">
                   {t`Tomorrow: ${note.clean.toLocaleString()} if today goes well, ${note.bad.toLocaleString()} after a bad day.`}
+                </p>
+              )}
+              {note?.kind === 'held_by_hand' && (
+                <p className={`!mb-0 !mt-3 ${HELP}`} data-testid="tomorrow-note">
+                  {t`Tomorrow: stays at ${note.limit.toLocaleString()}, because the warm-up is held by hand. Without the hold it would grow to ${note.grown.toLocaleString()} if today goes well.`}
+                  {note.bad !== undefined && ` ${t`After a bad day: ${note.bad.toLocaleString()}.`}`}
                 </p>
               )}
               {note?.kind === 'bad_day' && (

@@ -29,6 +29,12 @@ type senderDomainFixture struct {
 	workspace *domain.Workspace
 	// records is what the sender domain repository holds, by domain.
 	records map[string]*domain.SenderDomain
+	// ownSendTimes says the test sets its own expectation of the read of the sends per
+	// destination group, so holdRecords sets none.
+	ownSendTimes bool
+	// ownUncheckedCounts says the test sets its own expectation of the read of the unchecked
+	// share's counts.
+	ownUncheckedCounts bool
 }
 
 const senderDomainWorkspaceID = "ws-sd"
@@ -103,6 +109,14 @@ func (f *senderDomainFixture) holdRecords() {
 	f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).
 		Return(map[string]domain.SenderDomainStats{}, nil).AnyTimes()
 	f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil).AnyTimes()
+	if !f.ownUncheckedCounts {
+		f.repo.EXPECT().UncheckedShareCounts(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).
+			Return(map[string]domain.UncheckedShareCounts{}, nil).AnyTimes()
+	}
+	if !f.ownSendTimes {
+		f.repo.EXPECT().SendTimesSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any()).
+			Return(map[string]domain.DomainSends{}, nil).AnyTimes()
+	}
 }
 
 // holdPatch has the repository's Patch answer from f.records the way the transaction does: the
@@ -252,6 +266,7 @@ func TestSenderDomainServiceList(t *testing.T) {
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 		f.holdWorkspace()
 		f.repo.EXPECT().List(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
+		f.repo.EXPECT().UncheckedShareCounts(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, nil)
 		f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, nil)
 		f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return([]domain.SenderPoolUser{
 			// sender-1 and sender-2 are both on mail.example.com: one entry, not two; sender-3 is
@@ -277,6 +292,7 @@ func TestSenderDomainServiceList(t *testing.T) {
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 		f.holdWorkspace()
 		f.repo.EXPECT().List(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
+		f.repo.EXPECT().UncheckedShareCounts(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, nil)
 		f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, errors.New("boom"))
 		f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
 
@@ -293,6 +309,7 @@ func TestSenderDomainServiceList(t *testing.T) {
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 		f.holdWorkspace()
 		f.repo.EXPECT().List(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
+		f.repo.EXPECT().UncheckedShareCounts(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, nil)
 		f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, nil)
 		f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, errors.New("boom"))
 

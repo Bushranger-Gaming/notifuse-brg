@@ -85,6 +85,20 @@ const (
 const (
 	EmailValidationLanePort25 = "port25"
 	EmailValidationLaneWeb    = "web"
+	// EmailValidationLaneMicrosoftMail is the logical lane of a Microsoft consumer mailbox asked by
+	// Microsoft's own mail server (setting microsoft_mail_server). It is not a third physical lane: it
+	// uses the port-25 lane's slot (the 4 a minute, one at a time), with a pace of its own under the pace
+	// key EmailValidationPaceMicrosoftMail, and its own stop and rests (the mail_* columns of the gate).
+	EmailValidationLaneMicrosoftMail = "ms_mail"
+	// EmailValidationPaceMicrosoftMail is the key the starts of the mail-server way are kept under in the
+	// pace table, apart from the browser's key "microsoft": hotmail.com by mail server and outlook.com by
+	// browser run side by side, each at its own speed.
+	EmailValidationPaceMicrosoftMail = "microsoft_mail"
+	// The two ways a row of the mail-server lane is decided without a check of its own. They are names for
+	// ProcessNextProbe and HasProbeWork, never a stored lane (the rows' lane is ms_mail): the row whose "invalid"
+	// answer a later good answer confirmed, and the row that waited 24 hours for such a confirmation in vain.
+	EmailValidationLaneMailConfirmed = EmailValidationLaneMicrosoftMail + "_confirmed"
+	EmailValidationLaneMailReleased  = EmailValidationLaneMicrosoftMail + "_released"
 )
 
 // EmailValidationGroupSettings is what the pipeline knows about one provider group. The zero
@@ -183,6 +197,177 @@ type EmailValidationSettings struct {
 	// Groups holds the per-provider-group settings, keyed by group name; a group left out runs
 	// with its defaults (see GroupSettings).
 	Groups map[string]*EmailValidationGroupSettings `json:"groups,omitempty"`
+	// MicrosoftMailServer says which Microsoft consumer domains are asked by Microsoft's mail server
+	// instead of the browser. Missing or empty: everything as before (see EmailValidationMicrosoftMailServer).
+	MicrosoftMailServer *EmailValidationMicrosoftMailServer `json:"microsoft_mail_server,omitempty"`
+}
+
+// The bounds and defaults of the mail-server way for Microsoft (setting microsoft_mail_server).
+const (
+	// EmailValidationDefaultSpecialAnswerText is the words that make an answer Microsoft's special one.
+	EmailValidationDefaultSpecialAnswerText = "belong to multiple regions"
+	// EmailValidationSpecialAnswerTextMin and Max bound a text that is set (in characters).
+	EmailValidationSpecialAnswerTextMin = 10
+	EmailValidationSpecialAnswerTextMax = 200
+	// The mail-server way is asked 1 to 4 times a minute, 2 by default (4 is the port-25 lane's own
+	// ceiling, which is Hostinger's limit and not a setting).
+	EmailValidationDefaultMailChecksPerMinute = 2
+	EmailValidationMinMailChecksPerMinute     = 1
+	EmailValidationMaxMailChecksPerMinute     = 4
+	// EmailValidationHotmailDomain is the one domain of group A of the mail-server way.
+	EmailValidationHotmailDomain = "hotmail.com"
+	// EmailValidationHotmailMadeUpDomain is where the made-up control of the "safe" answers of the three domains that Reacher
+	// does not test for a catch-all (see EmailValidationHotmailControlDomain) asks its made-up address.
+	EmailValidationHotmailMadeUpDomain = EmailValidationHotmailDomain
+	// EmailValidationOthersNeedSpecialMessage is what a save is refused with when "others" is on and
+	// reading Microsoft's special answer is not.
+	EmailValidationOthersNeedSpecialMessage = "Reading Microsoft's special answer has to be on for this"
+)
+
+// EmailValidationMicrosoftMailServer is the setting that moves Microsoft consumer mailboxes from the
+// browser to Microsoft's own mail server (13 Dec 2026). Both ways are off by default; with both off
+// nothing changes. The shape is the one the console is built against.
+type EmailValidationMicrosoftMailServer struct {
+	// Hotmail: hotmail.com is asked by its mail server.
+	Hotmail bool `json:"hotmail"`
+	// Others: every other Microsoft consumer domain too (outlook.com, live, msn, the country versions,
+	// hotmail.com.au included). It makes no sense without SpecialAnswerExists: Microsoft's mail server
+	// answers a real person at those domains with its special answer.
+	Others bool `json:"others"`
+	// SpecialAnswerExists: the special answer means the mailbox exists.
+	SpecialAnswerExists bool `json:"special_answer_exists"`
+	// SpecialAnswerText is the words that make an answer the special one ("" is the default).
+	SpecialAnswerText string `json:"special_answer_text"`
+	// ChecksPerMinute is the pace of the mail-server way, 1 to 4; 0 or missing is 2.
+	ChecksPerMinute int `json:"checks_per_minute"`
+	// SpecialAnswerOnSince is when special_answer_exists was last switched from off to on. The SERVER owns
+	// it (a save sets it; what a request carries is ignored): a distrust of the special answer older
+	// than this is over (an owner switched the setting off and on again).
+	SpecialAnswerOnSince *time.Time `json:"special_answer_on_since,omitempty"`
+}
+
+// ChecksPerMinuteOf is the pace in force: 1 to 4 as set, else 2. A value out of range that is stored
+// anyway reads as the default, never as "no limit".
+func (m *EmailValidationMicrosoftMailServer) ChecksPerMinuteOf() int {
+	if m == nil || m.ChecksPerMinute < EmailValidationMinMailChecksPerMinute || m.ChecksPerMinute > EmailValidationMaxMailChecksPerMinute {
+		return EmailValidationDefaultMailChecksPerMinute
+	}
+	return m.ChecksPerMinute
+}
+
+// SpecialAnswerTextOf is the words in force: the text as set, else the default; a stored text that is
+// too short or too long reads as the default.
+func (m *EmailValidationMicrosoftMailServer) SpecialAnswerTextOf() string {
+	if m == nil {
+		return EmailValidationDefaultSpecialAnswerText
+	}
+	text := strings.TrimSpace(m.SpecialAnswerText)
+	if n := len([]rune(text)); n < EmailValidationSpecialAnswerTextMin || n > EmailValidationSpecialAnswerTextMax {
+		return EmailValidationDefaultSpecialAnswerText
+	}
+	return text
+}
+
+// validate refuses what a save may not store; the error names the field.
+func (m *EmailValidationMicrosoftMailServer) validate() error {
+	if m == nil {
+		return nil
+	}
+	if m.ChecksPerMinute != 0 && (m.ChecksPerMinute < EmailValidationMinMailChecksPerMinute || m.ChecksPerMinute > EmailValidationMaxMailChecksPerMinute) {
+		return fmt.Errorf("microsoft_mail_server.checks_per_minute must be between %d and %d, or 0 for the default (%d)",
+			EmailValidationMinMailChecksPerMinute, EmailValidationMaxMailChecksPerMinute, EmailValidationDefaultMailChecksPerMinute)
+	}
+	if text := strings.TrimSpace(m.SpecialAnswerText); text != "" {
+		if n := len([]rune(text)); n < EmailValidationSpecialAnswerTextMin || n > EmailValidationSpecialAnswerTextMax {
+			return fmt.Errorf("microsoft_mail_server.special_answer_text must be between %d and %d characters, or empty for the default",
+				EmailValidationSpecialAnswerTextMin, EmailValidationSpecialAnswerTextMax)
+		}
+		m.SpecialAnswerText = text
+	} else {
+		m.SpecialAnswerText = ""
+	}
+	if m.Others && !m.SpecialAnswerExists {
+		return fmt.Errorf("%s", EmailValidationOthersNeedSpecialMessage)
+	}
+	return nil
+}
+
+// emailDomainOf is the lower-case domain of an address ("" when it has none).
+func emailDomainOf(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at < 0 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(email[at+1:]))
+}
+
+// MailServerFor says whether the Microsoft mailbox of this address is asked by Microsoft's mail server:
+// hotmail.com when "hotmail" is on, every other domain when "others" is on AND reading the special
+// answer is (without it that way makes no sense, so a stored "others" alone reads as off). While
+// Microsoft's method is off nobody is asked either way.
+func (s *EmailValidationSettings) MailServerFor(email string) bool {
+	if s == nil || s.MicrosoftMailServer == nil || s.MethodOf(EmailValidationGroupMicrosoft) == EmailValidationMethodOff {
+		return false
+	}
+	if emailDomainOf(email) == EmailValidationHotmailDomain {
+		return s.MicrosoftMailServer.Hotmail
+	}
+	return s.MicrosoftMailServer.Others && s.MicrosoftMailServer.SpecialAnswerExists
+}
+
+// MailServerInUse says whether any Microsoft mailbox is asked by the mail server.
+func (s *EmailValidationSettings) MailServerInUse() bool {
+	return s.MailServerFor("a@"+EmailValidationHotmailDomain) || s.MailServerFor("a@outlook.com")
+}
+
+// MailPaceOf is the pace of the mail-server way in force (checks a minute).
+func (s *EmailValidationSettings) MailPaceOf() int {
+	if s == nil {
+		return EmailValidationDefaultMailChecksPerMinute
+	}
+	return s.MicrosoftMailServer.ChecksPerMinuteOf()
+}
+
+// SpecialAnswerOn says whether Microsoft's special answer is read as "exists".
+func (s *EmailValidationSettings) SpecialAnswerOn() bool {
+	return s != nil && s.MicrosoftMailServer != nil && s.MicrosoftMailServer.SpecialAnswerExists
+}
+
+// SpecialAnswerText is the words that make an answer the special one, in force.
+func (s *EmailValidationSettings) SpecialAnswerText() string {
+	if s == nil {
+		return EmailValidationDefaultSpecialAnswerText
+	}
+	return s.MicrosoftMailServer.SpecialAnswerTextOf()
+}
+
+// SpecialAnswerOnSince is when the special answer was last switched on (nil: no switch was saved).
+func (s *EmailValidationSettings) SpecialAnswerOnSince() *time.Time {
+	if s == nil || s.MicrosoftMailServer == nil {
+		return nil
+	}
+	return s.MicrosoftMailServer.SpecialAnswerOnSince
+}
+
+// NoteSpecialAnswerSwitch is what a save does to the setting's server-owned time: a save that turns
+// special_answer_exists from off to on stamps now (it clears a distrust older than that), one that
+// leaves it on keeps the stored stamp, one that leaves it off has none. What the request carried is
+// ignored. stored is the settings as they were before the save (nil: none).
+func (s *EmailValidationSettings) NoteSpecialAnswerSwitch(stored *EmailValidationSettings, now time.Time) {
+	if s == nil || s.MicrosoftMailServer == nil {
+		return
+	}
+	m := s.MicrosoftMailServer
+	if !m.SpecialAnswerExists {
+		m.SpecialAnswerOnSince = nil
+		return
+	}
+	if stored != nil && stored.SpecialAnswerOn() {
+		m.SpecialAnswerOnSince = stored.SpecialAnswerOnSince()
+		return
+	}
+	at := now.UTC()
+	m.SpecialAnswerOnSince = &at
 }
 
 // GroupSettings is the settings of one provider group with every default applied. It never
@@ -267,13 +452,63 @@ func (s *EmailValidationSettings) MethodOf(group string) string {
 	return s.GroupSettings(group).Method
 }
 
-// LaneOf is the lane a probe of the group runs in: the web lane for Microsoft's browser checks,
-// the shared port-25 lane for everything else.
-func (s *EmailValidationSettings) LaneOf(group string) string {
-	if s != nil && group == EmailValidationGroupMicrosoft && s.MethodOf(group) == EmailValidationMethodBrowser {
+// LaneOf is the lane a probe of the address runs in: the mail-server lane for a Microsoft consumer
+// mailbox of a domain asked by Microsoft's mail server (setting microsoft_mail_server), the web lane
+// for the other Microsoft mailboxes asked by the browser, the shared port-25 lane for everything else.
+func (s *EmailValidationSettings) LaneOf(group, email string) string {
+	if s == nil || group != EmailValidationGroupMicrosoft {
+		return EmailValidationLanePort25
+	}
+	switch {
+	case s.MailServerFor(email):
+		return EmailValidationLaneMicrosoftMail
+	case s.MethodOf(group) == EmailValidationMethodBrowser:
 		return EmailValidationLaneWeb
 	}
 	return EmailValidationLanePort25
+}
+
+// MicrosoftLanes are the lanes the people of the Microsoft group may be in with these settings: one
+// for hotmail.com and one for every other domain (the same lane twice is listed once).
+func (s *EmailValidationSettings) MicrosoftLanes() []string {
+	lanes := []string{s.LaneOf(EmailValidationGroupMicrosoft, "a@"+EmailValidationHotmailDomain)}
+	if other := s.LaneOf(EmailValidationGroupMicrosoft, "a@outlook.com"); other != lanes[0] {
+		lanes = append(lanes, other)
+	}
+	return lanes
+}
+
+// UsesPort25 says whether the group's people are asked through the port-25 slot: every group but Microsoft
+// is, Microsoft's people when any of its lanes is the port-25 lane or the mail-server lane (which shares
+// its slot). Only the browser's web lane is a slot of its own.
+func (s *EmailValidationSettings) UsesPort25(group string) bool {
+	if group != EmailValidationGroupMicrosoft {
+		return true
+	}
+	for _, lane := range s.MicrosoftLanes() {
+		if lane != EmailValidationLaneWeb {
+			return true
+		}
+	}
+	return false
+}
+
+// MicrosoftLanesStopped says whether every lane the Microsoft group's people are in is stopped (one
+// that still goes on keeps the group's checks going): then the group's checks stand still.
+func (s *EmailValidationSettings) MicrosoftLanesStopped(g EmailValidationGate) bool {
+	for _, lane := range s.MicrosoftLanes() {
+		stopped := false
+		switch lane {
+		case EmailValidationLaneWeb:
+			stopped = g.WebStopped
+		case EmailValidationLaneMicrosoftMail:
+			stopped = g.Mail.Stopped
+		}
+		if !stopped {
+			return false
+		}
+	}
+	return true
 }
 
 // GroupPaceOf is the group's pace in force: how many checks may start in its window (GroupWindowOf,
@@ -388,6 +623,17 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	if s.DisposableCheck == nil {
 		s.DisposableCheck = stored.DisposableCheck
 	}
+	if s.MicrosoftMailServer == nil && stored.MicrosoftMailServer != nil {
+		// Kept as it reads: a value stored out of range reads as its default, and must not make a save
+		// that does not name it fail.
+		kept := *stored.MicrosoftMailServer
+		kept.ChecksPerMinute = kept.ChecksPerMinuteOf()
+		if kept.SpecialAnswerText != "" {
+			kept.SpecialAnswerText = kept.SpecialAnswerTextOf()
+		}
+		kept.Others = kept.Others && kept.SpecialAnswerExists
+		s.MicrosoftMailServer = &kept
+	}
 	for group, old := range stored.Groups {
 		if old == nil {
 			continue
@@ -435,6 +681,50 @@ func (s *EmailValidationSettings) WebStopLimits() EmailValidationLaneLimits {
 		limits.B = s.WebStopOutlookMax
 	}
 	return limits
+}
+
+// SpecialAnswerShaped says whether the error text of a temporary error has the shape of Microsoft's special
+// answer: it holds 4.5.3 and the words of the setting, whatever the case. The text alone decides this, not the
+// domain, the switch or the control: the words of a refusal inside it do not make it one.
+func (s *EmailValidationSettings) SpecialAnswerShaped(text string) bool {
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "4.5.3") && strings.Contains(lower, strings.ToLower(s.SpecialAnswerText()))
+}
+
+// EmailValidationMailRefusalMarkers are the words in the error text of a temporary error of Microsoft's mail
+// server that say the refusal is about US (our address, our server, our speed) and not about the mailbox: a
+// 5.7.x code, "blocked", the Outlook codes S3140 and S3150, RP-00x, "rate limit". Lower case; the text is
+// compared in lower case.
+var EmailValidationMailRefusalMarkers = []string{"5.7.", "blocked", "s3140", "s3150", "rp-00", "rate limit"}
+
+// EmailValidationRefusalMarkerIn is the first of the markers the text holds ("" when none): the text is not about
+// a mailbox. The special answer's own words are for the caller to rule out first (SpecialAnswerShaped).
+func EmailValidationRefusalMarkerIn(text string) string {
+	lower := strings.ToLower(text)
+	for _, marker := range EmailValidationMailRefusalMarkers {
+		if strings.Contains(lower, marker) {
+			return marker
+		}
+	}
+	return ""
+}
+
+// EmailValidationMailStopRefused is what the status says when a refusal text stopped the mail-server lane.
+const EmailValidationMailStopRefused = "Microsoft's mail server refused our check: it is not about the mailbox"
+
+// MailStopLimits are the limits of the mail-server lane's stop: 5 of the last 30 for every Microsoft domain
+// except outlook.com and 15 of the last 30 for outlook.com, as for the browser lane's defaults. They are
+// no setting yet (the limits become settings in the second part of this work).
+func (s *EmailValidationSettings) MailStopLimits() EmailValidationLaneLimits {
+	return EmailValidationLaneLimits{A: EmailValidationDefaultWebStopMax, B: EmailValidationDefaultWebStopOutlookMax}
+}
+
+// StopLimitsOf are the limits of the stop of a lane of the Microsoft checks.
+func (s *EmailValidationSettings) StopLimitsOf(lane string) EmailValidationLaneLimits {
+	if lane == EmailValidationLaneMicrosoftMail {
+		return s.MailStopLimits()
+	}
+	return s.WebStopLimits()
 }
 
 // ControlAddressOf is the known-good inbox in force: the setting, else the test address.
@@ -598,6 +888,9 @@ func (s *EmailValidationSettings) validateShape() error {
 	if s.ControlAddress != "" && !strings.Contains(s.ControlAddress, "@") {
 		return fmt.Errorf("control address must be an email address")
 	}
+	if err := s.MicrosoftMailServer.validate(); err != nil {
+		return err
+	}
 	for group, stored := range s.Groups {
 		if stored == nil {
 			return fmt.Errorf("provider group %s has no settings", group)
@@ -674,4 +967,16 @@ func (s *EmailValidationSettings) Validate(passphrase string) error {
 		}
 	}
 	return nil
+}
+
+// EmailValidationHotmailControlDomain says whether a "safe" of the address is believed only while the made-up control at
+// hotmail.com is good and fresh. Reacher asks a random address itself and says "risky, catch-all" when the server takes it,
+// but its rules skip that for hotmail.com, hotmail.fr and hotmail.nl (core/src/rules.json, SkipCatchAll): when Microsoft
+// accepts everything for a while every dead mailbox there comes back "safe" and nobody notices.
+func EmailValidationHotmailControlDomain(email string) bool {
+	switch emailDomainOf(email) {
+	case "hotmail.com", "hotmail.fr", "hotmail.nl":
+		return true
+	}
+	return false
 }

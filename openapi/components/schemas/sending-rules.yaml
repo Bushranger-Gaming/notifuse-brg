@@ -187,7 +187,7 @@ SendingRules:
         enum: [postal]
       description: |
         The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these
-        words is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.
+        words is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only `postal` can be named, not twice.
         Whatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of
         `senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.
     sending_day_reset_change:
@@ -205,6 +205,18 @@ SendingRules:
           description: "When the new reset takes over: the next reset of the previous one."
     cancel_on_release:
       $ref: '#/CancelOnReleaseRule'
+    unchecked_share_skip_categories:
+      type: array
+      default: [Welcome]
+      example: [Welcome]
+      items:
+        type: string
+        maxLength: 64
+      description: |
+        The flow categories whose emails never count in a sender domain's share of its day for first emails to people without a good
+        mailbox check (see `unchecked_share` of `senderDomains.list`). Names are compared trimmed and without capitals, like the night
+        pause's Welcome rule. The default is `["Welcome"]`; an empty list is allowed and stays empty (every flow then counts). A flow's
+        category is read when its email is queued. A broadcast has no category and always counts. Left out of an update, the stored list stays.
     marketing_pause:
       type: object
       readOnly: true

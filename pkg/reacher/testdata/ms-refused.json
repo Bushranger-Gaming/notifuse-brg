@@ -1,0 +1,56 @@
+{
+  "input": "masked@hotmail.com",
+  "is_reachable": "invalid",
+  "misc": {
+    "is_disposable": false,
+    "is_role_account": false,
+    "is_b2c": true,
+    "gravatar_url": null,
+    "haveibeenpwned": null
+  },
+  "mx": {
+    "accepts_mail": true,
+    "records": [
+      "hotmail-com.olc.protection.outlook.com."
+    ]
+  },
+  "smtp": {
+    "can_connect_smtp": true,
+    "has_full_inbox": false,
+    "is_catch_all": false,
+    "is_deliverable": false,
+    "is_disabled": false
+  },
+  "syntax": {
+    "address": "masked@hotmail.com",
+    "domain": "hotmail.com",
+    "is_valid_syntax": true,
+    "username": "masked",
+    "normalized_email": "masked@hotmail.com",
+    "suggestion": null
+  },
+  "debug": {
+    "backend_name": "backend-dev",
+    "reacher_version": "0.11.12",
+    "start_time": "2026-12-13T02:32:55.195120846Z",
+    "end_time": "2026-12-13T02:32:55.784447249Z",
+    "duration": {
+      "secs": 0,
+      "nanos": 589326403
+    },
+    "smtp": {
+      "verif_method": {
+        "type": "Smtp",
+        "host": "hotmail-com.olc.protection.outlook.com.",
+        "verif_method": {
+          "from_email": "masked@hotmail.com",
+          "hello_name": "probe.thereservepool.com",
+          "proxy": null,
+          "smtp_port": 25,
+          "smtp_timeout": null,
+          "retries": 1
+        }
+      }
+    }
+  }
+}

@@ -785,6 +785,70 @@ describe('CheckView: what holds a check, in the import page\'s own notices', () 
     expect(await screen.findByTestId('check-estimate')).toHaveTextContent('Estimated finish for the other providers Sun 13 Dec, 08:00')
   })
 
+  describe('with Microsoft asked in two ways', () => {
+    const WAYS = {
+      ...ETA,
+      finish_at: '2026-12-12T22:00:00Z',
+      next_start_at: '2026-12-12T19:47:00Z',
+      microsoft_by_lane: { ms_mail: 4, web: 2 }
+    }
+    const MAIL_BACK = { resumes_at: '2026-12-13T22:40:00Z' }
+
+    it('says the web page stopped, with its people, and the mail server goes on', async () => {
+      renderView(jobPoll({}, runningCheck({ eta: WAYS }), { microsoft_lane: stoppedByOthers() }))
+
+      const notice = await screen.findByTestId('notice-microsoft-stopped')
+      expect(notice).toHaveTextContent('The Microsoft checks through the web page stopped')
+      expect(notice).toHaveTextContent('2 people of this check are waiting for the Microsoft checks through the web page.')
+      expect(notice).toHaveTextContent("The other providers and the checks at Microsoft's mail server go on.")
+      expect(screen.getByTestId('check-estimate')).toHaveTextContent(
+        'Estimated finish, not counting the Microsoft checks through the web page Sun 13 Dec, 08:00'
+      )
+    })
+
+    it('has no web notice for a check whose Microsoft people are all at the mail server', async () => {
+      renderView(jobPoll({}, runningCheck({ eta: { ...WAYS, microsoft_by_lane: { ms_mail: 6 } } }), { microsoft_lane: stoppedByOthers() }))
+
+      await screen.findByTestId('check-counts')
+      expect(screen.queryByTestId('notice-microsoft-stopped')).not.toBeInTheDocument()
+      expect(screen.getByTestId('check-estimate')).toHaveTextContent('Estimated finish Sun 13 Dec, 08:00')
+      expect(screen.getByTestId('check-estimate')).not.toHaveTextContent('other providers')
+    })
+
+    it('says the mail server stopped when it is all that is left, in the words of a check, with no button', async () => {
+      renderView(
+        jobPoll(
+          {},
+          runningCheck({ waiting_reason: 'microsoft_stopped', eta: { ...ETA, pending_by_group: { microsoft: 6 }, microsoft_by_lane: { ms_mail: 6 } } }),
+          { microsoft_mail_lane: stoppedByOthers(MAIL_BACK) }
+        )
+      )
+
+      const notice = await screen.findByTestId('notice-microsoft-mail-stopped')
+      expect(notice).toHaveTextContent("The checks at Microsoft's mail server stopped")
+      expect(notice).toHaveTextContent('6 people of this check are waiting for them. They go on by themselves on Mon 14 Dec, 08:40 (Australia/Brisbane).')
+      expect(notice).not.toHaveTextContent('import')
+      expect(screen.queryByTestId('notice-microsoft-stopped')).not.toBeInTheDocument()
+      expect(within(notice).queryByRole('button')).not.toBeInTheDocument()
+    })
+
+    it('says the times leave the mail server out while it is stopped and the web page goes on', async () => {
+      renderView(jobPoll({}, runningCheck({ eta: WAYS }), { microsoft_mail_lane: stoppedByOthers(MAIL_BACK) }))
+
+      expect(await screen.findByTestId('check-estimate')).toHaveTextContent(
+        "Estimated finish, not counting the checks at Microsoft's mail server Sun 13 Dec, 08:00"
+      )
+    })
+
+    it('says the next check the same way', async () => {
+      renderView(jobPoll({}, runningCheck({ waiting_reason: 'queued', eta: WAYS }), { microsoft_lane: stoppedByOthers() }))
+
+      expect(await screen.findByTestId('check-next')).toHaveTextContent(
+        'Next check, not counting the Microsoft checks through the web page Sun 13 Dec, 05:47'
+      )
+    })
+  })
+
   it('says which providers are not trusted for now, while the check goes on', async () => {
     renderView(jobPoll({}, runningCheck(), { brakes: [{ provider_group: 'gmail', invalid: 21, of: 50, since: '2026-12-12T01:00:00Z' }] }))
 

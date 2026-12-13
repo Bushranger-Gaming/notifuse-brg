@@ -1029,8 +1029,19 @@ msgid "Growth of step {position}"
 msgstr "Creixement del pas {position}"
 
 #: src/components/settings/WarmupPanel.tsx:236
-msgid "Held by hand: the limit does not move."
-msgstr "Retingut manualment: el límit no es mou."
+msgid "Held by hand: the limit does not grow until the hold is taken off."
+msgstr "Retingut manualment: el límit no creix fins que es tregui la retenció."
+
+#. placeholder {0}: note.limit.toLocaleString()
+#. placeholder {1}: note.grown.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
+msgstr "Demà: es queda en {0}, perquè l'escalfament està retingut manualment. Sense la retenció creixeria fins a {1} si avui va bé."
+
+#. placeholder {0}: note.bad.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "After a bad day: {0}."
+msgstr "Després d'un mal dia: {0}."
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"
@@ -1993,6 +2004,173 @@ msgstr "Queda {count} persona per importar."
 #: src/components/import_validation/BeforeYouStart.tsx:205
 msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 msgstr "{0, plural, one {# persona ja és al CRM.} other {# persones ja són al CRM.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:27
+msgid "Microsoft, at its mail server"
+msgstr "Microsoft, al seu servidor de correu"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft, comprovat d'una altra manera"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:28
+msgid "Microsoft, through its web page"
+msgstr "Microsoft, a través de la seva pàgina web"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:89
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks at the mail server, which stopped.} other {{left} of the Microsoft people wait for the checks at the mail server, which stopped.}}"
+msgstr "{0, plural, one {{left} de les persones del Microsoft espera les comprovacions al servidor de correu, que s'ha aturat.} other {{left} de les persones del Microsoft esperen les comprovacions al servidor de correu, que s'ha aturat.}}"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:93
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks through the web page, which stopped.} other {{left} of the Microsoft people wait for the checks through the web page, which stopped.}}"
+msgstr "{0, plural, one {{left} de les persones del Microsoft espera les comprovacions a través de la pàgina web, que s'ha aturat.} other {{left} de les persones del Microsoft esperen les comprovacions a través de la pàgina web, que s'ha aturat.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:99
+msgid "They go on about {at}."
+msgstr "Continuen cap a {at}."
+
+#: src/components/import_validation/CheckView.tsx:285
+msgid "Estimated finish, not counting the Microsoft checks through the web page {estimate}"
+msgstr "Final estimat sense les comprovacions de Microsoft a través de la pàgina web {estimate}"
+
+#: src/components/import_validation/CheckView.tsx:287
+msgid "Estimated finish, not counting the checks at Microsoft's mail server {estimate}"
+msgstr "Final estimat sense les comprovacions al servidor de correu de Microsoft {estimate}"
+
+#: src/components/import_validation/job/JobSummary.tsx:254
+msgid "Expected to finish by {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "Previst que acabi el {at} ({timezone}), sense les comprovacions de Microsoft a través de la pàgina web."
+
+#: src/components/import_validation/job/JobSummary.tsx:256
+msgid "Expected to finish by {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "Previst que acabi el {at} ({timezone}), sense les comprovacions al servidor de correu de Microsoft."
+
+#: src/components/import_validation/CheckView.tsx:273
+msgid "Next check, not counting the Microsoft checks through the web page {nextCheck}"
+msgstr "Propera comprovació sense les comprovacions de Microsoft a través de la pàgina web {nextCheck}"
+
+#: src/components/import_validation/CheckView.tsx:275
+msgid "Next check, not counting the checks at Microsoft's mail server {nextCheck}"
+msgstr "Propera comprovació sense les comprovacions al servidor de correu de Microsoft {nextCheck}"
+
+#: src/components/import_validation/job/microsoftLane.ts:85
+msgid "The Microsoft checks through the web page stopped themselves on {since} ({timezone})."
+msgstr "Les comprovacions de Microsoft a través de la pàgina web s'han aturat soles el {since} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts:88
+msgid "The Microsoft checks through the web page stopped themselves."
+msgstr "Les comprovacions de Microsoft a través de la pàgina web s'han aturat soles."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:223
+#: src/components/import_validation/ValidationStatusTab.tsx:141
+msgid "The Microsoft checks through the web page stopped"
+msgstr "Les comprovacions de Microsoft a través de la pàgina web s'han aturat"
+
+#: src/components/import_validation/job/JobSummary.tsx:272
+msgid "The next check can start at {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "La propera comprovació pot començar el {at} ({timezone}), sense les comprovacions de Microsoft a través de la pàgina web."
+
+#: src/components/import_validation/job/JobSummary.tsx:274
+msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "La propera comprovació pot començar el {at} ({timezone}), sense les comprovacions al servidor de correu de Microsoft."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "Les comprovacions al servidor de correu de Microsoft continuen."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:269
+msgid "The other providers and the checks at Microsoft's mail server go on."
+msgstr "Els altres proveïdors i les comprovacions al servidor de correu de Microsoft continuen."
+
+#: src/components/import_validation/job/microsoftLane.ts:80
+msgid "Too many Microsoft checks through the web page got no answer."
+msgstr "Massa comprovacions de Microsoft a través de la pàgina web no van rebre resposta."
+
+#: src/components/import_validation/job/microsoftLane.ts:76
+msgid "{silent} of the last {of} Microsoft checks through the web page got no answer."
+msgstr "{silent} de les últimes {of} comprovacions de Microsoft a través de la pàgina web no van rebre resposta."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:245
+msgid "{waiting, plural, one {# person of this check is waiting for the Microsoft checks through the web page.} other {# people of this check are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# persona d'aquesta comprovació espera les comprovacions de Microsoft a través de la pàgina web.} other {# persones d'aquesta comprovació esperen les comprovacions de Microsoft a través de la pàgina web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:314
+msgid "{waiting, plural, one {# person of this check is waiting for them.} other {# people of this check are waiting for them.}}"
+msgstr "{waiting, plural, one {# persona d'aquesta comprovació les espera.} other {# persones d'aquesta comprovació les esperen.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "{waiting, plural, one {# person of this import is waiting for the Microsoft checks through the web page.} other {# people of this import are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# persona d'aquesta importació espera les comprovacions de Microsoft a través de la pàgina web.} other {# persones d'aquesta importació esperen les comprovacions de Microsoft a través de la pàgina web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:318
+msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
+msgstr "{waiting, plural, one {# persona d'aquesta importació les espera.} other {# persones d'aquesta importació les esperen.}}"
+
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "Segons el seu compte"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Canvia i desa"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "Voleu canviar el servei de correu?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Els correus enviats a partir d'ara, inclosos els que ja són en espera, porten el nostre identificador de missatge en una capçalera, de manera que els resultats d'UniOne es poden associar al correu exacte."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOne ja no rep el nostre identificador de missatge, de manera que els seus resultats ja no es poden associar al correu exacte. Això també val per als correus que ja són en espera."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Enllaços i obertures seguits pel servei de correu"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Servei de correu"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "A Maileroo se li indica amb cada correu que no segueixi els enllaços ni les obertures."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "No s'inicia res per si sol. Ara podeu desactivar en aquest formulari el seguiment propi d'enllaços i obertures de Maileroo."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "El seguiment d'enllaços i obertures del mateix servei de correu deixa d'estar desactivat."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "L'empresa o el servidor que lliura els correus d'aquesta integració."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "El servei de correu de {integrationName} canvia de {from} a {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "Això només importa si les vostres regles d'enviament deixen fora de l'aturada del 5 % el correu de Postal: llavors els correus d'aquesta integració tornen a comptar per a l'aturada."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "Això només importa si les vostres regles d'enviament deixen fora de l'aturada del 5 % el correu de Postal: llavors els correus d'aquesta integració ja no compten per a l'aturada."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "Això només funciona després que el suport d'UniOne ho hagi permès per al nostre compte."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "A UniOne se li indica amb cada correu que no segueixi els enllaços ni les obertures, quan el seu suport ho hagi permès per al nostre compte."
 
 #~ msgid "—"
 #~ msgstr ""
@@ -22763,6 +22941,18 @@ msgstr "Comprovats fa menys de 30 dies: {0, plural, one {no s'ha tornat a pregun
 #: src/components/import_validation/job/feedLook.ts
 msgid "Earlier check"
 msgstr "Comprovació anterior"
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "The checks go on by themselves on {when} ({timezone})."
+msgstr "Les comprovacions continuen soles el {when} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "Microsoft is also paused in the settings, so the checks go on only after a workspace owner ends that pause."
+msgstr "Microsoft també està en pausa a la configuració: les comprovacions només continuen quan un propietari de l'espai de treball acabi aquesta pausa."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx
+msgid "The Microsoft checks went on by themselves on {when} ({timezone})."
+msgstr "Les comprovacions de Microsoft van continuar soles el {when} ({timezone})."
 
 #: src/components/import_validation/job/JobSummary.tsx
 msgid "{readyText} ready, not added yet"

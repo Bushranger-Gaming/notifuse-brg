@@ -7,6 +7,7 @@ vi.mock('./client', () => ({
 
 import { api } from './client'
 import { listEmailValidationJobs } from './emailValidation'
+import { restartEmailValidationMicrosoftLane } from './emailValidationJob'
 import { checkEmailList, getEmailValidationTotals, listEmailValidationJobRows } from './emailValidationChecks'
 
 describe('the calls of Check a list and Validation status', () => {
@@ -23,6 +24,17 @@ describe('the calls of Check a list and Validation status', () => {
       workspace_id: 'ws1',
       csv: 'a@example.test\nb@example.test',
       dry_run: true
+    })
+  })
+
+  it('names the one way of the Microsoft checks it starts again', async () => {
+    vi.mocked(api.post).mockResolvedValue({ success: true })
+
+    await restartEmailValidationMicrosoftLane('ws1', 'web', 'Microsoft answers again')
+    expect(api.post).toHaveBeenCalledWith('/api/emailValidation.restartMicrosoftLane', {
+      workspace_id: 'ws1',
+      lane: 'web',
+      reason: 'Microsoft answers again'
     })
   })
 

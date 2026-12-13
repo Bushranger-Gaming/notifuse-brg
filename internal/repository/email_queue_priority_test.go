@@ -86,7 +86,7 @@ func TestEmailQueueRepository_Enqueue_KeepsTheHighPriority(t *testing.T) {
 					tt.want,
 					sqlmock.AnyArg(), sqlmock.AnyArg(),
 					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				).
 				WillReturnResult(sqlmock.NewResult(1, 1))
@@ -114,11 +114,11 @@ func TestEmailQueueRepository_FetchPendingForIntegration_HighBeforeOlderMarketin
 		WithArgs("integ-1", 3).
 		WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).
 			AddRow("welcome", "pending", domain.EmailQueuePriorityHigh, "automation", "auto-1", "integ-1", "smtp",
-				"new@example.com", "msg-3", "tpl-1", payloadJSON, 0, 3, nil, nil, now, now, nil).
+				"new@example.com", "msg-3", "tpl-1", payloadJSON, "", false, 0, 3, nil, nil, now, now, nil).
 			AddRow("cold-1", "pending", domain.EmailQueuePriorityMarketing, "automation", "auto-2", "integ-1", "smtp",
-				"cold1@example.com", "msg-1", "tpl-2", payloadJSON, 0, 3, nil, nil, now.Add(-2*time.Hour), now, nil).
+				"cold1@example.com", "msg-1", "tpl-2", payloadJSON, "", false, 0, 3, nil, nil, now.Add(-2*time.Hour), now, nil).
 			AddRow("cold-2", "pending", domain.EmailQueuePriorityMarketing, "automation", "auto-2", "integ-1", "smtp",
-				"cold2@example.com", "msg-2", "tpl-2", payloadJSON, 0, 3, nil, nil, now.Add(-time.Hour), now, nil))
+				"cold2@example.com", "msg-2", "tpl-2", payloadJSON, "", false, 0, 3, nil, nil, now.Add(-time.Hour), now, nil))
 
 	entries, err := repo.FetchPendingForIntegration(ctx, "workspace-123", "integ-1", 3)
 
@@ -150,11 +150,11 @@ func TestEmailQueueRepository_FetchPendingForIntegration_RecencyBandsInOrder(t *
 		WithArgs("integ-1", 3).
 		WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).
 			AddRow("active-1", "pending", active, "automation", "auto-1", "integ-1", "smtp",
-				"active@example.com", "msg-3", "tpl-1", payloadJSON, 0, 3, nil, nil, now, now, nil).
+				"active@example.com", "msg-3", "tpl-1", payloadJSON, "", false, 0, 3, nil, nil, now, now, nil).
 			AddRow("dormant-1", "pending", dormant, "automation", "auto-1", "integ-1", "smtp",
-				"dormant@example.com", "msg-2", "tpl-1", payloadJSON, 0, 3, nil, nil, now.Add(-2*time.Hour), now, nil).
+				"dormant@example.com", "msg-2", "tpl-1", payloadJSON, "", false, 0, 3, nil, nil, now.Add(-2*time.Hour), now, nil).
 			AddRow("archive-1", "pending", archive, "automation", "auto-1", "integ-1", "smtp",
-				"archive@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3, nil, nil, now.Add(-3*time.Hour), now, nil))
+				"archive@example.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3, nil, nil, now.Add(-3*time.Hour), now, nil))
 
 	entries, err := repo.FetchPendingForIntegration(ctx, "workspace-123", "integ-1", 3)
 

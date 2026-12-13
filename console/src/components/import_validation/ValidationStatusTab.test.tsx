@@ -202,6 +202,17 @@ describe('ValidationStatusTab: block lists', () => {
 })
 
 describe('ValidationStatusTab: what holds the validator back', () => {
+  it('says when the stopped Microsoft checks go on by themselves, unless Microsoft is paused too', async () => {
+    const lane = { ...stoppedByOutlook(), resumes_at: '2026-12-13T22:40:00Z', rest_hours: 24 }
+    const first = renderStatus(status({ microsoft_lane: lane }))
+    expect(await screen.findByTestId('status-microsoft-stopped')).toHaveTextContent(
+      'The checks go on by themselves on Mon 14 Dec, 08:40 (Australia/Brisbane).'
+    )
+    first.unmount()
+    renderStatus(status({ microsoft_lane: lane, paused_groups: ['microsoft'] }))
+    expect(await screen.findByTestId('status-microsoft-stopped')).toHaveTextContent('Microsoft is also paused in the settings')
+  })
+
   it('tells the Microsoft checks stopped, with the window that stopped them and since when, in the workspace zone', async () => {
     renderStatus(status({ microsoft_lane: stoppedByOutlook() }))
 
@@ -214,6 +225,50 @@ describe('ValidationStatusTab: what holds the validator back', () => {
     expect(notice).toHaveTextContent('The button is on the page of an import or a check that waits for them.')
     // The status page only tells: nobody starts anything from here.
     expect(screen.queryByRole('button', { name: /Start the Microsoft checks again/ })).not.toBeInTheDocument()
+  })
+
+  it('tells the stop of the checks at Microsoft\'s mail server, with the time they go on and that nobody is lost, and no button', async () => {
+    renderStatus(status({ microsoft_mail_lane: { stopped: true, since: '2026-12-11T18:30:00Z', resumes_at: '2026-12-13T22:40:00Z' } }))
+
+    const notice = await screen.findByTestId('status-microsoft-mail-stopped')
+    expect(notice).toHaveTextContent("The checks at Microsoft's mail server stopped")
+    expect(notice).toHaveTextContent('They go on by themselves on Mon 14 Dec, 08:40 (Australia/Brisbane).')
+    expect(notice).toHaveTextContent('Nobody is lost or rejected because of this.')
+    // The status page has no people to count.
+    expect(notice).not.toHaveTextContent('waiting for them')
+    expect(within(notice).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('status-microsoft-stopped')).not.toBeInTheDocument()
+  })
+
+  it('leaves out the time when the mail server stop has none, and says nothing when it did not stop', async () => {
+    const first = renderStatus(status({ microsoft_mail_lane: { stopped: true } }))
+    const notice = await screen.findByTestId('status-microsoft-mail-stopped')
+    expect(notice).not.toHaveTextContent('go on by themselves')
+    expect(notice).toHaveTextContent('Nobody is lost or rejected because of this.')
+    first.unmount()
+
+    getStatus.mockReset()
+    renderStatus(status({ microsoft_mail_lane: { stopped: false } }))
+    await screen.findByTestId('validator-state')
+    expect(screen.queryByTestId('status-microsoft-mail-stopped')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('status-holds')).not.toBeInTheDocument()
+  })
+
+  it('names the web page in the web stop when the mail server stopped as well, and keeps the old words when it did not', async () => {
+    const first = renderStatus(status({ microsoft_lane: stoppedByOutlook(), microsoft_mail_lane: { stopped: true } }))
+    const both = await screen.findByTestId('status-microsoft-stopped')
+    expect(both).toHaveTextContent('The Microsoft checks through the web page stopped')
+    expect(both).toHaveTextContent('16 of the last 30 checks at outlook.com got no answer (the limit is 15).')
+    expect(both).toHaveTextContent('The Microsoft checks through the web page stopped themselves on Sat 12 Dec, 04:30 (Australia/Brisbane).')
+    expect(screen.getByTestId('status-microsoft-mail-stopped')).toBeInTheDocument()
+    first.unmount()
+
+    getStatus.mockReset()
+    renderStatus(status({ microsoft_lane: stoppedByOutlook() }))
+    const alone = await screen.findByTestId('status-microsoft-stopped')
+    expect(alone).toHaveTextContent('The Microsoft checks stopped')
+    expect(alone).not.toHaveTextContent('web page')
+    expect(screen.queryByTestId('status-microsoft-mail-stopped')).not.toBeInTheDocument()
   })
 
   it('names no window when the server names none, and still says how many got no answer', async () => {

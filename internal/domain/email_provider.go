@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -59,10 +60,76 @@ const MaxSenderNoteLength = 200
 const (
 	// MailPlatformPostal is Postal, the self-hosted mail dispatcher.
 	MailPlatformPostal = "postal"
+	// MailPlatformUniOne is UniOne, which wraps every link again and adds its own pixel unless the
+	// email says not to (ProviderTrackingOff), and gives our message id back in its events when the
+	// email carries it (PlatformHeader).
+	MailPlatformUniOne = "unione"
+	// MailPlatformMaileroo is Maileroo, which tracks links and opens like UniOne does.
+	MailPlatformMaileroo = "maileroo"
 )
 
 // KnownMailPlatforms is every mail platform an integration can name.
-var KnownMailPlatforms = []string{MailPlatformPostal}
+var KnownMailPlatforms = []string{MailPlatformPostal, MailPlatformUniOne, MailPlatformMaileroo}
+
+// BounceStopSkippablePlatforms is every mail platform the sending rule bounce_stop_skip_platforms may
+// name. A list of its own: the 5% stop is there for the cold mail that goes through UniOne and Maileroo,
+// so knowing a platform must never be enough to take its mail out of the stop.
+var BounceStopSkippablePlatforms = []string{MailPlatformPostal}
+
+// ProviderTrackingOff is the one word of EmailProvider.ProviderTracking that does something: the
+// email tells the platform not to track links and opens. "" leaves it as the account is set.
+const ProviderTrackingOff = "off"
+
+// UniOneMessageIDKey is the name our message id travels under in UniOne's metadata: the one the jobs
+// that read UniOne's events look for.
+const UniOneMessageIDKey = "notifuse_message_id"
+
+// uniOneOptions is the JSON of the X-UNIONE header, the only place UniOne takes options and metadata
+// from over SMTP (it ignores the X-Metadata header). The tracking fields are left out unless they
+// are asked for: UniOne only accepts 0 after its support has allowed it for the account.
+type uniOneOptions struct {
+	GlobalMetadata map[string]string `json:"global_metadata,omitempty"`
+	TrackLinks     *int              `json:"track_links,omitempty"`
+	TrackRead      *int              `json:"track_read,omitempty"`
+}
+
+// PlatformHeader returns the one header an SMTP email carries for the mail platform of its
+// integration. UniOne: always, with the message's id, which comes back in UniOne's events, and with
+// its tracking switched off when provider_tracking is "off". Maileroo: only when it is "off". ok is
+// false for every other combination: no header, and never an error, since a send is not refused for a
+// setting.
+func (e *EmailProvider) PlatformHeader(messageID string) (name, value string, ok bool) {
+	if e == nil || e.Kind != EmailProviderKindSMTP || e.Platform == nil {
+		return "", "", false
+	}
+	trackingOff := e.ProviderTracking != nil && *e.ProviderTracking == ProviderTrackingOff
+	switch *e.Platform {
+	case MailPlatformUniOne:
+		var options uniOneOptions
+		if messageID != "" {
+			options.GlobalMetadata = map[string]string{UniOneMessageIDKey: messageID}
+		}
+		if trackingOff {
+			off := 0
+			options.TrackLinks, options.TrackRead = &off, &off
+		}
+		encoded, err := json.Marshal(options)
+		if err != nil || string(encoded) == "{}" {
+			return "", "", false
+		}
+		return "X-UNIONE", string(encoded), true
+	case MailPlatformMaileroo:
+		if trackingOff {
+			return "X-Maileroo-Track", "no", true
+		}
+	}
+	return "", "", false
+}
+
+// platformHasTrackingHeader says whether the platform is one that can be told not to track.
+func platformHasTrackingHeader(platform *string) bool {
+	return platform != nil && (*platform == MailPlatformUniOne || *platform == MailPlatformMaileroo)
+}
 
 // KnownMailPlatform reports whether the word is one of the known mail platforms.
 func KnownMailPlatform(platform string) bool {
@@ -115,6 +182,12 @@ type EmailProvider struct {
 	// ("postal"), so that the sending rule bounce_stop_skip_platforms can leave its mail out of
 	// the 5% stop. Nil is not named — a save that leaves it out keeps the stored value; "" clears it.
 	Platform *string `json:"platform,omitempty"`
+	// ProviderTracking says whether the email tells the platform not to track links and opens
+	// itself: "" (the default, nothing is added: the account's own setting stands) or "off" (the
+	// email carries the platform's header). "off" needs an SMTP integration whose Platform is one
+	// that has such a header (unione, maileroo). Nil is not named — a save that leaves it out keeps
+	// the stored value; "" clears it.
+	ProviderTracking *string `json:"provider_tracking,omitempty"`
 	// Throttle limits sends per window, in total or per destination group, on top of
 	// RateLimitPerMinute. Absent means off: the integration sends as it always did.
 	Throttle *ThrottleSettings `json:"throttle,omitempty"`
@@ -129,6 +202,10 @@ func (e *EmailProvider) Validate(passphrase string) error {
 	// also on a provider that is not configured: an unknown word is refused wherever it appears.
 	if e.Platform != nil && *e.Platform != "" && !KnownMailPlatform(*e.Platform) {
 		return fmt.Errorf("platform must be one of %s, or empty to clear it", strings.Join(KnownMailPlatforms, ", "))
+	}
+
+	if err := e.ValidateProviderTracking(); err != nil {
+		return err
 	}
 
 	// If Kind is empty, consider it as not configured
@@ -219,6 +296,23 @@ func (e *EmailProvider) Validate(passphrase string) error {
 	default:
 		return fmt.Errorf("invalid email provider kind: %s", e.Kind)
 	}
+}
+
+// ValidateProviderTracking refuses a provider_tracking that no send could honour, so that "off"
+// is never stored and then silently does nothing: it needs an SMTP integration on a platform with
+// a header. The same check refuses clearing or changing the platform, or the kind, while it is set.
+func (e *EmailProvider) ValidateProviderTracking() error {
+	if e.ProviderTracking == nil || *e.ProviderTracking == "" {
+		return nil
+	}
+	if *e.ProviderTracking != ProviderTrackingOff {
+		return fmt.Errorf("provider_tracking must be %q, or empty for the account's own setting", ProviderTrackingOff)
+	}
+	if e.Kind != EmailProviderKindSMTP || !platformHasTrackingHeader(e.Platform) {
+		return fmt.Errorf("provider_tracking %q needs an SMTP integration whose platform is %s or %s; set the platform first, or clear provider_tracking",
+			ProviderTrackingOff, MailPlatformUniOne, MailPlatformMaileroo)
+	}
+	return nil
 }
 
 func (e *EmailProvider) GetSender(id string) *EmailSender {

@@ -942,6 +942,11 @@ func (h *WorkspaceHandler) handleUpdateIntegration(w http.ResponseWriter, r *htt
 		if writeStaleCredential(w, err) {
 			return
 		}
+		var validationErr domain.ValidationError
+		if errors.As(err, &validationErr) {
+			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
+			return
+		}
 
 		WriteJSONError(w, "Failed to update integration", http.StatusInternalServerError)
 		return

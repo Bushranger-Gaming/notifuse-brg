@@ -222,7 +222,119 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 	// The pause first: what an integration allows in a day depends on the hours it leaves open.
 	s.describeNightPause(ctx, workspace, views, now)
 	s.describe(ctx, workspaceID, workspace, views, now)
+	s.describeProviderLimits(ctx, workspaceID, workspace, views, now)
+	s.describeUncheckedShare(ctx, workspaceID, views, now)
 	return views, nil
+}
+
+// describeProviderLimits writes the provider limits of the views whose warm-up is on: per
+// destination group, the share of the day it may take (the domain's own, else the
+// integration's ratio; the lowest of them when several integrations send from the domain),
+// what that is today, and what the group took in the last 24 hours. The sends are read once
+// for every such domain, by the reading the worker's restart seeds from; a read that fails
+// leaves sent_24h null rather than the page blank.
+func (s *SenderDomainService) describeProviderLimits(ctx context.Context, workspaceID string, workspace *domain.Workspace, views []domain.SenderDomainView, now time.Time) {
+	throttles := make(map[string]*domain.ThrottleSettings)
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		throttles[integration.ID] = integration.EmailProvider.Throttle
+	}
+	var warming []string
+	for i := range views {
+		views[i].ProviderLimits = []domain.SenderProviderLimit{}
+		if views[i].HasRecord && views[i].WarmupEnabled {
+			warming = append(warming, views[i].Domain)
+		}
+	}
+	if len(warming) == 0 {
+		return
+	}
+	var sends map[string]domain.DomainSends
+	if read, err := s.repo.SendTimesSince(ctx, workspaceID, warming, now.Add(-domain.SenderDomainCapWindow)); err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the sends per destination group: the page shows no counts of them")
+	} else {
+		sends = read
+	}
+	for i := range views {
+		view := &views[i]
+		if !view.HasRecord || !view.WarmupEnabled {
+			continue
+		}
+		for _, group := range domain.DestinationGroups {
+			pct, source, limited := providerSharePct(view, throttles, group)
+			if !limited {
+				continue
+			}
+			limit := domain.SenderProviderLimit{
+				Group:    group,
+				SharePct: math.Round(pct*10000) / 10000,
+				Source:   source,
+				DayLimit: domain.ShareDayLimit(view.TodaysCap, pct),
+			}
+			if sends != nil {
+				sent := len(sends[view.Domain].ByGroup[group])
+				limit.Sent24h = &sent
+			}
+			view.ProviderLimits = append(view.ProviderLimits, limit)
+		}
+	}
+}
+
+// describeUncheckedShare writes, for every domain, warming or not, its share of first emails to
+// people without a good check: the percent and whose it is, what it comes to today, what was
+// sent of it in the last 24 hours and how many waiting emails carry the mark. One query for all
+// the domains; a read that fails leaves the field absent rather than the page blank.
+func (s *SenderDomainService) describeUncheckedShare(ctx context.Context, workspaceID string, views []domain.SenderDomainView, now time.Time) {
+	counts, err := s.repo.UncheckedShareCounts(ctx, workspaceID, now.Add(-domain.SenderDomainCapWindow))
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the unchecked share counts: the page shows none")
+		return
+	}
+	for i := range views {
+		view := &views[i]
+		var record *domain.SenderDomain
+		if view.HasRecord {
+			record = &view.SenderDomain
+		}
+		pct, source := record.UncheckedShare()
+		one := counts[domain.NormalizeSenderDomain(view.Domain)]
+		// The day of a domain with a daily limit is its cap of today; the day of one without is
+		// what it sent in the last 24 hours.
+		day := one.Sent24h
+		if view.HasRecord {
+			day = view.TodaysCap
+		}
+		view.UncheckedShare = &domain.SenderUncheckedShare{
+			SharePct: pct,
+			Source:   source,
+			DayLimit: domain.ShareDayLimit(day, float64(pct)),
+			Sent24h:  one.Unchecked24h,
+			Waiting:  one.Waiting,
+		}
+	}
+}
+
+// providerSharePct is the share of the day, in percent, the group may take of a warming
+// domain, and whose it is: the domain's own when its record names the group, else the
+// lowest ratio among the integrations it sends from that give the group one. A share of 100
+// or none at all is no limit.
+func providerSharePct(view *domain.SenderDomainView, throttles map[string]*domain.ThrottleSettings, group domain.DestinationGroup) (float64, string, bool) {
+	if own, named := view.ProviderShares[group]; named {
+		if own >= 100 {
+			return 0, "", false
+		}
+		return float64(own), domain.ProviderLimitSourceDomain, true
+	}
+	lowest, found := 0.0, false
+	for _, use := range view.Integrations {
+		ratio, ok := throttles[use.IntegrationID].GroupRatio(group)
+		if ok && (!found || ratio < lowest) {
+			lowest, found = ratio, true
+		}
+	}
+	if !found {
+		return 0, "", false
+	}
+	return lowest * 100, domain.ProviderLimitSourceIntegration, true
 }
 
 // describeNightPause writes the pause fields of the views: each domain's own setting when it
@@ -340,6 +452,10 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 		view.TodaysCap = view.EffectiveDailyCap()
 		view.TomorrowsCapIfClean = domain.WarmupRoundCap(view.TomorrowCapIfClean())
 		view.TomorrowsCapIfBad = domain.WarmupRoundCap(view.TomorrowCapIfBad())
+		if view.WarmupHeldByHand() {
+			grown := domain.WarmupRoundCap(view.TomorrowCapWithoutHold())
+			view.TomorrowsCapWithoutHold = &grown
+		}
 		if view.WarmupEnabled {
 			growth := view.SenderDomain.NextGrowthPct()
 			view.NextGrowthPct = &growth
@@ -664,6 +780,8 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		"warmup_min_use_pct":        record.WarmupMinUsePct,
 		"warmup_cap":                record.WarmupCap,
 		"feedback_source":           record.FeedbackSource,
+		"provider_shares":           record.ProviderShares,
+		"unchecked_share_pct":       record.UncheckedSharePct,
 		"bounce_stop_enabled":       record.BounceStopEnabled,
 		"bounce_stop_reason":        record.BounceStopReason,
 		"bounce_stop_changed_by":    record.BounceStopChangedBy,

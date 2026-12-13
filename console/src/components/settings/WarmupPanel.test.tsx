@@ -350,10 +350,24 @@ describe('the warm-up card: a domain that cannot be judged', () => {
 })
 
 describe('the warm-up card: a limit held by hand', () => {
-  it('says the limit does not move', async () => {
+  it('says the limit does not grow', async () => {
     await openDrawer(makeView({ warmup_hold: true }))
     expect(await screen.findByTestId('warmup-held-by-hand')).toHaveTextContent(
-      'Held by hand: the limit does not move.'
+      'Held by hand: the limit does not grow until the hold is taken off.'
+    )
+  })
+
+  it('says tomorrow stays the same, and what it would have grown to', async () => {
+    await openDrawer(
+      makeView({
+        warmup_hold: true,
+        tomorrows_cap_if_clean: 625,
+        tomorrows_cap_if_bad: 500,
+        tomorrows_cap_without_hold: 781
+      })
+    )
+    expect(await screen.findByTestId('tomorrow-note')).toHaveTextContent(
+      'Tomorrow: stays at 625, because the warm-up is held by hand. Without the hold it would grow to 781 if today goes well. After a bad day: 500.'
     )
   })
 

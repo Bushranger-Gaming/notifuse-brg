@@ -144,10 +144,10 @@ func (mr *MockSenderDomainRepositoryMockRecorder) SendCountsSince(arg0, arg1, ar
 }
 
 // SendTimesSince mocks base method.
-func (m *MockSenderDomainRepository) SendTimesSince(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string][]time.Time, error) {
+func (m *MockSenderDomainRepository) SendTimesSince(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string]domain.DomainSends, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SendTimesSince", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(map[string][]time.Time)
+	ret0, _ := ret[0].(map[string]domain.DomainSends)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -171,4 +171,19 @@ func (m *MockSenderDomainRepository) StatsSince(arg0 context.Context, arg1 strin
 func (mr *MockSenderDomainRepositoryMockRecorder) StatsSince(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StatsSince", reflect.TypeOf((*MockSenderDomainRepository)(nil).StatsSince), arg0, arg1, arg2)
+}
+
+// UncheckedShareCounts mocks base method.
+func (m *MockSenderDomainRepository) UncheckedShareCounts(arg0 context.Context, arg1 string, arg2 time.Time) (map[string]domain.UncheckedShareCounts, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UncheckedShareCounts", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[string]domain.UncheckedShareCounts)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UncheckedShareCounts indicates an expected call of UncheckedShareCounts.
+func (mr *MockSenderDomainRepositoryMockRecorder) UncheckedShareCounts(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UncheckedShareCounts", reflect.TypeOf((*MockSenderDomainRepository)(nil).UncheckedShareCounts), arg0, arg1, arg2)
 }

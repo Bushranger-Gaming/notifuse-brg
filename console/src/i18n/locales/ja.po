@@ -1029,8 +1029,19 @@ msgid "Growth of step {position}"
 msgstr "ステップ {position} の増加率"
 
 #: src/components/settings/WarmupPanel.tsx:236
-msgid "Held by hand: the limit does not move."
-msgstr "手動で保留中: 上限は変わりません。"
+msgid "Held by hand: the limit does not grow until the hold is taken off."
+msgstr "手動で保留中: 保留を解除するまで上限は増えません。"
+
+#. placeholder {0}: note.limit.toLocaleString()
+#. placeholder {1}: note.grown.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
+msgstr "明日: ウォームアップが手動で保留されているため {0} のままです。保留がなければ、今日が順調なら {1} に増えます。"
+
+#. placeholder {0}: note.bad.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "After a bad day: {0}."
+msgstr "問題のあった日の後: {0}。"
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"
@@ -1993,6 +2004,173 @@ msgstr "残り{count}人をインポートします。"
 #: src/components/import_validation/BeforeYouStart.tsx:205
 msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 msgstr "{0, plural, one {#人はすでにCRMにいます。} other {#人はすでにCRMにいます。}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:27
+msgid "Microsoft, at its mail server"
+msgstr "Microsoft（そのメールサーバーで）"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft（別の方法で）"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:28
+msgid "Microsoft, through its web page"
+msgstr "Microsoft（ウェブページ経由）"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:89
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks at the mail server, which stopped.} other {{left} of the Microsoft people wait for the checks at the mail server, which stopped.}}"
+msgstr "{0, plural, other {Microsoftの{left}人は、メールサーバーでのチェックを待っています。このチェックは停止しています。}}"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:93
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks through the web page, which stopped.} other {{left} of the Microsoft people wait for the checks through the web page, which stopped.}}"
+msgstr "{0, plural, other {Microsoftの{left}人は、ウェブページ経由のチェックを待っています。このチェックは停止しています。}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:99
+msgid "They go on about {at}."
+msgstr "{at}ごろに再開します。"
+
+#: src/components/import_validation/CheckView.tsx:285
+msgid "Estimated finish, not counting the Microsoft checks through the web page {estimate}"
+msgstr "ウェブページ経由のMicrosoftの検証を除く終了予定 {estimate}"
+
+#: src/components/import_validation/CheckView.tsx:287
+msgid "Estimated finish, not counting the checks at Microsoft's mail server {estimate}"
+msgstr "Microsoftのメールサーバーでの検証を除く終了予定 {estimate}"
+
+#: src/components/import_validation/job/JobSummary.tsx:254
+msgid "Expected to finish by {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "ウェブページ経由のMicrosoftの検証を除き、{at}（{timezone}）までに完了する見込みです。"
+
+#: src/components/import_validation/job/JobSummary.tsx:256
+msgid "Expected to finish by {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "Microsoftのメールサーバーでの検証を除き、{at}（{timezone}）までに完了する見込みです。"
+
+#: src/components/import_validation/CheckView.tsx:273
+msgid "Next check, not counting the Microsoft checks through the web page {nextCheck}"
+msgstr "ウェブページ経由のMicrosoftの検証を除く次の検証 {nextCheck}"
+
+#: src/components/import_validation/CheckView.tsx:275
+msgid "Next check, not counting the checks at Microsoft's mail server {nextCheck}"
+msgstr "Microsoftのメールサーバーでの検証を除く次の検証 {nextCheck}"
+
+#: src/components/import_validation/job/microsoftLane.ts:85
+msgid "The Microsoft checks through the web page stopped themselves on {since} ({timezone})."
+msgstr "ウェブページ経由のMicrosoftの検証は{since}（{timezone}）に自動的に停止しました。"
+
+#: src/components/import_validation/job/microsoftLane.ts:88
+msgid "The Microsoft checks through the web page stopped themselves."
+msgstr "ウェブページ経由のMicrosoftの検証は自動的に停止しました。"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:223
+#: src/components/import_validation/ValidationStatusTab.tsx:141
+msgid "The Microsoft checks through the web page stopped"
+msgstr "ウェブページ経由のMicrosoftの検証が停止しました"
+
+#: src/components/import_validation/job/JobSummary.tsx:272
+msgid "The next check can start at {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "ウェブページ経由のMicrosoftの検証を除き、次の検証は{at}（{timezone}）に開始できます。"
+
+#: src/components/import_validation/job/JobSummary.tsx:274
+msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "Microsoftのメールサーバーでの検証を除き、次の検証は{at}（{timezone}）に開始できます。"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "Microsoftのメールサーバーでの検証は続行されます。"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:269
+msgid "The other providers and the checks at Microsoft's mail server go on."
+msgstr "他のプロバイダーとMicrosoftのメールサーバーでの検証は続行されます。"
+
+#: src/components/import_validation/job/microsoftLane.ts:80
+msgid "Too many Microsoft checks through the web page got no answer."
+msgstr "応答のなかったウェブページ経由のMicrosoftの検証が多すぎました。"
+
+#: src/components/import_validation/job/microsoftLane.ts:76
+msgid "{silent} of the last {of} Microsoft checks through the web page got no answer."
+msgstr "ウェブページ経由のMicrosoftの直近{of}件の検証のうち{silent}件に応答がありませんでした。"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:245
+msgid "{waiting, plural, one {# person of this check is waiting for the Microsoft checks through the web page.} other {# people of this check are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {この検証の#人がウェブページ経由のMicrosoftの検証を待っています。} other {この検証の#人がウェブページ経由のMicrosoftの検証を待っています。}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:314
+msgid "{waiting, plural, one {# person of this check is waiting for them.} other {# people of this check are waiting for them.}}"
+msgstr "{waiting, plural, one {この検証の#人がその再開を待っています。} other {この検証の#人がその再開を待っています。}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "{waiting, plural, one {# person of this import is waiting for the Microsoft checks through the web page.} other {# people of this import are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {このインポートの#人がウェブページ経由のMicrosoftの検証を待っています。} other {このインポートの#人がウェブページ経由のMicrosoftの検証を待っています。}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:318
+msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
+msgstr "{waiting, plural, one {このインポートの#人がその再開を待っています。} other {このインポートの#人がその再開を待っています。}}"
+
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "アカウントの設定に従う"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "変更して保存"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "メールサービスを変更しますか?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "今後送信されるメール(すでに待機中のメールを含む)には、ヘッダーに当社のメッセージIDが付くため、UniOneの結果を正確なメールと照合できます。"
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOneに当社のメッセージIDが渡されなくなるため、その結果を正確なメールと照合できなくなります。これは、すでに待機中のメールにも当てはまります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "メールサービスによるリンクと開封の追跡"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "メールサービス"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "Maileroo には、メールごとにリンクと開封を追跡しないよう伝えます。"
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "自動的に始まるものはありません。このフォームで、Maileroo 独自のリンクと開封の追跡をオフにできるようになります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "メールサービス自身によるリンクと開封の追跡は、オフではなくなります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "この連携のメールを配信する会社またはサーバーです。"
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "{integrationName} のメールサービスを {from} から {to} に変更します。"
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "これは、送信ルールで Postal のメールが 5% 停止の対象外になっている場合にのみ関係します。その場合、この連携のメールは再びその対象に数えられます。"
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "これは、送信ルールで Postal のメールが 5% 停止の対象外になっている場合にのみ関係します。その場合、この連携のメールはその対象に数えられなくなります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "これは、UniOne のサポートが当社のアカウントに対して許可した後でのみ機能します。"
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "UniOne には、サポートが当社のアカウントに対して許可した後、メールごとにリンクと開封を追跡しないよう伝えます。"
 
 #~ msgid "—"
 #~ msgstr ""
@@ -22763,6 +22941,18 @@ msgstr "30日以内に確認済み: {0, plural, other {#人は再確認してい
 #: src/components/import_validation/job/feedLook.ts
 msgid "Earlier check"
 msgstr "以前の確認"
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "The checks go on by themselves on {when} ({timezone})."
+msgstr "検証は {when}（{timezone}）に自動で再開します。"
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "Microsoft is also paused in the settings, so the checks go on only after a workspace owner ends that pause."
+msgstr "Microsoft は設定でも一時停止されています。ワークスペースのオーナーがその一時停止を解除するまで、検証は再開しません。"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx
+msgid "The Microsoft checks went on by themselves on {when} ({timezone})."
+msgstr "Microsoft の検証は {when}（{timezone}）に自動で再開しました。"
 
 #: src/components/import_validation/job/JobSummary.tsx
 msgid "{readyText} ready, not added yet"

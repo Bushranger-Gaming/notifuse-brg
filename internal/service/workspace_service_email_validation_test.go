@@ -282,3 +282,74 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsWhatTheSaveDoesNo
 		assert.Equal(t, 3, got.GroupPaceOf(domain.EmailValidationGroupMicrosoft))
 	})
 }
+
+// The mail-server way of Microsoft (microsoft_mail_server) through the real save: what a save that leaves
+// it out keeps, what it refuses and names, and the server's own stamp of the special answer's switch.
+func TestWorkspaceService_UpdateEmailValidationIntegrationMailServerSetting(t *testing.T) {
+	mail := func(hotmail, others, special bool) *domain.EmailValidationMicrosoftMailServer {
+		return &domain.EmailValidationMicrosoftMailServer{Hotmail: hotmail, Others: others, SpecialAnswerExists: special, ChecksPerMinute: 3}
+	}
+	stampOf := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
+	save := func(t *testing.T, stored, req *domain.EmailValidationMicrosoftMailServer) (*domain.EmailValidationSettings, error) {
+		t.Helper()
+		svc, repo, auth := newWorkspaceServiceForEmailValidation(t)
+		asOwner(auth)
+		existing := &domain.EmailValidationSettings{EndpointURL: "https://old.test", AccessClientID: "id.access", EncryptedAccessClientSecret: "encrypted-existing", Enabled: true,
+			MicrosoftMailServer: stored}
+		repo.EXPECT().GetByID(gomock.Any(), "ws1").Return(&domain.Workspace{ID: "ws1", Integrations: []domain.Integration{{
+			ID: "ev1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation, EmailValidationSettings: existing,
+		}}}, nil)
+		var got *domain.EmailValidationSettings
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			got = ws.Integrations[0].EmailValidationSettings
+			return nil
+		}).AnyTimes()
+		err := svc.UpdateIntegration(context.Background(), domain.UpdateIntegrationRequest{
+			WorkspaceID: "ws1", IntegrationID: "ev1", Name: "Email validation",
+			EmailValidationSettings: &domain.EmailValidationSettings{EndpointURL: "https://old.test", AccessClientID: "id.access", MicrosoftMailServer: req},
+		})
+		return got, err
+	}
+
+	t.Run("a save that leaves the object out keeps the stored one", func(t *testing.T) {
+		stored := mail(true, true, true)
+		stored.SpecialAnswerOnSince = &stampOf
+		got, err := save(t, stored, nil)
+		require.NoError(t, err)
+		require.NotNil(t, got.MicrosoftMailServer)
+		assert.Equal(t, *stored, *got.MicrosoftMailServer, "the stamp too: nothing was switched")
+	})
+	t.Run("a refused save names the field and stores nothing", func(t *testing.T) {
+		got, err := save(t, mail(true, false, false), &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 9})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "checks_per_minute")
+		assert.Nil(t, got, "nothing was written")
+		_, err = save(t, nil, &domain.EmailValidationMicrosoftMailServer{Others: true})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "Reading Microsoft's special answer has to be on for this")
+		_, err = save(t, nil, &domain.EmailValidationMicrosoftMailServer{SpecialAnswerText: "too short"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "special_answer_text")
+	})
+	t.Run("turning the special answer from off to on is stamped, and what the request says is ignored", func(t *testing.T) {
+		lie := stampOf.AddDate(-1, 0, 0)
+		req := mail(true, true, true)
+		req.SpecialAnswerOnSince = &lie
+		before := time.Now().UTC().Add(-time.Second)
+		got, err := save(t, mail(true, false, false), req)
+		require.NoError(t, err)
+		stamp := got.SpecialAnswerOnSince()
+		require.NotNil(t, stamp)
+		assert.False(t, stamp.Before(before), "the save's own time, not the request's")
+	})
+	t.Run("a save that leaves it on keeps the stored stamp; one that turns it off has none", func(t *testing.T) {
+		stored := mail(true, true, true)
+		stored.SpecialAnswerOnSince = &stampOf
+		got, err := save(t, stored, mail(true, true, true))
+		require.NoError(t, err)
+		assert.True(t, got.SpecialAnswerOnSince().Equal(stampOf))
+		got, err = save(t, stored, mail(true, false, false))
+		require.NoError(t, err)
+		assert.Nil(t, got.SpecialAnswerOnSince())
+	})
+}
