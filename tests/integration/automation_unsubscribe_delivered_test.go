@@ -166,6 +166,9 @@ func TestAutomationUnsubscribeAsDelivered(t *testing.T) {
 		email = fmt.Sprintf("unsub-delivered-%s@example.com", uuid.New().String()[:8])
 		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(email))
 		require.NoError(t, err)
+		// A person whose mailbox was checked: the first emails to people without a good check are a share of
+		// the sender domain's day, and this test sends several from one domain.
+		require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 		if member {
 			_, err = factory.CreateContactList(workspace.ID,
 				testutil.WithContactListEmail(email),

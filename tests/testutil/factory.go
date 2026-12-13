@@ -141,6 +141,22 @@ func (tdf *TestDataFactory) CreateContact(workspaceID string, opts ...ContactOpt
 	return contact, nil
 }
 
+// GiveContactsGoodChecks marks every contact of the workspace as one whose mailbox was checked and works.
+// The first emails to people without a good check are a share of a sender domain's day (the unchecked
+// share, 5% by default): a test that sends several emails from one domain to contacts it made without a
+// check would otherwise wait on it. Called after the contacts are made and before the emails are queued.
+func (tdf *TestDataFactory) GiveContactsGoodChecks(workspaceID string) error {
+	workspaceDB, err := tdf.workspaceRepo.GetConnection(context.Background(), workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get workspace database: %w", err)
+	}
+	if _, err := workspaceDB.ExecContext(context.Background(),
+		`UPDATE contacts SET email_check_status = 'valid', email_check_reason = NULL, email_check_source = 'test', email_check_at = NOW()`); err != nil {
+		return fmt.Errorf("failed to give the contacts a good check: %w", err)
+	}
+	return nil
+}
+
 // CreateList creates a test list using the list repository
 func (tdf *TestDataFactory) CreateList(workspaceID string, opts ...ListOption) (*domain.List, error) {
 	list := &domain.List{

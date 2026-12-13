@@ -158,6 +158,9 @@ func TestMailjetUnsubscribeWebhook(t *testing.T) {
 		email := fmt.Sprintf("mailjet-unsub-%s-%s@example.com", name, uuid.New().String()[:8])
 		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(email))
 		require.NoError(t, err)
+		// A person whose mailbox was checked: the first emails to people without a good check are a share of
+		// the sender domain's day, and this test sends several from one domain.
+		require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 		return email
 	}
 	addToList := func(t *testing.T, email, listID string) {

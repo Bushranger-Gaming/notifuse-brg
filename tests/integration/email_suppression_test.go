@@ -290,6 +290,9 @@ func TestEmailSuppression_QueuedSendToASuppressedAddressIsNotSent(t *testing.T) 
 	_, err = e.factory.CreateContactList(e.ws.ID, testutil.WithContactListEmail(addresses[2]),
 		testutil.WithContactListListID(e.list.ID), testutil.WithContactListStatus(domain.ContactListStatusActive))
 	require.NoError(t, err)
+	// People whose mailboxes were checked: the first emails to people without a good check are a share of the
+	// sender domain's day, and this test sends several from one domain.
+	require.NoError(t, e.factory.GiveContactsGoodChecks(e.ws.ID))
 
 	subject := fmt.Sprintf("Suppression %s", e.tag)
 	template, err := e.factory.CreateTemplate(e.ws.ID, testutil.WithTemplateName("Suppression Template"), testutil.WithTemplateSubject(subject))

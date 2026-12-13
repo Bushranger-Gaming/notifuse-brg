@@ -596,6 +596,9 @@ func setUpFailingBroadcast(
 	require.NoError(t, err)
 	defer importResp.Body.Close()
 	require.Equal(t, http.StatusOK, importResp.StatusCode)
+	// People whose mailboxes were checked: the first emails to people without a good check are a share of
+	// the sender domain's day, and these broadcasts send several from one domain.
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 
 	broadcastID := scheduleTestBroadcast(t, client, factory, workspace.ID, list.ID, name+" Broadcast")
 
