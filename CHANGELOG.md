@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [62.1] - unreleased
+
+- **Feature**: A save of the email checker's settings that leaves a switch out keeps the stored value, as it keeps the numbers: `microsoft_mail_server`'s `hotmail`, `others`, `special_answer_exists` and `special_answer_text` (left out keeps the stored text; `""` stays the standard text), and the settings' own `enabled` on an update (on a create, or where nothing is stored, left out is off, as before). `null` counts as left out and `false` is a value that switches off, so a settings page that was open while somebody switched hotmail.com on elsewhere no longer switches it off again by saving only a number. `others` without `special_answer_exists` is judged on the values after the keeping: a save that sends only `special_answer_exists: false` while `others` is stored on is refused with "Reading Microsoft's special answer has to be on for this", and one that names `others` while the stored `special_answer_exists` is on (and the body leaves it out) goes through. No migration.
+
 ## [62.0] - unreleased
 
 **Database Schema Changes** (automatic migration): seven columns on `email_validation_state`, for the limits of the mail-server way of Microsoft's checks: `mail_hotmail_control_failed`, `mail_accepts_all_day`, `mail_accepts_all_passed`, `mail_proof_refused`, `mail_proof_refused_at`, `mail_proof_pending`, `mail_rejected_before` (how many people housekeeping had rejected as invalid in the 12 hours before the last proven spell of refusals; 0 after a stop of another kind). Each has a default or is empty; no row is written. The migration begins with `SET LOCAL lock_timeout = '20s'` (every worker locks that one-row table: after 20 seconds it fails and says so, and nothing is changed) and ends with `SET LOCAL lock_timeout TO DEFAULT`. The way back: a v61 build refuses a database at 62, so `UPDATE settings SET value='61' WHERE key='db_version'` in the system database comes first, with the server stopped; v61 names every column it writes and reads, and ignores the seven.
