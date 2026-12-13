@@ -16569,7 +16569,7 @@
           },
           "provider_shares": {
             "type": "object",
-            "description": "The domain's own share of its day, per destination group, in percent: the most of the day's sends one receiving provider may take\nwhile the domain's warm-up is on. Each 0 to 100, known groups only; a group it does not name takes the integration's own ratio —\nits per-destination limit over the window's total, when its throttle is enabled, valid and per destination, otherwise no limit.\n`null` (the same as an empty object) is every group taking the integration's ratio; 100 is no limit and 0 is nothing. The share is\ncounted once across every integration the domain sends from, beside the domain's own day and pacing window; a slowdown still\napplies on top. Domains that are not warming are not held to it.\n",
+            "description": "The domain's own share of its day, per destination group, in percent: the most of the day's sends one receiving provider may take\nwhile the domain's warm-up is on. Each 0 to 100, known groups only; a group it does not name takes the integration's own ratio —\nits per-destination limit over the window's total, when its throttle is enabled, valid and per destination, otherwise no limit.\n`null` (the same as an empty object) is every group taking the integration's ratio, except the one with the largest limit there, which has none; 100 is no limit and 0 is nothing. The share is\ncounted once across every integration the domain sends from, beside the domain's own day and pacing window; a slowdown still\napplies on top. Domains that are not warming are not held to it.\n",
             "additionalProperties": {
               "type": "integer",
               "minimum": 0,
@@ -18656,7 +18656,7 @@
           },
           "share_pct": {
             "type": "number",
-            "description": "The share of the domain's day the group may take, in percent: the domain's own (`provider_shares`) or the integration's ratio of the group's limit to the window's total. When no share is the domain's own and several integrations send from the domain, the lowest of their ratios.",
+            "description": "The share of the domain's day the group may take, in percent: the domain's own (`provider_shares`) or the integration's ratio of the group's limit to the window's total. The group with the largest limit on the integration has no share of its own and isn't listed: it fills the room the others leave. When no share is the domain's own and several integrations send from the domain, the lowest of their ratios.",
             "example": 40
           },
           "source": {
