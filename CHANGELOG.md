@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
   **Ops, for this release**: there is a migration. It rewrites the queue's table: about 2.5 s for 15,000 emails, 10 s for 60,000. Nothing can be queued meanwhile; the server runs it at its start, before it sends or takes requests, and a script that writes to the queue in those seconds waits and then goes on. Rehearse it on a copy. After the release, take the slowdowns with factor 1 off all three integrations (`integrations.clearDestinationSlowdown`), or the old numbers per 15 minutes keep holding.
 
   **The way back to v57**: stop the server, `UPDATE settings SET value='57' WHERE key='db_version'` in the system database, start v57. Both new columns may stay. The limits per provider no longer hold a sender in warm-up then: set the slowdowns with factor 1 again.
+- **Fix**: The results of "Check a list" are on the people it checked. They stood only in the check's own report, so a contact whose mailbox had been checked still read "not checked". The newer result stays, as with every other check; nobody is added, blocked or taken off a list by it.
 
 ## [57.0] - unreleased
 
