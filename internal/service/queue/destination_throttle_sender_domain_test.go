@@ -184,9 +184,10 @@ func TestDestinationThrottleBlockedDomainsAndRefusals(t *testing.T) {
 	t.Run("a refusal names the domain when its day is what is full", func(t *testing.T) {
 		_, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupGmail, "spent.example.com", round)
 		require.False(t, ok)
-		groupFull, domainFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupGmail, "spent.example.com", round)
+		groupFull, domainFull, classFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupGmail, "spent.example.com", round)
 		assert.False(t, groupFull)
 		assert.True(t, domainFull)
+		assert.False(t, classFull, "the domain's day, not a pair, is what is full")
 	})
 
 	t.Run("a refusal names the group when the integration's window is what is full", func(t *testing.T) {
@@ -200,15 +201,17 @@ func TestDestinationThrottleBlockedDomainsAndRefusals(t *testing.T) {
 
 		_, ok = th.Reserve(intg, workspace, policy, domain.DestinationGroupOther, "live.example.com", round)
 		require.False(t, ok)
-		groupFull, domainFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupOther, "live.example.com", round)
+		groupFull, domainFull, classFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupOther, "live.example.com", round)
 		assert.True(t, groupFull, "the window of one holds the second send")
 		assert.False(t, domainFull, "the domain's day of five has room")
+		assert.False(t, classFull, "no pair is what is full")
 	})
 
 	t.Run("a send that would be taken is refused by nothing", func(t *testing.T) {
-		groupFull, domainFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupGmail, "live.example.com", round)
+		groupFull, domainFull, classFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupGmail, "live.example.com", round)
 		assert.False(t, groupFull)
 		assert.False(t, domainFull)
+		assert.False(t, classFull, "nothing is full: the send would be taken")
 	})
 }
 

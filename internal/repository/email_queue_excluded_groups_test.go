@@ -156,15 +156,15 @@ func TestEmailQueueRepository_FetchPendingForIntegrationExcludingGroups(t *testi
 		// above the sort, below the limit), so the walk passes the excluded rows' locked
 		// neighbours too.
 		filter := regexp.QuoteMeta(`integration_id = $1 AND NOT (COALESCE(lower(substring(btrim(contact_email) from '@([^@]*)$')), '') ~ $3)`)
-		mock.ExpectQuery(`(?s)WITH due_pending AS \(\s*SELECT .+? FROM email_queue\s+WHERE \(` + filter + `\) AND \(status = 'pending'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
-			`\s*SELECT .+? FROM email_queue\s+WHERE \(` + filter + `\) AND \(status = 'failed'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
-			`\s*SELECT .+? FROM email_queue\s+WHERE \(` + filter + `\) AND \(status = 'processing'.*?FOR UPDATE SKIP LOCKED\s*\)`+
+		mock.ExpectQuery(`(?s)WITH due_pending AS \(\s*SELECT .+? FROM email_queue\s+WHERE \(`+filter+`\) AND \(status = 'pending'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(`+filter+`\) AND \(status = 'failed'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(`+filter+`\) AND \(status = 'processing'.*?FOR UPDATE SKIP LOCKED\s*\)`+
 			`\s*SELECT .+ FROM \(\s*SELECT .+? FROM due_pending\s+UNION ALL\s*SELECT .+? FROM due_retry\s+UNION ALL\s*SELECT .+? FROM due_stuck\s*\) AS due_rows`+
-			`\s*WHERE \(` + filter + `\) AND .*LIMIT \$2\s*$`).
+			`\s*WHERE \(`+filter+`\) AND .*LIMIT \$2\s*$`).
 			WithArgs("integ-1", 7, gmail).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, "", 0, 3,
 				nil, nil, now, now, nil,
 			))
 
@@ -251,15 +251,15 @@ func TestEmailQueueRepository_FetchPendingForIntegrationExcludingSenderDomains(t
 		payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{FromAddress: "news@live.example.com"})
 
 		filter := regexp.QuoteMeta(`integration_id = $1 AND ` + senderDomainSQL + ` <> ALL($3)`)
-		mock.ExpectQuery(`(?s)WITH due_pending AS \(\s*SELECT .+? FROM email_queue\s+WHERE \(` + filter + `\) AND \(status = 'pending'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
-			`\s*SELECT .+? FROM email_queue\s+WHERE \(` + filter + `\) AND \(status = 'failed'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
-			`\s*SELECT .+? FROM email_queue\s+WHERE \(` + filter + `\) AND \(status = 'processing'.*?FOR UPDATE SKIP LOCKED\s*\)`+
+		mock.ExpectQuery(`(?s)WITH due_pending AS \(\s*SELECT .+? FROM email_queue\s+WHERE \(`+filter+`\) AND \(status = 'pending'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(`+filter+`\) AND \(status = 'failed'.*?FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
+			`\s*SELECT .+? FROM email_queue\s+WHERE \(`+filter+`\) AND \(status = 'processing'.*?FOR UPDATE SKIP LOCKED\s*\)`+
 			`\s*SELECT .+ FROM \(\s*SELECT .+? FROM due_pending\s+UNION ALL\s*SELECT .+? FROM due_retry\s+UNION ALL\s*SELECT .+? FROM due_stuck\s*\) AS due_rows`+
-			`\s*WHERE \(` + filter + `\) AND .*LIMIT \$2\s*$`).
+			`\s*WHERE \(`+filter+`\) AND .*LIMIT \$2\s*$`).
 			WithArgs("integ-1", 7, pq.Array([]string{"spent.example.com"})).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, "", 0, 3,
 				nil, nil, now, now, nil,
 			))
 

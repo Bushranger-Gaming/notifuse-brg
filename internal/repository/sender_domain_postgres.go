@@ -30,7 +30,7 @@ const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmu
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
 	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
 	warmup_enabled, warmup_start_cap, warmup_steps, warmup_bad_day_cut_pct, warmup_min_use_pct,
-	warmup_cap, feedback_source,
+	warmup_cap, feedback_source, provider_shares,
 	bounce_stop_enabled, bounce_stop_threshold_pct, bounce_stop_today_rate, bounce_stop_at,
 	bounce_stop_reason, bounce_stop_changed_by, bounce_stop_changed_at,
 	updated_at, updated_by`
@@ -57,7 +57,7 @@ func scanSenderDomainExtra(scanner interface {
 	// cannot land in a json.RawMessage or a slice. The steps that cannot be read fall back
 	// to the defaults in the domain's own accessors, so a bad document never stops a
 	// domain's growth.
-	var vendorInfo, steps []byte
+	var vendorInfo, steps, providerShares []byte
 	destinations := []interface{}{
 		&record.Domain,
 		&record.DailyCap,
@@ -82,6 +82,7 @@ func scanSenderDomainExtra(scanner interface {
 		&record.WarmupMinUsePct,
 		&record.WarmupCap,
 		&record.FeedbackSource,
+		&providerShares,
 		&record.BounceStopEnabled,
 		&record.BounceStopThresholdPct,
 		&record.BounceStopTodayRate,
@@ -105,6 +106,11 @@ func scanSenderDomainExtra(scanner interface {
 	if len(steps) > 0 {
 		if err := json.Unmarshal(steps, &record.WarmupSteps); err != nil {
 			return nil, fmt.Errorf("failed to read the warm-up steps: %w", err)
+		}
+	}
+	if len(providerShares) > 0 {
+		if err := json.Unmarshal(providerShares, &record.ProviderShares); err != nil {
+			return nil, fmt.Errorf("failed to read the provider shares: %w", err)
 		}
 	}
 	record.VendorInfo = json.RawMessage(vendorInfo)
@@ -216,7 +222,7 @@ func lockSenderDomain(ctx context.Context, tx sqlTx, name string) (*domain.Sende
 // by the blocklist verdict it names — a listing holds the domain, a delisting releases
 // the hold the listing made — and the second is a change to columns the request never
 // named.
-func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain, stepsJSON []byte) (columns []string, values []interface{}) {
+func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain, stepsJSON, sharesJSON []byte) (columns []string, values []interface{}) {
 	set := func(column string, value interface{}) {
 		columns = append(columns, column)
 		values = append(values, value)
@@ -278,6 +284,15 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 	}
 	if req.FeedbackSource != nil {
 		set("feedback_source", *req.FeedbackSource)
+	}
+	if req.ProviderShares.Named && req.ProviderShares.Shares != nil {
+		// The object is the shares named, encoded by Patch where an error can leave the
+		// write undone.
+		set("provider_shares", sharesJSON)
+	}
+	if req.ProviderShares.Named && req.ProviderShares.Shares == nil {
+		// null: back to the integration's own ratio for every group.
+		set("provider_shares", nil)
 	}
 	if req.BounceStopEnabled != nil {
 		// The word, and who, when and why it changed, are the candidate's: a request that
@@ -418,9 +433,9 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		return before, &candidate, release, nil
 	}
 
-	// The growth scale a request names is encoded here, where an error can leave the whole
-	// write undone; the columns below only carry bytes.
-	var stepsJSON []byte
+	// The growth scale a request names, and the provider shares, are encoded here, where an
+	// error can leave the whole write undone; the columns below only carry bytes.
+	var stepsJSON, sharesJSON []byte
 	if req.WarmupSteps != nil {
 		encoded, err := json.Marshal(req.WarmupSteps)
 		if err != nil {
@@ -428,8 +443,15 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		}
 		stepsJSON = encoded
 	}
+	if req.ProviderShares.Named && req.ProviderShares.Shares != nil {
+		encoded, err := json.Marshal(req.ProviderShares.Shares)
+		if err != nil {
+			return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to encode the provider shares: %w", err)
+		}
+		sharesJSON = encoded
+	}
 
-	columns, values := patchedColumns(req, &candidate, stepsJSON)
+	columns, values := patchedColumns(req, &candidate, stepsJSON, sharesJSON)
 	args := []interface{}{name}
 	assignments := make([]string, 0, len(columns)+2)
 	for i, column := range columns {
@@ -606,16 +628,19 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 	return users, rows.Err()
 }
 
-// SendTimesSince returns, for each of the domains given, when its messages were sent from the
-// given moment on, oldest first: what the destination throttle starts a domain's day from after
-// a restart, because it keeps its places in memory and a day is longer than a process lives.
+// SendTimesSince returns, for each of the domains given, when its messages were sent from
+// the given moment on, oldest first, with the destination group each message's recipient
+// belongs to: what the destination throttle starts a domain's day from after a restart, and
+// its pairs' days too - a provider limit holds a share of the day per group, so the seed needs
+// the group each send went to, not only the time. The group is the reading
+// DestinationGroupOf makes of the recipient, in Go where the reading lives.
 //
 // What it counts, and where that differs from what the throttle charged. The throttle holds one
 // place for every time a queue row was handed to the provider, at that moment. message_history
 // holds one row for each message, dated by its first attempt (the row's sent_at is moved by a
 // retry only when the attempt it records failed and the message is sent again: then it is the
 // send that went out). This reads the messages of the queue (a broadcast's or an automation's, as the
-// throttle only ever sees those; a transactional or any other direct send is not a place it
+// throttle only ever sees those; transactional or any other direct send is not a place it
 // held), one place for each, by the domain of the From address its channel options carry (the
 // same reading the worker makes: senderDomainOfSQL). The two agree for a message sent at its
 // first attempt, which is nearly all of them. They differ in three ways, none of which the
@@ -634,11 +659,12 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 // The bound, then: after a restart a domain can send over its cap by the number of extra tries
 // (and uncounted refusals) it made in the last 24 hours, which for a domain with no retry that
 // day is none; and it can send under its cap by the number of rows the worker settled unsent,
-// which is the safe side. The throttle itself, once running, counts every try exactly.
+// which is the safe side. The throttle itself, once running, counts every try exactly. A read
+// that fails makes the domain wait.
 // The sent_at index carries the range, and only the rows of the named domains come back, at most
 // what their caps let through in a day.
-func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error) {
-	times := make(map[string][]time.Time, len(domains))
+func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
+	times := make(map[string]map[domain.DestinationGroup][]time.Time, len(domains))
 	if len(domains) == 0 {
 		return times, nil
 	}
@@ -652,7 +678,7 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 	}
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, sent_at
+		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, contact_email, sent_at
 		FROM message_history
 		WHERE sent_at >= $1
 			AND channel = 'email'
@@ -666,12 +692,16 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var name string
+		var name, contact string
 		var sentAt time.Time
-		if err := rows.Scan(&name, &sentAt); err != nil {
+		if err := rows.Scan(&name, &contact, &sentAt); err != nil {
 			return nil, fmt.Errorf("failed to read a sender domain send: %w", err)
 		}
-		times[name] = append(times[name], sentAt)
+		group := domain.DestinationGroupOf(contact)
+		if times[name] == nil {
+			times[name] = map[domain.DestinationGroup][]time.Time{}
+		}
+		times[name][group] = append(times[name][group], sentAt)
 	}
 	return times, rows.Err()
 }

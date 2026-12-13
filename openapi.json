@@ -3142,6 +3142,16 @@
               }
             }
           },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "All marketing of the workspace is paused (`marketingPause.set`). Nothing is sent; the same request goes after the resume.",
             "content": {
@@ -3151,16 +3161,6 @@
                 },
                 "example": {
                   "error": "All marketing is paused. Resume it to send this broadcast."
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -3241,117 +3241,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/broadcasts.recipients": {
-      "get": {
-        "summary": "Count the recipients",
-        "description": "How many people the broadcast goes to as its audience stands now, the same people a send pages through. Blocked addresses are left out later, when their email is made.",
-        "operationId": "countBroadcastRecipients",
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The ID of the workspace",
-            "example": "ws_1234567890"
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The ID of the broadcast",
-            "example": "broadcast_12345"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The number of people",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "recipients"
-                  ],
-                  "properties": {
-                    "recipients": {
-                      "type": "integer",
-                      "example": 4210
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request - validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - invalid or missing authentication token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - read access to broadcasts required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Broadcast not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Broadcast not found"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Failed to count the recipients"
                 }
               }
             }
@@ -9645,142 +9534,6 @@
         }
       }
     },
-    "/api/marketingPause.set": {
-      "post": {
-        "summary": "Pause or resume all marketing",
-        "description": "The switch that holds every marketing email of the workspace: while it is on no email of a flow or a broadcast leaves, a Welcome flow's\nincluded, whatever the night pause of any level says. Transactional mail and test sends go on. The emails stay queued, the flows keep\ntheir people, and after the resume the usual limits pace what leaves.\n\nOwners only, like the sending rules. Switching on what is on already keeps the first time, person and reason, and is no error; the same for\noff. Saving the sending rules never changes it. What a round of the queue (about 2 seconds) already holds may still leave. The answer\ncarries `waiting`, the number of emails that are due.\n",
-        "operationId": "setMarketingPause",
-        "tags": [
-          "Sending rules"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetMarketingPauseRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The switch as it now stands",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MarketingPauseResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request - `on` is missing or the reason is too long",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - invalid or missing authentication token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden - the caller is not an owner of the workspace",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/marketingPause.get": {
-      "get": {
-        "summary": "Read the pause of all marketing",
-        "description": "Answers the switch to every member of the workspace. Cheap enough to ask once a minute; `count=1` adds `waiting`, one count over the\nqueue.\n",
-        "operationId": "getMarketingPause",
-        "tags": [
-          "Sending rules"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "workspace_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The ID of the workspace"
-          },
-          {
-            "name": "count",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "enum": [
-                1
-              ]
-            },
-            "description": "1 adds the number of emails that are due and wait"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The switch",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MarketingPauseResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "workspace_id is missing",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - invalid or missing authentication token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/nightPause.set": {
       "post": {
         "summary": "Write the night pause of one level",
@@ -9919,6 +9672,253 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/broadcasts.recipients": {
+      "get": {
+        "summary": "Count the recipients",
+        "description": "How many people the broadcast goes to as its audience stands now, the same people a send pages through. Blocked addresses are left out later, when their email is made.",
+        "operationId": "countBroadcastRecipients",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the broadcast",
+            "example": "broadcast_12345"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number of people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "recipients"
+                  ],
+                  "properties": {
+                    "recipients": {
+                      "type": "integer",
+                      "example": 4210
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - read access to broadcasts required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Broadcast not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Broadcast not found"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Failed to count the recipients"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/marketingPause.set": {
+      "post": {
+        "summary": "Pause or resume all marketing",
+        "description": "The switch that holds every marketing email of the workspace: while it is on no email of a flow or a broadcast leaves, a Welcome flow's\nincluded, whatever the night pause of any level says. Transactional mail and test sends go on. The emails stay queued, the flows keep\ntheir people, and after the resume the usual limits pace what leaves.\n\nOwners only, like the sending rules. Switching on what is on already keeps the first time, person and reason, and is no error; the same for\noff. Saving the sending rules never changes it. What a round of the queue (about 2 seconds) already holds may still leave. The answer\ncarries `waiting`, the number of emails that are due.\n",
+        "operationId": "setMarketingPause",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMarketingPauseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingPauseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - `on` is missing or the reason is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/marketingPause.get": {
+      "get": {
+        "summary": "Read the pause of all marketing",
+        "description": "Answers the switch to every member of the workspace. Cheap enough to ask once a minute; `count=1` adds `waiting`, one count over the\nqueue.\n",
+        "operationId": "getMarketingPause",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "description": "1 adds the number of emails that are due and wait"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The switch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingPauseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -16566,6 +16566,18 @@
           "updated_by": {
             "type": "string",
             "description": "The user or API key that wrote the record last; `migration` for a seeded one."
+          },
+          "provider_shares": {
+            "type": "object",
+            "description": "The domain's own share of its day, per destination group, in percent: the most of the day's sends one receiving provider may take\nwhile the domain's warm-up is on. Each 0 to 100, known groups only; a group it does not name takes the integration's own ratio —\nits per-destination limit over the window's total, when its throttle is enabled, valid and per destination, otherwise no limit.\n`null` (the same as an empty object) is every group taking the integration's ratio, except the one with the largest limit there, which has none; 100 is no limit and 0 is nothing. The share is\ncounted once across every integration the domain sends from, beside the domain's own day and pacing window; a slowdown still\napplies on top. Domains that are not warming are not held to it.\n",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "example": {
+              "microsoft": 40
+            }
           }
         }
       },
@@ -16637,7 +16649,8 @@
               "has_record",
               "integrations",
               "pools",
-              "last_24h"
+              "last_24h",
+              "provider_limits"
             ],
             "properties": {
               "has_record": {
@@ -16686,6 +16699,13 @@
               "next_growth_pct": {
                 "type": "number",
                 "description": "The growth, in percent, the next day's step of the scale adds. Answered while the warm-up is on."
+              },
+              "provider_limits": {
+                "type": "array",
+                "description": "For a domain whose warm-up is on: the destination groups with a limit on its day (a share under 100), in the order gmail, microsoft, yahoo, apple, other. Empty for every other domain.",
+                "items": {
+                  "$ref": "#/components/schemas/SenderProviderLimit"
+                }
               },
               "hard_bounce_rate_today": {
                 "type": "number",
@@ -17031,6 +17051,19 @@
           "preview": {
             "type": "boolean",
             "description": "Ask what a release would do, not do it: the same numbers a release answers under `release` are\nreturned and nothing is written — not the record, not the cancelling, not an audit row. A request\nthat is not a release answers zeroes.\n"
+          },
+          "provider_shares": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "The domain's own shares of its day per destination group. Left out, nothing changes; `null` (or an empty object) takes every group back to the integration's own ratio; an object names the shares. Known groups only (`gmail`, `microsoft`, `yahoo`, `apple`, `other`), each 0 to 100.",
+            "example": {
+              "microsoft": 40
+            }
           }
         }
       },
@@ -17117,33 +17150,6 @@
             },
             "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
           },
-          "marketing_pause": {
-            "type": "object",
-            "readOnly": true,
-            "description": "The pause of all marketing, as marketingPause.set left it; absent when nobody ever used it. Read only: a save of the rules keeps what is stored.",
-            "properties": {
-              "on": {
-                "type": "boolean"
-              },
-              "since": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When it was last switched on or off; absent when nobody ever used it"
-              },
-              "by": {
-                "type": "string",
-                "description": "Who switched it: the email, or the id of a user with none"
-              },
-              "by_name": {
-                "type": "string",
-                "description": "That person's name, empty when there is none"
-              },
-              "reason": {
-                "type": "string",
-                "description": "What the person wrote when switching it on"
-              }
-            }
-          },
           "night_pause": {
             "type": "object",
             "description": "The pause that holds the workspace's marketing mail (flows and broadcasts) at night. Three levels carry a setting — the campaign,\nthe sender domain, the workspace — and the most specific wins; a level without a setting of its own (a row of `night_pauses`,\nwritten by `nightPause.set`) follows the level above. Transactional mail, the SMTP bridge, system mail and test sends are never\npaused; mailbox checks and imports go on at night.\n",
@@ -17177,6 +17183,33 @@
                 "default": "Australia/Brisbane",
                 "example": "Australia/Brisbane",
                 "description": "The IANA zone the hours are read in, also for a sender's or a campaign's own hours."
+              }
+            }
+          },
+          "marketing_pause": {
+            "type": "object",
+            "readOnly": true,
+            "description": "The pause of all marketing, as marketingPause.set left it; absent when nobody ever used it. Read only: a save of the rules keeps what is stored.",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it was last switched on or off; absent when nobody ever used it"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who switched it: the email, or the id of a user with none"
+              },
+              "by_name": {
+                "type": "string",
+                "description": "That person's name, empty when there is none"
+              },
+              "reason": {
+                "type": "string",
+                "description": "What the person wrote when switching it on"
               }
             }
           }
@@ -18619,6 +18652,52 @@
           "to": {
             "type": "string",
             "description": "Where the level's own window ends, set for `hours`."
+          }
+        }
+      },
+      "SenderProviderLimit": {
+        "type": "object",
+        "description": "One destination group's limit on a warming domain's day.",
+        "required": [
+          "group",
+          "share_pct",
+          "source",
+          "day_limit",
+          "sent_24h"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "enum": [
+              "gmail",
+              "microsoft",
+              "yahoo",
+              "apple",
+              "other"
+            ]
+          },
+          "share_pct": {
+            "type": "number",
+            "description": "The share of the domain's day the group may take, in percent: the domain's own (`provider_shares`) or the integration's ratio of the group's limit to the window's total. The group with the largest limit on the integration has no share of its own and isn't listed: it fills the room the others leave. When no share is the domain's own and several integrations send from the domain, the lowest of their ratios.",
+            "example": 40
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "domain",
+              "integration"
+            ],
+            "description": "`domain` when the domain's `provider_shares` names the group, `integration` when the share is the integration's ratio."
+          },
+          "day_limit": {
+            "type": "integer",
+            "description": "What the share comes to today: floor(`todays_cap` * share), at least 1 unless the share is 0.",
+            "example": 192
+          },
+          "sent_24h": {
+            "type": "integer",
+            "nullable": true,
+            "description": "What the domain sent to the group in the last 24 hours, read as the sender's restart reads it (message_history, one query for all the domains). Null when that read failed."
           }
         }
       },

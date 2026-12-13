@@ -261,6 +261,29 @@ export function laneStopped(lane: EmailValidationLaneStop | undefined): boolean 
   return lane?.stopped === true
 }
 
+/**
+ * True while the validator can ask nothing: the job waits because it is switched off, or the validator is not set up
+ * or not on. Whatever pace a provider has then, nothing is asked at it.
+ */
+export function validatorAsksNothing(
+  job: Pick<EmailValidationJob, 'waiting_reason'>,
+  validator: Pick<EmailValidationValidatorSummary, 'configured' | 'on'> | undefined
+): boolean {
+  if (job.waiting_reason === 'validator_off') return true
+  return Boolean(validator && (!validator.configured || !validator.on))
+}
+
+/** Why the server says that a validator which is on asks nobody for now; it promises no end time then either. */
+const ASKS_NOBODY_NOW: ReadonlySet<string> = new Set(['validator_unreachable', 'probe_ip_listed', 'control_inbox_failed'])
+
+/** True while no provider is asked at its pace, whoever's fault it is. */
+export function nobodyAsked(
+  job: Pick<EmailValidationJob, 'waiting_reason'>,
+  validator: Pick<EmailValidationValidatorSummary, 'configured' | 'on'> | undefined
+): boolean {
+  return validatorAsksNothing(job, validator) || ASKS_NOBODY_NOW.has(job.waiting_reason ?? '')
+}
+
 /** The people of this job who still wait for a Microsoft check. */
 export function microsoftWaiting(job: Pick<EmailValidationJob, 'eta'>): number {
   return Math.max(0, job.eta?.pending_by_group?.microsoft ?? 0)

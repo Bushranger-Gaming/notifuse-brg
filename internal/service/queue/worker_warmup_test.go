@@ -43,8 +43,8 @@ func warmingLaneWhoseRecordsRead(t *testing.T, cfg *EmailQueueWorkerConfig, reco
 	}
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
-		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string][]time.Time, error) {
-			return map[string][]time.Time{}, nil
+		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
+			return map[string]map[domain.DestinationGroup][]time.Time{}, nil
 		}).AnyTimes()
 	l.w.SetSenderDomainRepo(repo)
 	return l
@@ -209,8 +209,9 @@ func TestDestinationPolicy_WarmingDomainChain(t *testing.T) {
 		}
 		return out
 	}
-	assert.Equal(t, []string{"sender-domain-window:warm.example.com", "sender-domain:warm.example.com"},
-		keys(policy.chain(domain.DestinationGroupOther, "warm.example.com")), "its pace and its day, no total, no group")
+	assert.Equal(t, []string{"sender-domain-window:warm.example.com", "sender-domain:warm.example.com",
+		"sender-domain-class-window:warm.example.com/other", "sender-domain-class:warm.example.com/other"},
+		keys(policy.chain(domain.DestinationGroupOther, "warm.example.com")), "its pace and its day, no total, no group; counted per provider whether a share limits it or not")
 	assert.Equal(t, []string{"*", "other", "sender-domain:plain.example.com"},
 		keys(policy.chain(domain.DestinationGroupOther, "plain.example.com")), "another domain draws as it did")
 	assert.Equal(t, domain.WarmupWindowLimit(1526), policy.warming["warm.example.com"].limit)
@@ -222,7 +223,8 @@ func TestDestinationPolicy_WarmingDomainChain(t *testing.T) {
 			DestinationSlowdowns: []domain.DestinationSlowdown{{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: now.Add(time.Hour)}}}
 		policy := destinationPolicyFor(provider, 6000, map[string]int{"warm.example.com": 1526}, now)
 		policy.warm("warm.example.com", 1526, domain.SenderWarmupWindowsPerDay)
-		assert.Equal(t, []string{"gmail", "sender-domain-window:warm.example.com", "sender-domain:warm.example.com"},
+		assert.Equal(t, []string{"gmail", "sender-domain-window:warm.example.com", "sender-domain:warm.example.com",
+			"sender-domain-class-window:warm.example.com/gmail", "sender-domain-class:warm.example.com/gmail"},
 			keys(policy.chain(domain.DestinationGroupGmail, "warm.example.com")))
 	})
 }

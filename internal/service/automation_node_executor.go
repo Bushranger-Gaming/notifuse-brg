@@ -1527,6 +1527,9 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 			EmailOptions: domain.EmailOptions{
 				ReplyTo: emailContent.ReplyTo,
 			},
+			// A template that is not marketing or blog goes to unsubscribed people on
+			// purpose; the worker's last look at the list leaves it alone.
+			IgnoresOptOut: !isSubscriptionSensitiveCategory(template.Category),
 		},
 		MaxAttempts: 3,
 		CreatedAt:   time.Now().UTC(),

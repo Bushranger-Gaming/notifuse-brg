@@ -144,10 +144,10 @@ func (mr *MockSenderDomainRepositoryMockRecorder) SendCountsSince(arg0, arg1, ar
 }
 
 // SendTimesSince mocks base method.
-func (m *MockSenderDomainRepository) SendTimesSince(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string][]time.Time, error) {
+func (m *MockSenderDomainRepository) SendTimesSince(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SendTimesSince", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(map[string][]time.Time)
+	ret0, _ := ret[0].(map[string]map[domain.DestinationGroup][]time.Time)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

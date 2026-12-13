@@ -27,6 +27,8 @@ interface BeforeYouStartProps {
   split: EmailValidationStageResult | undefined
   /** What the import does with people already in the CRM, to word their count. */
   existing: ExistingContactsMode
+  /** The update-or-skip question is open: nothing is decided yet, so they are not said to be skipped. */
+  existingAsked?: boolean
   /** Import all anyway is chosen: `split` is the server's answer for that choice, with the flag. */
   allAnyway?: boolean
   /** The people the import would stage (`new_rows` of the answer for the choice made). */
@@ -57,6 +59,7 @@ export function BeforeYouStart({
   validator,
   split,
   existing,
+  existingAsked = false,
   allAnyway = false,
   toStage,
   rowsAhead,
@@ -198,15 +201,20 @@ export function BeforeYouStart({
                 ) : null}
                 {(split.already_in_crm ?? 0) > 0 ? (
                   <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-in-crm">
-                    {existing === 'skip'
+                    {existingAsked
                       ? t`${plural(split.already_in_crm ?? 0, {
-                          one: '# person is already in the CRM and is skipped.',
-                          other: '# people are already in the CRM and are skipped.'
+                          one: '# person is already in the CRM.',
+                          other: '# people are already in the CRM.'
                         })}`
-                      : t`${plural(split.already_in_crm ?? 0, {
-                          one: '# person is already in the CRM and is updated.',
-                          other: '# people are already in the CRM and are updated.'
-                        })}`}
+                      : existing === 'skip'
+                        ? t`${plural(split.already_in_crm ?? 0, {
+                            one: '# person is already in the CRM and is skipped.',
+                            other: '# people are already in the CRM and are skipped.'
+                          })}`
+                        : t`${plural(split.already_in_crm ?? 0, {
+                            one: '# person is already in the CRM and is updated.',
+                            other: '# people are already in the CRM and are updated.'
+                          })}`}
                   </span>
                 ) : null}
                 {(split.suppressed ?? 0) > 0 ? (
