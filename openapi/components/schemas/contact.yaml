@@ -1559,6 +1559,10 @@ LiftEmailSuppressionRequest:
       maxLength: 500
       description: Why the suppression is lifted. Recorded in the audit.
       example: The player fixed their mailbox
+    source:
+      type: string
+      description: The source of the block being lifted. Optional, except for a block set by hand (a stored source that starts with `manual`, in any case), which is lifted only when this is exactly its stored source (409 otherwise, nothing changed). For any other block it is ignored unless it differs from the stored one, which is also a 409.
+      example: manual-owner
 
 LiftEmailSuppressionResponse:
   type: object

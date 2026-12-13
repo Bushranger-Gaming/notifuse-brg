@@ -82,7 +82,7 @@ func TestEmailSuppressionRepository_GetFailures(t *testing.T) {
 		_, err = repo.GetMany(context.Background(), "ws9", []string{"a@example.com"})
 		require.Error(t, err)
 
-		_, err = repo.Lift(context.Background(), "ws9", "a@example.com", "why", "tony")
+		_, err = repo.Lift(context.Background(), "ws9", "a@example.com", "why", "tony", "")
 		require.Error(t, err)
 	})
 }
@@ -141,25 +141,35 @@ func TestEmailSuppressionRepository_Lift(t *testing.T) {
 		return sqlmock.NewRows([]string{"id", "email", "prior_cause", "prior_source", "reason", "lifted_by", "lifted_at"}).
 			AddRow("lift-1", "gone@example.com", "bounced", "bounce_sync", "player fixed their mailbox", "tony@example.com", liftedAt)
 	}
-
-	t.Run("deletes the row and writes the audit in one statement, then the timeline and the contact, in one transaction", func(t *testing.T) {
-		repo, mock, _ := newSuppressionRepoTest(t)
+	// The transaction opens with the address's lock and a read of the block's source under it.
+	begin := func(mock sqlmock.Sqlmock, source string) {
 		mock.ExpectBegin()
 		mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery(`SELECT source FROM email_suppressions WHERE email = \$1 FOR UPDATE`).
+			WillReturnRows(sqlmock.NewRows([]string{"source"}).AddRow(source))
+	}
+	restored := func(mock sqlmock.Sqlmock) {
+		mock.ExpectQuery(`WITH bounced AS`).WillReturnRows(sqlmock.NewRows([]string{"list_id", "prior"}))
+	}
+
+	t.Run("deletes the row and writes the audit in one statement, puts the lists back, then the timeline and the contact, in one transaction", func(t *testing.T) {
+		repo, mock, _ := newSuppressionRepoTest(t)
+		begin(mock, "bounce_sync")
 		mock.ExpectQuery(`WITH removed AS \(\s*DELETE FROM email_suppressions WHERE email = \$1 RETURNING email, cause, source\s*\)\s*INSERT INTO email_suppression_lifts \(email, prior_cause, prior_source, reason, lifted_by\)\s*SELECT email, cause, source, \$2, \$3 FROM removed\s*RETURNING`).
 			WithArgs("gone@example.com", "player fixed their mailbox", "tony@example.com").
 			WillReturnRows(auditRow())
+		// contact_lists is locked before anything is written to contact_timeline: sqlmock keeps the order
+		mock.ExpectQuery(`WITH bounced AS`).WithArgs("gone@example.com", liftedAt).
+			WillReturnRows(sqlmock.NewRows([]string{"list_id", "prior"}).AddRow("news", "active").AddRow("old", "").AddRow("optin", "pending"))
 		mock.ExpectExec(`INSERT INTO contact_timeline .* WHERE EXISTS \(SELECT 1 FROM contacts WHERE email = \$1::text\)`).
 			WithArgs("gone@example.com", "lift-1", "player fixed their mailbox", "bounced", "bounce_sync", "tony@example.com", liftedAt).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`UPDATE contacts\s+SET email_check_status = 'unchecked'.*email_check_reason IN \('suppressed_bounced', 'suppressed_complained'\)`).
 			WithArgs("gone@example.com").
 			WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectQuery(`WITH bounced AS`).WithArgs("gone@example.com", liftedAt).
-			WillReturnRows(sqlmock.NewRows([]string{"list_id", "prior"}).AddRow("news", "active").AddRow("old", "").AddRow("optin", "pending"))
 		mock.ExpectCommit()
 
-		lift, err := repo.Lift(context.Background(), "ws1", "Gone@Example.com", "player fixed their mailbox", "tony@example.com")
+		lift, err := repo.Lift(context.Background(), "ws1", "Gone@Example.com", "player fixed their mailbox", "tony@example.com", "")
 
 		require.NoError(t, err)
 		assert.Equal(t, "lift-1", lift.ID)
@@ -176,25 +186,94 @@ func TestEmailSuppressionRepository_Lift(t *testing.T) {
 		repo, mock, _ := newSuppressionRepoTest(t)
 		mock.ExpectBegin()
 		mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectQuery(`WITH removed AS`).WillReturnError(sql.ErrNoRows)
+		mock.ExpectQuery(`SELECT source FROM email_suppressions`).WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
 
-		lift, err := repo.Lift(context.Background(), "ws1", "fine@example.com", "why", "tony")
+		lift, err := repo.Lift(context.Background(), "ws1", "fine@example.com", "why", "tony", "")
 
 		assert.Nil(t, lift)
 		assert.ErrorIs(t, err, domain.ErrEmailSuppressionNotFound)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("a block that vanished between the read and the delete is not found", func(t *testing.T) {
+		repo, mock, _ := newSuppressionRepoTest(t)
+		begin(mock, "bounce_sync")
+		mock.ExpectQuery(`WITH removed AS`).WillReturnError(sql.ErrNoRows)
+		mock.ExpectRollback()
+
+		_, err := repo.Lift(context.Background(), "ws1", "fine@example.com", "why", "tony", "")
+
+		assert.ErrorIs(t, err, domain.ErrEmailSuppressionNotFound)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a block set by hand is refused without its source, and nothing is written", func(t *testing.T) {
+		for _, named := range []string{"", "Manual-owner", "manual"} {
+			repo, mock, _ := newSuppressionRepoTest(t)
+			begin(mock, "manual-owner")
+			mock.ExpectRollback()
+
+			lift, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", named)
+
+			assert.Nil(t, lift)
+			var wrong *domain.EmailSuppressionSourceError
+			require.ErrorAs(t, err, &wrong, "named %q", named)
+			assert.True(t, wrong.ByHand)
+			assert.Equal(t, "manual-owner", wrong.Source)
+			assert.Equal(t, "This address was blocked by hand (manual-owner). Name that source to lift it.", err.Error())
+			require.NoError(t, mock.ExpectationsWereMet())
+		}
+	})
+
+	t.Run("a block set by hand is lifted when its source is named exactly", func(t *testing.T) {
+		repo, mock, _ := newSuppressionRepoTest(t)
+		begin(mock, "Manual-owner")
+		mock.ExpectQuery(`WITH removed AS`).WillReturnRows(auditRow())
+		restored(mock)
+		mock.ExpectExec(`INSERT INTO contact_timeline`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec(`UPDATE contacts`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectCommit()
+
+		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "Manual-owner")
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a source named for another block must be that block's own", func(t *testing.T) {
+		repo, mock, _ := newSuppressionRepoTest(t)
+		begin(mock, "bounce_sync")
+		mock.ExpectRollback()
+
+		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "unione_validation")
+
+		var wrong *domain.EmailSuppressionSourceError
+		require.ErrorAs(t, err, &wrong)
+		assert.False(t, wrong.ByHand)
+		assert.Equal(t, "bounce_sync", wrong.Source)
+		require.NoError(t, mock.ExpectationsWereMet())
+
+		repo, mock, _ = newSuppressionRepoTest(t)
+		begin(mock, "bounce_sync")
+		mock.ExpectQuery(`WITH removed AS`).WillReturnRows(auditRow())
+		restored(mock)
+		mock.ExpectExec(`INSERT INTO contact_timeline`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec(`UPDATE contacts`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectCommit()
+		_, err = repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "bounce_sync")
+		require.NoError(t, err, "its own source is fine")
+	})
+
 	t.Run("a failed timeline entry rolls the lift back", func(t *testing.T) {
 		repo, mock, _ := newSuppressionRepoTest(t)
-		mock.ExpectBegin()
-		mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+		begin(mock, "bounce_sync")
 		mock.ExpectQuery(`WITH removed AS`).WillReturnRows(auditRow())
+		restored(mock)
 		mock.ExpectExec(`INSERT INTO contact_timeline`).WillReturnError(errors.New("deadlock"))
 		mock.ExpectRollback()
 
-		lift, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony")
+		lift, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "")
 
 		assert.Nil(t, lift)
 		require.Error(t, err)
@@ -204,14 +283,14 @@ func TestEmailSuppressionRepository_Lift(t *testing.T) {
 
 	t.Run("a failed check reset rolls the lift back", func(t *testing.T) {
 		repo, mock, _ := newSuppressionRepoTest(t)
-		mock.ExpectBegin()
-		mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+		begin(mock, "bounce_sync")
 		mock.ExpectQuery(`WITH removed AS`).WillReturnRows(auditRow())
+		restored(mock)
 		mock.ExpectExec(`INSERT INTO contact_timeline`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE contacts`).WillReturnError(errors.New("deadlock"))
 		mock.ExpectRollback()
 
-		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony")
+		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "")
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to reset the contact's check result")
@@ -219,15 +298,12 @@ func TestEmailSuppressionRepository_Lift(t *testing.T) {
 
 	t.Run("lists that cannot be set back roll the lift back", func(t *testing.T) {
 		repo, mock, _ := newSuppressionRepoTest(t)
-		mock.ExpectBegin()
-		mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+		begin(mock, "bounce_sync")
 		mock.ExpectQuery(`WITH removed AS`).WillReturnRows(auditRow())
-		mock.ExpectExec(`INSERT INTO contact_timeline`).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectExec(`UPDATE contacts`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery(`WITH bounced AS`).WillReturnError(errors.New("deadlock"))
 		mock.ExpectRollback()
 
-		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony")
+		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "")
 
 		assert.ErrorContains(t, err, "failed to set the bounced lists back")
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -235,15 +311,14 @@ func TestEmailSuppressionRepository_Lift(t *testing.T) {
 
 	t.Run("a commit error is returned", func(t *testing.T) {
 		repo, mock, _ := newSuppressionRepoTest(t)
-		mock.ExpectBegin()
-		mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+		begin(mock, "bounce_sync")
 		mock.ExpectQuery(`WITH removed AS`).WillReturnRows(auditRow())
+		restored(mock)
 		mock.ExpectExec(`INSERT INTO contact_timeline`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE contacts`).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectQuery(`WITH bounced AS`).WillReturnRows(sqlmock.NewRows([]string{"list_id", "prior"}))
 		mock.ExpectCommit().WillReturnError(errors.New("connection lost"))
 
-		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony")
+		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "")
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to commit the lift")
@@ -253,7 +328,7 @@ func TestEmailSuppressionRepository_Lift(t *testing.T) {
 		repo, mock, _ := newSuppressionRepoTest(t)
 		mock.ExpectBegin().WillReturnError(errors.New("pool exhausted"))
 
-		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony")
+		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "")
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to begin lift transaction")
@@ -261,12 +336,11 @@ func TestEmailSuppressionRepository_Lift(t *testing.T) {
 
 	t.Run("a statement error that is not 'no rows' is not 'not found'", func(t *testing.T) {
 		repo, mock, _ := newSuppressionRepoTest(t)
-		mock.ExpectBegin()
-		mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+		begin(mock, "bounce_sync")
 		mock.ExpectQuery(`WITH removed AS`).WillReturnError(errors.New("relation does not exist"))
 		mock.ExpectRollback()
 
-		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony")
+		_, err := repo.Lift(context.Background(), "ws1", "gone@example.com", "why", "tony", "")
 
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, domain.ErrEmailSuppressionNotFound)

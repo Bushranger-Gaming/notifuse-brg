@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -483,7 +484,11 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	repo := NewDeliverabilityRepository(mockWorkspaceRepo)
 
-	const priorQuery = `SELECT kind, changes->'status'->>'old'\s+FROM contact_timeline.*ORDER BY created_at DESC, id DESC\s+LIMIT 1`
+	// The reading of "what it was before the bounce" is one statement shared with the lift and the table
+	// (statusBeforeBounceSQL); the decisions are made in it, and the PostgreSQL tests run it. Here: the
+	// statement is that one, and the row it answers is what decides.
+	priorQuery := regexp.QuoteMeta(`SELECT ` + statusBeforeBounceSQL("$1::text", "$2::text"))
+	priorQuery = strings.Join(strings.Fields(priorQuery), `\s+`)
 	expectBounced := func() {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
 		mock.ExpectBegin()
@@ -491,12 +496,15 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 			WithArgs("player@example.com", "list-1").
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("bounced"))
 	}
+	prior := func(status interface{}) *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"prior"}).AddRow(status)
+	}
 
 	t.Run("a bounce of an active row goes back to active", func(t *testing.T) {
 		expectBounced()
 		mock.ExpectQuery(priorQuery).
 			WithArgs("player@example.com", "list-1").
-			WillReturnRows(sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "active"))
+			WillReturnRows(prior("active"))
 		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
 			WithArgs(domain.ContactListStatusActive, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -513,7 +521,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 		expectBounced()
 		mock.ExpectQuery(priorQuery).
 			WithArgs("player@example.com", "list-1").
-			WillReturnRows(sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "pending"))
+			WillReturnRows(prior("pending"))
 		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
 			WithArgs(domain.ContactListStatusPending, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -525,36 +533,34 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	// Bounces recorded before 47 could overwrite an opt-out: the timeline then says the row
-	// was unsubscribed, and no update may follow.
-	for name, prior := range map[string]*sqlmock.Rows{
-		"was unsubscribed before the bounce":   sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "unsubscribed"),
-		"was complained before the bounce":     sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "complained"),
-		"was created bounced (no old status)":  sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", nil),
-		"has no bounce entry in the timeline":  sqlmock.NewRows([]string{"kind", "old"}),
-		"was bounced by an unknown old status": sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", ""),
-		// the newest entry about the membership is something else: the bounce is stale, and the
-		// status the row holds now was set another way. Its old status is still "active".
-		"has a newer entry that is not its bounce":  sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.unsubscribed", "active"),
-		"has a newer re-subscribe after its bounce": sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.resubscribed", "bounced"),
-		"was bounced by a status of another era":    sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "removed"),
-	} {
-		t.Run("refuses a row that "+name, func(t *testing.T) {
-			expectBounced()
-			mock.ExpectQuery(priorQuery).
-				WithArgs("player@example.com", "list-1").
-				WillReturnRows(prior)
-			mock.ExpectRollback()
+	// Whatever the shared reading does not give, the old unsubscribes, the created-bounced rows, the stale
+	// bounces and the lost opt-outs among them, is NULL: refused, and no update may follow.
+	t.Run("refuses a row the reading gives no status for", func(t *testing.T) {
+		expectBounced()
+		mock.ExpectQuery(priorQuery).
+			WithArgs("player@example.com", "list-1").
+			WillReturnRows(prior(nil))
+		mock.ExpectRollback()
 
-			restored, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
-			var refused *domain.SuppressionReenableRefused
-			require.ErrorAs(t, err, &refused)
-			assert.Equal(t, domain.ContactListStatusBounced, refused.Status)
-			assert.Contains(t, refused.Error(), "unsubscribed")
-			assert.Empty(t, restored)
-			require.NoError(t, mock.ExpectationsWereMet(), "no UPDATE may run")
-		})
-	}
+		restored, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		var refused *domain.SuppressionReenableRefused
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, domain.ContactListStatusBounced, refused.Status)
+		assert.Contains(t, refused.Error(), "unsubscribed")
+		assert.Empty(t, restored)
+		require.NoError(t, mock.ExpectationsWereMet(), "no UPDATE may run")
+	})
+
+	t.Run("a failed read of the status before the bounce is an error, not a refusal", func(t *testing.T) {
+		expectBounced()
+		mock.ExpectQuery(priorQuery).WithArgs("player@example.com", "list-1").WillReturnError(errors.New("deadlock"))
+		mock.ExpectRollback()
+
+		_, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		require.ErrorContains(t, err, "failed to read the status before the bounce")
+		var refused *domain.SuppressionReenableRefused
+		assert.False(t, errors.As(err, &refused))
+	})
 
 	t.Run("refuses a complaint without updating it", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)

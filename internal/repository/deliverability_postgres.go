@@ -202,21 +202,43 @@ const suppressedReasonSQL = `
 	          ELSE mh.complained_at END DESC
 	 LIMIT 1)`
 
-// restoreStatusSQL is the status re-enabling a bounced row would restore, read the way
-// ReenableBounced reads it so the table never offers what the action would refuse: the
-// newest timeline entry about the membership must be the list.bounced one, and the status
-// it records as left must be active or pending. NULL for any other row, and for a bounced
-// row that has no such entry (a bounce overwrote an unsubscribe, or the row was created
-// already bounced).
-const restoreStatusSQL = `
-	(CASE WHEN cl.status = 'bounced' THEN
-	  (SELECT CASE WHEN t.kind = 'list.bounced' AND t.prior IN ('active', 'pending') THEN t.prior END
-	   FROM (SELECT kind, changes->'status'->>'old' AS prior
-	         FROM contact_timeline
-	         WHERE email = cl.email AND entity_type = 'contact_list' AND entity_id = cl.list_id
-	         ORDER BY created_at DESC, id DESC
-	         LIMIT 1) t)
-	END)`
+// statusBeforeBounceSQL is the one reading of "what the membership was before its bounce", for
+// the three places that put a bounced row back: the lift of a block (restoreBouncedListsQuery), the
+// grouped table that offers a re-enable (restoreStatusSQL) and the re-enable itself
+// (ReenableBounced). email and list are SQL expressions for the address and the list id of the
+// membership; the text is a scalar subquery, active or pending, or NULL when the row must not be put
+// back. A copy of it anywhere else is a second reading that will drift.
+//
+// The newest timeline entry about the membership must be the list.bounced one, and the status it
+// records as left must be active or pending. A newer entry of any other kind means the history moved
+// on after the bounce; no entry, or none that says what the row left (it was created already bounced),
+// means nothing says what it was.
+//
+// And no opt-out may be lost. Until the opt-out of a bounced row was recorded, an unsubscribe link, a
+// provider's unsubscribe event or a reply that asked to stop could reach a bounced list and be kept
+// nowhere but on the message (message_history.unsubscribed_at) or in the inbound events. So the row is
+// not put back when a message of the address, on any list, was marked unsubscribed after the bounce's
+// entry, or an inbound event of type unsubscribe for the address came after it. It stays bounced.
+// message_history is read by contact_email (its index) and the events by their type first, which is
+// rare, so the address is compared lower-cased only there.
+func statusBeforeBounceSQL(email, list string) string {
+	return `(SELECT CASE WHEN t.kind = 'list.bounced' AND t.prior IN ('active', 'pending')
+	      AND NOT EXISTS (SELECT 1 FROM message_history mh
+	                      WHERE mh.contact_email = ` + email + ` AND mh.unsubscribed_at > t.at)
+	      AND NOT EXISTS (SELECT 1 FROM inbound_webhook_events ev
+	                      WHERE ev.type = 'unsubscribe' AND lower(ev.recipient_email) = lower(` + email + `) AND ev.timestamp > t.at)
+	     THEN t.prior END
+	 FROM (SELECT kind, created_at AS at, changes->'status'->>'old' AS prior
+	       FROM contact_timeline
+	       WHERE email = ` + email + ` AND entity_type = 'contact_list' AND entity_id = ` + list + `
+	       ORDER BY created_at DESC, id DESC
+	       LIMIT 1) t)`
+}
+
+// restoreStatusSQL is the status re-enabling a bounced row would restore, so the table never offers
+// what the action would refuse: statusBeforeBounceSQL for a bounced row, NULL for any other.
+var restoreStatusSQL = `
+	(CASE WHEN cl.status = 'bounced' THEN ` + statusBeforeBounceSQL("cl.email", "cl.list_id") + ` END)`
 
 // ListSuppressed pages the contact-list rows a delivery outcome suppressed, in
 // (email, list) order, keyset-paginated so a contact added mid-scroll cannot
@@ -436,17 +458,13 @@ func summarizeSuppressedAddress(address *domain.SuppressedAddress) {
 // The lock keeps a complaint or unsubscribe written concurrently from being overwritten
 // after a stale read.
 //
-// The prior status is read from the contact's timeline: the newest entry about the
-// membership at all must be the list.bounced one, which records the status the row left
-// ({"status": {"old": ..., "new": "bounced"}}). A newer entry of another kind means the row's
-// history moved on after that bounce (resubscribed, unsubscribed, removed) and the status it
-// holds now was set some other way, so nothing says what it was before.
+// The prior status is read by statusBeforeBounceSQL, the one reading every place that puts a
+// bounced row back shares: the newest timeline entry about the membership must be the
+// list.bounced one, which records the status the row left, active or pending, and no message of
+// the address may have been marked unsubscribed, nor an unsubscribe event reported, after it.
 // A bounced row says nothing by itself about whether the contact ever wanted the mail: a
 // bounce turns an active or a pending row into bounced, and until 47 it turned an
-// unsubscribed one too. A membership whose
-// timeline has no such entry, an entry without an old status (the row was created already
-// bounced, or re-added bounced), or an old status other than active or pending, is
-// refused rather than guessed at.
+// unsubscribed one too. Whatever the reading does not give is refused rather than guessed at.
 func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspaceID, email, listID string) (domain.ContactListStatus, error) {
 	workspaceDB, err := r.connection(ctx, workspaceID)
 	if err != nil {
@@ -477,22 +495,14 @@ func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspac
 		return "", &domain.SuppressionReenableRefused{Status: status}
 	}
 
-	var latestKind string
-	var priorStatus sql.NullString
-	err = tx.QueryRowContext(ctx, `
-		SELECT kind, changes->'status'->>'old'
-		FROM contact_timeline
-		WHERE email = $1 AND entity_type = 'contact_list' AND entity_id = $2
-		ORDER BY created_at DESC, id DESC
-		LIMIT 1`, email, listID).Scan(&latestKind, &priorStatus)
-	if err != nil && err != sql.ErrNoRows {
+	var before sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT `+statusBeforeBounceSQL("$1::text", "$2::text"), email, listID).Scan(&before); err != nil {
 		return "", fmt.Errorf("failed to read the status before the bounce: %w", err)
 	}
-	restored := domain.ContactListStatus(priorStatus.String)
-	if err == sql.ErrNoRows || latestKind != "list.bounced" || !priorStatus.Valid ||
-		(restored != domain.ContactListStatusActive && restored != domain.ContactListStatusPending) {
+	if !before.Valid {
 		return "", domain.SuppressionReenablePriorStatusUnknown()
 	}
+	restored := domain.ContactListStatus(before.String)
 
 	result, err := tx.ExecContext(ctx, `
 		UPDATE contact_lists

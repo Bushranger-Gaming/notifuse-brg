@@ -86,25 +86,20 @@ SELECT email, cause, source, $2, $3 FROM removed
 RETURNING id, email, prior_cause, prior_source, reason, lifted_by, lifted_at`
 
 // restoreBouncedListsQuery sets the bounced lists of address $1 back to the status the bounce found them
-// in, and answers every one of them with that status, empty for a list it left bounced. The status is read
-// as deliverabilityRepository.ReenableBounced reads it: the newest entry about the membership in the
-// person's timeline must be the bounce, and it must have left active or pending. So an unsubscribe a
-// bounce once wrote over is not undone, and neither is anything that happened to the list afterwards.
-const restoreBouncedListsQuery = `
+// in, and answers every one of them with that status, empty for a list it left bounced. The status is
+// statusBeforeBounceSQL's, the reading ReenableBounced and the grouped table share: the newest entry about
+// the membership must be the bounce, it must have left active or pending, and no unsubscribe may have been
+// reported for the address since. So an unsubscribe a bounce once wrote over is not undone, and neither is
+// anything that happened to the list afterwards. A removed row is not a membership and is left alone.
+var restoreBouncedListsQuery = `
 WITH bounced AS (
-	SELECT list_id FROM contact_lists WHERE email = $1 AND status = 'bounced' AND deleted_at IS NULL FOR UPDATE
+	SELECT list_id FROM contact_lists WHERE email = $1::text AND status = 'bounced' AND deleted_at IS NULL FOR UPDATE
 ), found AS (
-	SELECT b.list_id, (
-		SELECT CASE WHEN t.kind = 'list.bounced' AND t.prior IN ('active', 'pending') THEN t.prior END
-		FROM (SELECT kind, changes->'status'->>'old' AS prior
-		      FROM contact_timeline
-		      WHERE email = $1 AND entity_type = 'contact_list' AND entity_id = b.list_id
-		      ORDER BY created_at DESC, id DESC
-		      LIMIT 1) t) AS prior
+	SELECT b.list_id, ` + statusBeforeBounceSQL("$1::text", "b.list_id") + ` AS prior
 	FROM bounced b
 ), restored AS (
 	UPDATE contact_lists cl SET status = f.prior, updated_at = $2
-	FROM found f WHERE cl.email = $1 AND cl.list_id = f.list_id AND f.prior IS NOT NULL
+	FROM found f WHERE cl.email = $1::text AND cl.list_id = f.list_id AND cl.status = 'bounced' AND f.prior IS NOT NULL
 	RETURNING cl.list_id
 )
 SELECT f.list_id, COALESCE(f.prior, '') FROM found f LEFT JOIN restored r ON r.list_id = f.list_id ORDER BY f.list_id`
@@ -132,15 +127,24 @@ func restoreBouncedLists(ctx context.Context, tx *sql.Tx, email string, lift *do
 	return nil
 }
 
-// Lift removes the suppression and records who lifted it and why. The audit is a row of its
-// own (email_suppression_lifts), because there may be no contact to hang a timeline entry on;
+// Lift removes the suppression and records who lifted it and why. The audit is a row of
+// its own (email_suppression_lifts), because there may be no contact to hang a timeline entry on;
 // when a contact does have the address it also gets a timeline entry, and a check result that
 // only said "suppressed" goes back to unchecked, so the drawer does not keep calling it invalid.
 // A bounce had set the address's lists to bounced; they go back to what they were
 // (restoreBouncedListsQuery), or the person would still get no mail. Lists a complaint or an
-// unsubscribe closed are never touched. All in one transaction, under the address's lock, so a
-// bounce or a complaint that is being recorded comes wholly before it or wholly after.
-func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, email, reason, liftedBy string) (*domain.EmailSuppressionLift, error) {
+// unsubscribe closed are never touched.
+//
+// source is what the request named. A block set by hand (a source that starts with "manual") is
+// lifted only when it is exactly the stored one, any other only when it is empty or the stored one;
+// else the lift stops with an *EmailSuppressionSourceError and nothing is written.
+//
+// All in one transaction, under the address's lock, so a bounce or a complaint that is being
+// recorded comes wholly before it or wholly after. The locks are taken in the order every other
+// writer takes them: the address, the suppression row, then contact_lists (the lists are put back
+// before anything is written to contact_timeline, whose insert trigger locks the contact's
+// segment-queue row, which every writer of a list row has taken after the list row).
+func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, email, reason, liftedBy, source string) (*domain.EmailSuppressionLift, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
@@ -157,6 +161,20 @@ func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, emai
 		return nil, err
 	}
 
+	// The block as it is now, checked against what the caller named before anything is deleted:
+	// under the address's lock nothing can change it between this read and the delete below.
+	var storedSource string
+	err = tx.QueryRowContext(ctx, `SELECT source FROM email_suppressions WHERE email = $1 FOR UPDATE`, email).Scan(&storedSource)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrEmailSuppressionNotFound
+		}
+		return nil, fmt.Errorf("failed to read the email suppression: %w", err)
+	}
+	if err := domain.CheckLiftSource(storedSource, source); err != nil {
+		return nil, err
+	}
+
 	var lift domain.EmailSuppressionLift
 	err = tx.QueryRowContext(ctx, liftEmailSuppressionQuery, email, reason, liftedBy).Scan(
 		&lift.ID, &lift.Email, &lift.PriorCause, &lift.PriorSource, &lift.Reason, &lift.LiftedBy, &lift.LiftedAt)
@@ -165,6 +183,15 @@ func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, emai
 			return nil, domain.ErrEmailSuppressionNotFound
 		}
 		return nil, fmt.Errorf("failed to lift email suppression: %w", err)
+	}
+
+	// The lists first: contact_lists is locked before the timeline is written, as every other
+	// writer of a list row does (the status trigger of message_history, SuppressEmails, a re-enable).
+	lift.RestoredLists, lift.BouncedLists = []domain.LiftedList{}, []string{}
+	if lift.PriorCause == string(domain.ContactListStatusBounced) {
+		if err := restoreBouncedLists(ctx, tx, email, &lift); err != nil {
+			return nil, err
+		}
 	}
 
 	// The contact's own history, when there is a contact. The row carries the audit's id, so
@@ -185,13 +212,6 @@ func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, emai
 		WHERE email = $1 AND email_check_reason IN ('suppressed_bounced', 'suppressed_complained')`,
 		email); err != nil {
 		return nil, fmt.Errorf("failed to reset the contact's check result: %w", err)
-	}
-
-	lift.RestoredLists, lift.BouncedLists = []domain.LiftedList{}, []string{}
-	if lift.PriorCause == string(domain.ContactListStatusBounced) {
-		if err := restoreBouncedLists(ctx, tx, email, &lift); err != nil {
-			return nil, err
-		}
 	}
 
 	if err := tx.Commit(); err != nil {

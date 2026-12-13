@@ -229,6 +229,44 @@ type LiftedList struct {
 // ErrEmailSuppressionNotFound is returned when the address has no suppression.
 var ErrEmailSuppressionNotFound = errors.New("email suppression not found")
 
+// ManualSuppressionSourcePrefix starts the source of a block an owner set by hand, on purpose. Any case.
+const ManualSuppressionSourcePrefix = "manual"
+
+// IsManualSuppressionSource reports whether a stored source names a block set by hand.
+func IsManualSuppressionSource(source string) bool {
+	return len(source) >= len(ManualSuppressionSourcePrefix) &&
+		strings.EqualFold(source[:len(ManualSuppressionSourcePrefix)], ManualSuppressionSourcePrefix)
+}
+
+// EmailSuppressionSourceError is returned by a lift whose source does not match the block's: a block
+// set by hand needs the request to name its source, and a source named for any other block must be the
+// one it has. Nothing was changed. The handler answers 409 and carries Source, so a caller can show it
+// and name it.
+type EmailSuppressionSourceError struct {
+	// Source is the stored source of the block.
+	Source string
+	// ByHand is true when the block was set by hand.
+	ByHand bool
+}
+
+func (e *EmailSuppressionSourceError) Error() string {
+	if e.ByHand {
+		return fmt.Sprintf("This address was blocked by hand (%s). Name that source to lift it.", e.Source)
+	}
+	return fmt.Sprintf("The block on this address has the source %q, not the one named. Nothing was lifted.", e.Source)
+}
+
+// CheckLiftSource says whether a lift that names requested may lift a block with the stored source: a
+// block set by hand only when the request names exactly its source, any other block when the request
+// names none or exactly its source. It returns an *EmailSuppressionSourceError when not.
+func CheckLiftSource(stored, requested string) error {
+	byHand := IsManualSuppressionSource(stored)
+	if requested == stored || (!byHand && requested == "") {
+		return nil
+	}
+	return &EmailSuppressionSourceError{Source: stored, ByHand: byHand}
+}
+
 // SuppressionMeta describes where a suppression came from. Both fields are optional.
 type SuppressionMeta struct {
 	// Source names the system that reported it (bounce_sync, unione_validation, ...). Free text,
@@ -260,12 +298,17 @@ type EmailSuppressionRepository interface {
 	// Lift deletes the suppression and writes the audit row (and, if a contact has the
 	// address, a timeline entry and a reset of its check result) in one transaction. It
 	// returns ErrEmailSuppressionNotFound when there is nothing to lift.
-	Lift(ctx context.Context, workspaceID, email, reason, liftedBy string) (*EmailSuppressionLift, error)
+	//
+	// source is what the request named: a block set by hand (a source that starts with "manual")
+	// is lifted only when it is exactly the stored one, and any other block only when it is empty
+	// or the stored one; else it returns an *EmailSuppressionSourceError and changes nothing. The
+	// check and the delete are one transaction, under the address's lock.
+	Lift(ctx context.Context, workspaceID, email, reason, liftedBy, source string) (*EmailSuppressionLift, error)
 }
 
 // EmailSuppressionService lifts suppressions on behalf of an authenticated operator.
 type EmailSuppressionService interface {
-	Lift(ctx context.Context, workspaceID, email, reason string) (*EmailSuppressionLift, error)
+	Lift(ctx context.Context, workspaceID, email, reason, source string) (*EmailSuppressionLift, error)
 }
 
 // LiftEmailSuppressionRequest is the body of emailSuppressions.lift.
@@ -273,6 +316,9 @@ type LiftEmailSuppressionRequest struct {
 	WorkspaceID string `json:"workspace_id"`
 	Email       string `json:"email"`
 	Reason      string `json:"reason"`
+	// Source names the source of the block being lifted. Optional, except for a block set by hand
+	// (a source that starts with "manual"), which is lifted only when this is exactly its source.
+	Source string `json:"source,omitempty"`
 }
 
 // Validate normalizes the address and requires a reason: the audit is the point of the call.
