@@ -352,9 +352,9 @@ export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
 
 /**
  * Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser, and the numbers of
- * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: missing or 0 is its default, a
- * value out of range is refused by a save with the field's name, and one stored anyway reads as its default. A save that
- * names the object but leaves a number out keeps the stored number. The screen sets the switches and checks_per_minute so far.
+ * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: a save that sends 0, or leaves it out,
+ * keeps the stored number, and a number never stored is its default. A value out of range is refused by a save with the field's
+ * name, and one stored anyway reads as its default. The screen sets the switches and checks_per_minute so far.
  */
 export interface EmailValidationMicrosoftMailServer {
   /** hotmail.com is asked by its mail server. */
@@ -365,19 +365,25 @@ export interface EmailValidationMicrosoftMailServer {
   special_answer_exists?: boolean
   /** The words that make an answer the special one, 10 to 200 characters; empty is the default. */
   special_answer_text?: string
-  /** Checks of this way started in a minute, 1 to 4; 0 or missing is 2. */
+  /** Checks of this way started in a minute, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. */
   checks_per_minute?: number
-  /** The first rest of a stopped lane in hours, 1 to 48; 0 or missing is 12. The rests double up to `longest_rest_hours`. */
+  /** The first rest of a stopped lane in hours, 1 to 48. A save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. The rests double up to `longest_rest_hours`. */
   first_rest_hours?: number
-  /** The longest rest in hours, `first_rest_hours` to 168; 0 or missing is 48. */
+  /** The longest rest in hours, `first_rest_hours` to 168. A save that sends 0, or leaves it out, keeps the stored number, and it is 48 where none is stored. */
   longest_rest_hours?: number
-  /** How long a person whose first check got no answer waits for the second, in hours, 1 to 48; 0 or missing is 12. */
+  /** How long a person whose first check got no answer waits for the second, in hours, 1 to 48. A save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. */
   second_try_hours?: number
-  /** How long after a confirmed first refusal a person is asked once more, in hours, 1 to 48; 0 or missing is 12. A change acts on the next confirmation. */
+  /**
+   * How long after a confirmed first refusal a person is asked once more, in hours, 12 to 48. Never less than 12: 12 hours is our own
+   * guess of how long Microsoft refuses a sender, and a second question asked sooner could fall inside the same spell of refusals
+   * as the first. A save that names a number below 12 is refused with the field's name and the range; a number stored below 12 reads
+   * as 12. A save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. A change acts on the
+   * next confirmation.
+   */
   ask_again_hours?: number
-  /** This many "invalid" answers in a row, with no good answer between them, rest the lane: 3 to 20; 0 or missing is 6. */
+  /** This many "invalid" answers in a row, with no good answer between them, rest the lane: 3 to 20. A save that sends 0, or leaves it out, keeps the stored number, and it is 6 where none is stored. */
   refusals_in_a_row?: number
-  /** A good made-up control is asked again after this many checks of the lane: 10 to 200; 0 or missing is 50. */
+  /** A good made-up control is asked again after this many checks of the lane: 10 to 200. A save that sends 0, or leaves it out, keeps the stored number, and it is 50 where none is stored. */
   control_every?: number
   /** What becomes of a person refused twice and never confirmed; absent or anything else reads as `leave_out`. */
   unconfirmed?: EmailValidationUnconfirmed
@@ -412,13 +418,14 @@ export interface EmailValidationSettings {
   /** Off, verified uploads wait and nothing is inserted unchecked. */
   enabled: boolean
   /**
-   * Probes started per minute; 1 to 60 (0 on the wire means the default, 4). The older pace of the whole box: it limits no
-   * start (the groups' paces and `mail_lane_per_minute` do); it only sizes the daily capacity the dashboard shows.
+   * The older pace of the whole box: it means nothing any more. It limits no start and sizes no day: `mail_lane_per_minute` does
+   * both (the groups' own paces limit their starts besides). Still loaded, validated (1 to 60) and saved as sent.
    */
   pace_per_minute: number
   /**
    * How many checks may start in a minute on the port-25 slot, every provider and the control inbox together: 1 to 4;
-   * missing or 0 is 4. Never more than 4: the checker box holds no more. A save with a number out of range is refused.
+   * A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the
+   * checker box holds no more. A save with a number out of range is refused.
    */
   mail_lane_per_minute?: number
   /** Probes started per UTC day; 0 means only the pace limits. */

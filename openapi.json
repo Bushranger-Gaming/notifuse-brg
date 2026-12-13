@@ -18352,6 +18352,11 @@
           },
           "restart_reason": {
             "type": "string"
+          },
+          "rejected_before": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only on the mail-server lane, and only when it is more than 0: how many people were rejected as invalid, every one of them on a second confirmation, in the 12 hours before the last spell of refusals was proven (six refusals in a row, a refusal text, or the mailbox that passed before refused as proof while the next one was safe). Those refusals may have been the spell's, so somebody looks at them. A stop of another kind makes it absent; the next proven spell writes it anew. No address is in it"
           }
         }
       },
@@ -18440,11 +18445,11 @@
             "minimum": 1,
             "maximum": 4,
             "default": 4,
-            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4, missing or 0 is 4. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: `daily_capacity` and the status's `pace_per_minute` are 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: `daily_capacity` and the status's `pace_per_minute` are 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
           },
           "microsoft_mail_server": {
             "type": "object",
-            "description": "Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser (the browser way stays as it is, and is what every domain left out here keeps). Missing or empty: everything as before. A save that leaves the object out keeps the stored one. A value out of range is refused and the error names the field (`microsoft_mail_server.first_rest_hours` and so on); a value stored anyway reads as its default, never as \"no limit\". A save that names the object but leaves one of the numbers below out keeps the stored number (send a default to go back to it). While Microsoft's method is off or the group is paused nobody is asked either way. `others` without `special_answer_exists` is refused with \"Reading Microsoft's special answer has to be on for this\".",
+            "description": "Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser (the browser way stays as it is, and is what every domain left out here keeps). Missing or empty: everything as before. A save that leaves the object out keeps the stored one. A value out of range is refused and the error names the field (`microsoft_mail_server.first_rest_hours` and so on); a value stored anyway reads as its default, never as \"no limit\". A save that names the object but leaves one of the numbers below out keeps the stored number, and a number never stored is its default (send a default to go back to it). While Microsoft's method is off or the group is paused nobody is asked either way. `others` without `special_answer_exists` is refused with \"Reading Microsoft's special answer has to be on for this\".",
             "properties": {
               "hotmail": {
                 "type": "boolean",
@@ -18473,49 +18478,49 @@
                 "minimum": 1,
                 "maximum": 4,
                 "default": 2,
-                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; 0 or missing is 2, except that a save that names `microsoft_mail_server` and leaves it out keeps the stored number. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
+                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
               },
               "first_rest_hours": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 48,
                 "default": 12,
-                "description": "The first rest of the mail-server lane after a stop, in hours; 0 or missing is 12. The rests double from it up to `longest_rest_hours` while the lane stops again before 30 checks were made, and 30 checks without a stop, or a start by hand, bring the first rest back. Only the mail-server lane: the browser lane keeps 12, 24, 48. A change while the lane rests does not move the rest that runs"
+                "description": "The first rest of the mail-server lane after a stop, in hours; a save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. The rests double from it up to `longest_rest_hours` while the lane stops again before 30 checks were made, and 30 checks without a stop, or a start by hand, bring the first rest back. Only the mail-server lane: the browser lane keeps 12, 24, 48. A change while the lane rests does not move the rest that runs"
               },
               "longest_rest_hours": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 168,
                 "default": 48,
-                "description": "`first_rest_hours` to 168 (a week); 0 or missing is 48. Below `first_rest_hours` is refused"
+                "description": "`first_rest_hours` to 168 (a week); a save that sends 0, or leaves it out, keeps the stored number, and it is 48 where none is stored. Below `first_rest_hours` is refused"
               },
               "second_try_hours": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 48,
                 "default": 12,
-                "description": "How long a person whose first check got no answer waits for the second, in hours; 0 or missing is 12 (the integration's `unknown_retry_minutes` still counts when it is longer)"
+                "description": "How long a person whose first check got no answer waits for the second, in hours; a save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored (the integration's `unknown_retry_minutes` still counts when it is longer)"
               },
               "ask_again_hours": {
                 "type": "integer",
-                "minimum": 1,
+                "minimum": 12,
                 "maximum": 48,
                 "default": 12,
-                "description": "How long after a confirmed first refusal of Microsoft's mail server a person is asked once more, in hours; 0 or missing is 12. A change acts on the next confirmation: the people who already wait keep their time"
+                "description": "How long after a confirmed first refusal of Microsoft's mail server a person is asked once more, in hours, 12 to 48. Never less than 12: 12 hours is our own guess of how long Microsoft refuses a sender, and a second question asked sooner could fall inside the same spell of refusals as the first and be refused too. A save that names a number below 12 is refused and the error names the field and the range; a save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored; a number stored below 12 reads as 12. A change acts on the next confirmation: the people who already wait keep their time"
               },
               "refusals_in_a_row": {
                 "type": "integer",
                 "minimum": 3,
                 "maximum": 20,
                 "default": 6,
-                "description": "This many \"invalid\" answers in a row, with no good answer between them, count for nobody and rest the lane; 0 or missing is 6. A mailbox that passed before is asked one before (the 5th at 6), and the status and the log say the real number (\"4 refusals in a row: Microsoft may be refusing us\")"
+                "description": "This many \"invalid\" answers in a row, with no good answer between them, count for nobody and rest the lane; a save that sends 0, or leaves it out, keeps the stored number, and it is 6 where none is stored. A mailbox that passed before is asked one before (the 5th at 6), and the status and the log say the real number (\"4 refusals in a row: Microsoft may be refusing us\")"
               },
               "control_every": {
                 "type": "integer",
                 "minimum": 10,
                 "maximum": 200,
                 "default": 50,
-                "description": "A good made-up control of Microsoft's special answer is asked again after this many checks of the lane; 0 or missing is 50"
+                "description": "A good made-up control of Microsoft's special answer is asked again after this many checks of the lane; a save that sends 0, or leaves it out, keeps the stored number, and it is 50 where none is stored"
               },
               "unconfirmed": {
                 "type": "string",
