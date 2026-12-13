@@ -63,4 +63,14 @@ func TestEmailQueueFetch_UncheckedPair_AtSixtyThousandWaitingEmails(t *testing.T
 	t.Logf("fetch of 200 rows, 60,000 waiting of 10 kB, 40,000 marked of the full pair at the head: %v", took)
 	assert.Less(t, took[len(took)/2], 100*time.Millisecond, "the median fetch")
 	assert.Less(t, took[len(took)-1], 100*time.Millisecond, "and the slowest")
+
+	// The refresh every five minutes reads every marked row's contact and history: 40,000 of them, none
+	// of which changes.
+	started := time.Now()
+	changed, err := repo.RefreshUncheckedFirst(ctx, emailQueueFetchPGWorkspace)
+	refresh := time.Since(started)
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, changed)
+	t.Logf("the refresh of 40,000 marked rows, none of which changes: %v", refresh)
+	assert.Less(t, refresh, 2*time.Second)
 }

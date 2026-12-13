@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,4 +260,30 @@ func TestEmailQueueWorker_UncheckedFirst_AWorkspaceWithNothingMarkedReadsNothing
 	l.round(t, capsWorkspace("news.example.com"))
 
 	assert.Equal(t, []string{"plain@example.net"}, l.sent())
+}
+
+// The marked rows of a full class are left out of the next fetch of the round as a pair, not the group: the
+// checked emails behind them, to the same group, are fetched and sent in the same round.
+func TestEmailQueueWorker_UncheckedFirst_AFullClassLeavesOutItsPairAndNotTheGroup(t *testing.T) {
+	var rows []*domain.EmailQueueEntry
+	for i := 0; i < 30; i++ {
+		rows = append(rows, markedRow(numbered("m%d@example.net", 30)[i]))
+	}
+	for i := 0; i < 3; i++ {
+		rows = append(rows, capsRow(numbered("plain%d@example.net", 3)[i], "news.example.com"))
+	}
+	l, store, workspace := uncheckedLane(t, rows...)
+	store.EXPECT().UncheckedFirstFacts(gomock.Any(), "ws-1", gomock.Any()).Return(domain.EmailCheck{}, nil, nil).AnyTimes()
+
+	l.round(t, workspace)
+
+	sent := l.sent()
+	require.Len(t, sent, 4, "the one place the class has, and the three checked emails behind the marked ones, in one round")
+	plain := 0
+	for _, to := range sent {
+		if strings.HasPrefix(to, "plain") {
+			plain++
+		}
+	}
+	assert.Equal(t, 3, plain)
 }
