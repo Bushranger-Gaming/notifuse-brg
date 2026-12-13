@@ -348,7 +348,7 @@ func TestDecideSend_TheUncheckedShareOfADomainNobodyCounted(t *testing.T) {
 // A domain with no record, or none of its own limits, is not held: the question is about facts, and none says no.
 func TestDecideSend_ADomainWithNothingAgainstIt(t *testing.T) {
 	facts, q := openFacts(), decisionQuestion(ScopeEmail)
-	q.SenderDomain = "free.example.com"
+	q.SenderDomain, q.UncheckedFirst = "free.example.com", false
 	facts.Lanes = map[LaneKey]LaneFacts{{Integration: decisionIntegration, Domain: "free.example.com", Group: DestinationGroupGmail}: {Share: Got(Block{})}}
 	assert.Empty(t, DecideSend(facts, q))
 
