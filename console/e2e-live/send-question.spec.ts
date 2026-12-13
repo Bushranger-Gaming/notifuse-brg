@@ -89,3 +89,17 @@ test('names a stopped sender, and sends nothing by being read', async ({ page, r
   const { broadcasts } = await api<{ broadcasts: { name: string; status: string }[] }>(request, `/api/broadcasts.list?workspace_id=${WORKSPACE}&limit=100`, token)
   expect(broadcasts.find((broadcast) => broadcast.name === NAME)?.status).toBe('draft')
 })
+
+test('names no day while all marketing is paused', async ({ page, request }) => {
+  await api(request, '/api/marketingPause.set', token, { workspace_id: WORKSPACE, on: true, reason: 'QA: the question' })
+  try {
+    await openConsole(page, token, `/console/workspace/${WORKSPACE}/broadcasts`)
+    await page.locator('.ant-card').filter({ hasText: NAME }).getByRole('button', { name: 'Send or Schedule' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByTestId('send-done')).toHaveText('Not before marketing is resumed')
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: 'test-results/live/send-question-paused-1440.png' })
+  } finally {
+    await api(request, '/api/marketingPause.set', token, { workspace_id: WORKSPACE, on: false })
+  }
+})
