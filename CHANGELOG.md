@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [62.3] - unreleased
+
+- **Console**: A sender's form has the field "Replies go to" (`reply_to`), under Settings, Integrations: the address the replies to its flow and broadcast emails go to instead of the template's. It is checked in the form, shown under the sender in the table, and sent only for a sender whose address the person changed, so a save never puts back one that another owner changed in the meantime; emptied, it is cleared.
+
 ## [62.2] - unreleased
 
 - **Feature**: A save of the email checker's settings that leaves a switch out keeps the stored value, as it keeps the numbers: `microsoft_mail_server`'s `hotmail`, `others`, `special_answer_exists` and `special_answer_text` (left out keeps the stored text; `""` stays the standard text), and the settings' own `enabled` on an update (on a create, or where nothing is stored, left out is off, as before). `null` counts as left out and `false` is a value that switches off, so a settings page that was open while somebody switched hotmail.com on elsewhere no longer switches it off again by saving only a number. `others` without `special_answer_exists` is judged on the values after the keeping: a save that sends only `special_answer_exists: false` while `others` is stored on is refused with "Reading Microsoft's special answer has to be on for this", and one that names `others` while the stored `special_answer_exists` is on (and the body leaves it out) goes through. Such a refusal judged after the keeping reaches the person as a 400 with its sentence (before, it was a 500 "Failed to update integration"); a `first_rest_hours` above the stored `longest_rest_hours` is refused the same way. No migration.

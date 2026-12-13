@@ -20,7 +20,7 @@ interface Stored {
   email_provider?: Record<string, unknown> & { senders?: StoredSender[] }
 }
 let token = ''
-// The senders as the server had them before the run, to put them back.
+// The senders as the server had them before the run, without a reply address: names and addresses are put back, the reply address is cleared.
 let original: StoredSender[] = []
 
 const stored = async (request: APIRequestContext): Promise<Stored> => {
