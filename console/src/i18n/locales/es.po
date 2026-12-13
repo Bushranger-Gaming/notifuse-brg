@@ -22844,8 +22844,8 @@ msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking 
 msgstr "Nada empieza por sí solo. Ahora puede desactivar en este formulario el rastreo propio de enlaces y aperturas de Maileroo."
 
 #: src/components/settings/Integrations.tsx
-msgid "Switching off the mail service's own tracking ends with it."
-msgstr "Desactivar el rastreo propio del servicio de correo termina con él."
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "El rastreo de enlaces y aperturas del propio servicio de correo deja de estar desactivado."
 
 #: src/components/settings/Integrations.tsx
 msgid "The company or server that delivers the emails of this integration."

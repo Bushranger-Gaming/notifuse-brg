@@ -1001,7 +1001,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       case 'maileroo_told_not_to_track':
         return t`Maileroo is told with every email not to track links and opens.`
       case 'tracking_ends':
-        return t`Switching off the mail service's own tracking ends with it.`
+        return t`The mail service's own tracking of links and opens is no longer switched off.`
       case 'to_postal':
         return t`This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it.`
       case 'from_postal':

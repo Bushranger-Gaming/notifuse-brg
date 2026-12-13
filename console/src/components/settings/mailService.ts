@@ -61,7 +61,8 @@ export const mailServiceNotes = ({
   if (to === 'maileroo') {
     notes.push(newTracking === 'off' ? 'maileroo_told_not_to_track' : 'to_maileroo')
   }
-  if (mailServiceHasTracking(from) && !mailServiceHasTracking(to) && storedTracking === 'off') {
+  // Also from UniOne to Maileroo and back: the choice starts over with the mail service.
+  if (storedTracking === 'off' && newTracking !== 'off') {
     notes.push('tracking_ends')
   }
   if (to === 'postal') notes.push('to_postal')

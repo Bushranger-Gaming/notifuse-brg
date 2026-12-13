@@ -652,7 +652,7 @@ describe('Mail service: the question', () => {
   const MAILEROO_TOLD = 'Maileroo is told with every email not to track links and opens.'
   const UNIONE_TOLD =
     'UniOne is told with every email not to track links and opens, once its support has allowed that for our account.'
-  const TRACKING_ENDS = "Switching off the mail service's own tracking ends with it."
+  const TRACKING_ENDS = "The mail service's own tracking of links and opens is no longer switched off."
   const TO_POSTAL =
     "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
   const FROM_POSTAL =
@@ -676,6 +676,7 @@ describe('Mail service: the question', () => {
     { name: 'Maileroo to Postal', stored: { platform: 'maileroo' }, to: 'Postal', says: [TO_POSTAL] },
     { name: 'UniOne with tracking off to None', stored: { platform: 'unione', provider_tracking: 'off' }, to: 'None', says: [UNIONE_OFF, TRACKING_ENDS] },
     { name: 'Maileroo with tracking off to Postal', stored: { platform: 'maileroo', provider_tracking: 'off' }, to: 'Postal', says: [TRACKING_ENDS, TO_POSTAL] },
+    { name: 'UniOne with tracking off to Maileroo, where it starts over', stored: { platform: 'unione', provider_tracking: 'off' }, to: 'Maileroo', says: [UNIONE_OFF, MAILEROO, TRACKING_ENDS] },
     { name: 'Maileroo with tracking off to None', stored: { platform: 'maileroo', provider_tracking: 'off' }, to: 'None', says: [TRACKING_ENDS] },
     { name: 'Postal to None', stored: { platform: 'postal' }, to: 'None', says: [FROM_POSTAL] },
     { name: 'Postal to UniOne', stored: { platform: 'postal' }, to: 'UniOne', says: [UNIONE_ON, FROM_POSTAL] },
