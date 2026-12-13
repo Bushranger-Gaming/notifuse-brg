@@ -94,6 +94,7 @@ func (h *singleExecHarness) seed(prefix string, n int) string {
 	_, err = h.db.Exec(`INSERT INTO contacts (email)
 		SELECT format('%s-%s@example.com', $1::text, lpad(i::text, 5, '0')) FROM generate_series(0, $2::int - 1) AS i`, prefix, n)
 	require.NoError(h.t, err)
+	require.NoError(h.t, h.factory.GiveContactsGoodChecks(h.workspaceID))
 	_, err = h.db.Exec(`INSERT INTO contact_lists (email, list_id, status)
 		SELECT format('%s-%s@example.com', $1::text, lpad(i::text, 5, '0')), $3, 'active' FROM generate_series(0, $2::int - 1) AS i`, prefix, n, list.ID)
 	require.NoError(h.t, err)

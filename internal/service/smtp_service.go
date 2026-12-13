@@ -928,10 +928,8 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 	// Add message ID tracking header
 	msg.SetGenHeader("X-Message-ID", request.MessageID)
 
-	// The same id as JSON metadata: UniOne copies X-Metadata into the delivery
-	// events the sync job downloads, so the job can name the exact message
-	// (POST /api/messages.ingestDeliveryEvents) instead of matching by address.
-	// Harmless everywhere else. One line of valid JSON, no newlines to fold.
+	// The same id as JSON metadata, for a relay that copies X-Metadata into its delivery events.
+	// UniOne does not (it has X-UNIONE, below). One line of valid JSON, no newlines to fold.
 	if metadata, err := json.Marshal(map[string]string{"notifuse_message_id": request.MessageID}); err == nil {
 		msg.SetGenHeader("X-Metadata", string(metadata))
 	}
@@ -942,8 +940,28 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 		msg.SetGenHeader("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
 	}
 
+	// The Message-ID is the message's id in the sender's domain. A From go-mail cannot use for
+	// it keeps go-mail's own, so the send is not refused for it.
+	if messageID, ok := smtpMessageID(request.MessageID, request.FromAddress); ok {
+		msg.SetGenHeader(mail.HeaderMessageID, messageID)
+	}
+
+	// What the mail platform of the integration is told in a header of its own: UniOne our message
+	// id, UniOne and Maileroo not to track when the integration says so. Nothing for an integration
+	// that names no platform.
+	if name, value, ok := request.Provider.PlatformHeader(request.MessageID); ok {
+		msg.SetGenHeader(mail.Header(name), value)
+	}
+
 	msg.Subject(request.Subject)
-	msg.SetBodyString(mail.TypeTextHTML, request.Content)
+	// The text beside the HTML: multipart/alternative, text first and HTML last as mail
+	// clients expect. An HTML that has nothing to read goes alone, as it always did.
+	if text := plainTextFromHTML(request.Content); text != "" {
+		msg.SetBodyString(mail.TypeTextPlain, text)
+		msg.AddAlternativeString(mail.TypeTextHTML, request.Content)
+	} else {
+		msg.SetBodyString(mail.TypeTextHTML, request.Content)
+	}
 
 	// Add attachments if specified
 	for i, att := range request.EmailOptions.Attachments {
@@ -994,7 +1012,7 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 		smtpSettings,
 		request.FromAddress,
 		recipients,
-		buf.Bytes(),
+		onOneLine(buf.Bytes(), "Message-ID", "X-UNIONE"),
 		s.oauth2Provider,
 	); err != nil {
 		return fmt.Errorf("failed to send email: %w", err)

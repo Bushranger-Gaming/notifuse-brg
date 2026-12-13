@@ -42,7 +42,7 @@ func TestEmailValidationEndpointChanged(t *testing.T) {
 
 func TestEmailValidationSettings_Defaults(t *testing.T) {
 	s := &EmailValidationSettings{}
-	assert.Equal(t, 4, s.EffectivePacePerMinute(), "the probe box is sized for four a minute")
+	assert.Equal(t, 4, s.MailLanePerMinuteOf(), "the probe box is sized for four a minute")
 	assert.Equal(t, 30, s.EffectiveUnknownRetryMinutes())
 	assert.True(t, s.TypoSuggestionsOn(), "absent means on")
 	assert.True(t, s.DisposableCheckOn(), "absent means on")
@@ -52,14 +52,14 @@ func TestEmailValidationSettings_Defaults(t *testing.T) {
 
 	off := false
 	s = &EmailValidationSettings{PacePerMinute: 6, DailyCap: 1000, TypoSuggestions: &off, DisposableCheck: &off, Enabled: true, EndpointURL: "http://x.test"}
-	assert.Equal(t, 6, s.EffectivePacePerMinute())
 	assert.False(t, s.TypoSuggestionsOn())
 	assert.False(t, s.DisposableCheckOn())
-	assert.Equal(t, 1000, s.DailyCapacity(), "a daily cap under the pace's capacity is the capacity")
+	assert.Equal(t, 1000, s.DailyCapacity(), "a daily cap under the lane's capacity is the capacity")
 	assert.True(t, s.Ready())
 
-	s = &EmailValidationSettings{PacePerMinute: 1, DailyCap: 100000}
-	assert.Equal(t, 1440, s.DailyCapacity(), "a daily cap over the pace's capacity does not raise it")
+	s = &EmailValidationSettings{PacePerMinute: 10, MailLanePerMinute: 1, DailyCap: 100000}
+	assert.Equal(t, 1, s.MailLanePerMinuteOf())
+	assert.Equal(t, 1440, s.DailyCapacity(), "a daily cap over the lane's capacity does not raise it, and the older pace does not either")
 }
 
 func TestEmailValidationSettings_Validate(t *testing.T) {

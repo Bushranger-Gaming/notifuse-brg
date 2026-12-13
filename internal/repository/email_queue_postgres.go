@@ -154,12 +154,17 @@ func (r *EmailQueueRepository) EnqueueTx(ctx context.Context, tx *sql.Tx, entrie
 
 	now := time.Now().UTC()
 
+	// The mark of the unchecked share, for every entry that asks for it, in one query.
+	if err := markUncheckedFirst(ctx, tx, entries, now); err != nil {
+		return err
+	}
+
 	insertBuilder := emailQueuePsql.
 		Insert("email_queue").
 		Columns(
 			"id", "status", "priority", "source_type", "source_id",
 			"integration_id", "provider_kind", "contact_email", "message_id",
-			"template_id", "payload", "attempts", "max_attempts",
+			"template_id", "payload", "unchecked_first", "attempts", "max_attempts",
 			"created_at", "updated_at",
 		)
 
@@ -191,7 +196,7 @@ func (r *EmailQueueRepository) EnqueueTx(ctx context.Context, tx *sql.Tx, entrie
 		insertBuilder = insertBuilder.Values(
 			entry.ID, entry.Status, entry.Priority, entry.SourceType, entry.SourceID,
 			entry.IntegrationID, entry.ProviderKind, entry.ContactEmail, entry.MessageID,
-			entry.TemplateID, payloadJSON, entry.Attempts, entry.MaxAttempts,
+			entry.TemplateID, payloadJSON, entry.UncheckedFirst, entry.Attempts, entry.MaxAttempts,
 			entry.CreatedAt, entry.UpdatedAt,
 		)
 	}
@@ -235,8 +240,12 @@ var (
 	emailQueueDue = `((` + strings.Join(emailQueueDueKinds, `) OR (`) + `))`
 )
 
+// emailQueueEntryColumns is every column the due branches read of a row, sender_domain and
+// the unchecked_first mark included: the branches' WHERE filters on it, and the outer WHERE of dueRowsSQL repeats
+// the filter against the union the branches feed, which can only name a column its rows
+// carry.
 const emailQueueEntryColumns = `id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, attempts, max_attempts,
+		       contact_email, message_id, template_id, payload, sender_domain, unchecked_first, attempts, max_attempts,
 		       last_error, next_retry_at, created_at, updated_at, processed_at`
 
 // emailQueueDueBranchNames are the names of the candidate scans of dueRowsSQL, one
@@ -409,9 +418,14 @@ func (r *EmailQueueRepository) FetchPendingForIntegrationExcludingGroups(ctx con
 	return scanEmailQueueEntries(rows)
 }
 
-// senderDomainSQL is the mail domain of a queue row's From address, read by the one reading
-// every other place uses (senderDomainOfSQL).
-var senderDomainSQL = senderDomainOfSQL("payload->>'from_address'")
+// senderDomainSQL is the mail domain of a queue row's From address: the column
+// email_queue.sender_domain (schema.EmailQueueSenderDomainColumn), generated from the payload by the one reading
+// every other place uses (senderDomainOfSQL). Before it, every filter of a fetch read
+// the domain out of the payload — a regular expression over 10 kB for every waiting row,
+// 1.3 s at 60,000 rows for each integration, each round — and read the payload itself
+// (TOAST) wherever the WHERE said it. Now the domain is in the row, computed once at
+// write time by the generation; a WHERE that names it detoasts nothing.
+var senderDomainSQL = `sender_domain`
 
 // excludedFilter is excludedGroupsFilter that also leaves out the rows sent from the
 // excluded sender domains, bound as one array after the group patterns.
@@ -509,18 +523,92 @@ func nightPauseExclusion(night *domain.NightPauseFetchFilter, filter string, arg
 		senderDomainSQL), args
 }
 
+// classPairsExclusion is the filter that leaves the rows of full (sender domain, class)
+// pairs out of a fetch: a warming domain's share of its day, or of its pacing window, for
+// one class is spent, so that class's rows of that domain cannot go until the day slides.
+// They are left out as the pair they are - never the class of every domain, whose rows
+// from other domains may still go, and never the whole domain, whose rows of other
+// classes still can - because the pair's rows are the oldest of the queue's for that class
+// and, left in, they would fill each batch ahead of the rows that may go. The domain is the
+// column the queue stores (sender_domain, the domain of the payload's From address). A
+// class is today a destination group, read as the pattern domain.DestinationDomainPattern
+// matches, the same patterns as the groups' exclusion, so the worker and the SQL cannot
+// disagree about which group a row belongs to - "other" is what no known pattern claims.
+// The unchecked class (domain.ShareClassUncheckedFirst) is the mark on the row,
+// unchecked_first: "sender_domain = $x AND unchecked_first". A class of another kind adds its
+// own condition in classCondition. Every value is bound, never interpolated.
+func classPairsExclusion(pairs []domain.FullClassPair, filter string, args []interface{}) (string, []interface{}) {
+	if len(pairs) == 0 {
+		return filter, args
+	}
+	// The patterns of the known groups, bound once for every pair that needs them.
+	patterns := map[domain.DestinationGroup]int{}
+	bindPattern := func(group domain.DestinationGroup) int {
+		if at, ok := patterns[group]; ok {
+			return at
+		}
+		args = append(args, domain.DestinationDomainPattern(group))
+		at := len(args) + 2
+		patterns[group] = at
+		return at
+	}
+	// classCondition is the SQL that says a row is in the class, "" for a class it does not know.
+	classCondition := func(class domain.ShareClass) string {
+		if class == domain.ShareClassUncheckedFirst {
+			// The mark on the row: the first emails to people without a good check, which the
+			// worker wrote when they were queued. The domain's checked mail is not marked.
+			return "unchecked_first"
+		}
+		group := domain.DestinationGroup(class)
+		if !group.IsValid() {
+			return ""
+		}
+		if group != domain.DestinationGroupOther {
+			return fmt.Sprintf("%s ~ $%d", recipientDomainSQL, bindPattern(group))
+		}
+		// "other": the row's recipient belongs to no known group, so it is inside the class
+		// only when none of their patterns claims it.
+		var claimed []string
+		for _, known := range domain.DestinationGroups {
+			if known == domain.DestinationGroupOther {
+				continue
+			}
+			claimed = append(claimed, fmt.Sprintf("%s ~ $%d", recipientDomainSQL, bindPattern(known)))
+		}
+		return "NOT (" + strings.Join(claimed, " OR ") + ")"
+	}
+	var conditions []string
+	for _, pair := range pairs {
+		condition := classCondition(pair.Class)
+		if condition == "" {
+			continue
+		}
+		args = append(args, domain.NormalizeSenderDomain(pair.Domain))
+		conditions = append(conditions, fmt.Sprintf("(sender_domain = $%d AND %s)", len(args)+2, condition))
+	}
+	if len(conditions) == 0 {
+		return filter, args
+	}
+	return filter + " AND NOT (" + strings.Join(conditions, " OR ") + ")", args
+}
+
 // FetchPendingForIntegrationWithNightPause is FetchPendingForIntegrationExcludingSenderDomains
 // that also leaves out the rows the night pause holds: the ones of a campaign paused by its
 // own rule, and the ones of a campaign with no rule of its own whose sender domain's answer
 // (that domain's own rule, else the workspace's) is paused. They stay queued as they are,
 // due; leaving them out of the fetch is what keeps a paused campaign's rows from filling
-// every batch ahead of the ones that may go.
-func (r *EmailQueueRepository) FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []domain.DestinationGroup, excludedSenderDomains []string, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
-	if night.Empty() {
+// every batch ahead of the ones that may go. The fullClassPairs it is given, each a (sender
+// domain, destination group) pair whose provider share of a warming domain's day is
+// spent, leave their rows out the same way, as pairs.
+func (r *EmailQueueRepository) FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []domain.DestinationGroup, excludedSenderDomains []string, fullClassPairs []domain.FullClassPair, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+	if night.Empty() && len(fullClassPairs) == 0 {
 		return r.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspaceID, integrationID, limit, excludedGroups, excludedSenderDomains)
 	}
 	filter, args := excludedFilter(excludedGroups, excludedSenderDomains)
-	filter, args = nightPauseExclusion(night, filter, args)
+	filter, args = classPairsExclusion(fullClassPairs, filter, args)
+	if !night.Empty() {
+		filter, args = nightPauseExclusion(night, filter, args)
+	}
 
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
@@ -553,6 +641,19 @@ func (r *EmailQueueRepository) FetchPendingOrphans(ctx context.Context, workspac
 		return nil, fmt.Errorf("failed to query orphaned emails: %w", err)
 	}
 	return scanEmailQueueEntries(rows)
+}
+
+// CountDue: see the interface.
+func (r *EmailQueueRepository) CountDue(ctx context.Context, workspaceID string) (int, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_queue WHERE (`+emailQueueDuePending+`) OR (`+emailQueueDueRetry+`)`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count the due emails: %w", err)
+	}
+	return n, nil
 }
 
 // CampaignsWithQueuedRows answers, in one query for all the campaigns given, which of
@@ -1143,9 +1244,7 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	}
 
 	query := `
-		SELECT id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, attempts, max_attempts,
-		       last_error, next_retry_at, created_at, updated_at, processed_at
+		SELECT ` + emailQueueEntryColumns + `
 		FROM email_queue
 		WHERE source_type = $1 AND source_id = $2
 		ORDER BY created_at ASC
@@ -1175,9 +1274,7 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 // source_id and contact_email) serves it: change the filter here and that test fails until the
 // index's predicate is changed with it.
 const GetBySourceAndContactQuery = `
-		SELECT id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, attempts, max_attempts,
-		       last_error, next_retry_at, created_at, updated_at, processed_at
+		SELECT ` + emailQueueEntryColumns + `
 		FROM email_queue
 		WHERE source_type = $1 AND source_id = $2 AND contact_email = $3
 		ORDER BY created_at ASC
@@ -1433,7 +1530,7 @@ func scanEmailQueueEntry(rows *sql.Rows) (*domain.EmailQueueEntry, error) {
 	err := rows.Scan(
 		&entry.ID, &entry.Status, &entry.Priority, &entry.SourceType, &entry.SourceID,
 		&entry.IntegrationID, &entry.ProviderKind, &entry.ContactEmail, &entry.MessageID,
-		&entry.TemplateID, &payloadJSON, &entry.Attempts, &entry.MaxAttempts,
+		&entry.TemplateID, &payloadJSON, &entry.SenderDomain, &entry.UncheckedFirst, &entry.Attempts, &entry.MaxAttempts,
 		&lastError, &nextRetryAt, &entry.CreatedAt, &entry.UpdatedAt, &processedAt,
 	)
 	if err != nil {

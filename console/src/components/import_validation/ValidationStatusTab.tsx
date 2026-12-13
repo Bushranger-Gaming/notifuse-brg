@@ -16,8 +16,8 @@ import { blocklistVerdict, capacityPercent, type BlocklistVerdict } from './chec
 import { useValidationTotals } from './checkHooks'
 import { SEGMENT } from './job/feedLook'
 import { BrakesNotice } from './job/Brakes'
-import { MicrosoftRestartedLine } from './job/MicrosoftStop'
-import { useLaneWhy } from './job/microsoftLane'
+import { MicrosoftMailStopNotice, MicrosoftRestartedLine } from './job/MicrosoftStop'
+import { useLaneResumes, useLaneWhy } from './job/microsoftLane'
 import { laneStopped, rejectLines } from './job/jobPage'
 import { useReasonLabel } from './job/reasons'
 import { useValidatorStatus } from './hooks'
@@ -124,22 +124,32 @@ function ValidatorCard({
 function StatusHolds({ status, timezone }: { status: EmailValidationStatusBlock; timezone: string }) {
   const { t } = useLingui()
   const laneWhy = useLaneWhy()
+  const laneResumes = useLaneResumes()
   const restartedLine = useRef<HTMLParagraphElement>(null)
   const lane = status.microsoft_lane
   const stopped = laneStopped(lane)
+  const mailLane = status.microsoft_mail_lane
+  const mailStopped = laneStopped(mailLane)
   const restarted = Boolean(lane && !stopped && lane.restarted_at)
   const brakes = (status.brakes ?? []).filter((brake) => brake.invalid > 0 && brake.of > 0)
-  if (!stopped && !restarted && brakes.length === 0) return null
+  if (!stopped && !mailStopped && !restarted && brakes.length === 0) return null
   return (
     <div className="flex flex-col gap-3" data-testid="status-holds">
       {stopped && lane ? (
-        <Notice tone="warn" title={t`The Microsoft checks stopped`} data-testid="status-microsoft-stopped">
-          <p className="!m-0">{laneWhy(lane, timezone)}</p>
+        <Notice
+          tone="warn"
+          title={mailStopped ? t`The Microsoft checks through the web page stopped` : t`The Microsoft checks stopped`}
+          data-testid="status-microsoft-stopped"
+        >
+          <p className="!m-0">{laneWhy(lane, timezone, mailStopped)}</p>
           <p className="!m-0 mt-1">
-            {t`Nobody is lost or rejected because of this.`} {t`The checks stay stopped until a workspace owner starts them again.`}{' '}
+            {t`Nobody is lost or rejected because of this.`} {laneResumes(lane, timezone, (status.paused_groups ?? []).includes('microsoft'))}{' '}
             {t`The button is on the page of an import or a check that waits for them.`}
           </p>
         </Notice>
+      ) : null}
+      {mailStopped && mailLane ? (
+        <MicrosoftMailStopNotice lane={mailLane} timezone={timezone} testId="status-microsoft-mail-stopped" />
       ) : null}
       {brakes.length > 0 ? <BrakesNotice brakes={brakes} timezone={timezone} /> : null}
       {restarted && lane ? <MicrosoftRestartedLine lane={lane} timezone={timezone} lineRef={restartedLine} /> : null}

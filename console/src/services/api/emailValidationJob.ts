@@ -54,6 +54,8 @@ export interface EmailValidationRow {
   attempts?: number
   last_error?: string
   checked_at?: string
+  /** When a row in state retry is asked again (its retry time): the second check of a person Microsoft's mail server said does not exist is due then. */
+  asked_again_at?: string
 }
 
 /**
@@ -68,12 +70,17 @@ export interface EmailValidationLaneWindow {
 
 /**
  * The Microsoft checks' brake, in the status and in a job's `validator`. Two windows are counted apart and either
- * one stops the whole lane, which stays stopped until a workspace owner starts it again: window A is every
+ * one stops the whole lane, which rests and goes on by itself, or when a workspace owner starts it before that: window A is every
  * Microsoft domain except outlook.com, window B is outlook.com alone. Absent while the lane never stopped.
  */
 export interface EmailValidationLaneStop {
   stopped: boolean
   since?: string
+  /** When the stopped checks go on by themselves, and the length of that rest; set while they are stopped. */
+  resumes_at?: string
+  rest_hours?: number
+  /** People asked a second time after a check without an answer, and how many got one then. */
+  second_tries?: { asked: number; answered: number }
   /** The count of the window that stopped it ("6 of the last 25"), the same as that window's own. */
   silent?: number
   of?: number
@@ -84,9 +91,15 @@ export interface EmailValidationLaneStop {
   /** The window that stopped the lane, set while it is stopped. A name the page does not know reads as no window. */
   stopped_by?: 'window_a' | 'window_b' | (string & {})
   restarted_at?: string
-  /** The owner's email, or the user id of an account with none. */
+  /** The owner's email, the user id of an account with none, or "automatic": by itself after its rest. */
   restarted_by?: string
   restart_reason?: string
+  /**
+   * Mail-server lane only, and only when more than 0: how many people were rejected as invalid, every one of them on a second
+   * confirmation, in the 12 hours before the last spell of refusals was proven. Their refusals may have been the spell's, so
+   * somebody looks at them. A stop of another kind makes it absent. No address is in it.
+   */
+  rejected_before?: number
 }
 
 /**
@@ -123,7 +136,10 @@ export interface EmailValidationValidatorSummary {
   hold?: 'probe_ip_listed' | 'control_inbox_failed' | (string & {})
   /** When the validator's own test address is tried again (`control_inbox_failed` only). */
   hold_until?: string
+  /** The stop of the checks through Microsoft's web page; absent while they never stopped. */
   microsoft_lane?: EmailValidationLaneStop
+  /** The stop of the checks at Microsoft's mail server; absent while they never stopped and from a server that does not know that way. */
+  microsoft_mail_lane?: EmailValidationLaneStop
   /** The providers whose answers are not trusted for now; empty or absent when there are none. */
   brakes?: EmailValidationBrake[] | null
 }
@@ -166,12 +182,18 @@ export const actOnEmailValidationJob = (
     job_id: jobId
   })
 
-/** Starts the Microsoft checks again. Workspace owners only, never an API key; the reason is at least 10 characters. */
+/**
+ * Starts one way of the Microsoft checks again: `web` (Microsoft's web page) or `ms_mail` (its mail server). The way is
+ * always named, because the server starts every stopped one when it is left out. Workspace owners only, never an API
+ * key; the reason is at least 10 characters.
+ */
 export const restartEmailValidationMicrosoftLane = (
   workspaceId: string,
+  lane: 'web' | 'ms_mail',
   reason: string
 ): Promise<{ success: boolean }> =>
   api.post<{ success: boolean }>('/api/emailValidation.restartMicrosoftLane', {
     workspace_id: workspaceId,
+    lane,
     reason
   })

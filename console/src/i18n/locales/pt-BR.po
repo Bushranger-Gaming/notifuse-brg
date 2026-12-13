@@ -1034,8 +1034,19 @@ msgid "Growth of step {position}"
 msgstr "Crescimento da etapa {position}"
 
 #: src/components/settings/WarmupPanel.tsx:236
-msgid "Held by hand: the limit does not move."
-msgstr "Mantido manualmente: o limite não se move."
+msgid "Held by hand: the limit does not grow until the hold is taken off."
+msgstr "Mantido manualmente: o limite não cresce até que a retenção seja retirada."
+
+#. placeholder {0}: note.limit.toLocaleString()
+#. placeholder {1}: note.grown.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
+msgstr "Amanhã: fica em {0}, porque o aquecimento está retido manualmente. Sem a retenção cresceria para {1} se hoje for bem."
+
+#. placeholder {0}: note.bad.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "After a bad day: {0}."
+msgstr "Depois de um dia ruim: {0}."
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"
@@ -1469,8 +1480,703 @@ msgstr "O que aconteceu com cada e-mail, e as mensagens entre o CRM e os serviç
 msgid "The names could not be loaded. Try again later."
 msgstr "Não foi possível carregar os nomes. Tente novamente mais tarde."
 
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "{waiting, plural, one {# email waits.} other {# emails wait.}}"
+msgstr "{waiting, plural, one {# e-mail espera.} other {# e-mails esperam.}}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:35
+msgid "All marketing is paused"
+msgstr "Todo o marketing está pausado"
+
+#: src/components/marketing_pause/MarketingPauseBar.tsx:29
+msgid "All marketing is paused."
+msgstr "Todo o marketing está pausado."
+
+#: src/components/marketing_pause/usePausedSince.ts:11
+msgid "By {who}"
+msgstr "Por {who}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:68
+msgid "E.g. wrong price in the Friday email"
+msgstr "Ex.: preço errado no e-mail de sexta-feira"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:128
+msgid "Flows and broadcasts go on where they stopped. What waits leaves within the usual limits of each sender and outside the night pause, not all at once."
+msgstr "Automações e broadcasts continuam de onde pararam. O que espera sai dentro dos limites habituais de cada remetente e fora da pausa noturna, não tudo de uma vez."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:75
+msgid "It could not be paused: {problem}"
+msgstr "Não foi possível pausar: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:130
+msgid "It could not be resumed: {problem}"
+msgstr "Não foi possível retomar: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:114
+msgid "Marketing goes on"
+msgstr "O marketing continua"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:57
+msgid "No email of any flow or broadcast leaves until somebody resumes it, the Welcome flow included. Emails that are due wait, and nobody drops out of a flow."
+msgstr "Nenhum e-mail de qualquer automação ou broadcast sai até que alguém o retome, o fluxo de boas-vindas incluído. E-mails pendentes esperam, e ninguém sai de um fluxo."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "No email waits."
+msgstr "Nenhum e-mail espera."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:30
+#: src/components/marketing_pause/PauseAllCard.tsx:36
+#: src/components/marketing_pause/PauseAllDialogs.tsx:51
+msgid "Pause all marketing"
+msgstr "Pausar todo o marketing"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:43
+msgid "Pause all marketing?"
+msgstr "Pausar todo o marketing?"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+msgid "Paused."
+msgstr "Pausado."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:26
+#: src/components/marketing_pause/PauseAllDialogs.tsx:106
+msgid "Resume marketing"
+msgstr "Retomar marketing"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:103
+msgid "Resume marketing?"
+msgstr "Retomar marketing?"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:59
+msgid "Sign-up codes and other transactional emails still go out. An email being handed over at this moment can still leave."
+msgstr "Códigos de cadastro e outros e-mails transacionais continuam saindo. Um e-mail sendo entregue neste momento ainda pode sair."
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at}"
+msgstr "Desde {at}"
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at} by {who}"
+msgstr "Desde {at} por {who}"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:18
+msgid "Stops every flow, the Welcome flow included, and every broadcast at once, until somebody resumes them. Sign-up codes still go out."
+msgstr "Para de uma vez todos os fluxos, inclusive o de boas-vindas, e todos os broadcasts, até que alguém os retome. Códigos de cadastro continuam saindo."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:16
+msgid "Whether marketing is paused could not be read."
+msgstr "Não foi possível ler se o marketing está pausado."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:62
+msgid "Why? (optional, everybody sees it)"
+msgstr "Por quê? (opcional, todos veem)"
+
+#: src/components/night_pause/NightPauseControl.tsx:68
+msgid "{city} time"
+msgstr "horário de {city}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:84
+msgid "{domain} has its own setting: {does}. Emails sent from it follow that."
+msgstr "{domain} tem sua própria configuração: {does}. Os e-mails enviados por ele seguem essa configuração."
+
+#: src/components/night_pause/NightPauseEffect.tsx:87
+msgid "{more, plural, one {# more sender has its own setting.} other {# more senders have their own setting.}}"
+msgstr "{more, plural, one {Mais # remetente tem sua própria configuração.} other {Mais # remetentes têm sua própria configuração.}}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:96
+msgid "After saving"
+msgstr "Depois de salvar"
+
+#. placeholder {0}: day.time
+#. placeholder {1}: day.city
+#. placeholder {2}: day.utc
+#: src/components/night_pause/NightPauseRuleCard.tsx:63
+msgid "At {0} {1} time ({2} UTC) every sender gets its new daily limit, and senders stopped by the 5% rule start again. Changing the pause doesn't move this."
+msgstr "Às {0}, horário de {1} ({2} UTC), cada remetente recebe seu novo limite diário, e os parados pela regra de 5% voltam a enviar. Mudar a pausa não altera isso."
+
+#: src/components/night_pause/BroadcastNightPause.tsx:60
+msgid "Emails that are not out by {from} wait and go on at {to}."
+msgstr "Os e-mails que não saírem até {from} esperam e continuam às {to}."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:49
+msgid "Failed to save the night pause"
+msgstr "Não foi possível salvar a pausa noturna"
+
+#: src/components/night_pause/NightPauseEffect.tsx:92
+msgid "Flows and broadcasts with their own setting keep it, also from this sender: {names}."
+msgstr "Fluxos e envios com configuração própria a mantêm, também por este remetente: {names}."
+
+#: src/components/night_pause/NightPausePanel.tsx:42
+msgid "Follow Sending rules"
+msgstr "Seguir as regras de envio"
+
+#: src/components/night_pause/BroadcastNightPause.tsx:46
+#: src/components/night_pause/NightPauseDrawer.tsx:92
+msgid "Follow the sender"
+msgstr "Seguir o remetente"
+
+#: src/components/night_pause/NightPauseEffect.tsx:96
+msgid "In force now"
+msgstr "Em vigor agora"
+
+#: src/components/night_pause/NightPauseEffect.tsx:74
+msgid "It is night now: emails wait until {until}."
+msgstr "Agora é noite: os e-mails esperam até {until}."
+
+#: src/components/night_pause/NightPauseEffect.tsx:78
+msgid "Its emails go on at night, within the daily limit and the 5% stop of the sender."
+msgstr "Seus e-mails continuam à noite, dentro do limite diário e da parada de 5% do remetente."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:87
+#: src/components/night_pause/NightPausePanel.tsx:36
+#: src/components/night_pause/NightPauseRuleCard.tsx:37
+msgid "Marketing emails wait during the night and go out when the pause ends. Transactional emails are never paused."
+msgstr "Os e-mails de marketing esperam durante a noite e saem quando a pausa termina. Os e-mails transacionais nunca são pausados."
+
+#: src/components/night_pause/NightPauseControl.tsx:70
+msgid "Never pause"
+msgstr "Nunca pausar"
+
+#: src/components/night_pause/usePauseWords.ts:8
+msgid "Never pauses"
+msgstr "Nunca pausa"
+
+#: src/components/night_pause/NightPauseEffect.tsx:63
+msgid "Never pauses, from Sending rules."
+msgstr "Nunca pausa, pelas regras de envio."
+
+#: src/components/night_pause/NightPauseEffect.tsx:69
+msgid "Never pauses, set on this broadcast."
+msgstr "Nunca pausa, definido neste envio."
+
+#: src/components/night_pause/NightPauseEffect.tsx:67
+msgid "Never pauses, set on this flow."
+msgstr "Nunca pausa, definido neste fluxo."
+
+#: src/components/night_pause/NightPauseEffect.tsx:65
+msgid "Never pauses, set on this sender."
+msgstr "Nunca pausa, definido neste remetente."
+
+#: src/components/night_pause/NightPauseEffect.tsx:61
+msgid "Never pauses."
+msgstr "Nunca pausa."
+
+#: src/components/automations/AutomationCard.tsx:202
+#: src/components/automations/AutomationCard.tsx:206
+#: src/components/automations/AutomationsTable.tsx:208
+#: src/components/automations/AutomationsTable.tsx:212
+#: src/components/night_pause/BroadcastNightPause.tsx:33
+#: src/components/night_pause/NightPauseControl.tsx:53
+#: src/components/night_pause/NightPausePanel.tsx:29
+#: src/components/night_pause/NightPausePanel.tsx:34
+#: src/components/night_pause/NightPauseRuleCard.tsx:35
+msgid "Night pause"
+msgstr "Pausa noturna"
+
+#: src/components/night_pause/NightPauseDrawer.tsx:55
+msgid "Night pause of {name}"
+msgstr "Pausa noturna de {name}"
+
+#: src/components/night_pause/NightPauseDrawer.tsx:46
+msgid "Night pause saved"
+msgstr "Pausa noturna salva"
+
+#: src/components/night_pause/NightPauseControl.tsx:67
+msgid "Pause ends at"
+msgstr "A pausa termina às"
+
+#: src/components/night_pause/NightPauseControl.tsx:64
+msgid "Pause from"
+msgstr "Pausar de"
+
+#: src/components/night_pause/NightPauseControl.tsx:65
+msgid "Pause starts at"
+msgstr "A pausa começa às"
+
+#. placeholder {0}: pause.from
+#. placeholder {1}: pause.to
+#: src/components/night_pause/usePauseWords.ts:8
+msgid "Pauses {0} to {1}"
+msgstr "Pausa das {0} às {1}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:59
+msgid "Pauses {from} to {to} {city} time ({fromUtc} to {toUtc} UTC)."
+msgstr "Pausa das {from} às {to}, horário de {city} ({fromUtc} às {toUtc} UTC)."
+
+#: src/components/night_pause/NightPauseEffect.tsx:58
+msgid "Pauses {from} to {to} UTC."
+msgstr "Pausa das {from} às {to} UTC."
+
+#: src/components/night_pause/NightPauseEffect.tsx:63
+msgid "Pauses {from} to {to}, from Sending rules."
+msgstr "Pausa das {from} às {to}, pelas regras de envio."
+
+#: src/components/night_pause/NightPauseEffect.tsx:69
+msgid "Pauses {from} to {to}, set on this broadcast."
+msgstr "Pausa das {from} às {to}, definida neste envio."
+
+#: src/components/night_pause/NightPauseEffect.tsx:67
+msgid "Pauses {from} to {to}, set on this flow."
+msgstr "Pausa das {from} às {to}, definida neste fluxo."
+
+#: src/components/night_pause/NightPauseEffect.tsx:65
+msgid "Pauses {from} to {to}, set on this sender."
+msgstr "Pausa das {from} às {to}, definida neste remetente."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:76
+msgid "The night pause could not be loaded."
+msgstr "Não foi possível carregar a pausa noturna."
+
+#: src/components/night_pause/BroadcastNightPause.tsx:40
+#: src/components/night_pause/NightPauseControl.tsx:73
+#: src/components/night_pause/NightPauseRuleCard.tsx:46
+msgid "The pause must end at another time than it starts."
+msgstr "A pausa deve terminar em um horário diferente do início."
+
+#. placeholder {0}: day.time
+#: src/components/night_pause/NightPauseRuleCard.tsx:61
+msgid "The sending day starts at {0}, whatever the pause is"
+msgstr "O dia de envio começa às {0}, seja qual for a pausa"
+
+#: src/components/night_pause/NightPauseRuleCard.tsx:69
+msgid "These do something else"
+msgstr "Estes fazem diferente"
+
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "{count} people"
+msgstr "{count} pessoas"
+
+#: src/components/broadcasts/SendSummary.tsx:111
+msgid "{days, plural, one {spread over # sending day} other {spread over # sending days}}"
+msgstr "{days, plural, one {distribuído em # dia de envio} other {distribuído em # dias de envio}}"
+
+#: src/components/broadcasts/SendSummary.tsx:151
+msgid "{stopped} is not sending now. The emails wait until it sends again."
+msgstr "{stopped} não está enviando agora. Os e-mails esperam até voltar a enviar."
+
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "1 person"
+msgstr "1 pessoa"
+
+#: src/components/broadcasts/SendSummary.tsx:114
+msgid "An estimate from what the sender may send in a day. Other flows and broadcasts of the same sender make it later."
+msgstr "Uma estimativa do que o remetente pode enviar por dia. Outros fluxos e broadcasts do mesmo remetente atrasam o término."
+
+#: src/components/broadcasts/SendSummary.tsx:78
+msgid "Blocked addresses are left out while it sends, so it can be a few fewer."
+msgstr "Endereços bloqueados ficam de fora durante o envio, então podem ser alguns a menos."
+
+#: src/components/broadcasts/SendSummary.tsx:123
+msgid "Choose a date and a time first"
+msgstr "Escolha primeiro uma data e um horário"
+
+#: src/services/api/permissions.ts:511
+msgid "Count the people a broadcast goes to"
+msgstr "Contar as pessoas para quem vai um broadcast"
+
+#: src/components/broadcasts/SendSummary.tsx:74
+msgid "First the A/B test, to {firstCount} of them. The rest get the winner once it is chosen."
+msgstr "Primeiro o teste A/B, para {firstCount} delas. As demais recebem a versão vencedora quando for escolhida."
+
+#: src/components/broadcasts/SendSummary.tsx:142
+msgid "No sender: choose one in the broadcast or its template."
+msgstr "Sem remetente: escolha um no broadcast ou no modelo dele."
+
+#: src/components/broadcasts/SendSummary.tsx:148
+msgid "Nobody would get this broadcast. Check its list and segments."
+msgstr "Ninguém receberia este broadcast. Verifique a lista e os segmentos."
+
+#: src/components/broadcasts/SendSummary.tsx:119
+msgid "Not before the sender is released"
+msgstr "Não antes de o remetente ser liberado"
+
+#: src/components/broadcasts/SendSummary.tsx:121
+msgid "Not known"
+msgstr "Não se sabe"
+
+#: src/components/broadcasts/SendSummary.tsx:125
+msgid "Not known: the limits of the sender could not be read"
+msgstr "Não se sabe: não foi possível ler os limites do remetente"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}"
+msgstr "na lista {list}"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}, in the chosen segments"
+msgstr "na lista {list}, nos segmentos escolhidos"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably on {date}"
+msgstr "Provavelmente em {date}"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably today"
+msgstr "Provavelmente hoje"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:204
+msgid "Send this broadcast?"
+msgstr "Enviar este broadcast?"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:198
+msgid "Send to {count} people"
+msgstr "Enviar para {count} pessoas"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:197
+msgid "Send to 1 person"
+msgstr "Enviar para 1 pessoa"
+
+#: src/components/broadcasts/SendSummary.tsx:145
+msgid "Test done"
+msgstr "Fim do teste"
+
+#: src/components/broadcasts/SendSummary.tsx:85
+msgid "The number of people could not be counted."
+msgstr "Não foi possível contar o número de pessoas."
+
+#: src/components/broadcasts/SendSummary.tsx:132
+msgid "To"
+msgstr "Para"
+
+#. placeholder {0}: state.feedsOn
+#: src/components/broadcasts/moreOptions.ts:58
+msgid "{0, plural, one {# data feed} other {# data feeds}}"
+msgstr "{0, plural, one {# feed de dados} other {# feeds de dados}}"
+
+#: src/components/broadcasts/moreOptions.ts:46
+msgid "{tagCount, plural, one {# tag} other {# tags}}"
+msgstr "{tagCount, plural, one {# tag} other {# tags}}"
+
+#: src/components/broadcasts/moreOptions.ts:41
+msgid "A/B test on"
+msgstr "Teste A/B ativado"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:938
+msgid "Category and tags"
+msgstr "Categoria e tags"
+
+#: src/components/broadcasts/moreOptions.ts:44
+msgid "Category: {category}"
+msgstr "Categoria: {category}"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1000
+msgid "Data Feeds"
+msgstr "Feeds de dados"
+
+#: src/components/broadcasts/moreOptions.ts:67
+msgid "night pause {from} to {to}"
+msgstr "pausa noturna {from} a {to}"
+
+#: src/components/broadcasts/moreOptions.ts:63
+msgid "no night pause"
+msgstr "sem pausa noturna"
+
+#: src/components/broadcasts/moreOptions.ts:48
+msgid "no tracking"
+msgstr "sem rastreamento"
+
+#: src/components/broadcasts/moreOptions.ts:55
+msgid "own UTM values"
+msgstr "valores UTM próprios"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:679
+msgid "Show the A/B test"
+msgstr "Mostrar o teste A/B"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:676
+msgid "The A/B test below chooses the emails."
+msgstr "O teste A/B abaixo escolhe os e-mails."
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1022
+msgid "Unsubscribed people"
+msgstr "Pessoas que cancelaram a inscrição"
+
+#: src/components/broadcasts/moreOptions.ts:71
+msgid "unsubscribed people included"
+msgstr "pessoas que cancelaram a inscrição incluídas"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "Not before marketing is resumed"
+msgstr "Não antes de o marketing ser retomado"
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "All marketing is paused. The emails wait until somebody resumes it."
+msgstr "Todo o marketing está pausado. Os e-mails esperam até que alguém o retome."
+
+#: src/components/import_validation/job/WaitingProviders.tsx:37
+msgid "1 every {seconds} seconds"
+msgstr "1 a cada {seconds} segundos"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:52
+msgid "About {at}"
+msgstr "Cerca de {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:110
+msgid "By mail provider"
+msgstr "Por provedor de e-mail"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:141
+msgid "Ends"
+msgstr "Termina"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:47
+msgid "Goes on about {at}"
+msgstr "Continua por volta de {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:39
+msgid "Not asked"
+msgstr "Não consultado"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:140
+msgid "Pace"
+msgstr "Ritmo"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:49
+msgid "Waits for an owner"
+msgstr "Aguarda um proprietário"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:67
+msgid "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
+msgstr "{0, plural, one {Aguardando {name}: {left} pessoa, até cerca de {at}.} other {Aguardando {name}: {left} pessoas, até cerca de {at}.}}"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:64
+msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
+msgstr "{0, plural, one {Aguardando {name}: {left} pessoa.} other {Aguardando {name}: {left} pessoas.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:41
+msgid "{each} a minute"
+msgstr "{each} por minuto"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:125
+msgid "{left} still to check"
+msgstr "{left} ainda a verificar"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:36
+msgid "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
+msgstr "{minutes, plural, one {1 por minuto} other {1 a cada # minutos}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:98
+msgid "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
+msgstr "{noCheck, plural, one {Mais {people} pessoa não precisa de verificação da caixa de correio: as verificações do provedor dela estão desativadas.} other {Mais {people} pessoas não precisam de verificação da caixa de correio: as verificações do provedor delas estão desativadas.}}"
+
+#: src/components/night_pause/NightPausePanel.tsx
+msgid "Nothing has changed. The pause that was set still applies."
+msgstr "Nada mudou. A pausa que foi definida continua valendo."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:54
+msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
+msgstr "{count} de {total} pessoas já estão no CRM. Atualizá-las ou ignorá-las?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:53
+msgid "{count} of {total} people is already in the CRM. Update or skip that person?"
+msgstr "{count} de {total} pessoas já está no CRM. Atualizar ou ignorar essa pessoa?"
+
+#: src/components/import_validation/NewImportPage.tsx:523
+msgid "Say above whether the {count} people already in the CRM are updated or skipped."
+msgstr "Indique acima se as {count} pessoas que já estão no CRM são atualizadas ou ignoradas."
+
+#: src/components/import_validation/NewImportPage.tsx:522
+msgid "Say above whether the person already in the CRM is updated or skipped."
+msgstr "Indique acima se a pessoa que já está no CRM é atualizada ou ignorada."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:94
+msgid "Skip them"
+msgstr "Ignorá-las"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "{count} of {total} person is already in the CRM. Update or skip that person?"
+msgstr "{count} de {total} pessoa já está no CRM. Atualizar ou ignorar essa pessoa?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:126
+msgid "{count} of {total} person is already in the CRM."
+msgstr "{count} de {total} pessoa já está no CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} people are left to import."
+msgstr "Restam {count} pessoas para importar."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} person is left to import."
+msgstr "Resta {count} pessoa para importar."
+
+#. placeholder {0}: split.already_in_crm ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:205
+msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
+msgstr "{0, plural, one {# pessoa já está no CRM.} other {# pessoas já estão no CRM.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:27
+msgid "Microsoft, at its mail server"
+msgstr "Microsoft, no servidor de e-mail"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft, verificado de outra forma"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:28
+msgid "Microsoft, through its web page"
+msgstr "Microsoft, pela página web"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:89
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks at the mail server, which stopped.} other {{left} of the Microsoft people wait for the checks at the mail server, which stopped.}}"
+msgstr "{0, plural, one {{left} das pessoas da Microsoft aguarda as verificações no servidor de e-mail, que pararam.} other {{left} das pessoas da Microsoft aguardam as verificações no servidor de e-mail, que pararam.}}"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:93
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks through the web page, which stopped.} other {{left} of the Microsoft people wait for the checks through the web page, which stopped.}}"
+msgstr "{0, plural, one {{left} das pessoas da Microsoft aguarda as verificações pela página web, que pararam.} other {{left} das pessoas da Microsoft aguardam as verificações pela página web, que pararam.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:99
+msgid "They go on about {at}."
+msgstr "Continuam por volta de {at}."
+
+#: src/components/import_validation/CheckView.tsx:285
+msgid "Estimated finish, not counting the Microsoft checks through the web page {estimate}"
+msgstr "Término estimado sem as verificações da Microsoft pela página web {estimate}"
+
+#: src/components/import_validation/CheckView.tsx:287
+msgid "Estimated finish, not counting the checks at Microsoft's mail server {estimate}"
+msgstr "Término estimado sem as verificações no servidor de e-mail da Microsoft {estimate}"
+
+#: src/components/import_validation/job/JobSummary.tsx:254
+msgid "Expected to finish by {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "Previsão de conclusão até {at} ({timezone}), sem as verificações da Microsoft pela página web."
+
+#: src/components/import_validation/job/JobSummary.tsx:256
+msgid "Expected to finish by {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "Previsão de conclusão até {at} ({timezone}), sem as verificações no servidor de e-mail da Microsoft."
+
+#: src/components/import_validation/CheckView.tsx:273
+msgid "Next check, not counting the Microsoft checks through the web page {nextCheck}"
+msgstr "Próxima verificação sem as verificações da Microsoft pela página web {nextCheck}"
+
+#: src/components/import_validation/CheckView.tsx:275
+msgid "Next check, not counting the checks at Microsoft's mail server {nextCheck}"
+msgstr "Próxima verificação sem as verificações no servidor de e-mail da Microsoft {nextCheck}"
+
+#: src/components/import_validation/job/microsoftLane.ts:85
+msgid "The Microsoft checks through the web page stopped themselves on {since} ({timezone})."
+msgstr "As verificações da Microsoft pela página web pararam sozinhas em {since} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts:88
+msgid "The Microsoft checks through the web page stopped themselves."
+msgstr "As verificações da Microsoft pela página web pararam sozinhas."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:223
+#: src/components/import_validation/ValidationStatusTab.tsx:141
+msgid "The Microsoft checks through the web page stopped"
+msgstr "As verificações da Microsoft pela página web pararam"
+
+#: src/components/import_validation/job/JobSummary.tsx:272
+msgid "The next check can start at {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "A próxima verificação pode começar em {at} ({timezone}), sem as verificações da Microsoft pela página web."
+
+#: src/components/import_validation/job/JobSummary.tsx:274
+msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "A próxima verificação pode começar em {at} ({timezone}), sem as verificações no servidor de e-mail da Microsoft."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "As verificações no servidor de e-mail da Microsoft continuam."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:269
+msgid "The other providers and the checks at Microsoft's mail server go on."
+msgstr "Os outros provedores e as verificações no servidor de e-mail da Microsoft continuam."
+
+#: src/components/import_validation/job/microsoftLane.ts:80
+msgid "Too many Microsoft checks through the web page got no answer."
+msgstr "Verificações demais da Microsoft pela página web ficaram sem resposta."
+
+#: src/components/import_validation/job/microsoftLane.ts:76
+msgid "{silent} of the last {of} Microsoft checks through the web page got no answer."
+msgstr "{silent} das últimas {of} verificações da Microsoft pela página web ficaram sem resposta."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:245
+msgid "{waiting, plural, one {# person of this check is waiting for the Microsoft checks through the web page.} other {# people of this check are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# pessoa desta verificação aguarda as verificações da Microsoft pela página web.} other {# pessoas desta verificação aguardam as verificações da Microsoft pela página web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:314
+msgid "{waiting, plural, one {# person of this check is waiting for them.} other {# people of this check are waiting for them.}}"
+msgstr "{waiting, plural, one {# pessoa desta verificação as aguarda.} other {# pessoas desta verificação as aguardam.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "{waiting, plural, one {# person of this import is waiting for the Microsoft checks through the web page.} other {# people of this import are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# pessoa desta importação aguarda as verificações da Microsoft pela página web.} other {# pessoas desta importação aguardam as verificações da Microsoft pela página web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:318
+msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
+msgstr "{waiting, plural, one {# pessoa desta importação as aguarda.} other {# pessoas desta importação as aguardam.}}"
+
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "Conforme definido na conta"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Alterar e salvar"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "Alterar o serviço de e-mail?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Os e-mails enviados a partir de agora, inclusive os que já estão aguardando, levam o nosso ID de mensagem em um cabeçalho, para que os resultados do UniOne possam ser associados ao e-mail exato."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "O UniOne deixa de receber o nosso ID de mensagem, então os resultados dele não podem mais ser associados ao e-mail exato. Isso vale também para os e-mails que já estão aguardando."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Links e aberturas rastreados pelo serviço de e-mail"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Serviço de e-mail"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "O Maileroo é instruído, a cada e-mail, a não rastrear links e aberturas."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "Nada começa sozinho. Agora você pode desativar neste formulário o rastreamento próprio de links e aberturas do Maileroo."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "O rastreamento de links e aberturas do próprio serviço de e-mail deixa de estar desativado."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "A empresa ou o servidor que entrega os e-mails desta integração."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "O serviço de e-mail de {integrationName} muda de {from} para {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "Isso só importa se as suas regras de envio deixam o e-mail do Postal fora da parada de 5%: então os e-mails desta integração voltam a contar para ela."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "Isso só importa se as suas regras de envio deixam o e-mail do Postal fora da parada de 5%: então os e-mails desta integração deixam de contar para ela."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "Isso só funciona depois que o suporte do UniOne o permitir para a nossa conta."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "O UniOne é instruído, a cada e-mail, a não rastrear links e aberturas, assim que o suporte dele permitir isso para a nossa conta."
+
 #~ msgid "—"
 #~ msgstr ""
 
@@ -2072,10 +2778,6 @@ msgstr "1 minuto"
 msgid "1 page"
 msgstr "1 página"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:602
-msgid "1. Audience"
-msgstr "1. Audiencia"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:861
 msgid "1. Settings"
 msgstr "1. Configuracoes"
@@ -2097,17 +2799,9 @@ msgstr "2. Template"
 msgid "2. Template ({0})"
 msgstr "2. Template ({0})"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:606
-msgid "2. Web Analytics"
-msgstr "2. Web Analytics"
-
 #: src/components/email_builder/ui/FontStyleInput.tsx:112
 msgid "200 - Extra Light"
 msgstr "200 - Extra Leve"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:610
-msgid "3. Data Feeds"
-msgstr "3. Feeds de Dados"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:873
 msgid "3. Translations"
@@ -2116,10 +2810,6 @@ msgstr "3. Traduções"
 #: src/components/email_builder/ui/FontStyleInput.tsx:113
 msgid "300 - Light"
 msgstr "300 - Leve"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:614
-msgid "4. Content"
-msgstr "4. Conteúdo"
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:114
 msgid "400 - Normal"
@@ -6627,11 +7317,6 @@ msgstr "Você deseja excluir o"
 #: src/components/file_manager/fileManager.tsx:948
 msgid "Do you want to permanently delete this file from your storage?"
 msgstr "Você deseja excluir permanentemente este arquivo do seu armazenamento?"
-
-#. placeholder {0}: broadcast.name
-#: src/components/broadcasts/SendOrScheduleModal.tsx:194
-msgid "Do you want to send \"{0}\" immediately or schedule it for later?"
-msgstr "Você deseja enviar \"{0}\" imediatamente ou agendar para depois?"
 
 #: src/layouts/WorkspaceLayout.tsx:683
 #~ msgid "Documentation"
@@ -15025,10 +15710,6 @@ msgstr "Enviar Agora"
 msgid "Send or Schedule"
 msgstr "Enviar ou Agendar"
 
-#: src/components/broadcasts/SendOrScheduleModal.tsx:164
-msgid "Send or Schedule Broadcast"
-msgstr "Enviar ou Agendar Broadcast"
-
 #: src/components/automations/config/EmailConfigForm.tsx:289
 msgid "Send recently active players first"
 msgstr "Enviar primeiro os jogadores ativos recentemente"
@@ -22263,6 +22944,18 @@ msgstr "Verificados há menos de 30 dias: {0, plural, one {# pessoa não foi ver
 msgid "Earlier check"
 msgstr "Verificação anterior"
 
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "The checks go on by themselves on {when} ({timezone})."
+msgstr "As verificações continuam sozinhas em {when} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "Microsoft is also paused in the settings, so the checks go on only after a workspace owner ends that pause."
+msgstr "A Microsoft também está em pausa nas configurações: as verificações só continuam quando um proprietário do workspace encerrar essa pausa."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx
+msgid "The Microsoft checks went on by themselves on {when} ({timezone})."
+msgstr "As verificações da Microsoft continuaram sozinhas em {when} ({timezone})."
+
 #: src/components/import_validation/job/JobSummary.tsx
 msgid "{readyText} ready, not added yet"
 msgstr "{readyText} prontas, ainda não adicionadas"
@@ -22283,6 +22976,105 @@ msgstr "Pronta, entra com as outras"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Elas entram misturadas com as pessoas verificadas. Se ninguém no arquivo puder ser verificado, entram todas de uma vez."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:115
+msgid "Advanced"
+msgstr "Avançado"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:148
+msgid "All mail servers together get at most 4 checks a minute, Gmail included."
+msgstr "Todos os servidores de e-mail juntos fazem no máximo 4 verificações por minuto, Gmail incluído."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
+msgstr "Mude isto só se a Microsoft mudar sua redação. Vazio significa o texto padrão."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "Check hotmail.com addresses at their mail server"
+msgstr "Verificar os endereços hotmail.com no servidor de e-mail deles"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:131
+msgid "Checks a minute by the mail server"
+msgstr "Verificações por minuto no servidor de e-mail"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:254
+#: src/components/integrations/MicrosoftMailServer.tsx:144
+msgid "Enter a whole number from 1 to 4"
+msgstr "Digite um número inteiro de 1 a 4"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:84
+msgid "How Microsoft is asked"
+msgstr "Como o Microsoft é consultado"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:155
+msgid "Microsoft's special reply contains"
+msgstr "A resposta especial da Microsoft contém"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:78
+msgid "own text for the special reply"
+msgstr "texto próprio para a resposta especial"
+
+#: src/components/integrations/MicrosoftPace.tsx:91
+msgid "This pace is for the addresses that are still asked through the web page."
+msgstr "Este ritmo é para os endereços que ainda são verificados pela página web."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:76
+msgid "{0, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{0, plural, one {# verificação por minuto} other {# verificações por minuto}}"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:125
+msgid "<0/> checks a minute by the mail server"
+msgstr "<0/> verificações por minuto no servidor de e-mail"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:264
+msgid "Enter 10 to 200 characters, or leave it empty"
+msgstr "Digite de 10 a 200 caracteres, ou deixe vazio"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:79
+msgid "Microsoft's special reply is not trusted any more"
+msgstr "A resposta especial da Microsoft não é mais confiável"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:82
+msgid "Since {since} ({timezone}) an invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Desde {since} ({timezone}) um endereço inventado recebeu a mesma resposta, então ela não conta mais como \"esta caixa de entrada existe\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:83
+msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Um endereço inventado recebeu a mesma resposta, então ela não conta mais como \"esta caixa de entrada existe\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:103
+msgid "The checks at Microsoft's mail server stopped"
+msgstr "As verificações no servidor de e-mail da Microsoft pararam"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:106
+msgid "They stopped themselves on {since} ({timezone}), because Microsoft gave no usable answers."
+msgstr "Elas pararam sozinhas em {since} ({timezone}), porque a Microsoft não deu respostas utilizáveis."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:107
+msgid "They stopped themselves, because Microsoft gave no usable answers."
+msgstr "Elas pararam sozinhas, porque a Microsoft não deu respostas utilizáveis."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:109
+msgid "They go on by themselves on {time} ({timezone})."
+msgstr "Elas continuam sozinhas em {time} ({timezone})."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:216
+msgid "Check all other Microsoft addresses at their mail server"
+msgstr "Verificar todos os outros endereços da Microsoft no servidor de e-mail deles"
+
+#. placeholder {checksPerMinute}: the checks a minute both switches share, as typed while it is a whole number from 1 to 4, else the number that applies
+#: src/components/integrations/MicrosoftMailServer.tsx:209
+msgid "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Ligado: até {checksPerMinute, plural, one {# pessoa por minuto é verificada} other {# pessoas por minuto são verificadas}}, para os dois interruptores juntos. Desligado: elas são verificadas pela página web da Microsoft, mais devagar."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:217
+msgid "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Ligado: outlook.com, Live, MSN, hotmail.com.au e os demais são verificados no mesmo ritmo, e a resposta especial da Microsoft conta como \"esta caixa de correio existe\". Desligado: eles são verificados pela página web da Microsoft, mais devagar."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
+msgstr "Para confiar nela de novo, desative \"Verificar todos os outros endereços da Microsoft no servidor de e-mail deles\" e salve, depois ative-o de novo e salve."
 
 #: src/components/contacts/EmailCheck.tsx
 msgid "Suppression lifted."

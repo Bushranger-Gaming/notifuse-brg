@@ -93,6 +93,21 @@ func (mr *MockBroadcastServiceMockRecorder) GetBroadcast(arg0, arg1, arg2 interf
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetBroadcast", reflect.TypeOf((*MockBroadcastService)(nil).GetBroadcast), arg0, arg1, arg2)
 }
 
+// CountRecipients mocks base method.
+func (m *MockBroadcastService) CountRecipients(arg0 context.Context, arg1, arg2 string) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountRecipients", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountRecipients indicates an expected call of CountRecipients.
+func (mr *MockBroadcastServiceMockRecorder) CountRecipients(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountRecipients", reflect.TypeOf((*MockBroadcastService)(nil).CountRecipients), arg0, arg1, arg2)
+}
+
 // GetTestResults mocks base method.
 func (m *MockBroadcastService) GetTestResults(arg0 context.Context, arg1, arg2 string) (*domain.TestResultsResponse, error) {
 	m.ctrl.T.Helper()

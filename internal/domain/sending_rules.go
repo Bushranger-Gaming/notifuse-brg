@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -61,6 +62,15 @@ type SendingRules struct {
 	// domain, a flow or a broadcast can carry a setting of its own that wins over it
 	// (night_pauses); this rule is the level every one of them falls back to.
 	NightPause NightPauseRule `json:"night_pause"`
+	// MarketingPause is the switch that holds all marketing of the workspace; nil when nobody ever used
+	// it. The server's own record: whatever a save of the rules carries here is replaced by what is stored.
+	MarketingPause *MarketingPause `json:"marketing_pause,omitempty"`
+	// UncheckedShareSkipCategories are the flow categories whose emails never count in a sender
+	// domain's share of first emails to people without a good mailbox check (IsUncheckedFirst):
+	// names compared trimmed and without capitals, like the night pause's Welcome rule. The
+	// default is ["Welcome"]; an empty list is allowed and stays empty. A flow's category is read
+	// when its email is queued.
+	UncheckedShareSkipCategories []string `json:"unchecked_share_skip_categories"`
 
 	// omittedKeys are the rules an update's body did not name (UpdateSendingRulesRequest), so the
 	// save can keep the stored ones. Nil for rules assembled in Go: they are applied whole.
@@ -273,6 +283,8 @@ func DefaultSendingRules() SendingRules {
 		// Never nil: the API answers a list.
 		BounceStopSkipPlatforms: []string{},
 		CancelOnRelease:         DefaultCancelOnReleaseRule(),
+		// The welcome flow is the one people just asked for: it is not held back by the share.
+		UncheckedShareSkipCategories: []string{"Welcome"},
 	}
 }
 
@@ -283,7 +295,13 @@ func (r SendingRules) Clone() SendingRules {
 		change := *r.SendingDayResetChange
 		r.SendingDayResetChange = &change
 	}
+	if r.MarketingPause != nil {
+		pause := *r.MarketingPause
+		r.MarketingPause = &pause
+	}
 	r.BounceStopSkipPlatforms = append([]string{}, r.BounceStopSkipPlatforms...)
+	// Never nil, so that an empty list is answered as a list and stays empty.
+	r.UncheckedShareSkipCategories = append([]string{}, r.UncheckedShareSkipCategories...)
 	r.omittedKeys = nil
 	r.CancelOnRelease = r.CancelOnRelease.Clone()
 	return r
@@ -394,11 +412,19 @@ func (r *SendingRules) Validate() error {
 	if err := r.NightPause.Validate(); err != nil {
 		return fmt.Errorf("night_pause: %w", err)
 	}
+	for i, category := range r.UncheckedShareSkipCategories {
+		if strings.TrimSpace(category) == "" {
+			return fmt.Errorf("unchecked_share_skip_categories: entry %d is empty", i)
+		}
+		if len([]rune(strings.TrimSpace(category))) > MaxCategoryLength {
+			return fmt.Errorf("unchecked_share_skip_categories: entry %d is longer than %d characters", i, MaxCategoryLength)
+		}
+	}
 	seen := make(map[string]bool, len(r.BounceStopSkipPlatforms))
 	for _, platform := range r.BounceStopSkipPlatforms {
-		if !KnownMailPlatform(platform) {
-			return fmt.Errorf("bounce_stop_skip_platforms: %q is not a known mail platform (known: %s)",
-				platform, strings.Join(KnownMailPlatforms, ", "))
+		if !slices.Contains(BounceStopSkippablePlatforms, platform) {
+			return fmt.Errorf("bounce_stop_skip_platforms: the 5%% stop can't leave out %q (it can leave out: %s)",
+				platform, strings.Join(BounceStopSkippablePlatforms, ", "))
 		}
 		if seen[platform] {
 			return fmt.Errorf("bounce_stop_skip_platforms: %q is named twice", platform)
@@ -555,12 +581,20 @@ func validateWholeNumber(name string, value, min, max int) error {
 }
 
 // EffectiveSendingRules is the rules the workspace runs on: what its owners saved, or the
-// defaults when they never did. The result is a copy.
+// defaults when they never did. The result is a copy. While all marketing is paused the night
+// pause rule says so (AllPaused), so everybody who asks NightPauseInForce gets that answer.
 func (ws *WorkspaceSettings) EffectiveSendingRules() SendingRules {
 	if ws == nil || ws.SendingRules == nil {
 		return DefaultSendingRules()
 	}
-	return ws.SendingRules.Clone()
+	rules := ws.SendingRules.Clone()
+	rules.NightPause.AllPaused = rules.MarketingPaused()
+	return rules
+}
+
+// MarketingPaused says whether all marketing of the workspace is paused.
+func (r SendingRules) MarketingPaused() bool {
+	return r.MarketingPause != nil && r.MarketingPause.On
 }
 
 // InheritSendingDefaults gives a new email integration the pace the owners set, when its

@@ -883,7 +883,7 @@ func TestEmailValidationRepo_ThePreviousBuildsStatementsStillWorkOnTheNewSchema(
 	answers, invalid, err := repo.GroupAnswerWindow(ctx, evWorkspace, domain.EmailValidationGroupOther, 50)
 	require.NoError(t, err)
 	assert.Equal(t, [2]int{1, 1}, [2]int{answers, invalid}, "the new window reads the invalid the old build wrote")
-	result, err := repo.RecordLaneCheck(ctx, evWorkspace, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, now, true, domain.EmailValidationLaneLimits{A: 5, B: 15})
+	result, err := repo.RecordLaneCheck(ctx, evWorkspace, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, now, true, false, domain.EmailValidationLaneLimits{A: 5, B: 15})
 	require.NoError(t, err)
 	assert.Equal(t, 5, result.A.Of, "the old checks are counted in window a")
 }
@@ -935,5 +935,73 @@ func TestEmailValidationRepo_ASlowGroupsStartIsRememberedForItsWholeWindow(t *te
 			require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_pace_starts`).Scan(&kept))
 			assert.Equal(t, 1, kept)
 		})
+	}
+}
+
+// The fair turns of the port-25 slot read how many people wait per provider group from the jobs' counters (a sum over the
+// small jobs table, no row of email_validation_rows) and, while Microsoft is asked two ways at once, how many wait in the
+// mail-server lane. The second reads rows, and so is held to an index: with 50 000 rows of which a few thousand wait in three
+// lanes, its plan must use the partial index of the waiting rows and no sequential scan of the rows table.
+func TestEmailValidationRepo_TheNumbersOfTheFairTurnsAreCheapAt50kRows(t *testing.T) {
+	repo, db := newEmailValidationPG(t)
+	ctx := context.Background()
+
+	big := evCreate(t, repo, domain.EmailValidationJobUpload, "big upload", evRows("big", 50000, true))
+	for i := 0; i < 5; i++ {
+		evCreate(t, repo, domain.EmailValidationJobCheck, fmt.Sprintf("small %d", i), evRows(fmt.Sprintf("s%d_", i), 20, false))
+	}
+	// The file's shape: most of its rows are decided already; about 4 000 still wait, a quarter of them in the mail-server
+	// lane, a quarter in the browser's and the rest in port 25.
+	_, err := db.Exec(`
+		UPDATE email_validation_rows SET state = 'passed', result = 'safe', provider_group = 'gmail', checked_at = now() WHERE job_id = $1`, big.ID)
+	require.NoError(t, err)
+	_, err = db.Exec(`
+		UPDATE email_validation_rows SET state = 'waiting', provider_group = 'microsoft', checked_at = NULL, result = NULL,
+			lane = CASE (row_number / 12) % 4 WHEN 0 THEN 'ms_mail' WHEN 1 THEN 'web' ELSE 'port25' END
+		WHERE job_id = $1 AND row_number % 12 = 0`, big.ID)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_validation_jobs SET pending_groups = jsonb_build_object('microsoft', (SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'waiting')) WHERE id = $1`, big.ID)
+	require.NoError(t, err)
+	_, err = db.Exec(`ANALYZE email_validation_jobs; ANALYZE email_validation_rows`)
+	require.NoError(t, err)
+
+	byGroup, err := repo.RunningPendingByGroup(ctx, evWorkspace)
+	require.NoError(t, err)
+	var waitingAll int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_rows WHERE state = 'waiting'`).Scan(&waitingAll))
+	assert.Equal(t, waitingAll, byGroup["microsoft"])
+	var inLane, waiting int
+	inLane, err = repo.RunningPendingInLane(ctx, evWorkspace, domain.EmailValidationLaneMicrosoftMail)
+	require.NoError(t, err)
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_rows WHERE state = 'waiting' AND lane = 'ms_mail'`).Scan(&waiting))
+	assert.Equal(t, waiting, inLane, "what the query counts is the waiting rows of the lane")
+	assert.Positive(t, inLane)
+
+	for _, q := range []struct {
+		name, sql string
+		args      []interface{}
+		forbidden []string
+		required  []string
+	}{
+		{"pending per group of the running jobs (the fair turns' people)", `SELECT g.key, SUM(g.value::int) FROM email_validation_jobs j, jsonb_each_text(j.pending_groups) g WHERE j.state = 'running' GROUP BY g.key`, nil, []string{"on email_validation_rows"}, nil},
+		{"people who wait in the mail-server lane", runningPendingInLaneSQL, []interface{}{domain.EmailValidationLaneMicrosoftMail}, []string{"Seq Scan on email_validation_rows"}, []string{"idx_email_validation_rows_probe_order"}},
+	} {
+		rows, err := db.Query(`EXPLAIN (ANALYZE, BUFFERS) `+q.sql, q.args...)
+		require.NoError(t, err, q.name)
+		var plan []string
+		for rows.Next() {
+			var line string
+			require.NoError(t, rows.Scan(&line))
+			plan = append(plan, line)
+		}
+		require.NoError(t, rows.Close())
+		text := strings.Join(plan, "\n")
+		t.Logf("EXPLAIN (ANALYZE, BUFFERS) %s, %d rows in email_validation_rows:\n%s\n", q.name, 50100, text)
+		for _, bad := range q.forbidden {
+			assert.NotContains(t, text, bad, q.name)
+		}
+		for _, want := range q.required {
+			assert.Contains(t, text, want, q.name)
+		}
 	}
 }

@@ -531,10 +531,16 @@ func (s *queueMessageSender) buildQueueEntry(
 			TemplateVersion: int(template.Version),
 			ListID:          broadcast.Audience.List,
 			TemplateData:    data, // Store template data for message history
+			// A notice that keeps the list's unsubscribed contacts is meant for them; the
+			// worker's last look at the list leaves it alone.
+			IgnoresOptOut: !broadcast.Audience.ExcludeUnsubscribed,
 		},
-		MaxAttempts: 3,
-		CreatedAt:   time.Now().UTC(),
-		UpdatedAt:   time.Now().UTC(),
+		// The queue writes the mark of the unchecked share when it takes the batch: a broadcast has
+		// no category, so none is left out.
+		AskUncheckedFirst: true,
+		MaxAttempts:       3,
+		CreatedAt:         time.Now().UTC(),
+		UpdatedAt:         time.Now().UTC(),
 	}
 
 	entry.Payload.OpensTracked, entry.Payload.ClicksTracked = decision.TrackedFlags()

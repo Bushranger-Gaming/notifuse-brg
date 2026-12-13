@@ -80,6 +80,23 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Equal(t, domain.SenderLimitWarmupCap, view.BindingLimit)
 		assert.Equal(t, "About 1,404 a day today, held by the warm-up's limit (day 6)", view.BindingLimitText)
 		assert.True(t, view.WarmupEnabled)
+		assert.Nil(t, view.TomorrowsCapWithoutHold, "nobody holds it")
+	})
+
+	t.Run("a warming domain held by hand says it stays, and what it would have grown to", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		record, hold := warmingRecordOfDay("mail.example.com", 6), true
+		record.WarmupHold = &hold
+		f.records = map[string]*domain.SenderDomain{"mail.example.com": record}
+
+		view := list(t, f)[0]
+
+		assert.Equal(t, 1404, view.TodaysCap)
+		assert.Equal(t, 1404, view.TomorrowsCapIfClean)
+		assert.Equal(t, 1053, view.TomorrowsCapIfBad)
+		require.NotNil(t, view.TomorrowsCapWithoutHold)
+		assert.Equal(t, 1614, *view.TomorrowsCapWithoutHold)
 	})
 
 	t.Run("a domain with the warm-up off is held by its own limit, in plain words", func(t *testing.T) {

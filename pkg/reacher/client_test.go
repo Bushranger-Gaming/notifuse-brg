@@ -476,3 +476,76 @@ func TestClient_CheckJudgesTheMethodOfTheAddressesOwnFamily(t *testing.T) {
 		assert.Equal(t, want, YahooFamily(email), email)
 	}
 }
+
+// Microsoft's mail server says why in its temporary error: the text is on the result (the real reply of 13 Dec
+// 2026, only the address masked), and the reply is still "unknown" with the probe's no-connect trouble as before.
+func TestParseResult_CarriesTheTextOfTheServersError(t *testing.T) {
+	data, err := os.ReadFile("testdata/ms-special.json")
+	require.NoError(t, err)
+	got, err := ParseResult(data, MethodSmtp)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeUnknown, got.Outcome)
+	assert.Contains(t, got.ErrorText, "4.5.3 Recipients belong to multiple regions")
+	assert.True(t, got.SMTPAttempted)
+	assert.Equal(t, ProberTroubleNoConnect, got.ProberTrouble, "unchanged: no verdict")
+
+	// The refusal of the real reply (invalid, no text at all: the makers' issue #1684) has none to carry.
+	data, err = os.ReadFile("testdata/ms-refused.json")
+	require.NoError(t, err)
+	got, err = ParseResult(data, MethodSmtp)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeInvalid, got.Outcome)
+	assert.Empty(t, got.ErrorText)
+
+	// The text as a plain string, an error without a message, null, and no error at all.
+	for name, raw := range map[string]string{
+		"a plain string": `"550 5.7.1 blocked"`, "no message": `{"type":"AsyncSmtpError"}`, "null": `null`, "none": ``,
+	} {
+		smtp := `"smtp":{"can_connect_smtp":true}`
+		if raw != "" {
+			smtp = `"smtp":{"error":` + raw + `}`
+		}
+		reply := []byte(`{"is_reachable":"unknown","mx":{"accepts_mail":true},` + smtp + `,"debug":{"smtp":{"verif_method":{"type":"Smtp"}}}}`)
+		got, err := ParseResult(reply, MethodSmtp)
+		require.NoError(t, err, name)
+		if name == "a plain string" {
+			assert.Equal(t, "550 5.7.1 blocked", got.ErrorText, name)
+		} else {
+			assert.Empty(t, got.ErrorText, name)
+		}
+	}
+}
+
+// smtp.is_deliverable is read as Deliverable. Reacher says "risky" for a role name before it looks at it, so a refused
+// role name is risky with Deliverable false, and one that was taken is risky with Deliverable true.
+func TestParseResult_ReadsIsDeliverable(t *testing.T) {
+	safe, err := ParseResult(encode(t, fixture(t, "safe.json")), MethodSmtp)
+	require.NoError(t, err)
+	assert.True(t, safe.Deliverable)
+
+	refusedRole := func(v map[string]any) {
+		set(v, "risky", "is_reachable")
+		set(v, true, "misc", "is_role_account")
+		set(v, false, "smtp", "is_deliverable")
+	}
+	v := fixture(t, "safe.json")
+	refusedRole(v)
+	got, err := ParseResult(encode(t, v), MethodSmtp)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeRisky, got.Outcome)
+	assert.Equal(t, []string{SubRole}, got.SubReasons)
+	assert.False(t, got.Deliverable, "refused: risky only because it is a role name")
+
+	v = fixture(t, "safe.json")
+	set(v, "risky", "is_reachable")
+	set(v, true, "misc", "is_role_account")
+	got, err = ParseResult(encode(t, v), MethodSmtp)
+	require.NoError(t, err)
+	assert.True(t, got.Deliverable, "a role name the server took")
+
+	refused, err := os.ReadFile("testdata/ms-refused.json")
+	require.NoError(t, err)
+	got, err = ParseResult(refused, MethodSmtp)
+	require.NoError(t, err)
+	assert.False(t, got.Deliverable)
+}

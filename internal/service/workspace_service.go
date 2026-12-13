@@ -1438,6 +1438,9 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	if err != nil {
 		return nil, domain.NewValidationError(err.Error())
 	}
+	// The pause of all marketing has its own switch (marketingPause.set): a page that was opened before
+	// somebody used it must not undo it by saving a number.
+	saved.MarketingPause = before.MarketingPause
 	existingWorkspace.Settings.SendingRules = &saved
 	if err := s.repo.Update(ctx, existingWorkspace); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to update sending rules")
@@ -2314,6 +2317,9 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		integration.FirecrawlSettings = req.FirecrawlSettings
 	case domain.IntegrationTypeEmailValidation:
 		integration.EmailValidationSettings = req.EmailValidationSettings
+		// The special answer's switch time belongs to the server: a new integration has no distrust
+		// older than itself, and what the request carries is not kept.
+		integration.EmailValidationSettings.NoteSpecialAnswerSwitch(nil, time.Now())
 	}
 
 	if err := s.addIntegration(ctx, req.WorkspaceID, integration); err != nil {
@@ -2757,6 +2763,16 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		if updatedIntegration.EmailProvider.Platform == nil {
 			updatedIntegration.EmailProvider.Platform = existingIntegration.EmailProvider.Platform
 		}
+		// The same for the provider's own tracking: absent keeps, "" clears. It is carried over
+		// before the validation, which refuses "off" on a platform that has no header.
+		if updatedIntegration.EmailProvider.ProviderTracking == nil {
+			updatedIntegration.EmailProvider.ProviderTracking = existingIntegration.EmailProvider.ProviderTracking
+		}
+		// Said as a refusal of the request, with its sentence: the platform or the kind this save
+		// changes is what makes the stored "off" impossible.
+		if err := updatedIntegration.EmailProvider.ValidateProviderTracking(); err != nil {
+			return domain.NewValidationError(err.Error())
+		}
 		preserveEmailProviderSecrets(&updatedIntegration, existingIntegration)
 		// Derived state belongs to the server, not the client. Without this, any caller whose
 		// payload omits these fields — which is every API client that isn't our console —
@@ -2869,6 +2885,9 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 			// What the save does not name (the settings per provider, the Microsoft limits, the
 			// control inbox) is kept as it is stored.
 			updatedIntegration.EmailValidationSettings.KeepUnnamedFrom(existingIntegration.EmailValidationSettings)
+			// A save that turns Microsoft's special answer from off to on stamps the moment: a distrust
+			// of that answer older than it is over (the server owns the stamp, the request's is ignored).
+			updatedIntegration.EmailValidationSettings.NoteSpecialAnswerSwitch(existingIntegration.EmailValidationSettings, time.Now())
 			if g := updatedIntegration.EmailValidationSettings.Groups[domain.EmailValidationGroupYahoo]; g != nil &&
 				(g.Method == domain.EmailValidationMethodSMTP || g.Method == domain.EmailValidationMethodBrowser) {
 				// The kept old value of v55: Yahoo reads as off everywhere now.

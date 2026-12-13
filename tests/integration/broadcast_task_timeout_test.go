@@ -99,6 +99,7 @@ func TestBroadcastTaskTimeoutRecovery(t *testing.T) {
 
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -357,6 +358,7 @@ func TestBroadcastStateCounterAccuracy(t *testing.T) {
 
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	resp.Body.Close()
 
 	// Create template and broadcast
@@ -581,6 +583,7 @@ func TestBroadcastEmptyBatchPrematureCompletion(t *testing.T) {
 
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	resp.Body.Close()
 
 	// Create template and broadcast

@@ -18,8 +18,9 @@ import { JobSummary } from './JobSummary'
 import { LiveFeed } from './LiveFeed'
 import { NobodyAdded } from './NobodyAdded'
 import { RejectsByReason } from './RejectsByReason'
+import { WaitingProviders } from './WaitingProviders'
 import { useJobAction, useJobFeed, useJobStatus } from './jobHooks'
-import { jobFigures, microsoftHeld, onlyMicrosoftLeft } from './jobPage'
+import { jobFigures, timesLeaveOut } from './jobPage'
 import { joinNames } from './labels'
 
 type ProblemKind = 'notFound' | 'forbidden' | 'failed'
@@ -251,7 +252,7 @@ function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string 
 
       {readFailed}
       {active ? (
-        <JobNotices workspaceId={workspaceId} job={job} validator={query.data.validator} timezone={timezone} />
+        <JobNotices workspaceId={workspaceId} job={job} validator={query.data.validator} timezone={timezone} slowLines={false} />
       ) : null}
 
       <JobSummary
@@ -259,8 +260,10 @@ function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string 
         figures={figures}
         timezone={timezone}
         listsText={listsText}
-        otherProvidersOnly={microsoftHeld(job, query.data.validator) && !onlyMicrosoftLeft(job)}
+        leaveOut={timesLeaveOut(job, query.data.validator)}
       />
+
+      <WaitingProviders job={job} validator={query.data.validator} timezone={timezone} />
 
       {active ? (
         <div className="flex flex-col gap-8 lg:flex-row lg:items-start">

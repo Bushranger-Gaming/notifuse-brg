@@ -58,7 +58,7 @@ func TestEmailQueueRepository_Enqueue(t *testing.T) {
 			WithArgs(
 				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				sqlmock.AnyArg(), sqlmock.AnyArg(),
 			).
 			WillReturnResult(sqlmock.NewResult(1, 1))
@@ -139,7 +139,7 @@ func TestEmailQueueRepository_Enqueue(t *testing.T) {
 				domain.EmailQueuePriorityMarketing,
 				sqlmock.AnyArg(), sqlmock.AnyArg(),
 				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				3, // max_attempts default
 				sqlmock.AnyArg(), sqlmock.AnyArg(),
 			).
@@ -181,7 +181,7 @@ func TestEmailQueueRepository_Enqueue(t *testing.T) {
 // emailQueueRowColumns are the columns scanEmailQueueEntry reads, in order.
 var emailQueueRowColumns = []string{
 	"id", "status", "priority", "source_type", "source_id", "integration_id", "provider_kind",
-	"contact_email", "message_id", "template_id", "payload", "attempts", "max_attempts",
+	"contact_email", "message_id", "template_id", "payload", "sender_domain", "unchecked_first", "attempts", "max_attempts",
 	"last_error", "next_retry_at", "created_at", "updated_at", "processed_at",
 }
 
@@ -199,11 +199,11 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 
 		rows := sqlmock.NewRows(emailQueueRowColumns).AddRow(
 			"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-			"user@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+			"user@example.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3,
 			nil, nil, now, now, nil,
 		).AddRow(
 			"entry-2", "failed", 5, "automation", "auto-1", "integ-1", "smtp",
-			"user2@example.com", "msg-2", "tpl-2", payloadJSON, 1, 3,
+			"user2@example.com", "msg-2", "tpl-2", payloadJSON, "", false, 1, 3,
 			"timeout", now, now, now, nil,
 		)
 
@@ -264,7 +264,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 			WithArgs("integ-1", 10).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"stuck-entry", "processing", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-				"user@example.com", "msg-1", "tpl-1", payloadJSON, 1, 3,
+				"user@example.com", "msg-1", "tpl-1", payloadJSON, "", false, 1, 3,
 				"previous error", nil, stuckTime, stuckTime, nil,
 			))
 
@@ -301,7 +301,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 			WithArgs("integ-1", 10).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-				"user@example.com", "msg-1", "tpl-1", []byte("not json"), 0, 3,
+				"user@example.com", "msg-1", "tpl-1", []byte("not json"), "", false, 0, 3,
 				nil, nil, now, now, nil,
 			))
 
@@ -323,7 +323,7 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 			WithArgs("integ-1", 10).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-				"user@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+				"user@example.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3,
 				nil, nil, now, now, nil,
 			).RowError(0, errors.New("connection reset")))
 
@@ -362,7 +362,7 @@ func TestEmailQueueRepository_FetchPendingOrphans(t *testing.T) {
 			WithArgs(`{"integ-1","integ-2"}`, 50).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"orphan-1", "pending", 5, "broadcast", "bcast-1", "deleted-integ", "ses",
-				"user@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+				"user@example.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3,
 				nil, nil, now, now, nil,
 			))
 
@@ -790,11 +790,11 @@ func TestEmailQueueRepository_GetBySourceID(t *testing.T) {
 
 		rows := sqlmock.NewRows([]string{
 			"id", "status", "priority", "source_type", "source_id", "integration_id", "provider_kind",
-			"contact_email", "message_id", "template_id", "payload", "attempts", "max_attempts",
+			"contact_email", "message_id", "template_id", "payload", "sender_domain", "unchecked_first", "attempts", "max_attempts",
 			"last_error", "next_retry_at", "created_at", "updated_at", "processed_at",
 		}).AddRow(
 			"entry-1", "pending", 5, "broadcast", "bcast-123", "integ-1", "smtp",
-			"user@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+			"user@example.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3,
 			nil, nil, now, now, nil,
 		)
 
@@ -814,11 +814,7 @@ func TestEmailQueueRepository_GetBySourceID(t *testing.T) {
 
 		repo := NewEmailQueueRepositoryWithDB(db)
 
-		rows := sqlmock.NewRows([]string{
-			"id", "status", "priority", "source_type", "source_id", "integration_id", "provider_kind",
-			"contact_email", "message_id", "template_id", "payload", "attempts", "max_attempts",
-			"last_error", "next_retry_at", "created_at", "updated_at", "processed_at",
-		})
+		rows := sqlmock.NewRows(emailQueueRowColumns)
 
 		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE source_type = \$1 AND source_id = \$2`).
 			WithArgs(domain.EmailQueueSourceBroadcast, "nonexistent").
@@ -846,10 +842,10 @@ func TestEmailQueueRepository_GetBySourceAndContact(t *testing.T) {
 
 		rows := sqlmock.NewRows(emailQueueRowColumns).
 			AddRow("entry-1", "pending", 5, "automation", "auto-1", "integ-1", "smtp",
-				"user@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+				"user@example.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3,
 				nil, nil, now, now, nil).
 			AddRow("entry-2", "failed", 5, "automation", "auto-1", "integ-1", "smtp",
-				"user@example.com", "msg-2", "tpl-1", payloadJSON, 1, 3,
+				"user@example.com", "msg-2", "tpl-1", payloadJSON, "", false, 1, 3,
 				"boom", retryAt, now, now, nil)
 
 		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE source_type = \$1 AND source_id = \$2 AND contact_email = \$3`).

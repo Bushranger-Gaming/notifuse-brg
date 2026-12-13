@@ -79,6 +79,11 @@ func (m *MockWorkspaceRepository) SetIntegrationSwitch(ctx context.Context, work
 	return false, nil
 }
 
+func (m *MockWorkspaceRepository) SetMarketingPause(ctx context.Context, workspaceID string, pause domain.MarketingPause) (domain.MarketingPause, bool, error) {
+	args := m.Called(ctx, workspaceID, pause)
+	return args.Get(0).(domain.MarketingPause), args.Bool(1), args.Error(2)
+}
+
 func (m *MockWorkspaceRepository) ApplyDefaultIntegrationThrottle(ctx context.Context, workspaceID string) (*domain.ApplyDefaultThrottleResult, error) {
 	args := m.Called(ctx, workspaceID)
 	result, _ := args.Get(0).(*domain.ApplyDefaultThrottleResult)

@@ -65,8 +65,8 @@ func TestEmailValidationGroupSettings_Defaults(t *testing.T) {
 	assert.Equal(t, EmailValidationUnknownNotChecked, s.UnknownPolicyOf(EmailValidationGroupMicrosoft))
 	assert.Equal(t, EmailValidationUnknownNotChecked, s.UnknownPolicyOf(EmailValidationGroupYahoo))
 
-	assert.Equal(t, EmailValidationLanePort25, s.LaneOf(EmailValidationGroupGmail))
-	assert.Equal(t, EmailValidationLanePort25, s.LaneOf(EmailValidationGroupMicrosoft), "off means no lane question at all")
+	assert.Equal(t, EmailValidationLanePort25, s.LaneOf(EmailValidationGroupGmail, "a@gmail.com"))
+	assert.Equal(t, EmailValidationLanePort25, s.LaneOf(EmailValidationGroupMicrosoft, "a@hotmail.com"), "off means no lane question at all")
 	assert.Equal(t, EmailValidationTestAddress, s.ControlAddressOf())
 }
 
@@ -78,7 +78,7 @@ func TestEmailValidationGroupSettings_Stored(t *testing.T) {
 		EmailValidationGroupYahoo:     {Method: EmailValidationMethodSMTP},
 	}}
 	assert.Equal(t, EmailValidationMethodBrowser, s.MethodOf(EmailValidationGroupMicrosoft))
-	assert.Equal(t, EmailValidationLaneWeb, s.LaneOf(EmailValidationGroupMicrosoft), "the browser check runs in the web lane")
+	assert.Equal(t, EmailValidationLaneWeb, s.LaneOf(EmailValidationGroupMicrosoft, "a@hotmail.com"), "the browser check runs in the web lane")
 	assert.Equal(t, 3, s.GroupPaceOf(EmailValidationGroupMicrosoft))
 	assert.False(t, s.SafeProvesMailboxOf(EmailValidationGroupOther))
 	assert.Equal(t, EmailValidationUnknownNotChecked, s.UnknownPolicyOf(EmailValidationGroupOther))
@@ -139,7 +139,7 @@ func TestEmailValidationGroupSettings_AGroupSwitchedOnAlwaysHasAPace(t *testing.
 		s := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: method, PacePerMinute: 9}}}
 		assert.Equal(t, EmailValidationMethodOff, s.MethodOf(EmailValidationGroupYahoo), "yahoo stored %s", method)
 		assert.Equal(t, 0, s.GroupPaceOf(EmailValidationGroupYahoo), "yahoo stored %s", method)
-		assert.Equal(t, EmailValidationLanePort25, s.LaneOf(EmailValidationGroupYahoo), "yahoo stored %s", method)
+		assert.Equal(t, EmailValidationLanePort25, s.LaneOf(EmailValidationGroupYahoo, "a@yahoo.com"), "yahoo stored %s", method)
 	}
 }
 

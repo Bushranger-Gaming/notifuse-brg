@@ -107,6 +107,9 @@ export interface BounceStopToday {
 
 export interface SenderDomainView {
   domain: string
+  /** Its own night pause; absent from a server without one. Written through nightPause.set. */
+  night_pause?: import('./nightPause').NightPauseSetting
+  night_pause_in_force?: import('./nightPause').NightPauseInForce
   daily_cap: number
   warmup_day?: number
   warmup_status?: string
@@ -164,11 +167,18 @@ export interface SenderDomainView {
   todays_cap?: number
   tomorrows_cap_if_clean?: number
   tomorrows_cap_if_bad?: number
+  /** Only while warmup_hold is on: what a clean day would have brought. tomorrows_cap_if_clean is today's limit then. */
+  tomorrows_cap_without_hold?: number
   next_growth_pct?: number
   /** The share, in percent, of today's messages that hard bounced; absent with no sends. */
   hard_bounce_rate_today?: number
   binding_limit?: string
   binding_limit_text?: string
+  /**
+   * The number those words name: about how many emails the domain sends in a day. 0 while it sends
+   * nothing; absent when no limit holds it, and from an older server.
+   */
+  pace_per_day?: number
   /** The last 14 days, newest first. */
   history?: SenderHistoryDay[]
   /** What the domain sent on the current sending day. */

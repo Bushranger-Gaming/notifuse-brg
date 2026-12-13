@@ -6,7 +6,7 @@ import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import { formatCount } from '../../../lib/format'
 import { jobProgressPercent, jobStatus } from '../jobDisplay'
 import { formatDayAndClock } from '../time'
-import { barSegments, jobEstimate, type JobFigures } from './jobPage'
+import { barSegments, jobEstimate, type JobFigures, type TimesLeaveOut } from './jobPage'
 import { SEGMENT } from './feedLook'
 
 type Dot = 'passed' | 'rejected' | 'retrying' | 'skipped' | 'notChecked' | 'alreadyInCrm' | 'suppressed'
@@ -45,8 +45,8 @@ interface JobSummaryProps {
   timezone: string
   /** The lists the people are added to, as a sentence; empty while the page does not know them. */
   listsText: string
-  /** The Microsoft checks are stopped while other providers go on: the server's times cover those only. */
-  otherProvidersOnly?: boolean
+  /** What the server's times leave out while a stopped Microsoft way holds people back: see `timesLeaveOut`. */
+  leaveOut?: TimesLeaveOut
 }
 
 /**
@@ -54,7 +54,7 @@ interface JobSummaryProps {
  * that is progress and what the server expects; once it ended it is what went into the list and
  * what was left out, with safe and risky apart. The estimate is the server's, never the page's.
  */
-export function JobSummary({ job, figures, timezone, listsText, otherProvidersOnly = false }: JobSummaryProps) {
+export function JobSummary({ job, figures, timezone, listsText, leaveOut = 'nothing' }: JobSummaryProps) {
   const { t } = useLingui()
   const status = jobStatus(job)
   const active = job.state === 'running' || job.state === 'paused'
@@ -248,9 +248,13 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
     if (estimate.finishAt) {
       const at = formatDayAndClock(estimate.finishAt, timezone)
       lines.push(
-        otherProvidersOnly
+        leaveOut === 'microsoft'
           ? t`Expected to finish by ${at} (${timezone}) for the other providers.`
-          : t`Expected to finish by ${at} (${timezone}).`
+          : leaveOut === 'web'
+            ? t`Expected to finish by ${at} (${timezone}), not counting the Microsoft checks through the web page.`
+            : leaveOut === 'mail'
+              ? t`Expected to finish by ${at} (${timezone}), not counting the checks at Microsoft's mail server.`
+              : t`Expected to finish by ${at} (${timezone}).`
       )
     }
     // The notice of a daily cap and the notice of a wait for a retry say when themselves.
@@ -262,9 +266,13 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
     ) {
       const at = formatDayAndClock(estimate.nextCheckAt, timezone)
       lines.push(
-        otherProvidersOnly
+        leaveOut === 'microsoft'
           ? t`The next check for the other providers can start at ${at} (${timezone}).`
-          : t`The next check can start at ${at} (${timezone}).`
+          : leaveOut === 'web'
+            ? t`The next check can start at ${at} (${timezone}), not counting the Microsoft checks through the web page.`
+            : leaveOut === 'mail'
+              ? t`The next check can start at ${at} (${timezone}), not counting the checks at Microsoft's mail server.`
+              : t`The next check can start at ${at} (${timezone}).`
       )
     }
     if (figures.undecided > 0) {

@@ -42,6 +42,12 @@ const (
 	// EmailValidationPort25LanePerMinute is the technical ceiling every port-25 check shares
 	// (everything except Microsoft's browser checks), whatever the groups' own paces.
 	EmailValidationPort25LanePerMinute = 4
+	// The port-25 slot's starts a minute are a setting (mail_lane_per_minute), never above what the checker box holds:
+	// at 6 a minute real checks took 20 to 70 seconds. A save that sends 0, or leaves it out, keeps the stored number, and it is
+	// the default, which is the ceiling, where none is stored.
+	EmailValidationDefaultMailLanePerMinute = EmailValidationPort25LanePerMinute
+	EmailValidationMinMailLanePerMinute     = 1
+	EmailValidationMaxMailLanePerMinute     = EmailValidationPort25LanePerMinute
 	// EmailValidationSecretRequiredMessage is what Save and Test connection answer when the
 	// endpoint address changed and the access secret was left blank: the stored token belongs to
 	// the stored address and is never sent to a new one.
@@ -85,6 +91,20 @@ const (
 const (
 	EmailValidationLanePort25 = "port25"
 	EmailValidationLaneWeb    = "web"
+	// EmailValidationLaneMicrosoftMail is the logical lane of a Microsoft consumer mailbox asked by
+	// Microsoft's own mail server (setting microsoft_mail_server). It is not a third physical lane: it
+	// uses the port-25 lane's slot (the 4 a minute, one at a time), with a pace of its own under the pace
+	// key EmailValidationPaceMicrosoftMail, and its own stop and rests (the mail_* columns of the gate).
+	EmailValidationLaneMicrosoftMail = "ms_mail"
+	// EmailValidationPaceMicrosoftMail is the key the starts of the mail-server way are kept under in the
+	// pace table, apart from the browser's key "microsoft": hotmail.com by mail server and outlook.com by
+	// browser run side by side, each at its own speed.
+	EmailValidationPaceMicrosoftMail = "microsoft_mail"
+	// The two ways a row of the mail-server lane is decided without a check of its own. They are names for
+	// ProcessNextProbe and HasProbeWork, never a stored lane (the rows' lane is ms_mail): the row whose "invalid"
+	// answer a later good answer confirmed, and the row that waited 24 hours for such a confirmation in vain.
+	EmailValidationLaneMailConfirmed = EmailValidationLaneMicrosoftMail + "_confirmed"
+	EmailValidationLaneMailReleased  = EmailValidationLaneMicrosoftMail + "_released"
 )
 
 // EmailValidationGroupSettings is what the pipeline knows about one provider group. The zero
@@ -155,8 +175,14 @@ type EmailValidationSettings struct {
 	AccessClientSecret string `json:"access_client_secret,omitempty"`
 	// Enabled switches the probe on. Off, verified uploads wait and nothing is inserted.
 	Enabled bool `json:"enabled"`
-	// PacePerMinute is the most probes started in a minute; one at a time. Zero means the default.
+	// PacePerMinute is the older pace of the whole box: it means nothing any more. Every start is limited by
+	// the groups' own paces and by MailLanePerMinute, which also sizes the day (DailyCapacity, 1,440 minutes
+	// of it). This one is still loaded, validated and saved exactly as it always was; no form shows it.
 	PacePerMinute int `json:"pace_per_minute"`
+	// MailLanePerMinute is how many checks may start in a minute on the port-25 slot, every provider and the control
+	// inbox together: 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored
+	// (EmailValidationDefaultMailLanePerMinute). Never more than 4. A value stored out of range reads as 4, never as no limit (MailLanePerMinuteOf).
+	MailLanePerMinute int `json:"mail_lane_per_minute,omitempty"`
 	// DailyCap is the most probes started in a UTC day; zero means only the pace limits.
 	DailyCap int `json:"daily_cap"`
 	// UnknownRetryMinutes is the wait before the one retry of an address the probe could not
@@ -183,6 +209,384 @@ type EmailValidationSettings struct {
 	// Groups holds the per-provider-group settings, keyed by group name; a group left out runs
 	// with its defaults (see GroupSettings).
 	Groups map[string]*EmailValidationGroupSettings `json:"groups,omitempty"`
+	// MicrosoftMailServer says which Microsoft consumer domains are asked by Microsoft's mail server
+	// instead of the browser. Missing or empty: everything as before (see EmailValidationMicrosoftMailServer).
+	MicrosoftMailServer *EmailValidationMicrosoftMailServer `json:"microsoft_mail_server,omitempty"`
+}
+
+// The bounds and defaults of the mail-server way for Microsoft (setting microsoft_mail_server).
+const (
+	// EmailValidationDefaultSpecialAnswerText is the words that make an answer Microsoft's special one.
+	EmailValidationDefaultSpecialAnswerText = "belong to multiple regions"
+	// EmailValidationSpecialAnswerTextMin and Max bound a text that is set (in characters).
+	EmailValidationSpecialAnswerTextMin = 10
+	EmailValidationSpecialAnswerTextMax = 200
+	// The mail-server way is asked 1 to 4 times a minute, 2 by default (4 is the port-25 lane's own
+	// ceiling, which is Hostinger's limit and not a setting).
+	EmailValidationDefaultMailChecksPerMinute = 2
+	EmailValidationMinMailChecksPerMinute     = 1
+	EmailValidationMaxMailChecksPerMinute     = 4
+	// The numbers of the mail-server lane's rests and checks (13 Dec 2026, "all these things configurable"); each has
+	// today's value as its default, which is what a missing, zero or stored-anyway out-of-range value reads as.
+	// first_rest_hours: the first rest of a stopped lane, doubling up to longest_rest_hours.
+	EmailValidationDefaultMailFirstRestHours = EmailValidationLaneRestHours
+	EmailValidationMinMailFirstRestHours     = 1
+	EmailValidationMaxMailFirstRestHours     = 48
+	// longest_rest_hours: the longest rest, from first_rest_hours to a week.
+	EmailValidationDefaultMailLongestRestHours = EmailValidationLaneRestHoursMax
+	EmailValidationMaxMailLongestRestHours     = 168
+	// second_try_hours: how long a person whose first check got no answer waits for the second.
+	EmailValidationDefaultMailSecondTryHours = int(EmailValidationLaneRetryWait / time.Hour)
+	EmailValidationMinMailSecondTryHours     = 1
+	EmailValidationMaxMailSecondTryHours     = 48
+	// ask_again_hours: how long after a confirmed first refusal a person is asked once more. Never below 12: 12 hours is our own guess of how
+	// long Microsoft refuses a sender (nobody has measured it), and a second question asked sooner could fall inside the same spell of refusals
+	// as the first, so that one spell would confirm both and reject a real person. A number stored below 12 (the least used to be 1) reads as 12.
+	EmailValidationDefaultMailAskAgainHours = int(EmailValidationMailAskAgainAfter / time.Hour)
+	EmailValidationMinMailAskAgainHours     = 12
+	EmailValidationMaxMailAskAgainHours     = 48
+	// refusals_in_a_row: this many "invalid" answers in a row without a good answer between them rest the lane; the
+	// proof by a mailbox that passed before comes one before.
+	EmailValidationDefaultMailRefusalsInARow = EmailValidationMailInvalidInARow
+	EmailValidationMinMailRefusalsInARow     = 3
+	EmailValidationMaxMailRefusalsInARow     = 20
+	// control_every: a good made-up control is asked again after this many checks of the lane.
+	EmailValidationDefaultMailControlEvery = EmailValidationMailControlEvery
+	EmailValidationMinMailControlEvery     = 10
+	EmailValidationMaxMailControlEvery     = 200
+	// unconfirmed: what becomes of a person the mail server refused twice while nothing confirmed that it still
+	// answers us honestly.
+	EmailValidationUnconfirmedLeaveOut     = "leave_out"
+	EmailValidationUnconfirmedAddUnchecked = "add_unchecked"
+	// EmailValidationHotmailDomain is the one domain of group A of the mail-server way.
+	EmailValidationHotmailDomain = "hotmail.com"
+	// EmailValidationHotmailMadeUpDomain is where the made-up control of the "safe" answers of the three domains that Reacher
+	// does not test for a catch-all (see EmailValidationHotmailControlDomain) asks its made-up address.
+	EmailValidationHotmailMadeUpDomain = EmailValidationHotmailDomain
+	// EmailValidationOthersNeedSpecialMessage is what a save is refused with when "others" is on and
+	// reading Microsoft's special answer is not.
+	EmailValidationOthersNeedSpecialMessage = "Reading Microsoft's special answer has to be on for this"
+)
+
+// EmailValidationMicrosoftMailServer is the setting that moves Microsoft consumer mailboxes from the
+// browser to Microsoft's own mail server (13 Dec 2026). Both ways are off by default; with both off
+// nothing changes. The shape is the one the console is built against.
+type EmailValidationMicrosoftMailServer struct {
+	// Hotmail: hotmail.com is asked by its mail server.
+	Hotmail bool `json:"hotmail"`
+	// Others: every other Microsoft consumer domain too (outlook.com, live, msn, the country versions,
+	// hotmail.com.au included). It makes no sense without SpecialAnswerExists: Microsoft's mail server
+	// answers a real person at those domains with its special answer.
+	Others bool `json:"others"`
+	// SpecialAnswerExists: the special answer means the mailbox exists.
+	SpecialAnswerExists bool `json:"special_answer_exists"`
+	// SpecialAnswerText is the words that make an answer the special one ("" is the default).
+	SpecialAnswerText string `json:"special_answer_text"`
+	// ChecksPerMinute is the pace of the mail-server way, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored.
+	ChecksPerMinute int `json:"checks_per_minute"`
+	// FirstRestHours is the first rest of the lane after a stop, 1 to 48; a save that sends 0, or leaves it out, keeps the stored number, and it is 12
+	// where none is stored. The rests double from it up to LongestRestHours. The browser lane keeps its own (12, 24, 48).
+	FirstRestHours int `json:"first_rest_hours,omitempty"`
+	// LongestRestHours is the longest rest, FirstRestHours to 168; a save that sends 0, or leaves it out, keeps the stored number, and it is 48 where none is stored.
+	LongestRestHours int `json:"longest_rest_hours,omitempty"`
+	// SecondTryHours is how long a person whose first check got no answer waits for the second, 1 to 48; a save that sends 0, or
+	// leaves it out, keeps the stored number, and it is 12 where none is stored.
+	SecondTryHours int `json:"second_try_hours,omitempty"`
+	// AskAgainHours is how long after a confirmed first refusal of Microsoft's mail server a person is asked once more
+	// (the second check nobody is rejected without), 12 to 48: 12 hours is our own guess of how long Microsoft refuses a sender, and a shorter
+	// wait could fit both questions inside one spell of refusals. A save that sends 0, or leaves it out, keeps the stored number, and it is
+	// 12 where none is stored; a number stored below 12 reads as 12. A change acts on the next confirmation:
+	// the people who wait already keep their time.
+	AskAgainHours int `json:"ask_again_hours,omitempty"`
+	// RefusalsInARow is how many "invalid" answers in a row, without a good answer between them, count for nobody and
+	// rest the lane, 3 to 20; a save that sends 0, or leaves it out, keeps the stored number, and it is 6 where none is stored. The mailbox that passed before is asked one before.
+	RefusalsInARow int `json:"refusals_in_a_row,omitempty"`
+	// ControlEvery is how many checks of the lane a good made-up control stays fresh for, 10 to 200; a save that sends 0, or leaves it out, keeps the stored number, and it is 50 where none is stored.
+	ControlEvery int `json:"control_every,omitempty"`
+	// Unconfirmed is what becomes of a person whom Microsoft's mail server refused twice while nothing confirmed that it
+	// still answers us honestly: "leave_out" (the default, also when missing or stored as anything else: rejected as
+	// in_doubt) or "add_unchecked" (added without a check, as any other person added unchecked). A person who gets no
+	// answer at all is not touched by it: the group's unknown policy decides.
+	Unconfirmed string `json:"unconfirmed,omitempty"`
+	// SpecialAnswerOnSince is when special_answer_exists was last switched from off to on. The SERVER owns
+	// it (a save sets it; what a request carries is ignored): a distrust of the special answer older
+	// than this is over (an owner switched the setting off and on again).
+	SpecialAnswerOnSince *time.Time `json:"special_answer_on_since,omitempty"`
+}
+
+// ChecksPerMinuteOf is the pace in force: 1 to 4 as set, else 2. A value out of range that is stored
+// anyway reads as the default, never as "no limit".
+func (m *EmailValidationMicrosoftMailServer) ChecksPerMinuteOf() int {
+	if m == nil || m.ChecksPerMinute < EmailValidationMinMailChecksPerMinute || m.ChecksPerMinute > EmailValidationMaxMailChecksPerMinute {
+		return EmailValidationDefaultMailChecksPerMinute
+	}
+	return m.ChecksPerMinute
+}
+
+// FirstRestHoursOf is the first rest in force: 1 to 48 as set, else 12. A value out of range that is stored anyway
+// reads as the default.
+func (m *EmailValidationMicrosoftMailServer) FirstRestHoursOf() int {
+	if m == nil || m.FirstRestHours < EmailValidationMinMailFirstRestHours || m.FirstRestHours > EmailValidationMaxMailFirstRestHours {
+		return EmailValidationDefaultMailFirstRestHours
+	}
+	return m.FirstRestHours
+}
+
+// LongestRestHoursOf is the longest rest in force: FirstRestHours (in force) to 168 as set, else 48. One below the
+// first rest that is stored anyway reads as the default too, which is never below any first rest.
+func (m *EmailValidationMicrosoftMailServer) LongestRestHoursOf() int {
+	if m == nil || m.LongestRestHours < m.FirstRestHoursOf() || m.LongestRestHours > EmailValidationMaxMailLongestRestHours {
+		return EmailValidationDefaultMailLongestRestHours
+	}
+	return m.LongestRestHours
+}
+
+// SecondTryHoursOf is the wait before a second check in force: 1 to 48 as set, else 12.
+func (m *EmailValidationMicrosoftMailServer) SecondTryHoursOf() int {
+	if m == nil || m.SecondTryHours < EmailValidationMinMailSecondTryHours || m.SecondTryHours > EmailValidationMaxMailSecondTryHours {
+		return EmailValidationDefaultMailSecondTryHours
+	}
+	return m.SecondTryHours
+}
+
+// AskAgainHoursOf is the wait before a person refused once is asked again, in force: 12 to 48 as set, else 12. A value out
+// of range that is stored anyway (one below 12, which a save could name until then) reads as the default, 12.
+func (m *EmailValidationMicrosoftMailServer) AskAgainHoursOf() int {
+	if m == nil || m.AskAgainHours < EmailValidationMinMailAskAgainHours || m.AskAgainHours > EmailValidationMaxMailAskAgainHours {
+		return EmailValidationDefaultMailAskAgainHours
+	}
+	return m.AskAgainHours
+}
+
+// RefusalsInARowOf is how many refusals in a row rest the lane, in force: 3 to 20 as set, else 6.
+func (m *EmailValidationMicrosoftMailServer) RefusalsInARowOf() int {
+	if m == nil || m.RefusalsInARow < EmailValidationMinMailRefusalsInARow || m.RefusalsInARow > EmailValidationMaxMailRefusalsInARow {
+		return EmailValidationDefaultMailRefusalsInARow
+	}
+	return m.RefusalsInARow
+}
+
+// ControlEveryOf is how many checks a good control stays fresh for, in force: 10 to 200 as set, else 50.
+func (m *EmailValidationMicrosoftMailServer) ControlEveryOf() int {
+	if m == nil || m.ControlEvery < EmailValidationMinMailControlEvery || m.ControlEvery > EmailValidationMaxMailControlEvery {
+		return EmailValidationDefaultMailControlEvery
+	}
+	return m.ControlEvery
+}
+
+// UnconfirmedOf is what becomes of the unconfirmed in force: add_unchecked as set, anything else leave_out.
+func (m *EmailValidationMicrosoftMailServer) UnconfirmedOf() string {
+	if m != nil && m.Unconfirmed == EmailValidationUnconfirmedAddUnchecked {
+		return EmailValidationUnconfirmedAddUnchecked
+	}
+	return EmailValidationUnconfirmedLeaveOut
+}
+
+// SpecialAnswerTextOf is the words in force: the text as set, else the default; a stored text that is
+// too short or too long reads as the default.
+func (m *EmailValidationMicrosoftMailServer) SpecialAnswerTextOf() string {
+	if m == nil {
+		return EmailValidationDefaultSpecialAnswerText
+	}
+	text := strings.TrimSpace(m.SpecialAnswerText)
+	if n := len([]rune(text)); n < EmailValidationSpecialAnswerTextMin || n > EmailValidationSpecialAnswerTextMax {
+		return EmailValidationDefaultSpecialAnswerText
+	}
+	return text
+}
+
+// validate refuses what a save may not store; the error names the field.
+func (m *EmailValidationMicrosoftMailServer) validate() error {
+	if m == nil {
+		return nil
+	}
+	if m.ChecksPerMinute != 0 && (m.ChecksPerMinute < EmailValidationMinMailChecksPerMinute || m.ChecksPerMinute > EmailValidationMaxMailChecksPerMinute) {
+		return fmt.Errorf("microsoft_mail_server.checks_per_minute must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			EmailValidationMinMailChecksPerMinute, EmailValidationMaxMailChecksPerMinute, EmailValidationDefaultMailChecksPerMinute)
+	}
+	if m.FirstRestHours != 0 && (m.FirstRestHours < EmailValidationMinMailFirstRestHours || m.FirstRestHours > EmailValidationMaxMailFirstRestHours) {
+		return fmt.Errorf("microsoft_mail_server.first_rest_hours must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			EmailValidationMinMailFirstRestHours, EmailValidationMaxMailFirstRestHours, EmailValidationDefaultMailFirstRestHours)
+	}
+	if m.LongestRestHours != 0 && (m.LongestRestHours < m.FirstRestHoursOf() || m.LongestRestHours > EmailValidationMaxMailLongestRestHours) {
+		return fmt.Errorf("microsoft_mail_server.longest_rest_hours must be between first_rest_hours (%d) and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			m.FirstRestHoursOf(), EmailValidationMaxMailLongestRestHours, EmailValidationDefaultMailLongestRestHours)
+	}
+	if m.SecondTryHours != 0 && (m.SecondTryHours < EmailValidationMinMailSecondTryHours || m.SecondTryHours > EmailValidationMaxMailSecondTryHours) {
+		return fmt.Errorf("microsoft_mail_server.second_try_hours must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			EmailValidationMinMailSecondTryHours, EmailValidationMaxMailSecondTryHours, EmailValidationDefaultMailSecondTryHours)
+	}
+	if m.AskAgainHours != 0 && (m.AskAgainHours < EmailValidationMinMailAskAgainHours || m.AskAgainHours > EmailValidationMaxMailAskAgainHours) {
+		return fmt.Errorf("microsoft_mail_server.ask_again_hours must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			EmailValidationMinMailAskAgainHours, EmailValidationMaxMailAskAgainHours, EmailValidationDefaultMailAskAgainHours)
+	}
+	if m.RefusalsInARow != 0 && (m.RefusalsInARow < EmailValidationMinMailRefusalsInARow || m.RefusalsInARow > EmailValidationMaxMailRefusalsInARow) {
+		return fmt.Errorf("microsoft_mail_server.refusals_in_a_row must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			EmailValidationMinMailRefusalsInARow, EmailValidationMaxMailRefusalsInARow, EmailValidationDefaultMailRefusalsInARow)
+	}
+	if m.ControlEvery != 0 && (m.ControlEvery < EmailValidationMinMailControlEvery || m.ControlEvery > EmailValidationMaxMailControlEvery) {
+		return fmt.Errorf("microsoft_mail_server.control_every must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			EmailValidationMinMailControlEvery, EmailValidationMaxMailControlEvery, EmailValidationDefaultMailControlEvery)
+	}
+	switch m.Unconfirmed {
+	case "", EmailValidationUnconfirmedLeaveOut, EmailValidationUnconfirmedAddUnchecked:
+	default:
+		return fmt.Errorf("microsoft_mail_server.unconfirmed must be %s or %s",
+			EmailValidationUnconfirmedLeaveOut, EmailValidationUnconfirmedAddUnchecked)
+	}
+	if text := strings.TrimSpace(m.SpecialAnswerText); text != "" {
+		if n := len([]rune(text)); n < EmailValidationSpecialAnswerTextMin || n > EmailValidationSpecialAnswerTextMax {
+			return fmt.Errorf("microsoft_mail_server.special_answer_text must be between %d and %d characters, or empty for the default",
+				EmailValidationSpecialAnswerTextMin, EmailValidationSpecialAnswerTextMax)
+		}
+		m.SpecialAnswerText = text
+	} else {
+		m.SpecialAnswerText = ""
+	}
+	if m.Others && !m.SpecialAnswerExists {
+		return fmt.Errorf("%s", EmailValidationOthersNeedSpecialMessage)
+	}
+	return nil
+}
+
+// emailDomainOf is the lower-case domain of an address ("" when it has none).
+func emailDomainOf(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at < 0 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(email[at+1:]))
+}
+
+// MailServerFor says whether the Microsoft mailbox of this address is asked by Microsoft's mail server:
+// hotmail.com when "hotmail" is on, every other domain when "others" is on AND reading the special
+// answer is (without it that way makes no sense, so a stored "others" alone reads as off). While
+// Microsoft's method is off nobody is asked either way.
+func (s *EmailValidationSettings) MailServerFor(email string) bool {
+	if s == nil || s.MicrosoftMailServer == nil || s.MethodOf(EmailValidationGroupMicrosoft) == EmailValidationMethodOff {
+		return false
+	}
+	if emailDomainOf(email) == EmailValidationHotmailDomain {
+		return s.MicrosoftMailServer.Hotmail
+	}
+	return s.MicrosoftMailServer.Others && s.MicrosoftMailServer.SpecialAnswerExists
+}
+
+// MailServerInUse says whether any Microsoft mailbox is asked by the mail server.
+func (s *EmailValidationSettings) MailServerInUse() bool {
+	return s.MailServerFor("a@"+EmailValidationHotmailDomain) || s.MailServerFor("a@outlook.com")
+}
+
+// MailLanePerMinuteOf is how many checks may start in a minute on the port-25 slot, in force: 1 to 4 as set, else 4.
+// A value out of range that is stored anyway (a hand-edited row) reads as 4, never as "no limit".
+func (s *EmailValidationSettings) MailLanePerMinuteOf() int {
+	if s == nil || s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute {
+		return EmailValidationDefaultMailLanePerMinute
+	}
+	return s.MailLanePerMinute
+}
+
+// MailRestsOf are the rests of the mail-server lane in force (first, longest, second try).
+func (s *EmailValidationSettings) MailRestsOf() EmailValidationLaneRests {
+	var m *EmailValidationMicrosoftMailServer
+	if s != nil {
+		m = s.MicrosoftMailServer
+	}
+	return EmailValidationLaneRests{FirstHours: m.FirstRestHoursOf(), LongestHours: m.LongestRestHoursOf(), SecondTryHours: m.SecondTryHoursOf()}
+}
+
+// MailRefusalsInARowOf is how many refusals in a row rest the mail-server lane, in force.
+func (s *EmailValidationSettings) MailRefusalsInARowOf() int {
+	if s == nil {
+		return EmailValidationDefaultMailRefusalsInARow
+	}
+	return s.MicrosoftMailServer.RefusalsInARowOf()
+}
+
+// MailControlEveryOf is how many checks of the mail-server lane a good control stays fresh for, in force.
+func (s *EmailValidationSettings) MailControlEveryOf() int {
+	if s == nil {
+		return EmailValidationDefaultMailControlEvery
+	}
+	return s.MicrosoftMailServer.ControlEveryOf()
+}
+
+// MailAskAgainAfter is how long after a confirmed first refusal a person is asked once more, in force (ask_again_hours).
+func (s *EmailValidationSettings) MailAskAgainAfter() time.Duration {
+	if s == nil {
+		return EmailValidationMailAskAgainAfter
+	}
+	return time.Duration(s.MicrosoftMailServer.AskAgainHoursOf()) * time.Hour
+}
+
+// MailUnconfirmedOf is what becomes of a person the mail server refused twice while nothing confirmed that it still
+// answers us honestly, in force: leave_out or add_unchecked.
+func (s *EmailValidationSettings) MailUnconfirmedOf() string {
+	if s == nil {
+		return EmailValidationUnconfirmedLeaveOut
+	}
+	return s.MicrosoftMailServer.UnconfirmedOf()
+}
+
+// MailPaceOf is the pace of the mail-server way in force (checks a minute).
+func (s *EmailValidationSettings) MailPaceOf() int {
+	if s == nil {
+		return EmailValidationDefaultMailChecksPerMinute
+	}
+	return s.MicrosoftMailServer.ChecksPerMinuteOf()
+}
+
+// MailSlotPaceOf is the pace the mail-server way really runs at, in force: its own checks_per_minute,
+// never above the port-25 slot's mail_lane_per_minute whose starts it shares. The smaller of the two
+// is what the end of its way is counted at and the pace_per_minute the estimate says for it.
+func (s *EmailValidationSettings) MailSlotPaceOf() int {
+	pace := s.MailPaceOf()
+	if lane := s.MailLanePerMinuteOf(); lane < pace {
+		return lane
+	}
+	return pace
+}
+
+// SpecialAnswerOn says whether Microsoft's special answer is read as "exists".
+func (s *EmailValidationSettings) SpecialAnswerOn() bool {
+	return s != nil && s.MicrosoftMailServer != nil && s.MicrosoftMailServer.SpecialAnswerExists
+}
+
+// SpecialAnswerText is the words that make an answer the special one, in force.
+func (s *EmailValidationSettings) SpecialAnswerText() string {
+	if s == nil {
+		return EmailValidationDefaultSpecialAnswerText
+	}
+	return s.MicrosoftMailServer.SpecialAnswerTextOf()
+}
+
+// SpecialAnswerOnSince is when the special answer was last switched on (nil: no switch was saved).
+func (s *EmailValidationSettings) SpecialAnswerOnSince() *time.Time {
+	if s == nil || s.MicrosoftMailServer == nil {
+		return nil
+	}
+	return s.MicrosoftMailServer.SpecialAnswerOnSince
+}
+
+// NoteSpecialAnswerSwitch is what a save does to the setting's server-owned time: a save that turns
+// special_answer_exists from off to on stamps now (it clears a distrust older than that), one that
+// leaves it on keeps the stored stamp, one that leaves it off has none. What the request carried is
+// ignored. stored is the settings as they were before the save (nil: none).
+func (s *EmailValidationSettings) NoteSpecialAnswerSwitch(stored *EmailValidationSettings, now time.Time) {
+	if s == nil || s.MicrosoftMailServer == nil {
+		return
+	}
+	m := s.MicrosoftMailServer
+	if !m.SpecialAnswerExists {
+		m.SpecialAnswerOnSince = nil
+		return
+	}
+	if stored != nil && stored.SpecialAnswerOn() {
+		m.SpecialAnswerOnSince = stored.SpecialAnswerOnSince()
+		return
+	}
+	at := now.UTC()
+	m.SpecialAnswerOnSince = &at
 }
 
 // GroupSettings is the settings of one provider group with every default applied. It never
@@ -267,13 +671,63 @@ func (s *EmailValidationSettings) MethodOf(group string) string {
 	return s.GroupSettings(group).Method
 }
 
-// LaneOf is the lane a probe of the group runs in: the web lane for Microsoft's browser checks,
-// the shared port-25 lane for everything else.
-func (s *EmailValidationSettings) LaneOf(group string) string {
-	if s != nil && group == EmailValidationGroupMicrosoft && s.MethodOf(group) == EmailValidationMethodBrowser {
+// LaneOf is the lane a probe of the address runs in: the mail-server lane for a Microsoft consumer
+// mailbox of a domain asked by Microsoft's mail server (setting microsoft_mail_server), the web lane
+// for the other Microsoft mailboxes asked by the browser, the shared port-25 lane for everything else.
+func (s *EmailValidationSettings) LaneOf(group, email string) string {
+	if s == nil || group != EmailValidationGroupMicrosoft {
+		return EmailValidationLanePort25
+	}
+	switch {
+	case s.MailServerFor(email):
+		return EmailValidationLaneMicrosoftMail
+	case s.MethodOf(group) == EmailValidationMethodBrowser:
 		return EmailValidationLaneWeb
 	}
 	return EmailValidationLanePort25
+}
+
+// MicrosoftLanes are the lanes the people of the Microsoft group may be in with these settings: one
+// for hotmail.com and one for every other domain (the same lane twice is listed once).
+func (s *EmailValidationSettings) MicrosoftLanes() []string {
+	lanes := []string{s.LaneOf(EmailValidationGroupMicrosoft, "a@"+EmailValidationHotmailDomain)}
+	if other := s.LaneOf(EmailValidationGroupMicrosoft, "a@outlook.com"); other != lanes[0] {
+		lanes = append(lanes, other)
+	}
+	return lanes
+}
+
+// UsesPort25 says whether the group's people are asked through the port-25 slot: every group but Microsoft
+// is, Microsoft's people when any of its lanes is the port-25 lane or the mail-server lane (which shares
+// its slot). Only the browser's web lane is a slot of its own.
+func (s *EmailValidationSettings) UsesPort25(group string) bool {
+	if group != EmailValidationGroupMicrosoft {
+		return true
+	}
+	for _, lane := range s.MicrosoftLanes() {
+		if lane != EmailValidationLaneWeb {
+			return true
+		}
+	}
+	return false
+}
+
+// MicrosoftLanesStopped says whether every lane the Microsoft group's people are in is stopped (one
+// that still goes on keeps the group's checks going): then the group's checks stand still.
+func (s *EmailValidationSettings) MicrosoftLanesStopped(g EmailValidationGate) bool {
+	for _, lane := range s.MicrosoftLanes() {
+		stopped := false
+		switch lane {
+		case EmailValidationLaneWeb:
+			stopped = g.WebStopped
+		case EmailValidationLaneMicrosoftMail:
+			stopped = g.Mail.Stopped
+		}
+		if !stopped {
+			return false
+		}
+	}
+	return true
 }
 
 // GroupPaceOf is the group's pace in force: how many checks may start in its window (GroupWindowOf,
@@ -358,7 +812,11 @@ func (s *EmailValidationSettings) UnknownPagePolicyOf(group string) string {
 // inbox, the pace, the wait before the retry and the two options of the rules. A screen or a script that knows only some of the settings
 // must not reset the others by saving: Microsoft would fall back to "off" and its people would be
 // added as not checked without anybody having chosen that. A value the save names, a default
-// included, is what is saved. The on/off switch, the endpoint and the daily cap are the caller's
+// included, is what is saved. Of mail_lane_per_minute and the mail-server way's numbers (checks_per_minute too, when the save
+// names the object) only exactly 0 (or missing) means "left out"; every other value, a stored one a save carries over
+// included, goes on to the validation as sent, so one out of range refuses the save naming the
+// field. A number only STORED out of range (a row edited by hand) that the save does not name is carried over
+// as it reads, 0, its default: it must not make the save of something else fail. The on/off switch, the endpoint and the daily cap are the caller's
 // own: 0 is a real daily cap (none).
 func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSettings) {
 	if s == nil || stored == nil {
@@ -366,6 +824,11 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	}
 	if s.PacePerMinute == 0 {
 		s.PacePerMinute = stored.PacePerMinute
+	}
+	if s.MailLanePerMinute == 0 {
+		// The stored number as it reads: one out of range (a hand-edited row) is 0, the default, and does not make
+		// the save of something else fail. Only a number the save itself sends is validated as sent.
+		s.MailLanePerMinute = numberAsItReads(stored.MailLanePerMinute, EmailValidationMinMailLanePerMinute, EmailValidationMaxMailLanePerMinute)
 	}
 	if s.UnknownRetryMinutes == 0 {
 		s.UnknownRetryMinutes = stored.UnknownRetryMinutes
@@ -387,6 +850,55 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	}
 	if s.DisposableCheck == nil {
 		s.DisposableCheck = stored.DisposableCheck
+	}
+	if s.MicrosoftMailServer == nil && stored.MicrosoftMailServer != nil {
+		// Nothing is named, so everything is kept as it reads: a number stored out of range (a hand-edited row) is 0, its
+		// default, and a save of something else does not fail on it. The pace, the text and the switches read as they read.
+		kept := stored.MicrosoftMailServer.numbersAsTheyRead()
+		kept.ChecksPerMinute = kept.ChecksPerMinuteOf()
+		if kept.Unconfirmed != EmailValidationUnconfirmedAddUnchecked {
+			kept.Unconfirmed = ""
+		}
+		if kept.SpecialAnswerText != "" {
+			kept.SpecialAnswerText = kept.SpecialAnswerTextOf()
+		}
+		kept.Others = kept.Others && kept.SpecialAnswerExists
+		s.MicrosoftMailServer = &kept
+	} else if s.MicrosoftMailServer != nil && stored.MicrosoftMailServer != nil {
+		// A save that names the object but not the numbers added later (a console that predates them) keeps the stored
+		// ones, as the pace and the limits above are kept: zero here is "not named", and a number that is set, a default
+		// included, is what is saved as sent (out of range, -1 for one, it is refused naming the field). A stored number out
+		// of range that the save does not name is carried as it reads, 0, its default, and does not refuse the save; a stored
+		// longest rest below the first rest this save names does (the save has to name them both), as it always did.
+		kept := stored.MicrosoftMailServer.numbersAsTheyRead()
+		if kept.Unconfirmed != EmailValidationUnconfirmedAddUnchecked {
+			kept.Unconfirmed = ""
+		}
+		now := s.MicrosoftMailServer
+		if now.ChecksPerMinute == 0 {
+			now.ChecksPerMinute = kept.ChecksPerMinute
+		}
+		if now.FirstRestHours == 0 {
+			now.FirstRestHours = kept.FirstRestHours
+		}
+		if now.LongestRestHours == 0 {
+			now.LongestRestHours = kept.LongestRestHours
+		}
+		if now.SecondTryHours == 0 {
+			now.SecondTryHours = kept.SecondTryHours
+		}
+		if now.AskAgainHours == 0 {
+			now.AskAgainHours = kept.AskAgainHours
+		}
+		if now.RefusalsInARow == 0 {
+			now.RefusalsInARow = kept.RefusalsInARow
+		}
+		if now.ControlEvery == 0 {
+			now.ControlEvery = kept.ControlEvery
+		}
+		if now.Unconfirmed == "" {
+			now.Unconfirmed = kept.Unconfirmed
+		}
 	}
 	for group, old := range stored.Groups {
 		if old == nil {
@@ -425,6 +937,30 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	}
 }
 
+// numberAsItReads is a stored number as a save that does not name it carries it over: as it is when it is in range,
+// else 0, which is its default (the same as it reads).
+func numberAsItReads(n, min, max int) int {
+	if n < min || n > max {
+		return 0
+	}
+	return n
+}
+
+// numbersAsTheyRead is a copy of the setting whose numbers are as they read: one stored out of range (a hand-edited
+// row) is 0, its default, so a save that does not name it does not fail on it. The longest rest is judged against the
+// first rest it is stored with, as it reads.
+func (m *EmailValidationMicrosoftMailServer) numbersAsTheyRead() EmailValidationMicrosoftMailServer {
+	kept := *m
+	kept.ChecksPerMinute = numberAsItReads(m.ChecksPerMinute, EmailValidationMinMailChecksPerMinute, EmailValidationMaxMailChecksPerMinute)
+	kept.FirstRestHours = numberAsItReads(m.FirstRestHours, EmailValidationMinMailFirstRestHours, EmailValidationMaxMailFirstRestHours)
+	kept.LongestRestHours = numberAsItReads(m.LongestRestHours, m.FirstRestHoursOf(), EmailValidationMaxMailLongestRestHours)
+	kept.SecondTryHours = numberAsItReads(m.SecondTryHours, EmailValidationMinMailSecondTryHours, EmailValidationMaxMailSecondTryHours)
+	kept.AskAgainHours = numberAsItReads(m.AskAgainHours, EmailValidationMinMailAskAgainHours, EmailValidationMaxMailAskAgainHours)
+	kept.RefusalsInARow = numberAsItReads(m.RefusalsInARow, EmailValidationMinMailRefusalsInARow, EmailValidationMaxMailRefusalsInARow)
+	kept.ControlEvery = numberAsItReads(m.ControlEvery, EmailValidationMinMailControlEvery, EmailValidationMaxMailControlEvery)
+	return kept
+}
+
 // WebStopLimits are the two windows' limits of the Microsoft lane's stop in force.
 func (s *EmailValidationSettings) WebStopLimits() EmailValidationLaneLimits {
 	limits := EmailValidationLaneLimits{A: EmailValidationDefaultWebStopMax, B: EmailValidationDefaultWebStopOutlookMax}
@@ -435,6 +971,50 @@ func (s *EmailValidationSettings) WebStopLimits() EmailValidationLaneLimits {
 		limits.B = s.WebStopOutlookMax
 	}
 	return limits
+}
+
+// SpecialAnswerShaped says whether the error text of a temporary error has the shape of Microsoft's special
+// answer: it holds 4.5.3 and the words of the setting, whatever the case. The text alone decides this, not the
+// domain, the switch or the control: the words of a refusal inside it do not make it one.
+func (s *EmailValidationSettings) SpecialAnswerShaped(text string) bool {
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "4.5.3") && strings.Contains(lower, strings.ToLower(s.SpecialAnswerText()))
+}
+
+// EmailValidationMailRefusalMarkers are the words in the error text of a temporary error of Microsoft's mail
+// server that say the refusal is about US (our address, our server, our speed) and not about the mailbox: a
+// 5.7.x code, "blocked", the Outlook codes S3140 and S3150, RP-00x, "rate limit". Lower case; the text is
+// compared in lower case.
+var EmailValidationMailRefusalMarkers = []string{"5.7.", "blocked", "s3140", "s3150", "rp-00", "rate limit"}
+
+// EmailValidationRefusalMarkerIn is the first of the markers the text holds ("" when none): the text is not about
+// a mailbox. The special answer's own words are for the caller to rule out first (SpecialAnswerShaped).
+func EmailValidationRefusalMarkerIn(text string) string {
+	lower := strings.ToLower(text)
+	for _, marker := range EmailValidationMailRefusalMarkers {
+		if strings.Contains(lower, marker) {
+			return marker
+		}
+	}
+	return ""
+}
+
+// EmailValidationMailStopRefused is what the status says when a refusal text stopped the mail-server lane.
+const EmailValidationMailStopRefused = "Microsoft's mail server refused our check: it is not about the mailbox"
+
+// MailStopLimits are the limits of the mail-server lane's stop: 5 of the last 30 for every Microsoft domain
+// except outlook.com and 15 of the last 30 for outlook.com, as for the browser lane's defaults. They are
+// no setting yet; the rests that follow a stop are (first_rest_hours, longest_rest_hours, second_try_hours).
+func (s *EmailValidationSettings) MailStopLimits() EmailValidationLaneLimits {
+	return EmailValidationLaneLimits{A: EmailValidationDefaultWebStopMax, B: EmailValidationDefaultWebStopOutlookMax, Rests: s.MailRestsOf()}
+}
+
+// StopLimitsOf are the limits of the stop of a lane of the Microsoft checks.
+func (s *EmailValidationSettings) StopLimitsOf(lane string) EmailValidationLaneLimits {
+	if lane == EmailValidationLaneMicrosoftMail {
+		return s.MailStopLimits()
+	}
+	return s.WebStopLimits()
 }
 
 // ControlAddressOf is the known-good inbox in force: the setting, else the test address.
@@ -451,14 +1031,6 @@ func (s *EmailValidationSettings) ProviderName() string {
 		return EmailValidationProviderReacher
 	}
 	return s.Provider
-}
-
-// EffectivePacePerMinute is the pace in force.
-func (s *EmailValidationSettings) EffectivePacePerMinute() int {
-	if s.PacePerMinute <= 0 {
-		return EmailValidationDefaultPacePerMinute
-	}
-	return s.PacePerMinute
 }
 
 // EffectiveUnknownRetryMinutes is the wait before the retry in force.
@@ -479,10 +1051,11 @@ func (s *EmailValidationSettings) DisposableCheckOn() bool {
 	return s.DisposableCheck == nil || *s.DisposableCheck
 }
 
-// DailyCapacity is how many probes a day the pace allows: the most the dashboard can show as the
-// day's capacity. With a daily cap below it, the cap is the capacity.
+// DailyCapacity is how many probes a day the mail lane allows (MailLanePerMinuteOf, 1,440 minutes
+// of it): the most the dashboard can show as the day's capacity. With a daily cap below it, the cap
+// is the capacity.
 func (s *EmailValidationSettings) DailyCapacity() int {
-	capacity := s.EffectivePacePerMinute() * 24 * 60
+	capacity := s.MailLanePerMinuteOf() * 24 * 60
 	if s.DailyCap > 0 && s.DailyCap < capacity {
 		return s.DailyCap
 	}
@@ -583,6 +1156,10 @@ func (s *EmailValidationSettings) validateShape() error {
 	if s.PacePerMinute < 0 || s.PacePerMinute > EmailValidationMaxPacePerMinute {
 		return fmt.Errorf("pace per minute must be between 1 and %d", EmailValidationMaxPacePerMinute)
 	}
+	if s.MailLanePerMinute != 0 && (s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute) {
+		return fmt.Errorf("mail_lane_per_minute must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
+			EmailValidationMinMailLanePerMinute, EmailValidationMaxMailLanePerMinute, EmailValidationDefaultMailLanePerMinute)
+	}
 	if s.DailyCap < 0 || s.DailyCap > EmailValidationMaxDailyCap {
 		return fmt.Errorf("daily cap must be between 0 and %d", EmailValidationMaxDailyCap)
 	}
@@ -597,6 +1174,9 @@ func (s *EmailValidationSettings) validateShape() error {
 	}
 	if s.ControlAddress != "" && !strings.Contains(s.ControlAddress, "@") {
 		return fmt.Errorf("control address must be an email address")
+	}
+	if err := s.MicrosoftMailServer.validate(); err != nil {
+		return err
 	}
 	for group, stored := range s.Groups {
 		if stored == nil {
@@ -674,4 +1254,16 @@ func (s *EmailValidationSettings) Validate(passphrase string) error {
 		}
 	}
 	return nil
+}
+
+// EmailValidationHotmailControlDomain says whether a "safe" of the address is believed only while the made-up control at
+// hotmail.com is good and fresh. Reacher asks a random address itself and says "risky, catch-all" when the server takes it,
+// but its rules skip that for hotmail.com, hotmail.fr and hotmail.nl (core/src/rules.json, SkipCatchAll): when Microsoft
+// accepts everything for a while every dead mailbox there comes back "safe" and nobody notices.
+func EmailValidationHotmailControlDomain(email string) bool {
+	switch emailDomainOf(email) {
+	case "hotmail.com", "hotmail.fr", "hotmail.nl":
+		return true
+	}
+	return false
 }

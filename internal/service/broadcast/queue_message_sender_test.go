@@ -196,12 +196,17 @@ func TestQueueMessageSender_SendToRecipient(t *testing.T) {
 			},
 		}
 
-		// Expect enqueue call
+		// Expect enqueue call, and what the entry asks of the queue: the mark of the unchecked share
+		// (a broadcast has no category, so none is left out)
+		var queued []*domain.EmailQueueEntry
 		mockQueueRepo.EXPECT().Enqueue(
 			gomock.Any(),
 			"workspace-1",
 			gomock.Any(),
-		).Return(nil)
+		).DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry) error {
+			queued = entries
+			return nil
+		})
 
 		sender := NewQueueMessageSender(
 			mockQueueRepo,
@@ -231,6 +236,8 @@ func TestQueueMessageSender_SendToRecipient(t *testing.T) {
 		)
 
 		assert.NoError(t, err)
+		require.Len(t, queued, 1)
+		assert.True(t, queued[0].AskUncheckedFirst, "a broadcast asks the queue for the mark of the unchecked share")
 	})
 
 	t.Run("returns error on enqueue failure", func(t *testing.T) {
@@ -2352,4 +2359,62 @@ func TestQueueMessageSender_ListUnsubscribeHeaderFollowsExcludeUnsubscribed(t *t
 			})
 		}
 	})
+}
+
+// A broadcast that keeps the list's unsubscribed contacts is meant for them: its queued emails
+// say so (IgnoresOptOut), and the worker's last look at the list leaves them alone. A broadcast
+// that leaves them out does not say so, and its emails are looked at.
+func TestQueueMessageSender_IgnoresOptOutFollowsExcludeUnsubscribed(t *testing.T) {
+	emailSender := domain.NewEmailSender("sender@example.com", "Test Sender")
+	emailProvider := &domain.EmailProvider{
+		Kind:    domain.EmailProviderKindSMTP,
+		Senders: []domain.EmailSender{emailSender},
+	}
+	template := &domain.Template{
+		ID: "template-1",
+		Email: &domain.EmailTemplate{
+			SenderID:         emailSender.ID,
+			Subject:          "Notice",
+			VisualEditorTree: createQueueValidTestTree(createQueueTestTextBlock("txt1", "Hello")),
+		},
+	}
+	for _, tc := range []struct {
+		name                string
+		excludeUnsubscribed bool
+		want                bool
+	}{
+		{"excludes unsubscribed contacts: checked at send time", true, false},
+		{"includes unsubscribed contacts: not checked", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			sender := NewQueueMessageSender(
+				mocks.NewMockEmailQueueRepository(ctrl),
+				mocks.NewMockBroadcastRepository(ctrl),
+				mocks.NewMockMessageHistoryRepository(ctrl),
+				mocks.NewMockTemplateRepository(ctrl),
+				nil,
+				pkgmocks.NewMockLogger(ctrl),
+				nil,
+				"https://api.example.com",
+			).(*queueMessageSender)
+
+			entry, err := sender.buildQueueEntry(
+				context.Background(), "workspace-1", "integration-1", "", "https://api.example.com",
+				testTrackingDecision(true), nil, &domain.Broadcast{
+					ID:            "broadcast-1",
+					WorkspaceID:   "workspace-1",
+					Name:          "Notice",
+					Audience:      domain.AudienceSettings{List: "list-123", ExcludeUnsubscribed: tc.excludeUnsubscribed},
+					UTMParameters: &domain.UTMParameters{},
+				}, "msg-1", "user@example.com",
+				template, map[string]interface{}{}, emailProvider, "", "", "", &domain.Workspace{},
+			)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, entry.Payload.IgnoresOptOut)
+			assert.Equal(t, "list-123", entry.Payload.ListID)
+		})
+	}
 }

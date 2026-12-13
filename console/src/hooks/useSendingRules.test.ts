@@ -36,7 +36,8 @@ const serverDefaults = {
     }
   },
   bounce_stop_scope: 'all',
-  bounce_stop_skip_platforms: []
+  bounce_stop_skip_platforms: [],
+  night_pause: { mode: 'hours', from: '01:00', to: '08:00', time_zone: 'Australia/Brisbane' }
 }
 
 describe('DEFAULT_SENDING_RULES', () => {

@@ -116,6 +116,35 @@ SenderDomain:
       type: string
       enum: [delivery_events, message_history]
       description: "Where the day's deferrals and block codes are read from when the warm-up judges it. `delivery_events` (also when absent): the workspace's own delivery events, which the providers' webhooks and `messages.ingestDeliveryEvents` fill, whichever provider sent. `message_history`: our own failed sends; a person chooses it, for they show no provider's deferrals. A day with sends and not one delivery event is held: no news is not a clean day."
+    provider_shares:
+      type: object
+      description: |
+        The domain's own share of its day, per destination group, in percent: the most of the day's sends one receiving provider may take
+        while the domain's warm-up is on. Each 0 to 100, known groups only; a group it does not name takes the integration's own ratio —
+        its per-destination limit over the window's total, when its throttle is enabled, valid and per destination, otherwise no limit.
+        `null` (the same as an empty object) is every group taking the integration's ratio, except the one with the largest limit there, which has none; 100 is no limit and 0 is nothing. The share is
+        counted once across every integration the domain sends from, beside the domain's own day and pacing window; a slowdown still
+        applies on top. Domains that are not warming are not held to it.
+      additionalProperties:
+        type: integer
+        minimum: 0
+        maximum: 100
+      example:
+        microsoft: 40
+    unchecked_share_pct:
+      type: integer
+      nullable: true
+      minimum: 0
+      maximum: 100
+      description: |
+        The domain's own share of its day for first emails to people without a good mailbox check, in percent; `null` is the default, 5.
+        It holds every sender domain, warming or not, and is counted once across every integration the domain sends from. The day is the
+        domain's limit of today (the day of a domain with no record, no daily limit, is what it sent in the last 24 hours); the share
+        is floor(share of the day), at least 1, unless it is 0. A domain in warm-up also spreads it over its 15-minute windows:
+        ceil(share of the window). 100 is no limit and 0 is nothing. What counts: a first email (nothing of ours was ever delivered to the
+        address) to somebody whose `email_check_status` is not `valid`, or is `valid` with a reason that says the server accepts every
+        address; flows of a category left out (`unchecked_share_skip_categories`) never count.
+      example: 5
     bounce_stop_enabled:
       type: boolean
       nullable: true
@@ -178,6 +207,31 @@ SenderDomainUse:
       items:
         type: string
 
+SenderProviderLimit:
+  type: object
+  description: One destination group's limit on a warming domain's day.
+  required: [group, share_pct, source, day_limit, sent_24h]
+  properties:
+    group:
+      type: string
+      enum: [gmail, microsoft, yahoo, apple, other]
+    share_pct:
+      type: number
+      description: "The share of the domain's day the group may take, in percent: the domain's own (`provider_shares`) or the integration's ratio of the group's limit to the window's total. The group with the largest limit on the integration has no share of its own and isn't listed: it fills the room the others leave. When no share is the domain's own and several integrations send from the domain, the lowest of their ratios."
+      example: 40
+    source:
+      type: string
+      enum: [domain, integration]
+      description: "`domain` when the domain's `provider_shares` names the group, `integration` when the share is the integration's ratio."
+    day_limit:
+      type: integer
+      description: "What the share comes to today: floor(`todays_cap` * share), at least 1 unless the share is 0."
+      example: 192
+    sent_24h:
+      type: integer
+      nullable: true
+      description: "What the domain sent to the group in the last 24 hours, read as the sender's restart reads it (message_history, one query for all the domains). Null when that read failed."
+
 SenderDomainPool:
   type: object
   description: A broadcast still to send, or an automation not deleted, whose sender pool has a sender on the domain.
@@ -190,12 +244,36 @@ SenderDomainPool:
     name:
       type: string
 
+SenderUncheckedShare:
+  type: object
+  description: A domain's share of its day for first emails to people without a good mailbox check, warming or not.
+  required: [share_pct, source, day_limit, sent_24h, waiting]
+  properties:
+    share_pct:
+      type: integer
+      description: "The share in percent: the domain's own (`unchecked_share_pct`) or the default, 5."
+      example: 5
+    source:
+      type: string
+      enum: [domain, default]
+      description: "`domain` when the domain's `unchecked_share_pct` is set, `default` when it is null."
+    day_limit:
+      type: integer
+      description: "What the share comes to today: floor(share of the day), at least 1 unless the share is 0. The day is `todays_cap` for a domain with a record; for a domain with none it is what the domain sent in the last 24 hours."
+      example: 24
+    sent_24h:
+      type: integer
+      description: First emails to people without a good check the domain sent in the last 24 hours.
+    waiting:
+      type: integer
+      description: How many waiting emails of the domain carry the mark, and so wait for the share.
+
 SenderDomainView:
   description: A record as the Sender domains page reads it.
   allOf:
     - $ref: '#/SenderDomain'
     - type: object
-      required: [has_record, integrations, pools, last_24h]
+      required: [has_record, integrations, pools, last_24h, provider_limits]
       properties:
         has_record:
           type: boolean
@@ -224,13 +302,23 @@ SenderDomainView:
           description: "The cap the domain is held to today: the exact warm-up limit rounded to the whole email while the warm-up is on, `daily_cap` otherwise."
         tomorrows_cap_if_clean:
           type: integer
-          description: "The limit tomorrow would have if today is judged clean and used: the day's limit grown by the next day's step. The same as today's while the warm-up is off."
+          description: "The limit tomorrow would have if today is judged clean and used: the day's limit grown by the next day's step. The same as today's while the warm-up is off, and while it is held by hand (`warmup_hold`)."
+        tomorrows_cap_without_hold:
+          type: integer
+          description: "Only while the warm-up is held by hand (`warmup_hold`): the limit a clean, used day would have brought without the hold."
         tomorrows_cap_if_bad:
           type: integer
           description: "The limit a bad day would leave: cut by `warmup_bad_day_cut_pct`, never below the start limit. The same as today's while the warm-up is off."
         next_growth_pct:
           type: number
           description: "The growth, in percent, the next day's step of the scale adds. Answered while the warm-up is on."
+        unchecked_share:
+          $ref: '#/SenderUncheckedShare'
+        provider_limits:
+          type: array
+          description: "For a domain whose warm-up is on: the destination groups with a limit on its day (a share under 100), in the order gmail, microsoft, yahoo, apple, other. Empty for every other domain."
+          items:
+            $ref: '#/SenderProviderLimit'
         hard_bounce_rate_today:
           type: number
           description: "The share, in percent, the 5% stop counts of the current sending day: of the messages it counts (`bounce_stop_today.sent`), not of all the day's messages. Absent on a day the stop counts no sends of."
@@ -307,6 +395,10 @@ SenderDomainView:
           type: string
           description: "The same in plain words."
           example: "About 480 a day today, held by the domain's limit"
+        pace_per_day:
+          type: integer
+          description: "About how many emails the domain sends in a day: the number `binding_limit_text` names. 0 while it sends nothing; absent when no limit holds it."
+          example: 480
         state_resumes_at:
           type: string
           format: date-time
@@ -458,6 +550,23 @@ UpdateSenderDomainRequest:
     feedback_source:
       type: string
       enum: [delivery_events, message_history]
+    provider_shares:
+      type: object
+      nullable: true
+      additionalProperties:
+        type: integer
+        minimum: 0
+        maximum: 100
+      description: "The domain's own shares of its day per destination group. Left out, nothing changes; `null` (or an empty object) takes every group back to the integration's own ratio; an object names the shares. Known groups only (`gmail`, `microsoft`, `yahoo`, `apple`, `other`), each 0 to 100."
+      example:
+        microsoft: 40
+    unchecked_share_pct:
+      type: integer
+      nullable: true
+      minimum: 0
+      maximum: 100
+      description: "The domain's own share of its day for first emails to people without a good mailbox check, in percent. Left out, nothing changes; `null` takes the default, 5; a number from 0 to 100 is the domain's own."
+      example: 5
     bounce_stop_enabled:
       type: boolean
       description: "`true` or `false`: the domain's own word on the 5% stop. Switching it off for a domain the stop applied to (true, or null under a workspace that stops all) needs `bounce_stop_reason`."
