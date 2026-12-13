@@ -49,24 +49,35 @@ type realDay struct {
 	// alsoQueue are more emails to queue with those of the hour
 	alsoQueue func(now time.Time) []*domain.EmailQueueEntry
 
+	// what a worker is built from, so that a restart can build a second one on the same
+	// database and the same clock
+	workspaceRepo *mocks.MockWorkspaceRepository
+	email         *mocks.MockEmailServiceInterface
+	log           logger.Logger
+
 	mu   sync.Mutex
 	at   time.Time
 	sent map[string]time.Time // when each address was sent to
 }
 
-func (d *realDay) now() time.Time { d.mu.Lock(); defer d.mu.Unlock(); return d.at }
+// startWorker builds a worker on the day's database, clock and recorder, and makes it the day's
+// worker. Calling it again is a restart of the process: nothing but the database is kept.
+func (d *realDay) startWorker(batch int) {
+	cfg := queue.DefaultWorkerConfig()
+	cfg.BatchSize = batch
+	d.worker = queue.NewEmailQueueWorker(d.queue, d.workspaceRepo, d.email, repository.NewMessageHistoryRepository(d.workspaceRepo), cfg, d.log)
+	d.worker.SetSenderDomainRepo(d.domains)
+	d.worker.SetNightPauseRepo(d.night)
+	d.worker.RunOnClock(d.now, d.pass)
+}
 
-func (d *realDay) pass(wait time.Duration) { d.mu.Lock(); defer d.mu.Unlock(); d.at = d.at.Add(wait) }
-
-// newRealDay is a workspace with Kanga's kinds of campaigns on a database v57 migrated: the flows are
-// made first and the migration run after, so the rows of night_pauses are the migration's own.
-func newRealDay(t *testing.T, start time.Time) *realDay {
+// realDayDatabase is a throwaway database with the workspace schema, dropped with the test.
+func realDayDatabase(t *testing.T) *sql.DB {
 	t.Helper()
 	dsn := os.Getenv("NOTIFUSE_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("NOTIFUSE_TEST_PG_DSN is not set; skipping the real-PostgreSQL check")
 	}
-	ctx := context.Background()
 	admin, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
@@ -84,6 +95,19 @@ func newRealDay(t *testing.T, start time.Time) *realDay {
 		_, _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)")
 	})
 	require.NoError(t, database.InitializeWorkspaceDatabase(db))
+	return db
+}
+
+func (d *realDay) now() time.Time { d.mu.Lock(); defer d.mu.Unlock(); return d.at }
+
+func (d *realDay) pass(wait time.Duration) { d.mu.Lock(); defer d.mu.Unlock(); d.at = d.at.Add(wait) }
+
+// newRealDay is a workspace with Kanga's kinds of campaigns on a database v57 migrated: the flows are
+// made first and the migration run after, so the rows of night_pauses are the migration's own.
+func newRealDay(t *testing.T, start time.Time) *realDay {
+	t.Helper()
+	ctx := context.Background()
+	db := realDayDatabase(t)
 
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -101,7 +125,7 @@ func newRealDay(t *testing.T, start time.Time) *realDay {
 		require.NoError(t, flows.Create(ctx, "ws-1", &domain.Automation{ID: id, WorkspaceID: "ws-1", Name: id, Status: domain.AutomationStatusDraft, Category: category,
 			Trigger: &domain.TimelineTriggerConfig{EventKind: "contact.created", Frequency: domain.TriggerFrequencyOnce}, Nodes: []*domain.AutomationNode{}}))
 	}
-	_, err = db.Exec(`DELETE FROM night_pauses`)
+	_, err := db.Exec(`DELETE FROM night_pauses`)
 	require.NoError(t, err)
 	require.NoError(t, (&migrations.V57Migration{}).UpdateWorkspace(ctx, &config.Config{}, d.workspace, db))
 
@@ -117,6 +141,7 @@ func newRealDay(t *testing.T, start time.Time) *realDay {
 	d.queue = repository.NewEmailQueueRepository(workspaceRepo)
 	d.night = repository.NewNightPauseRepository(workspaceRepo)
 	email := mocks.NewMockEmailServiceInterface(ctrl)
+	d.workspaceRepo, d.email, d.log = workspaceRepo, email, log
 	email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).DoAndReturn(func(_ context.Context, request domain.SendEmailProviderRequest, _ bool) error {
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -127,12 +152,7 @@ func newRealDay(t *testing.T, start time.Time) *realDay {
 		}
 		return nil
 	}).AnyTimes()
-	cfg := queue.DefaultWorkerConfig()
-	cfg.BatchSize = 10 // fewer than a night holds: held emails that filled the batch would stop the rest
-	d.worker = queue.NewEmailQueueWorker(d.queue, workspaceRepo, email, repository.NewMessageHistoryRepository(workspaceRepo), cfg, log)
-	d.worker.SetSenderDomainRepo(domains)
-	d.worker.SetNightPauseRepo(d.night)
-	d.worker.RunOnClock(d.now, d.pass)
+	d.startWorker(10) // fewer than a night holds: held emails that filled the batch would stop the rest
 	return d
 }
 

@@ -69,6 +69,10 @@ type Result struct {
 	ReacherVersion string
 	// VerifMethod is the method the probe says it used ("Smtp", "Headless", "Skipped" or empty).
 	VerifMethod string
+	// ErrorText is what the mail server said in the error of the SMTP exchange (smtp.error.message) when it
+	// said one, "" otherwise: Microsoft's temporary errors come with their text. It is the server's own words:
+	// callers read it, and must never log it or store it next to an address.
+	ErrorText string
 	// ProberTrouble says the PROBE could not judge the mailbox: its own browser crashed
 	// (ProberTroubleHeadless) or it could not reach the mailbox's server (ProberTroubleNoConnect).
 	// Such an answer is never a verdict in any group.
@@ -424,6 +428,25 @@ type smtpBlock struct {
 	Error        json.RawMessage `json:"error"`
 }
 
+// errorTextOf is the message of an smtp.error: {"type": "...", "message": "..."} as Reacher gives it, or the
+// text itself when the reply holds one; "" when there is none.
+func errorTextOf(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var object struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &object) == nil && object.Message != "" {
+		return strings.TrimSpace(object.Message)
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return strings.TrimSpace(text)
+	}
+	return ""
+}
+
 // ParseResult maps Reacher's JSON reply to a Result, told which verification method the request
 // chose for this address ("Smtp" or "Headless"): an answer that says it used a method that was
 // not chosen is ErrUnexpectedMethod - never a verdict, and a fault the caller must stop for.
@@ -494,6 +517,7 @@ func ParseResult(data []byte, chosenMethod string) (Result, error) {
 	if smtp.IsDisabled {
 		result.SubReasons = append(result.SubReasons, SubDisabled)
 	}
+	result.ErrorText = errorTextOf(smtp.Error)
 	if len(smtp.Error) > 0 && string(smtp.Error) != "null" {
 		result.SubReasons = append(result.SubReasons, SubSMTPError)
 	} else if a.MX.AcceptsMail && result.SMTPAttempted && !smtp.CanConnect {

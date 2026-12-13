@@ -17,7 +17,7 @@ import { useValidationTotals } from './checkHooks'
 import { SEGMENT } from './job/feedLook'
 import { BrakesNotice } from './job/Brakes'
 import { MicrosoftRestartedLine } from './job/MicrosoftStop'
-import { useLaneWhy } from './job/microsoftLane'
+import { useLaneResumes, useLaneWhy } from './job/microsoftLane'
 import { laneStopped, rejectLines } from './job/jobPage'
 import { useReasonLabel } from './job/reasons'
 import { useValidatorStatus } from './hooks'
@@ -124,6 +124,7 @@ function ValidatorCard({
 function StatusHolds({ status, timezone }: { status: EmailValidationStatusBlock; timezone: string }) {
   const { t } = useLingui()
   const laneWhy = useLaneWhy()
+  const laneResumes = useLaneResumes()
   const restartedLine = useRef<HTMLParagraphElement>(null)
   const lane = status.microsoft_lane
   const stopped = laneStopped(lane)
@@ -136,7 +137,7 @@ function StatusHolds({ status, timezone }: { status: EmailValidationStatusBlock;
         <Notice tone="warn" title={t`The Microsoft checks stopped`} data-testid="status-microsoft-stopped">
           <p className="!m-0">{laneWhy(lane, timezone)}</p>
           <p className="!m-0 mt-1">
-            {t`Nobody is lost or rejected because of this.`} {t`The checks stay stopped until a workspace owner starts them again.`}{' '}
+            {t`Nobody is lost or rejected because of this.`} {laneResumes(lane, timezone, (status.paused_groups ?? []).includes('microsoft'))}{' '}
             {t`The button is on the page of an import or a check that waits for them.`}
           </p>
         </Notice>

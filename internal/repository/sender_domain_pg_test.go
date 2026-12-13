@@ -146,7 +146,7 @@ func TestSenderDomainReadsOfMessageHistoryAgreeOnTheDomainOfAQuotedAddress(t *te
 
 	times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"quoted.example.com"}, now.Add(-24*time.Hour))
 	require.NoError(t, err)
-	assert.Len(t, times["quoted.example.com"], 2, "the restart counts what the page counts, and what the worker charged")
+	assert.Len(t, times["quoted.example.com"][domain.DestinationGroupOther], 2, "the restart counts what the page counts, and what the worker charged")
 }
 
 // What the day's seed counts after a restart: the places the throttle held, which are the
@@ -174,9 +174,13 @@ func TestSenderDomainSendTimesSinceCountsTheQueuesMessagesOnly(t *testing.T) {
 	times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"mail.example.com", " Other.Example.org "}, since)
 
 	require.NoError(t, err)
-	require.Len(t, times["mail.example.com"], 3, "the three queue messages of the day")
-	assert.True(t, sortedAscending(times["mail.example.com"]), "oldest first")
-	require.Len(t, times["other.example.org"], 1)
+	// Every message went to the same recipient, so one group, the group the day's sends
+	// are grouped by.
+	require.Len(t, times["mail.example.com"], 1, "one group: the messages' own group is the reading DestinationGroupOf makes")
+	day := times["mail.example.com"][domain.DestinationGroupOther]
+	require.Len(t, day, 3, "the three queue messages of the day")
+	assert.True(t, sortedAscending(day), "oldest first")
+	require.Len(t, times["other.example.org"][domain.DestinationGroupOther], 1)
 
 	// The page, by contrast, counts every email of the domain that went out, whatever sent it: the
 	// one that failed is not among them.
@@ -399,7 +403,8 @@ func TestSenderDomainSendTimesSinceCountsAReSentMessageOnItsReSendDay(t *testing
 	counted := func() int {
 		times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"mail.example.com"}, since)
 		require.NoError(t, err)
-		return len(times["mail.example.com"])
+		day := times["mail.example.com"][domain.DestinationGroupOther]
+		return len(day)
 	}
 
 	// Failed three days ago: not on today's day
@@ -420,4 +425,43 @@ func TestSenderDomainSendTimesSinceCountsAReSentMessageOnItsReSendDay(t *testing
 	assert.Equal(t, 3, counted(), "marked as sent again, it is on the day of the mark")
 	write("marked", now.Add(-20*time.Second), "")
 	assert.Equal(t, 3, counted(), "and the write after the send does not count it twice or move it out of the day")
+}
+
+// The provider shares of a record: a write that names them stores the object and the read
+// answers it, a write that names null stores NULL and the read answers none, and a write
+// that leaves the field out keeps whatever is there. One domain, three writes, one read
+// after each.
+func TestSenderDomainPatchOfProviderShares(t *testing.T) {
+	repo, db := newSenderDomainPG(t)
+	ctx := context.Background()
+	_, err := db.Exec(`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by) VALUES ('warm.example.com', 480, NOW(), 'migration')`)
+	require.NoError(t, err)
+
+	named := domain.UpdateSenderDomainRequest{Domain: "warm.example.com"}
+	named.ProviderShares = domain.SettableProviderShares{Named: true,
+		Shares: map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 40, domain.DestinationGroupGmail: 0}}
+	_, after, _, err := repo.Patch(ctx, senderDomainPGWorkspace, &named, domain.DefaultCancelOnReleaseRule(), time.Now().UTC(), "user-1")
+	require.NoError(t, err)
+	require.NotNil(t, after)
+	assert.Equal(t, map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 40, domain.DestinationGroupGmail: 0}, after.ProviderShares,
+		"the object named is stored, 0 like any other share")
+	var stored []byte
+	require.NoError(t, db.QueryRow(`SELECT provider_shares FROM sender_domains WHERE domain = 'warm.example.com'`).Scan(&stored))
+	assert.JSONEq(t, `{"microsoft": 40, "gmail": 0}`, string(stored), "stored as the object, group names as keys")
+
+	reset := domain.UpdateSenderDomainRequest{Domain: "warm.example.com"}
+	reset.ProviderShares = domain.SettableProviderShares{Named: true}
+	_, after, _, err = repo.Patch(ctx, senderDomainPGWorkspace, &reset, domain.DefaultCancelOnReleaseRule(), time.Now().UTC(), "user-1")
+	require.NoError(t, err)
+	require.NotNil(t, after)
+	assert.Nil(t, after.ProviderShares, "null is stored: every group takes the integration's own ratio again")
+	require.NoError(t, db.QueryRow(`SELECT provider_shares FROM sender_domains WHERE domain = 'warm.example.com'`).Scan(&stored))
+	assert.Nil(t, stored, "the column itself is NULL")
+
+	cap976 := 976
+	absent := domain.UpdateSenderDomainRequest{Domain: "warm.example.com", DailyCap: &cap976}
+	_, after, _, err = repo.Patch(ctx, senderDomainPGWorkspace, &absent, domain.DefaultCancelOnReleaseRule(), time.Now().UTC(), "user-1")
+	require.NoError(t, err)
+	require.NotNil(t, after)
+	assert.Nil(t, after.ProviderShares, "a field left out changes nothing")
 }

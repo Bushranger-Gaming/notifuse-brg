@@ -116,6 +116,16 @@ type SenderDomain struct {
 	// DailyCap is the most emails the domain may send in any sliding
 	// SenderDomainCapWindow. Zero stops its mail until the cap is raised.
 	DailyCap int `json:"daily_cap"`
+	// ProviderShares is the domain's own share of its day, per destination group, in
+	// percent: the most of the day's sends one receiving provider may take while the
+	// domain's warm-up is on. Each 0 to 100, known groups only; a group it does not
+	// name takes the integration's own ratio — its per-destination limit over the
+	// window's total, when its throttle is enabled, valid and per destination; otherwise
+	// no limit. NULL (nil), the same as an empty object, is every group taking the
+	// integration's ratio; 100 is no limit and 0 is nothing. The share is one number for
+	// the domain, counted once across every integration it sends from; a slowdown still
+	// applies on top. Domains that are not warming are not held to it.
+	ProviderShares map[DestinationGroup]int `json:"provider_shares,omitempty"`
 	// WarmupDay is which day of the ramp the domain is on, from 1.
 	WarmupDay *int `json:"warmup_day,omitempty"`
 	// WarmupStatus is one of SenderWarmupStatuses.
@@ -254,6 +264,30 @@ type SenderDomainStats struct {
 	Bounced   int `json:"bounced"`
 }
 
+// Where a provider limit's share comes from (SenderProviderLimit.Source).
+const (
+	ProviderLimitSourceDomain      = "domain"
+	ProviderLimitSourceIntegration = "integration"
+)
+
+// SenderProviderLimit is one destination group's limit on a warming domain's day, as the
+// Sender domains page reads it: the share of the day the group may take, whose it is, what
+// that comes to today and what the group has taken in the last 24 hours.
+type SenderProviderLimit struct {
+	Group DestinationGroup `json:"group"`
+	// SharePct is the share of the day in percent: the domain's own (provider_shares) or the
+	// integration's ratio of the group's limit to the window's total. With several
+	// integrations that send from the domain, the lowest of their ratios.
+	SharePct float64 `json:"share_pct"`
+	// Source is ProviderLimitSourceDomain or ProviderLimitSourceIntegration.
+	Source string `json:"source"`
+	// DayLimit is floor(today's cap * share), at least 1 unless the share is 0.
+	DayLimit int `json:"day_limit"`
+	// Sent24h is what the domain sent to the group in the last 24 hours, read as the
+	// restart's seed reads it; null when that read failed.
+	Sent24h *int `json:"sent_24h"`
+}
+
 // SenderDomainUse names one place a domain is sent from: the integration and the sender
 // addresses of it that sit on the domain.
 type SenderDomainUse struct {
@@ -322,6 +356,10 @@ type SenderDomainView struct {
 	// NextGrowthPct is the growth, in percent, the next day's step of the scale adds; it is
 	// answered while the warm-up is on.
 	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`
+	// ProviderLimits is, for a domain whose warm-up is on, the destination groups with a limit
+	// on its day, in the order of DestinationGroups; a group with no limit (a share of 100, or
+	// none the domain or its integrations name) is left out. Empty for every other domain.
+	ProviderLimits []SenderProviderLimit `json:"provider_limits"`
 	// NightPause is this domain's own night pause setting as every answer carries it
 	// (mode, from, to; "follow" when the domain has no row of its own); nil means the
 	// answer cannot read the table.
@@ -437,6 +475,37 @@ func (r *SenderDomain) WarmupOn() bool {
 	return false
 }
 
+// SettableProviderShares is the provider_shares field of senderDomains.update: it tells a
+// request that leaves the field out (nothing changes) from one that names it — null, back
+// to the integration's own ratio for every group, or an object naming shares. Only its
+// UnmarshalJSON can tell the two apart: a field that is not in the body is never unmarshalled.
+type SettableProviderShares struct {
+	// Named says the field was in the request at all.
+	Named bool
+	// Shares is the object named: nil for null, and a group-to-percent map for an
+	// object (an empty one names no group, the same as null).
+	Shares map[DestinationGroup]int
+}
+
+// UnmarshalJSON reads the field as the request carries it: "null" is named-and-nil, an
+// object is named-and-mapped, and a body without the field never calls this at all.
+func (s *SettableProviderShares) UnmarshalJSON(data []byte) error {
+	s.Named = true
+	if string(data) == "null" {
+		s.Shares = nil
+		return nil
+	}
+	var shares map[string]int
+	if err := json.Unmarshal(data, &shares); err != nil {
+		return fmt.Errorf("provider_shares: %w", err)
+	}
+	s.Shares = make(map[DestinationGroup]int, len(shares))
+	for group, pct := range shares {
+		s.Shares[DestinationGroup(group)] = pct
+	}
+	return nil
+}
+
 // UpdateSenderDomainRequest writes one sender domain's editable fields. A field left out
 // is left as it is; the blocklist fields and vendor_info are written only by an API key
 // (the blocklist check and the sync), never from the console.
@@ -456,15 +525,20 @@ type UpdateSenderDomainRequest struct {
 	// the bounce stop's. Every one is a person's to write. Switching the warm-up on starts at
 	// day 1 and the start limit unless the request gives BOTH WarmupDay and WarmupCap, which
 	// is how the live day and limit are taken over at the switch (an API key or a person).
-	WarmupEnabled          *bool        `json:"warmup_enabled,omitempty"`
-	WarmupStartCap         *int         `json:"warmup_start_cap,omitempty"`
-	WarmupSteps            []WarmupStep `json:"warmup_steps,omitempty"`
-	WarmupBadDayCutPct     *float64     `json:"warmup_bad_day_cut_pct,omitempty"`
-	WarmupMinUsePct        *float64     `json:"warmup_min_use_pct,omitempty"`
-	WarmupCap              *float64     `json:"warmup_cap,omitempty"`
-	FeedbackSource         *string      `json:"feedback_source,omitempty"`
-	BounceStopEnabled      *bool        `json:"bounce_stop_enabled,omitempty"`
-	BounceStopThresholdPct *float64     `json:"bounce_stop_threshold_pct,omitempty"`
+	WarmupEnabled      *bool        `json:"warmup_enabled,omitempty"`
+	WarmupStartCap     *int         `json:"warmup_start_cap,omitempty"`
+	WarmupSteps        []WarmupStep `json:"warmup_steps,omitempty"`
+	WarmupBadDayCutPct *float64     `json:"warmup_bad_day_cut_pct,omitempty"`
+	WarmupMinUsePct    *float64     `json:"warmup_min_use_pct,omitempty"`
+	WarmupCap          *float64     `json:"warmup_cap,omitempty"`
+	FeedbackSource     *string      `json:"feedback_source,omitempty"`
+
+	// ProviderShares writes the domain's own shares of its day per destination group
+	// (SettableProviderShares): left out, nothing changes; null or an empty object,
+	// back to the integration's own ratio for every group; an object, the shares named.
+	ProviderShares         SettableProviderShares `json:"provider_shares,omitempty"`
+	BounceStopEnabled      *bool                  `json:"bounce_stop_enabled,omitempty"`
+	BounceStopThresholdPct *float64               `json:"bounce_stop_threshold_pct,omitempty"`
 	// BounceStopReason says why the stop is switched off for a domain it applied to: required
 	// then (at least MinBounceStopReason characters after trimming, at most
 	// MaxSenderDomainReason), kept on the record with who and when;
@@ -569,6 +643,16 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.FeedbackSource != nil && !knownSenderFeedbackSource(*r.FeedbackSource) {
 		return fmt.Errorf("feedback_source must be one of %s", strings.Join(SenderFeedbackSources, ", "))
 	}
+	if r.ProviderShares.Named {
+		for group, pct := range r.ProviderShares.Shares {
+			if !group.IsValid() {
+				return fmt.Errorf("provider_shares names an unknown group %q: use gmail, microsoft, yahoo, apple or other", group)
+			}
+			if pct < 0 || pct > 100 {
+				return fmt.Errorf("provider_shares for %s must be between 0 and 100", group)
+			}
+		}
+	}
 	if r.WarmupStatus != nil && !knownSenderWarmupStatus(*r.WarmupStatus) {
 		return fmt.Errorf("warmup_status must be one of %s", strings.Join(SenderWarmupStatuses, ", "))
 	}
@@ -638,6 +722,7 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.WarmupMinUsePct = existing.WarmupMinUsePct
 		record.WarmupCap = existing.WarmupCap
 		record.FeedbackSource = existing.FeedbackSource
+		record.ProviderShares = existing.ProviderShares
 		record.BounceStopEnabled = existing.BounceStopEnabled
 		record.BounceStopReason = existing.BounceStopReason
 		record.BounceStopChangedBy = existing.BounceStopChangedBy
@@ -687,6 +772,11 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	}
 	if r.FeedbackSource != nil {
 		record.FeedbackSource = r.FeedbackSource
+	}
+	if r.ProviderShares.Named {
+		// Nil is null: back to the integration's own ratio for every group. An empty
+		// object says the same thing, and is stored as the empty object.
+		record.ProviderShares = r.ProviderShares.Shares
 	}
 	if r.BounceStopEnabled != nil {
 		value := *r.BounceStopEnabled
@@ -962,10 +1052,13 @@ type SenderDomainRepository interface {
 	// that has a sender pool, with the ids of the senders in it.
 	PoolUsers(ctx context.Context, workspaceID string) ([]SenderPoolUser, error)
 	// SendTimesSince returns, for each of the domains given, when its messages were sent
-	// from the given moment on, oldest first, read from message_history by the From address.
-	// It is what the destination throttle starts a domain's day from after a restart: its
-	// history is kept in memory, and a day is longer than a process lives.
-	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error)
+	// from the given moment on, oldest first, read from message_history by the From
+	// address, with the destination group each message's recipient belongs to (the
+	// reading DestinationGroupOf makes, pinned to it): the day's sends are one number for
+	// the domain, and a provider limit holds a share of them per group. It is what the
+	// destination throttle starts a domain's day and its pairs' days from after a
+	// restart: its history is kept in memory, and a day is longer than a process lives.
+	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]map[DestinationGroup][]time.Time, error)
 	// SendCountsSince is SendTimesSince as counts, not rows: how many messages each of the
 	// domains given sent from the given moment on, by the same reading (the queue's messages,
 	// by the domain of the From address), one number for each domain that sent any, a COUNT

@@ -94,6 +94,8 @@ type evImporter struct {
 	imported []evImported
 	failures map[string]string
 	err      error
+	// contacts, when set, is the database the imported people become contacts in, as the real import does.
+	contacts *sql.DB
 }
 
 func (i *evImporter) ImportVerified(_ context.Context, _ *sql.Tx, _ string, rows []service.VerifiedRow, listIDs []string, _ bool, _ time.Time) (*service.VerifiedImportOutcome, error) {
@@ -107,6 +109,11 @@ func (i *evImporter) ImportVerified(_ context.Context, _ *sql.Tx, _ string, rows
 		if reason, bad := i.failures[row.Contact.Email]; bad {
 			outcome.Failed[row.Contact.Email] = reason
 			continue
+		}
+		if i.contacts != nil {
+			if _, err := i.contacts.Exec(`INSERT INTO contacts (email) VALUES ($1) ON CONFLICT (email) DO NOTHING`, row.Contact.Email); err != nil {
+				return nil, err
+			}
 		}
 		i.imported = append(i.imported, evImported{row: row, lists: listIDs})
 	}
@@ -214,6 +221,49 @@ type evProbe struct {
 	// kind, when set, answers for a request the way its return value names ("msnoanswer": cut by
 	// Cloudflare, "mspage": a page the checker does not know); "" leaves the address's own answer.
 	kind func(email string) string
+	// madeUp is how Microsoft's mail server answers the made-up control address (20 random letters and digits
+	// at outlook.com): "refused" (the default: invalid, no text), "skipped" (invalid, but no mailbox was asked), "special", "safe", "risky", "unknown" (no
+	// text), "blocked" (unknown, a 5.7.1 refusal text), "421" (unknown, a plain 421), "timeout" (cut by Cloudflare) or
+	// "fault" (HTTP 500).
+	madeUp string
+	// allFault: the checker is down, every check answers HTTP 500 (the control inbox's too).
+	allFault bool
+	// allCut: the checker hangs, every check is cut by Cloudflare (the control inbox's too).
+	allCut bool
+	// mailError is the error text of an address named mmerr*: what Microsoft's server said in its temporary error.
+	mailError func(local string) string
+}
+
+// msAnswer is one of the real answers of Microsoft's mail server (13 Dec 2026, only the address masked),
+// read from testdata/ms-answers: refused, risky, safe, special.
+func msAnswer(t *testing.T, name string, mutate func(map[string]any)) []byte {
+	t.Helper()
+	data, err := os.ReadFile("testdata/ms-answers/" + name + ".json")
+	require.NoError(t, err)
+	if mutate == nil {
+		return data
+	}
+	var v map[string]any
+	require.NoError(t, json.Unmarshal(data, &v))
+	mutate(v)
+	out, err := json.Marshal(v)
+	require.NoError(t, err)
+	return out
+}
+
+// evMadeUp says whether the address is a made-up control of Microsoft's special answer: 20 random letters and
+// digits, starting with a letter, at outlook.com.
+func evMadeUp(email string) bool {
+	local, host, ok := strings.Cut(email, "@")
+	if !ok || host != "outlook.com" || len(local) != 20 || local[0] < 'a' || local[0] > 'z' {
+		return false
+	}
+	for _, c := range local {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 type evAsk struct {
@@ -256,6 +306,7 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		v["smtp"].(map[string]any)["can_connect_smtp"] = true
 	})
 	unknown := evReply(t, "unknown", func(v map[string]any) { v["smtp"].(map[string]any)["can_connect_smtp"] = true })
+	msSafe, msRisky, msRefused, msSpecial := msAnswer(t, "safe", nil), msAnswer(t, "risky", nil), msAnswer(t, "refused", nil), msAnswer(t, "special", nil)
 
 	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {
@@ -281,7 +332,16 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		p.asked = append(p.asked, evAsk{email: body.To, at: p.clock(), lane: r.Header.Get("X-Probe-Lane"),
 			hotmail: body.HotmailB2CVerifMethod, yahoo: body.YahooVerifMethod})
 		p.headers = r.Header.Clone()
+		allFault, allCut := p.allFault, p.allCut
 		p.mu.Unlock()
+		if allCut {
+			w.WriteHeader(524)
+			return
+		}
+		if allFault {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		if p.delay > 0 {
 			time.Sleep(p.delay)
 		}
@@ -295,7 +355,59 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 				local = override
 			}
 		}
+		madeUp := ""
+		if evMadeUp(body.To) {
+			p.mu.Lock()
+			if madeUp = p.madeUp; madeUp == "" {
+				madeUp = "refused"
+			}
+			p.mu.Unlock()
+		}
 		switch {
+		case madeUp == "special":
+			_, _ = w.Write(msSpecial)
+		case madeUp == "safe":
+			_, _ = w.Write(msSafe)
+		case madeUp == "risky":
+			_, _ = w.Write(msRisky)
+		case madeUp == "unknown":
+			_, _ = w.Write(unknown)
+		case madeUp == "skipped":
+			_, _ = w.Write(invalidData)
+		case madeUp == "blocked", madeUp == "421":
+			// Microsoft's temporary error with another text: a refusal of our server (5.7.1 ... blocked), or a plain 421.
+			text := "transient: 550 5.7.1 Service unavailable, client host blocked"
+			if madeUp == "421" {
+				text = "transient: 421 4.4.1 Connection timed out"
+			}
+			w.Write(msAnswer(t, "special", func(v map[string]any) {
+				v["smtp"].(map[string]any)["error"].(map[string]any)["message"] = text
+			}))
+		case madeUp == "timeout":
+			w.WriteHeader(524)
+		case madeUp == "fault":
+			w.WriteHeader(http.StatusInternalServerError)
+		case madeUp != "":
+			_, _ = w.Write(msRefused)
+		case strings.HasPrefix(local, "mmsafe"):
+			_, _ = w.Write(msSafe)
+		case strings.HasPrefix(local, "mmrisky"):
+			_, _ = w.Write(msRisky)
+		case strings.HasPrefix(local, "mmrefused"):
+			_, _ = w.Write(msRefused)
+		case strings.HasPrefix(local, "mmspecial"):
+			_, _ = w.Write(msSpecial)
+		case strings.HasPrefix(local, "mmerr"):
+			// Microsoft's temporary error with another text: the special answer's own shape, its words replaced.
+			text := "transient: 4.7.0 try again later"
+			p.mu.Lock()
+			if p.mailError != nil {
+				text = p.mailError(local)
+			}
+			p.mu.Unlock()
+			w.Write(msAnswer(t, "special", func(v map[string]any) {
+				v["smtp"].(map[string]any)["error"].(map[string]any)["message"] = text
+			}))
 		case strings.HasPrefix(local, "risky"):
 			_, _ = w.Write(risky)
 		case strings.HasPrefix(local, "invalid"):
@@ -491,6 +603,9 @@ func newEvBed(t *testing.T, tz string, settings domain.EmailValidationSettings) 
 	auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), evWS).
 		Return(context.Background(), &domain.User{ID: "u1", Email: "owner@example.test"}, &domain.UserWorkspace{UserID: "u1", WorkspaceID: evWS, Role: "owner"}, nil).AnyTimes()
 
+	if settings.MicrosoftMailServer != nil {
+		bed.importer.contacts = db // only a person who is still a contact is ever asked again to prove the lane
+	}
 	bed.wsRepo = workspaceRepo
 	bed.repo = repository.NewEmailValidationRepository(workspaceRepo)
 	bed.svc = service.NewEmailValidationService(auth, workspaceRepo, bed.repo, nil, bed.log)
