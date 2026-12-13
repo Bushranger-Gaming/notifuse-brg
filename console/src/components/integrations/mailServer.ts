@@ -182,7 +182,7 @@ const textChanged = (form: MailServerForm, base: MailServerRead): boolean => for
  * outside 10 to 200 characters (empty allowed), and each number of the rest group outside its own range (the longest rest
  * against the first rest in the form). The numbers count only while a switch is on, the text only while the special switch is on.
  * A stored text outside the bounds stops nothing while it stays as it is: it is not sent then. It stops a save when the text
- * itself was changed, or when the special switch is being switched on (the server refuses a set text outside the bounds then).
+ * itself was changed, or when the special switch is being switched on (it is what Microsoft's reply is read by from then on, so it is put right first).
  * Fields that are not shown are not sent, so they never stop anything.
  */
 export function mailServerErrors(form: MailServerForm, stored?: EmailValidationMicrosoftMailServer): MailServerFieldError[] {
