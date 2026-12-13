@@ -118,14 +118,25 @@ func DestinationGroupOf(email string) DestinationGroup {
 // Throttle windows an email integration may use, in seconds.
 var ThrottleWindowSeconds = []int{60, 300, 900, 3600}
 
-// FullProviderPair names one (sender domain, destination group) pair the worker asks about
-// and a fetch leaves out when it is full: the domain's share of its day for the group's
-// provider is spent. The pair is the unit — never the group of every domain, never the
-// whole domain — because the rows of one provider's people at one domain are the ones
-// that cannot go, and the others behind them in the queue still can.
-type FullProviderPair struct {
+// ShareClass names one class of a sender domain's day: a kind of email the domain's day is
+// shared out over, counted once for the domain whichever integration sends it. The
+// destination groups are the first classes (a ShareClass of a group is the group's name);
+// a later share (first emails to addresses without a good check) adds its own.
+type ShareClass string
+
+// ShareClassOf is the class of the destination group: the group's name.
+func ShareClassOf(group DestinationGroup) ShareClass {
+	return ShareClass(group)
+}
+
+// FullClassPair names one (sender domain, class) pair the worker asks about and a fetch
+// leaves out when it is full: the domain's share of its day for the class is spent. The
+// pair is the unit — never the class of every domain, never the whole domain — because the
+// rows of one class at one domain are the ones that cannot go, and the others behind them
+// in the queue still can.
+type FullClassPair struct {
 	Domain string
-	Group  DestinationGroup
+	Class  ShareClass
 }
 
 // ThrottleSettings limits how fast an email integration sends, with two caps: at most

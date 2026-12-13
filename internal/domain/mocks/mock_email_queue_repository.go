@@ -304,7 +304,7 @@ func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationExclud
 }
 
 // FetchPendingForIntegrationWithNightPause mocks base method.
-func (m *MockEmailQueueRepository) FetchPendingForIntegrationWithNightPause(arg0 context.Context, arg1, arg2 string, arg3 int, arg4 []domain.DestinationGroup, arg5 []string, arg6 []domain.FullProviderPair, arg7 *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+func (m *MockEmailQueueRepository) FetchPendingForIntegrationWithNightPause(arg0 context.Context, arg1, arg2 string, arg3 int, arg4 []domain.DestinationGroup, arg5 []string, arg6 []domain.FullClassPair, arg7 *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "FetchPendingForIntegrationWithNightPause", arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
 	ret0, _ := ret[0].([]*domain.EmailQueueEntry)

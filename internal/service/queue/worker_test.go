@@ -2106,17 +2106,17 @@ func (q *fakeQueue) fetch(integrationID string, limit int, excluded []domain.Des
 // their own rule, and the campaigns with no rule of their own whose sender domain's
 // answer (its own rule, else the workspace's) is paused. A row with no From address is
 // never left out by either.
-func (q *fakeQueue) fetchNight(integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string, fullPairs []domain.FullProviderPair, night *domain.NightPauseFetchFilter) []*domain.EmailQueueEntry {
-	if len(fullPairs) == 0 && (night == nil || night.Empty()) {
+func (q *fakeQueue) fetchNight(integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string, fullClassPairs []domain.FullClassPair, night *domain.NightPauseFetchFilter) []*domain.EmailQueueEntry {
+	if len(fullClassPairs) == 0 && (night == nil || night.Empty()) {
 		return q.fetchExcluding(integrationID, limit, excluded, excludedSenderDomains)
 	}
 	// The statement filters before it counts: the held rows take no place in the batch.
 	due := q.fetchExcluding(integrationID, math.MaxInt32, excluded, excludedSenderDomains)
 	// The pairs, keyed the way the SQL reads them: the domain of the payload's From, and
 	// the group of the recipient.
-	pairFull := make(map[string]bool, len(fullPairs))
-	for _, pair := range fullPairs {
-		pairFull[domain.NormalizeSenderDomain(pair.Domain)+"/"+string(pair.Group)] = true
+	classFull := make(map[string]bool, len(fullClassPairs))
+	for _, pair := range fullClassPairs {
+		classFull[domain.NormalizeSenderDomain(pair.Domain)+"/"+string(pair.Class)] = true
 	}
 	// The pause's own lists, read only when there is a pause: a fetch of pairs alone has
 	// no night to ask.
@@ -2142,7 +2142,7 @@ func (q *fakeQueue) fetchNight(integrationID string, limit int, excluded []domai
 	for _, row := range due {
 		// A full pair is left out first, as the SQL composes them.
 		name := domain.SenderDomainOfEmail(row.Payload.FromAddress)
-		if name != "" && pairFull[name+"/"+string(domain.DestinationGroupOf(row.ContactEmail))] {
+		if name != "" && classFull[name+"/"+string(domain.DestinationGroupOf(row.ContactEmail))] {
 			continue
 		}
 		if night != nil && !night.Empty() {
@@ -2234,8 +2234,8 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 			return q.fetchExcluding(integrationID, limit, excluded, excludedSenderDomains), nil
 		}).AnyTimes()
 	m.EXPECT().FetchPendingForIntegrationWithNightPause(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string, fullPairs []domain.FullProviderPair, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
-			return q.fetchNight(integrationID, limit, excluded, excludedSenderDomains, fullPairs, night), nil
+		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string, fullClassPairs []domain.FullClassPair, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+			return q.fetchNight(integrationID, limit, excluded, excludedSenderDomains, fullClassPairs, night), nil
 		}).AnyTimes()
 	m.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	m.EXPECT().MarkAsProcessing(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).

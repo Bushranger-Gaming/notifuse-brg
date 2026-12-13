@@ -28,31 +28,32 @@ const senderDomainBucketPrefix = "sender-domain:"
 // pace is one number for all of them.
 const senderDomainWindowPrefix = "sender-domain-window:"
 
-// senderDomainGroupWindowPrefix and senderDomainGroupPrefix tell the buckets of a warming
-// domain's provider shares apart: the domain's share of its day and of its pacing window
-// for one destination group's provider. Keyed in the domain's own scope (the workspace),
-// because a domain's senders sit on several integrations and its day for one provider is
-// one number for all of them: counted once, whichever integration sends.
+// senderDomainClassWindowPrefix and senderDomainClassPrefix tell the buckets of a warming
+// domain's shares apart: the domain's share of its day and of its pacing window for one
+// class (the destination groups are the first). Keyed in the domain's own scope (the
+// workspace), because a domain's senders sit on several integrations and its day for one
+// class is one number for all of them: counted once, whichever integration sends.
 const (
-	senderDomainGroupPrefix       = "sender-domain-group:"
-	senderDomainGroupWindowPrefix = "sender-domain-group-window:"
+	senderDomainClassPrefix       = "sender-domain-class:"
+	senderDomainClassWindowPrefix = "sender-domain-class-window:"
 )
 
-// providerPairKeys name a (domain, group) pair's day and pacing-window buckets. The group
-// names no "/" and no group name holds one, so no two pairs fold into one key.
-func providerPairDayKey(name string, group domain.DestinationGroup) string {
-	return senderDomainGroupPrefix + name + "/" + string(group)
+// classDayKey and classWindowKey name a (domain, class) pair's day and pacing-window
+// buckets. A domain name holds no "/" and no class name holds one, so no two pairs fold
+// into one key.
+func classDayKey(name string, class domain.ShareClass) string {
+	return senderDomainClassPrefix + name + "/" + string(class)
 }
 
-func providerPairWindowKey(name string, group domain.DestinationGroup) string {
-	return senderDomainGroupWindowPrefix + name + "/" + string(group)
+func classWindowKey(name string, class domain.ShareClass) string {
+	return senderDomainClassWindowPrefix + name + "/" + string(class)
 }
 
 // domainScopedKey reports whether the bucket key is a sender domain's own, counted across
 // every integration the domain sends from, not within one integration.
 func domainScopedKey(key string) bool {
 	return strings.HasPrefix(key, senderDomainBucketPrefix) || strings.HasPrefix(key, senderDomainWindowPrefix) ||
-		strings.HasPrefix(key, senderDomainGroupPrefix) || strings.HasPrefix(key, senderDomainGroupWindowPrefix)
+		strings.HasPrefix(key, senderDomainClassPrefix) || strings.HasPrefix(key, senderDomainClassWindowPrefix)
 }
 
 // retainedHistory is how long the sends of an integration's bucket are kept: the longest
@@ -78,7 +79,7 @@ const retainedDomainHistory = domain.SenderDomainCapWindow
 
 // retentionOf is how long the sends of the bucket are kept.
 func retentionOf(id destBucketID) time.Duration {
-	if strings.HasPrefix(id.key, senderDomainBucketPrefix) || strings.HasPrefix(id.key, senderDomainGroupPrefix) {
+	if strings.HasPrefix(id.key, senderDomainBucketPrefix) || strings.HasPrefix(id.key, senderDomainClassPrefix) {
 		// Both day buckets keep a day: the domain's own and each pair's.
 		return retainedDomainHistory
 	}
@@ -262,15 +263,17 @@ func (p *destinationPolicy) providerSharePct(name string, group domain.Destinati
 	return ratio * 100, true
 }
 
-// pairSpecs answers the two buckets a send of the domain to the group draws from, beside
-// the domain's own window and day: its provider share of the domain's day and of the
-// domain's pacing window, and whether it draws from any at all. A share of 100 is no
+// classSpecs answers the two buckets a send of the domain in the class draws from, beside
+// the domain's own window and day: its share of the domain's day and of the domain's
+// pacing window, and whether it draws from any at all. A share of 100 is no
 // limit (no buckets); 0 is nothing at all (two buckets of no place). The day's limit is
 // floor(today's cap * share), at least 1 unless the share is 0; the window's is
 // ceil(window limit * share), the window limit being the domain's own pace, the night
 // pause's open windows included. Both buckets are the domain's, keyed by (domain,
-// group), so the share is one number across every integration the domain sends from.
-func (p *destinationPolicy) pairSpecs(name string, group domain.DestinationGroup) (day, window bucketSpec, ok bool) {
+// class), so the share is one number across every integration the domain sends from.
+// The classes there are today are the destination groups, whose share is the provider
+// share (providerSharePct).
+func (p *destinationPolicy) classSpecs(name string, class domain.ShareClass) (day, window bucketSpec, ok bool) {
 	pacing, warming := p.warming[name]
 	if !warming || name == "" {
 		return bucketSpec{}, bucketSpec{}, false
@@ -279,7 +282,7 @@ func (p *destinationPolicy) pairSpecs(name string, group domain.DestinationGroup
 	if !capped {
 		return bucketSpec{}, bucketSpec{}, false
 	}
-	pct, has := p.providerSharePct(name, group)
+	pct, has := p.providerSharePct(name, domain.DestinationGroup(class))
 	if !has || pct >= 100 {
 		return bucketSpec{}, bucketSpec{}, false
 	}
@@ -342,10 +345,11 @@ func (p *destinationPolicy) chain(group domain.DestinationGroup, senderDomain st
 		if spec, ok := p.domains[senderDomain]; ok {
 			refs = append(refs, bucketRef{key: senderDomainBucketPrefix + senderDomain, spec: spec})
 		}
-		if day, pairWindow, ok := p.pairSpecs(senderDomain, group); ok {
+		class := domain.ShareClassOf(group)
+		if day, classWindow, ok := p.classSpecs(senderDomain, class); ok {
 			refs = append(refs,
-				bucketRef{key: providerPairWindowKey(senderDomain, group), spec: pairWindow},
-				bucketRef{key: providerPairDayKey(senderDomain, group), spec: day})
+				bucketRef{key: classWindowKey(senderDomain, class), spec: classWindow},
+				bucketRef{key: classDayKey(senderDomain, class), spec: day})
 		}
 		return refs
 	}
@@ -793,33 +797,32 @@ func (t *DestinationThrottle) seedSlotsLocked(id destBucketID, sentAt []time.Tim
 	sort.SliceStable(bucket.slots, func(i, j int) bool { return bucket.slots[i].at.Before(bucket.slots[j].at) })
 }
 
-// SeedDomainGroups starts a warming domain's pairs' days from the sends the domain already
-// made, per destination group: a pair's share of the day is spent by the sends its group
-// already took, and a restart must not give the group a second share. Once for each pair
-// of the domain, marked even for the groups the domain sent nothing to, so their pair
-// starts empty rather than unread. The times are the sends' own, in the group each went
-// to (domain.DestinationGroupOf, the reading the fetch's patterns make).
-func (t *DestinationThrottle) SeedDomainGroups(domainScope, name string, sends map[domain.DestinationGroup][]time.Time) {
+// SeedDomainClasses starts a warming domain's pairs' days from the sends the domain already
+// made, per class: a pair's share of the day is spent by the sends its class already took,
+// and a restart must not give the class a second share. Once for each of the classes
+// given, marked even for the ones the domain sent nothing in, so their pair starts empty
+// rather than unread. The times are the sends' own, in the class each belongs to.
+func (t *DestinationThrottle) SeedDomainClasses(domainScope, name string, classes []domain.ShareClass, sends map[domain.ShareClass][]time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	for _, group := range domain.DestinationGroups {
-		id := destBucketID{domainScope, providerPairDayKey(name, group)}
+	for _, class := range classes {
+		id := destBucketID{domainScope, classDayKey(name, class)}
 		if _, done := t.seeded[id]; done {
 			continue
 		}
 		t.seeded[id] = struct{}{}
-		t.seedSlotsLocked(id, sends[group])
+		t.seedSlotsLocked(id, sends[class])
 	}
 }
 
-// PairSeeded reports whether the (domain, group) pair's day was already started from the
+// ClassSeeded reports whether the (domain, class) pair's day was already started from the
 // sends made before this process began.
-func (t *DestinationThrottle) PairSeeded(domainScope, name string, group domain.DestinationGroup) bool {
+func (t *DestinationThrottle) ClassSeeded(domainScope, name string, class domain.ShareClass) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	_, ok := t.seeded[destBucketID{domainScope, providerPairDayKey(name, group)}]
+	_, ok := t.seeded[destBucketID{domainScope, classDayKey(name, class)}]
 	return ok
 }
 
@@ -855,13 +858,13 @@ func (t *DestinationThrottle) BlockedDomains(domainScope string, policy *destina
 	return blocked
 }
 
-// BlockedPairs reports the (sender domain, destination group) pairs of the workspace's
-// warming domains that cannot take a send by deadline: the pair's share of the domain's
-// day, or of its pacing window, is spent. The lane leaves their rows out of its fetch as
-// pairs - never the group of every domain, never the whole domain - because a full
-// pair's rows are the oldest of the queue's for that provider and, left in, they would
-// fill each batch ahead of the rows that may go.
-func (t *DestinationThrottle) BlockedPairs(domainScope string, policy *destinationPolicy, deadline time.Time) []domain.FullProviderPair {
+// BlockedClassPairs reports the (sender domain, class) pairs of the workspace's warming
+// domains that cannot take a send by deadline: the pair's share of the domain's day, or of
+// its pacing window, is spent. The lane leaves their rows out of its fetch as pairs -
+// never the class of every domain, never the whole domain - because a full pair's rows are
+// the oldest of the queue's for that class and, left in, they would fill each batch ahead
+// of the rows that may go. The classes there are today are the destination groups.
+func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *destinationPolicy, deadline time.Time) []domain.FullClassPair {
 	if len(policy.warming) == 0 {
 		return nil
 	}
@@ -874,19 +877,20 @@ func (t *DestinationThrottle) BlockedPairs(domainScope string, policy *destinati
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	var blocked []domain.FullProviderPair
+	var blocked []domain.FullClassPair
 	for _, name := range names {
 		for _, group := range domain.DestinationGroups {
-			day, window, ok := policy.pairSpecs(name, group)
+			class := domain.ShareClassOf(group)
+			day, window, ok := policy.classSpecs(name, class)
 			if !ok {
 				continue
 			}
 			chain := []bucketRef{
-				{key: providerPairWindowKey(name, group), spec: window},
-				{key: providerPairDayKey(name, group), spec: day},
+				{key: classWindowKey(name, class), spec: window},
+				{key: classDayKey(name, class), spec: day},
 			}
 			if t.earliestOfChainLocked("", domainScope, chain, now).After(deadline) {
-				blocked = append(blocked, domain.FullProviderPair{Domain: name, Group: group})
+				blocked = append(blocked, domain.FullClassPair{Domain: name, Class: class})
 			}
 		}
 	}
@@ -919,10 +923,10 @@ func (t *DestinationThrottle) DomainSentToday(domainScope, name string) int {
 
 // RefusedBy tells which limit a send that Reserve refused ran into: the group's chain (the
 // integration's total and the group's own) with no place left by the deadline, the sender
-// domain's day, or the provider pair's share of it. Any of them can be, and none is when
+// domain's day, or the (domain, class) pair's share of it. Any of them can be, and none is when
 // the send would be taken. The lane leaves out of its next fetch what the answer names:
 // the group, the domain, or only the pair.
-func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (groupFull, domainFull, pairFull bool) {
+func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (groupFull, domainFull, classFull bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -946,17 +950,18 @@ func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, polic
 		id := destBucketID{domainScope, senderDomainWindowPrefix + senderDomain}
 		domainFull = domainFull || t.earliestLocked(id, window, now).After(deadline)
 	}
-	// The pair: the provider share of this domain's day and window for this group, full
-	// only in its own buckets - the lane then leaves out the pair's rows, never the
-	// group's of every domain and never the whole domain's.
-	if day, pairWindow, ok := policy.pairSpecs(senderDomain, group); ok && senderDomain != "" {
+	// The pair: the share of this domain's day and window for the send's class (its
+	// group), full only in its own buckets - the lane then leaves out the pair's rows,
+	// never the class's of every domain and never the whole domain's.
+	class := domain.ShareClassOf(group)
+	if day, classWindow, ok := policy.classSpecs(senderDomain, class); ok && senderDomain != "" {
 		chain := []bucketRef{
-			{key: providerPairWindowKey(senderDomain, group), spec: pairWindow},
-			{key: providerPairDayKey(senderDomain, group), spec: day},
+			{key: classWindowKey(senderDomain, class), spec: classWindow},
+			{key: classDayKey(senderDomain, class), spec: day},
 		}
-		pairFull = t.earliestOfChainLocked(integrationID, domainScope, chain, now).After(deadline)
+		classFull = t.earliestOfChainLocked(integrationID, domainScope, chain, now).After(deadline)
 	}
-	return groupFull, domainFull, pairFull
+	return groupFull, domainFull, classFull
 }
 
 // Sweep forgets the buckets with nothing left that any window can count. A bucket is emptied

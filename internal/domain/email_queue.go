@@ -293,11 +293,11 @@ type EmailQueueRepository interface {
 	// its own whose sender domain's answer (that domain's own rule, else the workspace's)
 	// is paused. Without it a paused campaign's rows, first in the queue and never sent,
 	// would fill every batch and keep the rows that may go from being fetched at all. The
-	// fullPairs it is given, each a (sender domain, destination group) pair whose provider
-	// share of a warming domain's day is spent, leave out their rows the same way — as
-	// pairs: rows of the same domain to other groups, and of other domains to the same
-	// group, are still fetched.
-	FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string, fullPairs []FullProviderPair, night *NightPauseFetchFilter) ([]*EmailQueueEntry, error)
+	// fullClassPairs it is given, each a (sender domain, class) pair whose share of a warming
+	// domain's day is spent (the classes there are today are the destination groups), leave
+	// out their rows the same way — as pairs: rows of the same domain in other classes, and
+	// of other domains in the same class, are still fetched.
+	FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string, fullClassPairs []FullClassPair, night *NightPauseFetchFilter) ([]*EmailQueueEntry, error)
 
 	// FetchPendingOrphans returns up to limit due rows whose integration is not in
 	// integrationIDs, so that rows of a deleted integration still reach a terminal

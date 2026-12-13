@@ -161,7 +161,17 @@ func containsGroup(list []domain.DestinationGroup, group domain.DestinationGroup
 	return false
 }
 
-func containsPair(list []domain.FullProviderPair, pair domain.FullProviderPair) bool {
+// shareClasses are the classes a warming domain's day is shared out over: today the
+// destination groups.
+var shareClasses = func() []domain.ShareClass {
+	classes := make([]domain.ShareClass, len(domain.DestinationGroups))
+	for i, group := range domain.DestinationGroups {
+		classes[i] = domain.ShareClassOf(group)
+	}
+	return classes
+}()
+
+func containsClassPair(list []domain.FullClassPair, pair domain.FullClassPair) bool {
 	for _, one := range list {
 		if one == pair {
 			return true
@@ -659,8 +669,8 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		if !w.destThrottle.DomainSeeded(workspace.ID, name) {
 			return false
 		}
-		for _, group := range domain.DestinationGroups {
-			if !w.destThrottle.PairSeeded(workspace.ID, name, group) {
+		for _, class := range shareClasses {
+			if !w.destThrottle.ClassSeeded(workspace.ID, name, class) {
 				return false
 			}
 		}
@@ -695,13 +705,16 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 	}
 	for _, name := range unseeded {
 		// The day's sends, whichever group they went to, start the domain's day; the same
-		// sends in their groups start each pair's day.
+		// sends in their classes (a send's class is its destination group) start each
+		// pair's day.
 		var day []time.Time
-		for _, group := range sends[name] {
-			day = append(day, group...)
+		byClass := make(map[domain.ShareClass][]time.Time, len(sends[name]))
+		for group, times := range sends[name] {
+			day = append(day, times...)
+			byClass[domain.ShareClassOf(group)] = times
 		}
 		w.destThrottle.SeedDomain(workspace.ID, name, day)
-		w.destThrottle.SeedDomainGroups(workspace.ID, name, sends[name])
+		w.destThrottle.SeedDomainClasses(workspace.ID, name, shareClasses, byClass)
 	}
 	return caps, true
 }
@@ -1005,7 +1018,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	}
 	var fullGroups []domain.DestinationGroup
 	var fullDomains []string
-	var fullPairs []domain.FullProviderPair
+	var fullClassPairs []domain.FullClassPair
 	if policy != nil {
 		var allFull bool
 		fullGroups, allFull = w.destThrottle.Blocked(throttleKey, policy, w.destThrottle.now().Add(w.config.RoundWindow))
@@ -1021,7 +1034,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		// rows are the oldest of the domain's for that provider and, left in, they would
 		// fill each batch ahead of the rows that may go. Rows of the same domain to other
 		// groups, and of other domains to the same group, are still fetched.
-		fullPairs = w.destThrottle.BlockedPairs(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
+		fullClassPairs = w.destThrottle.BlockedClassPairs(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
 	}
 	// The sender domains held by their state — a person, the warm-up gate, a blocklist
 	// listing — are left out of the fetch the same way a spent domain's are: their rows
@@ -1062,7 +1075,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}()
 
-	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains, fullPairs, night)
+	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains, fullClassPairs, night)
 	if err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
@@ -1112,14 +1125,14 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// start, and the ones the round found had none left as it went.
 	excluded := fullGroups
 	excludedDomains := fullDomains
-	excludedPairs := fullPairs
+	excludedClassPairs := fullClassPairs
 
 passes:
 	for {
 		// The groups and the sender domains with no place left for a row of this fetch.
 		full := map[domain.DestinationGroup]struct{}{}
 		fullSenders := map[string]struct{}{}
-		fullPairs := map[domain.FullProviderPair]struct{}{}
+		fullClassPairs := map[domain.FullClassPair]struct{}{}
 
 		for _, entry := range entries {
 			if _, done := taken[entry.ID]; done {
@@ -1155,17 +1168,17 @@ passes:
 				var reserved bool
 				destSlot, reserved = w.destThrottle.Reserve(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
 				if !reserved {
-					groupFull, domainFull, pairFull := w.destThrottle.RefusedBy(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
+					groupFull, domainFull, classFull := w.destThrottle.RefusedBy(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
 					if domainFull {
 						fullSenders[senderDomain] = struct{}{}
 					}
-					if !domainFull && !groupFull && pairFull {
+					if !domainFull && !groupFull && classFull {
 						// Only the pair was full: its rows are left out of the next fetch of
 						// the round as a pair - the domain's rows to other groups, and other
 						// domains' rows to the group, go on being fetched and sent.
-						fullPairs[domain.FullProviderPair{Domain: senderDomain, Group: group}] = struct{}{}
+						fullClassPairs[domain.FullClassPair{Domain: senderDomain, Class: domain.ShareClassOf(group)}] = struct{}{}
 					}
-					if groupFull || (!domainFull && !pairFull) {
+					if groupFull || (!domainFull && !classFull) {
 						full[group] = struct{}{}
 					}
 					<-slots
@@ -1232,7 +1245,7 @@ passes:
 		// that are full are left out of the next fetch, until the round has seen every group
 		// it can send to. Each fetch leaves out at least one group more than the last, so
 		// there are no more fetches than groups.
-		if (len(full) == 0 && len(fullSenders) == 0 && len(fullPairs) == 0) || room == 0 {
+		if (len(full) == 0 && len(fullSenders) == 0 && len(fullClassPairs) == 0) || room == 0 {
 			break
 		}
 		grew := false
@@ -1248,9 +1261,9 @@ passes:
 				grew = true
 			}
 		}
-		for pair := range fullPairs {
-			if !containsPair(excludedPairs, pair) {
-				excludedPairs = append(excludedPairs, pair)
+		for pair := range fullClassPairs {
+			if !containsClassPair(excludedClassPairs, pair) {
+				excludedClassPairs = append(excludedClassPairs, pair)
 				grew = true
 			}
 		}
@@ -1262,7 +1275,7 @@ passes:
 		}
 		// The rows already dispatched are due until their sends claim them, and may come back:
 		// the fetch is longer by as many.
-		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains, excludedPairs, night)
+		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains, excludedClassPairs, night)
 		if err != nil {
 			if w.ctx.Err() == nil {
 				w.logger.WithFields(map[string]interface{}{
@@ -1306,8 +1319,8 @@ passes:
 // through the provider's sender, not the payload), which puts it back and lets the rows behind it
 // go out, so it costs one place in one round, not the window. The night pause leaves no-From rows
 // to the same check for the same reason.
-func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string, excludedPairs []domain.FullProviderPair, night *roundNight) ([]*domain.EmailQueueEntry, error) {
-	if len(excludedPairs) > 0 {
+func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string, excludedClassPairs []domain.FullClassPair, night *roundNight) ([]*domain.EmailQueueEntry, error) {
+	if len(excludedClassPairs) > 0 {
 		// The pairs are part of the night-pause fetch's filter, carried by it whether the
 		// round's pause holds anything or not (an empty pause filter adds nothing, and the
 		// repository's fetch delegates downwards on its own).
@@ -1315,7 +1328,7 @@ func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limi
 		if night != nil {
 			filter = night.filter
 		}
-		return w.queueRepo.FetchPendingForIntegrationWithNightPause(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains, excludedPairs, filter)
+		return w.queueRepo.FetchPendingForIntegrationWithNightPause(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains, excludedClassPairs, filter)
 	}
 	if night != nil && !night.filter.Empty() {
 		return w.queueRepo.FetchPendingForIntegrationWithNightPause(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains, nil, night.filter)
