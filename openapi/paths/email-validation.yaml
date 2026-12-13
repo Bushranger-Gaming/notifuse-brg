@@ -184,7 +184,7 @@
     description: |
       The job's counters (`total`, `staged`, `checked` (= `passed` + `not_checked` + `rejected`), `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`
       (never holding the suppressed or the already-contact addresses), `already_in_crm`, `suppressed`, `unknown_retrying`, `approved`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by
-      reason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `microsoft_by_lane`, `groups`) and the validator's summary (`probes_today` beside the
+      reason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `microsoft_by_lane`, `microsoft_lanes`, `groups`) and the validator's summary (`probes_today` beside the
       integration's `daily_cap`, null when it has none). Two primary-key reads and no count over rows, but for the one count over this job's own rows that `microsoft_by_lane` takes while Microsoft is asked two ways at once. For every job, at every stage:
       `total = inserted + rejected + already_in_crm + suppressed + cancelled + staged + unknown_retrying + approved`; `not_checked` is part of `inserted`.
       A failed reachability call marks the validator unreachable for at most 15 minutes and any success after it (a worker probe, a successful Test connection) clears it at once.
@@ -620,6 +620,16 @@ components:
           seconds_between_checks: {type: object, additionalProperties: {type: integer}, description: 'The groups asked less than once a minute, with the seconds between two of their checks; such a group shows 1 in pace_per_group. Empty when there is none'}
           pending_by_group: {type: object, additionalProperties: {type: integer}, description: 'This job''s addresses still to ask, per provider group'}
           microsoft_by_lane: {type: object, additionalProperties: {type: integer}, description: 'This job''s undecided Microsoft people per lane they are asked in ({"web": n, "ms_mail": m}); the first days hotmail.com may go by the mail server and every other Microsoft domain by the browser, each lane at its own pace and with its own stop. Absent when the job has no undecided Microsoft person. The same people as pending_by_group.microsoft: with one lane in use it follows from that figure, with two it is one count over this job''s rows. The Microsoft group''s finish_at is the later of its two lanes; while a lane that has people of this job in it is stopped, the group has no finish_at and neither has the job.'}
+          microsoft_lanes:
+            type: object
+            description: 'This job''s undecided Microsoft people per way they are asked in, a key for each way that has some ("ms_mail" the mail server, "web" the browser, "port25" plain SMTP), also when only one is in use; with each way''s own `pending`, `pace_per_minute` (the mail server''s checks_per_minute; for the others what pace_per_group says, 1 for a way asked less than once a minute, and then `seconds_between_checks` too, only there) and `finish_at` (when that way''s people are expected to have started: from the same start as the group''s, at that way''s own pace, behind its share of the Microsoft people of earlier jobs; absent while that way is stopped and while nothing is asked, the validator being down or blocked). The whole field is absent when Microsoft is paused (it stays in paused_by_group), its method is off, or the job has no undecided Microsoft person. microsoft_by_lane and the group''s own numbers are as they were.'
+            additionalProperties:
+              type: object
+              properties:
+                pending: {type: integer, description: 'This job''s undecided Microsoft people asked in this way'}
+                pace_per_minute: {type: integer, description: 'The way''s pace: the mail server''s checks_per_minute; for the browser and plain SMTP the group''s pace (1 when asked less than once a minute)'}
+                seconds_between_checks: {type: integer, description: 'Seconds between two checks of a way asked less than once a minute; absent otherwise'}
+                finish_at: {type: string, format: date-time, description: 'When this way''s people of the job are expected to have started; absent while the way is stopped and while nothing is asked'}
           no_check: {type: integer, description: 'Addresses that need no mailbox check (their provider''s method is off), left out of every figure'}
           paused_by_group:
             type: object

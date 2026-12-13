@@ -138,6 +138,16 @@ export interface EmailValidationJobEta {
   pending_by_group?: Record<string, number>
   /** This job's undecided Microsoft people per lane ({ web, ms_mail }); absent when it has none. The group's end is the later of the two lanes. */
   microsoft_by_lane?: Record<string, number>
+  /**
+   * The same ways with their own pace and end, a key for each way that has undecided Microsoft people of the job (ms_mail, web, port25),
+   * also when only one is in use. finish_at is absent while that way is stopped and while nothing is asked; seconds_between_checks only
+   * for a way asked less than once a minute (pace_per_minute is then 1). The whole field is absent when Microsoft is paused, its method is
+   * off, or the job has none.
+   */
+  microsoft_lanes?: Record<
+    string,
+    { pending: number; pace_per_minute: number; seconds_between_checks?: number; finish_at?: string }
+  >
   /** Checks a minute per provider group; 0 means the group is not asked, and a group asked less than once a minute shows 1. */
   pace_per_group?: Record<string, number>
   /** The groups asked less than once a minute, with the seconds between two checks (microsoft: 180). Only slow groups are in it. */
