@@ -943,7 +943,14 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 	}
 
 	msg.Subject(request.Subject)
-	msg.SetBodyString(mail.TypeTextHTML, request.Content)
+	// The text beside the HTML: multipart/alternative, text first and HTML last as mail
+	// clients expect. An HTML that has nothing to read goes alone, as it always did.
+	if text := plainTextFromHTML(request.Content); text != "" {
+		msg.SetBodyString(mail.TypeTextPlain, text)
+		msg.AddAlternativeString(mail.TypeTextHTML, request.Content)
+	} else {
+		msg.SetBodyString(mail.TypeTextHTML, request.Content)
+	}
 
 	// Add attachments if specified
 	for i, att := range request.EmailOptions.Attachments {
