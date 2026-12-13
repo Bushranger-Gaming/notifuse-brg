@@ -170,7 +170,7 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 
 		runMinutes(t, l, workspace, 180) // three hours at the own 40%: 2 in 15 minutes, 24 of Microsoft
 
-		records[0].ProviderShares = nil // null: back to the integration's ratio
+		records[0].ProviderShares = nil          // null: back to the integration's ratio
 		runMinutes(t, l, workspace, 24*60-1-180) // the rest of the one day
 
 		counts := sentByPrefix(l.sent(), "m", "o")
@@ -235,7 +235,7 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 		runMinutes(t, first, workspace, 180)
 
 		second := warmingLaneWithHistory(t, batchOf(200), recordsOf(record), historyOfLane(first), rows...)
-		second.clock.t = first.clock.t // the clock goes on where the first process left it
+		second.clock.t = first.clock.t                // the clock goes on where the first process left it
 		runMinutes(t, second, workspace, 24*60-1-180) // the rest of the one day
 
 		microsoft, others := 0, 0

@@ -522,20 +522,20 @@ type UpdateSenderDomainRequest struct {
 	// the bounce stop's. Every one is a person's to write. Switching the warm-up on starts at
 	// day 1 and the start limit unless the request gives BOTH WarmupDay and WarmupCap, which
 	// is how the live day and limit are taken over at the switch (an API key or a person).
-	WarmupEnabled          *bool        `json:"warmup_enabled,omitempty"`
-	WarmupStartCap         *int         `json:"warmup_start_cap,omitempty"`
-	WarmupSteps            []WarmupStep `json:"warmup_steps,omitempty"`
-	WarmupBadDayCutPct     *float64     `json:"warmup_bad_day_cut_pct,omitempty"`
-	WarmupMinUsePct        *float64     `json:"warmup_min_use_pct,omitempty"`
-	WarmupCap              *float64     `json:"warmup_cap,omitempty"`
-	FeedbackSource         *string      `json:"feedback_source,omitempty"`
+	WarmupEnabled      *bool        `json:"warmup_enabled,omitempty"`
+	WarmupStartCap     *int         `json:"warmup_start_cap,omitempty"`
+	WarmupSteps        []WarmupStep `json:"warmup_steps,omitempty"`
+	WarmupBadDayCutPct *float64     `json:"warmup_bad_day_cut_pct,omitempty"`
+	WarmupMinUsePct    *float64     `json:"warmup_min_use_pct,omitempty"`
+	WarmupCap          *float64     `json:"warmup_cap,omitempty"`
+	FeedbackSource     *string      `json:"feedback_source,omitempty"`
 
 	// ProviderShares writes the domain's own shares of its day per destination group
 	// (SettableProviderShares): left out, nothing changes; null or an empty object,
 	// back to the integration's own ratio for every group; an object, the shares named.
-	ProviderShares SettableProviderShares `json:"provider_shares,omitempty"`
-	BounceStopEnabled      *bool        `json:"bounce_stop_enabled,omitempty"`
-	BounceStopThresholdPct *float64     `json:"bounce_stop_threshold_pct,omitempty"`
+	ProviderShares         SettableProviderShares `json:"provider_shares,omitempty"`
+	BounceStopEnabled      *bool                  `json:"bounce_stop_enabled,omitempty"`
+	BounceStopThresholdPct *float64               `json:"bounce_stop_threshold_pct,omitempty"`
 	// BounceStopReason says why the stop is switched off for a domain it applied to: required
 	// then (at least MinBounceStopReason characters after trimming, at most
 	// MaxSenderDomainReason), kept on the record with who and when;

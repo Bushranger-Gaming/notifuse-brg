@@ -68,7 +68,9 @@ func TestSenderDomainServiceList_ProviderLimits(t *testing.T) {
 		f.holdRecords()
 		return f
 	}
-	at := func(f *senderDomainFixture, minutes int) time.Time { return f.now.Add(-time.Duration(minutes) * time.Minute) }
+	at := func(f *senderDomainFixture, minutes int) time.Time {
+		return f.now.Add(-time.Duration(minutes) * time.Minute)
+	}
 
 	t.Run("the share, whose it is, what it comes to today and what was sent, in one read for every warming domain", func(t *testing.T) {
 		f := setup(t, warmingProviderRecord(480, map[domain.DestinationGroup]int{domain.DestinationGroupYahoo: 25}))
