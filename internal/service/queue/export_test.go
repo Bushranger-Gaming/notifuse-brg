@@ -25,3 +25,12 @@ func (w *EmailQueueWorker) RunOnClock(now func() time.Time, advance func(time.Du
 
 // RunRound is one round over the workspace: every lane's fetch and sends.
 func (w *EmailQueueWorker) RunRound(workspace *domain.Workspace) { w.processWorkspace(workspace) }
+
+// ClearBreakers forgets what the circuit breakers have seen: every integration starts closed again.
+func (w *EmailQueueWorker) ClearBreakers() { w.circuitBreaker.Clear() }
+
+// CircuitHolds says whether the circuit of the integration is open now, without taking its probe.
+func (w *EmailQueueWorker) CircuitHolds(integrationID string) bool {
+	held, _ := w.circuitBreaker.Holding(integrationID)
+	return held
+}
