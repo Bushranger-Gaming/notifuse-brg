@@ -135,6 +135,7 @@ func runBroadcastPaginationTest(t *testing.T, suite *testutil.IntegrationTestSui
 	t.Logf("Step 7: Bulk importing %d contacts...", contactCount)
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {

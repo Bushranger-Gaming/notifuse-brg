@@ -75,11 +75,11 @@ func TestSenderDomainServiceList_ProviderLimits(t *testing.T) {
 	t.Run("the share, whose it is, what it comes to today and what was sent, in one read for every warming domain", func(t *testing.T) {
 		f := setup(t, warmingProviderRecord(480, map[domain.DestinationGroup]int{domain.DestinationGroupYahoo: 25}))
 		f.repo.EXPECT().SendTimesSince(gomock.Any(), senderDomainWorkspaceID, []string{"warm.example.com"}, f.now.Add(-24*time.Hour)).
-			Return(map[string]map[domain.DestinationGroup][]time.Time{
-				"warm.example.com": {
+			Return(map[string]domain.DomainSends{
+				"warm.example.com": {ByGroup: map[domain.DestinationGroup][]time.Time{
 					domain.DestinationGroupMicrosoft: {at(f, 10), at(f, 20), at(f, 30)},
 					domain.DestinationGroupYahoo:     {at(f, 5)},
-				},
+				}},
 			}, nil).Times(1)
 
 		views, err := f.service.List(ctx, senderDomainWorkspaceID)
@@ -113,7 +113,7 @@ func TestSenderDomainServiceList_ProviderLimits(t *testing.T) {
 			domain.DestinationGroupMicrosoft: 100, domain.DestinationGroupGmail: 0,
 		}))
 		f.repo.EXPECT().SendTimesSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any()).
-			Return(map[string]map[domain.DestinationGroup][]time.Time{}, nil)
+			Return(map[string]domain.DomainSends{}, nil)
 
 		views, err := f.service.List(ctx, senderDomainWorkspaceID)
 

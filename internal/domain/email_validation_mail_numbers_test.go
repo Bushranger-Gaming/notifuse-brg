@@ -219,23 +219,45 @@ func TestMailNumbers_TheStopReasonSaysTheRealNumber(t *testing.T) {
 }
 
 func TestMailNumbers_ControlIsFreshForTheNumberOfChecksThatIsSet(t *testing.T) {
+	t0 := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 	asked := func(since int) EmailValidationMailControl {
-		return EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &since}
+		return EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &since, At: &t0}
 	}
 	s10, s0, s200 := msBrowserSettings(&EmailValidationMicrosoftMailServer{ControlEvery: 10}), msBrowserSettings(&EmailValidationMicrosoftMailServer{}), msBrowserSettings(&EmailValidationMicrosoftMailServer{ControlEvery: 200})
-	assert.True(t, asked(9).Fresh(s10))
-	assert.False(t, asked(10).Fresh(s10), "after ten checks it is asked again")
-	assert.True(t, asked(49).Fresh(s0))
-	assert.False(t, asked(50).Fresh(s0), "the default is 50")
-	assert.True(t, asked(199).Fresh(s200))
-	assert.False(t, asked(200).Fresh(s200))
-	assert.True(t, asked(49).Fresh(nil), "no settings: 50")
-	assert.False(t, asked(50).Fresh(nil))
+	assert.True(t, asked(9).Fresh(s10, t0))
+	assert.False(t, asked(10).Fresh(s10, t0), "after ten checks it is asked again")
+	assert.True(t, asked(49).Fresh(s0, t0))
+	assert.False(t, asked(50).Fresh(s0, t0), "the default is 50")
+	assert.True(t, asked(199).Fresh(s200, t0))
+	assert.False(t, asked(200).Fresh(s200, t0))
+	assert.True(t, asked(49).Fresh(nil, t0), "no settings: 50")
+	assert.False(t, asked(50).Fresh(nil, t0))
 	var stored = EmailValidationMicrosoftMailServer{ControlEvery: 5} // out of range, stored anyway
-	assert.False(t, asked(50).Fresh(msBrowserSettings(&stored)))
-	assert.True(t, asked(49).Fresh(msBrowserSettings(&stored)), "reads as 50, not as 5")
+	assert.False(t, asked(50).Fresh(msBrowserSettings(&stored), t0))
+	assert.True(t, asked(49).Fresh(msBrowserSettings(&stored), t0), "reads as 50, not as 5")
+	// the age holds whatever the setting is
+	assert.False(t, asked(9).Fresh(s10, t0.Add(EmailValidationMailControlMaxAge)))
+	// the control at hotmail.com is the same rule and the same setting
+	hotmail := asked(9)
+	g := EmailValidationGate{HotmailControl: hotmail}
+	assert.True(t, g.HotmailControl.Fresh(s10, t0))
+	g = EmailValidationGate{HotmailControl: asked(10)}
+	assert.False(t, g.HotmailControl.Fresh(s10, t0), "the setting's number holds for the control at hotmail.com too")
 }
 
+func TestMailNumbers_AControlThatStaysBadIsReadForTheNumberOfChecksThatIsSet(t *testing.T) {
+	t0 := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	bad := func(since int) EmailValidationMailControl {
+		return EmailValidationMailControl{UnreliableChecks: &since, UnreliableAt: &t0}
+	}
+	s10, s0 := msBrowserSettings(&EmailValidationMicrosoftMailServer{ControlEvery: 10}), msBrowserSettings(&EmailValidationMicrosoftMailServer{})
+	assert.True(t, bad(9).Unreliable(s10, t0))
+	assert.False(t, bad(10).Unreliable(s10, t0), "after ten checks the control is asked again")
+	assert.True(t, bad(49).Unreliable(s0, t0))
+	assert.False(t, bad(50).Unreliable(s0, t0), "the default is 50")
+	assert.True(t, bad(49).Unreliable(nil, t0), "no settings: 50")
+	assert.False(t, bad(49).Unreliable(s0, t0.Add(EmailValidationMailControlMaxAge)), "twelve hours end it whatever the number")
+}
 func TestMailNumbers_UnconfirmedIsLeaveOutUnlessAddUncheckedIsSet(t *testing.T) {
 	for _, stored := range []string{"", "leave_out", "ADD_UNCHECKED", "add", "reject", " add_unchecked", "nonsense"} {
 		assert.Equal(t, EmailValidationUnconfirmedLeaveOut, (&EmailValidationMicrosoftMailServer{Unconfirmed: stored}).UnconfirmedOf(), "%q stored anyway reads as leave_out", stored)

@@ -1269,18 +1269,35 @@ func mailLaneStopOf(g domain.EmailValidationGate, settings *domain.EmailValidati
 
 // specialAnswerOf says whether Microsoft's special answer is trusted: nil while it is not read and never was
 // distrusted. A distrust that an owner has ended by switching the setting off and on is over.
-func specialAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings) *domain.EmailValidationSpecialAnswer {
+func specialAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings, now time.Time) *domain.EmailValidationSpecialAnswer {
 	if g.MailControl.Distrusted(settings) {
-		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerDistrusted, Since: g.MailControl.Since}
+		text := domain.EmailValidationSpecialAnswerTextDistrusted
+		if g.MailControl.State == domain.EmailValidationControlDistrustedSafe {
+			text = domain.EmailValidationSpecialAnswerTextDistrustedSafe
+		}
+		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerDistrusted, Since: g.MailControl.Since, Text: text}
 	}
 	if !settings.SpecialAnswerOn() {
 		return nil
+	}
+	if g.MailControl.Unreliable(settings, now) {
+		// The control did not get good again after the lane's rest: the special answer is read as an unknown, and the status says so.
+		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerUnconfirmed, Since: g.MailControl.UnreliableAt, Text: domain.EmailValidationSpecialAnswerTextUnconfirmed}
 	}
 	out := &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerOK}
 	if g.MailControl.State == domain.EmailValidationControlGood {
 		out.Since = g.MailControl.Since
 	}
 	return out
+}
+
+// hotmailAnswerOf says when a "safe" at hotmail.com, hotmail.fr and hotmail.nl is read as at a server that accepts every address
+// because its made-up control stays bad after a rest: nil otherwise.
+func hotmailAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings, now time.Time) *domain.EmailValidationHotmailAnswer {
+	if !settings.MailServerFor("a@"+domain.EmailValidationHotmailDomain) || !g.HotmailControl.Unreliable(settings, now) {
+		return nil
+	}
+	return &domain.EmailValidationHotmailAnswer{State: domain.EmailValidationSpecialAnswerUnconfirmed, Since: g.HotmailControl.UnreliableAt, Text: domain.EmailValidationHotmailTextUnconfirmed}
 }
 
 // laneStopFrom is the status of one lane's brake: nil while the lane is not in use and never stopped.
@@ -1500,7 +1517,8 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 	summary.Hold, summary.HoldUntil = v.hold()
 	summary.MicrosoftLane = v.laneStop()
 	summary.MicrosoftMailLane = v.mailLaneStop()
-	summary.SpecialAnswer = specialAnswerOf(g, v.vc.settings)
+	summary.SpecialAnswer = specialAnswerOf(g, v.vc.settings, v.now)
+	summary.HotmailAnswer = hotmailAnswerOf(g, v.vc.settings, v.now)
 	summary.Brakes = brakesOf(g)
 	summary.LastTest = g.LastTest
 	return summary
@@ -1668,17 +1686,26 @@ func (s *EmailValidationService) CancelJob(ctx context.Context, workspaceID, job
 	return s.repo.CancelJob(ctx, workspaceID, jobID, s.now())
 }
 
-// RestartMicrosoftLane starts the Microsoft lane before its rest is over. Only a workspace
-// owner may: an API key may not, whatever its permissions, and neither does a successful Test
-// connection. The reason (at least ten characters), who and when are kept on the stop's own
-// record, and only the lane's checks after this moment count.
-func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, workspaceID, reason string) error {
+// RestartMicrosoftLane starts a Microsoft lane before its rest is over. lane is "web" (the browser lane), "ms_mail" (the
+// mail-server lane) or "" (every Microsoft lane that is stopped); anything else is refused. "Not stopped" is answered only
+// when the lane named is not stopped, or when none is and none was named. Only a workspace owner may: an API key may not,
+// whatever its permissions, and neither does a successful Test connection. The reason (at least ten characters), who and
+// when are kept on the stop's own record of each lane started, and only that lane's checks after this moment count.
+func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string) error {
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("failed to authenticate user: %w", err)
 	}
 	if user.Type == domain.UserTypeAPIKey || userWorkspace.Role != "owner" {
 		return &domain.ErrUnauthorized{Message: "only a workspace owner can start the Microsoft lane again"}
+	}
+	lanes := []string{domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail}
+	switch lane {
+	case "":
+	case domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail:
+		lanes = []string{lane}
+	default:
+		return domain.NewValidationError(fmt.Sprintf("lane must be %q or %q when it is given", domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail))
 	}
 	reason = strings.TrimSpace(reason)
 	if utf8.RuneCountInString(reason) < domain.EmailValidationRestartReasonMin {
@@ -1688,10 +1715,45 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 	if by == "" {
 		by = user.ID
 	}
-	if err := s.repo.RestartLane(ctx, workspaceID, domain.EmailValidationLaneWeb, by, reason, s.now(), domain.EmailValidationLaneRests{}); err != nil {
+	vc, err := s.validationContext(ctx, workspaceID)
+	if err != nil {
 		return err
 	}
-	s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).Info("Email validation: the Microsoft lane was started again by a workspace owner")
+	settings := vc.settings // nil when the workspace has no validator: the default rests
+	started := 0
+	for _, each := range lanes {
+		// What the made-up controls of the mail-server lane had learned is forgotten by a start by hand (RestartLane): said once if a
+		// reading of the answers for what they are worth was going on.
+		var specialBegun, hotmailBegun bool
+		if each == domain.EmailValidationLaneMicrosoftMail {
+			if gate, gateErr := s.repo.GateState(ctx, workspaceID, s.now().UTC().Format("2006-01-02")); gateErr == nil {
+				specialBegun, hotmailBegun = gate.MailControl.UnreliableAt != nil, gate.HotmailControl.UnreliableAt != nil
+			}
+		}
+		// Each lane has its own rests: the mail-server lane's are the settings', the browser's are the zero value.
+		rests := domain.EmailValidationLaneRests{}
+		if each == domain.EmailValidationLaneMicrosoftMail {
+			rests = settings.MailRestsOf()
+		}
+		err := s.repo.RestartLane(ctx, workspaceID, each, by, reason, s.now(), rests)
+		if errors.Is(err, domain.ErrEmailValidationLaneNotStopped) {
+			continue // with no lane named, the ones that run are left as they are
+		}
+		if err != nil {
+			return err
+		}
+		started++
+		s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).WithField("lane", each).Info("Email validation: the Microsoft lane was started again by a workspace owner")
+		if specialBegun {
+			s.logger.WithField("workspace_id", workspaceID).WithField("lane", each).Info("Email validation: Microsoft's special answer is no longer read as an unknown because its control stayed bad: the lane was started by hand; one rest comes first again")
+		}
+		if hotmailBegun {
+			s.logger.WithField("workspace_id", workspaceID).WithField("lane", each).Info("Email validation: a safe at hotmail.com, hotmail.fr and hotmail.nl is no longer read as at a server that accepts every address: the lane was started by hand; one rest comes first again")
+		}
+	}
+	if started == 0 {
+		return domain.ErrEmailValidationLaneNotStopped
+	}
 	return nil
 }
 
@@ -1854,7 +1916,8 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	}
 	status.MicrosoftLane = laneStopOf(gate, vc.settings)
 	status.MicrosoftMailLane = mailLaneStopOf(gate, vc.settings)
-	status.SpecialAnswer = specialAnswerOf(gate, vc.settings)
+	status.SpecialAnswer = specialAnswerOf(gate, vc.settings, now)
+	status.HotmailAnswer = hotmailAnswerOf(gate, vc.settings, now)
 	status.Brakes = brakesOf(gate)
 	status.PausedGroups = []string{}
 	// The waiting people of the uploads, per group: the number the console's warning shows. It is

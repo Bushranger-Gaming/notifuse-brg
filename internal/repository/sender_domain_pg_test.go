@@ -146,7 +146,7 @@ func TestSenderDomainReadsOfMessageHistoryAgreeOnTheDomainOfAQuotedAddress(t *te
 
 	times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"quoted.example.com"}, now.Add(-24*time.Hour))
 	require.NoError(t, err)
-	assert.Len(t, times["quoted.example.com"][domain.DestinationGroupOther], 2, "the restart counts what the page counts, and what the worker charged")
+	assert.Len(t, times["quoted.example.com"].ByGroup[domain.DestinationGroupOther], 2, "the restart counts what the page counts, and what the worker charged")
 }
 
 // What the day's seed counts after a restart: the places the throttle held, which are the
@@ -176,11 +176,11 @@ func TestSenderDomainSendTimesSinceCountsTheQueuesMessagesOnly(t *testing.T) {
 	require.NoError(t, err)
 	// Every message went to the same recipient, so one group, the group the day's sends
 	// are grouped by.
-	require.Len(t, times["mail.example.com"], 1, "one group: the messages' own group is the reading DestinationGroupOf makes")
-	day := times["mail.example.com"][domain.DestinationGroupOther]
+	require.Len(t, times["mail.example.com"].ByGroup, 1, "one group: the messages' own group is the reading DestinationGroupOf makes")
+	day := times["mail.example.com"].ByGroup[domain.DestinationGroupOther]
 	require.Len(t, day, 3, "the three queue messages of the day")
 	assert.True(t, sortedAscending(day), "oldest first")
-	require.Len(t, times["other.example.org"][domain.DestinationGroupOther], 1)
+	require.Len(t, times["other.example.org"].ByGroup[domain.DestinationGroupOther], 1)
 
 	// The page, by contrast, counts every email of the domain that went out, whatever sent it: the
 	// one that failed is not among them.
@@ -403,7 +403,7 @@ func TestSenderDomainSendTimesSinceCountsAReSentMessageOnItsReSendDay(t *testing
 	counted := func() int {
 		times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"mail.example.com"}, since)
 		require.NoError(t, err)
-		day := times["mail.example.com"][domain.DestinationGroupOther]
+		day := times["mail.example.com"].ByGroup[domain.DestinationGroupOther]
 		return len(day)
 	}
 
@@ -464,4 +464,95 @@ func TestSenderDomainPatchOfProviderShares(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, after)
 	assert.Nil(t, after.ProviderShares, "a field left out changes nothing")
+}
+
+// The domain's own share of first emails to people without a good check round-trips through
+// the column: left out is unchanged, 0 and 100 are written, null goes back to the default (NULL).
+func TestSenderDomainUncheckedSharePctRoundTrip(t *testing.T) {
+	repo, db := newSenderDomainPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	pct := func(n int) *int { return &n }
+	patch := func(share domain.SettableUncheckedSharePct, cap *int) *domain.SenderDomain {
+		t.Helper()
+		_, record, _, err := repo.Patch(ctx, senderDomainPGWorkspace, &domain.UpdateSenderDomainRequest{WorkspaceID: senderDomainPGWorkspace,
+			Domain: "mail.example.com", UncheckedSharePct: share, DailyCap: cap, ByAPIKey: true}, domain.DefaultCancelOnReleaseRule(), now, "test")
+		require.NoError(t, err)
+		return record
+	}
+	stored := func() (value sql.NullInt64) {
+		require.NoError(t, db.QueryRow(`SELECT unchecked_share_pct FROM sender_domains WHERE domain = 'mail.example.com'`).Scan(&value))
+		return value
+	}
+	cap := 500
+
+	patch(domain.SettableUncheckedSharePct{}, &cap)
+	assert.False(t, stored().Valid, "a new record has no share of its own: the default")
+
+	record := patch(domain.SettableUncheckedSharePct{Named: true, Pct: pct(0)}, nil)
+	assert.EqualValues(t, 0, stored().Int64)
+	require.True(t, stored().Valid, "0 is a share of its own")
+	require.NotNil(t, record.UncheckedSharePct)
+
+	patch(domain.SettableUncheckedSharePct{Named: true, Pct: pct(100)}, nil)
+	assert.EqualValues(t, 100, stored().Int64)
+
+	cap = 600
+	patch(domain.SettableUncheckedSharePct{}, &cap)
+	assert.EqualValues(t, 100, stored().Int64, "left out: unchanged")
+
+	patch(domain.SettableUncheckedSharePct{Named: true}, nil)
+	assert.False(t, stored().Valid, "null: back to the default")
+
+	got, err := repo.Get(ctx, senderDomainPGWorkspace, "mail.example.com")
+	require.NoError(t, err)
+	assert.Nil(t, got.UncheckedSharePct)
+}
+
+// What the restart seeds the unchecked class from, and what the page shows of it, in one read each.
+func TestSenderDomainUncheckedShareCountsAndSeed(t *testing.T) {
+	repo, db := newSenderDomainPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	insert := func(from string, sentAt time.Time, unchecked interface{}) {
+		t.Helper()
+		options := `{"from_address":"` + from + `"}`
+		if unchecked != nil {
+			options = fmt.Sprintf(`{"from_address":"%s","unchecked_first":%v}`, from, unchecked)
+		}
+		_, err := db.Exec(`
+			INSERT INTO message_history (id, contact_email, broadcast_id, template_id, template_version, channel, message_data, channel_options, sent_at)
+			VALUES ($1, 'r@example.net', 'b1', 'tpl', 1, 'email', '{}'::jsonb, $2::jsonb, $3)`, uuid.New().String(), options, sentAt)
+		require.NoError(t, err)
+	}
+	insert("news@mail.example.com", now.Add(-1*time.Hour), true)
+	insert("news@mail.example.com", now.Add(-2*time.Hour), true)
+	insert("news@mail.example.com", now.Add(-3*time.Hour), false)
+	insert("news@mail.example.com", now.Add(-4*time.Hour), nil)
+	insert("news@mail.example.com", now.Add(-30*time.Hour), true)
+	insert("news@other.example.org", now.Add(-1*time.Hour), nil)
+	for i, status := range []string{"pending", "pending", "failed", "processing"} {
+		var retry interface{}
+		if status == "failed" {
+			retry = now.Add(time.Hour)
+		}
+		_, err := db.Exec(`
+			INSERT INTO email_queue (id, status, priority, source_type, source_id, integration_id, provider_kind, contact_email, message_id, template_id,
+				payload, unchecked_first, attempts, max_attempts, next_retry_at, created_at, updated_at)
+			VALUES ($1, $2, 5, 'broadcast', 'b1', 'intg', 'smtp', $3, $1, 'tpl', '{"from_address":"news@mail.example.com"}'::jsonb, $4, 0, 3, $5, NOW(), NOW())`,
+			fmt.Sprintf("q-%d", i), status, fmt.Sprintf("p%d@example.net", i), i != 1, retry)
+		require.NoError(t, err)
+	}
+
+	sends, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"mail.example.com"}, now.Add(-24*time.Hour))
+	require.NoError(t, err)
+	assert.Len(t, sends["mail.example.com"].ByGroup[domain.DestinationGroupOther], 4, "every send of the day is in its group")
+	assert.Len(t, sends["mail.example.com"].UncheckedFirst, 2, "the ones written as unchecked first, counted again")
+	assert.True(t, sortedAscending(sends["mail.example.com"].UncheckedFirst))
+
+	counts, err := repo.UncheckedShareCounts(ctx, senderDomainPGWorkspace, now.Add(-24*time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, domain.UncheckedShareCounts{Sent24h: 4, Unchecked24h: 2, Waiting: 2}, counts["mail.example.com"],
+		"the waiting are the marked rows that are pending or failed with a retry to come: one pending, one failed")
+	assert.Equal(t, domain.UncheckedShareCounts{Sent24h: 1}, counts["other.example.org"])
 }

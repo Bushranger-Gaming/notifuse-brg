@@ -73,6 +73,10 @@ type Result struct {
 	// said one, "" otherwise: Microsoft's temporary errors come with their text. It is the server's own words:
 	// callers read it, and must never log it or store it next to an address.
 	ErrorText string
+	// Deliverable is smtp.is_deliverable: the mail server said it takes the address. Reacher looks at the catch-all, the
+	// role name, the disposable domain and the full inbox BEFORE it looks at this, so "risky" with Deliverable false and
+	// neither catch-all nor full inbox is a mail server that refused the address (a role name), not one that accepts it.
+	Deliverable bool
 	// ProberTrouble says the PROBE could not judge the mailbox: its own browser crashed
 	// (ProberTroubleHeadless) or it could not reach the mailbox's server (ProberTroubleNoConnect).
 	// Such an answer is never a verdict in any group.
@@ -421,11 +425,12 @@ type answer struct {
 }
 
 type smtpBlock struct {
-	CanConnect   bool            `json:"can_connect_smtp"`
-	HasFullInbox bool            `json:"has_full_inbox"`
-	IsCatchAll   bool            `json:"is_catch_all"`
-	IsDisabled   bool            `json:"is_disabled"`
-	Error        json.RawMessage `json:"error"`
+	CanConnect    bool            `json:"can_connect_smtp"`
+	HasFullInbox  bool            `json:"has_full_inbox"`
+	IsCatchAll    bool            `json:"is_catch_all"`
+	IsDeliverable bool            `json:"is_deliverable"`
+	IsDisabled    bool            `json:"is_disabled"`
+	Error         json.RawMessage `json:"error"`
 }
 
 // errorTextOf is the message of an smtp.error: {"type": "...", "message": "..."} as Reacher gives it, or the
@@ -480,6 +485,7 @@ func ParseResult(data []byte, chosenMethod string) (Result, error) {
 		VerifMethod:    a.Debug.SMTP.Method.Type,
 		SMTPAttempted:  a.Debug.SMTP.Method.Type != "" && !strings.EqualFold(a.Debug.SMTP.Method.Type, "Skipped"),
 		Outcome:        outcomeOf(*a.IsReachable),
+		Deliverable:    smtp.IsDeliverable,
 	}
 	// The probe's own trouble, which says nothing about the mailbox: its headless browser
 	// crashed (smtp.error.type HeadlessError), or it could not connect to or resolve the

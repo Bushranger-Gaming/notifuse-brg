@@ -373,6 +373,8 @@ func TestTrackingConsent_BroadcastE2E(t *testing.T) {
 			testutil.WithContactListStatus(domain.ContactListStatusActive))
 		require.NoError(t, err)
 	}
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
+
 
 	mjml := `<mjml><mj-body><mj-section><mj-column>
 		<mj-text>Read <a href="https://shop.example.com/new">what is new</a>.</mj-text>

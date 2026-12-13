@@ -2145,6 +2145,10 @@ func (q *fakeQueue) fetchNight(integrationID string, limit int, excluded []domai
 		if name != "" && classFull[name+"/"+string(domain.DestinationGroupOf(row.ContactEmail))] {
 			continue
 		}
+		// The unchecked class is the mark on the row, as the SQL reads it.
+		if name != "" && row.UncheckedFirst && classFull[name+"/"+string(domain.ShareClassUncheckedFirst)] {
+			continue
+		}
 		if night != nil && !night.Empty() {
 			if campaignPaused[string(row.SourceType)+"/"+row.SourceID] {
 				continue

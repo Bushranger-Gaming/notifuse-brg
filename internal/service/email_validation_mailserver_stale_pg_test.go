@@ -46,11 +46,10 @@ func (b *evBed) afterTheRest(jobID string, refused []string) {
 	assert.Zero(b.t, b.job(jobID).Rejected, "nobody is rejected by a stop")
 	assert.Zero(b.t, b.laneGate().MailInvalidStreak)
 	b.countersAddUp(jobID)
-	b.runRestarting(jobID, 800, 20*time.Second, func() bool { return b.job(jobID).State == domain.EmailValidationJobFinished })
-	require.Equal(b.t, domain.EmailValidationJobFinished, b.job(jobID).State, "%+v\n%s", b.job(jobID).Counts(), b.log.text())
+	b.untilJobFinished(jobID)
 	for _, email := range refused {
-		assert.Equal(b.t, 2, b.probe.askedFor(email), "asked again after the rest, not confirmed by an answer from before it: %s", email)
-		assert.Equal(b.t, domain.EmailValidationRowRejected, b.rowState(jobID, email).State, "and refused again, then confirmed: %s", email)
+		assert.Equal(b.t, 3, b.probe.askedFor(email), "asked again after the rest, not confirmed by an answer from before it, then confirmed once and asked once more: %s", email)
+		assert.Equal(b.t, domain.EmailValidationRowRejected, b.rowState(jobID, email).State, "and refused again, then confirmed twice: %s", email)
 	}
 	b.countersAddUp(jobID)
 }

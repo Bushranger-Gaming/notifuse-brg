@@ -253,6 +253,9 @@ const (
 	EmailValidationUnconfirmedAddUnchecked = "add_unchecked"
 	// EmailValidationHotmailDomain is the one domain of group A of the mail-server way.
 	EmailValidationHotmailDomain = "hotmail.com"
+	// EmailValidationHotmailMadeUpDomain is where the made-up control of the "safe" answers of the three domains that Reacher
+	// does not test for a catch-all (see EmailValidationHotmailControlDomain) asks its made-up address.
+	EmailValidationHotmailMadeUpDomain = EmailValidationHotmailDomain
 	// EmailValidationOthersNeedSpecialMessage is what a save is refused with when "others" is on and
 	// reading Microsoft's special answer is not.
 	EmailValidationOthersNeedSpecialMessage = "Reading Microsoft's special answer has to be on for this"
@@ -1186,4 +1189,16 @@ func (s *EmailValidationSettings) Validate(passphrase string) error {
 		}
 	}
 	return nil
+}
+
+// EmailValidationHotmailControlDomain says whether a "safe" of the address is believed only while the made-up control at
+// hotmail.com is good and fresh. Reacher asks a random address itself and says "risky, catch-all" when the server takes it,
+// but its rules skip that for hotmail.com, hotmail.fr and hotmail.nl (core/src/rules.json, SkipCatchAll): when Microsoft
+// accepts everything for a while every dead mailbox there comes back "safe" and nobody notices.
+func EmailValidationHotmailControlDomain(email string) bool {
+	switch emailDomainOf(email) {
+	case "hotmail.com", "hotmail.fr", "hotmail.nl":
+		return true
+	}
+	return false
 }

@@ -640,6 +640,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			template_id VARCHAR(36) NOT NULL,
 			payload JSONB NOT NULL,
 			` + schema.EmailQueueSenderDomainColumn + `,
+			` + schema.EmailQueueUncheckedFirstColumn + `,
 			attempts INTEGER NOT NULL DEFAULT 0,
 			max_attempts INTEGER NOT NULL DEFAULT 3,
 			last_error TEXT,
@@ -689,6 +690,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 				CONSTRAINT sender_domains_feedback_source_check
 				CHECK (feedback_source IS NULL OR feedback_source IN ('delivery_events', 'message_history')),
 			provider_shares JSONB,
+			unchecked_share_pct SMALLINT,
 			bounce_stop_enabled BOOLEAN,
 			bounce_stop_reason TEXT,
 			bounce_stop_changed_by TEXT,
@@ -929,7 +931,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		{failure: "failed to create email validation tables", statements: schema.EmailValidationTableDefinitions()},
 		// The rest of a stopped Microsoft lane (shared DDL with the v59 migration).
 		{failure: "failed to add the rest of the Microsoft checks", statements: schema.EmailValidationLaneRestDefinitions()},
-		// The mail-server way of Microsoft's checks (shared DDL with the v60 migration).
+		// The mail-server way of Microsoft's checks (shared DDL with the v61 migration).
 		{failure: "failed to add the Microsoft mail server's columns", statements: schema.EmailValidationMailServerDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},

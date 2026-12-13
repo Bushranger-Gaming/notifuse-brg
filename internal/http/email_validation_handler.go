@@ -105,9 +105,10 @@ func workspaceAndJob(w http.ResponseWriter, r *http.Request, needJob bool) (work
 	return workspaceID, jobID, true
 }
 
-// POST /api/emailValidation.restartMicrosoftLane starts the Microsoft lane again after it stopped
-// itself (too many checks without an answer). Only a workspace owner may, with a reason of at least
-// ten characters; an API key may not. Who and when are kept; only checks after it count.
+// POST /api/emailValidation.restartMicrosoftLane starts a Microsoft lane again after it stopped
+// itself (too many checks without an answer, or refusals): the browser lane ("web"), the mail-server lane
+// ("ms_mail"), or without a lane every one that is stopped. Only a workspace owner may, with a reason of at
+// least ten characters; an API key may not. Who and when are kept per lane; only checks after it count.
 func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -116,6 +117,8 @@ func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWrite
 	var req struct {
 		WorkspaceID string `json:"workspace_id"`
 		Reason      string `json:"reason"`
+		// Lane is "web" or "ms_mail"; without it every stopped Microsoft lane is started.
+		Lane string `json:"lane"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEmailValidationActionBody)).Decode(&req); err != nil {
 		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
@@ -125,7 +128,7 @@ func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWrite
 		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
 		return
 	}
-	if err := h.service.RestartMicrosoftLane(r.Context(), req.WorkspaceID, req.Reason); err != nil {
+	if err := h.service.RestartMicrosoftLane(r.Context(), req.WorkspaceID, req.Reason, req.Lane); err != nil {
 		h.fail(w, r, err, "start the Microsoft lane again")
 		return
 	}
