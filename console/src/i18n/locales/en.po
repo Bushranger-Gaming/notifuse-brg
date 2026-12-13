@@ -1351,6 +1351,124 @@ msgstr "{0} more emails today don't count towards the stop."
 msgid "{0} more emails today don't count: no delivery results from {silent}."
 msgstr "{0} more emails today don't count: no delivery results from {silent}."
 
+#: src/components/messages/MessageHistoryTable.tsx:343
+msgid "Broadcast to the list {listName}"
+msgstr "Broadcast to the list {listName}"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:305
+msgid "Change"
+msgstr "Change"
+
+#: src/components/messages/MessageHistoryTable.tsx:329
+msgid "Deleted flow"
+msgstr "Deleted flow"
+
+#: src/components/messages/MessageHistoryTable.tsx:313
+msgid "Deleted template"
+msgstr "Deleted template"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:302
+msgid "Developers call it by the name {notificationId}."
+msgstr "Developers call it by the name {notificationId}."
+
+#: src/components/messages/MessageHistoryTable.tsx:219
+#: src/components/messages/MessageHistoryTable.tsx:320
+msgid "Flow or broadcast"
+msgstr "Flow or broadcast"
+
+#. placeholder {0}: list.id
+#. placeholder {0}: template.id
+#: src/components/lists/ListDrawer.tsx:264
+#: src/components/templates/CreateTemplateDrawer.tsx:932
+msgid "ID, for developers: {0}"
+msgstr "ID, for developers: {0}"
+
+#: src/components/import_validation/NewListButton.tsx:62
+msgid "Make a new list"
+msgstr "Make a new list"
+
+#: src/components/import_validation/NewListButton.tsx:93
+msgid "Make list"
+msgstr "Make list"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:313
+msgid "Name for developers"
+msgstr "Name for developers"
+
+#: src/components/import_validation/NewListButton.tsx:80
+#: src/components/import_validation/NewListButton.tsx:81
+msgid "Name of the new list"
+msgstr "Name of the new list"
+
+#: src/components/analytics/LiveFlowsTable.tsx:195
+#: src/components/automations/AutomationStatsDrawer.tsx:235
+#: src/components/common/MessageStatTiles.tsx:109
+#: src/pages/DeliverabilityPage.tsx:143
+msgid "Not reported"
+msgstr "Not reported"
+
+#: src/components/messages/MessageHistoryTab.tsx:540
+msgid "Nothing found"
+msgstr "Nothing found"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:316
+msgid "Please enter a name for developers"
+msgstr "Please enter a name for developers"
+
+#: src/components/messages/MessageHistoryTab.tsx:261
+#: src/components/messages/MessageHistoryTab.tsx:268
+#: src/components/messages/MessageHistoryTab.tsx:275
+#: src/components/messages/MessageHistoryTab.tsx:282
+msgid "Search by name"
+msgstr "Search by name"
+
+#: src/components/import_validation/NewListButton.tsx:72
+msgid "The list could not be made: {reason}"
+msgstr "The list could not be made: {reason}"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:314
+msgid "The name a program uses to send this notification through the API"
+msgstr "The name a program uses to send this notification through the API"
+
+#: src/components/analytics/LiveFlowsTable.tsx:191
+#: src/components/common/MessageStatTiles.tsx:95
+msgid "The sending service reported no bounces for these emails. Some services never do."
+msgstr "The sending service reported no bounces for these emails. Some services never do."
+
+#: src/components/analytics/LiveFlowsTable.tsx:192
+#: src/components/common/MessageStatTiles.tsx:96
+msgid "The sending service reported no complaints for these emails. Some services never do."
+msgstr "The sending service reported no complaints for these emails. Some services never do."
+
+#: src/components/common/MessageStatTiles.tsx:94
+msgid "The sending service reported no deliveries for these emails. Some services never do."
+msgstr "The sending service reported no deliveries for these emails. Some services never do."
+
+#: src/components/import_validation/NewListButton.tsx:70
+msgid "There is already a list with this name."
+msgstr "There is already a list with this name."
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:323
+msgid "Use at most {TRANSACTIONAL_ID_MAX_LENGTH} characters"
+msgstr "Use at most {TRANSACTIONAL_ID_MAX_LENGTH} characters"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:319
+msgid "Use only lowercase letters, numbers, and underscores"
+msgstr "Use only lowercase letters, numbers, and underscores"
+
+#. placeholder {0}: record.template_version
+#: src/components/messages/MessageHistoryTable.tsx:314
+msgid "Version {0}"
+msgstr "Version {0}"
+
+#: src/pages/LogsPage.tsx:101
+msgid "What happened to each email, and the messages between the CRM and the sending services"
+msgstr "What happened to each email, and the messages between the CRM and the sending services"
+
+#: src/components/messages/MessageHistoryTab.tsx
+msgid "The names could not be loaded. Try again later."
+msgstr "The names could not be loaded. Try again later."
+
 #: src/components/marketing_pause/PauseAllDialogs.tsx:124
 msgid "{waiting, plural, one {# email waits.} other {# emails wait.}}"
 msgstr "{waiting, plural, one {# email waits.} other {# emails wait.}}"
@@ -2908,14 +3026,6 @@ msgstr "API Endpoint"
 #: src/pages/SetupWizard.tsx:382
 msgid "API endpoint is required"
 msgstr "API endpoint is required"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:297
-msgid "API Identifier"
-msgstr "API Identifier"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:307
-msgid "API identifier must be at most {TRANSACTIONAL_ID_MAX_LENGTH} characters long"
-msgstr "API identifier must be at most {TRANSACTIONAL_ID_MAX_LENGTH} characters long"
 
 #: src/components/settings/ZapierSettings.tsx:259
 msgid "API key"
@@ -5984,12 +6094,6 @@ msgstr "Dashed"
 msgid "Date"
 msgstr "Date"
 
-#: src/components/deliverability/SuppressedTable.tsx:227
-#: src/components/deliverability/SuppressedTable.tsx:274
-#: src/pages/DeliverabilityPage.tsx:139
-msgid "Date (UTC)"
-msgstr "Date (UTC)"
-
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:146
 msgid "Date is required"
 msgstr "Date is required"
@@ -7434,10 +7538,6 @@ msgstr "Enter a number above the amber one, at most 100"
 #: src/components/settings/SendingRulesSettings.tsx:492
 msgid "Enter a number from 0.05 to 1"
 msgstr "Enter a number from 0.05 to 1"
-
-#: src/components/lists/ListDrawer.tsx:222
-msgid "Enter a unique alphanumeric ID"
-msgstr "Enter a unique alphanumeric ID"
 
 #: src/components/settings/SendingRulesSettings.tsx:437
 msgid "Enter a whole number from 1 to 10,000,000"
@@ -9339,10 +9439,6 @@ msgstr "i.e: Big spenders..."
 msgid "i.e: Welcome Email"
 msgstr "i.e: Welcome Email"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:962
-msgid "i.e: welcome-email"
-msgstr "i.e: welcome-email"
-
 #: src/components/settings/LogoInput.tsx:45
 msgid "Icon detected successfully"
 msgstr "Icon detected successfully"
@@ -9376,10 +9472,6 @@ msgstr "ID"
 msgid "ID can only contain lowercase letters and numbers"
 msgstr "ID can only contain lowercase letters and numbers"
 
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:303
-msgid "ID can only contain lowercase letters, numbers, and underscores"
-msgstr "ID can only contain lowercase letters, numbers, and underscores"
-
 #: src/pages/BroadcastsPage.tsx:1995
 #: src/pages/ListsPage.tsx:594
 msgid "ID doesn't match"
@@ -9392,18 +9484,6 @@ msgstr "ID for API:"
 #: src/pages/CreateWorkspacePage.tsx:174
 msgid "ID is automatically generated but can be modified if needed"
 msgstr "ID is automatically generated but can be modified if needed"
-
-#: src/components/lists/ListDrawer.tsx:218
-msgid "ID must be alphanumeric"
-msgstr "ID must be alphanumeric"
-
-#: src/components/lists/ListDrawer.tsx:219
-msgid "ID must be less than 32 characters"
-msgstr "ID must be less than 32 characters"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:932
-msgid "ID must contain only lowercase letters, numbers, underscores, and hyphens"
-msgstr "ID must contain only lowercase letters, numbers, underscores, and hyphens"
 
 #: src/components/timeline/ContactTimeline.tsx:847
 #: src/pages/DashboardPage.tsx:96
@@ -10354,11 +10434,6 @@ msgstr "List every list and its settings, including double opt-in and template c
 msgid "List everything one contact is subscribed to (also needs Contacts read)"
 msgstr "List everything one contact is subscribed to (also needs Contacts read)"
 
-#: src/components/lists/ListDrawer.tsx:215
-#: src/components/messages/MessageHistoryTab.tsx:230
-msgid "List ID"
-msgstr "List ID"
-
 #. placeholder {0}: record.list_id
 #: src/components/contacts/ContactDetailsDrawer.tsx:1186
 msgid "List ID: {0}"
@@ -11028,10 +11103,6 @@ msgstr "Modest Branding"
 #~ msgid "Monitor message delivery status and webhook events"
 #~ msgstr "Monitor message delivery status and webhook events"
 
-#: src/pages/LogsPage.tsx:96
-msgid "Monitor message delivery status, webhook events and the audit trail"
-msgstr "Monitor message delivery status, webhook events and the audit trail"
-
 #: src/components/web_analytics/toolbar.tsx:25
 msgid "Month to date"
 msgstr "Month to date"
@@ -11306,11 +11377,6 @@ msgstr "No automations yet"
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 
-#: src/components/analytics/LiveFlowsTable.tsx:189
-#: src/components/common/MessageStatTiles.tsx:92
-msgid "No bounce feedback yet - it appears once the sending provider reports it"
-msgstr "No bounce feedback yet - it appears once the sending provider reports it"
-
 #: src/pages/DeliverabilityPage.tsx:249
 msgid "No bounces in this period"
 msgstr "No bounces in this period"
@@ -11374,11 +11440,6 @@ msgstr "No city data"
 msgid "No comparison"
 msgstr "No comparison"
 
-#: src/components/analytics/LiveFlowsTable.tsx:190
-#: src/components/common/MessageStatTiles.tsx:93
-msgid "No complaint feedback yet - it appears once the sending provider reports it"
-msgstr "No complaint feedback yet - it appears once the sending provider reports it"
-
 #: src/components/automations/nodes/FilterNode.tsx:61
 msgid "No conditions"
 msgstr "No conditions"
@@ -11434,10 +11495,6 @@ msgstr "No data returned"
 #: src/components/templates/TemplatePreviewDrawer.tsx:300
 msgid "No default sender configured"
 msgstr "No default sender configured"
-
-#: src/components/common/MessageStatTiles.tsx:91
-msgid "No delivery feedback yet - it appears once the sending provider reports it"
-msgstr "No delivery feedback yet - it appears once the sending provider reports it"
 
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:240
 #: src/pages/WebAnalyticsLivePage.tsx:187
@@ -12724,10 +12781,6 @@ msgstr "Please enter a custom label"
 msgid "Please enter a label for this connection"
 msgstr "Please enter a label for this connection"
 
-#: src/components/lists/ListDrawer.tsx:217
-msgid "Please enter a list ID"
-msgstr "Please enter a list ID"
-
 #: src/components/lists/ListDrawer.tsx:206
 msgid "Please enter a list name"
 msgstr "Please enter a list name"
@@ -12812,10 +12865,6 @@ msgstr "Please enter a website URL first"
 #: src/pages/CreateWorkspacePage.tsx:131
 msgid "Please enter a workspace name"
 msgstr "Please enter a workspace name"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:300
-msgid "Please enter an API identifier"
-msgstr "Please enter an API identifier"
 
 #: src/components/settings/WorkspaceMembers.tsx:304
 #: src/components/settings/WorkspaceMembers.tsx:560
@@ -16389,22 +16438,6 @@ msgstr "Template deleted successfully"
 msgid "Template Error"
 msgstr "Template Error"
 
-#: src/components/messages/MessageHistoryTab.tsx:231
-msgid "Template ID"
-msgstr "Template ID"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:924
-msgid "Template ID (utm_content)"
-msgstr "Template ID (utm_content)"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:952
-msgid "Template ID already exists"
-msgstr "Template ID already exists"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:936
-msgid "Template ID must be at most {TEMPLATE_ID_MAX_LENGTH} characters long"
-msgstr "Template ID must be at most {TEMPLATE_ID_MAX_LENGTH} characters long"
-
 #: src/components/templates/ImportExportButton.tsx:181
 msgid "Template imported successfully"
 msgstr "Template imported successfully"
@@ -17157,25 +17190,13 @@ msgstr "This feature makes an HTTP request for each recipient before sending the
 msgid "This hook never blocks Supabase user creation for errors. However, if 'Reject Disposable Email Addresses' is enabled and a disposable email is detected, the user signup will be rejected by Supabase."
 msgstr "This hook never blocks Supabase user creation for errors. However, if 'Reject Disposable Email Addresses' is enabled and a disposable email is detected, the user signup will be rejected by Supabase."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:951
-msgid "This ID belongs to a deleted template and can't be reused"
-msgstr "This ID belongs to a deleted template and can't be reused"
-
 #: src/pages/CreateWorkspacePage.tsx:151
 msgid "This ID will be used in URLs and API requests. It can only contain lowercase letters and numbers."
 msgstr "This ID will be used in URLs and API requests. It can only contain lowercase letters and numbers."
 
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:298
-msgid "This ID will be used when triggering the notification via API"
-msgstr "This ID will be used when triggering the notification via API"
-
 #: src/pages/AcceptInvitationPage.tsx:122
 msgid "This invitation link is invalid or has expired."
 msgstr "This invitation link is invalid or has expired."
-
-#: src/components/templates/CreateTemplateDrawer.tsx:925
-msgid "This is the ID that will be used as the utm_content parameter in the links URL to track the template"
-msgstr "This is the ID that will be used as the utm_content parameter in the links URL to track the template"
 
 #: src/services/api/permissions.ts:727
 msgid "This is where delivery statistics live, not under Broadcasts: a key that may create and send a broadcast still cannot read its open, click or bounce numbers without Message History read. The log carries recipient addresses and the rendered message data, so it is contact data by another name."

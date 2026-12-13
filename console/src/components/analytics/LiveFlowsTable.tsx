@@ -180,18 +180,19 @@ export const LiveFlowsTable: React.FC<LiveFlowsTableProps> = ({
       dash
     )
 
-  // Bounced and Complaints are counts, "-" while nothing in scope has delivery feedback.
+  // Bounced and Complaints are counts, "Not reported" while nothing in scope has delivery feedback.
   const feedbackCell = (s: MessageHistoryStatusSum, kind: 'bounced' | 'complained') => {
+    if (s.total_sent === 0) return dash
     if (hasFeedback(s)) return countCell(kind === 'bounced' ? s.total_bounced : s.total_complained)
     return (
       <Tooltip
         title={
           kind === 'bounced'
-            ? t`No bounce feedback yet - it appears once the sending provider reports it`
-            : t`No complaint feedback yet - it appears once the sending provider reports it`
+            ? t`The sending service reported no bounces for these emails. Some services never do.`
+            : t`The sending service reported no complaints for these emails. Some services never do.`
         }
       >
-        {dash}
+        <span className="text-xs text-gray-500 whitespace-nowrap">{t`Not reported`}</span>
       </Tooltip>
     )
   }

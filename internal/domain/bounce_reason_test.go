@@ -106,7 +106,8 @@ func TestBounceClassBehaviours_CoverEveryClass(t *testing.T) {
 		_, ok := bounceClassBehaviours[class]
 		assert.True(t, ok, "class %q has no behaviour", class)
 	}
-	for class, behaviour := range bounceClassBehaviours {
+	for class, ruling := range bounceClassBehaviours {
+		behaviour := ruling.Behaviour
 		switch {
 		case senderSide[class]:
 			assert.True(t, behaviour.Retry, "%s retries from another sender", class)
