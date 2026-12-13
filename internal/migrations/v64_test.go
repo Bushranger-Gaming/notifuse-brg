@@ -1,0 +1,276 @@
+package migrations
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Notifuse/notifuse/config"
+	"github.com/Notifuse/notifuse/internal/database/schema"
+	"github.com/Notifuse/notifuse/internal/domain"
+)
+
+func TestV64Migration_Metadata(t *testing.T) {
+	m := &V64Migration{}
+	assert.Equal(t, 64.0, m.GetMajorVersion())
+	assert.False(t, m.HasSystemUpdate())
+	assert.True(t, m.HasWorkspaceUpdate())
+	assert.False(t, m.ShouldRestartServer())
+	assert.NoError(t, m.UpdateSystem(context.Background(), &config.Config{}, nil))
+	migration, ok := GetRegisteredMigration(64.0)
+	require.True(t, ok)
+	assert.IsType(t, &V64Migration{}, migration)
+	_, taken := GetRegisteredMigration(63.0)
+	assert.False(t, taken, "63 belongs to another branch")
+}
+
+// The manager runs a migration only when the code is at its version or above: a code version below 64 would never run it.
+func TestV64Migration_IsReachableFromTheCodeVersion(t *testing.T) {
+	codeVersion, err := GetCurrentCodeVersion()
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, codeVersion, 64.0, "config.VERSION is %q: v64 is above it and never runs", config.VERSION)
+}
+
+func TestV64Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	statements := v64WorkspaceStatements()
+	require.Len(t, statements, len(schema.EmailValidationServersDefinitions())+2)
+	assert.Equal(t, `SET LOCAL lock_timeout = '20s'`, statements[0], "every worker locks the gate's rows: the migration gives up after 20 seconds")
+	assert.Equal(t, `SET LOCAL lock_timeout TO DEFAULT`, statements[len(statements)-1])
+	for _, statement := range statements {
+		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
+	}
+	require.NoError(t, (&V64Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	sentinel := errors.New("no room")
+	mock.ExpectExec(regexp.QuoteMeta(statements[0])).WillReturnError(sentinel)
+	err = (&V64Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db)
+	require.ErrorIs(t, err, sentinel)
+	assert.ErrorContains(t, err, "v64")
+	assert.ErrorContains(t, err, "ws1")
+}
+
+func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
+	text := ""
+	for _, statement := range v64WorkspaceStatements() {
+		if strings.HasPrefix(statement, "SET LOCAL lock_timeout") {
+			continue
+		}
+		text += statement + "\n"
+		if !strings.HasPrefix(statement, "DO ") {
+			assert.Regexp(t, `^ALTER TABLE email_validation_(pace_starts|lane_checks|rows) ADD COLUMN IF NOT EXISTS `, statement, "safe to run twice")
+		}
+	}
+	for _, want := range []string{
+		"email_validation_pace_starts ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1",
+		"email_validation_lane_checks ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER",
+		"CHECK (id >= 1)",
+		"pg_get_constraintdef(oid)",
+	} {
+		assert.Contains(t, text, want)
+	}
+	assert.NotContains(t, text, "CREATE TABLE")
+	assert.NotContains(t, text, "DROP TABLE")
+	assert.NotContains(t, text, "UPDATE email_validation")
+	assert.NotContains(t, text, "INSERT")
+	assert.NotContains(t, text, "conname = 'email_validation_state_id_check'", "the constraint is found by its definition, not by a guessed name")
+}
+
+// v62's definitions stay v62's: the new columns are not among them.
+func TestV64Migration_LeavesV62WithItsOwnColumns(t *testing.T) {
+	text := ""
+	for _, statement := range append(schema.EmailValidationMailServerDefinitions(), schema.EmailValidationMailLimitsDefinitions()...) {
+		text += statement + "\n"
+	}
+	assert.NotContains(t, text, "first_server")
+	assert.NotContains(t, text, "INTEGER NOT NULL DEFAULT 1")
+}
+
+// asV62 turns a fresh workspace database into one as v62 left it: no server columns, and the check that allows the row 1 only.
+func asV62(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, statement := range []string{
+		`ALTER TABLE email_validation_pace_starts DROP COLUMN server`,
+		`ALTER TABLE email_validation_lane_checks DROP COLUMN server`,
+		`ALTER TABLE email_validation_rows DROP COLUMN server`,
+		`ALTER TABLE email_validation_rows DROP COLUMN first_server`,
+		`DO $$ DECLARE c TEXT; BEGIN
+			FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' LOOP
+				EXECUTE format('ALTER TABLE email_validation_state DROP CONSTRAINT %I', c);
+			END LOOP; END $$`,
+		`ALTER TABLE email_validation_state ADD CONSTRAINT email_validation_state_id_check CHECK (id = 1)`,
+	} {
+		_, err := db.Exec(statement)
+		require.NoError(t, err, statement)
+	}
+}
+
+func relfilenode(t *testing.T, db *sql.DB, table string) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, db.QueryRow(`SELECT relfilenode::bigint FROM pg_class WHERE relname = $1`, table).Scan(&n))
+	return n
+}
+
+func checkDefinitions(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' ORDER BY 1`)
+	require.NoError(t, err)
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var def string
+		require.NoError(t, rows.Scan(&def))
+		out = append(out, def)
+	}
+	return out
+}
+
+// T11. A database of 62 with a running job and rows in all five mail states: row 1 and every row are unchanged by the migration, it
+// runs twice as it runs once, the tables keep their relfilenode (no rewrite: a column with a constant default is kept in the catalog),
+// the columns and the check are those of a new database, any id from 1 up may be written, 0 may not.
+func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
+	db := migrationDatabase(t, false)
+	asV62(t, db)
+	require.Equal(t, []string{"CHECK ((id = 1))"}, checkDefinitions(t, db))
+
+	var jobID string
+	require.NoError(t, db.QueryRow(`INSERT INTO email_validation_jobs (kind, name, state, total, n_waiting, n_retry) VALUES ('upload', 'running job', 'running', 7, 4, 2) RETURNING id`).Scan(&jobID))
+	retryAt := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	states := []struct{ email, state, reason string }{
+		{"a1@ms.example", "waiting", "ms_invalid_waiting"},
+		{"a2@ms.example", "waiting", "ms_invalid_confirmed"},
+		{"a3@ms.example", "waiting", "ms_invalid_waiting_again"},
+		{"a4@ms.example", "waiting", "ms_invalid_confirmed_again"},
+		{"a5@ms.example", "retry", "ms_invalid_once"},
+		{"a6@ms.example", "waiting", ""},
+		{"a7@ms.example", "retry", ""},
+	}
+	for i, s := range states {
+		var reason any
+		if s.reason != "" {
+			reason = s.reason
+		}
+		_, err := db.Exec(`INSERT INTO email_validation_rows (job_id, row_number, email, state, reason_code, retry_at, lane, provider_group, attempts)
+			VALUES ($1, $2, $3, $4, $5, $6, 'ms_mail', 'microsoft', 1)`, jobID, i+1, s.email, s.state, reason, retryAt)
+		require.NoError(t, err)
+	}
+	_, err := db.Exec(`INSERT INTO email_validation_pace_starts (started_at, lane, provider_group) VALUES (NOW(), 'port25', 'gmail')`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO email_validation_lane_checks (lane, at, answered) VALUES ('ms_mail', NOW(), TRUE)`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_validation_state SET mail_stopped = TRUE, mail_rest_hours = 24, probes_today = 9, canary_ok = TRUE WHERE id = 1`)
+	require.NoError(t, err)
+
+	snapshot := func() string {
+		var out string
+		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg(to_jsonb(r)::text, '|' ORDER BY id), '') FROM
+			(SELECT id, job_id, row_number, email, state, result, reason_code, retry_at, lane, provider_group, attempts, last_error, checked_at FROM email_validation_rows) r`).Scan(&out))
+		var state string
+		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg(to_jsonb(s)::text, '|' ORDER BY id), '') FROM email_validation_state s`).Scan(&state))
+		return out + "#" + state
+	}
+	before := snapshot()
+	rowsFile, pacesFile, checksFile, stateFile := relfilenode(t, db, "email_validation_rows"), relfilenode(t, db, "email_validation_pace_starts"),
+		relfilenode(t, db, "email_validation_lane_checks"), relfilenode(t, db, "email_validation_state")
+
+	ctx := context.Background()
+	run := func() {
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		require.NoError(t, (&V64Migration{}).UpdateWorkspace(ctx, &config.Config{}, &domain.Workspace{ID: "ws1"}, tx))
+		require.NoError(t, tx.Commit())
+	}
+	run()
+	once := checkDefinitions(t, db)
+	run()
+	assert.Equal(t, once, checkDefinitions(t, db), "twice is the same as once")
+	assert.Len(t, once, 1)
+
+	fresh := migrationDatabase(t, false)
+	assert.Equal(t, checkDefinitions(t, fresh), checkDefinitions(t, db), "the check is the one of a new database")
+	assert.Equal(t, []string{"CHECK ((id >= 1))"}, once)
+	for _, c := range [][2]string{{"email_validation_pace_starts", "server"}, {"email_validation_lane_checks", "server"}, {"email_validation_rows", "server"}, {"email_validation_rows", "first_server"}} {
+		assert.Equal(t, columnShape(t, fresh, c[0], c[1]), columnShape(t, db, c[0], c[1]), c[0]+"."+c[1])
+	}
+	assert.Equal(t, before, snapshot(), "row 1 and every row are as they were")
+	assert.Equal(t, rowsFile, relfilenode(t, db, "email_validation_rows"), "no rewrite of the rows")
+	assert.Equal(t, pacesFile, relfilenode(t, db, "email_validation_pace_starts"))
+	assert.Equal(t, checksFile, relfilenode(t, db, "email_validation_lane_checks"))
+	assert.Equal(t, stateFile, relfilenode(t, db, "email_validation_state"))
+
+	var servers, nulls, rowsOnOne int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(DISTINCT server), COUNT(*) FILTER (WHERE first_server IS NULL), COUNT(*) FILTER (WHERE server = 1) FROM email_validation_rows`).Scan(&servers, &nulls, &rowsOnOne))
+	assert.Equal(t, 1, servers)
+	assert.Equal(t, 7, nulls)
+	assert.Equal(t, 7, rowsOnOne, "the rows read as server 1")
+	var n int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_state`).Scan(&n))
+	assert.Equal(t, 1, n, "row 1 is not written, no other row is made")
+	for _, id := range []int{2, 3, 4, 5, 1000, 2147483647} {
+		_, err := db.Exec(`INSERT INTO email_validation_state (id) VALUES ($1)`, id)
+		assert.NoError(t, err, "row %d may be written: no upper bound", id)
+	}
+	_, err = db.Exec(`INSERT INTO email_validation_state (id) VALUES (0)`)
+	assert.Error(t, err)
+}
+
+// A new database has the same: the columns, the check, any id from 1 up allowed.
+func TestV64Migration_ANewDatabaseHasTheSame(t *testing.T) {
+	db := migrationDatabase(t, false)
+	assert.Equal(t, []string{"CHECK ((id >= 1))"}, checkDefinitions(t, db))
+	for _, c := range [][2]string{{"email_validation_pace_starts", "server"}, {"email_validation_lane_checks", "server"}, {"email_validation_rows", "server"}, {"email_validation_rows", "first_server"}} {
+		shape := columnShape(t, db, c[0], c[1])
+		assert.Contains(t, shape, "integer")
+	}
+	_, err := db.Exec(`INSERT INTO email_validation_state (id) VALUES (4) ON CONFLICT (id) DO NOTHING`)
+	assert.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO email_validation_state (id) VALUES (5000)`)
+	assert.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO email_validation_state (id) VALUES (0)`)
+	assert.Error(t, err)
+}
+
+// Somebody's open transaction on a table does not hang the server's start: the migration gives up after its lock timeout, says what to
+// do, and has changed nothing; once the transaction ends it runs.
+func TestV64Migration_AnOpenTransactionOnTheRows(t *testing.T) {
+	db := migrationDatabase(t, false)
+	asV62(t, db)
+	ctx := context.Background()
+	blocker, err := db.Begin()
+	require.NoError(t, err)
+	_, err = blocker.Exec(`LOCK TABLE email_validation_rows IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+
+	run := func() error {
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		if err := (&V64Migration{}).UpdateWorkspace(ctx, &config.Config{}, &domain.Workspace{ID: "ws-busy"}, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	started := time.Now()
+	err = run()
+	require.ErrorContains(t, err, "ws-busy")
+	require.ErrorContains(t, err, "start the server again")
+	assert.Less(t, time.Since(started), 40*time.Second)
+	require.NoError(t, blocker.Rollback())
+	assert.Equal(t, []string{"CHECK ((id = 1))"}, checkDefinitions(t, db), "nothing was changed")
+	require.NoError(t, run())
+	assert.Equal(t, []string{"CHECK ((id >= 1))"}, checkDefinitions(t, db))
+}

@@ -316,3 +316,42 @@ func EmailValidationMailLimitsDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_rejected_before INTEGER NOT NULL DEFAULT 0`,
 	}
 }
+
+// EmailValidationServersDefinitions are what v64 added, for one upload that is checked by several checker servers at once (any number, the
+// list in the settings has no upper bound). Server 1 is the server there always was; the rows of the others are made by the code when a
+// server is first used. Nothing is rewritten:
+//
+//   - email_validation_state: the CHECK (id = 1) becomes CHECK (id >= 1). The old one is found by its definition, never by a guessed name;
+//     the new one is found by its definition too, so running it twice is the same as once. Row 1 is not written; the row of another server
+//     is made when that server needs it.
+//   - server INTEGER NOT NULL DEFAULT 1 on email_validation_pace_starts, email_validation_lane_checks and email_validation_rows, and
+//     first_server INTEGER (null) on email_validation_rows. On PostgreSQL 11 and later a column added with a constant default is kept in
+//     the catalog and no row is rewritten (the table keeps its relfilenode): the existing rows read as server 1, which is what they are.
+//     rows.server is the server that gave the row's last answer; rows.first_server is the server whose refusal became the note
+//     ms_invalid_once, and is null when there is no note.
+//
+// Every statement is idempotent.
+func EmailValidationServersDefinitions() []string {
+	// The definition of what the id may be, as PostgreSQL prints it: an old table has CHECK ((id = 1)), the new one CHECK ((id >= 1)).
+	const swapCheck = `DO $v64$
+DECLARE c TEXT;
+BEGIN
+	FOR c IN SELECT conname FROM pg_constraint
+		WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ~ '^CHECK \(+id = 1\)+$'
+	LOOP
+		EXECUTE format('ALTER TABLE email_validation_state DROP CONSTRAINT %I', c);
+	END LOOP;
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint
+		WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ~ '^CHECK \(+id >= 1\)+$') THEN
+		ALTER TABLE email_validation_state ADD CONSTRAINT email_validation_state_id_positive CHECK (id >= 1);
+	END IF;
+END
+$v64$`
+	return []string{
+		swapCheck,
+		`ALTER TABLE email_validation_pace_starts ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_lane_checks ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER`,
+	}
+}
