@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -421,9 +422,9 @@ func (r *SendingRules) Validate() error {
 	}
 	seen := make(map[string]bool, len(r.BounceStopSkipPlatforms))
 	for _, platform := range r.BounceStopSkipPlatforms {
-		if !KnownMailPlatform(platform) {
-			return fmt.Errorf("bounce_stop_skip_platforms: %q is not a known mail platform (known: %s)",
-				platform, strings.Join(KnownMailPlatforms, ", "))
+		if !slices.Contains(BounceStopSkippablePlatforms, platform) {
+			return fmt.Errorf("bounce_stop_skip_platforms: the 5%% stop can't leave out %q (it can leave out: %s)",
+				platform, strings.Join(BounceStopSkippablePlatforms, ", "))
 		}
 		if seen[platform] {
 			return fmt.Errorf("bounce_stop_skip_platforms: %q is named twice", platform)

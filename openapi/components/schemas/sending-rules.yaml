@@ -184,10 +184,10 @@ SendingRules:
       uniqueItems: true
       items:
         type: string
-        enum: [postal, unione, maileroo]
+        enum: [postal]
       description: |
         The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these
-        words is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.
+        words is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only `postal` can be named, not twice.
         Whatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of
         `senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.
     sending_day_reset_change:

@@ -71,6 +71,11 @@ const (
 // KnownMailPlatforms is every mail platform an integration can name.
 var KnownMailPlatforms = []string{MailPlatformPostal, MailPlatformUniOne, MailPlatformMaileroo}
 
+// BounceStopSkippablePlatforms is every mail platform the sending rule bounce_stop_skip_platforms may
+// name. A list of its own: the 5% stop is there for the cold mail that goes through UniOne and Maileroo,
+// so knowing a platform must never be enough to take its mail out of the stop.
+var BounceStopSkippablePlatforms = []string{MailPlatformPostal}
+
 // ProviderTrackingOff is the one word of EmailProvider.ProviderTracking that does something: the
 // email tells the platform not to track links and opens. "" leaves it as the account is set.
 const ProviderTrackingOff = "off"

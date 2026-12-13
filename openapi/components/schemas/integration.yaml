@@ -66,8 +66,7 @@ EmailProviderPlatformSettings:
       enum: ['', postal, unione, maileroo]
       description: |
         Which mail platform the integration sends through, one known word, or empty to clear it. The sending rule
-        `bounce_stop_skip_platforms` can leave the mail of a platform out of the 5% stop; `unione` and `maileroo` change nothing
-        there unless that rule names them. With `unione`, every email of an SMTP integration also carries Notifuse's message id in
+        `bounce_stop_skip_platforms` can leave the mail of `postal` out of the 5% stop, never that of the other two. With `unione`, every email of an SMTP integration also carries Notifuse's message id in
         UniOne's own header, `X-UNIONE: {"global_metadata":{"notifuse_message_id":"..."}}`, and UniOne gives it back in its events.
         An unknown word is refused.
       example: unione

@@ -159,8 +159,8 @@ func TestEmailProvider_ProviderTrackingJSON(t *testing.T) {
 	})
 }
 
-// The two new words are known to the sending rule, and change nothing there until somebody
-// names them in bounce_stop_skip_platforms.
+// The two new words are never the bounce stop's business: the cold mail that goes through them is what
+// the stop is for, so the rule that leaves a platform out refuses them.
 func TestNewPlatformsChangeNothingInTheBounceStop(t *testing.T) {
 	rules := DefaultSendingRules()
 	assert.Empty(t, rules.BounceStopSkipPlatforms)
@@ -178,8 +178,14 @@ func TestNewPlatformsChangeNothingInTheBounceStop(t *testing.T) {
 	rules.BounceStopSkipPlatforms = []string{MailPlatformPostal}
 	assert.Empty(t, rules.SkippedIntegrations(workspace), "naming Postal does not name them")
 
-	rules.BounceStopSkipPlatforms = []string{MailPlatformUniOne}
-	assert.Equal(t, map[string]bool{"uni": true}, rules.SkippedIntegrations(workspace), "only when somebody names the word")
+	for _, platform := range []string{MailPlatformUniOne, MailPlatformMaileroo} {
+		rules.BounceStopSkipPlatforms = []string{platform}
+		err := rules.Validate()
+		require.Error(t, err, platform)
+		assert.Contains(t, err.Error(), "bounce_stop_skip_platforms: the 5% stop can't leave out")
+	}
+	rules.BounceStopSkipPlatforms = []string{MailPlatformPostal}
+	assert.NoError(t, rules.Validate())
 }
 
 // The update request is checked before the service has put the stored platform back, so a save

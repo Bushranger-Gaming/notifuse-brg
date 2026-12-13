@@ -17164,12 +17164,10 @@
             "items": {
               "type": "string",
               "enum": [
-                "postal",
-                "unione",
-                "maileroo"
+                "postal"
               ]
             },
-            "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
+            "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only `postal` can be named, not twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
           },
           "night_pause": {
             "type": "object",
@@ -18837,7 +18835,7 @@
               "unione",
               "maileroo"
             ],
-            "description": "Which mail platform the integration sends through, one known word, or empty to clear it. The sending rule\n`bounce_stop_skip_platforms` can leave the mail of a platform out of the 5% stop; `unione` and `maileroo` change nothing\nthere unless that rule names them. With `unione`, every email of an SMTP integration also carries Notifuse's message id in\nUniOne's own header, `X-UNIONE: {\"global_metadata\":{\"notifuse_message_id\":\"...\"}}`, and UniOne gives it back in its events.\nAn unknown word is refused.\n",
+            "description": "Which mail platform the integration sends through, one known word, or empty to clear it. The sending rule\n`bounce_stop_skip_platforms` can leave the mail of `postal` out of the 5% stop, never that of the other two. With `unione`, every email of an SMTP integration also carries Notifuse's message id in\nUniOne's own header, `X-UNIONE: {\"global_metadata\":{\"notifuse_message_id\":\"...\"}}`, and UniOne gives it back in its events.\nAn unknown word is refused.\n",
             "example": "unione"
           },
           "provider_tracking": {
