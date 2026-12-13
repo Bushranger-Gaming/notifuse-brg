@@ -784,7 +784,7 @@ func (s *EmailValidationService) jobView(job *domain.EmailValidationJob, timing 
 	}
 	view := domain.EmailValidationJobView{
 		ID: job.ID, Kind: job.Kind, Name: job.Name, ContentHash: job.ContentHash, ListIDs: listIDs, State: job.State,
-		CreatedBy: job.CreatedBy, CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Counts: job.Counts(), Rejects: rejects, KeptStricter: job.KeptStricter, CheckedRecently: job.CheckedRecently,
+		CreatedBy: job.CreatedBy, CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Counts: job.Counts(), Rejects: rejects, KeptStricter: job.KeptStricter, CheckedRecently: job.CheckedRecently, ReadyUnchecked: job.ReadyUnchecked,
 	}
 	if job.Kind == domain.EmailValidationJobUpload {
 		view.ExistingContacts = job.ExistingContacts
