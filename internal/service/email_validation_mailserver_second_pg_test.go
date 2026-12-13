@@ -104,7 +104,7 @@ type spellMoment struct {
 	name string
 	// prove proves the spell and says when the second checks are due (not before): behind the rest, or two hours after the moment.
 	prove func(b *evBed, jobID string) (due time.Time, restUntil time.Time)
-	// proof is true for the moment of the mailbox that proves the lane: a good mailbox exists, and the people confirm themselves.
+	// proof is true for the moments of the mailbox that proves the lane: a good mailbox exists, and it confirms the people at the end of the import.
 	proof bool
 }
 
@@ -137,6 +137,19 @@ func spellMoments() []spellMoment {
 			require.False(b.t, gate.Mail.Stopped, "no stop: the next one was safe\n%s", b.log.text())
 			require.False(b.t, gate.MailProofPending, "the next one answered")
 			return at.Add(domain.EmailValidationLaneRetryAfterRest), time.Time{}
+		}},
+		{name: "both proving mailboxes refused", proof: true, prove: func(b *evBed, jobID string) (time.Time, time.Time) {
+			// The first proving mailbox is refused (the notes are taken back and the second confirmations made second checks again at that
+			// moment, with the first refusal pending); the next one is refused too, and the stop must not take them back a second time.
+			people := b.goodMailboxes(20)
+			b.answerBy(people[19], "mmrefused", "mmsafe")
+			b.answerBy(people[18], "mmrefused", "mmsafe")
+			b.upload("proof", refusedFile(31, 8)...)
+			b.runRestarting(jobID, 400, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+			gate := b.laneGate()
+			require.True(b.t, gate.Mail.Stopped, "%s", b.log.text())
+			require.Equal(b.t, domain.EmailValidationMailStopRefusals, gate.Mail.StopReason)
+			return gate.Mail.RestUntil.Add(domain.EmailValidationLaneRetryAfterRest), *gate.Mail.RestUntil
 		}},
 	}
 }
