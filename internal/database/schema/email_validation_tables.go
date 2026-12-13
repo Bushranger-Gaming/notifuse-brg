@@ -219,7 +219,7 @@ END $$`,
 	}
 }
 
-// EmailValidationLaneRestDefinitions are the columns v58 added: until when a stopped Microsoft lane
+// EmailValidationLaneRestDefinitions are the columns v59 added: until when a stopped Microsoft lane
 // rests (empty: 12 hours from its stop), the length of its last rest (0: none, or an owner started the
 // lane by hand since), how many second checks were made and answered, and on each stored check of the
 // lane whether it was a second one (false for every check of the version before, which never stored

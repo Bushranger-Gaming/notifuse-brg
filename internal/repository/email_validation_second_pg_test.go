@@ -1,6 +1,6 @@
 package repository
 
-// The column second of email_validation_lane_checks (v58, amended before its release): a v57 table
+// The column second of email_validation_lane_checks (v59): a v58 table
 // gets it, running the migration twice is fine, and the insert the version before makes (it never names
 // the column) still works through the default. Real PostgreSQL, as the other tests of this file's kind.
 
@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEmailValidationRepo_V58GivesAV57LaneChecksTableItsSecondColumn(t *testing.T) {
+func TestEmailValidationRepo_V59GivesAV58LaneChecksTableItsSecondColumn(t *testing.T) {
 	_, db := newEmailValidationPG(t)
 	ctx := context.Background()
 
-	// The table as v57 left it: no column second, one stored check.
+	// The table as v58 left it: no column second, one stored check.
 	_, err := db.Exec(`ALTER TABLE email_validation_lane_checks DROP COLUMN second`)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered) VALUES ('web', 'a', now(), FALSE)`)
@@ -30,7 +30,7 @@ func TestEmailValidationRepo_V58GivesAV57LaneChecksTableItsSecondColumn(t *testi
 
 	ws := &domain.Workspace{ID: "ws-1"}
 	for pass := 1; pass <= 2; pass++ {
-		require.NoError(t, (&migrations.V58Migration{}).UpdateWorkspace(ctx, &config.Config{}, ws, db), "pass %d: the migration runs twice", pass)
+		require.NoError(t, (&migrations.V59Migration{}).UpdateWorkspace(ctx, &config.Config{}, ws, db), "pass %d: the migration runs twice", pass)
 	}
 
 	var dataType, nullable, def string
@@ -40,7 +40,7 @@ func TestEmailValidationRepo_V58GivesAV57LaneChecksTableItsSecondColumn(t *testi
 	assert.Equal(t, "NO", nullable)
 	assert.Equal(t, "false", def)
 
-	// The check v57 stored is a first one; the insert of v57 still works and stores a first one.
+	// The check v58 stored is a first one; the insert of v58 still works and stores a first one.
 	_, err = db.Exec(`INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered) VALUES ('web', 'b', now(), TRUE)`)
 	require.NoError(t, err, "the version before never names the column")
 	_, err = db.Exec(`INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered, second) VALUES ('web', 'a', now(), FALSE, TRUE)`)
