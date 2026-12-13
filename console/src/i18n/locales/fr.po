@@ -1008,6 +1008,10 @@ msgstr "Saisissez le dernier jour"
 msgid "For example: running a one-off test with a clean list."
 msgstr "Par exemple : un test ponctuel avec une liste propre."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "For flows and broadcasts, also for emails already waiting. Empty means the reply address of the template."
+msgstr "Pour les flux et les newsletters, y compris les emails déjà en attente. Vide : l'adresse de réponse du modèle."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "À partir du jour"
@@ -8274,6 +8278,10 @@ msgstr "Entrez l URL du logo ou sélectionnez une image"
 msgid "Enter number..."
 msgstr "Entrez un nombre..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like support@example.com"
+msgstr "Entrez une seule adresse email, par exemple support@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Entrez le texte d aperçu qui apparaît dans les clients email..."
@@ -14584,6 +14592,11 @@ msgstr "Répéter Y"
 msgid "Replied"
 msgstr "A répondu"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "Les réponses vont à"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "Le transfert des réponses est configuré. Les réponses entrantes nécessitent également que les enregistrements MX de votre domaine pointent vers {mxTarget}."
@@ -18373,6 +18386,10 @@ msgstr "Transactionnel"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Emails transactionnels"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Transactional emails and flows that stop when someone replies keep the template's."
+msgstr "Les emails transactionnels et les flux qui s'arrêtent quand la personne répond gardent celle du modèle."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"

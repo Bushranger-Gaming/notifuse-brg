@@ -1008,6 +1008,10 @@ msgstr "Escribe el último día"
 msgid "For example: running a one-off test with a clean list."
 msgstr "Por ejemplo: una prueba puntual con una lista limpia."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "For flows and broadcasts, also for emails already waiting. Empty means the reply address of the template."
+msgstr "Para flujos y envíos masivos, también para los correos que ya están en espera. Vacío significa la dirección de respuesta de la plantilla."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "Desde el día"
@@ -8274,6 +8278,10 @@ msgstr "Introduce la URL del logotipo o selecciona una imagen"
 msgid "Enter number..."
 msgstr "Introduce número..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like support@example.com"
+msgstr "Introduce una sola dirección de correo, como support@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Introduce el texto de vista previa que aparece en clientes de correo..."
@@ -14584,6 +14592,11 @@ msgstr "Repetir Y"
 msgid "Replied"
 msgstr "Respondido"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "Las respuestas van a"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "El reenvío de respuestas está configurado. Las respuestas entrantes también requieren que los registros MX de tu dominio apunten a {mxTarget}."
@@ -18373,6 +18386,10 @@ msgstr "Transaccional"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Correos transaccionales"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Transactional emails and flows that stop when someone replies keep the template's."
+msgstr "Los correos transaccionales y los flujos que se detienen cuando alguien responde mantienen la de la plantilla."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"
