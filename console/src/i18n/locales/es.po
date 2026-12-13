@@ -7067,6 +7067,10 @@ msgstr "{deletedCount} elemento(s) eliminado(s)"
 msgid "Deleted {deletedCount}, failed {failedCount}"
 msgstr "{deletedCount} eliminado(s), {failedCount} fallido(s)"
 
+#: src/components/settings/Integrations.tsx:384
+msgid "Deleted, but the page couldn't be refreshed. Reload it to see the change."
+msgstr "Eliminado, pero no se ha podido actualizar la página. Vuelve a cargarla para ver el cambio."
+
 #: src/components/settings/Integrations.tsx:2063
 msgid "Deleting revokes the API key this connection minted, so any Zap still using it stops working. This action cannot be undone."
 msgstr "Al eliminarla se revoca la clave API que creó esta conexión, así que cualquier Zap que aún la use dejará de funcionar. Esta acción no se puede deshacer."
@@ -15101,6 +15105,10 @@ msgstr "Guardado ({0})"
 #: src/components/email_builder/ui/AddBlockPopover.tsx:160
 msgid "Saved block: {0}"
 msgstr "Bloque guardado: {0}"
+
+#: src/components/settings/Integrations.tsx:385
+msgid "Saved, but the page couldn't be refreshed. Reload it to see the change."
+msgstr "Guardado, pero no se ha podido actualizar la página. Vuelve a cargarla para ver el cambio."
 
 #: src/components/settings/SystemSettingsDrawer.tsx:157
 msgid "Saving settings will restart the server. You will need to sign in again."

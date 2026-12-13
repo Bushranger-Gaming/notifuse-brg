@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [61.2] - unreleased
 
+- **Fix**: A save under Settings, Integrations that went through no longer says "Failed to save integration" when only the reading of the workspace afterwards fails: the form closes as after a success and a warning says to reload the page, so a new integration is not created twice by a second Save. The same for delete and for setting a default.
 - **Fix**: A warm-up that somebody holds (`warmup_hold`) no longer promises growth. `senderDomains.list` answers today's limit as `tomorrows_cap_if_clean` while it is held, and the new `tomorrows_cap_without_hold` says what a clean day would have brought; the sender's page says both. When the limits change is as before.
 - **Feature**: An SMTP integration says which mail service delivers its mail (None, UniOne, Maileroo or Postal) and, for UniOne and Maileroo, whether the service's own tracking of links and opens is off, under Settings, Integrations. Changing the mail service of an integration that is switched on asks first and says what changes; a refused save now shows the server's own sentence instead of "Failed to save integration".
 - **Internal**: `domain.DecideSend`, one function that says why a waiting email may not go (every reason in order, with the time it ends), and the facts of a round it reads (`queue/send_facts.go`). Nothing uses it yet: the worker, the fetch, the pool and the broadcast send exactly as before, and the old checks stay until B1c removes them. The plan is in `docs/send-decision.md`.
