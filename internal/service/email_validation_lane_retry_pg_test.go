@@ -91,7 +91,7 @@ func firstChecksComeFirst(t *testing.T, b *evBed, resume time.Time, asked int, s
 // A stop as the version before (57) left it: the state row says stopped and nothing else, the people it
 // held back wait for 30 minutes after the stop. The rest counts from the stop, and when it is over the
 // people never asked come first, whatever time the second checks carry.
-func TestLaneRetry_AStopOfTheVersionBeforeIsFollowedByFirstChecks(t *testing.T) {
+func TestLaneRest_AStopOfTheVersionBeforeIsFollowedByFirstChecks(t *testing.T) {
 	b := microsoftRestBed(t)
 	silent, fresh := msSilent(1, 5), msFine(1, 8)
 	asked := b.upload("asked before the stop", silent...)
@@ -134,7 +134,7 @@ func TestLaneRetry_AStopOfTheVersionBeforeIsFollowedByFirstChecks(t *testing.T) 
 
 // The server was down until 5 hours after the rest: the second checks, which the stop had put at 2
 // hours after the rest, are due when it starts. The 2 hours count from the resume.
-func TestLaneRetry_AServerThatWasDownResumesTheLaneWithFirstChecksFirst(t *testing.T) {
+func TestLaneRest_AServerThatWasDownResumesTheLaneWithFirstChecksFirst(t *testing.T) {
 	b := microsoftRestBed(t)
 	silent, fresh := msSilent(1, 6), msFine(1, 8)
 	res := b.upload("microsoft", append(append([]string{}, silent...), fresh...)...)
@@ -157,7 +157,7 @@ func TestLaneRetry_AServerThatWasDownResumesTheLaneWithFirstChecksFirst(t *testi
 
 // Microsoft is paused in the settings for longer than the rest: the lane says stopped, with its time, as
 // long as the pause lasts; it goes on when the pause is over, and then the people never asked come first.
-func TestLaneRetry_APauseByHandOutlastsTheRest(t *testing.T) {
+func TestLaneRest_APauseByHandOutlastsTheRest(t *testing.T) {
 	b := microsoftRestBed(t)
 	silent, fresh := msSilent(1, 6), msFine(1, 8)
 	res := b.upload("microsoft", append(append([]string{}, silent...), fresh...)...)
@@ -197,7 +197,7 @@ func TestLaneRetry_APauseByHandOutlastsTheRest(t *testing.T) {
 
 // Microsoft is paused for hours with no stop at all, and the second checks come due in that time. After
 // the pause 5 first checks come before any second one; when there is no first check left, the second ones go.
-func TestLaneRetry_SecondChecksWaitForFirstChecks(t *testing.T) {
+func TestLaneRest_SecondChecksWaitForFirstChecks(t *testing.T) {
 	scenario := func(t *testing.T, fresh []string) (*evBed, []string) {
 		b := microsoftRestBed(t)
 		silent := msSilent(1, 5)
@@ -287,7 +287,7 @@ func TestLaneRetry_SecondChecksWaitForFirstChecks(t *testing.T) {
 	})
 }
 
-func TestLaneRetry_TwoWorkersStartTheLaneOnce(t *testing.T) {
+func TestLaneRest_TwoWorkersStartTheLaneOnce(t *testing.T) {
 	b := microsoftRestBed(t)
 	silent := msSilent(1, 6)
 	res := b.upload("microsoft", append(append([]string{}, silent...), msFine(1, 5)...)...)
@@ -327,7 +327,7 @@ func TestLaneRetry_TwoWorkersStartTheLaneOnce(t *testing.T) {
 
 // An owner who starts the lane early does not leave the second checks where the long rest had put them:
 // they come between 2 and 12 hours from now, later ones sooner, earlier ones later.
-func TestLaneRetry_AStartByHandBringsTheSecondChecksIntoTwoToTwelveHours(t *testing.T) {
+func TestLaneRest_AStartByHandBringsTheSecondChecksIntoTwoToTwelveHours(t *testing.T) {
 	b := microsoftRestBed(t)
 	silent := msSilent(1, 6)
 	res := b.upload("microsoft", silent...)
