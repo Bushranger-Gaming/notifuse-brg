@@ -38,10 +38,8 @@ func openFacts() SendFacts {
 		}}),
 		Integrations: map[string]IntegrationFacts{decisionIntegration: {Enabled: true}},
 		Lanes: map[LaneKey]LaneFacts{decisionLane(): {
-			Share:           Got(Block{}),
-			Places:          Room{Limited: true, Places: 10},
-			PlacesUnchecked: Room{Limited: true, Places: 10},
-			PerHour:         60,
+			Share:   Got(Block{}),
+			PerHour: 60,
 		}},
 	}
 }
@@ -177,8 +175,8 @@ func decisionCases() []decisionCase {
 				setDomain(f, func(d *DomainFacts) { d.Window = Got(Block{Full: true, Until: at(later)}) })
 			}},
 		{name: "others ahead", code: SendCodeOthersAhead, scope: ScopeEmail,
-			until: at(decisionNow.Add(time.Duration(float64(3) / 60 * float64(time.Hour)))), detail: "about",
-			ask: func(q *SendQuestion) { q.Ahead = 12 }}, // 12 ahead, 10 places: three emails behind the places, 60 an hour
+			until: at(decisionNow.Add(3 * time.Minute)), detail: "about",
+			ask: func(q *SendQuestion) { q.Ahead = 3 }}, // three ahead, 60 an hour
 	}
 }
 
@@ -249,7 +247,7 @@ func TestDecideSend_WithEverythingAgainstItTheOrderIsTheLists(t *testing.T) {
 	// The night pause too: the clock is inside it. The warm-up case already set the unjudged domain.
 	facts.Now = time.Date(2026, 12, 14, 17, 0, 0, 0, time.UTC)
 	q.DueAt = facts.Now.Add(time.Hour)
-	q.Ahead = 12
+	q.Ahead = 3
 	waits := DecideSend(facts, q)
 
 	want := SendCodes[:len(SendCodes)-1] // every code but unknown, which needs a fact that could not be read
@@ -359,29 +357,25 @@ func TestDecideSend_TheNightPauseIsOfTheLevelInForce(t *testing.T) {
 	assert.Empty(t, DecideSend(facts, q), "no pause is asked this round")
 }
 
-// Others ahead are counted against the places the lane has, and only for an email that may otherwise go.
+// Others ahead is asked of one email only, and only when the round's walk of the queue found that the
+// places run out before it; the estimate is the emails ahead at the pace of the domain.
 func TestDecideSend_OthersAhead(t *testing.T) {
 	facts, q := openFacts(), decisionQuestion(ScopeEmail)
-	for ahead, want := range map[int]bool{0: false, 9: false, 10: true, 40: true} {
-		q.Ahead = ahead
-		assert.Equal(t, want, len(DecideSend(facts, q)) > 0, "%d ahead of 10 places", ahead)
-	}
+	assert.Empty(t, DecideSend(facts, q), "nothing ahead takes its places")
 
-	q.Ahead = 40
-	q.UncheckedFirst = true
-	lane := facts.Lanes[decisionLane()]
-	lane.PlacesUnchecked = Room{Limited: true, Places: 50}
-	facts.Lanes = map[LaneKey]LaneFacts{decisionLane(): lane}
-	assert.Empty(t, DecideSend(facts, q), "the marked email counts against the places of its own share")
+	q.Ahead = 30
+	waits := DecideSend(facts, q)
+	require.Len(t, waits, 1)
+	assert.Equal(t, SendCodeOthersAhead, waits[0].Code)
+	assert.WithinDuration(t, decisionNow.Add(30*time.Minute), *waits[0].Until, time.Second, "30 ahead at 60 an hour")
 
-	lane.Places = Room{}
-	lane.PlacesUnchecked = Room{}
-	facts.Lanes = map[LaneKey]LaneFacts{decisionLane(): lane}
-	q.Ahead = 1000
-	assert.Empty(t, DecideSend(facts, q), "a lane with no limit has no others ahead")
+	facts.Lanes = map[LaneKey]LaneFacts{decisionLane(): {Share: Got(Block{})}}
+	waits = DecideSend(facts, q)
+	require.Len(t, waits, 1)
+	assert.Nil(t, waits[0].Until, "a domain whose pace is not known has no estimate")
 
 	q.Scope = ScopeGroup
-	assert.Empty(t, DecideSend(facts, q))
+	assert.Empty(t, DecideSend(facts, q), "a group is not asked about the emails ahead of one of its emails")
 }
 
 // The speed asked for: 2,000 groups decided in 10 ms. The number is logged; the test fails at ten times it.

@@ -94,12 +94,6 @@ type Block struct {
 	DayFull bool
 }
 
-// Room is how many more sends a chain of limits takes in this round. Limited false is no limit.
-type Room struct {
-	Limited bool
-	Places  int
-}
-
 // NightFacts is what the pause needs: the workspace's rule and the settings of the levels below
 // it (the rows of night_pauses), as NightPauseInForce reads them. Asked false means no pause
 // is asked this round (no repository is wired, and all marketing is not paused).
@@ -151,11 +145,9 @@ type LaneFacts struct {
 	Room     Block
 	// Share is the domain's share of its day for the group (the provider share).
 	Share Read[Block]
-	// Places is how many sends the lane's whole chain takes in this round, for an email that is not
-	// marked unchecked and for one that is. PerHour is the pace the domain has, 0 when unknown.
-	Places          Room
-	PlacesUnchecked Room
-	PerHour         int
+	// PerHour is how many emails the domain's pace lets go in an hour, 0 when it is not known: it
+	// turns the emails ahead of one into an estimate of when its turn comes.
+	PerHour int
 }
 
 // SendFacts is everything one round has read. Every fact that comes from a read is a Read: one
@@ -219,8 +211,9 @@ type SendQuestion struct {
 	// UncheckedFirst is the mark of the unchecked share on the group's emails.
 	UncheckedFirst bool
 
-	// DueAt, Holds and Ahead are for one email. Ahead is how many due emails of the same sender
-	// domain stand before it in the queue.
+	// DueAt, Holds and Ahead are for one email. Ahead is 0 unless the places its limits have this
+	// round run out before it: then it is how many emails before it in the queue take places of the
+	// limits it draws from (the round's own walk of the queue counts them, see queue.decideRound).
 	DueAt time.Time
 	Holds SendHolds
 	Ahead int
@@ -516,25 +509,16 @@ func (d *decision) domainRoomFull() {
 	}
 }
 
-// othersAhead is the estimate for an email that may go but not yet: more due emails of its domain
-// stand before it than the lane has places for in this round. It goes when its turn comes, about
-// as many hours from now as the emails still ahead take at the domain's pace.
+// othersAhead is the estimate for an email that may go but whose turn has not come: the emails before it
+// in the queue take the places of the limits it draws from. It goes when its turn comes, about as many
+// hours from now as the emails ahead of it take at the pace of its domain; "about", never a promise.
 func (d *decision) othersAhead() {
-	lane, ok := d.facts.Lanes[LaneKey{Integration: d.q.Integration, Domain: d.q.SenderDomain, Group: d.q.Group}]
-	if !ok {
-		return
-	}
-	places := lane.Places
-	if d.q.UncheckedFirst {
-		places = lane.PlacesUnchecked
-	}
-	if !places.Limited || places.Places <= 0 || d.q.Ahead < places.Places {
+	if d.q.Ahead <= 0 {
 		return
 	}
 	var until *time.Time
-	if lane.PerHour > 0 {
-		behind := d.q.Ahead - places.Places + 1
-		at := d.facts.Now.Add(time.Duration(float64(behind) / float64(lane.PerHour) * float64(time.Hour)))
+	if lane, ok := d.facts.Lanes[LaneKey{Integration: d.q.Integration, Domain: d.q.SenderDomain, Group: d.q.Group}]; ok && lane.PerHour > 0 {
+		at := d.facts.Now.Add(time.Duration(float64(d.q.Ahead) / float64(lane.PerHour) * float64(time.Hour)))
 		until = &at
 	}
 	d.wait(SendCodeOthersAhead, until, "about")
