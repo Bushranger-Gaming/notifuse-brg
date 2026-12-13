@@ -337,6 +337,7 @@ func (l *laneShadow) publish() {
 	if l == nil || l.published {
 		return
 	}
+	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "publish")
 	l.published = true
 	if l.rec.facts == nil && !l.rec.notAsked {
 		// No row was reached, so no copy was made: what the lane left out is still an answer, and is asked of the round's own facts.
