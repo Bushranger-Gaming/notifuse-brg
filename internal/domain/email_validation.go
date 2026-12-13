@@ -428,6 +428,10 @@ type EmailValidationETA struct {
 	// own pace and with its own stop, so the Microsoft group's time is the later of the two. Absent when the job has no
 	// undecided Microsoft person (the same people as PendingByGroup's "microsoft").
 	MicrosoftByLane map[string]int `json:"microsoft_by_lane,omitempty"`
+	// MicrosoftLanes is the same lanes with their own pace and end, a key for each lane that has undecided Microsoft
+	// people of the job (also when only one is in use; "port25" is a lane too). Absent when Microsoft is paused, its
+	// method is off or the job has no undecided Microsoft person.
+	MicrosoftLanes map[string]EmailValidationLaneETA `json:"microsoft_lanes,omitempty"`
 	// NoCheck is the job's undecided addresses that need no mailbox check (their provider's method
 	// is off: they are added as not checked), left out of every number here.
 	NoCheck int `json:"no_check"`
@@ -453,6 +457,20 @@ type EmailValidationGroupETA struct {
 	// PacePerMinute is the group's pace in force.
 	PacePerMinute int `json:"pace_per_minute"`
 	// FinishAt is when the group's last address is expected to start; absent while the validator is down.
+	FinishAt *time.Time `json:"finish_at,omitempty"`
+}
+
+// EmailValidationLaneETA is one of Microsoft's ways of asking, in a job's ETA.
+type EmailValidationLaneETA struct {
+	// Pending is the job's undecided Microsoft people asked in this lane.
+	Pending int `json:"pending"`
+	// PacePerMinute is the lane's pace in force: the mail server's checks per minute, for the others the group's pace
+	// (1 for a lane asked less than once a minute).
+	PacePerMinute int `json:"pace_per_minute"`
+	// SecondsBetweenChecks is the seconds between two checks of a lane asked less than once a minute; absent otherwise.
+	SecondsBetweenChecks int `json:"seconds_between_checks,omitempty"`
+	// FinishAt is when the lane's people of the job are expected to have started, at the lane's own pace and behind its
+	// share of the people of earlier jobs; absent while the lane is stopped or nothing is asked (validator down).
 	FinishAt *time.Time `json:"finish_at,omitempty"`
 }
 

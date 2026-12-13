@@ -1160,6 +1160,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		SecondsBetweenChecks: map[string]int{},
 		PendingByGroup:       shown,
 		MicrosoftByLane:      byLane,
+		MicrosoftLanes:       v.microsoftLanes(byLane),
 		NoCheck:              noCheck,
 		PausedByGroup:        pausedByGroup,
 		Groups:               map[string]domain.EmailValidationGroupETA{},
@@ -1195,6 +1196,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 			entry.FinishAt = v.groupFinish(group, n, aheadChecked[group], next, byLane)
 			eta.Groups[group] = entry
 		}
+		v.laneFinishes(eta.MicrosoftLanes, byLane, aheadChecked[domain.EmailValidationGroupMicrosoft], next)
 		if pending[domain.EmailValidationGroupMicrosoft] > 0 && v.laneWithPeopleStopped(byLane) {
 			// One of the two ways of Microsoft rests with people of this job in it: a stopped lane promises no time, and
 			// the group's end is the later of its two, so it has none (the other lane's people still start).
@@ -1402,13 +1404,57 @@ func (v *validatorView) microsoftDuration(byLane map[string]int, ahead int) time
 	return longest
 }
 
+// microsoftLanes is the job's Microsoft people per lane with each lane's own pace (no end yet): a key for each lane that
+// has people, also when it is the only one. nil when there are none.
+func (v *validatorView) microsoftLanes(byLane map[string]int) map[string]domain.EmailValidationLaneETA {
+	var out map[string]domain.EmailValidationLaneETA
+	for lane, n := range byLane {
+		if n <= 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string]domain.EmailValidationLaneETA{}
+		}
+		entry := domain.EmailValidationLaneETA{Pending: n}
+		if lane == domain.EmailValidationLaneMicrosoftMail {
+			entry.PacePerMinute = v.vc.settings.MailPaceOf()
+		} else {
+			entry.PacePerMinute = v.paceOf(domain.EmailValidationGroupMicrosoft)
+			if window := v.windowOf(domain.EmailValidationGroupMicrosoft); window > time.Minute {
+				entry.SecondsBetweenChecks = int(window / time.Second)
+			}
+		}
+		out[lane] = entry
+	}
+	return out
+}
+
+// laneFinishes sets the end of each lane of Microsoft: from the group's start, at the lane's own pace, behind its share
+// of the Microsoft people of earlier jobs. A stopped lane has none.
+func (v *validatorView) laneFinishes(lanes map[string]domain.EmailValidationLaneETA, byLane map[string]int, ahead int, start time.Time) {
+	for lane, share := range laneShares(byLane, ahead) {
+		entry, ok := lanes[lane]
+		if !ok || v.laneStopped(lane) {
+			continue
+		}
+		finish := start.Add(v.timeForLane(lane, share))
+		entry.FinishAt = &finish
+		lanes[lane] = entry
+	}
+}
+
+// laneStopped says whether the lane is stopped (resting).
+func (v *validatorView) laneStopped(lane string) bool {
+	return (lane == domain.EmailValidationLaneWeb && v.gate.WebStopped) || (lane == domain.EmailValidationLaneMicrosoftMail && v.gate.Mail.Stopped)
+}
+
 // laneWithPeopleStopped says whether a lane that has people of the job in it is stopped (resting).
 func (v *validatorView) laneWithPeopleStopped(byLane map[string]int) bool {
 	for lane, n := range byLane {
 		if n <= 0 {
 			continue
 		}
-		if (lane == domain.EmailValidationLaneWeb && v.gate.WebStopped) || (lane == domain.EmailValidationLaneMicrosoftMail && v.gate.Mail.Stopped) {
+		if v.laneStopped(lane) {
 			return true
 		}
 	}
