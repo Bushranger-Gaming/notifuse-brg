@@ -162,7 +162,9 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 			s.worker.ShadowFlushNow("ws-1")
 			assert.Empty(t, s.differences(domain.SendDiffUnexplained), describe(s.differences(domain.SendDiffUnexplained)))
 			assert.Empty(t, s.differences(domain.SendDiffShadowFailed), describe(s.differences(domain.SendDiffShadowFailed)))
-			assert.Less(t, inside, 2.0, "the gate of the brief: %s", line)
+			if !raceDetector { // it makes the calculation several times slower, and the database not
+				assert.Less(t, inside, 2.0, "the gate of the brief: %s", line)
+			}
 		})
 	}
 	t.Logf("cost:\n%s", strings.Join(report, "\n"))

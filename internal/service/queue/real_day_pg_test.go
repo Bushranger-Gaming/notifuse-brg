@@ -93,6 +93,9 @@ func realDayDatabase(t *testing.T) *sql.DB {
 	db, err := sql.Open("postgres", parsed.String())
 	require.NoError(t, err)
 	db.SetMaxOpenConns(16)
+	// All of them stay open. With Go's default of two, the thousands of rounds of a simulated day open and close connections faster than the
+	// server lets go of them, until it refuses new ones ("too many clients already") and a round reads nothing.
+	db.SetMaxIdleConns(16)
 	t.Cleanup(func() {
 		_ = db.Close()
 		_, _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)")

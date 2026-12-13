@@ -38,7 +38,7 @@ type shadowHooks struct {
 	drop          domain.SendCode
 	panicInDecide bool
 	// add is a reason the function invents: one that is too strict.
-	add domain.SendCode
+	add           domain.SendCode
 	askAfterPlace bool
 	// loseHandles makes the lanes forget their emails: a comparison that has silently stopped.
 	loseHandles bool
