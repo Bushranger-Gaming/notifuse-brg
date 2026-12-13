@@ -222,7 +222,84 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 	// The pause first: what an integration allows in a day depends on the hours it leaves open.
 	s.describeNightPause(ctx, workspace, views, now)
 	s.describe(ctx, workspaceID, workspace, views, now)
+	s.describeProviderLimits(ctx, workspaceID, workspace, views, now)
 	return views, nil
+}
+
+// describeProviderLimits writes the provider limits of the views whose warm-up is on: per
+// destination group, the share of the day it may take (the domain's own, else the
+// integration's ratio; the lowest of them when several integrations send from the domain),
+// what that is today, and what the group took in the last 24 hours. The sends are read once
+// for every such domain, by the reading the worker's restart seeds from; a read that fails
+// leaves sent_24h null rather than the page blank.
+func (s *SenderDomainService) describeProviderLimits(ctx context.Context, workspaceID string, workspace *domain.Workspace, views []domain.SenderDomainView, now time.Time) {
+	throttles := make(map[string]*domain.ThrottleSettings)
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		throttles[integration.ID] = integration.EmailProvider.Throttle
+	}
+	var warming []string
+	for i := range views {
+		views[i].ProviderLimits = []domain.SenderProviderLimit{}
+		if views[i].HasRecord && views[i].WarmupEnabled {
+			warming = append(warming, views[i].Domain)
+		}
+	}
+	if len(warming) == 0 {
+		return
+	}
+	var sends map[string]map[domain.DestinationGroup][]time.Time
+	if read, err := s.repo.SendTimesSince(ctx, workspaceID, warming, now.Add(-domain.SenderDomainCapWindow)); err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the sends per destination group: the page shows no counts of them")
+	} else {
+		sends = read
+	}
+	for i := range views {
+		view := &views[i]
+		if !view.HasRecord || !view.WarmupEnabled {
+			continue
+		}
+		for _, group := range domain.DestinationGroups {
+			pct, source, limited := providerSharePct(view, throttles, group)
+			if !limited {
+				continue
+			}
+			limit := domain.SenderProviderLimit{
+				Group:    group,
+				SharePct: math.Round(pct*10000) / 10000,
+				Source:   source,
+				DayLimit: domain.ShareDayLimit(view.TodaysCap, pct),
+			}
+			if sends != nil {
+				sent := len(sends[view.Domain][group])
+				limit.Sent24h = &sent
+			}
+			view.ProviderLimits = append(view.ProviderLimits, limit)
+		}
+	}
+}
+
+// providerSharePct is the share of the day, in percent, the group may take of a warming
+// domain, and whose it is: the domain's own when its record names the group, else the
+// lowest ratio among the integrations it sends from that give the group one. A share of 100
+// or none at all is no limit.
+func providerSharePct(view *domain.SenderDomainView, throttles map[string]*domain.ThrottleSettings, group domain.DestinationGroup) (float64, string, bool) {
+	if own, named := view.ProviderShares[group]; named {
+		if own >= 100 {
+			return 0, "", false
+		}
+		return float64(own), domain.ProviderLimitSourceDomain, true
+	}
+	lowest, found := 0.0, false
+	for _, use := range view.Integrations {
+		ratio, ok := throttles[use.IntegrationID].GroupRatio(group)
+		if ok && (!found || ratio < lowest) {
+			lowest, found = ratio, true
+		}
+	}
+	if !found {
+		return 0, "", false
+	}
+	return lowest * 100, domain.ProviderLimitSourceIntegration, true
 }
 
 // describeNightPause writes the pause fields of the views: each domain's own setting when it

@@ -193,6 +193,31 @@ SenderDomainUse:
       items:
         type: string
 
+SenderProviderLimit:
+  type: object
+  description: One destination group's limit on a warming domain's day.
+  required: [group, share_pct, source, day_limit, sent_24h]
+  properties:
+    group:
+      type: string
+      enum: [gmail, microsoft, yahoo, apple, other]
+    share_pct:
+      type: number
+      description: "The share of the domain's day the group may take, in percent: the domain's own (`provider_shares`) or the integration's ratio of the group's limit to the window's total. When no share is the domain's own and several integrations send from the domain, the lowest of their ratios."
+      example: 40
+    source:
+      type: string
+      enum: [domain, integration]
+      description: "`domain` when the domain's `provider_shares` names the group, `integration` when the share is the integration's ratio."
+    day_limit:
+      type: integer
+      description: "What the share comes to today: floor(`todays_cap` * share), at least 1 unless the share is 0."
+      example: 192
+    sent_24h:
+      type: integer
+      nullable: true
+      description: "What the domain sent to the group in the last 24 hours, read as the sender's restart reads it (message_history, one query for all the domains). Null when that read failed."
+
 SenderDomainPool:
   type: object
   description: A broadcast still to send, or an automation not deleted, whose sender pool has a sender on the domain.
@@ -210,7 +235,7 @@ SenderDomainView:
   allOf:
     - $ref: '#/SenderDomain'
     - type: object
-      required: [has_record, integrations, pools, last_24h]
+      required: [has_record, integrations, pools, last_24h, provider_limits]
       properties:
         has_record:
           type: boolean
@@ -246,6 +271,11 @@ SenderDomainView:
         next_growth_pct:
           type: number
           description: "The growth, in percent, the next day's step of the scale adds. Answered while the warm-up is on."
+        provider_limits:
+          type: array
+          description: "For a domain whose warm-up is on: the destination groups with a limit on its day (a share under 100), in the order gmail, microsoft, yahoo, apple, other. Empty for every other domain."
+          items:
+            $ref: '#/SenderProviderLimit'
         hard_bounce_rate_today:
           type: number
           description: "The share, in percent, the 5% stop counts of the current sending day: of the messages it counts (`bounce_stop_today.sent`), not of all the day's messages. Absent on a day the stop counts no sends of."

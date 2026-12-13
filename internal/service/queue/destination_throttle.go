@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"math"
 	"math/rand/v2"
 	"sort"
 	"strings"
@@ -192,7 +191,7 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 			// is no share at all, and is left out.
 			policy.groupRatios = make(map[domain.DestinationGroup]float64, len(domain.DestinationGroups))
 			for _, group := range domain.DestinationGroups {
-				if ratio := float64(throttle.LimitFor(group)) / float64(throttle.MaxPerWindow); ratio < 1 {
+				if ratio, ok := throttle.GroupRatio(group); ok {
 					policy.groupRatios[group] = ratio
 				}
 			}
@@ -296,25 +295,13 @@ func (p *destinationPolicy) classSpecs(name string, class domain.ShareClass) (da
 // 7.000000000000001) does not lose a place. At least 1 unless the share is 0, which is
 // nothing at all.
 func shareFloor(limit int, pct float64) int {
-	if pct <= 0 {
-		return 0
-	}
-	product := math.Round(float64(limit)*pct/100*1e9) / 1e9
-	day := int(math.Floor(product))
-	if day < 1 {
-		day = 1
-	}
-	return day
+	return domain.ShareDayLimit(limit, pct)
 }
 
 // shareCeil is the window's share of the limit: ceil(limit * pct/100), rounded the same
 // way, so 20 at 35% is 7 and not 8.
 func shareCeil(limit int, pct float64) int {
-	if limit <= 0 || pct <= 0 {
-		return 0
-	}
-	product := math.Round(float64(limit)*pct/100*1e9) / 1e9
-	return int(math.Ceil(product))
+	return domain.ShareWindowLimit(limit, pct)
 }
 
 // fetchChain is the chain the lane asks about a group before it knows whose rows it will

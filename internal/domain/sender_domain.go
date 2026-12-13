@@ -264,6 +264,30 @@ type SenderDomainStats struct {
 	Bounced   int `json:"bounced"`
 }
 
+// Where a provider limit's share comes from (SenderProviderLimit.Source).
+const (
+	ProviderLimitSourceDomain      = "domain"
+	ProviderLimitSourceIntegration = "integration"
+)
+
+// SenderProviderLimit is one destination group's limit on a warming domain's day, as the
+// Sender domains page reads it: the share of the day the group may take, whose it is, what
+// that comes to today and what the group has taken in the last 24 hours.
+type SenderProviderLimit struct {
+	Group DestinationGroup `json:"group"`
+	// SharePct is the share of the day in percent: the domain's own (provider_shares) or the
+	// integration's ratio of the group's limit to the window's total. With several
+	// integrations that send from the domain, the lowest of their ratios.
+	SharePct float64 `json:"share_pct"`
+	// Source is ProviderLimitSourceDomain or ProviderLimitSourceIntegration.
+	Source string `json:"source"`
+	// DayLimit is floor(today's cap * share), at least 1 unless the share is 0.
+	DayLimit int `json:"day_limit"`
+	// Sent24h is what the domain sent to the group in the last 24 hours, read as the
+	// restart's seed reads it; null when that read failed.
+	Sent24h *int `json:"sent_24h"`
+}
+
 // SenderDomainUse names one place a domain is sent from: the integration and the sender
 // addresses of it that sit on the domain.
 type SenderDomainUse struct {
@@ -332,6 +356,10 @@ type SenderDomainView struct {
 	// NextGrowthPct is the growth, in percent, the next day's step of the scale adds; it is
 	// answered while the warm-up is on.
 	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`
+	// ProviderLimits is, for a domain whose warm-up is on, the destination groups with a limit
+	// on its day, in the order of DestinationGroups; a group with no limit (a share of 100, or
+	// none the domain or its integrations name) is left out. Empty for every other domain.
+	ProviderLimits []SenderProviderLimit `json:"provider_limits"`
 	// NightPause is this domain's own night pause setting as every answer carries it
 	// (mode, from, to; "follow" when the domain has no row of its own); nil means the
 	// answer cannot read the table.

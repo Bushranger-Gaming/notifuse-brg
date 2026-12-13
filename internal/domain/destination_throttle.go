@@ -175,6 +175,50 @@ func (t *ThrottleSettings) LimitFor(group DestinationGroup) int {
 	return t.MaxPerWindow
 }
 
+// GroupRatio is the integration's own share for a group: the group's limit over the
+// window's total (LimitFor(group) / MaxPerWindow, 2 of 5 is 0.4), which a warming domain's
+// sends to the group take when the domain names no share of its own. Only a throttle that
+// is enabled, valid and per destination has one, and a ratio of one or more is no share at
+// all: both answer false.
+func (t *ThrottleSettings) GroupRatio(group DestinationGroup) (float64, bool) {
+	if t == nil || !t.Enabled || !t.PerDestination || t.Validate() != nil {
+		return 0, false
+	}
+	ratio := float64(t.LimitFor(group)) / float64(t.MaxPerWindow)
+	if ratio >= 1 {
+		return 0, false
+	}
+	return ratio, true
+}
+
+// ShareDayLimit is the day's share of a limit: floor(limit * pct/100), the product rounded
+// to nine decimals first so a float just above a whole number (20 * 0.35 =
+// 7.000000000000001) does not lose a place. At least 1 unless the share is 0, which is
+// nothing at all.
+func ShareDayLimit(limit int, pct float64) int {
+	if pct <= 0 {
+		return 0
+	}
+	day := int(math.Floor(shareProduct(limit, pct)))
+	if day < 1 {
+		day = 1
+	}
+	return day
+}
+
+// ShareWindowLimit is the window's share of a limit: ceil(limit * pct/100), rounded the
+// same way, so 20 at 35% is 7 and not 8.
+func ShareWindowLimit(limit int, pct float64) int {
+	if limit <= 0 || pct <= 0 {
+		return 0
+	}
+	return int(math.Ceil(shareProduct(limit, pct)))
+}
+
+func shareProduct(limit int, pct float64) float64 {
+	return math.Round(float64(limit)*pct/100*1e9) / 1e9
+}
+
 // Window is the throttle window as a duration.
 func (t *ThrottleSettings) Window() time.Duration {
 	return time.Duration(t.WindowSeconds) * time.Second
