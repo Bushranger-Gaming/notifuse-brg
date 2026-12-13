@@ -22806,3 +22806,102 @@ msgstr "Pronta, entra com as outras"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Elas entram misturadas com as pessoas verificadas. Se ninguém no arquivo puder ser verificado, entram todas de uma vez."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:115
+msgid "Advanced"
+msgstr "Avançado"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:148
+msgid "All mail servers together get at most 4 checks a minute, Gmail included."
+msgstr "Todos os servidores de e-mail juntos fazem no máximo 4 verificações por minuto, Gmail incluído."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
+msgstr "Mude isto só se a Microsoft mudar sua redação. Vazio significa o texto padrão."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "Check hotmail.com addresses at their mail server"
+msgstr "Verificar os endereços hotmail.com no servidor de e-mail deles"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:131
+msgid "Checks a minute by the mail server"
+msgstr "Verificações por minuto no servidor de e-mail"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:254
+#: src/components/integrations/MicrosoftMailServer.tsx:144
+msgid "Enter a whole number from 1 to 4"
+msgstr "Digite um número inteiro de 1 a 4"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:84
+msgid "How Microsoft is asked"
+msgstr "Como o Microsoft é consultado"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:155
+msgid "Microsoft's special reply contains"
+msgstr "A resposta especial da Microsoft contém"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:78
+msgid "own text for the special reply"
+msgstr "texto próprio para a resposta especial"
+
+#: src/components/integrations/MicrosoftPace.tsx:91
+msgid "This pace is for the addresses that are still asked through the web page."
+msgstr "Este ritmo é para os endereços que ainda são verificados pela página web."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:76
+msgid "{0, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{0, plural, one {# verificação por minuto} other {# verificações por minuto}}"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:125
+msgid "<0/> checks a minute by the mail server"
+msgstr "<0/> verificações por minuto no servidor de e-mail"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:264
+msgid "Enter 10 to 200 characters, or leave it empty"
+msgstr "Digite de 10 a 200 caracteres, ou deixe vazio"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:79
+msgid "Microsoft's special reply is not trusted any more"
+msgstr "A resposta especial da Microsoft não é mais confiável"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:82
+msgid "Since {since} ({timezone}) an invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Desde {since} ({timezone}) um endereço inventado recebeu a mesma resposta, então ela não conta mais como \"esta caixa de entrada existe\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:83
+msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Um endereço inventado recebeu a mesma resposta, então ela não conta mais como \"esta caixa de entrada existe\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:103
+msgid "The checks at Microsoft's mail server stopped"
+msgstr "As verificações no servidor de e-mail da Microsoft pararam"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:106
+msgid "They stopped themselves on {since} ({timezone}), because Microsoft gave no usable answers."
+msgstr "Elas pararam sozinhas em {since} ({timezone}), porque a Microsoft não deu respostas utilizáveis."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:107
+msgid "They stopped themselves, because Microsoft gave no usable answers."
+msgstr "Elas pararam sozinhas, porque a Microsoft não deu respostas utilizáveis."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:109
+msgid "They go on by themselves on {time} ({timezone})."
+msgstr "Elas continuam sozinhas em {time} ({timezone})."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:216
+msgid "Check all other Microsoft addresses at their mail server"
+msgstr "Verificar todos os outros endereços da Microsoft no servidor de e-mail deles"
+
+#. placeholder {checksPerMinute}: the checks a minute both switches share, as typed while it is a whole number from 1 to 4, else the number that applies
+#: src/components/integrations/MicrosoftMailServer.tsx:209
+msgid "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Ligado: até {checksPerMinute, plural, one {# pessoa por minuto é verificada} other {# pessoas por minuto são verificadas}}, para os dois interruptores juntos. Desligado: elas são verificadas pela página web da Microsoft, mais devagar."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:217
+msgid "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Ligado: outlook.com, Live, MSN, hotmail.com.au e os demais são verificados no mesmo ritmo, e a resposta especial da Microsoft conta como \"esta caixa de correio existe\". Desligado: eles são verificados pela página web da Microsoft, mais devagar."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
+msgstr "Para confiar nela de novo, desative \"Verificar todos os outros endereços da Microsoft no servidor de e-mail deles\" e salve, depois ative-o de novo e salve."
