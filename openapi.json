@@ -18377,7 +18377,7 @@
       },
       "EmailValidationHotmailAnswer": {
         "type": "object",
-        "description": "How a \"safe\" at hotmail.com, hotmail.fr or hotmail.nl is read when its made-up control, a made-up address at hotmail.com, stays bad: the lane rested once because three in a row were taken, or because the control got no answer as often as stops a lane, and the same happened again after the rest without a refused one in between. The lane is not stopped again; for as long as a good control would be fresh (50 checks of the lane or 12 hours) such a \"safe\" is decided as at any server that accepts every address (passed as risky, reason `accepts_all`), confirms nobody's refusal, starts no count over and proves nothing. At most 50 people a day are passed so (the UTC day): the next \"safe\" is not decided, keeps its try and its place, and the lane rests as the first time (12, 24, 48 hours, the reason of the first stop), after which it goes on with what is left of the new day. `text` says how many were passed today. Then the control is asked again at the next answer that needs it: refused ends it at once, taken again renews it. A pause and a start by hand end it. Absent while it does not hold.",
+        "description": "How a \"safe\" at hotmail.com, hotmail.fr or hotmail.nl is read when its made-up control, a made-up address at hotmail.com, stays bad: the lane rested once because three in a row were taken, or because the control got no answer as often as stops a lane, and the same happened again after the rest without a refused one in between. The lane is not stopped again; for as long as a good control would be fresh (50 checks of the lane or 12 hours) such a \"safe\" is decided as at any server that accepts every address (passed as risky, reason `accepts_all`), confirms nobody's refusal, starts no count over and proves nothing. At most 50 people a day are passed so (the UTC day): the next \"safe\" is not decided, keeps its try and its place, and the lane rests as the first time (12, 24, 48 hours, the reason of the first stop, but the rest ends not before the next 00:00 UTC, when the count starts anew), after which it goes on with what is left of the new day. `text` says how many were passed today. Then the control is asked again at the next answer that needs it: refused ends it at once, taken again renews it. A pause and a start by hand end it. Absent while it does not hold.",
         "properties": {
           "state": {
             "type": "string",
@@ -18469,7 +18469,7 @@
                 "minimum": 1,
                 "maximum": 4,
                 "default": 2,
-                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; 0 or missing is 2. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
+                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; 0 or missing is 2, except that a save that names `microsoft_mail_server` and leaves it out keeps the stored number. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
               },
               "first_rest_hours": {
                 "type": "integer",
