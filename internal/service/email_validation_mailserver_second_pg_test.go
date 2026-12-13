@@ -405,7 +405,8 @@ func TestMailSecond_OnlyTheLanesInvalidRejectsOfTheLast12HoursAreCounted(t *test
 // ---- rule 4 -----------------------------------------------------------------------------------------------
 
 // Rule 4: ask_again_hours 48 and second_try_hours 12. A note made at T, a stop for silence, a start by hand at T+3h: the note's second question comes at
-// T+48h, not before. A second check without a note (its time T+40h, beyond the upper bound) is moved as now: to the start + 12 hours.
+// T+48h, not before, and it does come then (the second "invalid" is the second round of the wait). A second check without a note (its time T+40h, beyond
+// the upper bound) is moved as now: to the start + 12 hours.
 func TestMailSecond_AStartByHandNeverMovesANoteEarlierThanItsOwnTime(t *testing.T) {
 	t.Parallel()
 	b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours, m.SecondTryHours = 48, 12 })
@@ -456,4 +457,27 @@ func TestMailSecond_AStartByHandNeverMovesANoteEarlierThanItsOwnTime(t *testing.
 	for _, email := range dead {
 		assert.Equal(t, 1, b.probe.askedFor(email), "not asked before T+48h: %s", email)
 	}
+
+	// Soon after T+48h the note's own time is there and they are asked. "Invalid" again is the second round of the
+	// wait: nobody is rejected, they wait for a later good answer as before.
+	b.clock.t = made.Add(48*time.Hour + time.Minute)
+	b.runRestarting(res.JobID, 200, 20*time.Second, func() bool {
+		for _, email := range dead {
+			if b.probe.askedFor(email) < 2 {
+				return false
+			}
+		}
+		return true
+	})
+	for _, email := range dead {
+		assert.Equal(t, 2, b.probe.askedFor(email), "asked after T+48h: %s", email)
+		d := b.detail(res.JobID, email)
+		assert.Equal(t, domain.EmailValidationRowWaiting, d.State, "%s\n%s", email, b.log.text())
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaitingAgain, d.Reason, "the second round of the wait: %s\n%s", email, b.log.text())
+	}
+	job := b.job(res.JobID)
+	assert.Equal(t, len(dead), job.Waiting, "the counters say the second round: they wait again")
+	assert.Zero(t, job.Retry)
+	assert.Zero(t, job.Rejected, "still nobody")
+	b.countersAddUp(res.JobID)
 }
