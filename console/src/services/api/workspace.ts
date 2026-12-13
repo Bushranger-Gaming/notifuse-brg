@@ -165,11 +165,18 @@ export interface EmailProvider {
   senders: Sender[]
   rate_limit_per_minute: number
   /**
-   * Which mail platform the integration sends through, one known word ("postal"), so that the
+   * Which mail platform the integration sends through, one known word ("postal", "unione" or "maileroo"), so that the
    * sending rule bounce_stop_skip_platforms can leave its mail out of the 5% stop. The form does not know this field: a save
    * that leaves it out keeps the stored one on the server, and "" clears it.
    */
   platform?: string
+  /**
+   * "" (the default: the platform's own tracking is as the account is set) or "off" (every email carries the platform's
+   * header that switches its link and open tracking off). "off" needs an SMTP integration whose platform is "unione" or
+   * "maileroo". The form does not know this field: a save that leaves it out keeps the stored one on the server, and ""
+   * clears it.
+   */
+  provider_tracking?: string
   throttle?: ThrottleSettings
   destination_slowdowns?: DestinationSlowdown[]
 }

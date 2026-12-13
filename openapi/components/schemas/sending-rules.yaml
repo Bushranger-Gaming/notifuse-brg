@@ -184,7 +184,7 @@ SendingRules:
       uniqueItems: true
       items:
         type: string
-        enum: [postal]
+        enum: [postal, unione, maileroo]
       description: |
         The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these
         words is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.
