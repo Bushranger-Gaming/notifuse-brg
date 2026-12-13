@@ -916,6 +916,10 @@ func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRe
 			night.unjudged[name] = true
 		}
 	}
+	if rules.MarketingPaused() {
+		// All marketing is paused: no level's own setting counts, the fetch hands over nothing.
+		night.filter = &domain.NightPauseFetchFilter{WorkspacePaused: true}
+	}
 	return night, true
 }
 

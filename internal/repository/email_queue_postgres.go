@@ -555,6 +555,19 @@ func (r *EmailQueueRepository) FetchPendingOrphans(ctx context.Context, workspac
 	return scanEmailQueueEntries(rows)
 }
 
+// CountDue: see the interface.
+func (r *EmailQueueRepository) CountDue(ctx context.Context, workspaceID string) (int, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_queue WHERE (`+emailQueueDuePending+`) OR (`+emailQueueDueRetry+`)`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count the due emails: %w", err)
+	}
+	return n, nil
+}
+
 // CampaignsWithQueuedRows answers, in one query for all the campaigns given, which of
 // them still have rows waiting in the queue: pending, processing, or failed with a retry
 // to come. A processed broadcast with such rows still sends them, so its own settings

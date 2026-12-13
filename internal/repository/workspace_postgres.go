@@ -555,6 +555,54 @@ func keepStoredSwitches(workspace *domain.Workspace, stored []byte) (bool, error
 	return changed, nil
 }
 
+// SetMarketingPause: see the interface.
+func (r *workspaceRepository) SetMarketingPause(ctx context.Context, workspaceID string, pause domain.MarketingPause) (domain.MarketingPause, bool, error) {
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.MarketingPause{}, false, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var held []byte
+	err = tx.QueryRowContext(ctx, `SELECT settings #> '{sending_rules,marketing_pause}' FROM workspaces WHERE id = $1 FOR UPDATE`, workspaceID).Scan(&held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.MarketingPause{}, false, &domain.ErrWorkspaceNotFound{WorkspaceID: workspaceID}
+	}
+	if err != nil {
+		return domain.MarketingPause{}, false, fmt.Errorf("failed to read the workspace: %w", err)
+	}
+	var stored *domain.MarketingPause
+	if len(held) > 0 {
+		if err := json.Unmarshal(held, &stored); err != nil {
+			return domain.MarketingPause{}, false, fmt.Errorf("failed to decode the pause of all marketing: %w", err)
+		}
+	}
+	if stored != nil && stored.On == pause.On {
+		return *stored, false, nil
+	}
+	if stored == nil && !pause.On {
+		return domain.MarketingPause{}, false, nil
+	}
+	encoded, err := json.Marshal(pause)
+	if err != nil {
+		return domain.MarketingPause{}, false, fmt.Errorf("failed to encode the pause of all marketing: %w", err)
+	}
+	// A workspace that never saved its rules gets a sending_rules with this one key: the others are read
+	// as their defaults, as before.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE workspaces
+		SET settings = jsonb_set(settings, '{sending_rules}',
+				COALESCE(NULLIF(settings -> 'sending_rules', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object('marketing_pause', $2::jsonb)),
+		    updated_at = $3
+		WHERE id = $1`, workspaceID, encoded, pause.Since); err != nil {
+		return domain.MarketingPause{}, false, fmt.Errorf("failed to write the pause of all marketing: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.MarketingPause{}, false, fmt.Errorf("failed to commit the pause of all marketing: %w", err)
+	}
+	return pause, true, nil
+}
+
 // ApplyDefaultIntegrationThrottle writes the default pace of the saved sending rules to the
 // email integrations that do not have it, and nothing else of the workspace.
 //

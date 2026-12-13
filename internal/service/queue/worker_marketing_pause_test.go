@@ -1,0 +1,45 @@
+package queue
+
+import (
+	"testing"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// All marketing is paused at noon, when no night pause holds: nothing is claimed, a Welcome flow and a
+// sender set to "never" included, and a row with no From address the fetch could read. After the resume the
+// same rows go, each once, with no attempt lost.
+func TestEmailQueueWorker_MarketingPause_HoldsEverythingAndResumes(t *testing.T) {
+	broadcast, welcome, bare := nightRow("intg-1", "broadcast"), nightRow("intg-1", "welcome"), nightRow("intg-1", "bare")
+	welcome.SourceType, welcome.SourceID = domain.EmailQueueSourceAutomation, "welcome"
+	bare.Payload.FromAddress = ""
+	l := newNightLane(t, nightClockAt(12, 0, 0), broadcast, welcome, bare)
+	l.rows = []domain.NightPauseRow{
+		{Kind: domain.NightPauseKindAutomation, Ref: "welcome", Mode: domain.NightPauseModeNever},
+		{Kind: domain.NightPauseKindSender, Ref: "mail.example.com", Mode: domain.NightPauseModeNever},
+	}
+	workspace := nightWorkspace()
+	rules := domain.DefaultSendingRules()
+	rules.MarketingPause = &domain.MarketingPause{On: true}
+	workspace.Settings.SendingRules = &rules
+
+	for i := 0; i < 3; i++ {
+		l.round(t, workspace)
+	}
+	assert.Empty(t, l.sent())
+	for _, row := range []*domain.EmailQueueEntry{broadcast, welcome, bare} {
+		queued := l.queue.find(row.ID)
+		require.NotNil(t, queued)
+		assert.Equal(t, domain.EmailQueueStatusPending, queued.Status)
+		assert.Zero(t, queued.Attempts)
+	}
+	// The queue of these tests hands over a row with no From address, which the real fetch does not while
+	// the workspace answers for every sender (TestEmailQueueFetch_MarketingPause): the worker lets it go.
+	assert.Zero(t, l.queue.claims[broadcast.ID]+l.queue.claims[welcome.ID], "the fetch hands nothing over")
+
+	rules.MarketingPause.On = false
+	l.round(t, workspace)
+	assert.ElementsMatch(t, []string{"broadcast@example.com", "welcome@example.com", "bare@example.com"}, l.sent(), "each once")
+}
