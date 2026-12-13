@@ -94,6 +94,11 @@ const (
 	// pace table, apart from the browser's key "microsoft": hotmail.com by mail server and outlook.com by
 	// browser run side by side, each at its own speed.
 	EmailValidationPaceMicrosoftMail = "microsoft_mail"
+	// The two ways a row of the mail-server lane is decided without a check of its own. They are names for
+	// ProcessNextProbe and HasProbeWork, never a stored lane (the rows' lane is ms_mail): the row whose "invalid"
+	// answer a later good answer confirmed, and the row that waited 24 hours for such a confirmation in vain.
+	EmailValidationLaneMailConfirmed = EmailValidationLaneMicrosoftMail + "_confirmed"
+	EmailValidationLaneMailReleased  = EmailValidationLaneMicrosoftMail + "_released"
 )
 
 // EmailValidationGroupSettings is what the pipeline knows about one provider group. The zero

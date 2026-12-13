@@ -365,6 +365,81 @@ func (mr *MockEmailValidationRepositoryMockRecorder) NextProbeOrder(arg0, arg1, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NextProbeOrder", reflect.TypeOf((*MockEmailValidationRepository)(nil).NextProbeOrder), arg0, arg1, arg2, arg3, arg4)
 }
 
+// NoteMailInvalid mocks base method.
+func (m *MockEmailValidationRepository) NoteMailInvalid(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int) (domain.EmailValidationMailInvalid, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteMailInvalid", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(domain.EmailValidationMailInvalid)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NoteMailInvalid indicates an expected call of NoteMailInvalid.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailInvalid(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailInvalid), arg0, arg1, arg2, arg3)
+}
+
+// ConfirmMailInvalid mocks base method.
+func (m *MockEmailValidationRepository) ConfirmMailInvalid(arg0 context.Context, arg1 string) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConfirmMailInvalid", arg0, arg1)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ConfirmMailInvalid indicates an expected call of ConfirmMailInvalid.
+func (mr *MockEmailValidationRepositoryMockRecorder) ConfirmMailInvalid(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).ConfirmMailInvalid), arg0, arg1)
+}
+
+// HasMailInvalidWaiting mocks base method.
+func (m *MockEmailValidationRepository) HasMailInvalidWaiting(arg0 context.Context, arg1 string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasMailInvalidWaiting", arg0, arg1)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasMailInvalidWaiting indicates an expected call of HasMailInvalidWaiting.
+func (mr *MockEmailValidationRepositoryMockRecorder) HasMailInvalidWaiting(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasMailInvalidWaiting", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasMailInvalidWaiting), arg0, arg1)
+}
+
+// NewestMailSafe mocks base method.
+func (m *MockEmailValidationRepository) NewestMailSafe(arg0 context.Context, arg1 string) (string, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NewestMailSafe", arg0, arg1)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// NewestMailSafe indicates an expected call of NewestMailSafe.
+func (mr *MockEmailValidationRepositoryMockRecorder) NewestMailSafe(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestMailSafe", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestMailSafe), arg0, arg1)
+}
+
+// SetMailConfirmAsked mocks base method.
+func (m *MockEmailValidationRepository) SetMailConfirmAsked(arg0 context.Context, arg1 string, arg2 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMailConfirmAsked", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetMailConfirmAsked indicates an expected call of SetMailConfirmAsked.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetMailConfirmAsked(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailConfirmAsked", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailConfirmAsked), arg0, arg1, arg2)
+}
+
 // ProcessNextProbe mocks base method.
 func (m *MockEmailValidationRepository) ProcessNextProbe(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 []string, arg5 func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
 	m.ctrl.T.Helper()

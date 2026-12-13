@@ -1041,7 +1041,10 @@ type EmailValidationDecision struct {
 	LastError string
 	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
 	ClearResult bool
-	CheckedAt   time.Time
+	// ClearReasonCode empties the row's reason code (a row that waited for a good answer of the mail-server
+	// lane and is an ordinary waiting row again).
+	ClearReasonCode bool
+	CheckedAt       time.Time
 	// KeptStricter marks an inserted row whose contact kept a stricter protection.
 	KeptStricter bool
 	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
@@ -1413,6 +1416,22 @@ type EmailValidationRepository interface {
 	// RecordLaneSecondTry counts a second check of the lane (web or ms_mail), answered or not, for the
 	// status. It only counts: the check itself goes into the windows through RecordLaneCheck.
 	RecordLaneSecondTry(ctx context.Context, workspaceID, lane string, answered bool) error
+	// NoteMailInvalid counts one more "invalid" answer of the mail-server lane in a row without a good answer
+	// between them. At the limit the sixth is not counted for anybody: the rows that wait for a good answer are
+	// ordinary waiting rows again (marker gone, tries kept), the streak starts over and the lane rests as after a
+	// stop, with a reason of its own. It answers what came of it.
+	NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int) (EmailValidationMailInvalid, error)
+	// ConfirmMailInvalid is what a good answer of the mail-server lane does to the "invalid" answers that wait for
+	// one: every such row becomes due at once, to be decided without being asked again; the streak starts
+	// over. It answers how many rows it freed.
+	ConfirmMailInvalid(ctx context.Context, workspaceID string) (int, error)
+	// HasMailInvalidWaiting reports whether a row of a running job waits for a good answer of the mail-server lane.
+	HasMailInvalidWaiting(ctx context.Context, workspaceID string) (bool, error)
+	// NewestMailSafe is the address that passed as safe through the mail-server lane most recently, in any job
+	// (false: none): the mailbox that is asked again to show that the lane is answered.
+	NewestMailSafe(ctx context.Context, workspaceID string) (string, bool, error)
+	// SetMailConfirmAsked records when the mailbox that confirms the waiting "invalid" answers was last asked for.
+	SetMailConfirmAsked(ctx context.Context, workspaceID string, at time.Time) error
 	// StopLane stops a lane (web or ms_mail) at once for a reason that is no count of checks without an
 	// answer, by the same rests (12, 24, 48 hours) as any stop; why says it in words for the status and the
 	// log. Stopped is false when the lane was stopped already.
@@ -1449,6 +1468,33 @@ type EmailValidationDailyTotal struct {
 	Code    string
 	N       int
 }
+
+// EmailValidationMailInvalid is what counting an "invalid" answer of the mail-server lane came to.
+type EmailValidationMailInvalid struct {
+	// Streak is how many are in a row now.
+	Streak int
+	// Released: this was the one that made six, none of them counts, and the lane rests until RestUntil (Stopped
+	// is false when it was stopped already).
+	Released  bool
+	Stopped   bool
+	RestUntil time.Time
+	RestHours int
+}
+
+// The numbers of the "invalid" answers of the mail-server lane that wait for a good one (13 Dec 2026).
+const (
+	// EmailValidationMailInvalidInARow: this many "invalid" answers in a row without a good answer between them
+	// count for nobody: Microsoft's server may be refusing us, and a refusal of OUR server comes back exactly
+	// like a dead mailbox.
+	EmailValidationMailInvalidInARow = 6
+	// EmailValidationMailInvalidWait is how long a person waits for a good answer to confirm an "invalid" one
+	// before it is an ordinary waiting row again, with one try used.
+	EmailValidationMailInvalidWait = 24 * time.Hour
+	// EmailValidationMailConfirmEvery is the least between two askings of the mailbox that confirms them.
+	EmailValidationMailConfirmEvery = time.Hour
+	// EmailValidationMailStopRefusals is what the status and the log say when six refusals in a row stopped the lane.
+	EmailValidationMailStopRefusals = "6 refusals in a row: Microsoft may be refusing us"
+)
 
 // EmailValidationProbeOrder is a row's place in the order of asking: the job first (first in, first out), then the
 // line of the uploaded file.

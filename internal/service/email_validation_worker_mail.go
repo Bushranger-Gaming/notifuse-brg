@@ -1,0 +1,216 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/logger"
+	"github.com/Notifuse/notifuse/pkg/reacher"
+)
+
+// The mail-server lane of Microsoft (ms_mail): what is its own. Its stop and its slot are the lanes' (see
+// probeLane, probePhysical); here are the "invalid" answers that wait for a good one, the rows decided without
+// a check, and the mailbox that is asked again at the end of an import.
+
+const (
+	// emailValidationMailDrain is how many rows one pass decides without a check at most: they cost no slot and
+	// no pace, but one pass is not to be taken up by thousands of them.
+	emailValidationMailDrain = 50
+)
+
+// mailInvalid is what an "invalid" answer of the mail-server lane comes to: no reject and no try used. The row
+// waits undecided, keeping its tries and its place, marked so that nobody claims it, until a good answer of the
+// lane confirms it (mailConfirm) or 24 hours pass (releaseWaiting). The sixth "invalid" in a row without a good
+// answer between them counts for nobody: the rows that wait become ordinary waiting rows again and the lane rests
+// as after a stop, with a reason of its own.
+func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID string, row domain.EmailValidationClaimedRow, group string, at time.Time) (domain.EmailValidationDecision, error) {
+	result, err := w.repo.NoteMailInvalid(ctx, workspaceID, at, domain.EmailValidationMailInvalidInARow)
+	if err != nil {
+		return domain.EmailValidationDecision{}, err
+	}
+	d := domain.EmailValidationDecision{
+		State: domain.EmailValidationRowWaiting, Attempts: row.Attempts, Doubts: row.Doubts,
+		ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail,
+	}
+	if result.Released {
+		// This one and the ones before it are ordinary waiting rows again: the marker is gone, the tries are kept.
+		d.ClearReasonCode = true
+		line := w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail)
+		if result.Stopped {
+			line.Error("Email validation stopped the Microsoft mail-server lane: " + domain.EmailValidationMailStopRefusals +
+				"; none of them counts, nobody is rejected, it rests " + strconv.Itoa(result.RestHours) + " hours and goes on by itself at " + result.RestUntil.UTC().Format(time.RFC3339))
+		}
+		return d, nil
+	}
+	until := at.Add(domain.EmailValidationMailInvalidWait)
+	d.ReasonCode, d.RetryAt = domain.EmailValidationReasonMSInvalidWaiting, &until
+	return d, nil
+}
+
+// mailConfirm is what a good answer of the mail-server lane does: every "invalid" answer that waits for one is
+// confirmed, the rows become due at once and are decided without being asked again (decideConfirmed).
+func (w *EmailValidationWorker) mailConfirm(ctx context.Context, workspaceID string) {
+	if _, err := w.repo.ConfirmMailInvalid(ctx, workspaceID); err != nil {
+		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not confirm the answers that wait for a good one")
+	}
+}
+
+// mailHousekeeping decides the rows of the mail-server lane that need no check of their own: the ones whose "invalid"
+// answer was confirmed by a good answer since, through the whole trust guard as for any "invalid" (the control
+// inbox, our IP on the block list, the brake), and the ones that waited 24 hours for a confirmation that did not
+// come. Both go through ProcessNextProbe and so through the same decision as any check, which keeps the job's counters
+// right. Neither takes a slot or a pace. Nothing is decided while Microsoft is paused or switched off, nor while a
+// fault stops the worker.
+func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) {
+	if gate.BlockedReason != "" || switchedOff(vc.settings, domain.EmailValidationGroupMicrosoft) {
+		return
+	}
+	for _, step := range []struct {
+		lane   string
+		decide func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)
+	}{
+		{domain.EmailValidationLaneMailConfirmed, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+			return w.decideConfirmed(ctx, workspaceID, vc, row)
+		}},
+		{domain.EmailValidationLaneMailReleased, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+			return w.releaseWaiting(vc, row), nil
+		}},
+	} {
+		for i := 0; i < emailValidationMailDrain; i++ {
+			undecided := false
+			found, err := w.repo.ProcessNextProbe(ctx, workspaceID, w.now(), step.lane, nil, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+				d, err := step.decide(row)
+				undecided = d.State == ""
+				return d, err
+			})
+			if err != nil {
+				logged.WithField("error", err.Error()).Error("Email validation probe step failed")
+				return
+			}
+			if !found || undecided {
+				// None left, or the guard holds this one back (and the next would meet the same): the next pass again.
+				break
+			}
+		}
+	}
+}
+
+// decideConfirmed decides a row whose "invalid" answer a later good answer confirmed, without asking again: through
+// the whole trust guard as any "invalid" is - rejected as invalid, or whatever the guard says (the row waits, owed
+// a control check, held back by a listed IP or by the brake). Its check was the try it was asked with.
+func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+	at := w.now()
+	group := domain.EmailValidationGroupMicrosoft
+	d := domain.EmailValidationDecision{
+		Stage: domain.EmailValidationStageProbe, Attempts: row.Attempts + 1, CheckedAt: at, Day: vc.day(at),
+		ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail, Doubts: row.Doubts,
+	}
+	return w.invalidThroughGuard(ctx, workspaceID, vc, row, group, domain.EmailValidationLaneMicrosoftMail, d, at, "The mail server says this mailbox does not exist")
+}
+
+// releaseWaiting is what 24 hours of waiting for a confirmation that did not come comes to. The first time the row is
+// an ordinary row again with one try used (a second check, behind the first ones); the second time it ends by the
+// group's unknown policy - never as rejected on an "invalid" nobody could confirm: where the policy says reject, the
+// person is added as not checked instead.
+func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain.EmailValidationClaimedRow) domain.EmailValidationDecision {
+	at := w.now()
+	d := domain.EmailValidationDecision{
+		Stage: domain.EmailValidationStageProbe, CheckedAt: at, Day: vc.day(at), ProviderGroup: domain.EmailValidationGroupMicrosoft,
+		Lane: domain.EmailValidationLaneMicrosoftMail, Doubts: row.Doubts, Attempts: row.Attempts + 1, ClearReasonCode: true,
+	}
+	if row.Attempts == 0 {
+		d.State, d.RetryAt = domain.EmailValidationRowRetry, &at
+		d.Reason = "Microsoft's mail server's refusal could not be confirmed; it will be asked again later"
+		return d
+	}
+	d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
+	d.Reason = "Microsoft's mail server's refusal could not be confirmed twice, so it was added without a check"
+	return d
+}
+
+// mailConfirmAsk is the end of an import: somebody waits for a confirmation and no other row of the mail-server lane
+// is due, so nobody would ever ask. One mailbox that passed as safe through the lane before (the newest, in any job)
+// is asked again, and a good answer confirms. At most once an hour; with none to ask, or with no good answer, the
+// people wait their 24 hours and are ordinary waiting rows again. It takes a slot like any check, is no row and
+// counts in no window and no figure.
+func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) error {
+	now := w.now()
+	if gate.MailConfirmAskedAt != nil && now.Sub(*gate.MailConfirmAskedAt) < domain.EmailValidationMailConfirmEvery {
+		return nil
+	}
+	if w.probeIPListed(ctx, workspaceID, vc, gate, now) {
+		return nil // a listed IP should be quiet: nothing new is asked
+	}
+	waiting, err := w.repo.HasMailInvalidWaiting(ctx, workspaceID)
+	if err != nil || !waiting {
+		return err
+	}
+	email, ok, err := w.repo.NewestMailSafe(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return w.repo.SetMailConfirmAsked(ctx, workspaceID, now)
+	}
+	res, asked, err := w.askMail(ctx, workspaceID, vc, email)
+	if err != nil || !asked {
+		return err
+	}
+	if err := w.repo.SetMailConfirmAsked(ctx, workspaceID, now); err != nil {
+		return err
+	}
+	if w.mailGoodAnswer(res) {
+		w.mailConfirm(ctx, workspaceID)
+	}
+	return nil
+}
+
+// mailGoodAnswer says whether an answer of the mail-server lane shows that Microsoft's server still answers us: safe
+// or risky.
+func (w *EmailValidationWorker) mailGoodAnswer(res reacher.Result) bool {
+	return res.ProberTrouble == "" && (res.Outcome == reacher.OutcomeSafe || res.Outcome == reacher.OutcomeRisky)
+}
+
+// askMail asks the checker about one address through the mail-server lane's slot, which is no row's: it takes the
+// port-25 slot under the lane's pace key, is not counted against the day, and gives the slot back. asked is false
+// when no slot was to be had (nothing was asked) or the checker gave no answer at all.
+func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string, vc *validationContext, email string) (reacher.Result, bool, error) {
+	settings := vc.settings
+	now := w.now()
+	token := w.service.newToken()
+	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
+		Now: now, Lane: domain.EmailValidationLaneMicrosoftMail, Group: domain.EmailValidationPaceMicrosoftMail, GroupPace: settings.MailPaceOf(), GroupWindow: time.Minute,
+		Lease: w.probeTimeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
+	})
+	if err != nil || !slot.Acquired {
+		return reacher.Result{}, false, err
+	}
+	held := false
+	defer func() {
+		if !held {
+			_ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false)
+		}
+	}()
+	client := w.service.reacherClient(settings)
+	client.Timeout = w.probeTimeout
+	res, err := client.Check(ctx, email, reacher.SMTPMethods())
+	var statusErr *reacher.StatusError
+	if errors.As(err, &statusErr) && statusErr.RateLimited() {
+		wait := emailValidationRateLimitWait
+		if statusErr.RetryAfter > 0 {
+			wait = statusErr.RetryAfter
+		}
+		if holdErr := w.repo.HoldProbeSlot(ctx, workspaceID, token, w.now().Add(wait), false); holdErr == nil {
+			held = true
+		}
+		return reacher.Result{}, false, nil
+	}
+	if err != nil {
+		// No answer at all (the checker is down, or it cut the check): nothing came of it, and the slot is given back.
+		return reacher.Result{}, true, nil
+	}
+	return res, true, nil
+}
