@@ -942,6 +942,12 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 		msg.SetGenHeader("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
 	}
 
+	// The Message-ID is the message's id in the sender's domain. A From go-mail cannot use for
+	// it keeps go-mail's own, so the send is not refused for it.
+	if messageID, ok := smtpMessageID(request.MessageID, request.FromAddress); ok {
+		msg.SetGenHeader(mail.HeaderMessageID, messageID)
+	}
+
 	msg.Subject(request.Subject)
 	// The text beside the HTML: multipart/alternative, text first and HTML last as mail
 	// clients expect. An HTML that has nothing to read goes alone, as it always did.
