@@ -153,7 +153,7 @@ func TestMailRisky_ARefusedRoleNameWaitsLikeAnInvalid(t *testing.T) {
 	})
 }
 
-// requireOnce: each of the people was confirmed once and is not rejected: a second check (state retry) due an hour after the
+// requireOnce: each of the people was confirmed once and is not rejected: a second check (state retry) due 12 hours after the
 // confirmation, the first refusal remembered on the row (ms_invalid_once), the tries kept.
 func (b *evBed) requireOnce(jobID string, emails []string) {
 	b.t.Helper()
@@ -164,7 +164,7 @@ func (b *evBed) requireOnce(jobID string, emails []string) {
 		assert.Equal(b.t, domain.EmailValidationLaneMicrosoftMail, d.Lane, email)
 		assert.Zero(b.t, d.Attempts, "tries kept: %s", email)
 		require.NotNil(b.t, d.RetryAt, email)
-		assert.WithinDuration(b.t, b.clock.Now().Add(domain.EmailValidationMailAskAgainAfter), *d.RetryAt, 30*time.Minute, "due an hour after: %s", email)
+		assert.WithinDuration(b.t, b.clock.Now().Add(domain.EmailValidationMailAskAgainAfter), *d.RetryAt, 30*time.Minute, "due 12 hours after: %s", email)
 	}
 }
 
@@ -190,7 +190,7 @@ func (b *evBed) untilOnce(jobID string, emails []string, passes int, step time.D
 }
 
 // 3. Nobody is rejected on one refusal. A spell of refusals shorter than five checks can't be seen, so a confirmed "invalid"
-// is asked once more: the first confirmation makes a second check due an hour later, the second "invalid" has to be
+// is asked once more: the first confirmation makes a second check due 12 hours later, the second "invalid" has to be
 // confirmed too, and only then is the row rejected.
 func TestMailAskAgain_ADeadMailboxIsAskedTwiceAndRejectedAfterTheSecondConfirmation(t *testing.T) {
 	for _, restart := range []bool{false, true} {
@@ -208,17 +208,17 @@ func TestMailAskAgain_ADeadMailboxIsAskedTwiceAndRejectedAfterTheSecondConfirmat
 			}
 			run(400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
 			run(2, 20*time.Second, nil)
-			// The first confirmation: a second check, an hour on, the first refusal remembered.
+			// The first confirmation: a second check, 12 hours on, the first refusal remembered.
 			b.requireOnce(res.JobID, dead)
 			assert.Zero(t, b.job(res.JobID).Rejected)
 			assert.Equal(t, 2, b.job(res.JobID).Retry, "they count as waiting for their second check")
 			for _, email := range dead {
 				assert.Equal(t, 1, b.probe.askedFor(email), email)
 			}
-			// Not before the hour.
+			// Not before the 12 hours.
 			run(30, 20*time.Second, nil)
 			for _, email := range dead {
-				assert.Equal(t, 1, b.probe.askedFor(email), "not asked before its hour: %s", email)
+				assert.Equal(t, 1, b.probe.askedFor(email), "not asked before its 12 hours: %s", email)
 			}
 			// The second check: "invalid" again. It waits for a later good answer as the first did, remembered as the second.
 			b.clock.Advance(domain.EmailValidationMailAskAgainAfter)
@@ -249,7 +249,7 @@ func TestMailAskAgain_ADeadMailboxIsAskedTwiceAndRejectedAfterTheSecondConfirmat
 }
 
 // A real person refused during a short spell: refused once, a later good answer confirms it, and at the second check
-// (an hour on) Microsoft answers: it passes, and the remembered refusal is gone. The same with a restart of the worker
+// (12 hours on) Microsoft answers: it passes, and the remembered refusal is gone. The same with a restart of the worker
 // before every pass.
 func TestMailAskAgain_ARealPersonRefusedOnceDuringAShortSpellPassesAtTheSecondCheck(t *testing.T) {
 	for _, restart := range []bool{false, true} {
@@ -635,7 +635,7 @@ func TestMailAskAgain_TheSecondCheckWaitsForProofByFirstChecks(t *testing.T) {
 	dead, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 4)
 	res := b.upload("proof", append(append([]string{}, dead...), good...)...)
 	b.untilOnce(res.JobID, dead, 400, 20*time.Second)
-	b.clock.Advance(3 * time.Hour) // the second checks are due, and the answers that made the first confirmation are old
+	b.clock.Advance(domain.EmailValidationMailAskAgainAfter + time.Hour) // the second checks are due, and the answers that made the first confirmation are old
 	more := mailFile("mmsafe", "hotmail.com", 11, 30)
 	b.upload("more", more...)
 	from := len(b.asked(nil))

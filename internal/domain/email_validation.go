@@ -1567,8 +1567,10 @@ const (
 	// like a dead mailbox.
 	EmailValidationMailInvalidInARow = 6
 	// EmailValidationMailAskAgainAfter is how long after a first confirmation of an "invalid" answer the person is asked once
-	// more (the second check that nobody is rejected without).
-	EmailValidationMailAskAgainAfter = time.Hour
+	// more (the second check that nobody is rejected without). Our choice, agreed with the day-1 script (one rule, one
+	// number): nobody has seen how long a spell of refusals lasts; our lanes rest 12 hours for the same reason; a person
+	// who waits half a day costs nothing, a real person rejected does.
+	EmailValidationMailAskAgainAfter = 12 * time.Hour
 	// EmailValidationMailInvalidWait is how long a person waits for a good answer to confirm an "invalid" one
 	// before it is an ordinary waiting row again, with one try used.
 	EmailValidationMailInvalidWait = 24 * time.Hour
