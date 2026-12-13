@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getEmailValidationStatus, type EmailValidationSpecialAnswer } from '../../services/api/emailValidation'
+import {
+  getEmailValidationStatus,
+  type EmailValidationHotmailAnswer,
+  type EmailValidationSpecialAnswer
+} from '../../services/api/emailValidation'
 import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
 import type { Provider } from './providerChoices'
 
@@ -15,6 +19,8 @@ export type Waiting =
       mailLane?: EmailValidationLaneStop
       /** Whether Microsoft's special reply is still trusted; absent when the server does not say. */
       specialAnswer?: EmailValidationSpecialAnswer
+      /** How a yes from hotmail.com is read; absent when it is believed or the server does not say. */
+      hotmailAnswer?: EmailValidationHotmailAnswer
     }
 
 async function fetchWaiting(workspaceId: string): Promise<Waiting> {
@@ -26,7 +32,8 @@ async function fetchWaiting(workspaceId: string): Promise<Waiting> {
           byGroup: status.waiting_by_group,
           lane: status.microsoft_lane,
           mailLane: status.microsoft_mail_lane,
-          specialAnswer: status.special_answer
+          specialAnswer: status.special_answer,
+          hotmailAnswer: status.hotmail_answer
         }
       : { kind: 'failed' }
   } catch {
