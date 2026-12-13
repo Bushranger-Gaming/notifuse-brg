@@ -1459,7 +1459,8 @@ type EmailValidationRepository interface {
 	// SetMailControlWanted records that the made-up control is owed (a special answer came while it was not fresh), or no longer.
 	SetMailControlWanted(ctx context.Context, workspaceID string, wanted bool) error
 	// InvalidateMailControl makes a good control not fresh (a pause made it stale): it must be asked again before the
-	// special answer is read. A distrust is left as it is.
+	// special answer is read, and the "invalid" answers that wait for a good one are ordinary waiting rows again (one from
+	// before a pause is never confirmed after it). A distrust is left as it is.
 	InvalidateMailControl(ctx context.Context, workspaceID string) error
 	// StopLane stops a lane (web or ms_mail) at once for a reason that is no count of checks without an
 	// answer, by the same rests (12, 24, 48 hours) as any stop; why says it in words for the status and the

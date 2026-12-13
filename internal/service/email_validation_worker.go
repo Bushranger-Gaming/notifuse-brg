@@ -721,8 +721,9 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		return false, nil
 	}
 	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
-		// A pause makes the made-up control stale: the special answer is not read again before it is asked.
-		if gate.MailControl.ChecksSince != nil {
+		// A pause makes the made-up control stale: the special answer is not read again before it is asked. The "invalid"
+		// answers that wait for a good one are from before the pause: they are asked again, never confirmed after it.
+		if gate.MailControl.ChecksSince != nil || gate.MailInvalidStreak > 0 {
 			if err := w.repo.InvalidateMailControl(ctx, workspaceID); err != nil {
 				return false, err
 			}
