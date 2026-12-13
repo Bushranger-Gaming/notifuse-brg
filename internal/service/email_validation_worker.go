@@ -254,7 +254,7 @@ func (w *EmailValidationWorker) Start(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				w.processWorkspace(ctx, workspace, false)
+				w.processWorkspace(ctx, workspace, func(id int) bool { return id == domain.EmailValidationFirstServerID })
 			}
 		}
 	}
@@ -290,12 +290,18 @@ func (w *EmailValidationWorker) RunOnce(ctx context.Context) {
 // ProcessWorkspace is one pass over one workspace: the stages once, then every switched-on server's lanes once, side by side, returning when all
 // are done.
 func (w *EmailValidationWorker) ProcessWorkspace(ctx context.Context, workspace *domain.Workspace) {
-	w.processWorkspace(ctx, workspace, true)
+	w.processWorkspace(ctx, workspace, func(int) bool { return true })
 }
 
-// processWorkspace is a pass over one workspace. With allServers false the probe part is the first server's alone: the loop of every other server
-// runs beside it (Start).
-func (w *EmailValidationWorker) processWorkspace(ctx context.Context, workspace *domain.Workspace, allServers bool) {
+// ProcessWorkspaceServers is a pass in which only the servers named work their lanes (the stages run as always); the others stay in the settings, as
+// they were, and do nothing in this pass. It is how a pass of one server is made on its own (tests, tools).
+func (w *EmailValidationWorker) ProcessWorkspaceServers(ctx context.Context, workspace *domain.Workspace, servers ...int) {
+	w.processWorkspace(ctx, workspace, func(id int) bool { return slices.Contains(servers, id) })
+}
+
+// processWorkspace is a pass over one workspace. The probe part is the lanes of the servers that work in this pass: all of them for ProcessWorkspace,
+// the first server alone for the worker's own loop (the loop of every other server runs beside it, see Start).
+func (w *EmailValidationWorker) processWorkspace(ctx context.Context, workspace *domain.Workspace, works func(server int) bool) {
 	vc := newValidationContext(workspace)
 	settings := vc.settings
 	if !settings.Ready() {
@@ -329,7 +335,7 @@ func (w *EmailValidationWorker) processWorkspace(ctx context.Context, workspace 
 			break
 		}
 	}
-	w.probeServers(ctx, workspace.ID, vc, logged, allServers)
+	w.probeServers(ctx, workspace.ID, vc, logged, works)
 	if n, err := w.repo.FinishDoneJobs(ctx, workspace.ID, w.now()); err != nil {
 		logged.WithField("error", err.Error()).Error("Email validation could not finish the jobs that are done")
 	} else if n > 0 {
@@ -1356,7 +1362,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		}
 		w.service.noteReachability(workspaceID, settings, false, text)
 		// The server is down (no connection, a refused token): with several servers it waits before its next question (R13), its own lease held.
-		w.holdDown(ctx, workspaceID, vc)
+		w.holdDown(ctx, workspaceID, vc, "")
 		return domain.EmailValidationDecision{LastError: text}, nil
 	}
 	if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), ""); recordErr != nil {
@@ -1865,7 +1871,8 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 		// lease held, and the person whose check it was loses no try.
 		_ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false)
 		held = true
-		w.holdDown(ctx, workspaceID, vc)
+		_, text, _ := classifyProbeError(err)
+		w.holdDown(ctx, workspaceID, vc, text)
 		return controlNotSafe
 	}
 	ok := res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""

@@ -232,7 +232,7 @@ func (w *EmailValidationWorker) heldProviders(workspaceID string, v *serverView,
 	countSince := func(id int, key string, at time.Time) int {
 		n := 0
 		for _, t := range v.starts[id][key] {
-			if t.After(at) {
+			if !t.Before(at) { // a start in the very pass that began the count is the count's first
 				n++
 			}
 		}
@@ -296,10 +296,10 @@ func (w *EmailValidationWorker) releaseStranded(ctx context.Context, workspaceID
 
 // probeServers is the probe part of a pass: every switched-on server once, side by side, returning when all are done. With one server configured it
 // is the first server's lanes, the way it always was.
-func (w *EmailValidationWorker) probeServers(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger, all bool) {
+func (w *EmailValidationWorker) probeServers(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger, works func(server int) bool) {
 	settings := vc.settings
 	if settings.ServerCount() == 1 {
-		if settings.ServerOn(domain.EmailValidationFirstServerID) {
+		if works(domain.EmailValidationFirstServerID) && settings.ServerOn(domain.EmailValidationFirstServerID) {
 			if v, err := w.serverViewOf(ctx, workspaceID, settings); err == nil {
 				w.releaseStranded(ctx, workspaceID, v, logged)
 			}
@@ -311,7 +311,7 @@ func (w *EmailValidationWorker) probeServers(ctx context.Context, workspaceID st
 	}
 	var wg sync.WaitGroup
 	for _, id := range settings.ServerIDs() {
-		if !all && id != domain.EmailValidationFirstServerID {
+		if !works(id) {
 			continue
 		}
 		wg.Add(1)
@@ -439,10 +439,18 @@ func (w *EmailValidationWorker) reconcileLoops(ctx context.Context, wg *sync.Wai
 }
 
 // holdDown is what a server does when it is found down (R13): its next question waits 60 seconds, its own lease held. An additional server
-// always does, and so does the first when more than one server is configured; with one server nothing is held, the way it always was.
-func (w *EmailValidationWorker) holdDown(ctx context.Context, workspaceID string, vc *validationContext) {
+// always does, and so does the first when more than one server is configured; with one server nothing is held (and nothing else is written), the
+// way it always was. text is what failed (never an address or a token); it is recorded as the server's last error, which is what shows a server
+// that has had only failures for an hour (R10).
+func (w *EmailValidationWorker) holdDown(ctx context.Context, workspaceID string, vc *validationContext, text string) {
 	if w.serverID() == domain.EmailValidationFirstServerID && vc.settings.ServerCount() < 2 {
 		return
+	}
+	if text != "" {
+		if err := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), text); err != nil {
+			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
+		}
+		w.service.noteReachability(workspaceID, vc.settings, false, text)
 	}
 	if err := w.repo.HoldServer(ctx, workspaceID, w.now().Add(emailValidationServerDownWait)); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not hold its lease after its server was found down")

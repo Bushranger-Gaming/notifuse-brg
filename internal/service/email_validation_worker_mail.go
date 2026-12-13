@@ -600,7 +600,7 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 		w.service.noteReachability(workspaceID, settings, false, text)
 		_ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false)
 		held = true
-		w.holdDown(ctx, workspaceID, vc)
+		w.holdDown(ctx, workspaceID, vc, "")
 		return reacher.Result{}, mailNotAsked, nil
 	}
 	return res, mailAnswered, nil

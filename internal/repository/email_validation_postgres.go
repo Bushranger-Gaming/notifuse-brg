@@ -2185,7 +2185,7 @@ func readGate(ctx context.Context, q interface {
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
 		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before
-		FROM email_validation_state WHERE id = `+sid+``
+		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
@@ -2892,7 +2892,6 @@ func releaseConfirmedMail(ctx context.Context, tx *sql.Tx, sid string, secondChe
 	}
 	return int(confirmed) + again, nil
 }
-
 
 // stopLane stops the lane on the open transaction, which holds the gate's row: the rest is the next of 12, 24
 // and 48 hours (domain.EmailValidationNextRestHours, by how many checks the lane made since it was last

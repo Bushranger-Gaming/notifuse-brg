@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -222,3 +224,523 @@ func (b *multiBed) rowsOfServer(id int) int {
 }
 
 var _ = strings.Contains
+
+// mostPerProviderInAMinute is the most starts of one provider by one server within any rolling minute.
+func mostPerProviderInAMinute(asks []evAsk) int {
+	by := map[string][]evAsk{}
+	for _, a := range asks {
+		by[providerOf(a.email)] = append(by[providerOf(a.email)], a)
+	}
+	most := 0
+	for _, list := range by {
+		most = max(most, mostInAMinute(list))
+	}
+	return most
+}
+
+// levelWithin says every server's share of a provider is within 3 of an equal split.
+func levelWithin(t *testing.T, counts map[int]map[string]int, n int, label string) {
+	t.Helper()
+	for _, provider := range []string{"gmail", "apple", "other"} {
+		sum := 0
+		for id := 1; id <= n; id++ {
+			sum += counts[id][provider]
+		}
+		for id := 1; id <= n; id++ {
+			assert.InDelta(t, float64(sum)/float64(n), float64(counts[id][provider]), 3, "%s: server %d's share of %s is within 3 of an equal split: %v", label, id, provider, counts)
+		}
+	}
+}
+
+// T1 (the split): 300 people at mixed providers (400 would not fit in the hour the starts are counted over, at these paces) are split equally over the
+// servers that can ask, provider by provider; while one server is stopped for a while in the middle the others keep their own pace per provider and do
+// not double it; afterwards all are level again, without a pause.
+func TestServers_T1_EveryProviderIsSplitEquallyAndAStoppedServerLeavesTheOthersTheirOwnPace(t *testing.T) {
+	for _, n := range []int{2, 3} {
+		t.Run(fmt.Sprintf("%d servers", n), func(t *testing.T) {
+			settings := defaultEvSettings()
+			settings.MailLanePerMinute = 3
+			b := newMultiBed(t, n, settings)
+			// The servers are not alike: server 1 is asked 3 a minute, the others 4. Left alone the faster ones would take more of every provider.
+			own := map[int]int{1: 3}
+			for id := 2; id <= n; id++ {
+				b.setServer(id, func(e *domain.EmailValidationServer) { e.ChecksPerMinute = 4 })
+				own[id] = 4
+			}
+			people := mixedPeople(300)
+			res := b.upload("split", people...)
+			step := 6 * time.Second
+			var stoppedFrom, resumedAt time.Time
+			const stopPass, resumePass = 100, 200
+			for pass := 0; pass < 2000; pass++ {
+				switch pass {
+				case stopPass:
+					b.switchServer(n, false)
+					stoppedFrom = b.clock.Now()
+				case resumePass:
+					b.switchServer(n, true)
+					resumedAt = b.clock.Now()
+				}
+				b.worker.ProcessWorkspace(b.ctx, b.ws)
+				if b.job(res.JobID).State == domain.EmailValidationJobFinished {
+					break
+				}
+				b.clock.Advance(step)
+			}
+			require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+			b.countersAddUp(res.JobID)
+			assert.Equal(t, 300, len(b.allAsks()), "everybody was asked, once")
+
+			far := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+			// Before the stop every provider is split equally.
+			before := map[int]map[string]int{}
+			for id := 1; id <= n; id++ {
+				before[id] = startsPer(b.asksOf(id), time.Time{}, stoppedFrom)
+				assert.Greater(t, before[id]["gmail"]+before[id]["apple"]+before[id]["other"], 15, "server %d asked", id)
+			}
+			levelWithin(t, before, n, "before the stop")
+			// While one is stopped the others keep their own pace per provider: never more than 2 of a provider a minute (the group's pace), and
+			// never more than their own number in all, each: nobody takes over the share of the one that is not asking.
+			for id := 1; id < n; id++ {
+				during := slices.DeleteFunc(slices.Clone(b.asksOf(id)), func(a evAsk) bool { return a.at.Before(stoppedFrom) || !a.at.Before(resumedAt) })
+				assert.NotEmpty(t, during, "server %d goes on while server %d is stopped", id, n)
+				assert.LessOrEqual(t, mostPerProviderInAMinute(during), 2, "server %d does not double its pace per provider", id)
+				assert.LessOrEqual(t, mostInAMinute(during), own[id], "server %d keeps its own limit in all", id)
+			}
+			assert.Empty(t, slices.DeleteFunc(slices.Clone(b.asksOf(n)), func(a evAsk) bool { return a.at.Before(stoppedFrom.Add(time.Minute)) || !a.at.Before(resumedAt) }), "the stopped server asks nothing")
+			// After it is back: level again (counted from its return), and nobody was held back for minutes to let it catch up.
+			after := map[int]map[string]int{}
+			for id := 1; id <= n; id++ {
+				after[id] = startsPer(b.asksOf(id), resumedAt, far)
+			}
+			levelWithin(t, after, n, "after it is back")
+			for id := 1; id <= n; id++ {
+				asks := slices.DeleteFunc(slices.Clone(b.asksOf(id)), func(a evAsk) bool { return a.at.Before(resumedAt) })
+				require.NotEmpty(t, asks, "server %d asks after the return", id)
+				assert.Less(t, asks[0].at.Sub(resumedAt), 2*time.Minute, "server %d goes on at once, nobody is paused to let another catch up", id)
+				for i := 1; i < len(asks); i++ {
+					if asks[i-1].at.Before(resumedAt.Add(20 * time.Minute)) {
+						assert.LessOrEqual(t, asks[i].at.Sub(asks[i-1].at), 3*time.Minute, "server %d is not held back for minutes", id)
+					}
+				}
+			}
+		})
+	}
+}
+
+// ---- the mail-server lane with several servers ---------------------------------------------------------------------------------------
+
+// rowFacts is what the tests read of a row about its servers.
+type rowFacts struct {
+	State, Reason, Lane string
+	Server              int
+	FirstServer         *int
+	Attempts            int
+	RetryAt             *time.Time
+}
+
+func (b *multiBed) facts(jobID, email string) rowFacts {
+	b.t.Helper()
+	var f rowFacts
+	var reason, lane *string
+	require.NoError(b.t, b.db.QueryRow(`SELECT state, reason_code, lane, server, first_server, attempts, retry_at FROM email_validation_rows WHERE job_id = $1 AND email = $2`,
+		jobID, email).Scan(&f.State, &reason, &lane, &f.Server, &f.FirstServer, &f.Attempts, &f.RetryAt))
+	if reason != nil {
+		f.Reason = *reason
+	}
+	if lane != nil {
+		f.Lane = *lane
+	}
+	return f
+}
+
+// mailBed is a bed of n servers that ask hotmail.com by the mail server, every server's controls good and its control inbox answered safe.
+func newMailBed(t *testing.T, n int) *multiBed {
+	t.Helper()
+	b := newMultiBed(t, n, evMailSettings(true, true, 4))
+	b.controlsGood()
+	return b
+}
+
+// only leaves exactly these servers on.
+func (b *multiBed) only(ids ...int) {
+	b.t.Helper()
+	for id := range b.probes {
+		b.switchServer(id, slices.Contains(ids, id))
+	}
+}
+
+// runOn makes passes in which only these servers work their lanes until done (or the passes run out). The others stay switched on in the settings:
+// they can ask, they just do not in these passes.
+func (b *multiBed) runOn(ids []int, passes int, step time.Duration, done func() bool) {
+	b.t.Helper()
+	for i := 0; i < passes; i++ {
+		b.worker.ProcessWorkspaceServers(b.ctx, b.ws, ids...)
+		if done != nil && done() {
+			return
+		}
+		b.clock.Advance(step)
+	}
+}
+
+// refusedBy makes a server's checker answer every address of the lane as refused ("dual" people: the others answer them as they are named).
+func (b *multiBed) answers(id int, as func(email string) string) {
+	p := b.probes[id]
+	p.mu.Lock()
+	p.kind = as
+	p.mu.Unlock()
+}
+
+func dualAnswers(local string) func(string) string {
+	return func(email string) string {
+		if strings.HasPrefix(email, "dual") {
+			return local
+		}
+		return ""
+	}
+}
+
+// R4: the second check of a refused person goes to whichever server is free and allowed to ask. A first no of one server (confirmed by a good answer
+// of that server) and, at least ask_again_hours later, a second no of another (confirmed by a good answer of that one) is a reject: two addresses were
+// refused, each while its server was answered. Both ways round, and with the same server twice it stays what it was.
+func TestServers_T3_TheSecondCheckGoesToWhicheverServerIsFree(t *testing.T) {
+	for _, order := range [][2]int{{1, 2}, {2, 1}, {1, 1}} {
+		t.Run(fmt.Sprintf("first no by %d, second by %d", order[0], order[1]), func(t *testing.T) {
+			first, second := order[0], order[1]
+			b := newMailBed(t, 2)
+			person := "mmrefused1@hotmail.com"
+			good := mailFile("mmsafe", "hotmail.com", 1, 6)
+			res := b.upload("one", append([]string{person}, good[:3]...)...)
+			b.runOn([]int{first}, 300, 20*time.Second, func() bool { return b.facts(res.JobID, person).Reason == domain.EmailValidationReasonMSInvalidOnce })
+			f := b.facts(res.JobID, person)
+			require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, f.Reason, "the first no is confirmed by a good answer of the same server: a note\n%s", b.log.text())
+			assert.Equal(t, first, f.Server)
+			require.NotNil(t, f.FirstServer)
+			assert.Equal(t, first, *f.FirstServer, "the note says whose refusal it was")
+			assert.Equal(t, 1, b.probes[first].askedFor(person))
+
+			// ask_again_hours later the second check is asked by the other server, which says no too; a good answer of that server confirms it.
+			b.clock.Advance(13 * time.Hour)
+			res2 := b.upload("two", good[3:]...)
+			b.runOn([]int{second}, 600, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+			f = b.facts(res.JobID, person)
+			assert.Equal(t, domain.EmailValidationRowRejected, f.State, "two refusals, each while its server was answered: rejected\n%s", b.log.text())
+			assert.Equal(t, second, f.Server)
+			for _, a := range append(b.asksOf(1), b.asksOf(2)...) {
+				if a.email == person {
+					t.Logf("asked at %s", a.at.Format("15:04:05"))
+				}
+			}
+			assert.Equal(t, 2, b.probes[1].askedFor(person)+b.probes[2].askedFor(person), "asked twice in all")
+			if first != second {
+				assert.Equal(t, 1, b.probes[first].askedFor(person), "once by each")
+				assert.Equal(t, 1, b.probes[second].askedFor(person), "once by each")
+			}
+			_ = res2
+			assert.Equal(t, 1, b.count(`SELECT COUNT(*) FROM email_suppressions`), "only the one who was rejected is on the list")
+		})
+	}
+}
+
+// ---- the rules on rows, one by one -----------------------------------------------------------------------------------------------------
+
+// seedRow makes the row of a person look as it does at a point of the story: the state, the marker, the server whose last answer it is, the server whose
+// refusal the note is (nil: none), the tries and the time. The people are in the job already (upload).
+func (b *multiBed) seedRow(jobID, email, state, reason string, server int, first *int, attempts int, retryAt time.Time) {
+	b.t.Helper()
+	var reasonArg any
+	if reason != "" {
+		reasonArg = reason
+	}
+	b.exec(`UPDATE email_validation_rows SET state = $3, reason_code = $4, server = $5, first_server = $6, attempts = $7, retry_at = $8, lane = 'ms_mail', provider_group = 'microsoft'
+		WHERE job_id = $1 AND email = $2`, jobID, email, state, reasonArg, server, first, attempts, retryAt)
+	b.fixCounters(jobID)
+}
+
+// fixCounters makes the job's counters what its rows say (the rows were set by hand).
+func (b *multiBed) fixCounters(jobID string) {
+	b.t.Helper()
+	b.exec(`UPDATE email_validation_jobs j SET
+		n_staged = (SELECT COUNT(*) FROM email_validation_rows WHERE job_id = j.id AND state = 'staged'),
+		n_waiting = (SELECT COUNT(*) FROM email_validation_rows WHERE job_id = j.id AND state = 'waiting'),
+		n_retry = (SELECT COUNT(*) FROM email_validation_rows WHERE job_id = j.id AND state = 'retry'),
+		pending_groups = jsonb_build_object('microsoft', (SELECT COUNT(*) FROM email_validation_rows WHERE job_id = j.id AND state IN ('waiting', 'retry')))
+		WHERE id = $1`, jobID)
+}
+
+func intRef(n int) *int { return &n }
+
+// T4 (R2): a good answer of one server confirms no refusal of another; the confirmed ones are decided by the server that refused, through its guard.
+func TestServers_T4_AGoodAnswerOfOneServerConfirmsNoRefusalOfAnother(t *testing.T) {
+	b := newMailBed(t, 2)
+	rules := b.mailSettings().MicrosoftMailServer
+	rules.RefusalsInARow = 20
+	refused2 := "mmrefused1@hotmail.com"
+	res := b.upload("r2", append([]string{refused2}, mailFile("mmsafe", "hotmail.com", 1, 8)...)...)
+	b.exec(`UPDATE email_validation_rows SET state = 'approved' WHERE job_id = $1 AND email <> $2`, res.JobID, refused2) // out of the way: nobody else is asked
+	b.fixCounters(res.JobID)
+	// Server 2 is refused: the person waits for a good answer of server 2.
+	b.runOn([]int{2}, 30, 10*time.Second, func() bool {
+		return b.facts(res.JobID, refused2).Reason == domain.EmailValidationReasonMSInvalidWaiting
+	})
+	f := b.facts(res.JobID, refused2)
+	require.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, f.Reason, "%s", b.log.text())
+	require.Equal(t, 2, f.Server)
+
+	// Good answers of server 1: they confirm nobody of server 2.
+	other := b.upload("good1", mailFile("mmsafe", "hotmail.com", 20, 6)...)
+	b.runOn([]int{1}, 60, 10*time.Second, func() bool { return b.job(other.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(other.JobID).State, "%s", b.log.text())
+	assert.NotEmpty(t, b.asksOf(1))
+	f = b.facts(res.JobID, refused2)
+	assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, f.Reason, "a good answer of server 1 confirms no refusal of server 2")
+	assert.Equal(t, domain.EmailValidationRowWaiting, f.State)
+
+	// The refusal that server 2 got is confirmed by a good answer of server 2, and by that alone.
+	n, err := b.repo.ForServer(1).ConfirmMailInvalid(b.ctx, evWS, b.clock.Now())
+	require.NoError(t, err)
+	assert.Zero(t, n, "ConfirmMailInvalid of server 1 takes no row of server 2")
+	n, err = b.repo.ForServer(2).ConfirmMailInvalid(b.ctx, evWS, b.clock.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmed, b.facts(res.JobID, refused2).Reason)
+
+	// The newest "invalid" that waits, and whether one waits at all, are each server's own.
+	b.seedRow(res.JobID, refused2, "waiting", domain.EmailValidationReasonMSInvalidWaiting, 2, nil, 0, b.clock.Now().Add(20*time.Hour))
+	has1, err := b.repo.ForServer(1).HasMailInvalidWaiting(b.ctx, evWS)
+	require.NoError(t, err)
+	has2, err := b.repo.ForServer(2).HasMailInvalidWaiting(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.False(t, has1)
+	assert.True(t, has2)
+	at1, err := b.repo.ForServer(1).NewestMailInvalidAt(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.Nil(t, at1)
+
+	// A confirmed second refusal of server 2 is decided by server 2 only: server 1's housekeeping leaves it alone.
+	b.seedRow(res.JobID, refused2, "waiting", domain.EmailValidationReasonMSInvalidConfirmedAgain, 2, intRef(1), 1, b.clock.Now().Add(-time.Minute))
+	b.runOn([]int{1}, 6, 10*time.Second, nil)
+	assert.Equal(t, domain.EmailValidationRowWaiting, b.facts(res.JobID, refused2).State, "server 1 does not decide what server 2's refusal was")
+	b.runOn([]int{2}, 6, 10*time.Second, func() bool { return b.facts(res.JobID, refused2).State == domain.EmailValidationRowRejected })
+	assert.Equal(t, domain.EmailValidationRowRejected, b.facts(res.JobID, refused2).State, "%s", b.log.text())
+}
+
+// T3 (R3): a proven spell on a server takes back what that server noted and nothing else, crossing cases one by one.
+func TestServers_T3_ASpellTakesBackWhatItsServerNotedAndNothingElse(t *testing.T) {
+	spell := domain.EmailValidationMailStopRefusalsText(6)
+	setup := func(t *testing.T) (*multiBed, string, time.Time) {
+		b := newMailBed(t, 2)
+		res := b.upload("spell", mailFile("mmsafe", "hotmail.com", 1, 8)...)
+		return b, res.JobID, b.clock.Now()
+	}
+	stopOn := func(b *multiBed, server int) {
+		b.t.Helper()
+		stop, err := b.repo.ForServer(server).WithPeers(true).StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), spell, b.mailSettings().MailRestsOf())
+		require.NoError(b.t, err)
+		require.True(b.t, stop.Stopped)
+	}
+	young := func(now time.Time) time.Time { return now.Add(9 * time.Hour) }
+
+	t.Run("young note by 1 + spell on 1: gone", func(t *testing.T) {
+		b, job, now := setup(t)
+		p := "mmsafe1@hotmail.com"
+		b.seedRow(job, p, "retry", domain.EmailValidationReasonMSInvalidOnce, 1, intRef(1), 1, young(now))
+		stopOn(b, 1)
+		f := b.facts(job, p)
+		assert.Empty(t, f.Reason, "the note of server 1 is taken back by a spell on server 1")
+		assert.Nil(t, f.FirstServer, "and with it the server of the note")
+		assert.Equal(t, 1, f.Attempts, "the tries stay")
+	})
+	t.Run("young note by 1 + spell on 2: stays", func(t *testing.T) {
+		b, job, now := setup(t)
+		p := "mmsafe1@hotmail.com"
+		b.seedRow(job, p, "retry", domain.EmailValidationReasonMSInvalidOnce, 1, intRef(1), 1, young(now))
+		stopOn(b, 2)
+		f := b.facts(job, p)
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidOnce, f.Reason, "server 2's spell takes back nothing server 1 noted")
+		require.NotNil(t, f.FirstServer)
+		assert.Equal(t, 1, *f.FirstServer)
+		assert.Equal(t, young(now).Unix(), f.RetryAt.Unix(), "and moves nobody's time: another server may go on asking")
+	})
+	t.Run("note by 1 + second no by 2 + spell on 1: the note was due already and stays", func(t *testing.T) {
+		b, job, now := setup(t)
+		p := "mmsafe1@hotmail.com"
+		// The second check was asked by server 2, which said no too and was confirmed; server 1's note was due before that.
+		b.seedRow(job, p, "waiting", domain.EmailValidationReasonMSInvalidConfirmedAgain, 2, intRef(1), 1, now.Add(-time.Hour))
+		stopOn(b, 1)
+		f := b.facts(job, p)
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmedAgain, f.Reason, "a spell on server 1 takes nothing of what server 2 refused")
+		assert.Equal(t, domain.EmailValidationRowWaiting, f.State)
+	})
+	t.Run("note by 1 + second no by 2 + spell on 2: the note stays, the second refusal goes", func(t *testing.T) {
+		b, job, now := setup(t)
+		p, p2 := "mmsafe1@hotmail.com", "mmsafe2@hotmail.com"
+		b.seedRow(job, p, "waiting", domain.EmailValidationReasonMSInvalidConfirmedAgain, 2, intRef(1), 1, now.Add(-time.Hour))
+		b.seedRow(job, p2, "waiting", domain.EmailValidationReasonMSInvalidWaitingAgain, 2, intRef(1), 1, now.Add(20*time.Hour))
+		stopOn(b, 2)
+		f := b.facts(job, p)
+		assert.Equal(t, domain.EmailValidationRowRetry, f.State, "the confirmed second refusal of server 2 is a second check again")
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidOnce, f.Reason, "the note (server 1's refusal) stays")
+		require.NotNil(t, f.FirstServer)
+		assert.Equal(t, 1, *f.FirstServer, "and it is still server 1's")
+		assert.Equal(t, 1, f.Attempts, "the tries stay")
+		assert.WithinDuration(t, now.Add(2*time.Hour), *f.RetryAt, time.Second, "another server can ask: due 2 hours after the stop")
+		// The one that still waits for its confirmation ends its wait with the rest, as it always did (the answers that made a stop of refusals in a
+		// row are never confirmed); the note it remembers is still server 1's.
+		f2 := b.facts(job, p2)
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaitingAgain, f2.Reason)
+		require.NotNil(t, f2.FirstServer)
+		assert.Equal(t, 1, *f2.FirstServer)
+	})
+	t.Run("a first confirmation of the spell's server is an ordinary waiting row again, another server's is not", func(t *testing.T) {
+		b, job, now := setup(t)
+		mine, theirs := "mmsafe1@hotmail.com", "mmsafe2@hotmail.com"
+		b.seedRow(job, mine, "waiting", domain.EmailValidationReasonMSInvalidConfirmed, 2, nil, 0, now)
+		b.seedRow(job, theirs, "waiting", domain.EmailValidationReasonMSInvalidConfirmed, 1, nil, 0, now)
+		stopOn(b, 2)
+		assert.Empty(t, b.facts(job, mine).Reason)
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmed, b.facts(job, theirs).Reason)
+	})
+	t.Run("alone, the stop moves the second checks as it always did", func(t *testing.T) {
+		b, job, now := setup(t)
+		p := "mmsafe1@hotmail.com"
+		b.seedRow(job, p, "retry", "", 1, nil, 1, now.Add(time.Hour))
+		stop, err := b.repo.ForServer(1).StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, now, spell, b.mailSettings().MailRestsOf())
+		require.NoError(t, err)
+		assert.False(t, b.facts(job, p).RetryAt.Before(stop.RestUntil.Add(domain.EmailValidationLaneRetryAfterRest)), "with one server able to ask every second check is behind the rest")
+		// With another server able to ask they are not moved.
+		b2, job2, now2 := setup(t)
+		b2.seedRow(job2, p, "retry", "", 1, nil, 1, now2.Add(time.Hour))
+		stopOn(b2, 1)
+		assert.WithinDuration(t, now2.Add(time.Hour), *b2.facts(job2, p).RetryAt, time.Second, "another server may go on asking them")
+	})
+}
+
+// T5 (R5, R6): a note is never moved earlier, whichever server stops, resumes or is started by hand; with another server able to ask nothing is moved, and
+// the server that rested does not ask second checks before RetryAfterRest after it went on.
+func TestServers_T5_ANoteIsNeverMovedEarlierAndAServerThatRestedWaitsBeforeSecondChecks(t *testing.T) {
+	rests := func(b *multiBed) domain.EmailValidationLaneRests { return b.mailSettings().MailRestsOf() }
+	for _, peers := range []bool{false, true} {
+		t.Run(fmt.Sprintf("another server can ask: %v", peers), func(t *testing.T) {
+			b := newMailBed(t, 2)
+			res := b.upload("notes", mailFile("mmsafe", "hotmail.com", 1, 6)...)
+			now := b.clock.Now()
+			note, plain := "mmsafe1@hotmail.com", "mmsafe2@hotmail.com"
+			b.seedRow(res.JobID, note, "retry", domain.EmailValidationReasonMSInvalidOnce, 1, intRef(1), 1, now.Add(30*time.Hour))
+			b.seedRow(res.JobID, plain, "retry", "", 1, nil, 1, now.Add(time.Minute))
+			repo := b.repo.ForServer(2).WithPeers(peers)
+			_, err := repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, now, domain.EmailValidationMailStopRefusalsText(6), rests(b))
+			require.NoError(t, err)
+			// A start by hand.
+			require.NoError(t, repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "tested", now.Add(time.Hour), rests(b)))
+			assert.False(t, b.facts(res.JobID, note).RetryAt.Before(now.Add(30*time.Hour)), "a start by hand moves no note earlier")
+			// A stop and a resume by itself.
+			_, err = repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, now.Add(2*time.Hour), domain.EmailValidationMailStopRefusalsText(6), rests(b))
+			require.NoError(t, err)
+			resumed, err := repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, now.Add(100*time.Hour), rests(b))
+			require.NoError(t, err)
+			require.True(t, resumed)
+			assert.False(t, b.facts(res.JobID, note).RetryAt.Before(now.Add(30*time.Hour)), "a resume moves no note earlier")
+			if peers {
+				assert.WithinDuration(t, now.Add(time.Minute), *b.facts(res.JobID, plain).RetryAt, time.Second, "with another server able to ask the second checks are not moved")
+				// The server that rested asks no second check for 2 hours after it went on; the other server does.
+				has2, err := repo.HasProbeWork(b.ctx, evWS, now.Add(100*time.Hour+time.Hour), domain.EmailValidationLaneMicrosoftMail, nil)
+				require.NoError(t, err)
+				assert.False(t, has2, "server 2 went on an hour ago: no second check yet")
+				has2, err = repo.HasProbeWork(b.ctx, evWS, now.Add(100*time.Hour+3*time.Hour), domain.EmailValidationLaneMicrosoftMail, nil)
+				require.NoError(t, err)
+				assert.True(t, has2, "two hours after it went on it asks them")
+				has1, err := b.repo.ForServer(1).WithPeers(true).HasProbeWork(b.ctx, evWS, now.Add(100*time.Hour+time.Hour), domain.EmailValidationLaneMicrosoftMail, nil)
+				require.NoError(t, err)
+				assert.True(t, has1, "server 1 did not rest: it asks the second checks that are due")
+			} else {
+				assert.False(t, b.facts(res.JobID, plain).RetryAt.Before(now.Add(100*time.Hour).Add(domain.EmailValidationLaneRetryAfterRest)), "alone, the second checks come two hours after the resume, as always")
+			}
+		})
+	}
+}
+
+// T6 (R7, R8): the daily cap and the people passed because Microsoft accepts everything are ONE number over all servers, checked and counted atomically:
+// servers asking at the same moment, many rounds, never go over it by one.
+func TestServers_T6_TheDailyCapAndTheAcceptsAllLimitAreOneNumberOverAllServers(t *testing.T) {
+	for _, n := range []int{2, 3} {
+		t.Run(fmt.Sprintf("%d servers, the daily cap", n), func(t *testing.T) {
+			b := newMultiBed(t, n, defaultEvSettings())
+			for id := 1; id <= n; id++ {
+				require.NoError(t, b.repo.ForServer(id).EnsureServer(b.ctx, evWS))
+			}
+			const capacity, rounds = 7, 40
+			for round := 0; round < rounds; round++ {
+				day := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, round)
+				now := day.Add(12 * time.Hour)
+				var acquired int32
+				var wg sync.WaitGroup
+				start := make(chan struct{})
+				for id := 1; id <= n; id++ {
+					wg.Add(1)
+					go func(id int) {
+						defer wg.Done()
+						<-start
+						repo := b.repo.ForServer(id)
+						for try := 0; try < 12; try++ {
+							// A distinct minute for every try, so that only the cap is what stops a server (a server's own number a minute is its own).
+							at := now.Add(time.Duration(try) * time.Minute * 2)
+							slot, err := repo.AcquireProbeSlot(b.ctx, evWS, domain.EmailValidationSlotRequest{
+								Now: at, Lane: domain.EmailValidationLanePort25, LanePace: 4, Group: "gmail", GroupPace: 100, GroupWindow: time.Minute,
+								Lease: time.Second, Day: day.Format("2006-01-02"), DailyCap: capacity, Token: fmt.Sprintf("t-%d-%d-%d", round, id, try),
+							})
+							if err != nil {
+								t.Errorf("acquire: %v", err)
+								return
+							}
+							if slot.Acquired {
+								atomic.AddInt32(&acquired, 1)
+								_ = repo.ReleaseProbeSlot(b.ctx, evWS, fmt.Sprintf("t-%d-%d-%d", round, id, try), false)
+							}
+						}
+					}(id)
+				}
+				close(start)
+				wg.Wait()
+				require.EqualValues(t, capacity, acquired, "round %d: the cap is one number over all servers: exactly %d, never one more", round, capacity)
+				sum := b.count(`SELECT COALESCE(SUM(probes_today), 0) FROM email_validation_state WHERE day = $1::date`, day.Format("2006-01-02"))
+				assert.Equal(t, capacity, sum, "each row keeps its own count, which add up")
+			}
+		})
+		t.Run(fmt.Sprintf("%d servers, Microsoft accepts everything", n), func(t *testing.T) {
+			b := newMultiBed(t, n, evMailSettings(true, true, 4))
+			const limit, rounds = 5, 25
+			for id := 1; id <= n; id++ {
+				require.NoError(t, b.repo.ForServer(id).EnsureServer(b.ctx, evWS))
+			}
+			for round := 0; round < rounds; round++ {
+				day := time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, round)
+				var allowed int32
+				var wg sync.WaitGroup
+				start := make(chan struct{})
+				for id := 1; id <= n; id++ {
+					wg.Add(1)
+					go func(id int) {
+						defer wg.Done()
+						<-start
+						for try := 0; try < 10; try++ {
+							// The server that would go over rests, as it does today; the others go on.
+							pass, err := b.repo.ForServer(id).WithPeers(true).PassAcceptsAll(b.ctx, evWS, day.Add(time.Hour), day.Format("2006-01-02"), limit, b.mailSettings().MailRestsOf())
+							if err != nil {
+								t.Errorf("pass: %v", err)
+								return
+							}
+							if pass.Allowed {
+								atomic.AddInt32(&allowed, 1)
+							}
+						}
+					}(id)
+				}
+				close(start)
+				wg.Wait()
+				require.EqualValues(t, limit, allowed, "round %d: at most %d people a day over all servers together", round, limit)
+				b.exec(`UPDATE email_validation_state SET mail_stopped = FALSE, mail_rest_hours = 0`)
+			}
+		})
+	}
+}
