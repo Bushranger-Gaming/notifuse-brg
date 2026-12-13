@@ -731,7 +731,7 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		return false, nil
 	}
 	if gate.Mail.Stopped {
-		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now)
+		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now, settings.MailRestsOf())
 		if err != nil || !resumed {
 			return false, err
 		}
@@ -933,7 +933,7 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 		if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
 			return nil
 		}
-		resumed, err := w.repo.ResumeLane(ctx, workspaceID, lane, now)
+		resumed, err := w.repo.ResumeLane(ctx, workspaceID, lane, now, settings.StopLimitsOf(lane).Rests)
 		if err != nil || !resumed {
 			return err
 		}
@@ -1228,7 +1228,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// (the makers' issue #1684): the answer cannot show which. Nobody is rejected on it until a later
 			// good answer of the lane shows that the server still answers us.
 			release(false)
-			return w.mailInvalid(ctx, workspaceID, row, group, at)
+			return w.mailInvalid(ctx, workspaceID, settings, row, group, at)
 		}
 		// The guard may need the control inbox, which takes a probe slot of its own: this
 		// probe's slot is given back first (the check itself is done and counted), so the lane is
@@ -1300,8 +1300,10 @@ func emailValidationDoubtWait(doubts int) time.Duration {
 // and on the Microsoft lane at least its own.
 func retryWait(settings *domain.EmailValidationSettings, lane string) time.Duration {
 	wait := time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute
-	if domain.EmailValidationLaneHasStop(lane) && wait < domain.EmailValidationLaneRetryWait {
-		return domain.EmailValidationLaneRetryWait
+	if domain.EmailValidationLaneHasStop(lane) {
+		if own := settings.StopLimitsOf(lane).Rests.SecondTry(); wait < own {
+			return own
+		}
 	}
 	return wait
 }

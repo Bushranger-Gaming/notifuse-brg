@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -839,17 +840,20 @@ const (
 	EmailValidationLaneRestartedBySelf = "automatic"
 )
 
-// EmailValidationNextRestHours is how long a lane that stops now rests. last is the rest before this
-// stop, 0 when there was none or an owner started the lane by hand since; checks is how many were made
-// since the lane was last started, the one that stopped it included.
+// EmailValidationNextRestHours is how long a lane with the browser lane's rests (12, 24, 48) that stops now rests.
+// last is the rest before this stop, 0 when there was none or an owner started the lane by hand since; checks is how
+// many were made since the lane was last started, the one that stopped it included.
 func EmailValidationNextRestHours(last, checks int) int {
+	return EmailValidationLaneRests{}.NextRestHours(last, checks)
+}
+
+// NextRestHours is the same for these rests: the first rest, or twice the last one up to the longest.
+func (r EmailValidationLaneRests) NextRestHours(last, checks int) int {
+	r = r.Normal()
 	if last <= 0 || checks > EmailValidationLaneProofChecks {
-		return EmailValidationLaneRestHours
+		return r.FirstHours
 	}
-	if last*2 > EmailValidationLaneRestHoursMax {
-		return EmailValidationLaneRestHoursMax
-	}
-	return last * 2
+	return max(r.FirstHours, min(last*2, r.LongestHours))
 }
 
 // EmailValidationLaneWindowOf is the window an address's check of the Microsoft lane counts in.
@@ -869,9 +873,37 @@ type EmailValidationLaneWindowCount struct {
 	Max    int `json:"max"`
 }
 
-// EmailValidationLaneLimits are the two windows' limits in force.
+// EmailValidationLaneLimits are the two windows' limits in force, and the rests a stop of the lane begins.
 type EmailValidationLaneLimits struct {
 	A, B int
+	// Rests are the lane's rests; the zero value is the browser lane's (12, 48, 12).
+	Rests EmailValidationLaneRests
+}
+
+// EmailValidationLaneRests are the numbers of a lane's rests, in hours: the first rest after a stop (it doubles up to
+// the longest while the lane stops again before EmailValidationLaneProofChecks checks), and how long the second check
+// of a person whose first got no answer waits. The zero value is the browser lane's: 12, 48 and 12.
+type EmailValidationLaneRests struct {
+	FirstHours, LongestHours, SecondTryHours int
+}
+
+// Normal is the rests with every zero or below-range number read as its default; the longest is never below the first.
+func (r EmailValidationLaneRests) Normal() EmailValidationLaneRests {
+	if r.FirstHours < 1 {
+		r.FirstHours = EmailValidationLaneRestHours
+	}
+	if r.LongestHours < r.FirstHours {
+		r.LongestHours = max(EmailValidationLaneRestHoursMax, r.FirstHours)
+	}
+	if r.SecondTryHours < 1 {
+		r.SecondTryHours = int(EmailValidationLaneRetryWait / time.Hour)
+	}
+	return r
+}
+
+// SecondTry is how long the second check of a person whose first got no answer waits, at least.
+func (r EmailValidationLaneRests) SecondTry() time.Duration {
+	return time.Duration(r.Normal().SecondTryHours) * time.Hour
 }
 
 // EmailValidationLaneCheckResult is what recording one check of the lane came to.
@@ -1255,9 +1287,9 @@ type EmailValidationMailControl struct {
 	Wanted      bool
 }
 
-// Fresh says the control is good and was asked less than EmailValidationMailControlEvery checks ago.
-func (c EmailValidationMailControl) Fresh() bool {
-	return c.State == EmailValidationControlGood && c.ChecksSince != nil && *c.ChecksSince < EmailValidationMailControlEvery
+// Fresh says the control is good and was asked less than the setting's control_every checks ago (50 without one).
+func (c EmailValidationMailControl) Fresh(settings *EmailValidationSettings) bool {
+	return c.State == EmailValidationControlGood && c.ChecksSince != nil && *c.ChecksSince < settings.MailControlEveryOf()
 }
 
 // Distrusted says the special answer is not to be read: the control got it and an owner has not switched
@@ -1457,7 +1489,7 @@ type EmailValidationRepository interface {
 	// only the lane's checks after this one count. The second checks come between 2 and 12 hours from
 	// now: later ones are brought forward, earlier ones moved back. ErrEmailValidationLaneNotStopped when
 	// it is not.
-	RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time) error
+	RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time, rests EmailValidationLaneRests) error
 	// RecordLaneSecondTry counts a second check of the lane (web or ms_mail), answered or not, for the
 	// status. It only counts: the check itself goes into the windows through RecordLaneCheck.
 	RecordLaneSecondTry(ctx context.Context, workspaceID, lane string, answered bool) error
@@ -1466,7 +1498,7 @@ type EmailValidationRepository interface {
 	// none of the answers is ever confirmed, and the rows that wait are freed when the rest is over, with one try used
 	// (as after a wait of 24 hours), so that the same people do not stop the lane after every rest. Released is for an
 	// answer that comes in while the lane rests: it waits for nothing. It answers what came of it.
-	NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int) (EmailValidationMailInvalid, error)
+	NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int, rests EmailValidationLaneRests) (EmailValidationMailInvalid, error)
 	// ConfirmMailInvalid is what a good answer of the mail-server lane does to the "invalid" answers that wait for
 	// one: every such row becomes due at once, to be decided without being asked again; the streak starts
 	// over. askedAt is when the check with the good answer began: an "invalid" that came in later is not confirmed by
@@ -1499,11 +1531,11 @@ type EmailValidationRepository interface {
 	// StopLane stops a lane (web or ms_mail) at once for a reason that is no count of checks without an
 	// answer, by the same rests (12, 24, 48 hours) as any stop; why says it in words for the status and the
 	// log. Stopped is false when the lane was stopped already.
-	StopLane(ctx context.Context, workspaceID, lane string, at time.Time, why string) (EmailValidationLaneCheckResult, error)
+	StopLane(ctx context.Context, workspaceID, lane string, at time.Time, why string, rests EmailValidationLaneRests) (EmailValidationLaneCheckResult, error)
 	// ResumeLane starts a stopped lane whose rest is over: only its checks after this one count. In the
 	// same transaction every second check of the lane due before at + EmailValidationLaneRetryAfterRest is
 	// moved to that time. It answers whether this call did it, so two workers start it once.
-	ResumeLane(ctx context.Context, workspaceID, lane string, at time.Time) (bool, error)
+	ResumeLane(ctx context.Context, workspaceID, lane string, at time.Time, rests EmailValidationLaneRests) (bool, error)
 	// SetCanaryWanted records that a control check is owed (or no longer).
 	SetCanaryWanted(ctx context.Context, workspaceID string, wanted bool) error
 	// ProbeTimes says whether a row of the job is due for a probe now (a waiting row with no time
@@ -1556,9 +1588,27 @@ const (
 	EmailValidationMailInvalidWait = 24 * time.Hour
 	// EmailValidationMailConfirmEvery is the least between two askings of the mailbox that confirms them.
 	EmailValidationMailConfirmEvery = time.Hour
-	// EmailValidationMailStopRefusals is what the status and the log say when six refusals in a row stopped the lane.
+	// EmailValidationMailStopRefusals is what the status and the log say when the default six refusals in a row stopped
+	// the lane; with another number (refusals_in_a_row) see EmailValidationMailStopRefusalsText.
 	EmailValidationMailStopRefusals = "6 refusals in a row: Microsoft may be refusing us"
+	// emailValidationMailStopRefusalsTail is what follows the number in that text.
+	emailValidationMailStopRefusalsTail = " refusals in a row: Microsoft may be refusing us"
 )
+
+// EmailValidationMailStopRefusalsText is what the status and the log say when n refusals in a row stopped the lane.
+func EmailValidationMailStopRefusalsText(n int) string {
+	return strconv.Itoa(n) + emailValidationMailStopRefusalsTail
+}
+
+// EmailValidationMailStopIsRefusals says whether a stop's reason is the one of refusals in a row, whatever the number.
+func EmailValidationMailStopIsRefusals(why string) bool {
+	number, ok := strings.CutSuffix(why, emailValidationMailStopRefusalsTail)
+	if !ok || number == "" {
+		return false
+	}
+	_, err := strconv.Atoi(number)
+	return err == nil
+}
 
 // EmailValidationProbeOrder is a row's place in the order of asking: the job first (first in, first out), then the
 // line of the uploaded file.

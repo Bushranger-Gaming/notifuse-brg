@@ -232,9 +232,9 @@ func TestMailServerSetting_ADistrustOlderThanTheSwitchIsOver(t *testing.T) {
 
 	n := 49
 	fresh := EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &n}
-	assert.True(t, fresh.Fresh())
+	assert.True(t, fresh.Fresh(nil))
 	n = 50
-	assert.False(t, fresh.Fresh(), "after 50 checks it is asked again")
-	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood}.Fresh(), "a rest, a pause or a restart by hand made it stale")
-	assert.False(t, EmailValidationMailControl{State: EmailValidationControlDistrusted, ChecksSince: &n}.Fresh())
+	assert.False(t, fresh.Fresh(nil), "after 50 checks it is asked again")
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood}.Fresh(nil), "a rest, a pause or a restart by hand made it stale")
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlDistrusted, ChecksSince: &n}.Fresh(nil))
 }

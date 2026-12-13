@@ -1299,7 +1299,7 @@ func laneStopFrom(st domain.EmailValidationLaneState, inUse bool, limits domain.
 		}
 		stop.ResumesAt = st.RestUntil
 		if stop.RestHours = st.RestHours; stop.RestHours == 0 {
-			stop.RestHours = domain.EmailValidationLaneRestHours
+			stop.RestHours = limits.Rests.Normal().FirstHours // stopped by a version that kept no rest: the first rest in force
 		}
 	}
 	if st.SecondAsked > 0 {
@@ -1640,7 +1640,7 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 	if by == "" {
 		by = user.ID
 	}
-	if err := s.repo.RestartLane(ctx, workspaceID, domain.EmailValidationLaneWeb, by, reason, s.now()); err != nil {
+	if err := s.repo.RestartLane(ctx, workspaceID, domain.EmailValidationLaneWeb, by, reason, s.now(), domain.EmailValidationLaneRests{}); err != nil {
 		return err
 	}
 	s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).Info("Email validation: the Microsoft lane was started again by a workspace owner")
