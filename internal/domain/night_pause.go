@@ -36,6 +36,8 @@ const (
 	NightPauseSourceCampaign  = "campaign"
 	NightPauseSourceSender    = "sender"
 	NightPauseSourceWorkspace = "workspace"
+	// NightPauseSourceAll is the pause of all marketing (MarketingPause): it has no end of its own.
+	NightPauseSourceAll = "all"
 )
 
 // NightPauseRule is the pause of the workspace, the sending rule "night_pause": the mode,
@@ -51,6 +53,10 @@ type NightPauseRule struct {
 	// TimeZone is the IANA zone the hours are read in. The 5% stop, the warm-up and the
 	// daily caps never read it: their day stays the UTC sending day.
 	TimeZone string `json:"time_zone"`
+	// AllPaused is set on the workspace rule while all marketing is paused
+	// (SendingRules.MarketingPause): it holds every send, whatever any level's own setting says. It is
+	// the answer of the moment, read by EffectiveSendingRules, and never stored or answered here.
+	AllPaused bool `json:"-"`
 }
 
 // DefaultNightPauseRule is the pause a workspace runs on until its owners change it: no
@@ -227,8 +233,12 @@ func nightPauseStateOf(rule NightPauseRule, source string, now time.Time) NightP
 // "automation" or "broadcast"), then the sender domain's (the normalised domain of the From
 // address), then the workspace rule. own carries every row of the workspace; a level whose
 // key is missing follows the level above. The sender's and the campaign's hours are read in
-// the workspace rule's time zone.
+// the workspace rule's time zone. While all marketing is paused that is the answer for every send,
+// with no end.
 func NightPauseInForce(now time.Time, workspaceRule NightPauseRule, own map[NightPauseKey]NightPauseRow, campaignKind, campaignID, senderDomain string) NightPauseState {
+	if workspaceRule.AllPaused {
+		return NightPauseState{Mode: workspaceRule.Mode, From: workspaceRule.From, To: workspaceRule.To, Source: NightPauseSourceAll, PausedNow: true}
+	}
 	if campaignKind == NightPauseKindAutomation || campaignKind == NightPauseKindBroadcast {
 		if row, ok := own[NightPauseKey{Kind: campaignKind, Ref: campaignID}]; ok {
 			return nightPauseStateOf(row.rule(workspaceRule), NightPauseSourceCampaign, now)

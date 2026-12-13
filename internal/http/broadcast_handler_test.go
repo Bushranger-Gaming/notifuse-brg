@@ -1856,6 +1856,28 @@ func TestHandleSendToIndividual(t *testing.T) {
 	})
 }
 
+// While all marketing is paused the send to one address answers 409 and says why in the words the console
+// shows; it is no validation error (400) and no failure (500).
+func TestHandleSendToIndividual_AllMarketingPausedIs409(t *testing.T) {
+	handler, mockService, _, _, ctrl := setupBroadcastHandler(t)
+	defer ctrl.Finish()
+
+	req := domain.SendToIndividualRequest{WorkspaceID: "workspace123", BroadcastID: "broadcast123", RecipientEmail: "user@example.com"}
+	mockService.EXPECT().SendToIndividual(gomock.Any(), &req).Return(domain.NewMarketingPausedError())
+
+	jsonData, _ := json.Marshal(req)
+	httpReq := httptest.NewRequest(http.MethodPost, "/api/broadcasts.sendToIndividual", bytes.NewBuffer(jsonData))
+	httpReq.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler.HandleSendToIndividual(w, httpReq)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	var response map[string]interface{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "All marketing is paused. Resume it to send this broadcast.", response["error"])
+}
+
 // TestRegisterRoutes tests the RegisterRoutes function
 func TestRegisterRoutes(t *testing.T) {
 	handler, _, _, _, ctrl := setupBroadcastHandler(t)
@@ -2693,4 +2715,35 @@ func TestHandleList_ClassificationFilters(t *testing.T) {
 		assert.Contains(t, w.Body.String(), `"categories":[]`)
 		assert.Contains(t, w.Body.String(), `"tags":[]`)
 	})
+}
+
+func TestHandleRecipients(t *testing.T) {
+	handler, service, _, log, ctrl := setupBroadcastHandler(t)
+	defer ctrl.Finish()
+	log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+	log.EXPECT().Error(gomock.Any()).AnyTimes()
+
+	call := func(method, query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handler.HandleRecipients(w, httptest.NewRequest(method, "/api/broadcasts.recipients"+query, nil))
+		return w
+	}
+	const both = "?workspace_id=w1&id=b1"
+
+	service.EXPECT().CountRecipients(gomock.Any(), "w1", "b1").Return(4210, nil)
+	w := call(http.MethodGet, both)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"recipients":4210}`, w.Body.String())
+
+	assert.Equal(t, http.StatusMethodNotAllowed, call(http.MethodPost, both).Code)
+	assert.Equal(t, http.StatusBadRequest, call(http.MethodGet, "?workspace_id=w1").Code)
+
+	for want, err := range map[int]error{
+		http.StatusNotFound:            &domain.ErrBroadcastNotFound{ID: "b1"},
+		http.StatusForbidden:           domain.NewPermissionError(domain.PermissionResourceBroadcasts, domain.PermissionTypeRead, "no"),
+		http.StatusInternalServerError: errors.New("database is down"),
+	} {
+		service.EXPECT().CountRecipients(gomock.Any(), "w1", "b1").Return(0, err)
+		assert.Equal(t, want, call(http.MethodGet, both).Code)
+	}
 }

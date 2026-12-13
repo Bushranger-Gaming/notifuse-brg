@@ -157,6 +157,26 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		assert.Error(t, err)
 	})
 
+	t.Run("the pause of all marketing is not the form's: a page opened before somebody pressed it does not undo it", func(t *testing.T) {
+		for _, sent := range []*domain.MarketingPause{nil, {On: false}} {
+			f := newWorkspaceAuditFixture(t)
+			rulesAuthenticateAs(f, rulesOwner)
+			paused := domain.DefaultSendingRules()
+			paused.MarketingPause = &domain.MarketingPause{On: true, By: "tony@example.test"}
+			f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &paused}}, nil)
+			var updated *domain.Workspace
+			f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+				updated = ws
+				return nil
+			})
+			rules := changed()
+			rules.MarketingPause = sent
+			_, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, rules)
+			require.NoError(t, err)
+			assert.Equal(t, &domain.MarketingPause{On: true, By: "tony@example.test"}, updated.Settings.SendingRules.MarketingPause)
+		}
+	})
+
 	t.Run("saves the rules, keeps every other setting, and answers the rules in force", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		ctx, _ := auditContext()
