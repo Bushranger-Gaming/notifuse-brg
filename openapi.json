@@ -3142,6 +3142,19 @@
               }
             }
           },
+          "409": {
+            "description": "All marketing of the workspace is paused (`marketingPause.set`). Nothing is sent; the same request goes after the resume.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "All marketing is paused. Resume it to send this broadcast."
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {

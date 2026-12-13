@@ -171,6 +171,7 @@ func TestEmailQueueWorker_MarketingPause_ResumeWithABacklogLargerThanTheDayLimit
 	assert.Empty(t, l.sent(), "paused: nothing leaves")
 	for _, row := range rows {
 		queued := l.queue.find(row.ID)
+		require.NotNil(t, queued, "%s was sent while paused", row.ID)
 		assert.Equal(t, domain.EmailQueueStatusPending, queued.Status)
 		assert.Zero(t, queued.Attempts)
 	}
