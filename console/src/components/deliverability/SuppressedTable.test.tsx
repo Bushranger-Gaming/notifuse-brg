@@ -50,6 +50,7 @@ vi.mock('../../services/api/deliverability', () => ({
 }))
 
 vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [{ id: 'ws-1', settings: { timezone: 'Australia/Brisbane' } }] }),
   useWorkspacePermissions: () => ({ permissions: state.permissions, loading: false })
 }))
 
@@ -140,15 +141,14 @@ describe('SuppressedTable', () => {
       expect(screen.getByText('Unsubscribed')).toBeInTheDocument()
     })
 
-    // The daily table above is in UTC and says so: this one used to print the browser's
-    // locale with seconds and no zone
-    it('prints the date in UTC, to the minute, under a header that says so', async () => {
+    // The workspace's clock, as everywhere in the console: it printed UTC, and the browser's before that
+    it('prints the date on the clock of the workspace, to the minute', async () => {
       renderTable()
 
       await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
       const row = rowOf('hard@example.com')
-      expect(within(row).getByText('2026-12-06 09:00')).toBeInTheDocument()
-      expect(screen.getAllByText('Date (UTC)').length).toBeGreaterThan(0)
+      expect(within(row).getByText('2026-12-06 19:00')).toBeInTheDocument()
+      expect(screen.queryByText(/UTC/)).not.toBeInTheDocument()
     })
 
     // red and volcano were almost the same hue, side by side on the first tab

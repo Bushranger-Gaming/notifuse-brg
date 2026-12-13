@@ -395,6 +395,7 @@ type MessageListParams struct {
 	Channel        string `json:"channel,omitempty"`         // email, sms, push, etc.
 	ContactEmail   string `json:"contact_email,omitempty"`   // filter by contact
 	BroadcastID    string `json:"broadcast_id,omitempty"`    // filter by broadcast
+	AutomationID   string `json:"automation_id,omitempty"`   // filter by automation (flow)
 	TemplateID     string `json:"template_id,omitempty"`     // filter by template
 	IsSent         *bool  `json:"is_sent,omitempty"`         // filter messages that are sent
 	IsDelivered    *bool  `json:"is_delivered,omitempty"`    // filter messages that are delivered
@@ -428,6 +429,7 @@ func (p *MessageListParams) FromQuery(query url.Values) error {
 	p.Channel = query.Get("channel")
 	p.ContactEmail = query.Get("contact_email")
 	p.BroadcastID = query.Get("broadcast_id")
+	p.AutomationID = query.Get("automation_id")
 	p.TemplateID = query.Get("template_id")
 
 	// Parse limit

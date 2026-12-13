@@ -414,8 +414,7 @@ func (r *EmailQueueRepository) FetchPendingForIntegrationExcludingGroups(ctx con
 }
 
 // senderDomainSQL is the mail domain of a queue row's From address: the column
-// email_queue.sender_domain (added by the v58 column,
-// schema.EmailQueueSenderDomainColumn), generated from the payload by the one reading
+// email_queue.sender_domain (schema.EmailQueueSenderDomainColumn), generated from the payload by the one reading
 // every other place uses (senderDomainOfSQL). Before it, every filter of a fetch read
 // the domain out of the payload — a regular expression over 10 kB for every waiting row,
 // 1.3 s at 60,000 rows for each integration, each round — and read the payload itself
@@ -631,6 +630,19 @@ func (r *EmailQueueRepository) FetchPendingOrphans(ctx context.Context, workspac
 		return nil, fmt.Errorf("failed to query orphaned emails: %w", err)
 	}
 	return scanEmailQueueEntries(rows)
+}
+
+// CountDue: see the interface.
+func (r *EmailQueueRepository) CountDue(ctx context.Context, workspaceID string) (int, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_queue WHERE (`+emailQueueDuePending+`) OR (`+emailQueueDueRetry+`)`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count the due emails: %w", err)
+	}
+	return n, nil
 }
 
 // CampaignsWithQueuedRows answers, in one query for all the campaigns given, which of

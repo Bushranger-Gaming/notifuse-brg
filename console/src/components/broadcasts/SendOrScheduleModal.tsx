@@ -20,6 +20,9 @@ import dayjs from '../../lib/dayjs'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
 import { localWallTimeExists, nowInTimezone } from '../../lib/workspaceTimezone'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { formatCount } from '../../lib/format'
+import { SendSummary } from './SendSummary'
+import { useRecipients } from './useRecipients'
 
 // Feature flag for recipient timezone functionality
 const ENABLE_RECIPIENT_TIMEZONE = false
@@ -30,6 +33,8 @@ interface SendOrScheduleModalProps {
   onClose: () => void
   workspaceId: string
   workspace?: Workspace
+  /** The name of the broadcast's list. */
+  listName?: string
   onSuccess: () => void
 }
 
@@ -39,6 +44,7 @@ export function SendOrScheduleModal({
   onClose,
   workspaceId,
   workspace,
+  listName,
   onSuccess
 }: SendOrScheduleModalProps) {
   const { t } = useLingui()
@@ -50,6 +56,19 @@ export function SendOrScheduleModal({
   const scheduleTimezone = selectedTimezone || workspaceTimezone
   const [isScheduled, setIsScheduled] = useState(false)
   const [loading, setLoading] = useState(false)
+  const recipients = useRecipients(workspaceId, broadcast?.id, visible)
+  const people = recipients.data
+
+  // When the send starts, for the estimate: now, or the moment chosen
+  const scheduledDate: ReturnType<typeof dayjs> | undefined = Form.useWatch('scheduled_date', form)
+  const scheduledTime: string | undefined = Form.useWatch('scheduled_time', form)
+  let startsAt: Date | undefined = new Date()
+  if (isScheduled) {
+    startsAt =
+      scheduledDate && scheduledTime
+        ? dayjs.tz(`${scheduledDate.format('YYYY-MM-DD')} ${scheduledTime}`, scheduleTimezone).toDate()
+        : undefined
+  }
 
   const hasMarketingEmailProvider = workspace?.settings?.marketing_email_provider_id
 
@@ -172,11 +191,17 @@ export function SendOrScheduleModal({
     }
   }
 
+  const count = formatCount(people)
+  let sendLabel = t`Send Now`
+  if (isScheduled) sendLabel = t`Schedule`
+  else if (people === 1) sendLabel = t`Send to 1 person`
+  else if (people) sendLabel = t`Send to ${count} people`
+
   if (!broadcast) return null
 
   return (
     <Modal
-      title={t`Send or Schedule Broadcast`}
+      title={t`Send this broadcast?`}
       open={visible}
       onCancel={onClose}
       footer={null}
@@ -205,9 +230,16 @@ export function SendOrScheduleModal({
           />
         )}
 
-        <div className="mb-4">
-          <p>{t`Do you want to send "${broadcast.name}" immediately or schedule it for later?`}</p>
-        </div>
+        <p className="mb-3 font-medium">{broadcast.name}</p>
+        <SendSummary
+          broadcast={broadcast}
+          workspace={workspace}
+          workspaceId={workspaceId}
+          listName={listName}
+          recipients={recipients}
+          startsAt={startsAt}
+          timezone={workspaceTimezone}
+        />
 
         <Form.Item name="is_scheduled" valuePropName="checked" label={t`Schedule for later delivery`}>
           <Switch onChange={(checked) => setIsScheduled(checked)} />
@@ -322,9 +354,9 @@ export function SendOrScheduleModal({
               type="primary"
               loading={loading}
               htmlType="submit"
-              disabled={!hasMarketingEmailProvider}
+              disabled={!hasMarketingEmailProvider || people === 0 || recipients.isPending}
             >
-              {isScheduled ? t`Schedule` : t`Send Now`}
+              {sendLabel}
             </Button>
           </Space>
         </div>

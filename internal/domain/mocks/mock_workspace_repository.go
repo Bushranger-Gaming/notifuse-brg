@@ -459,3 +459,19 @@ func (mr *MockWorkspaceRepositoryMockRecorder) WithWorkspaceTransaction(arg0, ar
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithWorkspaceTransaction", reflect.TypeOf((*MockWorkspaceRepository)(nil).WithWorkspaceTransaction), arg0, arg1, arg2)
 }
+
+// SetMarketingPause mocks base method.
+func (m *MockWorkspaceRepository) SetMarketingPause(arg0 context.Context, arg1 string, arg2 domain.MarketingPause) (domain.MarketingPause, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMarketingPause", arg0, arg1, arg2)
+	ret0, _ := ret[0].(domain.MarketingPause)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// SetMarketingPause indicates an expected call of SetMarketingPause.
+func (mr *MockWorkspaceRepositoryMockRecorder) SetMarketingPause(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMarketingPause", reflect.TypeOf((*MockWorkspaceRepository)(nil).SetMarketingPause), arg0, arg1, arg2)
+}

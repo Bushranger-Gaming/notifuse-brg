@@ -432,7 +432,7 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 				used = append(used, provider)
 			}
 		}
-		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used, s.openWindows(view, rules.NightPause))
+		view.BindingLimit, view.BindingLimitText, view.PacePerDay = domain.SenderDayPace(&view.SenderDomain, view.HasRecord, used, s.openWindows(view, rules.NightPause))
 
 		counts := days[view.Domain]
 		one := counts[domain.DayKey(today)]

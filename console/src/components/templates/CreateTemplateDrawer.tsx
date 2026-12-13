@@ -15,7 +15,8 @@ import {
   Tag,
   Dropdown,
   Radio,
-  MenuProps
+  MenuProps,
+  Typography
 } from 'antd'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { templatesApi, type CreateTemplateRequest, type UpdateTemplateRequest } from '../../services/api/template'
@@ -27,6 +28,7 @@ import EmailBuilder from '../email_builder/EmailBuilder'
 import type { EmailBlock } from '../email_builder/types'
 import type { PreviewRef } from '../email_builder/panels/Preview'
 import { kebabCase } from 'lodash'
+import { createUnderFreeId } from '../../lib/generatedIds'
 import { truncateIdentifier } from '../../utils/identifiers'
 import { TEMPLATE_ID_MAX_LENGTH, TEMPLATE_NAME_MAX_LENGTH } from '../../constants/limits'
 import IphoneEmailPreview from './PhonePreview'
@@ -111,8 +113,15 @@ const validateLiquidTags = (text: string): { isValid: boolean; error?: string } 
 
 const COPY_ID_SUFFIX = '-copy'
 
+// The id is the address of the template for the API and the utm_content of its links. Nobody types
+// it; a name without a letter the server accepts (a Thai one) still gets one.
+const kebabId = (name: string) =>
+  kebabCase(name)
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
 const templateIdFromName = (name: string) =>
-  truncateIdentifier(kebabCase(name), TEMPLATE_ID_MAX_LENGTH)
+  truncateIdentifier(kebabId(name), TEMPLATE_ID_MAX_LENGTH) || 'template'
 
 interface CreateTemplateDrawerProps {
   workspace: Workspace
@@ -364,11 +373,15 @@ export function CreateTemplateDrawer({
           base_version: baseVersionRef.current
         })
       } else {
-        return templatesApi.create({
-          ...(values as Omit<CreateTemplateRequest, 'channel' | 'workspace_id'>),
-          channel: 'email',
-          workspace_id: workspace.id
-        })
+        const id = String(values.id || templateIdFromName(String(values.name)))
+        return createUnderFreeId(id, TEMPLATE_ID_MAX_LENGTH, (freeId) =>
+          templatesApi.create({
+            ...(values as Omit<CreateTemplateRequest, 'channel' | 'workspace_id'>),
+            id: freeId,
+            channel: 'email',
+            workspace_id: workspace.id
+          })
+        )
       }
     },
     onSuccess: (response) => {
@@ -560,7 +573,7 @@ export function CreateTemplateDrawer({
       // Append "copy" as suffix instead of "Copy of" prefix. The ID's base is cut so the
       // suffix fits the limit, and a copy never takes the original's (cut) ID.
       const copyIdBase = truncateIdentifier(
-        kebabCase(fromTemplate.name),
+        kebabId(fromTemplate.name),
         TEMPLATE_ID_MAX_LENGTH - COPY_ID_SUFFIX.length
       )
       form.setFieldsValue({
@@ -823,7 +836,6 @@ export function CreateTemplateDrawer({
                   if (
                     [
                       'name',
-                      'id',
                       'category',
                       'email.sender_id',
                       'email.subject',
@@ -910,61 +922,20 @@ export function CreateTemplateDrawer({
                           showCount
                           onChange={(e) => {
                             if (!template) {
-                              const id = templateIdFromName(e.target.value)
-                              form.setFieldsValue({ id: id })
-                              form.validateFields(['id'])
+                              form.setFieldsValue({ id: templateIdFromName(e.target.value) })
                             }
                           }}
                         />
                       </Form.Item>
+                      {template && (
+                        <Typography.Text type="secondary" className="text-xs" copyable={{ text: template.id }}>
+                          {t`ID, for developers: ${template.id}`}
+                        </Typography.Text>
+                      )}
                     </Col>
-                    <Col span={6}>
-                      <Form.Item
-                        name="id"
-                        label={t`Template ID (utm_content)`}
-                        tooltip={t`This is the ID that will be used as the utm_content parameter in the links URL to track the template`}
-                        rules={[
-                          {
-                            required: true,
-                            type: 'string',
-                            pattern: /^[a-z0-9_-]+$/,
-                            message:
-                              t`ID must contain only lowercase letters, numbers, underscores, and hyphens`
-                          },
-                          {
-                            max: TEMPLATE_ID_MAX_LENGTH,
-                            message: t`Template ID must be at most ${TEMPLATE_ID_MAX_LENGTH} characters long`
-                          },
-                          {
-                            validator: async (_rule, value) => {
-                              if (value && !template) {
-                                let existing: { template?: Template } | undefined
-                                try {
-                                  existing = await templatesApi.get({ workspace_id: workspace.id, id: value })
-                                } catch {
-                                  return Promise.resolve()
-                                }
-                                // A deleted template keeps its id and no list shows it, so
-                                // "already exists" alone sends the author looking for it.
-                                return Promise.reject(
-                                  existing?.template?.deleted_at
-                                    ? t`This ID belongs to a deleted template and can't be reused`
-                                    : t`Template ID already exists`
-                                )
-                              }
-                              return Promise.resolve()
-                            }
-                          }
-                        ]}
-                      >
-                        <Input
-                          disabled={template ? true : false}
-                          placeholder={t`i.e: welcome-email`}
-                          maxLength={TEMPLATE_ID_MAX_LENGTH}
-                          showCount
-                        />
-                      </Form.Item>
-                    </Col>
+                    <Form.Item name="id" hidden>
+                      <Input type="hidden" />
+                    </Form.Item>
                     <Col span={6}>
                       <Form.Item
                         name="category"

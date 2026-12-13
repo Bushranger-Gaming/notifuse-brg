@@ -385,6 +385,10 @@ type EmailQueueRepository interface {
 	// forever; the window is what a retry has to be used within.
 	DeleteTerminallyFailedOlderThan(ctx context.Context, workspaceID string, days int) (int64, error)
 
+	// CountDue is how many queued emails are due now: pending, or failed with their retry due. The queue
+	// holds marketing only, so while all marketing is paused these are the emails that wait for it.
+	CountDue(ctx context.Context, workspaceID string) (int, error)
+
 	// GetStats returns queue statistics for a workspace
 	GetStats(ctx context.Context, workspaceID string) (*EmailQueueStats, error)
 

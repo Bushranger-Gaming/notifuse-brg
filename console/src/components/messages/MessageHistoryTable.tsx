@@ -19,8 +19,7 @@ import TemplatePreviewDrawer from '../templates/TemplatePreviewDrawer'
 import { templatesApi } from '../../services/api/template'
 import { Workspace, Integration } from '../../services/api/types'
 import { useQuery } from '@tanstack/react-query'
-import type { Broadcast } from '../../services/api/broadcast'
-import type { List } from '../../services/api/list'
+import { useMessageNames } from './useMessageNames'
 import { MessageColumnsSelector } from './MessageColumnsSelector'
 import { formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
@@ -103,6 +102,34 @@ const TemplatePreviewButton: React.FC<TemplatePreviewButtonProps> = ({
   )
 }
 
+// A flow, broadcast or template of a message: its name, with the id in the tooltip. While the names
+// load, or when they could not be loaded, the start of the id stands in.
+const NamedItem: React.FC<{
+  id: string
+  name?: string
+  /** What to call it when the names are known and this id has none. */
+  whenDeleted?: string
+  detail: string
+}> = ({ id, name, whenDeleted, detail }) => {
+  const { t } = useLingui()
+  return (
+    <Tooltip
+      title={
+        <div>
+          <div>{detail}</div>
+          <div className="break-all">
+            {t`ID`}: {id}
+          </div>
+        </div>
+      }
+    >
+      <span className={`text-xs cursor-help ${name ? '' : 'text-gray-500'}`}>
+        {name || whenDeleted || (id.length > 12 ? `${id.substring(0, 8)}...` : id)}
+      </span>
+    </Tooltip>
+  )
+}
+
 interface MessageHistoryTableProps {
   messages?: MessageHistory[]
   loading: boolean
@@ -116,8 +143,6 @@ interface MessageHistoryTableProps {
   workspace: Workspace
   /** The zone dates are shown in: the workspace's own timezone unless the page picked another. */
   timezone?: string
-  broadcastMap?: Map<string, Broadcast>
-  listMap?: Map<string, List>
   integrations?: Integration[]
   visibleColumns?: Record<string, boolean>
   onColumnVisibilityChange?: (key: string, visible: boolean) => void
@@ -141,8 +166,6 @@ export function MessageHistoryTable({
   size = 'small',
   workspace,
   timezone,
-  broadcastMap = new Map(),
-  listMap = new Map(),
   integrations = [],
   visibleColumns = {},
   onColumnVisibilityChange,
@@ -157,6 +180,18 @@ export function MessageHistoryTable({
     if (!dateString) return '-'
     return t`${formatInTimezone(dateString, zone, 'lll')} in ${zone}`
   }
+
+  // The names are asked for only where a row on screen shows one
+  const shows = (column: string, id: (message: MessageHistory) => string | undefined) =>
+    visibleColumns[column] !== false && messages.some((message) => Boolean(id(message)))
+  const names = useMessageNames(workspace.id, {
+    automations: shows('broadcast_id', (message) => message.automation_id),
+    broadcasts: shows('broadcast_id', (message) => message.broadcast_id),
+    lists:
+      shows('list_id', (message) => message.list_id) ||
+      shows('broadcast_id', (message) => message.broadcast_id),
+    templates: shows('template_id', (message) => message.template_id)
+  })
 
   // Sender address (lowercased) -> owning integration's name. A sender can move between
   // integrations, so this is "who owns it now", not who sent the message at the time.
@@ -181,7 +216,7 @@ export function MessageHistoryTable({
     { key: 'sender', title: t`Sender` },
     { key: 'integration', title: t`Integration` },
     { key: 'template_id', title: t`Template` },
-    { key: 'broadcast_id', title: t`Broadcast` },
+    { key: 'broadcast_id', title: t`Flow or broadcast` },
     { key: 'list_id', title: t`List` },
     { key: 'events', title: t`Events` },
     { key: 'status_info', title: t`Reason` },
@@ -270,55 +305,43 @@ export function MessageHistoryTable({
       key: 'template_id',
       hidden: visibleColumns.template_id === false,
       render: (record: MessageHistory) => {
+        if (!record.template_id) return <span className="text-xs text-gray-400">-</span>
         return (
-          <>
-            <span className="text-xs">{record.template_id}</span>
-            <span className="text-xs text-gray-500 pl-2">v{record.template_version}</span>
-          </>
+          <NamedItem
+            id={record.template_id}
+            name={names.templates?.get(record.template_id)}
+            whenDeleted={names.templates && t`Deleted template`}
+            detail={t`Version ${record.template_version}`}
+          />
         )
       }
     },
     {
-      title: t`Broadcast`,
-      dataIndex: 'broadcast_id',
+      title: t`Flow or broadcast`,
       key: 'broadcast_id',
       hidden: visibleColumns.broadcast_id === false,
-      render: (broadcastId: string | undefined) => {
-        if (!broadcastId) {
-          return <span className="text-xs text-gray-400">-</span>
-        }
-
-        const broadcast = broadcastMap.get(broadcastId)
-        if (!broadcast) {
+      render: (record: MessageHistory) => {
+        if (record.automation_id) {
           return (
-            <Tooltip title={broadcastId}>
-              <span className="text-xs text-gray-500">{broadcastId.substring(0, 8)}...</span>
-            </Tooltip>
+            <NamedItem
+              id={record.automation_id}
+              name={names.automations?.get(record.automation_id)}
+              whenDeleted={names.automations && t`Deleted flow`}
+              detail={t`Flow`}
+            />
           )
         }
+        if (!record.broadcast_id) return <span className="text-xs text-gray-400">-</span>
 
-        // Get list name from the broadcast audience
-        const listName = broadcast.audience.list
-          ? listMap.get(broadcast.audience.list)?.name || broadcast.audience.list
-          : ''
-
-        const tooltipContent = (
-          <div>
-            <div>
-              <strong>{t`ID`}:</strong> {broadcastId}
-            </div>
-            {listName && (
-              <div>
-                <strong>{t`List`}:</strong> {listName}
-              </div>
-            )}
-          </div>
-        )
-
+        const broadcast = names.broadcasts.get(record.broadcast_id)
+        const listId = broadcast?.audience?.list
+        const listName = listId ? names.lists.get(listId)?.name || listId : ''
         return (
-          <Tooltip title={tooltipContent}>
-            <span className="text-xs cursor-help">{broadcast.name}</span>
-          </Tooltip>
+          <NamedItem
+            id={record.broadcast_id}
+            name={broadcast?.name}
+            detail={listName ? t`Broadcast to the list ${listName}` : t`Broadcast`}
+          />
         )
       }
     },
@@ -331,8 +354,7 @@ export function MessageHistoryTable({
           return <span className="text-xs text-gray-400">-</span>
         }
 
-        // Get list name from listMap
-        const list = listMap.get(record.list_id)
+        const list = names.lists.get(record.list_id)
         const listName = list?.name || record.list_id
 
         return (

@@ -660,7 +660,7 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 // (and uncounted refusals) it made in the last 24 hours, which for a domain with no retry that
 // day is none; and it can send under its cap by the number of rows the worker settled unsent,
 // which is the safe side. The throttle itself, once running, counts every try exactly. A read
-// that fails holds the domain as the day's seed does: not held to its caps that round.
+// that fails makes the domain wait.
 // The sent_at index carries the range, and only the rows of the named domains come back, at most
 // what their caps let through in a day.
 func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {

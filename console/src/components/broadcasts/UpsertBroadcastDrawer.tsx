@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import {
   Button,
+  Collapse,
   Drawer,
   Form,
   Input,
@@ -14,7 +15,6 @@ import {
   Popconfirm,
   Alert,
   Tag,
-  Tabs,
   Tooltip,
   Checkbox
 } from 'antd'
@@ -35,11 +35,22 @@ import type { List } from '../../services/api/list'
 import { DataFeedSettings } from './DataFeedSettings'
 import type { GlobalFeedSettings, RecipientFeedSettings } from '../../services/api/broadcast'
 import { getEmailTrackingPolicy, TRACKING_DOCS_URL } from '../../lib/emailTracking'
+import { nightPausesQueryKey } from '../../hooks/useNightPauses'
+import { BroadcastNightPause } from '../night_pause/BroadcastNightPause'
+import { cleanSetting, samePause } from '../night_pause/nightPause'
+import type { NightPauseSetting } from '../../services/api/nightPause'
 import { marketingSenderOptionGroups, type SenderSelectOption } from '../../utils/marketingSenders'
 import type { SenderPool } from '../../services/api/senderPool'
 import { SenderControl } from '../senders/SenderControl'
 import { useSenderPoolValidationMessage } from '../../hooks/useSenderPool'
 import { CategoryInput, TagsSelect } from '../common/ClassificationFields'
+import { OptionGroup, PageSection } from './OptionGroup'
+import { isInMoreOptions, moreOptionsLine, moreOptionsSummary, utmCampaignFromName } from './moreOptions'
+
+// Whether the A/B test was switched on or off: the parts of the page that depend on it follow
+type WithTestSettings = { test_settings?: { enabled?: boolean } }
+const testEnabledChanged = (prev: WithTestSettings, next: WithTestSettings) =>
+  prev.test_settings?.enabled !== next.test_settings?.enabled
 
 // Custom component to handle A/B testing configuration
 const ABTestingConfig = ({ form }: { form: ReturnType<typeof Form.useForm>[0] }) => {
@@ -176,7 +187,12 @@ export function UpsertBroadcastDrawer({
   const [loading, setLoading] = useState(false)
   const { message, modal } = App.useApp()
   const [formTouched, setFormTouched] = useState(false)
-  const [tab, setTab] = useState<string>('audience')
+  // "More options" is closed on a new broadcast, and on an existing one that has nothing set in it
+  const [moreOpen, setMoreOpen] = useState(false)
+  // Something to do once "More options" is open and on screen: a field to scroll to
+  const [afterOpen, setAfterOpen] = useState<{ run: () => void } | null>(null)
+  const abTestRef = useRef<HTMLDivElement>(null)
+  const dataFeedsRef = useRef<HTMLDivElement>(null)
   const [globalFeed, setGlobalFeed] = useState<GlobalFeedSettings>({
     enabled: false,
     url: '',
@@ -211,17 +227,52 @@ export function UpsertBroadcastDrawer({
   // Update utm_campaign when campaign name changes
   useEffect(() => {
     if (campaignName && isOpen) {
-      // Convert to snake_case: lowercase, replace spaces and special chars with underscore
-      const snakeCaseName = campaignName
-        .toLowerCase()
-        .replace(/[^\w\s]/g, '_') // Replace special characters with underscore
-        .replace(/\s+/g, '_') // Replace spaces with underscore
-        .replace(/_+/g, '_') // Replace multiple underscores with a single one
-
       // Set the utm_campaign value
-      form.setFieldValue(['utm_parameters', 'campaign'], snakeCaseName)
+      form.setFieldValue(['utm_parameters', 'campaign'], utmCampaignFromName(campaignName))
     }
   }, [campaignName, form, isOpen])
+
+  // The section opens, and only then is there somewhere to scroll to: a hidden field cannot
+  // be scrolled to or focused. The timer lets the opening render first.
+  useEffect(() => {
+    if (!afterOpen) return
+    const timer = window.setTimeout(() => {
+      afterOpen.run()
+      setAfterOpen(null)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [afterOpen])
+
+  const revealInMoreOptions = (run: () => void) => {
+    setMoreOpen(true)
+    setAfterOpen({ run })
+  }
+
+  const scrollToGroup = (group: React.RefObject<HTMLDivElement>) => () =>
+    group.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+
+  // What the closed header says: what is set in the section and differs from a new broadcast.
+  // The watches keep the values the form holds for fields that are not on screen too.
+  const watched = { form, preserve: true }
+  const watchedTestEnabled = Form.useWatch(['test_settings', 'enabled'], watched)
+  const watchedCategory = Form.useWatch('category', watched)
+  const watchedTags = Form.useWatch('tags', watched)
+  const watchedUtm = Form.useWatch('utm_parameters', watched)
+  const watchedTracking = Form.useWatch('tracking_mode', watched)
+  const watchedPause = Form.useWatch('night_pause', watched)
+  const watchedExclude = Form.useWatch(['audience', 'exclude_unsubscribed'], watched)
+  const moreOptionsHeadline = moreOptionsLine({
+    name: campaignName,
+    testEnabled: watchedTestEnabled,
+    category: watchedCategory,
+    tags: watchedTags,
+    trackingMode: watchedTracking,
+    utm: watchedUtm,
+    defaultUtmSource: extractTLD(workspace.settings.website_url || '') || undefined,
+    feedsOn: Number(globalFeed.enabled) + Number(recipientFeed.enabled),
+    nightPause: watchedPause,
+    excludeUnsubscribed: watchedExclude
+  })
 
   const upsertBroadcastMutation = useMutation({
     // The payload arrives fully built from onFinish. Stamping a schedule here as well
@@ -241,6 +292,8 @@ export function UpsertBroadcastDrawer({
       message.success(broadcast ? t`Broadcast updated successfully` : t`Broadcast created successfully`)
       handleClose()
       queryClient.invalidateQueries({ queryKey: ['broadcasts', workspace.id] })
+      // A pause saved with the broadcast shows on Sending rules and in the sender drawers too.
+      queryClient.invalidateQueries({ queryKey: nightPausesQueryKey(workspace.id) })
       setLoading(false)
     },
     onError: (error) => {
@@ -263,25 +316,45 @@ export function UpsertBroadcastDrawer({
         },
         test_settings: broadcast.test_settings,
         utm_parameters: broadcast.utm_parameters || undefined,
-        tracking_mode: broadcast.tracking_mode || 'inherit'
+        tracking_mode: broadcast.tracking_mode || 'inherit',
+        night_pause: broadcast.night_pause ?? { mode: 'follow' }
         // metadata is deliberately not seeded: no field registers it, so the form
         // would hold a value nothing can edit and nothing reads back. The server
         // keeps the stored metadata when the key is absent from the payload.
       })
       // Set data feed settings from broadcast
-      setGlobalFeed(
-        broadcast.data_feed?.global_feed || {
-          enabled: false,
-          url: '',
-          headers: []
-        }
-      )
-      setRecipientFeed(
-        broadcast.data_feed?.recipient_feed || {
-          enabled: false,
-          url: '',
-          headers: []
-        }
+      const storedGlobalFeed = broadcast.data_feed?.global_feed || {
+        enabled: false,
+        url: '',
+        headers: []
+      }
+      const storedRecipientFeed = broadcast.data_feed?.recipient_feed || {
+        enabled: false,
+        url: '',
+        headers: []
+      }
+      setGlobalFeed(storedGlobalFeed)
+      setRecipientFeed(storedRecipientFeed)
+      // The section starts open when anything in it is set. The utm_campaign is made from the
+      // name as the drawer opens (the effect above), so that is the one compared here.
+      setMoreOpen(
+        moreOptionsSummary({
+          name: broadcast.name,
+          testEnabled: broadcast.test_settings?.enabled,
+          category: broadcast.category,
+          tags: broadcast.tags,
+          trackingMode: broadcast.tracking_mode,
+          utm: {
+            ...broadcast.utm_parameters,
+            campaign: broadcast.name
+              ? utmCampaignFromName(broadcast.name)
+              : broadcast.utm_parameters?.campaign
+          },
+          defaultUtmSource: extractTLD(workspace.settings.website_url || '') || undefined,
+          feedsOn: Number(storedGlobalFeed.enabled) + Number(storedRecipientFeed.enabled),
+          nightPause: broadcast.night_pause,
+          excludeUnsubscribed: broadcast.audience?.exclude_unsubscribed
+        }).length > 0
       )
     } else {
       // Extract TLD from website URL
@@ -313,7 +386,8 @@ export function UpsertBroadcastDrawer({
           source: websiteTLD || undefined,
           medium: 'email'
         },
-        tracking_mode: 'inherit'
+        tracking_mode: 'inherit',
+        night_pause: { mode: 'follow' }
       })
       // Reset data feed settings to defaults
       setGlobalFeed({
@@ -326,9 +400,10 @@ export function UpsertBroadcastDrawer({
         url: '',
         headers: []
       })
+      setMoreOpen(false)
     }
     setFormTouched(false)
-    setTab('audience')
+    setAfterOpen(null)
     setIsOpen(true)
   }
 
@@ -343,7 +418,7 @@ export function UpsertBroadcastDrawer({
           setIsOpen(false)
           form.resetFields()
           setFormTouched(false)
-          setTab('audience')
+          setMoreOpen(false)
           if (onClose) {
             onClose()
           }
@@ -353,62 +428,11 @@ export function UpsertBroadcastDrawer({
       setIsOpen(false)
       form.resetFields()
       setFormTouched(false)
-      setTab('audience')
+      setMoreOpen(false)
       if (onClose) {
         onClose()
       }
     }
-  }
-
-  const validateCurrentTab = async (currentTab: string): Promise<boolean> => {
-    // Validate fields based on current tab before proceeding
-    const fieldsToValidate: string[][] = []
-
-    if (currentTab === 'audience') {
-      fieldsToValidate.push(['name'], ['audience', 'list'])
-    } else if (currentTab === 'email') {
-      // Add email tab validation if needed in the future
-    }
-
-    try {
-      // Validate the fields for the current tab
-      if (fieldsToValidate.length > 0) {
-        await form.validateFields(fieldsToValidate)
-      }
-      return true
-    } catch (errorInfo) {
-      // Validation failed - error messages will be shown automatically by form
-      console.log('Validation failed:', errorInfo)
-      return false
-    }
-  }
-
-  const goNext = async () => {
-    const isValid = await validateCurrentTab(tab)
-    if (!isValid) return
-
-    // If validation passes, proceed to next tab
-    const tabOrder = ['audience', 'email', 'datafeed', 'content']
-    const currentIndex = tabOrder.indexOf(tab)
-    if (currentIndex < tabOrder.length - 1) {
-      setTab(tabOrder[currentIndex + 1])
-    }
-  }
-
-  const handleTabChange = async (newTab: string) => {
-    // Only validate if moving forward (not backward)
-    const tabOrder = ['audience', 'email', 'datafeed', 'content']
-    const currentIndex = tabOrder.indexOf(tab)
-    const newIndex = tabOrder.indexOf(newTab)
-
-    if (newIndex > currentIndex) {
-      // Moving forward - validate current tab
-      const isValid = await validateCurrentTab(tab)
-      if (!isValid) return // Stay on current tab if validation fails
-    }
-
-    // Validation passed or moving backward - allow tab change
-    setTab(newTab)
   }
 
   const renderDrawerFooter = () => {
@@ -418,51 +442,15 @@ export function UpsertBroadcastDrawer({
           <Button type="link" loading={loading} onClick={handleClose}>
             {t`Cancel`}
           </Button>
-
-          {tab === 'audience' && (
-            <Button type="primary" onClick={goNext}>
-              {t`Next`}
-            </Button>
-          )}
-
-          {tab === 'email' && (
-            <>
-              <Button type="primary" ghost onClick={() => handleTabChange('audience')}>
-                {t`Previous`}
-              </Button>
-              <Button type="primary" onClick={goNext}>
-                {t`Next`}
-              </Button>
-            </>
-          )}
-
-          {tab === 'datafeed' && (
-            <>
-              <Button type="primary" ghost onClick={() => handleTabChange('email')}>
-                {t`Previous`}
-              </Button>
-              <Button type="primary" onClick={goNext}>
-                {t`Next`}
-              </Button>
-            </>
-          )}
-
-          {tab === 'content' && (
-            <>
-              <Button type="primary" ghost onClick={() => handleTabChange('datafeed')}>
-                {t`Previous`}
-              </Button>
-              <Button
-                loading={loading || upsertBroadcastMutation.isPending}
-                onClick={() => {
-                  form.submit()
-                }}
-                type="primary"
-              >
-                {t`Save`}
-              </Button>
-            </>
-          )}
+          <Button
+            loading={loading || upsertBroadcastMutation.isPending}
+            onClick={() => {
+              form.submit()
+            }}
+            type="primary"
+          >
+            {t`Save`}
+          </Button>
         </Space>
       </div>
     )
@@ -489,15 +477,16 @@ export function UpsertBroadcastDrawer({
             form={form}
             layout="vertical"
             onFinish={(values) => {
-              // Validate feed URLs if enabled
+              // Validate feed URLs if enabled. The feeds are in "More options": it opens, and
+              // the page goes to them.
               if (globalFeed.enabled && !globalFeed.url) {
                 message.error(t`Global feed URL is required when enabled`)
-                setTab('datafeed')
+                revealInMoreOptions(scrollToGroup(dataFeedsRef))
                 return
               }
               if (recipientFeed.enabled && !recipientFeed.url) {
                 message.error(t`Per-recipient feed URL is required when enabled`)
-                setTab('datafeed')
+                revealInMoreOptions(scrollToGroup(dataFeedsRef))
                 return
               }
 
@@ -532,6 +521,14 @@ export function UpsertBroadcastDrawer({
                 )
               }
 
+              // Only a pause somebody changed is sent: left out, the stored one stays, and a new
+              // broadcast follows its sender. A server without the pause has no field for it.
+              const pause: NightPauseSetting | undefined = payload.night_pause
+              delete payload.night_pause
+              if (pause && !samePause(pause, broadcast?.night_pause ?? { mode: 'follow' })) {
+                payload.night_pause = cleanSetting(pause)
+              }
+
               if (broadcast) {
                 payload.id = broadcast.id
                 // No schedule key on an edit. The drawer has no date control — sending is
@@ -556,29 +553,20 @@ export function UpsertBroadcastDrawer({
               upsertBroadcastMutation.mutate(payload)
             }}
             onFinishFailed={(info) => {
-              if (info.errorFields && info.errorFields.length > 0) {
-                // Get the first error field name
-                const firstErrorField = info.errorFields[0].name[0]
-
-                // Map fields to tabs and switch directly (no validation needed for error display)
+              const [firstError] = info.errorFields
+              if (firstError) {
+                // A wrong field inside "More options" opens it. The page goes to the first
+                // wrong field, and puts the cursor in it.
+                const testEnabled = Boolean(form.getFieldValue(['test_settings', 'enabled']))
+                const goToFirstError = () => form.scrollToField(firstError.name, { focus: true })
                 if (
-                  firstErrorField === 'name' ||
-                  (Array.isArray(info.errorFields[0].name) &&
-                    info.errorFields[0].name[0] === 'audience')
+                  info.errorFields.some((field) =>
+                    isInMoreOptions(field.name as (string | number)[], testEnabled)
+                  )
                 ) {
-                  setTab('audience')
-                } else if (
-                  (Array.isArray(info.errorFields[0].name) &&
-                    info.errorFields[0].name[0] === 'channels' &&
-                    info.errorFields[0].name[1] === 'email') ||
-                  info.errorFields[0].name[0] === 'utm_parameters'
-                ) {
-                  setTab('email')
-                } else if (
-                  Array.isArray(info.errorFields[0].name) &&
-                  info.errorFields[0].name[0] === 'test_settings'
-                ) {
-                  setTab('content')
+                  revealInMoreOptions(goToFirstError)
+                } else {
+                  goToFirstError()
                 }
 
                 message.error(t`Please check the form for errors.`)
@@ -589,444 +577,464 @@ export function UpsertBroadcastDrawer({
               setFormTouched(true)
             }}
           >
-            <div className="flex">
-              <Tabs
-                activeKey={tab}
-                onChange={handleTabChange}
-                tabPlacement="start"
-                className="vertical-tabs"
-                style={{ minHeight: 'calc(100vh - 65px)' }}
-                items={[
-                  {
-                    key: 'audience',
-                    label: t`1. Audience`
-                  },
-                  {
-                    key: 'email',
-                    label: t`2. Web Analytics`
-                  },
-                  {
-                    key: 'datafeed',
-                    label: t`3. Data Feeds`
-                  },
-                  {
-                    key: 'content',
-                    label: t`4. Content`
-                  }
-                ]}
-              />
-              <div className="flex-1 relative">
-                <div style={{ display: tab === 'audience' ? 'block' : 'none' }}>
-                  <div className="pt-8 pr-8">
-                    <Form.Item
-                      name="name"
-                      label={t`Broadcast name`}
-                      rules={[{ required: true, message: t`Please enter a broadcast name` }]}
-                    >
-                      <Input placeholder={t`E.g. Weekly Newsletter - May 2023`} />
-                    </Form.Item>
+            <div className="p-8">
+              <Form.Item
+                name="name"
+                label={t`Broadcast name`}
+                rules={[{ required: true, message: t`Please enter a broadcast name` }]}
+              >
+                <Input placeholder={t`E.g. Weekly Newsletter - May 2023`} />
+              </Form.Item>
 
-                    <div className="flex gap-4">
-                      <Form.Item name="category" label={t`Category`} className="flex-1">
-                        <CategoryInput suggestions={categories} />
-                      </Form.Item>
-                      <Form.Item name="tags" label={t`Tags`} className="flex-1">
-                        <TagsSelect suggestions={tagSuggestions} />
-                      </Form.Item>
-                    </div>
+              <PageSection title={t`To`}>
+                <Form.Item
+                  name={['audience', 'list']}
+                  label={t`List`}
+                  rules={[
+                    {
+                      required: true,
+                      type: 'string',
+                      message: t`Please select a list`
+                    }
+                  ]}
+                >
+                  <Select
+                    placeholder={t`Select a list`}
+                    options={lists.map((list) => ({
+                      value: list.id,
+                      label: list.name
+                    }))}
+                  />
+                </Form.Item>
 
-                    <Form.Item
-                      name={['audience', 'list']}
-                      label={t`List`}
-                      rules={[
-                        {
-                          required: true,
-                          type: 'string',
-                          message: t`Please select a list`
-                        }
-                      ]}
-                    >
-                      <Select
-                        placeholder={t`Select a list`}
-                        options={lists.map((list) => ({
-                          value: list.id,
-                          label: list.name
-                        }))}
-                      />
-                    </Form.Item>
-
-                    <Form.Item
-                      name={['audience', 'segments']}
-                      label={
-                        <span>
-                          {t`Belonging to at least one of the following segments`}{' '}
-                          <Tooltip
-                            title={t`Optionally filter contacts by segments within the selected lists`}
-                            className="ml-1"
-                          >
-                            <InfoCircleOutlined style={{ color: '#999' }} />
-                          </Tooltip>
-                        </span>
-                      }
-                    >
-                      <Select
-                        mode="multiple"
-                        placeholder={t`Select segments (optional)`}
-                        options={segments.map((segment) => ({
-                          value: segment.id,
-                          label: segment.name
-                        }))}
-                        optionRender={(option) => {
-                          const segment = segments.find((s) => s.id === option.value)
-                          if (!segment) return option.label
-
-                          return (
-                            <Tag color={segment.color} variant="filled">
-                              {segment.name}
-                              {segment.users_count !== undefined && (
-                                <span className="ml-1">
-                                  ({segment.users_count.toLocaleString()})
-                                </span>
-                              )}
-                            </Tag>
-                          )
-                        }}
-                        tagRender={(props) => {
-                          const segment = segments.find((s) => s.id === props.value)
-                          if (!segment) return <Tag {...props}>{props.label}</Tag>
-
-                          return (
-                            <Tag
-                              color={segment.color}
-                              variant="filled"
-                              closable={props.closable}
-                              onClose={props.onClose}
-                              style={{ marginRight: 3 }}
-                            >
-                              {segment.name}
-                              {segment.users_count !== undefined && (
-                                <span className="ml-1">
-                                  ({segment.users_count.toLocaleString()})
-                                </span>
-                              )}
-                            </Tag>
-                          )
-                        }}
-                      />
-                    </Form.Item>
-
-                    <Form.Item
-                      name={['audience', 'exclude_unsubscribed']}
-                      label={t`Exclude unsubscribed recipients`}
-                      extra={t`Turn off for notices every member must receive, such as security or legal notices: the list's unsubscribed contacts receive it too, and its emails carry no List-Unsubscribe header, so mail clients show no Unsubscribe button. The unsubscribe link in your template is not affected.`}
-                      valuePropName="checked"
-                      initialValue={true}
-                    >
-                      <Switch />
-                    </Form.Item>
-                  </div>
-                </div>
-
-                <div style={{ display: tab === 'email' ? 'block' : 'none' }}>
-                  <div className="pt-8 pr-8">
-                    <Alert
-                      description={t`These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign.`}
-                      type="info"
-                      className="!mb-4"
-                    />
-                    <Form.Item name={['utm_parameters', 'source']} label="utm_source">
-                      <Input placeholder={t`Your website or company name`} />
-                    </Form.Item>
-                    <Form.Item
-                      name={['utm_parameters', 'medium']}
-                      label="utm_medium"
-                      initialValue="email"
-                    >
-                      <Input placeholder={t`email`} />
-                    </Form.Item>
-                    <Form.Item name={['utm_parameters', 'campaign']} label="utm_campaign">
-                      <Input />
-                    </Form.Item>
-
-                    <Form.Item
-                      name="tracking_mode"
-                      label={t`Open and click tracking`}
-                      valuePropName="checked"
-                      getValueProps={(mode?: string) => ({ checked: mode === 'no_tracking' })}
-                      getValueFromEvent={(e: { target: { checked: boolean } }) =>
-                        e.target.checked ? 'no_tracking' : 'inherit'
-                      }
-                      extra={
-                        <>
-                          {t`No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies.`}{' '}
-                          <a href={TRACKING_DOCS_URL} target="_blank" rel="noopener noreferrer">
-                            {t`Learn more`}
-                          </a>
-                        </>
-                      }
-                    >
-                      <Checkbox
-                        onChange={(e) => {
-                          // The server refuses an untracked broadcast with an automatic
-                          // winner: the winner is chosen on opens or clicks.
-                          if (e.target.checked) {
-                            form.setFieldValue(['test_settings', 'auto_send_winner'], false)
-                          }
-                        }}
+                <Form.Item
+                  name={['audience', 'segments']}
+                  label={
+                    <span>
+                      {t`Belonging to at least one of the following segments`}{' '}
+                      <Tooltip
+                        title={t`Optionally filter contacts by segments within the selected lists`}
+                        className="ml-1"
                       >
-                        {t`Don't track opens and clicks for this broadcast`}
-                      </Checkbox>
-                    </Form.Item>
-                  </div>
-                </div>
+                        <InfoCircleOutlined style={{ color: '#999' }} />
+                      </Tooltip>
+                    </span>
+                  }
+                >
+                  <Select
+                    mode="multiple"
+                    placeholder={t`Select segments (optional)`}
+                    options={segments.map((segment) => ({
+                      value: segment.id,
+                      label: segment.name
+                    }))}
+                    optionRender={(option) => {
+                      const segment = segments.find((s) => s.id === option.value)
+                      if (!segment) return option.label
 
-                <div style={{ display: tab === 'datafeed' ? 'block' : 'none' }}>
-                  <div className="pt-8 pr-8">
-                    <DataFeedSettings
-                      workspaceId={workspace.id}
-                      broadcastId={broadcast?.id}
-                      globalFeed={globalFeed}
-                      onGlobalFeedChange={(settings) => {
-                        setGlobalFeed(settings)
-                        setFormTouched(true)
-                      }}
-                      globalFeedData={broadcast?.data_feed?.global_feed_data}
-                      globalFeedFetchedAt={broadcast?.data_feed?.global_feed_fetched_at}
-                      recipientFeed={recipientFeed}
-                      onRecipientFeedChange={(settings) => {
-                        setRecipientFeed(settings)
-                        setFormTouched(true)
-                      }}
-                    />
-                  </div>
-                </div>
+                      return (
+                        <Tag color={segment.color} variant="filled">
+                          {segment.name}
+                          {segment.users_count !== undefined && (
+                            <span className="ml-1">({segment.users_count.toLocaleString()})</span>
+                          )}
+                        </Tag>
+                      )
+                    }}
+                    tagRender={(props) => {
+                      const segment = segments.find((s) => s.id === props.value)
+                      if (!segment) return <Tag {...props}>{props.label}</Tag>
 
-                <div style={{ display: tab === 'content' ? 'block' : 'none' }}>
-                  <div className="pt-8 pr-8">
-                    {!workspaceTracks && (
-                      <Alert
-                        description={t`Tracking (opens & clicks) must be enabled in workspace settings to use A/B testing features.`}
-                        type="info"
-                        showIcon
-                        className="!mb-4"
-                      />
-                    )}
+                      return (
+                        <Tag
+                          color={segment.color}
+                          variant="filled"
+                          closable={props.closable}
+                          onClose={props.onClose}
+                          style={{ marginRight: 3 }}
+                        >
+                          {segment.name}
+                          {segment.users_count !== undefined && (
+                            <span className="ml-1">({segment.users_count.toLocaleString()})</span>
+                          )}
+                        </Tag>
+                      )
+                    }}
+                  />
+                </Form.Item>
+              </PageSection>
 
-                    <Form.Item
-                      name={['test_settings', 'enabled']}
-                      label={t`Enable A/B Testing`}
-                      valuePropName="checked"
-                    >
-                      <Switch disabled={!workspaceTracks} />
-                    </Form.Item>
+              <PageSection title={t`Email`}>
+                <Form.Item noStyle shouldUpdate={testEnabledChanged}>
+                  {({ getFieldValue }) => {
+                    // With the A/B test on, its variations hold the templates and senders
+                    if (getFieldValue(['test_settings', 'enabled'])) {
+                      return (
+                        <Alert
+                          type="info"
+                          showIcon
+                          title={t`The A/B test below chooses the emails.`}
+                          action={
+                            <Button size="small" onClick={() => revealInMoreOptions(scrollToGroup(abTestRef))}>
+                              {t`Show the A/B test`}
+                            </Button>
+                          }
+                        />
+                      )
+                    }
 
-                    <Form.Item
-                      noStyle
-                      shouldUpdate={(prevValues, currentValues) => {
-                        return (
-                          prevValues.test_settings?.enabled !== currentValues.test_settings?.enabled
-                        )
-                      }}
-                    >
-                      {({ getFieldValue }) => {
-                        const testEnabled = getFieldValue(['test_settings', 'enabled'])
+                    // If A/B testing is disabled, show single template config
+                    return (
+                      <div>
+                        <Row gutter={24}>
+                          <Col span={24}>
+                            <Form.Item
+                              name={['test_settings', 'variations', 0, 'template_id']}
+                              label={t`Template`}
+                              rules={[{ required: true }]}
+                            >
+                              <TemplateSelectorInput
+                                workspaceId={workspace.id}
+                                placeholder={t`Select template`}
+                                category="marketing"
+                              />
+                            </Form.Item>
+                          </Col>
+                          <Col span={24}>
+                            <VariationSenderField
+                              namePrefix={['test_settings', 'variations', 0]}
+                              valuePrefix={['test_settings', 'variations', 0]}
+                              label={t`Sender`}
+                              oneSenderOptions={senderOptions}
+                              poolSenderOptions={poolSenderOptions}
+                              onEdit={() => setFormTouched(true)}
+                            />
+                          </Col>
+                        </Row>
+                      </div>
+                    )
+                  }}
+                </Form.Item>
+              </PageSection>
 
-                        if (testEnabled) {
-                          return (
+              <div className="mt-8">
+                <Collapse
+                  activeKey={moreOpen ? ['more'] : []}
+                  onChange={(keys) => setMoreOpen(([] as string[]).concat(keys).length > 0)}
+                  items={[
+                    {
+                      key: 'more',
+                      // The fields have to exist in the form while the section is closed: the
+                      // save checks them, and the payload takes their values
+                      forceRender: true,
+                      label: (
+                        <span>
+                          {t`More options`}
+                          {!moreOpen && moreOptionsHeadline && (
                             <>
-                              <Row gutter={24}>
-                                <Col span={12}>
-                                  <Form.Item
-                                    name={['test_settings', 'sample_percentage']}
-                                    label={t`Test sample size (%)`}
-                                    rules={[{ required: true }]}
-                                  >
-                                    <InputNumber min={1} max={100} />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={12}>
-                                  <Form.Item
-                                    name={['test_settings', 'auto_send_winner']}
-                                    label={t`Automatically send winner`}
-                                    valuePropName="checked"
-                                    tooltip={
-                                      <Tooltip
-                                        title={t`Tracking (opens & clicks) should be enabled in your workspace settings to use this feature`}
-                                        className="ml-1"
-                                      >
-                                        <InfoCircleOutlined style={{ color: '#999' }} />
-                                      </Tooltip>
-                                    }
-                                  >
-                                    <Switch disabled={!workspaceTracks || broadcastUntracked} />
-                                  </Form.Item>
-                                </Col>
-                              </Row>
-
-                              {broadcastUntracked && (
-                                <Alert
-                                  description={t`Opens and clicks are not tracked for this broadcast: pick the winning variation yourself.`}
-                                  type="info"
-                                  className="!mb-4"
-                                />
-                              )}
-                              {!broadcastUntracked &&
-                                workspaceTracks &&
-                                trackingPolicy.unknown_consent === 'no_track' && (
-                                  <Alert
-                                    description={t`This workspace does not track contacts whose consent is unknown, so only recipients who agreed to tracking count in the test results.`}
-                                    type="warning"
-                                    className="!mb-4"
-                                  />
-                                )}
-
-                              <ABTestingConfig form={form} />
-
-                              {/* Variations management will be added here */}
-                              <div className="text-xs mt-4 mb-4 font-bold border-b border-solid pb-2 border-gray-400 text-gray-900">
-                                {t`Variations`}
-                              </div>
-
-                              <Form.List name={['test_settings', 'variations']}>
-                                {(fields, { add, remove }) => (
-                                  <>
-                                    {fields.map((field, index) => (
-                                      <div key={field.key} className="">
-                                        <Row gutter={24}>
-                                          <Col span={fields.length > 1 ? 22 : 24}>
-                                            <Form.Item
-                                              key={`template-${field.key}`}
-                                              name={[field.name, 'template_id']}
-                                              label={t`Template ${index + 1}`}
-                                              rules={[
-                                                { required: true },
-                                                ({ getFieldsValue }) => ({
-                                                  validator(_, value) {
-                                                    if (!value) return Promise.resolve()
-
-                                                    // Get all variations
-                                                    const allVariations =
-                                                      getFieldsValue()?.test_settings?.variations ||
-                                                      []
-
-                                                    // Check if this template is already used in another variation
-                                                    const duplicates = allVariations.filter(
-                                                      (v: { template_id?: string }, i: number) =>
-                                                        v?.template_id === value && i !== field.name
-                                                    )
-
-                                                    if (duplicates.length > 0) {
-                                                      return Promise.reject(
-                                                        new Error(
-                                                          t`This template is already used in another variation`
-                                                        )
-                                                      )
-                                                    }
-
-                                                    return Promise.resolve()
-                                                  }
-                                                })
-                                              ]}
-                                            >
-                                              <TemplateSelectorInput
-                                                workspaceId={workspace.id}
-                                                placeholder={t`Select template`}
-                                                category="marketing"
-                                              />
-                                            </Form.Item>
-                                          </Col>
-                                          {fields.length > 1 && (
-                                            <Col
-                                              span={2}
-                                              className="flex items-end justify-end pb-2"
-                                            >
-                                              <Form.Item label=" ">
-                                                <Popconfirm
-                                                  title={t`Remove variation`}
-                                                  description={t`Are you sure you want to remove this variation?`}
-                                                  onConfirm={() => remove(field.name)}
-                                                  okText={t`Yes`}
-                                                  cancelText={t`No`}
-                                                >
-                                                  <Button
-                                                    type="text"
-                                                    danger
-                                                    icon={<DeleteOutlined />}
-                                                  />
-                                                </Popconfirm>
-                                              </Form.Item>
-                                            </Col>
-                                          )}
-                                        </Row>
-                                        {/* The sender has a row to itself: a pool of senders needs the width */}
-                                        <VariationSenderField
-                                          key={`sender-${field.key}`}
-                                          namePrefix={[field.name]}
-                                          valuePrefix={['test_settings', 'variations', field.name]}
-                                          label={t`Sender ${index + 1}`}
-                                          oneSenderOptions={senderOptions}
-                                          poolSenderOptions={poolSenderOptions}
-                                          onEdit={() => setFormTouched(true)}
-                                        />
-                                      </div>
-                                    ))}
-
-                                    {fields.length < 5 && (
-                                      <Button
-                                        type="primary"
-                                        ghost
-                                        onClick={() =>
-                                          add({
-                                            id: `variation-${fields.length + 1}`,
-                                            template_id: ''
-                                          })
-                                        }
-                                        block
-                                      >
-                                        {t`+ Add variation`}
-                                      </Button>
-                                    )}
-                                  </>
-                                )}
-                              </Form.List>
+                              {' '}
+                              <span className="ml-2 text-xs font-normal text-gray-500">
+                                {moreOptionsHeadline}
+                              </span>
                             </>
-                          )
-                        }
+                          )}
+                        </span>
+                      ),
+                      children: (
+                        <>
+                          <OptionGroup title={t`A/B Test`} groupRef={abTestRef}>
+                            {!workspaceTracks && (
+                              <Alert
+                                description={t`Tracking (opens & clicks) must be enabled in workspace settings to use A/B testing features.`}
+                                type="info"
+                                showIcon
+                                className="!mb-4"
+                              />
+                            )}
 
-                        // If A/B testing is disabled, show single template config
-                        return (
-                          <div>
-                            <Row gutter={24}>
-                              <Col span={24}>
-                                <Form.Item
-                                  name={['test_settings', 'variations', 0, 'template_id']}
-                                  label={t`Template`}
-                                  rules={[{ required: true }]}
-                                >
-                                  <TemplateSelectorInput
-                                    workspaceId={workspace.id}
-                                    placeholder={t`Select template`}
-                                    category="marketing"
-                                  />
-                                </Form.Item>
-                              </Col>
-                              <Col span={24}>
-                                <VariationSenderField
-                                  namePrefix={['test_settings', 'variations', 0]}
-                                  valuePrefix={['test_settings', 'variations', 0]}
-                                  label={t`Sender`}
-                                  oneSenderOptions={senderOptions}
-                                  poolSenderOptions={poolSenderOptions}
-                                  onEdit={() => setFormTouched(true)}
-                                />
-                              </Col>
-                            </Row>
-                          </div>
-                        )
-                      }}
-                    </Form.Item>
-                  </div>
-                </div>
+                            <Form.Item
+                              name={['test_settings', 'enabled']}
+                              label={t`Enable A/B Testing`}
+                              valuePropName="checked"
+                            >
+                              <Switch disabled={!workspaceTracks} />
+                            </Form.Item>
+
+                            <Form.Item noStyle shouldUpdate={testEnabledChanged}>
+                              {({ getFieldValue }) => {
+                                if (!getFieldValue(['test_settings', 'enabled'])) return null
+
+                                return (
+                                  <>
+                                    <Row gutter={24}>
+                                      <Col span={12}>
+                                        <Form.Item
+                                          name={['test_settings', 'sample_percentage']}
+                                          label={t`Test sample size (%)`}
+                                          rules={[{ required: true }]}
+                                        >
+                                          <InputNumber min={1} max={100} />
+                                        </Form.Item>
+                                      </Col>
+                                      <Col span={12}>
+                                        <Form.Item
+                                          name={['test_settings', 'auto_send_winner']}
+                                          label={t`Automatically send winner`}
+                                          valuePropName="checked"
+                                          tooltip={
+                                            <Tooltip
+                                              title={t`Tracking (opens & clicks) should be enabled in your workspace settings to use this feature`}
+                                              className="ml-1"
+                                            >
+                                              <InfoCircleOutlined style={{ color: '#999' }} />
+                                            </Tooltip>
+                                          }
+                                        >
+                                          <Switch disabled={!workspaceTracks || broadcastUntracked} />
+                                        </Form.Item>
+                                      </Col>
+                                    </Row>
+
+                                    {broadcastUntracked && (
+                                      <Alert
+                                        description={t`Opens and clicks are not tracked for this broadcast: pick the winning variation yourself.`}
+                                        type="info"
+                                        className="!mb-4"
+                                      />
+                                    )}
+                                    {!broadcastUntracked &&
+                                      workspaceTracks &&
+                                      trackingPolicy.unknown_consent === 'no_track' && (
+                                        <Alert
+                                          description={t`This workspace does not track contacts whose consent is unknown, so only recipients who agreed to tracking count in the test results.`}
+                                          type="warning"
+                                          className="!mb-4"
+                                        />
+                                      )}
+
+                                    <ABTestingConfig form={form} />
+
+                                    {/* Variations management will be added here */}
+                                    <div className="text-xs mt-4 mb-4 font-bold border-b border-solid pb-2 border-gray-400 text-gray-900">
+                                      {t`Variations`}
+                                    </div>
+
+                                    <Form.List name={['test_settings', 'variations']}>
+                                      {(fields, { add, remove }) => (
+                                        <>
+                                          {fields.map((field, index) => (
+                                            <div key={field.key} className="">
+                                              <Row gutter={24}>
+                                                <Col span={fields.length > 1 ? 22 : 24}>
+                                                  <Form.Item
+                                                    key={`template-${field.key}`}
+                                                    name={[field.name, 'template_id']}
+                                                    label={t`Template ${index + 1}`}
+                                                    rules={[
+                                                      { required: true },
+                                                      ({ getFieldsValue }) => ({
+                                                        validator(_, value) {
+                                                          if (!value) return Promise.resolve()
+
+                                                          // Get all variations
+                                                          const allVariations =
+                                                            getFieldsValue()?.test_settings
+                                                              ?.variations || []
+
+                                                          // Check if this template is already used in another variation
+                                                          const duplicates = allVariations.filter(
+                                                            (
+                                                              v: { template_id?: string },
+                                                              i: number
+                                                            ) =>
+                                                              v?.template_id === value &&
+                                                              i !== field.name
+                                                          )
+
+                                                          if (duplicates.length > 0) {
+                                                            return Promise.reject(
+                                                              new Error(
+                                                                t`This template is already used in another variation`
+                                                              )
+                                                            )
+                                                          }
+
+                                                          return Promise.resolve()
+                                                        }
+                                                      })
+                                                    ]}
+                                                  >
+                                                    <TemplateSelectorInput
+                                                      workspaceId={workspace.id}
+                                                      placeholder={t`Select template`}
+                                                      category="marketing"
+                                                    />
+                                                  </Form.Item>
+                                                </Col>
+                                                {fields.length > 1 && (
+                                                  <Col
+                                                    span={2}
+                                                    className="flex items-end justify-end pb-2"
+                                                  >
+                                                    <Form.Item label=" ">
+                                                      <Popconfirm
+                                                        title={t`Remove variation`}
+                                                        description={t`Are you sure you want to remove this variation?`}
+                                                        onConfirm={() => remove(field.name)}
+                                                        okText={t`Yes`}
+                                                        cancelText={t`No`}
+                                                      >
+                                                        <Button
+                                                          type="text"
+                                                          danger
+                                                          icon={<DeleteOutlined />}
+                                                        />
+                                                      </Popconfirm>
+                                                    </Form.Item>
+                                                  </Col>
+                                                )}
+                                              </Row>
+                                              {/* The sender has a row to itself: a pool of senders needs the width */}
+                                              <VariationSenderField
+                                                key={`sender-${field.key}`}
+                                                namePrefix={[field.name]}
+                                                valuePrefix={[
+                                                  'test_settings',
+                                                  'variations',
+                                                  field.name
+                                                ]}
+                                                label={t`Sender ${index + 1}`}
+                                                oneSenderOptions={senderOptions}
+                                                poolSenderOptions={poolSenderOptions}
+                                                onEdit={() => setFormTouched(true)}
+                                              />
+                                            </div>
+                                          ))}
+
+                                          {fields.length < 5 && (
+                                            <Button
+                                              type="primary"
+                                              ghost
+                                              onClick={() =>
+                                                add({
+                                                  id: `variation-${fields.length + 1}`,
+                                                  template_id: ''
+                                                })
+                                              }
+                                              block
+                                            >
+                                              {t`+ Add variation`}
+                                            </Button>
+                                          )}
+                                        </>
+                                      )}
+                                    </Form.List>
+                                  </>
+                                )
+                              }}
+                            </Form.Item>
+                          </OptionGroup>
+
+                          <OptionGroup title={t`Category and tags`}>
+                            <div className="flex gap-4">
+                              <Form.Item name="category" label={t`Category`} className="flex-1">
+                                <CategoryInput suggestions={categories} />
+                              </Form.Item>
+                              <Form.Item name="tags" label={t`Tags`} className="flex-1">
+                                <TagsSelect suggestions={tagSuggestions} />
+                              </Form.Item>
+                            </div>
+                          </OptionGroup>
+
+                          <OptionGroup title={t`Tracking`}>
+                            <Form.Item
+                              name="tracking_mode"
+                              label={t`Open and click tracking`}
+                              valuePropName="checked"
+                              getValueProps={(mode?: string) => ({ checked: mode === 'no_tracking' })}
+                              getValueFromEvent={(e: { target: { checked: boolean } }) =>
+                                e.target.checked ? 'no_tracking' : 'inherit'
+                              }
+                              extra={
+                                <>
+                                  {t`No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies.`}{' '}
+                                  <a href={TRACKING_DOCS_URL} target="_blank" rel="noopener noreferrer">
+                                    {t`Learn more`}
+                                  </a>
+                                </>
+                              }
+                            >
+                              <Checkbox
+                                onChange={(e) => {
+                                  // The server refuses an untracked broadcast with an automatic
+                                  // winner: the winner is chosen on opens or clicks.
+                                  if (e.target.checked) {
+                                    form.setFieldValue(['test_settings', 'auto_send_winner'], false)
+                                  }
+                                }}
+                              >
+                                {t`Don't track opens and clicks for this broadcast`}
+                              </Checkbox>
+                            </Form.Item>
+
+                            <Alert
+                              description={t`These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign.`}
+                              type="info"
+                              className="!mb-4"
+                            />
+                            <Form.Item name={['utm_parameters', 'source']} label="utm_source">
+                              <Input placeholder={t`Your website or company name`} />
+                            </Form.Item>
+                            <Form.Item
+                              name={['utm_parameters', 'medium']}
+                              label="utm_medium"
+                              initialValue="email"
+                            >
+                              <Input placeholder={t`email`} />
+                            </Form.Item>
+                            <Form.Item name={['utm_parameters', 'campaign']} label="utm_campaign">
+                              <Input />
+                            </Form.Item>
+                          </OptionGroup>
+
+                          <OptionGroup title={t`Data Feeds`} groupRef={dataFeedsRef}>
+                            <DataFeedSettings
+                              workspaceId={workspace.id}
+                              broadcastId={broadcast?.id}
+                              globalFeed={globalFeed}
+                              onGlobalFeedChange={(settings) => {
+                                setGlobalFeed(settings)
+                                setFormTouched(true)
+                              }}
+                              globalFeedData={broadcast?.data_feed?.global_feed_data}
+                              globalFeedFetchedAt={broadcast?.data_feed?.global_feed_fetched_at}
+                              recipientFeed={recipientFeed}
+                              onRecipientFeedChange={(settings) => {
+                                setRecipientFeed(settings)
+                                setFormTouched(true)
+                              }}
+                            />
+                          </OptionGroup>
+
+                          {/* Its own label, "Night pause", names the group; nothing shows for a server without one */}
+                          <BroadcastNightPause workspaceId={workspace.id} broadcast={broadcast} />
+
+                          <OptionGroup title={t`Unsubscribed people`}>
+                            <Form.Item
+                              name={['audience', 'exclude_unsubscribed']}
+                              label={t`Exclude unsubscribed recipients`}
+                              extra={t`Turn off for notices every member must receive, such as security or legal notices: the list's unsubscribed contacts receive it too, and its emails carry no List-Unsubscribe header, so mail clients show no Unsubscribe button. The unsubscribe link in your template is not affected.`}
+                              valuePropName="checked"
+                              initialValue={true}
+                            >
+                              <Switch />
+                            </Form.Item>
+                          </OptionGroup>
+                        </>
+                      )
+                    }
+                  ]}
+                />
               </div>
             </div>
           </Form>

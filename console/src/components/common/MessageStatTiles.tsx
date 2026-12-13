@@ -14,8 +14,11 @@ import { isPartiallyTracked, trackedBase } from '../../lib/emailTracking'
 import { TrackedTooltipTitle } from './TrackedTooltipTitle'
 import { NO_DATA, formatCount, formatRate } from '../../lib/format'
 
-// Per-metric feedback availability: true means that tile shows "-" because no
-// message in scope has the feedback and the provider reports none.
+// What a tile's value is when the sending service reported nothing: words, never a figure.
+const NOT_REPORTED = 'not-reported'
+
+// Per-metric feedback availability: true means that tile reads "Not reported" because no
+// message in scope has the feedback. Some sending services (our Postal) report none.
 export interface FeedbackUnavailable {
   delivered: boolean
   bounced: boolean
@@ -26,7 +29,7 @@ interface MessageStatTilesProps {
   stats: MessageHistoryStatusSum
   isLoading?: boolean
   // True when the sending provider gives no delivery feedback (SMTP): the
-  // Delivered, Bounced and Complaints tiles show "-" instead of a rate. Flows pass
+  // Delivered, Bounced and Complaints tiles read "Not reported" instead of a rate. Flows pass
   // the per-metric form instead, deciding from their own data.
   feedbackUnavailable?: boolean | FeedbackUnavailable
   // Drill into the logs filtered by this status. Absent for sources the logs page
@@ -88,16 +91,22 @@ export function MessageStatTiles({
       }[metric]
     }
     return {
-      delivered: t`No delivery feedback yet - it appears once the sending provider reports it`,
-      bounced: t`No bounce feedback yet - it appears once the sending provider reports it`,
-      complained: t`No complaint feedback yet - it appears once the sending provider reports it`
+      delivered: t`The sending service reported no deliveries for these emails. Some services never do.`,
+      bounced: t`The sending service reported no bounces for these emails. Some services never do.`,
+      complained: t`The sending service reported no complaints for these emails. Some services never do.`
     }[metric]
   }
+
+  // Emails went out and nothing came back about them; with none sent there is nothing to report
+  const missing = stats.total_sent > 0 ? NOT_REPORTED : NO_DATA
 
   // Formatter function for statistics that handles loading state
   const formatStat = (value: number | string) => {
     if (isLoading) {
       return <Spin size="small" />
+    }
+    if (value === NOT_REPORTED) {
+      return <span className="text-xs text-gray-500">{t`Not reported`}</span>
     }
     // No data is one quiet glyph, never a figure (a counter that did not arrive reads the same)
     if (value === NO_DATA || value === undefined || value === null) {
@@ -178,7 +187,7 @@ export function MessageStatTiles({
                   {t`Delivered`}
                 </Space>
               }
-              value={unavailable('delivered') ? NO_DATA : formatRate(stats.total_delivered, stats.total_sent)}
+              value={unavailable('delivered') ? missing : formatRate(stats.total_delivered, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -331,7 +340,7 @@ export function MessageStatTiles({
                   {t`Bounced`}
                 </Space>
               }
-              value={unavailable('bounced') ? NO_DATA : formatRate(stats.total_bounced, stats.total_sent)}
+              value={unavailable('bounced') ? missing : formatRate(stats.total_bounced, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -371,7 +380,7 @@ export function MessageStatTiles({
                   {t`Complaints`}
                 </Space>
               }
-              value={unavailable('complained') ? NO_DATA : formatRate(stats.total_complained, stats.total_sent)}
+              value={unavailable('complained') ? missing : formatRate(stats.total_complained, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />

@@ -25,6 +25,7 @@ import { isRootUser } from '../services/api/auth'
 import { useIsNarrow } from '../hooks/useIsNarrow'
 import { getConsoleSections } from '../lib/consoleSections'
 import { outerAppContentClass } from '../lib/outerAppScope'
+import { MarketingPauseBar } from '../components/marketing_pause/MarketingPauseBar'
 import { minusBannerOffset, withBannerOffset } from '../components/license/bannerOffset'
 import {
   AppstoreOutlined,
@@ -263,6 +264,7 @@ export function WorkspaceLayout() {
   // member can reach none of it, instead of showing an empty expandable row.
   // Children carry no icons, matching the Web Analytics submenu.
   const contentChildren: MenuItem[] = []
+  const filesAreSetUp = Boolean(currentWorkspace?.settings?.file_manager?.bucket)
   if (hasAccess('templates')) {
     contentChildren.push({
       key: 'templates',
@@ -284,7 +286,9 @@ export function WorkspaceLayout() {
         )
       })
     }
-    contentChildren.push({
+    // Until a storage is set up the page has nothing to show. The picture picker of the email editor sets one up, and the
+    // page's address still opens it.
+    if (filesAreSetUp) contentChildren.push({
       key: 'file-manager',
       label: (
         <Link to="/console/workspace/$workspaceId/file-manager" params={{ workspaceId }}>
@@ -828,34 +832,48 @@ export function WorkspaceLayout() {
             </Dropdown>
           </Space>
         </Header>
-        <Layout
+        {/* The page under the fixed header: the red line while all marketing is paused, then the page.
+            One column of its own, as the layout around it is a row (it holds the side navigation). */}
+        <div
           style={{
+            display: 'flex',
+            flexDirection: 'column',
+            flex: '1 1 0%',
+            minWidth: 0,
             marginLeft: isNarrow ? 0 : collapsed ? '80px' : '250px',
             marginTop: withBannerOffset('64px'),
-            padding: isSettingsPage ? '0' : isNarrow ? '12px' : '24px',
-            transition: 'margin-left 0.2s',
-            backgroundColor: '#F9F9F9',
-            // A flex item will not shrink below its widest child unless told it may, which is
-            // how one wide table used to push the whole page sideways.
-            minWidth: 0
+            transition: 'margin-left 0.2s'
           }}
         >
-          {/* The outer-app marker (lib/outerAppScope): the shared rules for wide content hang off
-              it, and the automations routes do not carry it. */}
-          <Content
-            className={outerAppContentClass(currentPath)}
-            style={{ backgroundColor: '#F9F9F9', minWidth: 0 }}
+          <div style={{ position: 'sticky', top: withBannerOffset('64px'), zIndex: 8 }}>
+            <MarketingPauseBar key={workspaceId} workspaceId={workspaceId} />
+          </div>
+          <Layout
+            style={{
+              padding: isSettingsPage ? '0' : isNarrow ? '12px' : '24px',
+              backgroundColor: '#F9F9F9',
+              // A flex item will not shrink below its widest child unless told it may, which is
+              // how one wide table used to push the whole page sideways.
+              minWidth: 0
+            }}
           >
-            <FileManagerProvider
-              key={`fm-${workspaceId}-${!userPermissions?.templates?.write}`}
-              settings={workspaces.find((w) => w.id === workspaceId)?.settings.file_manager}
-              onUpdateSettings={handleUpdateWorkspaceSettings}
-              readOnly={!userPermissions?.templates?.write}
+            {/* The outer-app marker (lib/outerAppScope): the shared rules for wide content hang off
+                it, and the automations routes do not carry it. */}
+            <Content
+              className={outerAppContentClass(currentPath)}
+              style={{ backgroundColor: '#F9F9F9', minWidth: 0 }}
             >
-              <Outlet />
-            </FileManagerProvider>
-          </Content>
-        </Layout>
+              <FileManagerProvider
+                key={`fm-${workspaceId}-${!userPermissions?.templates?.write}`}
+                settings={workspaces.find((w) => w.id === workspaceId)?.settings.file_manager}
+                onUpdateSettings={handleUpdateWorkspaceSettings}
+                readOnly={!userPermissions?.templates?.write}
+              >
+                <Outlet />
+              </FileManagerProvider>
+            </Content>
+          </Layout>
+        </div>
       </Layout>
     </Layout>
   )
