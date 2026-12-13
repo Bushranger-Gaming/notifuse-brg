@@ -14,6 +14,7 @@ import {
 } from '../../services/api/emailValidation'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
+import { readLane } from '../integrations/mailServer'
 import { MUTED, PINNED, TABLE_LOOK, TwoLines } from './settingsTable'
 
 /** What the last connection test said, kept until the next one; memory only. */
@@ -36,7 +37,7 @@ interface EmailValidationTableProps {
 
 /**
  * Settings, Integrations, Email validation: the workspace's mailbox probe (a card on a
- * phone) with its switch, its pace, its daily cap, its Cloudflare Access token and what the
+ * phone) with its switch, its checks a minute, its daily cap, its Cloudflare Access token and what the
  * last connection test said. The switch and the test write through the same calls the
  * integration's form uses, so there is one place that knows how each is saved.
  */
@@ -89,7 +90,7 @@ export function EmailValidationTable({
     const switchIt = async () => {
       try {
         // The update takes every setting, so it is built on what the server holds now: another
-        // owner may have changed the pace or the cap since this page was read.
+        // owner may have changed the checks a minute or the cap since this page was read.
         const { workspace: current } = await workspaceService.get(workspace.id)
         const stored = current.integrations?.find((one) => one.id === integration.id)
         if (!stored?.email_validation_settings) {
@@ -163,15 +164,12 @@ export function EmailValidationTable({
       }
     },
     {
-      title: t`Pace / min`,
-      key: 'pace',
-      width: 90,
+      title: t`Checks / min`,
+      key: 'checks',
+      width: 100,
       align: 'right',
-      render: (_, integration) => {
-        // Zero on the wire means the default pace, 4.
-        const pace = integration.email_validation_settings?.pace_per_minute || 4
-        return pace.toLocaleString()
-      }
+      // The checks a minute in all providers: missing, 0 or out of range on the wire reads as 4.
+      render: (_, integration) => readLane(integration.email_validation_settings?.mail_lane_per_minute).toLocaleString()
     },
     {
       title: t`Daily cap`,
@@ -427,7 +425,7 @@ function ValidationCard({
         <EndpointHost integration={integration} />
       </div>
       <div className="mt-3 grid grid-cols-2 gap-3 border-t border-gray-100 pt-3">
-        {fact(t`Pace / min`, ((settings?.pace_per_minute || 4)).toLocaleString())}
+        {fact(t`Checks / min`, readLane(settings?.mail_lane_per_minute).toLocaleString())}
         {fact(
           t`Daily cap`,
           (settings?.daily_cap ?? 0) > 0 ? (settings?.daily_cap ?? 0).toLocaleString() : t`No daily cap`

@@ -543,11 +543,6 @@ msgstr "OK · {duration}"
 msgid "Other ({0})"
 msgstr "Outros ({0})"
 
-#: src/components/settings/EmailValidationTable.tsx:154
-#: src/components/settings/EmailValidationTable.tsx:412
-msgid "Pace / min"
-msgstr "Ritmo / min"
-
 #: src/components/settings/EmailSendingTable.tsx:885
 msgid "per destination"
 msgstr "por destino"
@@ -7067,6 +7062,10 @@ msgstr "Excluído(s) {deletedCount} item(ns)"
 msgid "Deleted {deletedCount}, failed {failedCount}"
 msgstr "Excluído(s) {deletedCount}, falhou {failedCount}"
 
+#: src/components/settings/Integrations.tsx:384
+msgid "Deleted, but the page couldn't be refreshed. Reload it to see the change."
+msgstr "Excluído, mas não foi possível atualizar a página. Recarregue-a para ver a alteração."
+
 #: src/components/settings/Integrations.tsx:2063
 msgid "Deleting revokes the API key this connection minted, so any Zap still using it stops working. This action cannot be undone."
 msgstr "Excluir revoga a chave API que esta conexão criou, então qualquer Zap que ainda a use para de funcionar. Esta ação não pode ser desfeita."
@@ -13043,7 +13042,6 @@ msgstr "Substituir o provedor de email padrão do workspace para este nó"
 msgid "Overwrite with mine"
 msgstr "Sobrescrever com a minha"
 
-#: src/components/integrations/EmailValidationIntegration.tsx:349
 #: src/components/settings/Integrations.tsx:2018
 msgid "Pace per minute"
 msgstr "Ritmo por minuto"
@@ -13872,10 +13870,6 @@ msgstr "Versão da sonda: {version}"
 #: src/components/integrations/EmailValidationIntegration.tsx:360
 msgid "Probes started per day. 0 means only the pace limits"
 msgstr "Verificações iniciadas por dia. 0 significa que apenas o ritmo limita"
-
-#: src/components/integrations/EmailValidationIntegration.tsx:351
-msgid "Probes started per minute, one at a time (1 to 60)"
-msgstr "Verificações iniciadas por minuto, uma de cada vez (de 1 a 60)"
 
 #: src/components/contacts/SegmentsFilter.tsx:69
 msgid "Processed"
@@ -15101,6 +15095,10 @@ msgstr "Salvos ({0})"
 #: src/components/email_builder/ui/AddBlockPopover.tsx:160
 msgid "Saved block: {0}"
 msgstr "Bloco salvo: {0}"
+
+#: src/components/settings/Integrations.tsx:385
+msgid "Saved, but the page couldn't be refreshed. Reload it to see the change."
+msgstr "Salvo, mas não foi possível atualizar a página. Recarregue-a para ver a alteração."
 
 #: src/components/settings/SystemSettingsDrawer.tsx:157
 msgid "Saving settings will restart the server. You will need to sign in again."
@@ -21076,6 +21074,10 @@ msgstr "Não adicionados a nenhuma lista"
 msgid "Not answered yet; it is asked once more later"
 msgstr "Ainda sem resposta; será consultado mais uma vez depois"
 
+#: src/components/import_validation/job/reasons.ts:83
+msgid "Asked again about {when}"
+msgstr "Será consultado de novo por volta de {when}"
+
 #: src/components/import_validation/job/JobSummary.tsx:138
 msgid "Not to be mailed"
 msgstr "Não devem receber e-mails"
@@ -22981,10 +22983,6 @@ msgstr "Elas entram misturadas com as pessoas verificadas. Se ninguém no arquiv
 msgid "Advanced"
 msgstr "Avançado"
 
-#: src/components/integrations/MicrosoftMailServer.tsx:148
-msgid "All mail servers together get at most 4 checks a minute, Gmail included."
-msgstr "Todos os servidores de e-mail juntos fazem no máximo 4 verificações por minuto, Gmail incluído."
-
 #: src/components/integrations/MicrosoftMailServer.tsx:174
 msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
 msgstr "Mude isto só se a Microsoft mudar sua redação. Vazio significa o texto padrão."
@@ -23075,6 +23073,124 @@ msgstr "Ligado: outlook.com, Live, MSN, hotmail.com.au e os demais são verifica
 #: src/components/integrations/MicrosoftMailServer.tsx:91
 msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
 msgstr "Para confiar nela de novo, desative \"Verificar todos os outros endereços da Microsoft no servidor de e-mail deles\" e salve, depois ative-o de novo e salve."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:171
+msgid "Microsoft's special reply doesn't count for now"
+msgstr "A resposta especial da Microsoft não conta por enquanto"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Since {since} ({timezone}) our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+msgstr "Desde {since} ({timezone}) o nosso teste com um endereço inventado não recebe uma resposta clara. Enquanto for assim, a resposta especial não conta como \"esta caixa de entrada existe\". As verificações continuam, e isso termina sozinho."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:175
+msgid "Our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+msgstr "O nosso teste com um endereço inventado não recebe uma resposta clara. Enquanto for assim, a resposta especial não conta como \"esta caixa de entrada existe\". As verificações continuam, e isso termina sozinho."
+
+#: src/components/integrations/MicrosoftMailServer.tsx
+msgid "At most 50 people a day pass this way. After that, these checks rest."
+msgstr "No máximo 50 pessoas por dia passam dessa forma. Depois disso, essas verificações fazem uma pausa."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:191
+msgid "A yes from hotmail.com is not certain for now"
+msgstr "Um sim do hotmail.com não é certo por enquanto"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:194
+msgid "Since {since} ({timezone}) our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+msgstr "Desde {since} ({timezone}) o nosso teste com um endereço inventado no hotmail.com não recebe um \"a caixa de correio não existe\" claro, então a Microsoft pode estar aceitando qualquer endereço. As pessoas que recebem um sim no hotmail.com, hotmail.fr e hotmail.nl passam como \"{label}\". As verificações continuam, e isso termina sozinho."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:195
+msgid "Our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+msgstr "O nosso teste com um endereço inventado no hotmail.com não recebe um \"a caixa de correio não existe\" claro, então a Microsoft pode estar aceitando qualquer endereço. As pessoas que recebem um sim no hotmail.com, hotmail.fr e hotmail.nl passam como \"{label}\". As verificações continuam, e isso termina sozinho."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:476
+msgid "Add them without a check"
+msgstr "Adicioná-las sem verificação"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:409
+msgid "After the checks stopped themselves. Each next rest is twice as long."
+msgstr "Depois que as verificações pararam sozinhas. Cada pausa seguinte dura o dobro."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:363
+msgid "All mail servers together get at most {laneChecks, plural, one {# check a minute, Gmail included.} other {# checks a minute, Gmail included.}}"
+msgstr "Todos os servidores de e-mail juntos recebem no máximo {laneChecks, plural, one {# verificação por minuto, Gmail incluído.} other {# verificações por minuto, Gmail incluído.}}"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:590
+msgid "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
+msgstr "Todos os provedores juntos, Gmail incluído. A página web da Microsoft tem seu próprio ritmo. De 1 a 4"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:588
+msgid "Checks a minute in all"
+msgstr "Verificações por minuto no total"
+
+#: src/components/settings/EmailValidationTable.tsx:167
+#: src/components/settings/EmailValidationTable.tsx:428
+msgid "Checks / min"
+msgstr "Verificações / min"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:451
+msgid "Checks between two tests with an invented address"
+msgstr "Verificações entre dois testes com um endereço inventado"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:275
+#: src/components/integrations/MicrosoftMailServer.tsx:127
+msgid "Enter a whole number from {min} to {max}"
+msgstr "Digite um número inteiro de {min} a {max}"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:408
+msgid "First rest, in hours"
+msgstr "Primeira pausa, em horas"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:430
+msgid "For a person whose first check got no answer."
+msgstr "Para uma pessoa cuja primeira verificação ficou sem resposta."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:493
+msgid "Ask a person again after a \"no such mailbox\", in hours"
+msgstr "Consultar uma pessoa de novo após um \"a caixa de correio não existe\", em horas"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:494
+msgid "Nobody is left out after one such answer. They are asked once more after this time."
+msgstr "Ninguém fica de fora após uma única resposta assim. Elas são consultadas mais uma vez depois deste tempo."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:474
+msgid "Leave them out"
+msgstr "Deixá-las de fora"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:419
+msgid "Longest rest, in hours"
+msgstr "Pausa mais longa, em horas"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:275
+msgid "own rest and test settings"
+msgstr "pausas e testes próprios"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:463
+msgid "People refused twice while Microsoft's answers were in doubt"
+msgstr "Pessoas recusadas duas vezes enquanto as respostas da Microsoft estavam em dúvida"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:440
+msgid "Rest after this many refusals in a row"
+msgstr "Pausa depois desta quantidade de recusas seguidas"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:429
+msgid "Second try after, in hours"
+msgstr "Segunda tentativa depois de, em horas"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:452
+msgid "Shows that Microsoft still answers honestly."
+msgstr "Mostra que a Microsoft ainda responde com honestidade."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:481
+msgid "Some of these addresses may bounce."
+msgstr "Alguns desses endereços podem ser rejeitados."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:441
+msgid "They count for nobody: so many in a row usually means Microsoft refuses us, not that the people are gone."
+msgstr "Elas não contam para ninguém: tantas seguidas costumam significar que a Microsoft nos recusa, não que as pessoas tenham sumido."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:404
+msgid "When Microsoft stops answering"
+msgstr "Quando a Microsoft para de responder"
 
 #: src/components/contacts/EmailCheck.tsx
 msgid "Suppression lifted."

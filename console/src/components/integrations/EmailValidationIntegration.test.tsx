@@ -1,6 +1,6 @@
 import type React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { message } from 'antd'
 import { i18n } from '@lingui/core'
@@ -146,7 +146,8 @@ describe('EmailValidationIntegration — a new integration', () => {
     expect(field('Cloudflare Access client id')).toHaveValue('')
     expect(field('Cloudflare Access client secret')).toHaveValue('')
     expect(screen.getByRole('switch', { name: 'Enabled' })).toBeChecked()
-    expect(field('Pace per minute')).toHaveDisplayValue('4')
+    expect(field('Checks a minute in all')).toHaveDisplayValue('4')
+    expect(screen.queryByLabelText('Pace per minute')).not.toBeInTheDocument()
     expect(field('Daily cap')).toHaveDisplayValue('5000')
     expect(field('Retry delay for unknown results, in minutes')).toHaveDisplayValue('30')
     expect(screen.getByRole('switch', { name: 'Typo suggestions' })).toBeChecked()
@@ -193,6 +194,17 @@ describe('EmailValidationIntegration — a new integration', () => {
     })
   })
 
+  it('sends the checks a minute in all only when it was changed, and the pace 4 that is no field any more', async () => {
+    const { user, onSave, submit } = renderForm()
+
+    await typeInto(user, 'Endpoint URL', ENDPOINT)
+    await typeInto(user, 'Checks a minute in all', '3')
+    await submit()
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(onSave)).toMatchObject({ mail_lane_per_minute: 3, pace_per_minute: 4 })
+  })
+
   it('sends no credentials when the endpoint is not behind Cloudflare Access', async () => {
     const { user, onSave, submit } = renderForm()
 
@@ -212,7 +224,7 @@ describe('EmailValidationIntegration — a new integration', () => {
     await user.click(screen.getByRole('switch', { name: 'Enabled' }))
     await user.click(screen.getByRole('switch', { name: 'Typo suggestions' }))
     await user.click(screen.getByRole('switch', { name: 'Disposable-domain check' }))
-    await typeInto(user, 'Pace per minute', '12')
+    await typeInto(user, 'Checks a minute in all', '2')
     await typeInto(user, 'Daily cap', '0')
     await typeInto(user, 'Retry delay for unknown results, in minutes', '90')
     await submit()
@@ -220,7 +232,8 @@ describe('EmailValidationIntegration — a new integration', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
     expect(savedSettings(onSave)).toMatchObject({
       enabled: false,
-      pace_per_minute: 12,
+      mail_lane_per_minute: 2,
+      pace_per_minute: 4,
       daily_cap: 0,
       unknown_retry_minutes: 90,
       typo_suggestions: false,
@@ -232,13 +245,15 @@ describe('EmailValidationIntegration — a new integration', () => {
     const { user, onSave, submit } = renderForm()
 
     await typeInto(user, 'Endpoint URL', ENDPOINT)
-    await typeInto(user, 'Pace per minute', '500')
+    await typeInto(user, 'Checks a minute in all', '500')
     await typeInto(user, 'Retry delay for unknown results, in minutes', '5')
     await user.tab()
     await submit()
 
+    // Left alone it is the default 4: nothing to send for it.
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    expect(savedSettings(onSave)).toMatchObject({ pace_per_minute: 60, unknown_retry_minutes: 30 })
+    expect(savedSettings(onSave)).toMatchObject({ unknown_retry_minutes: 30 })
+    expect(savedSettings(onSave)).not.toHaveProperty('mail_lane_per_minute')
   })
 
   it('needs an endpoint and sends nothing without one', async () => {
@@ -293,7 +308,8 @@ describe('EmailValidationIntegration — editing', () => {
     expect(field('Endpoint URL')).toHaveValue(ENDPOINT)
     expect(field('Cloudflare Access client id')).toHaveValue('cf-client-1')
     expect(screen.getByRole('switch', { name: 'Enabled' })).toBeChecked()
-    expect(field('Pace per minute')).toHaveDisplayValue('6')
+    expect(screen.queryByLabelText('Pace per minute')).not.toBeInTheDocument()
+    expect(field('Checks a minute in all')).toHaveDisplayValue('4')
     expect(field('Daily cap')).toHaveDisplayValue('0')
     expect(field('Retry delay for unknown results, in minutes')).toHaveDisplayValue('60')
     expect(screen.getByRole('switch', { name: 'Typo suggestions' })).not.toBeChecked()
@@ -306,6 +322,53 @@ describe('EmailValidationIntegration — editing', () => {
     expect(screen.getByText('Leave blank to keep the stored secret')).toBeInTheDocument()
   })
 
+  it('sends enabled: false when the stored switch is on and it is switched off, and true for the way back', async () => {
+    const off = renderForm({ integration: storedIntegration() })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    await off.user.click(screen.getByRole('switch', { name: 'Enabled' }))
+    await off.submit()
+    await waitFor(() => expect(off.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(off.onSave)).toHaveProperty('enabled', false)
+    cleanup()
+
+    const back = renderForm({ integration: storedIntegration({ enabled: false }) })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    await back.user.click(screen.getByRole('switch', { name: 'Enabled' }))
+    await back.submit()
+    await waitFor(() => expect(back.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(back.onSave)).toHaveProperty('enabled', true)
+  })
+
+  it('does not send enabled when a number is changed, whatever the stored switch is: another owner may have changed it meanwhile', async () => {
+    for (const enabled of [true, false]) {
+      const { user, onSave, submit } = renderForm({ integration: storedIntegration({ enabled }) })
+      await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+      await typeInto(user, 'Daily cap', '700')
+      await submit()
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+      expect(savedSettings(onSave)).toMatchObject({ daily_cap: 700 })
+      expect(savedSettings(onSave)).not.toHaveProperty('enabled')
+      cleanup()
+    }
+  })
+
+  it('reads a missing switch as on: shown on, and a save sends nothing for it, while switching it off sends false', async () => {
+    const stored = renderForm({ integration: storedIntegration({ enabled: undefined }) })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toBeChecked()
+    await stored.submit()
+    await waitFor(() => expect(stored.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(stored.onSave)).not.toHaveProperty('enabled')
+    cleanup()
+
+    const off = renderForm({ integration: storedIntegration({ enabled: undefined }) })
+    await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
+    await off.user.click(screen.getByRole('switch', { name: 'Enabled' }))
+    await off.submit()
+    await waitFor(() => expect(off.onSave).toHaveBeenCalledTimes(1))
+    expect(savedSettings(off.onSave)).toHaveProperty('enabled', false)
+  })
+
   it('shows a disabled integration as disabled', async () => {
     renderForm({ integration: storedIntegration({ enabled: false }) })
 
@@ -313,11 +376,11 @@ describe('EmailValidationIntegration — editing', () => {
     expect(screen.getByRole('switch', { name: 'Enabled' })).not.toBeChecked()
   })
 
-  it('shows the pace and the delay in force when the server stored the defaults as zero', async () => {
-    renderForm({ integration: storedIntegration({ pace_per_minute: 0, unknown_retry_minutes: 0 }) })
+  it('shows the checks a minute and the delay in force when the server stored the defaults as zero', async () => {
+    renderForm({ integration: storedIntegration({ mail_lane_per_minute: 0, unknown_retry_minutes: 0 }) })
 
     await waitFor(() => expect(field('Integration Name')).toHaveValue('Probe'))
-    expect(field('Pace per minute')).toHaveDisplayValue('4')
+    expect(field('Checks a minute in all')).toHaveDisplayValue('4')
     expect(field('Retry delay for unknown results, in minutes')).toHaveDisplayValue('30')
   })
 
@@ -345,11 +408,13 @@ describe('EmailValidationIntegration — editing', () => {
     const settings = savedSettings(onSave)
     expect(settings).not.toHaveProperty('access_client_secret')
     expect(settings).not.toHaveProperty('encrypted_access_client_secret')
+    // Opened and saved: no switch of the checker and no mail server part goes with it.
+    expect(settings).not.toHaveProperty('enabled')
+    expect(settings).not.toHaveProperty('microsoft_mail_server')
     expect(settings).toEqual({
       provider: 'reacher',
       endpoint_url: ENDPOINT,
       access_client_id: 'cf-client-1',
-      enabled: true,
       pace_per_minute: 6,
       daily_cap: 0,
       unknown_retry_minutes: 60,

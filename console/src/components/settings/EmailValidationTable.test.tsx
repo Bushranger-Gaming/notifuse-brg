@@ -32,7 +32,9 @@ const validationIntegration = (patch: Partial<Integration> = {}): Integration =>
       endpoint_url: 'https://validator-api.example.com',
       access_client_id: 'cf-client-1',
       enabled: true,
+      // The old pace limits nothing any more: no text may show it.
       pace_per_minute: 6,
+      mail_lane_per_minute: 2,
       daily_cap: 0,
       unknown_retry_minutes: 60
     },
@@ -108,24 +110,42 @@ beforeEach(() => {
 })
 
 describe('EmailValidationTable — the row', () => {
-  it('shows the name over the endpoint host, with the pace and the cap', async () => {
+  /** The text of the cell under the column with this header, in the one row of the table. */
+  const cellUnder = (header: string) => {
+    const table = screen.getByRole('table')
+    const heads = within(table).getAllByRole('columnheader')
+    const index = heads.findIndex((head) => head.textContent === header)
+    expect(index).toBeGreaterThanOrEqual(0)
+    return within(table).getAllByRole('row')[1].querySelectorAll('td')[index].textContent
+  }
+  const cardFact = (card: HTMLElement, label: string) =>
+    within(card).getByText(label).nextElementSibling?.textContent
+
+  const withSettings = (patch: Record<string, unknown>) => {
+    const settings = validationIntegration().email_validation_settings!
+    return [validationIntegration({ email_validation_settings: { ...settings, ...patch } })]
+  }
+
+  it('shows the name over the endpoint host, with the checks a minute and the cap', async () => {
     renderTable()
 
     expect(await screen.findByText('Probe')).toBeInTheDocument()
     expect(screen.getByText('validator-api.example.com')).toBeInTheDocument()
-    expect(screen.getByText('6')).toBeInTheDocument()
+    expect(cellUnder('Checks / min')).toBe('2')
+    expect(screen.queryByText('Pace / min')).not.toBeInTheDocument()
+    expect(screen.queryByText('6')).not.toBeInTheDocument()
     expect(screen.getByText('No daily cap')).toBeInTheDocument()
     expect(screen.getByText('Configured')).toBeInTheDocument()
     expect(screen.getByText('Not tested yet')).toBeInTheDocument()
   })
 
-  it('reads a pace of 0 as the default, 4', async () => {
-    const settings = validationIntegration().email_validation_settings!
-    renderTable({
-      integrations: [validationIntegration({ email_validation_settings: { ...settings, pace_per_minute: 0 } })]
-    })
-
-    expect(await screen.findByText('4')).toBeInTheDocument()
+  it('reads a number that is missing, 0 or out of range as the default, 4, whatever the old pace is', async () => {
+    for (const lane of [undefined, 0, 60]) {
+      const { unmount } = renderTable({ integrations: withSettings({ mail_lane_per_minute: lane, pace_per_minute: 6 }) })
+      await screen.findByText('Probe')
+      expect(cellUnder('Checks / min')).toBe('4')
+      unmount()
+    }
   })
 
   it('shows the daily cap when there is one, and Not configured without a token', async () => {
@@ -151,6 +171,21 @@ describe('EmailValidationTable — the row', () => {
     expect(within(card).getByText('Probe')).toBeInTheDocument()
     expect(within(card).getByText('validator-api.example.com')).toBeInTheDocument()
     expect(within(card).getByText('No daily cap')).toBeInTheDocument()
+  })
+
+  it('says the checks a minute on the card, 4 for none or a wrong one, and never the old pace', async () => {
+    const { unmount } = renderTable({ narrow: true })
+    const card = await screen.findByTestId('email-validation-card')
+    expect(cardFact(card, 'Checks / min')).toBe('2')
+    expect(within(card).queryByText('Pace / min')).not.toBeInTheDocument()
+    expect(within(card).queryByText('6')).not.toBeInTheDocument()
+    unmount()
+
+    for (const lane of [undefined, 60]) {
+      const view = renderTable({ narrow: true, integrations: withSettings({ mail_lane_per_minute: lane, pace_per_minute: 6 }) })
+      expect(cardFact(await screen.findByTestId('email-validation-card'), 'Checks / min')).toBe('4')
+      view.unmount()
+    }
   })
 })
 

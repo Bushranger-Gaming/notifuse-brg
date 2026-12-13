@@ -26,14 +26,21 @@ import {
   type Provider
 } from './providerChoices'
 import {
-  baseChecksPerMinute,
+  laneInRange,
+  laneShown,
+  laneToSave,
   mailServerError,
   mailServersOn,
   mailServerToSave,
+  MAX_MAIL_LANE_PER_MINUTE,
+  MIN_MAIL_LANE_PER_MINUTE,
+  rangeOf,
+  readLane,
   readMailServer,
-  settleChecks,
+  settleNumber,
   type MailServerFieldError,
-  type MailServerForm
+  type MailServerForm,
+  type NumberField
 } from './mailServer'
 import { useWaitingPeople, waitingAt } from './useWaitingPeople'
 
@@ -45,12 +52,12 @@ interface EmailValidationIntegrationProps {
   formRef?: React.RefObject<{ submit: () => void } | null>
 }
 
-// What a new integration starts with. The pace and the retry delay are the server's own defaults
+// What a new integration starts with. The retry delay is the server's own default
 // (internal/domain/email_validation_integration.go), which an unset value means on the wire, so
-// the form shows the number that is in force instead of an empty box.
+// the form shows the number that is in force instead of an empty box. The pace per minute is no
+// field any more (the server limits nothing by it): the stored one goes back unchanged, 4 for a new integration.
 const DEFAULT_NAME = 'Email validation'
 const DEFAULT_PACE_PER_MINUTE = 4
-const MAX_PACE_PER_MINUTE = 60
 const DEFAULT_DAILY_CAP = 5000
 const MAX_DAILY_CAP = 1000000
 const DEFAULT_UNKNOWN_RETRY_MINUTES = 30
@@ -68,7 +75,7 @@ interface FormValues {
   access_client_id?: string
   access_client_secret?: string
   enabled?: boolean
-  pace_per_minute?: number | null
+  mail_lane_per_minute?: number | null
   daily_cap?: number | null
   unknown_retry_minutes?: number | null
   typo_suggestions?: boolean
@@ -114,6 +121,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
 }) => {
   const { t } = useLingui()
   const [form] = Form.useForm<FormValues>()
+  // The checks a minute in all, as typed: the line under Advanced says it while somebody types.
+  const mailLaneTyped = Form.useWatch('mail_lane_per_minute', form)
   const [test, setTest] = useState<TestState>({ kind: 'idle' })
   // What Microsoft and Yahoo are set to. It counts from Save, so it is the form's own and not part of the Form's values.
   const storedChoices = readChoices(integration?.email_validation_settings?.groups)
@@ -150,9 +159,10 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         access_client_id: settings.access_client_id || '',
         // The server never returns the secret, so the box starts empty and blank means keep.
         access_client_secret: '',
-        enabled: settings.enabled,
-        // Zero on the wire means "the default", which is the number in force.
-        pace_per_minute: settings.pace_per_minute || DEFAULT_PACE_PER_MINUTE,
+        // Missing reads as on, like everywhere else.
+        enabled: settings.enabled !== false,
+        // Missing, zero or out of range on the wire means "the default", which is the number in force.
+        mail_lane_per_minute: readLane(settings.mail_lane_per_minute),
         // Zero is a real choice here (only the pace limits), so it is shown as it is.
         daily_cap: settings.daily_cap ?? 0,
         unknown_retry_minutes: settings.unknown_retry_minutes || DEFAULT_UNKNOWN_RETRY_MINUTES,
@@ -167,7 +177,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         access_client_id: '',
         access_client_secret: '',
         enabled: true,
-        pace_per_minute: DEFAULT_PACE_PER_MINUTE,
+        mail_lane_per_minute: readLane(undefined),
         daily_cap: DEFAULT_DAILY_CAP,
         unknown_retry_minutes: DEFAULT_UNKNOWN_RETRY_MINUTES,
         typo_suggestions: true,
@@ -203,6 +213,10 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const groups = groupsToSave(stored?.groups, picked, mailServersOn(mailServer) === 2 ? null : paceMinutes)
       // The mail server part is shown only while Microsoft is on Check; with Pause or Off what was changed is not sent.
       const microsoftMailServer = picked.microsoft === 'check' ? mailServerToSave(stored?.microsoft_mail_server, mailServer) : undefined
+      // Only when it differs from the number in force: opening and saving a form sends nothing of it.
+      const mailLane = laneToSave(stored?.mail_lane_per_minute, values.mail_lane_per_minute)
+      const enabled = values.enabled ?? true
+      const enabledChanged = !integration || enabled !== (stored?.enabled !== false)
 
       const settings: EmailValidationSettings = {
         ...(stored?.provider ? { provider: stored.provider } : {}),
@@ -211,15 +225,18 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         // Only when typed. A blank secret on update is how the server is told to keep the stored
         // one, and the console has nothing else to send in its place.
         ...(secret ? { access_client_secret: secret } : {}),
-        enabled: values.enabled ?? true,
-        pace_per_minute: values.pace_per_minute ?? DEFAULT_PACE_PER_MINUTE,
+        // On an update only when it differs from the stored switch (a missing one reads as on): the server keeps what a
+        // save leaves out, so another owner's switch is not put back. A new integration always sends it.
+        ...(enabledChanged ? { enabled } : {}),
+        pace_per_minute: stored?.pace_per_minute ?? DEFAULT_PACE_PER_MINUTE,
         daily_cap: values.daily_cap ?? DEFAULT_DAILY_CAP,
         unknown_retry_minutes: values.unknown_retry_minutes ?? DEFAULT_UNKNOWN_RETRY_MINUTES,
         typo_suggestions: values.typo_suggestions ?? true,
         disposable_check: values.disposable_check ?? true,
         // Only the providers whose choice changed: the server keeps everything a save does not name.
         ...(groups ? { groups } : {}),
-        // Whole, and only when something in it changed: the server keeps what a save leaves out.
+        ...(mailLane !== undefined ? { mail_lane_per_minute: mailLane } : {}),
+        // Only what changed in it (see mailServerToSave): the server keeps what a save leaves out.
         ...(microsoftMailServer ? { microsoft_mail_server: microsoftMailServer } : {})
       }
 
@@ -250,18 +267,18 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       message.error(t`Only workspace owners can modify integrations`)
       return
     }
-    // A number that is not a whole number from 1 to 4, or a text outside 10 to 200 characters (empty allowed), stops
-    // the save: the field under it says why, and the same words are said once more. The part is only refused while it
-    // is shown (Check chosen). What was refused can sit under a closed Advanced: the part opens it on the wrong field.
+    // A number outside its range, or a text outside 10 to 200 characters (empty allowed), stops the save: the field
+    // under it says why, and the same words are said once more. The part is only refused while it is shown (Check
+    // chosen). What was refused can sit under a closed Advanced: the part opens it on the first wrong field.
     if (choices.microsoft === 'check') {
       const error = mailServerError(mailServer, storedMailServer)
-      if (error === 'checks') {
-        message.error(t`Enter a whole number from 1 to 4`)
-        setMailServerRefusal((current) => ({ n: (current?.n ?? 0) + 1, field: error }))
-        return
-      }
-      if (error === 'text') {
-        message.error(t`Enter 10 to 200 characters, or leave it empty`)
+      if (error !== null) {
+        if (error === 'checks') message.error(t`Enter a whole number from 1 to 4`)
+        else if (error === 'text') message.error(t`Enter 10 to 200 characters, or leave it empty`)
+        else {
+          const { min, max } = rangeOf(error, mailServer, storedMailServer)
+          message.error(t`Enter a whole number from ${min} to ${max}`)
+        }
         setMailServerRefusal((current) => ({ n: (current?.n ?? 0) + 1, field: error }))
         return
       }
@@ -303,10 +320,19 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         : Math.min(MAX_PACE_MINUTES, Math.max(MIN_PACE_MINUTES, Math.round(current * 2) / 2))
     )
 
-  // An emptied number of checks a minute goes back to the stored one (or 2) when its field is left; a typed one stays
-  // as typed, even outside 1 to 4: that is said under the field and stops Save, not corrected here.
-  const settleMailServerChecks = () =>
-    setMailServer((current) => ({ ...current, checksPerMinute: settleChecks(current.checksPerMinute, storedMailServer) }))
+  // An emptied number of the mail server part goes back to the stored one (or its default) when its field is left; a
+  // typed one stays as typed, even outside its range: that is said under the field and stops Save, not corrected here.
+  const settleMailServerNumber = (field: NumberField) =>
+    setMailServer((current) => ({ ...current, [field]: settleNumber(current[field], readMailServer(storedMailServer)[field]) }))
+
+  // An emptied field of the checks a minute in all goes back to the number the stored one reads as (4 for a new
+  // integration) when it is left, like the numbers of the mail server part.
+  const settleLane = () => {
+    const typed: unknown = form.getFieldValue('mail_lane_per_minute')
+    if (typed === null || typed === undefined || typed === '') {
+      form.setFieldValue('mail_lane_per_minute', readLane(integration?.email_validation_settings?.mail_lane_per_minute))
+    }
+  }
 
   // The providers the question names: Off newly chosen, and somebody waits or how many is not known.
   const named = newlyOff(storedChoices, choices).filter((provider) => waitingAt(waiting, provider) !== 0)
@@ -555,8 +581,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         mailServer={{
           value: mailServer,
           onChange: (patch) => setMailServer((current) => ({ ...current, ...patch })),
-          onSettleChecks: settleMailServerChecks,
-          fallbackChecks: baseChecksPerMinute(storedMailServer),
+          onSettle: settleMailServerNumber,
+          fallbackChecks: readMailServer(storedMailServer).checksPerMinute,
+          laneChecks: laneShown(mailLaneTyped, readLane(integration?.email_validation_settings?.mail_lane_per_minute)),
           stored: storedMailServer,
           refusal: mailServerRefusal
         }}
@@ -572,12 +599,27 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       ) : null}
 
       <Form.Item
-        label={t`Pace per minute`}
-        name="pace_per_minute"
-        extra={t`Probes started per minute, one at a time (1 to 60)`}
-        rules={[{ required: true, message: t`Please enter a number` }]}
+        label={t`Checks a minute in all`}
+        name="mail_lane_per_minute"
+        extra={t`All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4`}
+        rules={[
+          { required: true, message: t`Please enter a number` },
+          {
+            // Typed and sent with Enter before the field was left, nothing has kept it inside the bounds yet.
+            validator: (_rule, value?: number | null) =>
+              value == null || laneInRange(value)
+                ? Promise.resolve()
+                : Promise.reject(new Error(t`Enter a whole number from 1 to 4`))
+          }
+        ]}
       >
-        <InputNumber min={1} max={MAX_PACE_PER_MINUTE} precision={0} style={{ width: 160 }} />
+        <InputNumber
+          min={MIN_MAIL_LANE_PER_MINUTE}
+          max={MAX_MAIL_LANE_PER_MINUTE}
+          precision={0}
+          style={{ width: 160 }}
+          onBlur={settleLane}
+        />
       </Form.Item>
 
       <Form.Item

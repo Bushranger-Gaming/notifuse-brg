@@ -2,12 +2,26 @@ import { api } from './client'
 import type { EmailValidationBrake, EmailValidationLaneStop } from './emailValidationJob'
 
 /**
- * Whether Microsoft's special reply still counts as "this mailbox exists". Distrusted when an
- * invented address got the same reply; trusted again once the switches are saved off and back on.
+ * Whether Microsoft's special reply still counts as "this mailbox exists". Distrusted when an invented address got the
+ * same reply; trusted again once the switches are saved off and back on. Unconfirmed when the test with an invented address
+ * got no good answer again after the checks' rest: the reply is read as an unknown until a test is good (it ends by
+ * itself, or at once with a good test, a pause or a start by hand). `text` is the server's, written for developers.
  */
 export interface EmailValidationSpecialAnswer {
-  state: 'ok' | 'distrusted'
+  state: 'ok' | 'distrusted' | 'unconfirmed'
   since?: string
+  text?: string
+}
+
+/**
+ * How a "safe" at hotmail.com, hotmail.fr and hotmail.nl is read while the test with an invented address at hotmail.com
+ * stays bad after the checks' rest: the person passes as "accepts all", at most 50 people a day. Absent otherwise. `text` is the
+ * server's, written for developers.
+ */
+export interface EmailValidationHotmailAnswer {
+  state: 'unconfirmed'
+  since?: string
+  text?: string
 }
 
 /** The probe's verdict for an address. */
@@ -259,6 +273,8 @@ export interface EmailValidationStatusBlock {
   microsoft_mail_lane?: EmailValidationLaneStop
   /** Whether Microsoft's special reply is still trusted; an older server sends neither this nor `microsoft_mail_lane`. */
   special_answer?: EmailValidationSpecialAnswer
+  /** How a yes from hotmail.com is read; absent while it is believed. */
+  hotmail_answer?: EmailValidationHotmailAnswer
   /** The providers an owner paused in the settings. */
   paused_groups?: string[]
   /** The provider groups whose answers are not trusted for now; empty when none. */
