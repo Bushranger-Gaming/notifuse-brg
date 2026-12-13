@@ -596,9 +596,9 @@ func TestMailControl_TheProofAtTheEndOfAnImportAsksTheControlFirstWhenItIsStaleB
 			}
 			refused := refusedFile(1, 2)
 			res := b.upload("end", refused...)
-			b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-			require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
-			assert.Equal(t, 2, b.job(res.JobID).Rejected, "confirmed by the mailbox asked again")
+			// Nobody is rejected on one refusal: the mailbox asked again confirms them once, and each is a second check (ms_invalid_once).
+			b.untilOnce(res.JobID, refused, 400, 20*time.Second)
+			assert.Zero(t, b.job(res.JobID).Rejected, "confirmed once by the mailbox asked again: nobody is rejected on one refusal")
 			assert.Len(t, madeUpAsks(b), c.after, "controls asked: a stale one is asked before the mailbox")
 		})
 	}

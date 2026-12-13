@@ -73,9 +73,11 @@ func TestMailTurns_WhilePeopleAreLeftTheEndOfTheImportDoesNotRun(t *testing.T) {
 		assert.Equal(t, 1, b.probe.askedFor(file[0]), "the mailbox that passed before is not asked")
 
 		// With nobody left it is: its good answer confirms the people who waited.
-		b.run(90, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+		// Nobody is rejected on one refusal: the good answer confirms them once and each is a second check, rejected only after the
+		// second round (a confirmation of the second refusal too).
+		b.untilOnce(res.JobID, file[1:], 90, 20*time.Second)
 		assert.Equal(t, 2, b.probe.askedFor(file[0]), "asked again once nobody is left")
+		b.untilJobFinished(res.JobID)
 		for _, email := range file[1:] {
 			assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, email).State, email)
 		}
