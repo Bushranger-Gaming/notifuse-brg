@@ -69,7 +69,16 @@ test.describe('both ways in use', () => {
   for (const width of [1440, 390]) {
     test(`two rows with the server's own people at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1200 })
-      await expect.poll(async () => Object.keys((await etaOf(both))?.microsoft_lanes ?? {}).sort(), { timeout: 60_000 }).toEqual(['ms_mail', 'web'])
+      await expect.poll(async () => (await etaOf(both))?.microsoft_by_lane, { timeout: 60_000 }).toEqual({ ms_mail: 9, web: 5 })
+      if (!(await etaOf(both))!.microsoft_lanes) {
+        // A server that tells only the people of each way: one row with all of them, and no pace that fits only one way.
+        await openConsole(page, token, `/console/workspace/${WORKSPACE}/contacts/import/jobs/${both}`)
+        await expect(page.getByText('By mail provider')).toBeVisible()
+        await expect(page.getByText('Microsoft, at its mail server', { exact: true })).toHaveCount(0)
+        await expect(page.getByText('1 every 3 minutes')).toHaveCount(0)
+        await page.screenshot({ path: `test-results/live/ways-one-row-${width}.png`, fullPage: true })
+        return
+      }
       await openConsole(page, token, `/console/workspace/${WORKSPACE}/contacts/import/jobs/${both}`)
       await expect(page.getByText('Microsoft, at its mail server', { exact: true })).toBeVisible()
       await expect(page.getByText('Microsoft, through its web page', { exact: true })).toBeVisible()
@@ -82,7 +91,7 @@ test.describe('both ways in use', () => {
   }
 
   test('people of one way only are one row "Microsoft" without the other way', async ({ page }) => {
-    await expect.poll(async () => (await etaOf(mailOnly))?.microsoft_lanes?.ms_mail?.pending, { timeout: 60_000 }).toBe(7)
+    await expect.poll(async () => (await etaOf(mailOnly))?.microsoft_by_lane?.ms_mail, { timeout: 60_000 }).toBe(7)
     console.log(JSON.stringify(await etaOf(mailOnly)))
     await openConsole(page, token, `/console/workspace/${WORKSPACE}/contacts/import/jobs/${mailOnly}`)
     await expect(page.getByText('By mail provider')).toBeVisible()
