@@ -680,6 +680,35 @@ func (s *EmailValidationSettings) WebStopLimits() EmailValidationLaneLimits {
 	return limits
 }
 
+// SpecialAnswerShaped says whether the error text of a temporary error has the shape of Microsoft's special
+// answer: it holds 4.5.3 and the words of the setting, whatever the case. The text alone decides this, not the
+// domain, the switch or the control: the words of a refusal inside it do not make it one.
+func (s *EmailValidationSettings) SpecialAnswerShaped(text string) bool {
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "4.5.3") && strings.Contains(lower, strings.ToLower(s.SpecialAnswerText()))
+}
+
+// EmailValidationMailRefusalMarkers are the words in the error text of a temporary error of Microsoft's mail
+// server that say the refusal is about US (our address, our server, our speed) and not about the mailbox: a
+// 5.7.x code, "blocked", the Outlook codes S3140 and S3150, RP-00x, "rate limit". Lower case; the text is
+// compared in lower case.
+var EmailValidationMailRefusalMarkers = []string{"5.7.", "blocked", "s3140", "s3150", "rp-00", "rate limit"}
+
+// EmailValidationRefusalMarkerIn is the first of the markers the text holds ("" when none): the text is not about
+// a mailbox. The special answer's own words are for the caller to rule out first (SpecialAnswerShaped).
+func EmailValidationRefusalMarkerIn(text string) string {
+	lower := strings.ToLower(text)
+	for _, marker := range EmailValidationMailRefusalMarkers {
+		if strings.Contains(lower, marker) {
+			return marker
+		}
+	}
+	return ""
+}
+
+// EmailValidationMailStopRefused is what the status says when a refusal text stopped the mail-server lane.
+const EmailValidationMailStopRefused = "Microsoft's mail server refused our check: it is not about the mailbox"
+
 // MailStopLimits are the limits of the mail-server lane's stop: 5 of the last 30 for every Microsoft domain
 // except outlook.com and 15 of the last 30 for outlook.com, as for the browser lane's defaults. They are
 // no setting yet (the limits become settings in the second part of this work).

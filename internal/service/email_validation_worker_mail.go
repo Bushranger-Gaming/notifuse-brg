@@ -21,6 +21,41 @@ const (
 	emailValidationMailDrain = 50
 )
 
+// mailErrorText reads the text of a temporary error of Microsoft's mail server (an unknown with an error) for what it
+// says. handled is true when the answer is decided here; false leaves it to the ordinary unknown, as any other
+// unknown is.
+//
+//   - Microsoft's special answer (4.5.3 and the setting's words) is the special answer's: see mailSpecial.
+//   - A refusal text (5.7., blocked, S3140, S3150, RP-00, rate limit, not inside the special answer) is not about
+//     the mailbox: the row keeps its tries and its place, nothing about it is decided and no try is used, and the
+//     lane rests at once by the same rests as after any stop. The text is never logged or stored.
+func (w *EmailValidationWorker) mailErrorText(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group string, res reacher.Result, release func(bool)) (domain.EmailValidationDecision, bool, error) {
+	settings := vc.settings
+	if settings.SpecialAnswerShaped(res.ErrorText) {
+		return w.mailSpecial(ctx, workspaceID, vc, row, group, res, release)
+	}
+	marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText)
+	if marker == "" {
+		return domain.EmailValidationDecision{}, false, nil
+	}
+	release(false)
+	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefused)
+	if err != nil {
+		return domain.EmailValidationDecision{}, true, err
+	}
+	if stop.Stopped {
+		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("marker", marker).Error(
+			"Email validation stopped the Microsoft mail-server lane: its mail server refused a check in words that are not about the mailbox; it rests " +
+				strconv.Itoa(stop.RestHours) + " hours and goes on by itself at " + stop.RestUntil.UTC().Format(time.RFC3339))
+	}
+	return domain.EmailValidationDecision{LastError: "Microsoft's mail server refused this check; it is asked again after the lane's rest"}, true, nil
+}
+
+// mailSpecial is Microsoft's special answer on an address (see the control and the setting): not decided yet.
+func (w *EmailValidationWorker) mailSpecial(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group string, res reacher.Result, release func(bool)) (domain.EmailValidationDecision, bool, error) {
+	return domain.EmailValidationDecision{}, false, nil
+}
+
 // mailInvalid is what an "invalid" answer of the mail-server lane comes to: no reject and no try used. The row
 // waits undecided, keeping its tries and its place, marked so that nobody claims it, until a good answer of the
 // lane confirms it (mailConfirm) or 24 hours pass (releaseWaiting). The sixth "invalid" in a row without a good

@@ -476,3 +476,42 @@ func TestClient_CheckJudgesTheMethodOfTheAddressesOwnFamily(t *testing.T) {
 		assert.Equal(t, want, YahooFamily(email), email)
 	}
 }
+
+// Microsoft's mail server says why in its temporary error: the text is on the result (the real reply of 13 Dec
+// 2026, only the address masked), and the reply is still "unknown" with the probe's no-connect trouble as before.
+func TestParseResult_CarriesTheTextOfTheServersError(t *testing.T) {
+	data, err := os.ReadFile("testdata/ms-special.json")
+	require.NoError(t, err)
+	got, err := ParseResult(data, MethodSmtp)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeUnknown, got.Outcome)
+	assert.Contains(t, got.ErrorText, "4.5.3 Recipients belong to multiple regions")
+	assert.True(t, got.SMTPAttempted)
+	assert.Equal(t, ProberTroubleNoConnect, got.ProberTrouble, "unchanged: no verdict")
+
+	// The refusal of the real reply (invalid, no text at all: the makers' issue #1684) has none to carry.
+	data, err = os.ReadFile("testdata/ms-refused.json")
+	require.NoError(t, err)
+	got, err = ParseResult(data, MethodSmtp)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeInvalid, got.Outcome)
+	assert.Empty(t, got.ErrorText)
+
+	// The text as a plain string, an error without a message, null, and no error at all.
+	for name, raw := range map[string]string{
+		"a plain string": `"550 5.7.1 blocked"`, "no message": `{"type":"AsyncSmtpError"}`, "null": `null`, "none": ``,
+	} {
+		smtp := `"smtp":{"can_connect_smtp":true}`
+		if raw != "" {
+			smtp = `"smtp":{"error":` + raw + `}`
+		}
+		reply := []byte(`{"is_reachable":"unknown","mx":{"accepts_mail":true},` + smtp + `,"debug":{"smtp":{"verif_method":{"type":"Smtp"}}}}`)
+		got, err := ParseResult(reply, MethodSmtp)
+		require.NoError(t, err, name)
+		if name == "a plain string" {
+			assert.Equal(t, "550 5.7.1 blocked", got.ErrorText, name)
+		} else {
+			assert.Empty(t, got.ErrorText, name)
+		}
+	}
+}

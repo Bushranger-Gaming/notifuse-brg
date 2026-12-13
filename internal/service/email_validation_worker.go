@@ -1138,6 +1138,12 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	}
 	w.service.noteReachability(workspaceID, settings, true, "")
 
+	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeUnknown && res.ErrorText != "" {
+		// Microsoft's mail server said why in a temporary error: a refusal of us, or its special answer.
+		if d, handled, err := w.mailErrorText(ctx, workspaceID, vc, row, group, res, release); handled {
+			return d, err
+		}
+	}
 	if res.ProberTrouble != "" {
 		// The probe could not judge (its browser crashed, or it could not reach the mailbox's
 		// server): never a verdict in any group.
