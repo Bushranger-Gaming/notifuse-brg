@@ -171,7 +171,7 @@ func TestEmailQueueWorker_UncheckedFirst_TheRefreshRunsEveryFiveMinutes(t *testi
 }
 
 // The refresh goes batch by batch to the end. A batch that fails ends it, and the next try goes on from
-// there with a smaller batch; the third failure in a row is an error in the log, once, and so is the
+// there with a smaller batch, or from the first row when not even the smallest works; the third failure in a row is an error in the log, once, and so is the
 // first success after it a line.
 func TestEmailQueueWorker_UncheckedFirst_TheRefreshGoesOnWhereItFailed(t *testing.T) {
 	l := newThrottleLane(t, batchOf(10), 0)
@@ -190,8 +190,9 @@ func TestEmailQueueWorker_UncheckedFirst_TheRefreshGoesOnWhereItFailed(t *testin
 		next("id-2", 250, "", down),
 		next("id-2", 62, "", down),
 		next("id-2", 15, "", down),
-		next("id-2", 10, "id-3", nil), next("id-3", 10, "", nil),
-		next("", 1000, "", nil),
+		next("id-2", 10, "", down),
+		next("", 10, "id-1", nil), next("id-1", 10, "", nil), // not stuck behind a batch that never works
+		next("", 1000, "", down),
 	)
 	count := func(part string) int { return len(records.matching(part)) }
 
@@ -201,8 +202,10 @@ func TestEmailQueueWorker_UncheckedFirst_TheRefreshGoesOnWhereItFailed(t *testin
 		l.round(t, workspace)
 	}
 	assert.Equal(t, 1, count("three times in a row"), "the third failure is the alert")
-	l.clock.Advance(time.Minute + time.Second)
-	l.round(t, workspace)
+	for i := 0; i < 2; i++ {
+		l.clock.Advance(time.Minute + time.Second)
+		l.round(t, workspace)
+	}
 	assert.Equal(t, 1, count("three times in a row"), "said once, not every minute")
 	assert.Equal(t, 0, count("are refreshed again"))
 	l.clock.Advance(time.Minute + time.Second)

@@ -1711,7 +1711,7 @@ type uncheckedRefreshState struct {
 	running bool
 	after   string // the id the next batch goes on from, "" the first
 	batch   int
-	failed  int // in a row
+	failed  int // in a row, with no batch done in between
 }
 
 // SetUncheckedFirstStore injects what the worker refreshes and reads the mark of the unchecked
@@ -1764,14 +1764,24 @@ func (w *EmailQueueWorker) runUncheckedRefresh(ctx context.Context, workspaceID 
 		if err != nil {
 			break
 		}
-		state.after = last
+		if state.failed >= uncheckedRefreshAlertAfter {
+			w.logger.WithFields(map[string]interface{}{
+				"event":        "unchecked_refresh_back",
+				"workspace_id": workspaceID,
+			}).Info("The marks of first emails to people without a good check are refreshed again")
+		}
+		state.after, state.failed = last, 0
 		if last == "" {
+			state.batch = uncheckedRefreshBatch
 			break
 		}
 	}
 
 	if err != nil && ctx.Err() == nil {
 		state.failed++
+		if state.batch == uncheckedRefreshMinBatch {
+			state.after = "" // not even the smallest batch gets past here: the others are not left waiting for it
+		}
 		state.batch = max(state.batch/4, uncheckedRefreshMinBatch)
 		log := w.logger.WithFields(map[string]interface{}{
 			"event":           "unchecked_refresh_failed",
@@ -1780,18 +1790,10 @@ func (w *EmailQueueWorker) runUncheckedRefresh(ctx context.Context, workspaceID 
 			"error":           err.Error(),
 		})
 		if state.failed == uncheckedRefreshAlertAfter {
-			log.Error("The marks of first emails to people without a good check have failed to refresh three times in a row: people checked since then are still held; tried again every minute")
+			log.Error("The marks of first emails to people without a good check have failed to refresh three times in a row without getting on: people checked since then are still held; tried again every minute")
 		} else {
 			log.Warn("Failed to refresh the marks of the first emails to people without a good check; tried again in a minute")
 		}
-	} else if err == nil && ctx.Err() == nil {
-		if state.failed >= uncheckedRefreshAlertAfter {
-			w.logger.WithFields(map[string]interface{}{
-				"event":        "unchecked_refresh_back",
-				"workspace_id": workspaceID,
-			}).Info("The marks of first emails to people without a good check are refreshed again")
-		}
-		state.failed, state.batch = 0, uncheckedRefreshBatch
 	}
 
 	w.uncheckedMu.Lock()
