@@ -126,6 +126,11 @@ type SenderDomain struct {
 	// the domain, counted once across every integration it sends from; a slowdown still
 	// applies on top. Domains that are not warming are not held to it.
 	ProviderShares map[DestinationGroup]int `json:"provider_shares,omitempty"`
+	// UncheckedSharePct is the domain's own share of its day for first emails to people
+	// without a good mailbox check, 0 to 100 percent: sender_domains.unchecked_share_pct.
+	// NULL (nil) is the default, UncheckedFirstSharePctDefault. It holds every sender domain,
+	// warming or not, and is one number across every integration the domain sends from.
+	UncheckedSharePct *int `json:"unchecked_share_pct"`
 	// WarmupDay is which day of the ramp the domain is on, from 1.
 	WarmupDay *int `json:"warmup_day,omitempty"`
 	// WarmupStatus is one of SenderWarmupStatuses.
@@ -288,6 +293,44 @@ type SenderProviderLimit struct {
 	Sent24h *int `json:"sent_24h"`
 }
 
+// DomainSends is what a sender domain sent from a moment on, oldest first, as the throttle
+// seeds its counters from it after a restart: the sends by the destination group their
+// recipient belongs to, and, counted again, the ones that were first emails to people without
+// a good check (the unchecked share's class). Every message is in one group, and in the
+// unchecked list too when it was one of those.
+type DomainSends struct {
+	ByGroup        map[DestinationGroup][]time.Time
+	UncheckedFirst []time.Time
+}
+
+// UncheckedShareCounts are the numbers of one sender domain the page's unchecked share reads.
+type UncheckedShareCounts struct {
+	// Sent24h is every message of the queue the domain sent in the window.
+	Sent24h int
+	// Unchecked24h is how many of them were first emails to people without a good check.
+	Unchecked24h int
+	// Waiting is how many waiting emails of the domain carry the mark.
+	Waiting int
+}
+
+// SenderUncheckedShare is a domain's share of its day for first emails to people without a good
+// check, as the Sender domains page reads it.
+type SenderUncheckedShare struct {
+	// SharePct is the share in percent: the domain's own, or the default.
+	SharePct int `json:"share_pct"`
+	// Source is UncheckedShareSourceDomain or UncheckedShareSourceDefault.
+	Source string `json:"source"`
+	// DayLimit is floor(share of the domain's day), at least 1 unless the share is 0. The day of a
+	// domain with a daily limit is its cap of today; the day of one without is what it sent in
+	// the last 24 hours.
+	DayLimit int `json:"day_limit"`
+	// Sent24h is how many first emails to people without a good check the domain sent in the
+	// last 24 hours.
+	Sent24h int `json:"sent_24h"`
+	// Waiting is how many waiting emails of the domain carry the mark.
+	Waiting int `json:"waiting"`
+}
+
 // SenderDomainUse names one place a domain is sent from: the integration and the sender
 // addresses of it that sit on the domain.
 type SenderDomainUse struct {
@@ -360,6 +403,9 @@ type SenderDomainView struct {
 	// on its day, in the order of DestinationGroups; a group with no limit (a share of 100, or
 	// none the domain or its integrations name) is left out. Empty for every other domain.
 	ProviderLimits []SenderProviderLimit `json:"provider_limits"`
+	// UncheckedShare is the domain's share of first emails to people without a good check:
+	// answered for every domain, warming or not. Nil when the counts could not be read.
+	UncheckedShare *SenderUncheckedShare `json:"unchecked_share,omitempty"`
 	// NightPause is this domain's own night pause setting as every answer carries it
 	// (mode, from, to; "follow" when the domain has no row of its own); nil means the
 	// answer cannot read the table.
@@ -506,6 +552,41 @@ func (s *SettableProviderShares) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// SettableUncheckedSharePct is the unchecked_share_pct field of senderDomains.update: a field
+// the body leaves out changes nothing, null goes back to the default share, a number from 0 to
+// 100 is the domain's own. Only its UnmarshalJSON can tell the three apart.
+type SettableUncheckedSharePct struct {
+	// Named says the field was in the request at all.
+	Named bool
+	// Pct is the number named: nil for null.
+	Pct *int
+}
+
+// UnmarshalJSON reads the field as the request carries it.
+func (s *SettableUncheckedSharePct) UnmarshalJSON(data []byte) error {
+	s.Named = true
+	if string(data) == "null" {
+		s.Pct = nil
+		return nil
+	}
+	var pct int
+	if err := json.Unmarshal(data, &pct); err != nil {
+		return fmt.Errorf("unchecked_share_pct must be a whole number from 0 to 100 or null")
+	}
+	s.Pct = &pct
+	return nil
+}
+
+// UncheckedShare is the share of the sender domain's day for first emails to people without a
+// good check: the domain's own percent, or the default. The source says which. A domain with
+// no record (nil) has the default.
+func (r *SenderDomain) UncheckedShare() (pct int, source string) {
+	if r == nil || r.UncheckedSharePct == nil {
+		return UncheckedFirstSharePctDefault, UncheckedShareSourceDefault
+	}
+	return *r.UncheckedSharePct, UncheckedShareSourceDomain
+}
+
 // UpdateSenderDomainRequest writes one sender domain's editable fields. A field left out
 // is left as it is; the blocklist fields and vendor_info are written only by an API key
 // (the blocklist check and the sync), never from the console.
@@ -536,9 +617,13 @@ type UpdateSenderDomainRequest struct {
 	// ProviderShares writes the domain's own shares of its day per destination group
 	// (SettableProviderShares): left out, nothing changes; null or an empty object,
 	// back to the integration's own ratio for every group; an object, the shares named.
-	ProviderShares         SettableProviderShares `json:"provider_shares,omitempty"`
-	BounceStopEnabled      *bool                  `json:"bounce_stop_enabled,omitempty"`
-	BounceStopThresholdPct *float64               `json:"bounce_stop_threshold_pct,omitempty"`
+	ProviderShares SettableProviderShares `json:"provider_shares,omitempty"`
+	// UncheckedSharePct writes the domain's own share of its day for first emails to people
+	// without a good check (SettableUncheckedSharePct): left out, nothing changes; null, the
+	// default share; a number from 0 to 100, the domain's own.
+	UncheckedSharePct      SettableUncheckedSharePct `json:"unchecked_share_pct,omitempty"`
+	BounceStopEnabled      *bool                     `json:"bounce_stop_enabled,omitempty"`
+	BounceStopThresholdPct *float64                  `json:"bounce_stop_threshold_pct,omitempty"`
 	// BounceStopReason says why the stop is switched off for a domain it applied to: required
 	// then (at least MinBounceStopReason characters after trimming, at most
 	// MaxSenderDomainReason), kept on the record with who and when;
@@ -653,6 +738,9 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 			}
 		}
 	}
+	if r.UncheckedSharePct.Named && r.UncheckedSharePct.Pct != nil && (*r.UncheckedSharePct.Pct < 0 || *r.UncheckedSharePct.Pct > 100) {
+		return fmt.Errorf("unchecked_share_pct must be between 0 and 100")
+	}
 	if r.WarmupStatus != nil && !knownSenderWarmupStatus(*r.WarmupStatus) {
 		return fmt.Errorf("warmup_status must be one of %s", strings.Join(SenderWarmupStatuses, ", "))
 	}
@@ -723,6 +811,7 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.WarmupCap = existing.WarmupCap
 		record.FeedbackSource = existing.FeedbackSource
 		record.ProviderShares = existing.ProviderShares
+		record.UncheckedSharePct = existing.UncheckedSharePct
 		record.BounceStopEnabled = existing.BounceStopEnabled
 		record.BounceStopReason = existing.BounceStopReason
 		record.BounceStopChangedBy = existing.BounceStopChangedBy
@@ -777,6 +866,10 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		// Nil is null: back to the integration's own ratio for every group. An empty
 		// object says the same thing, and is stored as the empty object.
 		record.ProviderShares = r.ProviderShares.Shares
+	}
+	if r.UncheckedSharePct.Named {
+		// Nil is null: back to the default share.
+		record.UncheckedSharePct = r.UncheckedSharePct.Pct
 	}
 	if r.BounceStopEnabled != nil {
 		value := *r.BounceStopEnabled
@@ -1058,7 +1151,7 @@ type SenderDomainRepository interface {
 	// the domain, and a provider limit holds a share of them per group. It is what the
 	// destination throttle starts a domain's day and its pairs' days from after a
 	// restart: its history is kept in memory, and a day is longer than a process lives.
-	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]map[DestinationGroup][]time.Time, error)
+	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]DomainSends, error)
 	// SendCountsSince is SendTimesSince as counts, not rows: how many messages each of the
 	// domains given sent from the given moment on, by the same reading (the queue's messages,
 	// by the domain of the From address), one number for each domain that sent any, a COUNT
@@ -1066,6 +1159,12 @@ type SenderDomainRepository interface {
 	// needs how many and never when — a domain with a cap of 480 would otherwise cost the pick
 	// 480 rows a read.
 	SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error)
+	// UncheckedShareCounts reads, for every sender domain at once and in one query, what the
+	// unchecked share's page needs: the messages the domain sent from the given moment on, how
+	// many of them were first emails to people without a good check (message_history's
+	// channel_options.unchecked_first), and how many waiting emails carry the mark. A domain with
+	// none of the three is absent.
+	UncheckedShareCounts(ctx context.Context, workspaceID string, since time.Time) (map[string]UncheckedShareCounts, error)
 	// StatsSince returns each domain's sends from the given moment on, read from
 	// message_history by the From address of its messages.
 	StatsSince(ctx context.Context, workspaceID string, since time.Time) (map[string]SenderDomainStats, error)

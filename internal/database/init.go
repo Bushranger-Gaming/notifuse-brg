@@ -640,6 +640,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			template_id VARCHAR(36) NOT NULL,
 			payload JSONB NOT NULL,
 			` + schema.EmailQueueSenderDomainColumn + `,
+			` + schema.EmailQueueUncheckedFirstColumn + `,
 			attempts INTEGER NOT NULL DEFAULT 0,
 			max_attempts INTEGER NOT NULL DEFAULT 3,
 			last_error TEXT,
@@ -689,6 +690,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 				CONSTRAINT sender_domains_feedback_source_check
 				CHECK (feedback_source IS NULL OR feedback_source IN ('delivery_events', 'message_history')),
 			provider_shares JSONB,
+			unchecked_share_pct SMALLINT,
 			bounce_stop_enabled BOOLEAN,
 			bounce_stop_reason TEXT,
 			bounce_stop_changed_by TEXT,

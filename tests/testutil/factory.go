@@ -132,13 +132,34 @@ func (tdf *TestDataFactory) CreateContact(workspaceID string, opts ...ContactOpt
 		opt(contact)
 	}
 
-	// Use UpsertContact since that's the method available in the repository
-	_, err := tdf.contactRepo.UpsertContact(context.Background(), workspaceID, contact)
+	// Its mailbox was checked and works, as after a checked upload. Without that its first email counts in
+	// the unchecked share of the sender's domain (5% of the day), and all but one a day would wait. A test
+	// about people without a check makes them through the API or with its own SQL.
+	_, err := tdf.contactRepo.UpsertContactChecked(context.Background(), workspaceID, contact, domain.EmailCheckWrite{
+		Email: contact.Email, Status: domain.EmailCheckStatusValid, Source: "test", At: time.Now().UTC(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create contact via repository: %w", err)
 	}
 
 	return contact, nil
+}
+
+// GiveContactsGoodChecks marks every contact of the workspace as one whose mailbox was checked and works.
+// The first emails to people without a good check are a share of a sender domain's day (the unchecked
+// share, 5% by default): a test that sends several emails from one domain to contacts it made through the
+// API would otherwise wait on it (CreateContact gives the check itself). Called after the contacts are made
+// and before the emails are queued.
+func (tdf *TestDataFactory) GiveContactsGoodChecks(workspaceID string) error {
+	workspaceDB, err := tdf.workspaceRepo.GetConnection(context.Background(), workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get workspace database: %w", err)
+	}
+	if _, err := workspaceDB.ExecContext(context.Background(),
+		`UPDATE contacts SET email_check_status = 'valid', email_check_reason = NULL, email_check_source = 'test', email_check_at = NOW()`); err != nil {
+		return fmt.Errorf("failed to give the contacts a good check: %w", err)
+	}
+	return nil
 }
 
 // CreateList creates a test list using the list repository

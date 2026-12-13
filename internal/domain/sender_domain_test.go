@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -562,4 +563,75 @@ func TestUpdateSenderDomainRequestProviderShares(t *testing.T) {
 		record := req.AppliedTo(existing, now, "user-1")
 		assert.Equal(t, map[DestinationGroup]int{DestinationGroupYahoo: 60}, record.ProviderShares)
 	})
+}
+
+func TestSettableUncheckedSharePctReadsNullFromAbsent(t *testing.T) {
+	type body struct {
+		Pct SettableUncheckedSharePct `json:"unchecked_share_pct,omitempty"`
+	}
+	t.Run("left out is not named", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{}`), &one))
+		assert.False(t, one.Pct.Named)
+	})
+	t.Run("null is named, and no number: the default", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"unchecked_share_pct":null}`), &one))
+		assert.True(t, one.Pct.Named)
+		assert.Nil(t, one.Pct.Pct)
+	})
+	t.Run("0 and 100 are numbers", func(t *testing.T) {
+		for _, n := range []int{0, 100} {
+			var one body
+			require.NoError(t, json.Unmarshal([]byte(fmt.Sprintf(`{"unchecked_share_pct":%d}`, n)), &one))
+			require.NotNil(t, one.Pct.Pct)
+			assert.Equal(t, n, *one.Pct.Pct)
+		}
+	})
+	t.Run("a word is refused", func(t *testing.T) {
+		var one body
+		assert.Error(t, json.Unmarshal([]byte(`{"unchecked_share_pct":"five"}`), &one))
+	})
+}
+
+func TestUpdateSenderDomainRequest_UncheckedSharePct(t *testing.T) {
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	pct := func(n int) *int { return &n }
+	request := func(share SettableUncheckedSharePct) *UpdateSenderDomainRequest {
+		return &UpdateSenderDomainRequest{WorkspaceID: "ws", Domain: "mail.example.com", UncheckedSharePct: share}
+	}
+
+	t.Run("validation", func(t *testing.T) {
+		assert.NoError(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(0)}).Validate())
+		assert.NoError(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(100)}).Validate())
+		assert.NoError(t, request(SettableUncheckedSharePct{Named: true}).Validate(), "null")
+		assert.ErrorContains(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(101)}).Validate(), "unchecked_share_pct")
+		assert.ErrorContains(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(-1)}).Validate(), "unchecked_share_pct")
+	})
+	t.Run("left out leaves the share as it is, null goes back to the default, a number is the domain's own", func(t *testing.T) {
+		existing := &SenderDomain{Domain: "mail.example.com", DailyCap: 480, UncheckedSharePct: pct(20)}
+		kept := request(SettableUncheckedSharePct{}).AppliedTo(existing, now, "test")
+		require.NotNil(t, kept.UncheckedSharePct)
+		assert.Equal(t, 20, *kept.UncheckedSharePct)
+		cleared := request(SettableUncheckedSharePct{Named: true}).AppliedTo(existing, now, "test")
+		assert.Nil(t, cleared.UncheckedSharePct)
+		zero := request(SettableUncheckedSharePct{Named: true, Pct: pct(0)}).AppliedTo(existing, now, "test")
+		require.NotNil(t, zero.UncheckedSharePct)
+		assert.Equal(t, 0, *zero.UncheckedSharePct)
+		fresh := request(SettableUncheckedSharePct{}).AppliedTo(nil, now, "test")
+		assert.Nil(t, fresh.UncheckedSharePct)
+	})
+}
+
+func TestSenderDomain_UncheckedShare(t *testing.T) {
+	pct, source := (*SenderDomain)(nil).UncheckedShare()
+	assert.Equal(t, UncheckedFirstSharePctDefault, pct)
+	assert.Equal(t, UncheckedShareSourceDefault, source)
+	pct, source = (&SenderDomain{}).UncheckedShare()
+	assert.Equal(t, 5, pct, "the default is five percent")
+	assert.Equal(t, "default", source)
+	own := 0
+	pct, source = (&SenderDomain{UncheckedSharePct: &own}).UncheckedShare()
+	assert.Equal(t, 0, pct, "an own 0 is an own share, not the default")
+	assert.Equal(t, "domain", source)
 }

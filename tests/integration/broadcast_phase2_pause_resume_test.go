@@ -127,6 +127,9 @@ func setupPhase2WithSuite(t *testing.T, suite *testutil.IntegrationTestSuite, co
 	require.NoError(t, err)
 	resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	// People whose mailboxes were checked: the first emails to people without a good check are a share of
+	// the sender domain's day, and this broadcast sends several from one domain.
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 
 	uniqueSubject := fmt.Sprintf("Phase2 Test %s", uuid.New().String()[:8])
 	template, err := factory.CreateTemplate(workspace.ID,
@@ -1043,6 +1046,7 @@ func TestBroadcastPause_IsolatesBySourceID(t *testing.T) {
 		require.NoError(t, err)
 		resp.Body.Close()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 
 		subject := fmt.Sprintf("%s Broadcast %s", name, uuid.New().String()[:6])
 		tmpl, err := factory.CreateTemplate(workspace.ID,
