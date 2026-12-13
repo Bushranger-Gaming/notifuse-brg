@@ -379,3 +379,20 @@ func TestDeliverabilityHandler_SuppressedListCursor(t *testing.T) {
 		})
 	}
 }
+
+func TestDeliverabilityHandler_DaysOfAZone(t *testing.T) {
+	var zones []string
+	stub := &deliverabilityHTTPStub{}
+	stub.daily = func(_ context.Context, _ string, params domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
+		zones = append(zones, params.Zone())
+		return nil, nil
+	}
+	server, token := newDeliverabilityTestServer(t, stub)
+	get := func(query string) int {
+		return requestDeliverability(t, server, http.MethodGet, "/api/deliverability.dailyStats?workspace_id=ws-other&from=2026-12-01"+query, token, nil).Code
+	}
+	assert.Equal(t, http.StatusOK, get(""))
+	assert.Equal(t, http.StatusOK, get("&timezone=Australia/Brisbane"))
+	assert.Equal(t, []string{"UTC", "Australia/Brisbane"}, zones)
+	assert.Equal(t, http.StatusBadRequest, get("&timezone=Brisbane"))
+}

@@ -71,6 +71,31 @@ var recipientSideBouncePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\berr_user_unknown\b|\berr_user_inactive\b|\berr_mailbox_full\b|\berr_domain_inactive\b`),
 }
 
+// BounceAnswer is the short answer a bounce gives the rest of the system, whatever the words
+// of its text: dead (the address does not take mail: block it), full (the mailbox is full:
+// block it, as before), spam (the recipient judged the mail: no block, one try from another
+// sender domain), ours (the recipient refused us, the sender: no block, try another sender,
+// else wait), later (a deferral: nothing) or unknown (a text nobody knows: it blocks when the
+// provider says final, as before, and is counted).
+type BounceAnswer string
+
+const (
+	BounceAnswerDead    BounceAnswer = "dead"
+	BounceAnswerFull    BounceAnswer = "full"
+	BounceAnswerSpam    BounceAnswer = "spam"
+	BounceAnswerOurs    BounceAnswer = "ours"
+	BounceAnswerLater   BounceAnswer = "later"
+	BounceAnswerUnknown BounceAnswer = "unknown"
+)
+
+// bounceClassRuling is one row of the table: the answer a class gives and the behaviour it has.
+// The answer of recipient_side (dead or full) and of unknown (unknown or later) is refined from
+// the text by BounceAnswerOf; the row holds the default.
+type bounceClassRuling struct {
+	Answer    BounceAnswer
+	Behaviour BounceClassBehaviour
+}
+
 // BounceClassBehaviour is what a bounce of a class does: whether the contact is
 // suppressed, whether the email is worth one retry from another sender of its
 // pool, and whether the flow advances past it once that retry is spent (or when
@@ -85,7 +110,7 @@ type BounceClassBehaviour struct {
 	LogAsContent bool
 }
 
-// bounceClassBehaviours is the one table of what each class does. The
+// bounceClassBehaviours is the one table of what each class answers and does. The
 // sender-side classes (authentication_failed, microsoft_banned_sender,
 // sender_blocklisted, sender_domain_unresolvable) retry the email and, once that
 // one retry is spent, hold the journey for an hourly re-check; recipient_side
@@ -99,15 +124,15 @@ type BounceClassBehaviour struct {
 // the journey is never held for content. deferral_only carries no effect of its
 // own, and never reaches the delay's judgement anyway — a deferral alone sets no
 // bounced_at, which is the only place the delay classifies.
-var bounceClassBehaviours = map[string]BounceClassBehaviour{
-	"recipient_side":             {Suppress: true, Advance: true},
-	"unknown":                    {Suppress: true, Advance: true},
-	"authentication_failed":      {Retry: true},
-	"microsoft_banned_sender":    {Retry: true},
-	"sender_blocklisted":         {Retry: true},
-	"sender_domain_unresolvable": {Retry: true},
-	"content_rejected":           {Retry: true, Advance: true, LogAsContent: true},
-	"deferral_only":              {},
+var bounceClassBehaviours = map[string]bounceClassRuling{
+	"recipient_side":             {Answer: BounceAnswerDead, Behaviour: BounceClassBehaviour{Suppress: true, Advance: true}},
+	"unknown":                    {Answer: BounceAnswerUnknown, Behaviour: BounceClassBehaviour{Suppress: true, Advance: true}},
+	"authentication_failed":      {Answer: BounceAnswerOurs, Behaviour: BounceClassBehaviour{Retry: true}},
+	"microsoft_banned_sender":    {Answer: BounceAnswerOurs, Behaviour: BounceClassBehaviour{Retry: true}},
+	"sender_blocklisted":         {Answer: BounceAnswerOurs, Behaviour: BounceClassBehaviour{Retry: true}},
+	"sender_domain_unresolvable": {Answer: BounceAnswerOurs, Behaviour: BounceClassBehaviour{Retry: true}},
+	"content_rejected":           {Answer: BounceAnswerSpam, Behaviour: BounceClassBehaviour{Retry: true, Advance: true, LogAsContent: true}},
+	"deferral_only":              {Answer: BounceAnswerLater, Behaviour: BounceClassBehaviour{}},
 }
 
 // contentRejectionPatterns is the spam-content class: rejections that judged the
@@ -357,10 +382,61 @@ func classifyBounceReason(reason string) string {
 // this.
 func ClassifyBounceReason(reason string) (string, BounceClassBehaviour) {
 	class := classifyBounceReason(reason)
-	if behaviour, ok := bounceClassBehaviours[class]; ok {
-		return class, behaviour
+	if ruling, ok := bounceClassBehaviours[class]; ok {
+		return class, ruling.Behaviour
 	}
-	return class, bounceClassBehaviours["recipient_side"]
+	return class, bounceClassBehaviours["recipient_side"].Behaviour
+}
+
+// fullMailboxPattern names a full mailbox inside a recipient-side text: the quota codes (5.2.2,
+// 4.2.2), UniOne's err_mailbox_full prefix and the words quotas are worded with.
+var fullMailboxPattern = regexp.MustCompile(`(?i)\b5\.2\.2\b|\b4\.2\.2\b|\berr_mailbox_full\b|\bover quota\b|\bquota exceeded\b|\bmailbox full\b|\bmailbox is full\b|\bout of storage\b`)
+
+// deadMailboxPattern names a mailbox that is not there, inside a recipient-side text: any
+// recipient-side signal that says the address is not there. A text that carries both this and a
+// full word is dead: an address that does not exist cannot be full. "Recipient address
+// rejected" alone is left out: a quota refusal is worded with it ("Recipient address rejected:
+// Recipient mailbox quota exceeded").
+var deadMailboxPattern = regexp.MustCompile(`(?i)\b5\.1\.(?:0|1|2|6|10)\b|\b5\.2\.1\b|\b5\.4\.4\b` +
+	`|\b(?:user unknown|does not exist|no such user|mailbox unavailable|mailbox not found|not listed in|account disabled|mailbox is disabled|disabled|inactive|inactive email address|no longer on system|recipient is invalid|no such domain|no mail hosts)\b` +
+	`|\b(?:unknown recipient|recipient unknown|unknown user|user not found|recipient not found|no such recipient|no mailbox|invalid mailbox|invalid recipient|invalid address)\b` +
+	`|\berr_user_unknown\b|\berr_user_inactive\b|\berr_domain_inactive\b`)
+
+// fullAndInactivePhrase is Gmail's "out of storage space and inactive": the word inactive is
+// there, but the mailbox is full, not dead.
+var fullAndInactivePhrase = regexp.MustCompile(`(?i)\bout of storage space and inactive\b`)
+
+// laterHintPattern is what makes a text of the class unknown a deferral in the answer: the
+// sync's err_will_retry anywhere in it (the stored text starts with "softbounce unione", so the
+// class pattern anchored at the start never sees it), a 421 reply code, or a 4.7.x status.
+var laterHintPattern = regexp.MustCompile(`(?i)\berr_will_retry\b|(?:^|\s)421(?:[\s-]|$)|\b4\.7\.\d{1,3}\b`)
+
+// BounceAnswerOf gives the answer of a bounce reason alone: the answer of its class, refined for
+// two classes from the text. A recipient_side text is full when it says the mailbox is full and
+// nothing says the address is dead, else dead; an unknown text that carries err_will_retry, a 421
+// or a 4.7.x code is later. Only the answer is refined: the class and the behaviour of such a
+// text stay what ClassifyBounceReason says.
+func BounceAnswerOf(reason string) BounceAnswer {
+	class := classifyBounceReason(reason)
+	ruling, ok := bounceClassBehaviours[class]
+	if !ok {
+		return BounceAnswerUnknown
+	}
+	switch class {
+	case "recipient_side":
+		if fullMailboxPattern.MatchString(reason) {
+			deadView := fullAndInactivePhrase.ReplaceAllString(reason, " ")
+			if !deadMailboxPattern.MatchString(deadView) {
+				return BounceAnswerFull
+			}
+		}
+		return BounceAnswerDead
+	case "unknown":
+		if laterHintPattern.MatchString(reason) {
+			return BounceAnswerLater
+		}
+	}
+	return ruling.Answer
 }
 
 // retryExhaustedRe matches the SMTP enhanced status code SES emits after it
@@ -473,6 +549,8 @@ type BounceVerdict struct {
 	// player: ClassifyBounceReason of Reason.
 	Class     string
 	Behaviour BounceClassBehaviour
+	// Answer is the short answer of the same text: BounceAnswerOf of Reason.
+	Answer BounceAnswer
 }
 
 // ClassifyBounceEvent classifies one bounce event both ways: how permanent it is
@@ -485,5 +563,6 @@ func ClassifyBounceEvent(in BounceInput) BounceVerdict {
 		Reason:         reason,
 		Class:          class,
 		Behaviour:      behaviour,
+		Answer:         BounceAnswerOf(reason),
 	}
 }

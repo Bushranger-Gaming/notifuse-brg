@@ -122,7 +122,8 @@ describe('AutomationStatsDrawer', () => {
     expect(screen.getByText('Welcome email')).toBeInTheDocument()
     expect(screen.getByText('Welcome aboard')).toBeInTheDocument()
     expect(screen.getByText('Day 3 nudge')).toBeInTheDocument()
-    expect(screen.getByText('tpl-welcome')).toBeInTheDocument()
+    // The name says which email it is; its id is for developers
+    expect(screen.queryByText('tpl-welcome')).not.toBeInTheDocument()
 
     // Step rates are shares of each step's tracked emails: 40/100 = 40%, 30/60 = 50%, in the
     // same rounding as the tiles above.
@@ -198,11 +199,11 @@ describe('AutomationStatsDrawer', () => {
 
     await waitFor(() => expect(screen.getAllByText('tpl-welcome').length).toBeGreaterThan(0))
     for (const tile of ['Delivered', 'Bounced', 'Complaints']) {
-      expect(within(tileStatistic(tile)).queryByText('–')).not.toBeInTheDocument()
+      expect(within(tileStatistic(tile)).queryByText('Not reported')).not.toBeInTheDocument()
     }
   })
 
-  it("shows the no-data dash for provider-feedback tiles when no message has any feedback", async () => {
+  it("says Not reported in the provider-feedback tiles when no message has any feedback", async () => {
     state.statsResult = {
       automation_id: 'auto-1',
       stats: sum({ total_sent: 10 }),
@@ -219,7 +220,7 @@ describe('AutomationStatsDrawer', () => {
         .getAllByText(tile)
         .find((el) => el.closest('.ant-statistic')) as HTMLElement
       const statistic = label.closest('.ant-statistic') as HTMLElement
-      expect(within(statistic).getByText('–')).toBeInTheDocument()
+      expect(within(statistic).getByText('Not reported')).toBeInTheDocument()
     }
   })
 
@@ -297,15 +298,15 @@ describe('AutomationStatsDrawer', () => {
     // Tiles: feedback exists in scope (a bounce), so all three show numbers: Bounced
     // its rate (2/10), and Delivered / Complaints a real zero, not the no-data dash.
     expect(within(tileStatistic('Bounced')).getByText('20%')).toBeInTheDocument()
-    expect(within(tileStatistic('Delivered')).queryByText('–')).not.toBeInTheDocument()
-    expect(within(tileStatistic('Complaints')).queryByText('–')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Delivered')).queryByText('Not reported')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Complaints')).queryByText('Not reported')).not.toBeInTheDocument()
 
     // Per step the same rule on that step's own messages: the bounced step shows
-    // its count, the quiet one keeps the no-data dash.
+    // its count, the quiet one says it was not reported.
     const bouncedRow = screen.getByText('Welcome email').closest('tr') as HTMLElement
     const quietRow = screen.getByText('Day 3 nudge').closest('tr') as HTMLElement
     expect(within(bouncedRow).getByText('2')).toBeInTheDocument()
-    expect(within(quietRow).getByText('–')).toBeInTheDocument()
+    expect(within(quietRow).getByText('Not reported')).toBeInTheDocument()
   })
 
   it('counts every send and shows no period when opened without a range', async () => {

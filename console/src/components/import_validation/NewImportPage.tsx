@@ -6,7 +6,7 @@ import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { ArrowLeft } from 'lucide-react'
 import { useDebounce } from 'use-debounce'
-import { useAuth } from '../../contexts/AuthContext'
+import { useAuth, useWorkspacePermissions } from '../../contexts/AuthContext'
 import { contactsApi } from '../../services/api/contacts'
 import { testEmailValidationConnection } from '../../services/api/emailValidation'
 import type { EmailValidationJobRef, ExistingContactsMode } from '../../services/api/emailValidation'
@@ -22,6 +22,7 @@ import { FixedValues } from './FixedValues'
 import { FlowsPreview } from './FlowsPreview'
 import { LeftOutNotice } from './LeftOutNotice'
 import { MatchColumns } from './MatchColumns'
+import { NewListButton } from './NewListButton'
 import { ModeCards, type ImportMode } from './ModeCards'
 import { importQueryKeys, useImportJobs, useImportLists, useValidatorStatus } from './hooks'
 import { flowsForImport, startsLiveFlows, type ImportFlows } from './flows'
@@ -73,6 +74,7 @@ export function NewImportPage() {
   const openJob = useJobTarget(workspaceId)
 
   const { data: lists } = useImportLists(workspaceId)
+  const { permissions } = useWorkspacePermissions(workspaceId)
   const statusQuery = useValidatorStatus(workspaceId)
   const { data: jobs } = useImportJobs(workspaceId)
   const flowsQuery = useWorkspaceFlows(workspaceId)
@@ -615,6 +617,13 @@ export function NewImportPage() {
               maxTagCount="responsive"
               data-testid="list-select"
             />
+            {lists && permissions?.lists?.write ? (
+              <NewListButton
+                workspaceId={workspaceId}
+                lists={lists}
+                onCreated={(id) => setListIds((chosen) => [...chosen, id])}
+              />
+            ) : null}
           </section>
 
           <FlowsPreview

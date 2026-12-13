@@ -390,7 +390,14 @@ const workspaceTemplatesRoute = createRoute({
 const workspaceAnalyticsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/analytics",
-  component: AnalyticsPage,
+  // The Dashboard under a second address: a saved link still arrives there.
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/console/workspace/$workspaceId",
+      params: { workspaceId: params.workspaceId },
+      replace: true,
+    });
+  },
 });
 
 // eslint-disable-next-line react-refresh/only-export-components -- Internal redirect component
@@ -480,6 +487,15 @@ const workspaceNewSegmentRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/debug-segment",
   component: DebugSegmentPage,
+  // A developer's tool with made-up lists that saves nothing: it opens in development only.
+  beforeLoad: ({ params }) => {
+    if (import.meta.env.DEV) return;
+    throw redirect({
+      to: "/console/workspace/$workspaceId",
+      params: { workspaceId: params.workspaceId },
+      replace: true,
+    });
+  },
 });
 
 const workspaceBlogRoute = createRoute({
