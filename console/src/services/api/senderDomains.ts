@@ -167,6 +167,8 @@ export interface SenderDomainView {
   todays_cap?: number
   tomorrows_cap_if_clean?: number
   tomorrows_cap_if_bad?: number
+  /** Only while warmup_hold is on: what a clean day would have brought. tomorrows_cap_if_clean is today's limit then. */
+  tomorrows_cap_without_hold?: number
   next_growth_pct?: number
   /** The share, in percent, of today's messages that hard bounced; absent with no sends. */
   hard_bounce_rate_today?: number

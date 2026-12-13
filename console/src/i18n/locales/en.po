@@ -1034,8 +1034,19 @@ msgid "Growth of step {position}"
 msgstr "Growth of step {position}"
 
 #: src/components/settings/WarmupPanel.tsx:236
-msgid "Held by hand: the limit does not move."
-msgstr "Held by hand: the limit does not move."
+msgid "Held by hand: the limit does not grow until the hold is taken off."
+msgstr "Held by hand: the limit does not grow until the hold is taken off."
+
+#. placeholder {0}: note.limit.toLocaleString()
+#. placeholder {1}: note.grown.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
+msgstr "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
+
+#. placeholder {0}: note.bad.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "After a bad day: {0}."
+msgstr "After a bad day: {0}."
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"

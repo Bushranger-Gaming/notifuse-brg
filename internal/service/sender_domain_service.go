@@ -452,6 +452,10 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 		view.TodaysCap = view.EffectiveDailyCap()
 		view.TomorrowsCapIfClean = domain.WarmupRoundCap(view.TomorrowCapIfClean())
 		view.TomorrowsCapIfBad = domain.WarmupRoundCap(view.TomorrowCapIfBad())
+		if view.WarmupHeldByHand() {
+			grown := domain.WarmupRoundCap(view.TomorrowCapWithoutHold())
+			view.TomorrowsCapWithoutHold = &grown
+		}
 		if view.WarmupEnabled {
 			growth := view.SenderDomain.NextGrowthPct()
 			view.NextGrowthPct = &growth

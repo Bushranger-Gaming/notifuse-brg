@@ -1034,8 +1034,19 @@ msgid "Growth of step {position}"
 msgstr "ステップ {position} の増加率"
 
 #: src/components/settings/WarmupPanel.tsx:236
-msgid "Held by hand: the limit does not move."
-msgstr "手動で保留中: 上限は変わりません。"
+msgid "Held by hand: the limit does not grow until the hold is taken off."
+msgstr "手動で保留中: 保留を解除するまで上限は増えません。"
+
+#. placeholder {0}: note.limit.toLocaleString()
+#. placeholder {1}: note.grown.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
+msgstr "明日: ウォームアップが手動で保留されているため {0} のままです。保留がなければ、今日が順調なら {1} に増えます。"
+
+#. placeholder {0}: note.bad.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "After a bad day: {0}."
+msgstr "問題のあった日の後: {0}。"
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"

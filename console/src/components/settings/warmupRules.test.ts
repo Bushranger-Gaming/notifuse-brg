@@ -295,6 +295,15 @@ describe('tomorrow', () => {
     expect(tomorrowNote({ state: 'active', ...clean })).toEqual({ kind: 'both', clean: 3268, bad: 2228 })
   })
 
+  it('says that a domain held by hand stays, and what it would have grown to', () => {
+    const held = { tomorrows_cap_if_clean: 625, tomorrows_cap_if_bad: 500, tomorrows_cap_without_hold: 781 }
+    expect(tomorrowNote({ state: 'active', ...held })).toEqual({ kind: 'held_by_hand', limit: 625, grown: 781, bad: 500 })
+    // Also when yesterday was held for another reason: the hold is what decides tomorrow.
+    const history = [day('2026-12-12', 10, { outcome: '' }), day('2026-12-11', 90, { outcome: 'held' })]
+    expect(tomorrowNote({ state: 'active', ...held, history, last_reason: 'x' })?.kind).toBe('held_by_hand')
+    expect(tomorrowNote({ ...stopped, ...held })?.kind).toBe('bad_day')
+  })
+
   it('says the bad day for a domain stopped today', () => {
     expect(tomorrowNote({ ...stopped, tomorrows_cap_if_clean: 781, tomorrows_cap_if_bad: 586 })).toEqual({
       kind: 'bad_day',

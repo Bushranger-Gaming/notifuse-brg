@@ -281,7 +281,23 @@ func (r *SenderDomain) TomorrowCapIfClean() float64 {
 	if !r.WarmupEnabled {
 		return float64(r.DailyCap)
 	}
+	if r.WarmupHeldByHand() {
+		return r.WarmupLimit()
+	}
 	return WarmupGrownCap(r.WarmupLimit(), r.warmupStepsSafe(), r.WarmupDayNumber()+1)
+}
+
+// WarmupHeldByHand says somebody holds the warm-up (warmup_hold): a clean day leaves the limit where
+// it is. A bad day still cuts it.
+func (r *SenderDomain) WarmupHeldByHand() bool {
+	return r.WarmupEnabled && r.WarmupHold != nil && *r.WarmupHold
+}
+
+// TomorrowCapWithoutHold is the limit a clean, used day would have brought if nobody held the warm-up.
+func (r *SenderDomain) TomorrowCapWithoutHold() float64 {
+	free := *r
+	free.WarmupHold = nil
+	return free.TomorrowCapIfClean()
 }
 
 func (r *SenderDomain) TomorrowCapIfBad() float64 {
