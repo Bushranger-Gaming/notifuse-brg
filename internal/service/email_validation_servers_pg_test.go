@@ -4,9 +4,12 @@ package service_test
 // Real PostgreSQL, the real worker with its clock set, and one local fake checker per server over HTTP. Never a real checker, never a provider.
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"math/rand"
 	"net"
+	"runtime/pprof"
 	"slices"
 	"sort"
 	"strings"
@@ -921,4 +924,434 @@ func TestServers_R13_TwoTriesThatEndInNoAnswerRejectNobodyForInvalidAndBlockNobo
 	assert.Equal(t, 2, b.probes[1].askedFor(person)+b.probes[2].askedFor(person), "asked twice in all")
 	assert.Zero(t, b.count(`SELECT COUNT(*) FROM email_suppressions`), "not on the block list")
 	assert.Equal(t, map[string]int{domain.EmailValidationReasonNoAnswer: 1}, b.job(res.JobID).RejectReasons)
+}
+
+// T2: one server stops for refusals in a row, the others go on; its young notes are gone, theirs stand; after its rest it goes on.
+func TestServers_T2_AServerThatStopsForRefusalsLeavesTheOthersGoingAndTakesBackOnlyItsOwnNotes(t *testing.T) {
+	for _, n := range []int{2, 3} {
+		t.Run(fmt.Sprintf("%d servers", n), func(t *testing.T) {
+			b := newMailBed(t, n)
+			b.mailSettings().MicrosoftMailServer.RefusalsInARow = 3
+			stopping := n
+			// Each of the others made a note: a refusal, then a good answer of the same server.
+			var noteOf = map[int]string{}
+			for id := 1; id <= n; id++ {
+				refused := fmt.Sprintf("mmrefused%d@hotmail.com", id)
+				noteOf[id] = refused
+				job := b.upload(fmt.Sprintf("note %d", id), append([]string{refused}, mailFile("mmsafe", "hotmail.com", id*10, 3)...)...)
+				b.runOn([]int{id}, 200, 20*time.Second, func() bool { return b.facts(job.JobID, refused).Reason == domain.EmailValidationReasonMSInvalidOnce })
+				f := b.facts(job.JobID, refused)
+				require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, f.Reason, "server %d made its note\n%s", id, b.log.text())
+				require.NotNil(t, f.FirstServer)
+				require.Equal(t, id, *f.FirstServer)
+			}
+			jobOf := func(email string) string {
+				var id string
+				require.NoError(t, b.db.QueryRow(`SELECT job_id FROM email_validation_rows WHERE email = $1`, email).Scan(&id))
+				return id
+			}
+			// Server n is refused again and again: three in a row, and the mailbox that proves the lane is refused too. It stops.
+			b.answers(stopping, func(email string) string {
+				if email == domain.EmailValidationTestAddress {
+					return ""
+				}
+				return "mmrefused"
+			})
+			spell := b.upload("spell", refusedFile(100, 8)...)
+			b.runOn([]int{stopping}, 400, 20*time.Second, func() bool { return b.gateOf(stopping).Mail.Stopped })
+			require.True(t, b.gateOf(stopping).Mail.Stopped, "server %d stopped\n%s", stopping, b.log.text())
+			assert.Equal(t, domain.EmailValidationMailStopRefusalsText(3), b.gateOf(stopping).Mail.StopReason)
+			for id := 1; id < n; id++ {
+				assert.False(t, b.gateOf(id).Mail.Stopped, "a stop of server %d touches nobody else's row", stopping)
+				assert.Zero(t, b.gateOf(id).MailInvalidStreak)
+			}
+			// Its young note is gone; the others' notes stand.
+			assert.Empty(t, b.facts(jobOf(noteOf[stopping]), noteOf[stopping]).Reason, "server %d's young note is taken back by its own spell", stopping)
+			for id := 1; id < n; id++ {
+				f := b.facts(jobOf(noteOf[id]), noteOf[id])
+				assert.Equal(t, domain.EmailValidationReasonMSInvalidOnce, f.Reason, "the note of server %d stands", id)
+				assert.Equal(t, domain.EmailValidationRowRetry, f.State)
+			}
+			// The others go on: they ask the people of a new job while server n rests.
+			others := make([]int, 0, n-1)
+			for id := 1; id < n; id++ {
+				others = append(others, id)
+			}
+			more := b.upload("more", mailFile("mmsafe", "hotmail.com", 300, 6)...)
+			askedByStopped := len(b.asksOf(stopping))
+			b.runOn(others, 200, 20*time.Second, func() bool { return b.job(more.JobID).State == domain.EmailValidationJobFinished })
+			assert.Equal(t, domain.EmailValidationJobFinished, b.job(more.JobID).State, "the others went on\n%s", b.log.text())
+			b.runOn([]int{stopping}, 5, 20*time.Second, nil)
+			assert.Equal(t, askedByStopped, len(b.asksOf(stopping)), "the one that stopped asks nobody while it rests")
+			// After its rest it goes on by itself.
+			b.answers(stopping, nil)
+			b.cancelJob(spell.JobID)
+			rest := *b.gateOf(stopping).Mail.RestUntil
+			b.clock.t = rest.Add(time.Minute)
+			last := b.upload("last", mailFile("mmsafe", "hotmail.com", 400, 4)...)
+			b.runOn([]int{stopping}, 200, 20*time.Second, func() bool { return b.job(last.JobID).State == domain.EmailValidationJobFinished })
+			assert.False(t, b.gateOf(stopping).Mail.Stopped, "its rest is over: it went on by itself")
+			assert.Equal(t, domain.EmailValidationJobFinished, b.job(last.JobID).State, "and asked again\n%s", b.log.text())
+			assert.Contains(t, b.log.text(), "the rest of the Microsoft lane is over")
+		})
+	}
+}
+
+func (b *multiBed) cancelJob(id string) {
+	b.t.Helper()
+	require.NoError(b.t, b.repo.CancelJob(b.ctx, evWS, id, b.clock.Now()))
+}
+
+// ---- T9: over random sequences, nobody is rejected or blocked on one answer ---------------------------------------------------------------
+
+// scripted answers: every address has, per server, the answer its checker gives now; the answers are changed by the sequence, and every answer given is
+// recorded, so that the model can be checked against what the checkers really said.
+type scriptedAnswers struct {
+	mu     sync.Mutex
+	answer map[int]map[string]string // server -> address -> "mmrefused", "mmsafe", "mmrisky" or "mmerr"
+	given  []givenAnswer
+}
+
+type givenAnswer struct {
+	server int
+	email  string
+	as     string
+	at     time.Time
+	// real is when the checker began to answer, in real time; every checker takes scriptedDelay to answer, so two answers whose real times are
+	// closer than that were given at once.
+	real time.Time
+}
+
+// scriptedDelay is how long a fake checker takes to answer, so that a check is in flight for a moment, in real time.
+const scriptedDelay = 25 * time.Millisecond
+
+func (s *scriptedAnswers) forServer(b *multiBed, id int) func(string) string {
+	return func(email string) string {
+		if !strings.HasPrefix(email, "rnd") {
+			return ""
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		as := s.answer[id][email]
+		s.given = append(s.given, givenAnswer{server: id, email: email, as: as, at: b.clock.Now(), real: time.Now()})
+		return as
+	}
+}
+
+// atOnce is the people two servers were asked about at the same moment (in real time: a row in work is invisible to the other server).
+func (s *scriptedAnswers) atOnce() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for i, a := range s.given {
+		for _, c := range s.given[i+1:] {
+			if a.email == c.email && a.server != c.server && c.real.Sub(a.real) < scriptedDelay && a.real.Sub(c.real) < scriptedDelay {
+				out = append(out, a.email)
+			}
+		}
+	}
+	return out
+}
+
+func (s *scriptedAnswers) refusals(email string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, g := range s.given {
+		if g.email == email && g.as == "mmrefused" {
+			n++
+		}
+	}
+	return n
+}
+
+// checkRules is the model of the rules, checked after every step.
+func (b *multiBed) checkRules(t *testing.T, script *scriptedAnswers, jobs []string, seed int64, step int, what string) {
+	t.Helper()
+	where := fmt.Sprintf("seed %d, step %d (%s)", seed, step, what)
+	rows, err := b.db.Query(`SELECT email, state, reason_code, server, first_server FROM email_validation_rows`)
+	require.NoError(t, err)
+	type rowKey struct{ email, state, reason string }
+	var all []rowKey
+	for rows.Next() {
+		var email, state string
+		var reason *string
+		var server int
+		var first *int
+		require.NoError(t, rows.Scan(&email, &state, &reason, &server, &first))
+		r := ""
+		if reason != nil {
+			r = *reason
+		}
+		all = append(all, rowKey{email, state, r})
+		// Nobody is rejected on one answer: a rejection as invalid needs two refusals.
+		if state == domain.EmailValidationRowRejected && r == domain.EmailValidationReasonInvalid {
+			assert.GreaterOrEqual(t, script.refusals(email), 2, "%s: %s was rejected as invalid on fewer than two refusals", where, email)
+		}
+		// The server of a note is there while the memory of a first refusal is.
+		inFamily := r == domain.EmailValidationReasonMSInvalidOnce || r == domain.EmailValidationReasonMSInvalidWaitingAgain || r == domain.EmailValidationReasonMSInvalidConfirmedAgain
+		if first != nil {
+			assert.True(t, inFamily, "%s: %s has the server of a note (%d) and reason %q", where, email, *first, r)
+		}
+		if r == domain.EmailValidationReasonMSInvalidOnce {
+			assert.NotNil(t, first, "%s: %s has a note and no server of it", where, email)
+		}
+	}
+	require.NoError(t, rows.Close())
+	// Nobody is blocked on one answer: whoever is on the list was rejected as invalid, on two refusals.
+	sup, err := b.db.Query(`SELECT s.email FROM email_suppressions s`)
+	require.NoError(t, err)
+	for sup.Next() {
+		var email string
+		require.NoError(t, sup.Scan(&email))
+		if !strings.HasPrefix(email, "rnd") {
+			continue
+		}
+		assert.GreaterOrEqual(t, script.refusals(email), 2, "%s: %s was blocked on fewer than two refusals", where, email)
+		assert.Equal(t, 1, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE email = $1 AND state = 'rejected' AND reason_code = 'invalid'`, email), "%s: %s is blocked and was not rejected as invalid", where, email)
+	}
+	require.NoError(t, sup.Close())
+	// Whoever passed as safe may be asked as proof of the lane by two servers at once (a proof is no row's check: nothing is decided on it for the
+	// person); everybody else is asked by one server at a time.
+	for _, email := range script.atOnce() {
+		passed := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE email = $1 AND state IN ('passed', 'approved') AND result = 'safe'`, email)
+		assert.NotZero(t, passed, "%s: %s was asked by two servers at once", where, email)
+	}
+	for _, job := range jobs {
+		b.countersAddUp(job)
+	}
+}
+
+func TestServers_T9_NobodyIsRejectedOrBlockedOnOneAnswer(t *testing.T) {
+	sequences := 150
+	if testing.Short() {
+		sequences = 12
+	}
+	for seed := int64(1); seed <= int64(sequences); seed++ {
+		seed := seed
+		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+			rng := rand.New(rand.NewSource(seed))
+			b := newMailBed(t, 2)
+			rules := b.mailSettings().MicrosoftMailServer
+			rules.RefusalsInARow = 3 + rng.Intn(3)
+			script := &scriptedAnswers{answer: map[int]map[string]string{1: {}, 2: {}}}
+			for id := 1; id <= 2; id++ {
+				b.answers(id, script.forServer(b.multi(), id))
+				b.probes[id].delay = scriptedDelay
+			}
+			var jobs []string
+			answers := []string{"mmsafe", "mmsafe", "mmrefused", "mmrefused", "mmrisky", "mmerr"}
+			for step := 0; step < 14; step++ {
+				what := ""
+				switch rng.Intn(7) {
+				case 0, 1: // an upload of a few people, each with its own answers at each server
+					var people []string
+					for k := 0; k < 1+rng.Intn(4); k++ {
+						email := fmt.Sprintf("rnd%d_%d_%d@hotmail.com", seed, step, k)
+						people = append(people, email)
+						script.mu.Lock()
+						for id := 1; id <= 2; id++ {
+							script.answer[id][email] = answers[rng.Intn(len(answers))]
+						}
+						script.mu.Unlock()
+					}
+					jobs = append(jobs, b.upload(fmt.Sprintf("seq %d", step), people...).JobID)
+					what = "upload"
+				case 2, 3: // passes, by one server or both
+					which := [][]int{{1}, {2}, {1, 2}}[rng.Intn(3)]
+					for k := 0; k < 1+rng.Intn(6); k++ {
+						b.worker.ProcessWorkspaceServers(b.ctx, b.ws, which...)
+						b.clock.Advance(time.Duration(10+rng.Intn(300)) * time.Second)
+					}
+					what = fmt.Sprintf("passes of %v", which)
+				case 4: // time passes
+					b.clock.Advance(time.Duration(1+rng.Intn(30)) * time.Hour)
+					what = "time"
+				case 5: // a server is switched off or on (one stays on), or the worker restarts
+					if rng.Intn(2) == 0 {
+						id := 1 + rng.Intn(2)
+						on := rng.Intn(2) == 0
+						if on || b.mailSettings().ServerOn(3-id) {
+							b.switchServer(id, on)
+						}
+						what = "switch"
+					} else {
+						b.restart()
+						what = "restart"
+					}
+				case 6: // a server changes its mind about an address (a second answer is another answer)
+					script.mu.Lock()
+					for email := range script.answer[1] {
+						if rng.Intn(3) == 0 {
+							script.answer[1+rng.Intn(2)][email] = answers[rng.Intn(len(answers))]
+						}
+					}
+					script.mu.Unlock()
+					what = "answers change"
+				}
+				b.checkRules(t, script, jobs, seed, step, what)
+			}
+			// And on: everything is asked again for a long time, with both servers on; the rules still hold.
+			b.switchServer(1, true)
+			b.switchServer(2, true)
+			for k := 0; k < 30; k++ {
+				b.clock.Advance(7 * time.Hour)
+				b.worker.ProcessWorkspace(b.ctx, b.ws)
+				b.worker.ProcessWorkspace(b.ctx, b.ws)
+			}
+			b.checkRules(t, script, jobs, seed, 99, "the long run")
+		})
+	}
+}
+
+// multi is the bed itself (for the closures above).
+func (b *multiBed) multi() *multiBed { return b }
+
+// ---- T13: servers come and go while a job runs, and nothing is left behind -------------------------------------------------------------------------
+
+// swapSettings changes the settings the way a save does: a new copy replaces the old, so that a loop that is reading them is never half-way through a change.
+func (b *multiBed) swapSettings(change func(s *domain.EmailValidationSettings)) {
+	b.t.Helper()
+	old := b.ws.Integrations[0].EmailValidationSettings
+	c := *old
+	c.OtherServers = slices.Clone(old.OtherServers)
+	change(&c)
+	b.ws.Integrations[0].EmailValidationSettings = &c
+}
+
+// addServerLive adds a server as a save does: the next id, a fake checker of its own, and nothing else.
+func (b *multiBed) addServerLive(name string) int {
+	b.t.Helper()
+	probe := newEvProbe(b.t, b.clock.Now)
+	var id int
+	b.swapSettings(func(s *domain.EmailValidationSettings) {
+		id = max(s.LastServerID, len(s.AllServers())) + 1
+		on := true
+		s.OtherServers = append(s.OtherServers, domain.EmailValidationServer{
+			ID: id, Name: name, EndpointURL: probe.server.URL, AccessClientID: "qa.access", AccessClientSecret: "qa-secret-value",
+			ProbeIP: fmt.Sprintf("203.0.113.%d", id), Enabled: &on, ChecksPerMinute: s.MailLanePerMinuteOf(),
+		})
+		s.LastServerID = id
+	})
+	b.probes[id] = probe
+	return id
+}
+
+func (b *multiBed) removeServerLive(id int) {
+	b.t.Helper()
+	b.swapSettings(func(s *domain.EmailValidationSettings) {
+		s.OtherServers = slices.DeleteFunc(s.OtherServers, func(e domain.EmailValidationServer) bool { return e.ID == id })
+	})
+}
+
+func waitFor(t *testing.T, within time.Duration, what string, ok func() bool) time.Duration {
+	t.Helper()
+	started := time.Now()
+	for time.Since(started) < within {
+		if ok() {
+			return time.Since(started)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("not within %s: %s", within, what)
+	return 0
+}
+
+// T13: a third server is added to the settings while a job runs: it starts asking within the 10 seconds the list of workspaces is kept, with no restart;
+// then the second is taken out: its people are given back, everybody ends decided, nobody is asked twice at the same time; a server added afterwards gets a new
+// id and a fresh state. At the end the loops end with the context and no goroutine is left behind.
+func TestServers_T13_ServersComeAndGoWhileAJobRuns(t *testing.T) {
+	b := newMailBed(t, 2)
+	// Server 2 is refused whatever it asks: it stops after a few refusals in a row and the people it refused wait on it.
+	b.answers(2, func(email string) string {
+		if email == domain.EmailValidationTestAddress {
+			return ""
+		}
+		return "mmrefused"
+	})
+	for id := range b.probes {
+		b.probes[id].delay = 5 * time.Millisecond
+	}
+	b.worker.SetInterval(20 * time.Millisecond)
+	people := mailFile("mmsafe", "hotmail.com", 1, 700)
+	res := b.upload("live", people...)
+
+	// The fake clock runs fast beside the real one, so that the paces (a minute) pass while the test waits.
+	stopClock := make(chan struct{})
+	var clockDone sync.WaitGroup
+	clockDone.Add(1)
+	go func() {
+		defer clockDone.Done()
+		for {
+			select {
+			case <-stopClock:
+				return
+			case <-time.After(10 * time.Millisecond):
+				b.clock.Advance(time.Second)
+			}
+		}
+	}()
+	defer func() { close(stopClock); clockDone.Wait() }()
+
+	ctx, cancel := context.WithCancel(b.ctx)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		b.worker.Start(ctx)
+	}()
+
+	waitFor(t, 40*time.Second, "both servers ask", func() bool { return len(b.asksOf(1)) > 3 && len(b.asksOf(2)) > 3 })
+	waitFor(t, 40*time.Second, "server 2 has people who wait on it", func() bool {
+		return b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE server = 2 AND state = 'waiting' AND reason_code IS NOT NULL`) > 0
+	})
+
+	// A third server is added: it asks within the 10 seconds of the list, nobody restarts anything.
+	id3 := b.addServerLive("Checker 3")
+	require.Equal(t, 3, id3)
+	took := waitFor(t, 25*time.Second, "server 3 asks", func() bool { return len(b.asksOf(id3)) > 0 })
+	assert.LessOrEqual(t, took, 12*time.Second, "within the 10 seconds of the workspace list (and one pass)")
+
+	// The second is taken out. Its people (the refused ones that waited on its good answer) are given back, and everybody ends decided.
+	b.removeServerLive(2)
+	waitFor(t, 120*time.Second, "the job finishes", func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	job := b.job(res.JobID)
+	assert.Equal(t, len(people), job.PassedSafe, "%+v", job.Counts())
+	assert.Zero(t, job.Rejected, "nobody was rejected on a server that was taken out")
+	assert.Zero(t, b.count(`SELECT COUNT(*) FROM email_suppressions`), "nobody was blocked")
+	assert.Zero(t, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE server = 2 AND state <> 'passed'`), "everybody server 2 refused was decided by the others")
+	after2 := len(b.asksOf(2))
+	time.Sleep(300 * time.Millisecond)
+	assert.Equal(t, after2, len(b.asksOf(2)), "the server that was taken out asks nothing")
+	assert.NotEmpty(t, b.asksOf(id3))
+
+	// A server added afterwards gets a new id (2 and 3 were used) and a fresh state.
+	id4 := b.addServerLive("Checker 4")
+	assert.Equal(t, 4, id4, "an id is never used again for another server")
+	other := b.upload("more", mailFile("mmsafe", "hotmail.com", 1000, 500)...)
+	waitFor(t, 40*time.Second, "server 4 asks", func() bool { return len(b.asksOf(id4)) > 0 })
+	state4 := b.gateOf(id4)
+	assert.Nil(t, state4.BlockedAt, "a fresh state")
+	waitFor(t, 120*time.Second, "the second job finishes", func() bool { return b.job(other.JobID).State == domain.EmailValidationJobFinished })
+	b.noOneIsAskedByTwoServersAtOnce()
+
+	cancel()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Start did not return when its context ended")
+	}
+	waitFor(t, 5*time.Second, "no goroutine of the worker is left behind", func() bool { return workerGoroutines() == 0 })
+}
+
+// workerGoroutines is how many goroutines are running the worker's code (a loop, a pass of a server): none is left after Start returns.
+func workerGoroutines() int {
+	var buf bytes.Buffer
+	_ = pprof.Lookup("goroutine").WriteTo(&buf, 2)
+	n := 0
+	for _, stack := range strings.Split(buf.String(), "\n\n") {
+		if strings.Contains(stack, "service.(*EmailValidationWorker).") && !strings.Contains(stack, "testing.tRunner") {
+			n++
+		}
+	}
+	return n
 }
