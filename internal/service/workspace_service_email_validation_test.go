@@ -23,6 +23,7 @@ func newWorkspaceServiceForEmailValidation(t *testing.T) (*WorkspaceService, *mo
 	logger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(logger).AnyTimes()
 	logger.EXPECT().Error(gomock.Any()).AnyTimes()
 	logger.EXPECT().Info(gomock.Any()).AnyTimes()
+	logger.EXPECT().Warn(gomock.Any()).AnyTimes()
 	svc := NewWorkspaceService(
 		repo, mocks.NewMockUserRepository(ctrl), mocks.NewMockTaskRepository(ctrl), logger,
 		mocks.NewMockUserServiceInterface(ctrl), auth, pkgmocks.NewMockMailer(ctrl),
