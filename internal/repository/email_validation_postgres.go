@@ -1062,6 +1062,53 @@ func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int6
 	return nil
 }
 
+// checkedListResult is what a decided row of a "check a list" job says about its address, as the result stored on the
+// contact, in the words an import stores (false: the mailbox was not asked, or nothing is decided). An "invalid" in doubt and a
+// mailbox that gave no answer are no results: they say only that it was tried.
+func checkedListResult(email, stage, state, result, reason string, at time.Time) (domain.EmailCheckWrite, bool) {
+	check := domain.EmailCheckWrite{Email: domain.NormalizeEmail(email), Source: domain.EmailCheckSourceSMTPProbe, At: at}
+	if stage != domain.EmailValidationStageProbe || at.IsZero() {
+		return check, false
+	}
+	switch state {
+	case domain.EmailValidationRowPassed:
+		switch result {
+		case domain.EmailValidationResultSafe:
+			check.Status = domain.EmailCheckStatusValid
+		case domain.EmailValidationResultRisky:
+			check.Status, check.Reason = domain.EmailCheckStatusRisky, reason
+		case domain.EmailValidationResultNotChecked:
+			check.Status, check.Reason = domain.EmailCheckStatusUnchecked, reason
+		default:
+			return check, false
+		}
+	case domain.EmailValidationRowRejected:
+		if source := suppressedSourceOf(reason); source != "" {
+			check.Status, check.Reason = domain.EmailCheckStatusInvalid, source
+		} else {
+			check.Status, check.Reason = domain.EmailCheckStatusUnchecked, reason
+		}
+	default:
+		return check, false
+	}
+	return check, true
+}
+
+// storeCheckedList stores results of a "check a list" on the contacts they are about, by the rule of contacts.setEmailChecks
+// (the newer result stays; an address that is no contact is left out). It writes the result and nothing else: nobody is
+// added, blocked or taken off a list. A contact somebody else is writing at that moment is passed over, not waited for; the
+// end of the job (FinishDoneJobs) stores them all once more.
+func storeCheckedList(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheckWrite) error {
+	for start := 0; start < len(checks); start += domain.MaxEmailChecks {
+		part := checks[start:min(start+domain.MaxEmailChecks, len(checks))]
+		var updated, unknown int
+		if err := tx.QueryRowContext(ctx, setEmailChecksQuery, emailCheckArrays(part)...).Scan(&updated, &unknown); err != nil {
+			return fmt.Errorf("failed to store the results of a checked list on its contacts: %w", err)
+		}
+	}
+	return nil
+}
+
 // applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
 // roll-up by exactly what changed. It runs inside the claiming transaction.
 func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string) error {
@@ -1099,10 +1146,16 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		return err
 	}
 
+	var checkedList []domain.EmailCheckWrite
 	for _, d := range decisions {
 		row, ok := claimed[d.RowID]
 		if !ok {
 			continue
+		}
+		if row.JobKind == domain.EmailValidationJobCheck {
+			if check, ok := checkedListResult(row.Email, d.Stage, d.State, d.Result, d.ReasonCode, d.CheckedAt); ok {
+				checkedList = append(checkedList, check)
+			}
 		}
 		job := deltas[row.JobID]
 		if job == nil {
@@ -1216,6 +1269,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				rollup[rollupKey{d.Day, kind, "rejected", d.ReasonCode}]++
 			}
 		}
+	}
+
+	if err := storeCheckedList(ctx, tx, checkedList); err != nil {
+		return err
 	}
 
 	// A real answer moves its group's window, so the group's trust brake is read again from the
@@ -2417,14 +2474,70 @@ func (r *emailValidationRepository) FinishDoneJobs(ctx context.Context, workspac
 	if err != nil {
 		return 0, err
 	}
-	res, err := db.ExecContext(ctx, `
-		UPDATE email_validation_jobs SET state = 'finished', finished_at = $1, updated_at = NOW()
-		WHERE state = 'running' AND n_staged + n_waiting + n_retry + n_approved = 0 AND total > 0`, at)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `
+		UPDATE email_validation_jobs SET state = 'finished', finished_at = $1, updated_at = NOW()
+		WHERE state = 'running' AND n_staged + n_waiting + n_retry + n_approved = 0 AND total > 0 RETURNING id, kind`, at)
+	if err != nil {
+		return 0, err
+	}
+	var finished int
+	var lists []string
+	for rows.Next() {
+		var id, kind string
+		if err := rows.Scan(&id, &kind); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		finished++
+		if kind == domain.EmailValidationJobCheck {
+			lists = append(lists, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	_ = rows.Close()
+	if len(lists) > 0 {
+		checks, err := checkedListResults(ctx, tx, lists)
+		if err != nil {
+			return 0, err
+		}
+		if err := storeCheckedList(ctx, tx, checks); err != nil {
+			return 0, err
+		}
+	}
+	return finished, tx.Commit()
+}
+
+// checkedListResults are the results of finished "check a list" jobs, one per address (the newest): what
+// setEmailChecksQuery takes an address once for.
+func checkedListResults(ctx context.Context, tx *sql.Tx, jobIDs []string) ([]domain.EmailCheckWrite, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT DISTINCT ON (email) email, stage, state, COALESCE(result, ''), COALESCE(reason_code, ''), checked_at
+		FROM email_validation_rows
+		WHERE job_id = ANY($1) AND stage = 'probe' AND state IN ('passed', 'rejected') AND checked_at IS NOT NULL
+		ORDER BY email, checked_at DESC, id DESC`, pq.Array(jobIDs))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the results of a checked list: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var checks []domain.EmailCheckWrite
+	for rows.Next() {
+		var email, stage, state, result, reason string
+		var at time.Time
+		if err := rows.Scan(&email, &stage, &state, &result, &reason, &at); err != nil {
+			return nil, err
+		}
+		if check, ok := checkedListResult(email, stage, state, result, reason, at); ok {
+			checks = append(checks, check)
+		}
+	}
+	return checks, rows.Err()
 }
 
 func (r *emailValidationRepository) RecountJob(ctx context.Context, workspaceID, jobID string) (*domain.EmailValidationJob, error) {
