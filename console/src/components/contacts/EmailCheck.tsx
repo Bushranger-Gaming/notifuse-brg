@@ -93,8 +93,8 @@ export function EmailCheckPanel({
       if (left > 0) {
         words.push(
           t`${plural(left, {
-            one: '# list still says bounced, because nothing shows what it said before.',
-            other: '# lists still say bounced, because nothing shows what they said before.'
+            one: '# list still says bounced: nothing shows that it was open before, or the person opted out since.',
+            other: '# lists still say bounced: nothing shows that they were open before, or the person opted out since.'
           })}`
         )
       }

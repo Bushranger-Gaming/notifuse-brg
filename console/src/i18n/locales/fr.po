@@ -23201,8 +23201,8 @@ msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
 msgstr "{back, plural, one {De retour sur # liste.} other {De retour sur # listes.}}"
 
 #: src/components/contacts/EmailCheck.tsx
-msgid "{left, plural, one {# list still says bounced, because nothing shows what it said before.} other {# lists still say bounced, because nothing shows what they said before.}}"
-msgstr "{left, plural, one {# liste reste en rebond, car rien n'indique son état d'avant.} other {# listes restent en rebond, car rien n'indique leur état d'avant.}}"
+msgid "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+msgstr "{left, plural, one {# liste reste en rebond : rien n'indique qu'elle était ouverte avant, ou la personne s'est désabonnée depuis.} other {# listes restent en rebond : rien n'indique qu'elles étaient ouvertes avant, ou la personne s'est désabonnée depuis.}}"
 
 #: src/components/contacts/EmailCheck.tsx
 msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."

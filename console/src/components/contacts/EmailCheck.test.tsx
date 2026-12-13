@@ -144,7 +144,7 @@ describe('EmailCheckPanel', () => {
     await userEvent.type(screen.getByLabelText('Reason'), 'not a bad address')
     await userEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Lift suppression')!)
     expect(
-      await screen.findByText('Suppression lifted. Back on 2 lists. 1 list still says bounced, because nothing shows what it said before.')
+      await screen.findByText('Suppression lifted. Back on 2 lists. 1 list still says bounced: nothing shows that it was open before, or the person opted out since.')
     ).toBeInTheDocument()
   })
 
