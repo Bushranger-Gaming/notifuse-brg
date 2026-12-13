@@ -135,9 +135,9 @@ func TestSenderDomainSendCountsAgreeWithTheRowsOf100kMessages(t *testing.T) {
 }
 
 // sendsOf is how many sends SendTimesSince answers for a domain, over every destination group.
-func sendsOf(byGroup map[domain.DestinationGroup][]time.Time) int {
+func sendsOf(sends domain.DomainSends) int {
 	total := 0
-	for _, times := range byGroup {
+	for _, times := range sends.ByGroup {
 		total += len(times)
 	}
 	return total

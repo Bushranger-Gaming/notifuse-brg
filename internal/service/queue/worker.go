@@ -726,8 +726,8 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		// sends in their classes (a send's class is its destination group) start each
 		// pair's day.
 		var day []time.Time
-		byClass := make(map[domain.ShareClass][]time.Time, len(sends[name]))
-		for group, times := range sends[name] {
+		byClass := make(map[domain.ShareClass][]time.Time, len(sends[name].ByGroup))
+		for group, times := range sends[name].ByGroup {
 			day = append(day, times...)
 			byClass[domain.ShareClassOf(group)] = times
 		}
@@ -2626,6 +2626,8 @@ func historyChannelOptions(entry *domain.EmailQueueEntry) *domain.ChannelOptions
 	}
 	options.FromAddress = entry.Payload.FromAddress
 	options.IntegrationID = entry.IntegrationID
+	// The mark the row still carries after the last look: what the unchecked share counted.
+	options.UncheckedFirst = entry.UncheckedFirst
 	if entry.Payload.FromName != "" {
 		fromName := entry.Payload.FromName
 		options.FromName = &fromName
