@@ -150,6 +150,11 @@ func (w *EmailValidationWorker) routesFor(workspaceID string, settings *domain.E
 		if route.paused {
 			route.key += "+paused"
 		}
+		if group == domain.EmailValidationGroupMicrosoft {
+			// Which lane each of its domains is asked in is part of how the group is routed: a change of
+			// the mail-server setting must match the waiting people with it like a change of the method.
+			route.key += "+" + strings.Join(settings.MicrosoftLanes(), ",")
+		}
 		routes[group] = route
 		if old := last.groups[group]; old == nil || old.key != route.key {
 			route.since = now

@@ -214,6 +214,44 @@ type evProbe struct {
 	// kind, when set, answers for a request the way its return value names ("msnoanswer": cut by
 	// Cloudflare, "mspage": a page the checker does not know); "" leaves the address's own answer.
 	kind func(email string) string
+	// madeUp is how Microsoft's mail server answers the made-up control address (20 random letters and digits
+	// at outlook.com): "refused" (the default: invalid, no text), "special", "safe", "risky", "unknown" (no
+	// text), "timeout" (cut by Cloudflare) or "fault" (HTTP 500).
+	madeUp string
+	// mailError is the error text of an address named mmerr*: what Microsoft's server said in its temporary error.
+	mailError func(local string) string
+}
+
+// msAnswer is one of the real answers of Microsoft's mail server (13 Dec 2026, only the address masked),
+// read from testdata/ms-answers: refused, risky, safe, special.
+func msAnswer(t *testing.T, name string, mutate func(map[string]any)) []byte {
+	t.Helper()
+	data, err := os.ReadFile("testdata/ms-answers/" + name + ".json")
+	require.NoError(t, err)
+	if mutate == nil {
+		return data
+	}
+	var v map[string]any
+	require.NoError(t, json.Unmarshal(data, &v))
+	mutate(v)
+	out, err := json.Marshal(v)
+	require.NoError(t, err)
+	return out
+}
+
+// evMadeUp says whether the address is a made-up control of Microsoft's special answer: 20 random letters and
+// digits, starting with a letter, at outlook.com.
+func evMadeUp(email string) bool {
+	local, host, ok := strings.Cut(email, "@")
+	if !ok || host != "outlook.com" || len(local) != 20 || local[0] < 'a' || local[0] > 'z' {
+		return false
+	}
+	for _, c := range local {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 type evAsk struct {
@@ -256,6 +294,7 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		v["smtp"].(map[string]any)["can_connect_smtp"] = true
 	})
 	unknown := evReply(t, "unknown", func(v map[string]any) { v["smtp"].(map[string]any)["can_connect_smtp"] = true })
+	msSafe, msRisky, msRefused, msSpecial := msAnswer(t, "safe", nil), msAnswer(t, "risky", nil), msAnswer(t, "refused", nil), msAnswer(t, "special", nil)
 
 	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {
@@ -295,7 +334,48 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 				local = override
 			}
 		}
+		madeUp := ""
+		if evMadeUp(body.To) {
+			p.mu.Lock()
+			if madeUp = p.madeUp; madeUp == "" {
+				madeUp = "refused"
+			}
+			p.mu.Unlock()
+		}
 		switch {
+		case madeUp == "special":
+			_, _ = w.Write(msSpecial)
+		case madeUp == "safe":
+			_, _ = w.Write(msSafe)
+		case madeUp == "risky":
+			_, _ = w.Write(msRisky)
+		case madeUp == "unknown":
+			_, _ = w.Write(unknown)
+		case madeUp == "timeout":
+			w.WriteHeader(524)
+		case madeUp == "fault":
+			w.WriteHeader(http.StatusInternalServerError)
+		case madeUp != "":
+			_, _ = w.Write(msRefused)
+		case strings.HasPrefix(local, "mmsafe"):
+			_, _ = w.Write(msSafe)
+		case strings.HasPrefix(local, "mmrisky"):
+			_, _ = w.Write(msRisky)
+		case strings.HasPrefix(local, "mmrefused"):
+			_, _ = w.Write(msRefused)
+		case strings.HasPrefix(local, "mmspecial"):
+			_, _ = w.Write(msSpecial)
+		case strings.HasPrefix(local, "mmerr"):
+			// Microsoft's temporary error with another text: the special answer's own shape, its words replaced.
+			text := "transient: 4.7.0 try again later"
+			p.mu.Lock()
+			if p.mailError != nil {
+				text = p.mailError(local)
+			}
+			p.mu.Unlock()
+			w.Write(msAnswer(t, "special", func(v map[string]any) {
+				v["smtp"].(map[string]any)["error"].(map[string]any)["message"] = text
+			}))
 		case strings.HasPrefix(local, "risky"):
 			_, _ = w.Write(risky)
 		case strings.HasPrefix(local, "invalid"):
