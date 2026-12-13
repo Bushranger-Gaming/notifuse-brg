@@ -106,7 +106,7 @@ for (const width of [1440, 1728, 390]) {
   })
 }
 
-test('a pace of 5 is refused in the form, and nothing is saved', async ({ page }) => {
+test('a pace of 17 is refused in the form, and nothing is saved', async ({ page }) => {
   const before = await stored()
   const drawer = await openForm(page)
   await drawer.getByRole('switch', { name: HOTMAIL }).click()
