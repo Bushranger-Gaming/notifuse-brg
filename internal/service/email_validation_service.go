@@ -881,8 +881,9 @@ func (v *validatorView) paceOf(group string) int {
 		return 0
 	}
 	if lanes := v.vc.settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
-		// Every Microsoft person is asked by the mail server: its own speed, not the browser's.
-		return v.vc.settings.MailPaceOf()
+		// Every Microsoft person is asked by the mail server: its own speed — never above the port-25
+		// slot's mail_lane_per_minute it shares — not the browser's.
+		return v.vc.settings.MailSlotPaceOf()
 	}
 	return v.vc.settings.GroupPaceOf(group)
 }
@@ -1381,10 +1382,11 @@ func laneShares(byLane map[string]int, ahead int) map[string]int {
 }
 
 // timeForLane is how long n Microsoft checks take in one of its lanes at that lane's own pace: the mail server's
-// checks_per_minute, or the group's pace (the browser's) for the others.
+// checks_per_minute, never above the port-25 slot's mail_lane_per_minute it shares (MailSlotPaceOf), or the
+// group's pace (the browser's) for the others.
 func (v *validatorView) timeForLane(lane string, n int) time.Duration {
 	if lane == domain.EmailValidationLaneMicrosoftMail {
-		return time.Duration(n) * time.Minute / time.Duration(v.vc.settings.MailPaceOf())
+		return time.Duration(n) * time.Minute / time.Duration(v.vc.settings.MailSlotPaceOf())
 	}
 	return v.timeFor(domain.EmailValidationGroupMicrosoft, n)
 }
@@ -1417,7 +1419,7 @@ func (v *validatorView) microsoftLanes(byLane map[string]int) map[string]domain.
 		}
 		entry := domain.EmailValidationLaneETA{Pending: n}
 		if lane == domain.EmailValidationLaneMicrosoftMail {
-			entry.PacePerMinute = v.vc.settings.MailPaceOf()
+			entry.PacePerMinute = v.vc.settings.MailSlotPaceOf()
 		} else {
 			entry.PacePerMinute = v.paceOf(domain.EmailValidationGroupMicrosoft)
 			if window := v.windowOf(domain.EmailValidationGroupMicrosoft); window > time.Minute {

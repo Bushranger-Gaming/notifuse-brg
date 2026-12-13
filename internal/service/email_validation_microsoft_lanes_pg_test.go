@@ -234,6 +234,26 @@ func TestMicrosoftLanes_NoEndWhileTheValidatorIsDownOrBlocked(t *testing.T) {
 	})
 }
 
+// The end of the mail server's way cannot be earlier than the slot allows: with mail_lane_per_minute below
+// checks_per_minute the smaller of the two decides that way's end and the pace_per_minute it says.
+func TestMicrosoftLanes_TheMailsEndFollowsTheSlotWhenTheSlotIsSlower(t *testing.T) {
+	settings := evMailSettings(true, true, 4)
+	settings.MailLanePerMinute = 1
+	b := newEvBed(t, "UTC", settings)
+	res := b.upload("slower slot", mailFile("mmsafe", "hotmail.com", 1, 20)...)
+	eta := lanesEta(t, b, res.JobID)
+	require.NotNil(t, eta.NextStartAt)
+	lane := eta.MicrosoftLanes[domain.EmailValidationLaneMicrosoftMail]
+	assert.Equal(t, 20, lane.Pending)
+	assert.Equal(t, 1, lane.PacePerMinute, "the pace says the slot's 1, not checks_per_minute's 4")
+	require.NotNil(t, lane.FinishAt)
+	assert.Equal(t, 20*time.Minute, lane.FinishAt.Sub(*eta.NextStartAt), "20 people at one a minute")
+	// Every Microsoft person is in this one way: the group says the way's pace and end, not the browser's.
+	assert.Equal(t, 1, eta.PacePerGroup[domain.EmailValidationGroupMicrosoft])
+	require.NotNil(t, eta.FinishAt)
+	assert.Equal(t, lane.FinishAt.Unix(), eta.FinishAt.Unix(), "the same end as the group's")
+}
+
 // The end of a way is counted from the same start as the group's, also when that start is not now (here the day's cap
 // is spent and the start is midnight).
 func TestMicrosoftLanes_TheEndIsCountedFromTheStartOfTheGroup(t *testing.T) {
