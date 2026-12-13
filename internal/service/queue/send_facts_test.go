@@ -421,8 +421,11 @@ func oldKinds(integration *domain.Integration, worker *EmailQueueWorker, reads r
 	if !integration.SendingEnabled() {
 		kinds[kindOff] = true
 	}
-	if _, allowed := worker.circuitBreaker.Allow(integration.ID); !allowed {
+	// Allow hands out the probe of a circuit whose cooldown is over: the question is put and the probe given back.
+	if ticket, allowed := worker.circuitBreaker.Allow(integration.ID); !allowed {
 		kinds[kindErrors] = true
+	} else if ticket.Probe {
+		worker.circuitBreaker.CancelProbe(integration.ID, ticket)
 	}
 	if record, ok := reads.records[name]; ok {
 		answer := domain.CheckSenderEligibility(&record, worker.destThrottle.DomainSentToday(tableWorkspace, name),

@@ -16,6 +16,7 @@ package queue_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -57,17 +58,19 @@ type weeks struct {
 	*realDay
 	email     *mocks.MockEmailServiceInterface
 	stepBegan time.Time // the real time the step began, under mu
-	roundSent []string
+	roundSent []string  // what the worker tried to send in the round, the provider taking it or not
 	made      int
-	away      func(now time.Time) bool
+	opened    map[string]bool // the integrations whose circuit the round opened
+	// providerDown are the integrations whose provider refuses every send, under mu
+	providerDown map[string]bool
 
 	// what is counted
-	rounds, asked, edges int
-	spent                map[string]time.Duration // where the real time went
-	sentWith             map[string]int           // sends, by what the function said
-	left                 map[string]int           // emails left in a round, by each code the function gave
-	differences          map[string]int
-	examples             map[string][]string
+	rounds, asked, edges, senderAsks int
+	spent                            map[string]time.Duration // where the real time went
+	sentWith                         map[string]int           // sends, by what the function said
+	left                             map[string]int           // emails left in a round, by each code the function gave
+	differences                      map[string]int
+	examples                         map[string][]string
 }
 
 func weeksAt(day int, hour, minute int) time.Time {
@@ -140,15 +143,19 @@ func newWeeks(t *testing.T) *weeks {
 	d.domains, d.night, d.workspaceRepo, d.log = domains, night, workspaceRepo, log
 	d.queue = repository.NewEmailQueueRepository(workspaceRepo)
 
-	wk := &weeks{realDay: d, stepBegan: time.Now(), spent: map[string]time.Duration{}, sentWith: map[string]int{}, left: map[string]int{}, differences: map[string]int{}, examples: map[string][]string{}}
+	wk := &weeks{realDay: d, stepBegan: time.Now(), providerDown: map[string]bool{}, spent: map[string]time.Duration{}, sentWith: map[string]int{}, left: map[string]int{}, differences: map[string]int{}, examples: map[string][]string{}}
 	wk.email = mocks.NewMockEmailServiceInterface(ctrl)
 	d.email = wk.email
 	wk.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).DoAndReturn(func(_ context.Context, request domain.SendEmailProviderRequest, _ bool) error {
 		d.mu.Lock()
 		defer d.mu.Unlock()
+		// What the worker tried to send in the round, whether the provider took it or not.
+		wk.roundSent = append(wk.roundSent, request.To)
+		if wk.providerDown[request.IntegrationID] {
+			return errors.New("the provider is down")
+		}
 		require.NotContains(t, d.sent, request.To, "sent twice")
 		d.sent[request.To] = d.at
-		wk.roundSent = append(wk.roundSent, request.To)
 		return nil
 	}).AnyTimes()
 	d.startWorker(200)
@@ -257,7 +264,7 @@ func (w *weeks) round() {
 		return
 	}
 	began = time.Now()
-	answers := w.worker.RoundDecisions(w.workspace, waiting)
+	answers, senders := w.worker.RoundDecisions(w.workspace, waiting)
 	w.spent["the function and the old functions"] += time.Since(began)
 	began = time.Now()
 	w.roundSent = nil
@@ -270,6 +277,13 @@ func (w *weeks) round() {
 		sent[to] = true
 	}
 	w.rounds++
+	w.opened = map[string]bool{}
+	w.mu.Lock()
+	for id, down := range w.providerDown {
+		w.opened[id] = down && w.worker.CircuitHolds(id)
+	}
+	w.mu.Unlock()
+	w.compareSenders(senders)
 	for i, entry := range waiting {
 		w.compare(entry, answers[i], sent[entry.ContactEmail])
 	}
@@ -334,8 +348,34 @@ func (w *weeks) compare(entry *domain.EmailQueueEntry, answer queue.RoundAnswer,
 	case len(all) == 0 && len(want) == 0 && ahead:
 	case kinds(all) != kinds(want):
 		tell("left, old says %s, new says %s", kinds(want), kinds(all))
+	case len(all) == 0 && w.opened[entry.IntegrationID]:
+		// The provider refused sends in this round and the circuit opened with them: nothing is
+		// dispatched after that, and no fact of the start of the round could say so.
+		w.sentWith["(left) the circuit opened in the round"]++
 	case len(all) == 0:
 		tell("left, and nothing stands in its way")
+	}
+}
+
+// compareSenders compares what the pool asks of every sender, with the sender eligibility and the integration's switch.
+func (w *weeks) compareSenders(senders []queue.SenderAnswer) {
+	for _, sender := range senders {
+		w.senderAsks++
+		if sender.Edge {
+			w.edges++
+		}
+		got, want := mergeDomain(sender.NewOf), mergeDomain(sender.OldOf)
+		if got["domain_held"] {
+			delete(got, "domain_limit")
+			delete(want, "domain_limit")
+		}
+		if kinds(got) != kinds(want) {
+			key := fmt.Sprintf("a sender, old says %s, new says %s", kinds(want), kinds(got))
+			w.differences[key]++
+			if len(w.examples[key]) < 3 {
+				w.examples[key] = append(w.examples[key], fmt.Sprintf("%s on %s at %s", sender.Domain, sender.Integration, w.clock().Format("01-02 15:04")))
+			}
+		}
 	}
 }
 
@@ -410,6 +450,19 @@ func (w *weeks) events(now time.Time) {
 		w.rename("night_pauses", "night_pauses_away")
 	case weeksAt(6, 13, 0):
 		w.rename("night_pauses_away", "night_pauses")
+	case weeksAt(2, 12, 0): // six emails wait for a retry, the way a failed one does: the database's own clock holds them
+		_, err := w.db.Exec(`UPDATE email_queue SET next_retry_at = NOW() + interval '45 minutes' WHERE id IN (SELECT id FROM email_queue WHERE status = 'pending' ORDER BY created_at, id LIMIT 6)`)
+		require.NoError(w.t, err)
+	case weeksAt(3, 10, 0): // the second integration's provider refuses every send for a quarter of an hour: its circuit opens
+		w.mu.Lock()
+		w.providerDown["intg-2"] = true
+		w.mu.Unlock()
+	case weeksAt(3, 10, 15):
+		w.mu.Lock()
+		w.providerDown["intg-2"] = false
+		w.mu.Unlock()
+	case weeksAt(3, 11, 0): // an hour on, the circuits are closed again
+		w.worker.ClearBreakers()
 	case weeksAt(8, 8, 0): // Gmail is slowed down to one in a quarter of an hour on the first integration for six hours
 		w.workspace.Integrations[0].EmailProvider.DestinationSlowdowns = []domain.DestinationSlowdown{
 			{Group: domain.DestinationGroupGmail, Factor: 0.05, Until: weeksAt(8, 14, 0), Reason: "simulated"}}
@@ -455,6 +508,8 @@ func (w *weeks) run(days int) {
 }
 
 func TestSendDecision_TwoSimulatedWeeks(t *testing.T) {
+	// The circuit stays open for the hour the test says, not for the minute of the real clock.
+	t.Setenv("CIRCUIT_BREAKER_COOLDOWN", "1h")
 	days := 14
 	if short := os.Getenv("SEND_DECISION_DAYS"); short != "" { // a shorter run while the test is being worked on
 		_, _ = fmt.Sscan(short, &days)
@@ -465,9 +520,9 @@ func TestSendDecision_TwoSimulatedWeeks(t *testing.T) {
 
 	var waitingAtEnd int
 	require.NoError(t, w.db.QueryRow(`SELECT COUNT(*) FROM email_queue WHERE status = 'pending'`).Scan(&waitingAtEnd))
-	t.Logf("%d days in %s: %d emails queued, %d sent, %d left waiting; %d rounds, %d emails asked of both", days, time.Since(started).Round(time.Second), w.made, len(w.sent), waitingAtEnd, w.rounds, w.asked)
+	t.Logf("%d days in %s: %d emails queued, %d sent, %d left waiting; %d rounds, %d emails and %d senders asked of both", days, time.Since(started).Round(time.Second), w.made, len(w.sent), waitingAtEnd, w.rounds, w.asked, w.senderAsks)
 	t.Logf("real time went: %v", w.spent)
-	t.Logf("sent, by what the function said: %v", w.sentWith)
+	t.Logf("the worker's sends by what the function said, and the emails left that only the circuit explains: %v", w.sentWith)
 	t.Logf("%d times the sender eligibility said \"day spent\" while the throttle had a place due inside the round's window", w.edges)
 	codes := make([]string, 0, len(w.left))
 	for code := range w.left {
@@ -482,7 +537,7 @@ func TestSendDecision_TwoSimulatedWeeks(t *testing.T) {
 	// question's holds, which a queue row has not got.
 	for _, code := range domain.SendCodes {
 		switch code {
-		case domain.SendCodeHeldByHand, domain.SendCodeNotChecked, domain.SendCodeMicrosoftBacklog, domain.SendCodeProviderErrors, domain.SendCodeNotDue:
+		case domain.SendCodeHeldByHand, domain.SendCodeNotChecked, domain.SendCodeMicrosoftBacklog:
 			continue
 		}
 		assert.Positive(t, w.left[string(code)], "the weeks never left an email for %s", code)
