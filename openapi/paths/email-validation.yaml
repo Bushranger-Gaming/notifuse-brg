@@ -24,6 +24,7 @@
               endpoint_url: {type: string, example: 'https://validator-api.brgdesk.com'}
               access_client_id: {type: string}
               access_client_secret: {type: string}
+              server_id: {type: integer, minimum: 1, description: 'The checker server the test is for: 1 (the default) is the first server, another number one of the list (refused when it is not in the settings). The test goes through that server, in its own slot of the pace, and its result is that server alone'}
     responses:
       '200':
         description: What the test found
@@ -87,8 +88,39 @@
                       listed: {type: boolean}
                       cant_tell: {type: boolean}
                       detail: {type: string}
-                probes_today: {type: integer}
-                daily_capacity: {type: integer}
+                probes_today: {type: integer, description: 'With several checker servers: the probes of today over ALL servers together (the daily cap is one number over all of them)'}
+                servers:
+                  type: array
+                  description: >-
+                    One entry per checker server, the first one included (and one for a server that left the settings with its row still there). The fields
+                    above are what they were: overall numbers where they are numbers (the probes of today over all servers, the capacity and the pace of the
+                    switched-on ones together, the daily cap one number) and the reading of the first server where they are the reading of one server (the
+                    block lists, the reachability, the last test). No secret and no endpoint path beyond the host is in an entry. THE TRAP OF THE WAY BACK, in
+                    words: a version BEFORE this one, saving the checker settings, DROPS THE SERVER LIST - every server but the first is lost from the
+                    settings, and adding server 2 again afterwards, with its secret, is what coming forward again takes.
+                  items:
+                    type: object
+                    properties:
+                      id: {type: integer, description: 'The id of the server; 1 is the first, the server there always was'}
+                      name: {type: string, description: 'The name of the server, as the settings hold it'}
+                      'on': {type: boolean, description: 'The switch of this server alone; `enabled` at the top of the settings stays the switch of the whole validator'}
+                      can_ask: {type: boolean, description: 'Whether the server could ask now: in the settings, switched on, not blocked by a fault, its address not on the block list for more than an hour, and not only failures for an hour'}
+                      why_not: {type: string, description: 'Why it can not ask, in words (no address, no token)'}
+                      checks_today: {type: integer, description: 'The probes this server started today, every lane together'}
+                      checks_per_minute: {type: integer, description: 'The pace of this server (1 to 4 a minute)'}
+                      noes_today: {type: integer, description: 'The final noes of today of this server (rejects for invalid), every provider together: counts only, so that bounces can be split by server later'}
+                      last_success_at: {type: string, format: date-time}
+                      last_error: {type: string}
+                      last_error_at: {type: string, format: date-time}
+                      microsoft_lane: {$ref: '#/components/LaneStop'}
+                      microsoft_mail_lane: {$ref: '#/components/LaneStop', description: 'The mail-server lane of this server; `refusal_people` on its stop says how many different people the refusals in a row came from'}
+                      controls: {type: object, description: 'The two made-up controls of the mail-server way (mail_control, hotmail_control), as the status shows them'}
+                      listed_at: {type: string, format: date-time, description: 'When the block lists last named the address of this server; it is quiet while they do'}
+                      probe_ip: {type: string, description: 'The address the block lists are asked about for this server'}
+                      providers: {type: object, additionalProperties: {type: object}, description: 'The numbers of today per provider (the pace keys, `microsoft_mail` for the mail-server way): starts (the equal split is judged on STARTS, not answers, for a server that asks and gets silence is not one that asks less), answers beside them, noes, and waits_for: the ids of the other servers this one waits for on that provider - it leaves it aside while 3 or more starts ahead, waiting for the other servers, never "the slower one"'}
+                      avg_seconds_per_check_last_hour: {type: integer, description: 'The average seconds between the starts of this server in the last hour: a server that is only slow holds the pair at twice its own rate (the fast one waits at 3 ahead), and this is where that shows'}
+                      waiting_for_second_check: {type: integer, description: 'How many people wait for a second check by this server (its answer, whose good one has not come): they are given back when it is switched off or taken out; everybody else who waits belongs to no server'}
+                daily_capacity: {type: integer, description: 'With several checker servers: the capacity of the switched-on servers together, still bounded by the one `daily_cap`'}
                 pace_per_minute: {type: integer, description: 'The checks a minute in all: `mail_lane_per_minute` (1 to 4, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing'}
                 daily_cap: {type: integer, nullable: true, description: 'The integration''s cap of probes a day; null when it has none'}
                 cap_resets_at: {type: string, format: date-time}
@@ -435,6 +467,7 @@
               workspace_id: {type: string}
               reason: {type: string, minLength: 10}
               lane: {type: string, enum: [web, ms_mail], description: 'The lane to start: the browser lane or the mail-server lane. Without it every stopped Microsoft lane is started'}
+              server: {type: integer, minimum: 1, description: 'The checker server whose lane is started: 1 (the default) is the first server, another number one of the list (refused when it is not in the settings). Who may is who may today: only a workspace owner, never an API key'}
     responses:
       '200': {description: 'Started again'}
       '400': {description: 'The reason is shorter than 10 characters, or the lane is none of web and ms_mail'}
@@ -449,11 +482,46 @@ components:
       reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for `probe_ip`,
       `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`, and for the switches (`enabled`, and `hotmail`, `others`, `special_answer_exists` and `special_answer_text` of
       `microsoft_mail_server`; `null` counts as left out and `false` is a value that switches off): to go back to a default, send the default.
+
+      The checker servers are a LIST of any length (`servers`): one upload is checked by all of them at once, each with its own pace, controls, stops and
+      block-list look, and adding one is this save and nothing else. Server 1 is the server there always was: its fields stay where they were
+      (`endpoint_url`, `access_client_id` and its secret, `probe_ip`, `mail_lane_per_minute`, and now `server_name` and `server_off` beside them); the others are
+      stored as `other_servers` with `last_server_id`, which the API never answers - what it answers is `servers`, ALL entries, no secret of any of them.
+      THE TRAP OF THE WAY BACK, in words: a version BEFORE this one, saving the checker settings, DROPS THE SERVER LIST (it does not know
+      `other_servers`, `server_name`, `server_off`, `last_server_id`) - every server but the first is lost from the settings, the first one keeps its fields.
+      Going back to such a version means adding server 2 again afterwards, with its secret.
     properties:
       enabled: {type: boolean, default: false, description: 'The probe''s on/off switch. A save that leaves it out, or sends `null`, keeps the stored switch on an update; on a create, or where nothing is stored, left out is off. `false` switches the probe off: verified uploads wait and nothing is inserted unchecked'}
       web_stop_max: {type: integer, minimum: 1, maximum: 29, default: 5, description: 'Window A of the Microsoft lane''s stop: more than this many of the last 30 checks without an answer, across every Microsoft domain except outlook.com, stops the lane'}
       web_stop_outlook_max: {type: integer, minimum: 1, maximum: 29, default: 15, description: 'Window B: more than this many of the last 30 checks of outlook.com (that domain only) without an answer stops the whole lane'}
       mail_lane_per_minute: {type: integer, minimum: 1, maximum: 4, default: 4, description: 'How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups'' own paces, and it sizes the day: `daily_capacity` and the status''s `pace_per_minute` are 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing'}
+      servers:
+        type: array
+        description: >-
+          The checker servers, entry by entry: an entry with an `id` changes that server and a field it leaves out keeps the stored value (the secret
+          included); an entry without an `id` is ADDED, with the next id (one more than the highest ever used, in the settings or in the state table, so an id
+          is never used again for another server); a server the save does not name stays as it is. Left out or `null` changes nothing, so a form that was
+          open for long puts nothing back. An old client that sends the fields of today changes server 1 (naming server 1 twice, in `servers` and at the top,
+          with different values is refused). Adding a host that is already in the list is refused; `probe_ip` (IPv4) and `checks_per_minute` (1 to 4, a new
+          entry takes the number of the first server) are required in force; a changed scheme or host needs the secret of the entry in the same save when it
+          has an access id. Server 1 can be switched off and given another address but not removed. Who may save them is who may save the endpoint.
+        items:
+          type: object
+          properties:
+            id: {type: integer, minimum: 1, description: 'The id of the server: 1 is the first. An entry without an id is a new server; an id that is not in the list is refused'}
+            name: {type: string, description: 'The name of the server (at most 80 characters)'}
+            endpoint_url: {type: string, description: 'Where this server is (http or https, a host, nothing else)'}
+            access_client_id: {type: string, description: 'The id of the Cloudflare Access token of this server'}
+            access_client_secret: {type: string, description: 'The secret of the token: sent by a save, never stored as it is and never answered'}
+            probe_ip: {type: string, description: 'The IPv4 address of this server, asked about on the block lists. Required for every server but the first'}
+            enabled: {type: boolean, description: 'The switch of this server alone; left out (or null) keeps the stored one, missing is on. `enabled` at the top of the settings stays the switch of the whole validator'}
+            checks_per_minute: {type: integer, minimum: 1, maximum: 4, description: 'The pace of this server on the port-25 slot (and so of its mail lane): 1 to 4'}
+      remove_servers:
+        type: array
+        items: {type: integer, minimum: 1}
+        description: 'Taking a server out is explicit: these ids. A save that would switch off or take out the last server that is on is refused ("At least one server must stay on. To stop all checks, switch Enabled off instead."), and so is removing server 1 (the version before needs it). The people who waited on a server that leaves are given back and asked by the others.'
+      server_name: {type: string, description: 'The name of the first server (stored beside its own fields; what the first entry of `servers` answers)'}
+      server_off: {type: boolean, description: 'The switch of the first server alone, stored as off so that missing is on'}
       microsoft_mail_server:
         type: object
         description: >-
@@ -603,6 +671,7 @@ components:
       attempts: {type: integer}
       last_error: {type: string}
       checked_at: {type: string, format: date-time}
+      asked: {type: object, additionalProperties: {type: integer}, description: 'How often this person was asked, per checker server (e.g. {"1":2,"2":1}): counted with every answer or silence that was about this person and written with the decision. A server that is down never uses up the try of a person and counts nowhere'}
       asked_again_at: {type: string, format: date-time, description: 'Only on a row in state `retry`: when it is asked again (its retry time). The second check of a person whose first "invalid" answer of the mail-server lane was confirmed (`reason_code` `ms_invalid_once`) is due then, 12 hours after the confirmation unless `ask_again_hours` says otherwise'}
       provider_group: {type: string, enum: [gmail, apple, microsoft, yahoo, other]}
   Job:
