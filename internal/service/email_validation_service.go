@@ -308,7 +308,7 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 
 	started := s.now()
 	testGroup := domain.EmailValidationGroupOf(s.testAddress, nil)
-	probed, err := s.reacherClient(settings).Check(ctx, s.testAddress, reacherMethodsFor(settings2, testGroup, domain.EmailValidationLanePort25))
+	probed, err := s.reacherClient(settings).CheckAs(ctx, s.testAddress, reacherMethodsFor(settings2, testGroup, domain.EmailValidationLanePort25), reacher.CheckKindKnownGood)
 	result.DurationMS = s.now().Sub(started).Milliseconds()
 	if acquired {
 		var statusErr *reacher.StatusError

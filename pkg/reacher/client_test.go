@@ -549,3 +549,32 @@ func TestParseResult_ReadsIsDeliverable(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, got.Deliverable)
 }
+
+// CheckAs sends X-Check-Kind for our own control questions and Check, a person's check, never.
+func TestCheckKindHeaderIsSentOnlyForControls(t *testing.T) {
+	var got []http.Header
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Clone())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"is_reachable":"safe","misc":{},"mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":true,"is_deliverable":true},"syntax":{"is_valid_syntax":true}}`))
+	}))
+	defer server.Close()
+	client := &Client{BaseURL: server.URL}
+
+	_, err := client.Check(context.Background(), "person@example.test", SMTPMethods())
+	require.NoError(t, err)
+	_, err = client.CheckAs(context.Background(), "person@example.test", SMTPMethods(), "")
+	require.NoError(t, err)
+	_, err = client.CheckAs(context.Background(), "control@example.test", SMTPMethods(), CheckKindKnownGood)
+	require.NoError(t, err)
+	_, err = client.CheckAs(context.Background(), "nobody@example.test", SMTPMethods(), CheckKindMadeUp)
+	require.NoError(t, err)
+
+	require.Len(t, got, 4)
+	_, present := got[0][HeaderCheckKind]
+	assert.False(t, present, "a person's check has no kind")
+	_, present = got[1][HeaderCheckKind]
+	assert.False(t, present, "an empty kind sends no header")
+	assert.Equal(t, "known-good", got[2].Get("X-Check-Kind"))
+	assert.Equal(t, "made-up", got[3].Get("X-Check-Kind"))
+}
