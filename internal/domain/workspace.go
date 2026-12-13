@@ -1846,10 +1846,9 @@ type UpdateIntegrationRequest struct {
 //
 // A null provider counts as omitted. An email integration with no provider is not
 // a state a caller can have meant — it stops sending — so a null there can only be
-// a serializer writing out an empty optional. A null email_validation_settings
-// counts as omitted for the same reason: the settings' own UnmarshalJSON is called
-// with the null (a value implementing it always is), which would leave a settings
-// block of all zeros where "keep everything stored" stood.
+// a serializer writing out an empty optional. A null settings block (or a null
+// microsoft_mail_server inside one) needs no rule of its own: a null leaves a
+// pointer field nil, and nil already means "keep everything stored".
 func (r *UpdateIntegrationRequest) UnmarshalJSON(data []byte) error {
 	type wire UpdateIntegrationRequest // sheds this method, so the decode does not recurse
 	var decoded wire
@@ -1862,9 +1861,6 @@ func (r *UpdateIntegrationRequest) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	if raw, present := keys["email_validation_settings"]; present && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		decoded.EmailValidationSettings = nil
-	}
 	*r = UpdateIntegrationRequest(decoded)
 	raw, present := keys["provider"]
 	r.providerOmitted = !present || bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
