@@ -307,6 +307,10 @@ SenderDomainView:
           type: string
           description: "The same in plain words."
           example: "About 480 a day today, held by the domain's limit"
+        pace_per_day:
+          type: integer
+          description: "About how many emails the domain sends in a day: the number `binding_limit_text` names. 0 while it sends nothing; absent when no limit holds it."
+          example: 480
         state_resumes_at:
           type: string
           format: date-time

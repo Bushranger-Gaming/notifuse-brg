@@ -277,6 +277,9 @@ export interface Automation {
   root_node_id: string
   nodes: AutomationNode[]
   stats?: AutomationStats
+  /** Its own night pause; absent from a server without one. Written through nightPause.set. */
+  night_pause?: import('./nightPause').NightPauseSetting
+  night_pause_in_force?: import('./nightPause').NightPauseInForce
   created_at: string
   updated_at: string
   deleted_at?: string

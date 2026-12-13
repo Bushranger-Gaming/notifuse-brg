@@ -84,6 +84,8 @@ paths:
     $ref: './paths/broadcasts.yaml#/~1api~1broadcasts.sendToIndividual'
   /api/broadcasts.delete:
     $ref: './paths/broadcasts.yaml#/~1api~1broadcasts.delete'
+  /api/broadcasts.recipients:
+    $ref: './paths/broadcasts.yaml#/~1api~1broadcasts.recipients'
   /api/broadcasts.getTestResults:
     $ref: './paths/broadcasts.yaml#/~1api~1broadcasts.getTestResults'
   /api/broadcasts.selectWinner:

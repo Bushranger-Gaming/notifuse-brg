@@ -702,6 +702,14 @@ var senderHolderWords = map[string]string{
 // SenderWarmupWindowsPerDay without a night pause, 68 with one from 01:00 to 08:00. What an
 // integration allows in a day is what it allows in those.
 func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider, openWindows int) (code, words string) {
+	code, words, _ = SenderDayPace(record, hasRecord, providers, openWindows)
+	return code, words
+}
+
+// SenderDayPace is SenderPace with the number its words name: about how many emails the domain sends
+// in a day, 0 while nothing is sent, nil when no limit holds it.
+func SenderDayPace(record *SenderDomain, hasRecord bool, providers []EmailProvider, openWindows int) (code, words string, perDay *int) {
+	none := 0
 	openMinutes := openWindows * int(SenderWarmupWindow/time.Minute)
 	if hasRecord && record.SenderDomainHeld() {
 		who := senderHolderWords[record.State]
@@ -712,14 +720,14 @@ func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider,
 		if record.StateReason != nil && *record.StateReason != "" {
 			words += " (" + *record.StateReason + ")"
 		}
-		return SenderLimitHeld, words
+		return SenderLimitHeld, words, &none
 	}
 	warming := hasRecord && record.WarmupEnabled
 	cap := 0 // 0 is no cap of the domain's own
 	if hasRecord {
 		cap = record.EffectiveDailyCap()
 		if cap <= 0 {
-			return SenderLimitCapZero, "Not sending: the domain's limit is 0 a day"
+			return SenderLimitCapZero, "Not sending: the domain's limit is 0 a day", &none
 		}
 	}
 
@@ -752,16 +760,16 @@ func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider,
 
 	switch {
 	case integrationBinds && integrationCode == SenderLimitProvider:
-		return SenderLimitProvider, fmt.Sprintf("About %s a day today, held by the provider's rate limit", thousands(integrations))
+		return SenderLimitProvider, fmt.Sprintf("About %s a day today, held by the provider's rate limit", thousands(integrations)), &integrations
 	case integrationBinds:
-		return SenderLimitIntegration, fmt.Sprintf("About %s a day today, held by the integration's throttle", thousands(integrations))
+		return SenderLimitIntegration, fmt.Sprintf("About %s a day today, held by the integration's throttle", thousands(integrations)), &integrations
 	case cap == 0:
-		return SenderLimitNone, "No daily limit on this domain: it sends at the integration's pace"
+		return SenderLimitNone, "No daily limit on this domain: it sends at the integration's pace", nil
 	case warming:
 		return SenderLimitWarmupCap, fmt.Sprintf("About %s a day today, held by the warm-up's limit (day %d)",
-			thousands(cap), record.WarmupDayNumber())
+			thousands(cap), record.WarmupDayNumber()), &cap
 	}
-	return SenderLimitDomainCap, fmt.Sprintf("About %s a day today, held by the domain's limit", thousands(cap))
+	return SenderLimitDomainCap, fmt.Sprintf("About %s a day today, held by the domain's limit", thousands(cap)), &cap
 }
 
 // SenderDayCounts are the messages one domain sent on one sending day, counted from

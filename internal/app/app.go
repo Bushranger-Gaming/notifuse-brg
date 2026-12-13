@@ -1470,6 +1470,9 @@ func (a *App) InitServices() error {
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
+	// Someone who unsubscribed while the email waited in the queue is not mailed: one read
+	// of the person's row on the list right before each provider send.
+	a.emailQueueWorker.SetContactListRepo(a.contactListRepo)
 	// A message that failed before and is sent again (a retry, a revived row) is marked as sent
 	// in message_history just before the provider call, dated at that send; a row whose history
 	// cannot be written is put back in the queue instead of holding its integration.
