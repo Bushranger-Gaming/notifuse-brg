@@ -22806,3 +22806,67 @@ msgstr "Prête, rejoint avec les autres"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Elles rejoignent mélangées aux personnes vérifiées. Si personne dans le fichier ne peut être vérifié, elles rejoignent toutes d'un coup."
+
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "Comme défini dans son compte"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Changer et enregistrer"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "Changer le service de messagerie ?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Les e-mails envoyés à partir de maintenant, y compris ceux déjà en attente, portent notre identifiant de message dans un en-tête, afin que les résultats d'UniOne puissent être rapprochés de l'e-mail exact."
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, no longer carry our message id in a header, so UniOne's results can't be matched to the exact email any more."
+msgstr "Les e-mails envoyés à partir de maintenant, y compris ceux déjà en attente, ne portent plus notre identifiant de message dans un en-tête, donc les résultats d'UniOne ne peuvent plus être rapprochés de l'e-mail exact."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Liens et ouvertures suivis par le service de messagerie"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Service de messagerie"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "Maileroo reçoit avec chaque e-mail la consigne de ne pas suivre les liens et les ouvertures."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "Rien ne démarre tout seul. Vous pouvez maintenant désactiver dans ce formulaire le suivi des liens et des ouvertures propre à Maileroo."
+
+#: src/components/settings/Integrations.tsx
+msgid "Switching off the mail service's own tracking ends with it."
+msgstr "La désactivation du suivi propre au service de messagerie prend fin avec lui."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "L'entreprise ou le serveur qui distribue les e-mails de cette intégration."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "Le service de messagerie de {integrationName} passe de {from} à {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "Cela n'a d'importance que si vos règles d'envoi laissent les e-mails de Postal en dehors de l'arrêt à 5 % : les e-mails de cette intégration comptent alors de nouveau pour cet arrêt."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "Cela n'a d'importance que si vos règles d'envoi laissent les e-mails de Postal en dehors de l'arrêt à 5 % : les e-mails de cette intégration ne comptent alors plus pour cet arrêt."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "Cela ne fonctionne qu'une fois que le support d'UniOne l'a autorisé pour notre compte."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "UniOne reçoit avec chaque e-mail la consigne de ne pas suivre les liens et les ouvertures, dès que son support l'aura autorisé pour notre compte."

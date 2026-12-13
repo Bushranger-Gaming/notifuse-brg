@@ -77,6 +77,15 @@ import { EmailValidationTable } from './EmailValidationTable'
 import { EmailIntegrationDrawerSections } from './EmailIntegrationDrawerSections'
 import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderNotes'
 import {
+  MAIL_SERVICES,
+  mailServiceHasTracking,
+  mailServiceNotes,
+  platformToSave,
+  trackingToSave
+} from './mailService'
+import type { MailServiceNote } from './mailService'
+import { API_ERROR_FALLBACK_MESSAGE, ApiError } from '../../services/api/errors'
+import {
   buildThrottle,
   DESTINATION_GROUPS,
   throttleFormValuesFrom,
@@ -130,6 +139,9 @@ interface EmailProviderFormValues {
   senders: Sender[]
   rate_limit_per_minute: number
   throttle?: ThrottleFormValues
+  // SMTP only: the mail service, and whether its own tracking is switched off.
+  platform?: string
+  provider_tracking?: string
   type?: IntegrationType
 }
 
@@ -180,8 +192,19 @@ const constructProviderFromForm = (
     provider.sendgrid = formValues.sendgrid
   }
 
+  // Every SMTP save names both, "" included: for the server a missing field means "keep what is
+  // stored", and only "" clears it. The other kinds name neither, so what is stored stays.
+  if (formValues.kind === 'smtp') {
+    provider.platform = platformToSave(formValues.platform)
+    provider.provider_tracking = trackingToSave(formValues.platform, formValues.provider_tracking)
+  }
+
   return provider
 }
+
+// The server words a refused creation as "invalid provider configuration: <sentence>". The sentence
+// is what the operator can act on.
+const REFUSAL_PREFIX = 'invalid provider configuration: '
 
 // Main Integrations component
 export function Integrations({ workspace, onSave, loading, isOwner, members }: IntegrationsProps) {
@@ -375,7 +398,11 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         : undefined,
       mailgun: integration.email_provider.mailgun,
       mailjet: integration.email_provider.mailjet,
-      sendgrid: integration.email_provider.sendgrid
+      sendgrid: integration.email_provider.sendgrid,
+      // Named even when empty: setFieldsValue leaves a field alone that it does not name, and an
+      // integration without a mail service must not show the one of the integration before it.
+      platform: platformToSave(integration.email_provider.platform),
+      provider_tracking: integration.email_provider.provider_tracking ?? ''
     })
     setProviderDrawerVisible(true)
   }
@@ -484,7 +511,9 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       kind: provider,
       type: 'email',
       name: provider.charAt(0).toUpperCase() + provider.slice(1),
-      senders: []
+      senders: [],
+      platform: '',
+      provider_tracking: ''
     })
     // Creation, not an edit. Nothing else clears this, and both the required
     // rules and the credential placeholders key off it — leaving a previous
@@ -864,14 +893,22 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
     }
   }
 
-  const saveEmailProvider = async (values: EmailProviderFormValues & { name?: string }) => {
-    if (!workspace) return
-
-    // Make sure we have at least one sender
-    if (!values.senders || values.senders.length === 0) {
-      message.error(t`Please add at least one sender before saving`)
-      return
+  // The sentence the operator is shown for a refused save: the server's own, without its
+  // "invalid provider configuration: " lead-in. An error without an answer of the server's keeps
+  // the old words.
+  const saveFailureText = (error: unknown): string => {
+    if (error instanceof ApiError && error.message && error.message !== API_ERROR_FALLBACK_MESSAGE) {
+      return error.message.startsWith(REFUSAL_PREFIX)
+        ? error.message.slice(REFUSAL_PREFIX.length)
+        : error.message
     }
+    return t`Failed to save integration`
+  }
+
+  // Sends the integration. Failures are told here and never thrown, so the question's button can
+  // wait for this and the form stays open with what was typed.
+  const persistEmailProvider = async (values: EmailProviderFormValues & { name?: string }) => {
+    if (!workspace) return
 
     try {
       const provider = constructProviderFromForm(
@@ -928,8 +965,119 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       cancelEmailProviderOperation()
     } catch (error) {
       console.error('Error saving integration', error)
-      message.error(t`Failed to save integration`)
+      message.error(saveFailureText(error))
     }
+  }
+
+  // The name an operator knows a mail service by; None for no word, a word the form does not know
+  // as it is stored.
+  const mailServiceName = (platform: string | undefined): string => {
+    switch (platform) {
+      case undefined:
+      case '':
+        return t`None`
+      case 'unione':
+        return 'UniOne'
+      case 'maileroo':
+        return 'Maileroo'
+      case 'postal':
+        return 'Postal'
+      default:
+        return platform
+    }
+  }
+
+  // One short sentence for each thing the change does. Built here, where `t` is.
+  const mailServiceNoteText = (note: MailServiceNote): string => {
+    switch (note) {
+      case 'to_unione':
+        return t`Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email.`
+      case 'unione_told_not_to_track':
+        return t`UniOne is told with every email not to track links and opens, once its support has allowed that for our account.`
+      case 'from_unione':
+        return t`Emails sent from now on, the ones already waiting included, no longer carry our message id in a header, so UniOne's results can't be matched to the exact email any more.`
+      case 'to_maileroo':
+        return t`Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form.`
+      case 'maileroo_told_not_to_track':
+        return t`Maileroo is told with every email not to track links and opens.`
+      case 'tracking_ends':
+        return t`Switching off the mail service's own tracking ends with it.`
+      case 'to_postal':
+        return t`This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it.`
+      case 'from_postal':
+        return t`This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again.`
+    }
+  }
+
+  // The question for a switched-on integration that gets another mail service. The button waits
+  // for the save, so a second click cannot send a second request.
+  const askToChangeMailService = (
+    values: EmailProviderFormValues & { name?: string },
+    integration: Integration,
+    notes: MailServiceNote[]
+  ) => {
+    const integrationName = values.name || integration.name
+    const from = mailServiceName(integration.email_provider?.platform)
+    const to = mailServiceName(values.platform)
+    let cancelled = false
+    modal.confirm({
+      title: t`Change the mail service?`,
+      content: (
+        <div className="flex flex-col gap-2">
+          <p className="m-0">
+            {t`The mail service of ${integrationName} changes from ${from} to ${to}.`}
+          </p>
+          {notes.map((note) => (
+            <p key={note} className="m-0">
+              {mailServiceNoteText(note)}
+            </p>
+          ))}
+        </div>
+      ),
+      okText: t`Change and save`,
+      cancelText: t`Cancel`,
+      // The cross and Escape are Cancel as well.
+      closable: true,
+      // The form is where the operator was. The focus goes there once the question is gone: given
+      // while it closes, it is lost to the page (a browser shows it, jsdom does not).
+      onOk: () => persistEmailProvider(values),
+      onCancel: () => {
+        cancelled = true
+      },
+      afterClose: () => {
+        if (cancelled) emailProviderForm.focusField('platform')
+      }
+    })
+  }
+
+  const saveEmailProvider = async (values: EmailProviderFormValues & { name?: string }) => {
+    if (!workspace) return
+
+    // Make sure we have at least one sender
+    if (!values.senders || values.senders.length === 0) {
+      message.error(t`Please add at least one sender before saving`)
+      return
+    }
+
+    // Another mail service changes what an integration that is sending right now does with its
+    // emails, the waiting ones too, so it is asked once. A new integration, one that is switched
+    // off, and a change of anything else are not.
+    const integration = editingIntegrationId ? getIntegrationById(editingIntegrationId) : undefined
+    if (integration?.email_provider && integration.enabled !== false && values.kind === 'smtp') {
+      const to = platformToSave(values.platform)
+      if (to !== platformToSave(integration.email_provider.platform)) {
+        const notes = mailServiceNotes({
+          from: integration.email_provider.platform,
+          to,
+          storedTracking: integration.email_provider.provider_tracking,
+          newTracking: trackingToSave(to, values.provider_tracking)
+        })
+        askToChangeMailService(values, integration, notes)
+        return
+      }
+    }
+
+    await persistEmailProvider(values)
   }
 
   // Delete an integration
@@ -1579,6 +1727,9 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
 
   // Render provider-specific form fields
   const renderEmailProviderForm = (providerType: EmailProviderKind) => {
+    const storedPlatform = editingIntegrationId
+      ? getIntegrationById(editingIntegrationId)?.email_provider?.platform
+      : undefined
     return (
       <>
         <Form.Item name="name" label={t`Integration Name`} rules={[{ required: true }]}>
@@ -1873,6 +2024,60 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
               tooltip={t`The hostname your server identifies itself as when connecting to the SMTP server. Defaults to the SMTP host value if empty.`}
             >
               <Input placeholder={t`Defaults to SMTP host`} disabled={!isOwner} />
+            </Form.Item>
+            <Form.Item
+              name="platform"
+              label={t`Mail service`}
+              extra={t`The company or server that delivers the emails of this integration.`}
+            >
+              <Select
+                disabled={!isOwner}
+                onChange={() => {
+                  // The tracking choice belongs to the mail service it was made for. It starts
+                  // over, so the field shows what will be saved and "Off" is never carried from
+                  // UniOne to Maileroo unseen.
+                  emailProviderForm.setFieldValue('provider_tracking', '')
+                }}
+                options={[
+                  { value: '', label: t`None` },
+                  ...MAIL_SERVICES.map((service) => ({
+                    value: service,
+                    label: mailServiceName(service)
+                  })),
+                  // A word stored by something else stays visible as it is and is saved unchanged.
+                  ...(storedPlatform && !(MAIL_SERVICES as readonly string[]).includes(storedPlatform)
+                    ? [{ value: storedPlatform, label: storedPlatform }]
+                    : [])
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              noStyle
+              shouldUpdate={(prev, next) => prev.platform !== next.platform}
+            >
+              {({ getFieldValue }) => {
+                const platform = getFieldValue('platform') as string | undefined
+                if (!mailServiceHasTracking(platform)) return null
+                return (
+                  <Form.Item
+                    name="provider_tracking"
+                    label={t`Links and opens tracked by the mail service`}
+                    extra={
+                      platform === 'unione'
+                        ? t`This only works after UniOne's support has allowed it for our account.`
+                        : undefined
+                    }
+                  >
+                    <Select
+                      disabled={!isOwner}
+                      options={[
+                        { value: '', label: t`As set in its account` },
+                        { value: 'off', label: t`Off` }
+                      ]}
+                    />
+                  </Form.Item>
+                )
+              }}
             </Form.Item>
           </>
         )}
@@ -2241,6 +2446,20 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         items.push(
           <Descriptions.Item key="ehlo" label={t`EHLO Hostname`}>
             {provider.smtp.ehlo_hostname}
+          </Descriptions.Item>
+        )
+      }
+      if (provider.platform) {
+        items.push(
+          <Descriptions.Item key="platform" label={t`Mail service`}>
+            {mailServiceName(provider.platform)}
+          </Descriptions.Item>
+        )
+      }
+      if (provider.provider_tracking === 'off') {
+        items.push(
+          <Descriptions.Item key="provider_tracking" label={t`Links and opens tracked by the mail service`}>
+            {t`Off`}
           </Descriptions.Item>
         )
       }

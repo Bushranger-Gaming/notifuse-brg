@@ -22806,3 +22806,67 @@ msgstr "Pronta, entra com as outras"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Elas entram misturadas com as pessoas verificadas. Se ninguém no arquivo puder ser verificado, entram todas de uma vez."
+
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "Conforme definido na conta"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Alterar e salvar"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "Alterar o serviço de e-mail?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Os e-mails enviados a partir de agora, inclusive os que já estão aguardando, levam o nosso ID de mensagem em um cabeçalho, para que os resultados do UniOne possam ser associados ao e-mail exato."
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, no longer carry our message id in a header, so UniOne's results can't be matched to the exact email any more."
+msgstr "Os e-mails enviados a partir de agora, inclusive os que já estão aguardando, deixam de levar o nosso ID de mensagem em um cabeçalho, então os resultados do UniOne não podem mais ser associados ao e-mail exato."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Links e aberturas rastreados pelo serviço de e-mail"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Serviço de e-mail"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "O Maileroo é instruído, a cada e-mail, a não rastrear links e aberturas."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "Nada começa sozinho. Agora você pode desativar neste formulário o rastreamento próprio de links e aberturas do Maileroo."
+
+#: src/components/settings/Integrations.tsx
+msgid "Switching off the mail service's own tracking ends with it."
+msgstr "Desativar o rastreamento próprio do serviço de e-mail termina com ele."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "A empresa ou o servidor que entrega os e-mails desta integração."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "O serviço de e-mail de {integrationName} muda de {from} para {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "Isso só importa se as suas regras de envio deixam o e-mail do Postal fora da parada de 5%: então os e-mails desta integração voltam a contar para ela."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "Isso só importa se as suas regras de envio deixam o e-mail do Postal fora da parada de 5%: então os e-mails desta integração deixam de contar para ela."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "Isso só funciona depois que o suporte do UniOne o permitir para a nossa conta."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "O UniOne é instruído, a cada e-mail, a não rastrear links e aberturas, assim que o suporte dele permitir isso para a nossa conta."
