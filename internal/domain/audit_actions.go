@@ -157,6 +157,9 @@ var AuditedActions = map[string]AuditActionSpec{
 	// kind and id say which, and the answer's source says whose setting held.
 	"nightPause.set": {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "id"},
 
+	// the switch that pauses all marketing of the workspace
+	"marketingPause.set": {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
+
 	// outbound webhook subscriptions
 	"webhookSubscriptions.create":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, ResponseKey: "subscription.id"},
 	"webhookSubscriptions.update":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, TargetKey: "id"},
@@ -355,6 +358,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"segments.list":                    {},
 	"senderDomains.list":               {},
 	"nightPause.list":                  {},
+	"marketingPause.get":               {},
 	"ses.listConfigurationSets":        {},
 	"ses.listTenants":                  {},
 	"ses.verifyTenant":                 {},

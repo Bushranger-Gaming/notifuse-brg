@@ -235,7 +235,8 @@ type EmailQueueWorker struct {
 	capsSnapshot    map[string]capsSnapshot // the same of their daily caps
 	// nightPauseRepo is optional; when set, the worker holds the workspace's marketing mail
 	// inside the hours its night pause names. Injected via SetNightPauseRepo. Without it the
-	// worker sends as it always did, which is how a test harness runs.
+	// worker sends as it always did, which is how a test harness runs — except that the switch
+	// of all marketing, kept with the sending rules, holds everything all the same.
 	nightPauseRepo domain.NightPauseRepository
 	// nightSnapshot is the last good read of each workspace's night pause settings, and when
 	// it was read: unlike the sender domain records, a read that fails and has no snapshot
@@ -787,8 +788,8 @@ const nightWarmupHoldRetry = time.Minute
 // roundNight is the night pause as one round of the worker sees it: the sending rules of the
 // workspace the round has, the own settings keyed as the pure function reads them, the
 // warming domains whose day has not been judged yet, and the filter the fetch leaves the
-// paused rows out with. nil (a nil pointer, not an empty one) means no repo is wired and
-// nothing about the pause is asked this round.
+// paused rows out with. nil (a nil pointer, not an empty one) means no repo is wired and all
+// marketing is not paused: nothing about the pause is asked this round.
 type roundNight struct {
 	rules    domain.SendingRules
 	own      map[domain.NightPauseKey]domain.NightPauseRow
@@ -867,16 +868,28 @@ func (w *EmailQueueWorker) nightPauseRows(workspace *domain.Workspace) ([]domain
 // read: when it falls on another sending day than the round's, the records speak of the
 // day before — a snapshot read before the reset and stood in for a read that failed after
 // it — so every warming domain of it counts as not judged.
-// It answers nil and true when no repo is wired.
+// It answers nil and true when no repo is wired and all marketing is not paused.
 func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRecords map[string]domain.SenderDomain, recordsReadAt time.Time) (*roundNight, bool) {
 	rows, ok := w.nightPauseRows(workspace)
 	if !ok {
 		return nil, false
 	}
+	rules := workspace.Settings.EffectiveSendingRules()
 	if w.nightPauseRepo == nil {
+		if rules.MarketingPaused() {
+			// The switch is kept with the rules, not in the repo: it holds everything even where no night
+			// pause repo is wired. With the switch off nothing is asked, as before.
+			return &roundNight{
+				rules:    rules,
+				own:      map[domain.NightPauseKey]domain.NightPauseRow{},
+				unjudged: map[string]bool{},
+				warming:  map[string]bool{},
+				dayStart: rules.SendingDay().DayStart(w.clock()),
+				filter:   &domain.NightPauseFetchFilter{WorkspacePaused: true},
+			}, true
+		}
 		return nil, true
 	}
-	rules := workspace.Settings.EffectiveSendingRules()
 	now := w.clock()
 	night := &roundNight{
 		rules:    rules,
@@ -915,6 +928,10 @@ func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRe
 		if staleRead || (record.WarmupDayJudged != nil && !*record.WarmupDayJudged) {
 			night.unjudged[name] = true
 		}
+	}
+	if rules.MarketingPaused() {
+		// All marketing is paused: no level's own setting counts, the fetch hands over nothing.
+		night.filter = &domain.NightPauseFetchFilter{WorkspacePaused: true}
 	}
 	return night, true
 }
@@ -1877,20 +1894,33 @@ func (w *EmailQueueWorker) checkNightPause(workspace *domain.Workspace, integrat
 		resumes := now
 		if state.ResumesAt != nil {
 			resumes = *state.ResumesAt
+		} else if state.Source == domain.NightPauseSourceAll {
+			// The pause of all marketing has no end of its own: never due at once, or it would come round
+			// at every round.
+			resumes = now.Add(nightPauseReleaseRetry)
 		}
 		// The fetch leaves out a row whose From is on a paused domain, and one whose
 		// campaign is paused by its own rule whatever its From; either is due at once.
 		// A row only the workspace's answer holds, with no From the fetch could read, waits
 		// for the window — but never longer than the retry below, so a change counts soon.
+		// The switch of all marketing is not the night pause, and says so in the reason and in the log.
+		allPaused := state.Source == domain.NightPauseSourceAll
 		until := now
 		reason := "claim released: the night pause holds the email"
+		if allPaused {
+			reason = "claim released: all marketing is paused"
+		}
 		if !fetchSeesThePause(entry.Payload.FromAddress, state) {
 			if resumes.After(now.Add(nightPauseReleaseRetry)) {
 				until = now.Add(nightPauseReleaseRetry)
 			} else {
 				until = resumes
 			}
-			reason = "claim released: the night pause holds the email until " + until.UTC().Format(time.RFC3339)
+			if allPaused {
+				reason = "claim released: all marketing is paused, due again at " + until.UTC().Format(time.RFC3339)
+			} else {
+				reason = "claim released: the night pause holds the email until " + until.UTC().Format(time.RFC3339)
+			}
 		}
 		// One line an hour for each campaign and domain the night holds, as the sender
 		// state does: a window that holds a whole queue would otherwise say it once a row.
@@ -1904,7 +1934,7 @@ func (w *EmailQueueWorker) checkNightPause(workspace *domain.Workspace, integrat
 				"source":        state.Source,
 				"resumes_at":    resumes.UTC().Format(time.RFC3339),
 				"due_again_at":  until.UTC().Format(time.RFC3339),
-			}).Info("Not sending a queued email: the night pause holds it")
+			}).Info(heldLogLine(allPaused))
 		}
 		w.releaseClaimUntil(workspace.ID, integration.ID, entry, reason, until)
 		return false
@@ -1929,6 +1959,15 @@ func (w *EmailQueueWorker) checkNightPause(workspace *domain.Workspace, integrat
 // minutes, never until the end of the window, so an owner's change of the setting counts
 // within minutes for these rows too.
 const nightPauseReleaseRetry = 5 * time.Minute
+
+// heldLogLine is what the log says of a queued email the pause holds: the switch of all marketing is
+// not the night pause.
+func heldLogLine(allPaused bool) string {
+	if allPaused {
+		return "Not sending a queued email: all marketing is paused"
+	}
+	return "Not sending a queued email: the night pause holds it"
+}
 
 // fetchSeesThePause says whether the next fetch leaves this row out by itself: its From
 // address is in the payload (the SQL reads the domain off it, whatever sender the row

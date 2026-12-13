@@ -91,7 +91,7 @@ func TestWorkspaceRepository_Update_KeepsTheStoredDestinationSlowdowns(t *testin
 		repo.secretKey = "secret-key"
 		var written []byte
 		expectWorkspaceLock(mock, "ws-1", storedIntegrations)
-		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
+		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
@@ -265,7 +265,7 @@ func TestWorkspaceRepository_Update_WorkspaceWithNullIntegrations(t *testing.T) 
 		repo.secretKey = "secret-key"
 		var written []byte
 		expectNullLock(mock)
-		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
+		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
