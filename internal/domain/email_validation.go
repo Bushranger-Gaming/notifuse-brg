@@ -972,7 +972,15 @@ const (
 type EmailValidationSpecialAnswer struct {
 	State string     `json:"state"`
 	Since *time.Time `json:"since,omitempty"`
+	// Text says why it is distrusted and what an owner does about it; absent while it is trusted.
+	Text string `json:"text,omitempty"`
 }
+
+// The words the status gives for a distrusted special answer (EmailValidationSpecialAnswer.Text).
+const (
+	EmailValidationSpecialAnswerTextDistrusted     = "The made-up control got Microsoft's special answer, so that answer says nothing about a mailbox. An owner switches special_answer_exists off and on again to read it again."
+	EmailValidationSpecialAnswerTextDistrustedSafe = "The made-up control got a safe answer: Microsoft's mail server accepts every address, so its special answer says nothing about a mailbox. An owner switches special_answer_exists off and on again to read it again."
+)
 
 // EmailValidationLaneSecondTries counts the second checks of the Microsoft lane.
 type EmailValidationLaneSecondTries struct {
@@ -1250,6 +1258,9 @@ const (
 	// EmailValidationControlDistrusted: the control got the special answer, so that answer says nothing
 	// about a mailbox until an owner switches special_answer_exists off and on again.
 	EmailValidationControlDistrusted = "distrusted"
+	// EmailValidationControlDistrustedSafe: the control got a plain "safe" answer, so Microsoft's server accepts every
+	// address for now and its special answer says nothing about a mailbox either: the same distrust, with its own words.
+	EmailValidationControlDistrustedSafe = "distrusted_safe"
 	// EmailValidationMailControlEvery is how many checks of the mail lane a good control stays fresh for.
 	EmailValidationMailControlEvery = 50
 	// EmailValidationMailControlMaxAge is how long a good control stays fresh whatever the number of checks: a lane that
@@ -1278,7 +1289,7 @@ func (c EmailValidationMailControl) Fresh(now time.Time) bool {
 // Distrusted says the special answer is not to be read: the control got it and an owner has not switched
 // the setting off and on since (settings' SpecialAnswerOnSince later than the distrust).
 func (c EmailValidationMailControl) Distrusted(settings *EmailValidationSettings) bool {
-	if c.State != EmailValidationControlDistrusted {
+	if c.State != EmailValidationControlDistrusted && c.State != EmailValidationControlDistrustedSafe {
 		return false
 	}
 	if on := settings.SpecialAnswerOnSince(); on != nil && c.Since != nil && on.After(*c.Since) {

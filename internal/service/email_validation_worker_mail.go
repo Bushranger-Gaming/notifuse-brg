@@ -451,13 +451,20 @@ func mailControlAddress() string {
 
 // askMailControl asks Microsoft's mail server about a made-up address at outlook.com, to see that the special answer
 // still means something. It takes a slot like any check (the lane's pace key), is no row, and its answers count in no
-// window and no figure; it confirms nothing for the people who wait. The control is good, and fresh for the next 50 checks of the
-// lane, only on a real answer of the server about a mailbox: invalid, risky or safe. The special answer: from then on
-// that answer is read as unknown for everybody, until an owner switches special_answer_exists off and on again; it is
-// logged as an error without the address, and the status says so. An unknown with a refusal text (5.7., blocked, S3140,
-// S3150, RP-00, rate limit) rests the lane at once, as for a person, and is no good control. Every other unknown, a
-// timeout and a 5xx: not good, still owed, asked again at the next slot, and counted as one silent check of the lane's
-// window b (see mailSilent). No slot, or a checker that is down: nothing was asked and nothing is counted.
+// window and no figure; it confirms nothing for the people who wait. What the made-up address may say:
+//
+//   - "invalid" from a mailbox that was really asked (not Skipped): good, and fresh for the next 50 checks of the lane and
+//     12 hours. Microsoft says what it says of an address nobody has.
+//   - the special answer: from then on that answer is read as unknown for everybody, until an owner switches
+//     special_answer_exists off and on again; it is logged as an error without the address, and the status says so.
+//   - "safe": Microsoft accepts everything, so its special answer says nothing about a mailbox either: distrusted in the
+//     same way, with its own log line and status text.
+//   - "risky" proves nothing (Microsoft accepts every address for a moment now and then): not good, not distrusted, still
+//     owed, asked again at the next slot, and counted as one silent check of the lane's window b (mailSilent) like an
+//     answer that says nothing, so that it cannot go on for ever.
+//   - An unknown with a refusal text (5.7., blocked, S3140, S3150, RP-00, rate limit) rests the lane at once, as for a
+//     person, and is no good control. Every other unknown, a timeout and a 5xx: not good, still owed, asked again at the
+//     next slot, and counted as one silent check. No slot, or a checker that is down: nothing was asked and nothing is counted.
 func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
 	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress())
 	if err != nil {
@@ -482,9 +489,14 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress) // an unknown that says nothing about the made-up address
 	case res.ProberTrouble != "", res.Skipped():
 		return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress) // the probe could not reach the server, or asked no mailbox
-	case res.Outcome == reacher.OutcomeInvalid || res.Outcome == reacher.OutcomeRisky || res.Outcome == reacher.OutcomeSafe:
+	case res.Outcome == reacher.OutcomeInvalid:
 		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at)
+	case res.Outcome == reacher.OutcomeSafe:
+		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
+			"Email validation: Microsoft's mail server said a made-up address is safe, so it accepts every address and its special answer says nothing about a mailbox: it is read as unknown for everybody until special_answer_exists is switched off and on again")
+		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrustedSafe, at)
 	}
+	// Risky, and anything else that proves nothing: asked again at the next slot, one silent check.
 	return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress)
 }
 

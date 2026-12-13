@@ -421,3 +421,64 @@ func askedWithoutCanary(b *evBed, from int) []string {
 	}
 	return out
 }
+
+// 5. What the made-up address may say. "Invalid" from a mailbox that was really asked is good (TestMailSpecial_WhatMakesTheControlGood...).
+// "Safe": Microsoft accepts everything, so its special answer is distrusted from then on exactly as when the control gets
+// the special answer, with a log line and a status text that say why; an owner switches it off and on again.
+func TestMailControl_ASafeAnswerForTheMadeUpAddressDistrustsTheSpecialAnswer(t *testing.T) {
+	b := specialBed(t)
+	b.setMadeUp("safe")
+	people := specialFile("mmspecial", 1, 3)
+	res := b.upload("accepts", people...)
+	b.runRestarting(res.JobID, 60, 31*time.Second, nil)
+	gate := b.laneGate()
+	assert.Equal(t, domain.EmailValidationControlDistrustedSafe, gate.MailControl.State)
+	assert.True(t, gate.MailControl.Distrusted(b.mailSettings()))
+	assert.False(t, gate.MailControl.Fresh(b.clock.Now()))
+	assert.Len(t, madeUpAsks(b), 1, "not asked again: there is no point")
+	logText := b.log.text()
+	assert.Contains(t, logText, "accepts every address", "the log says why")
+	assert.Contains(t, logText, "special_answer_exists is switched off and on again")
+	assert.NotContains(t, logText, "@outlook.com", "no address in the log")
+	assert.Zero(t, b.job(res.JobID).PassedSafe, "nobody passes by a distrusted answer")
+	for _, email := range people {
+		d := b.detail(res.JobID, email)
+		assert.NotEqual(t, domain.EmailValidationReasonMSRegion, d.Reason, email)
+		assert.Equal(t, domain.EmailValidationRowRetry, d.State, "an unknown like any other: %s", email)
+	}
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	require.NotNil(t, status.Validator.SpecialAnswer)
+	assert.Equal(t, domain.EmailValidationSpecialAnswerDistrusted, status.Validator.SpecialAnswer.State)
+	assert.Equal(t, domain.EmailValidationSpecialAnswerTextDistrustedSafe, status.Validator.SpecialAnswer.Text, "the status says why")
+	assert.Contains(t, status.Validator.SpecialAnswer.Text, "accepts every address")
+	b.countersAddUp(res.JobID)
+
+	// Switched off and on again ends it.
+	b.clock.Advance(time.Minute)
+	stored := *b.mailSettings()
+	storedMail := *stored.MicrosoftMailServer
+	stored.MicrosoftMailServer = &storedMail
+	stored.MicrosoftMailServer.SpecialAnswerExists = false
+	b.mailSettings().NoteSpecialAnswerSwitch(&stored, b.clock.Now())
+	assert.False(t, b.laneGate().MailControl.Distrusted(b.mailSettings()), "ended by the switch")
+}
+
+// "Risky" for the made-up address proves nothing (Microsoft accepts every address for a moment now and then): not good, not
+// distrusted, asked again at the next slot, and one silent check each time, so that it can't go on for ever.
+func TestMailControl_ARiskyAnswerForTheMadeUpAddressProvesNothingAndIsCountedAsSilence(t *testing.T) {
+	b := specialBed(t)
+	b.setMadeUp("risky")
+	res := b.upload("risky", specialFile("mmspecial", 1, 3)...)
+	b.run(8, 20*time.Second, nil)
+	gate := b.laneGate()
+	assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State, "not good")
+	assert.False(t, gate.MailControl.Distrusted(b.mailSettings()), "not distrusted")
+	assert.True(t, gate.MailControl.Wanted, "asked again at the next slot")
+	assert.Greater(t, len(madeUpAsks(b)), 3, "and again, and again")
+	assert.Equal(t, len(madeUpAsks(b)), b.laneChecks(), "each one is one silent check")
+	assert.Zero(t, b.job(res.JobID).PassedSafe, "nobody was decided by a special answer")
+	b.run(400, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+	assert.True(t, b.laneGate().Mail.Stopped, "it does not go on for ever: the lane rests like any silent lane\n%s", b.log.text())
+	assert.Len(t, madeUpAsks(b), 16)
+}

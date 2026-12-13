@@ -114,7 +114,9 @@ func TestMailSpecial_TheControlIsFreshFor50ChecksAndAskedAgainAfterThem(t *testi
 // A real answer about a mailbox (refused, risky, safe) is a good control; any other answer, and no answer at all, is
 // not, and it is asked again at the next slot.
 func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
-	for _, mode := range []string{"refused", "risky", "safe"} {
+	// Only "invalid" from a mailbox that was really asked is good: "safe" distrusts the special answer and "risky" proves
+	// nothing (see TestMailControl_*).
+	for _, mode := range []string{"refused"} {
 		t.Run("good: "+mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
@@ -125,7 +127,7 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			assert.Len(t, madeUpAsks(b), 1)
 		})
 	}
-	for _, mode := range []string{"timeout", "fault", "unknown", "421", "skipped"} {
+	for _, mode := range []string{"timeout", "fault", "unknown", "421", "skipped", "risky"} {
 		t.Run("no answer at all: "+mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
@@ -198,7 +200,7 @@ func TestMailSpecial_AControlAnsweredWith421IsStillOwed(t *testing.T) {
 // without an answer counts as one silent check in the lane's window b: after 16 of them the lane stops and rests 12 hours
 // like any silent lane. Nobody loses a try or the place, and after the rest the control is owed again.
 func TestMailSpecial_AControlThatNeverAnswersStopsTheLaneAndRestsIt(t *testing.T) {
-	for _, mode := range []string{"timeout", "fault", "unknown", "421"} {
+	for _, mode := range []string{"timeout", "fault", "unknown", "421", "risky"} {
 		t.Run(mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
