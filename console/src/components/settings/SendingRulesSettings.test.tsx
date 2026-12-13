@@ -19,6 +19,9 @@ vi.mock('../../services/api/workspace', () => ({
   }
 }))
 
+// The switch above the form has its own tests (components/marketing_pause)
+vi.mock('../marketing_pause/PauseAllCard', () => ({ PauseAllCard: () => <div data-testid="card-pause-all" /> }))
+
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
 
 // The rules in force differ from the defaults in every section, so a form that loaded the

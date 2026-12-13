@@ -1469,6 +1469,98 @@ msgstr "各メールがどうなったか、および CRM と送信サービス�
 msgid "The names could not be loaded. Try again later."
 msgstr "名前を読み込めませんでした。後でもう一度お試しください。"
 
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "{waiting, plural, one {# email waits.} other {# emails wait.}}"
+msgstr "{waiting, plural, other {# 通のメールが待機中です。}}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:35
+msgid "All marketing is paused"
+msgstr "すべてのマーケティングが一時停止中"
+
+#: src/components/marketing_pause/MarketingPauseBar.tsx:29
+msgid "All marketing is paused."
+msgstr "すべてのマーケティングが一時停止中。"
+
+#: src/components/marketing_pause/usePausedSince.ts:11
+msgid "By {who}"
+msgstr "{who} による"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:68
+msgid "E.g. wrong price in the Friday email"
+msgstr "例: 金曜メールの価格が間違っている"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:128
+msgid "Flows and broadcasts go on where they stopped. What waits leaves within the usual limits of each sender and outside the night pause, not all at once."
+msgstr "オートメーションとブロードキャストは、止まったところから再開します。待機中のものは、各送信元の通常の上限内で、夜間一時停止の外側で送信されます。一度に全部ではありません。"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:75
+msgid "It could not be paused: {problem}"
+msgstr "一時停止できませんでした: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:130
+msgid "It could not be resumed: {problem}"
+msgstr "再開できませんでした: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:114
+msgid "Marketing goes on"
+msgstr "マーケティングを再開しました"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:57
+msgid "No email of any flow or broadcast leaves until somebody resumes it, the Welcome flow included. Emails that are due wait, and nobody drops out of a flow."
+msgstr "いずれのオートメーションまたはブロードキャストのメールも、誰かが再開するまで送信されません。ウェルカムフローも含みます。送信予定のメールは待機し、誰もフローから外れません。"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "No email waits."
+msgstr "待機中のメールはありません。"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:30
+#: src/components/marketing_pause/PauseAllCard.tsx:36
+#: src/components/marketing_pause/PauseAllDialogs.tsx:51
+msgid "Pause all marketing"
+msgstr "すべてのマーケティングを一時停止"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:43
+msgid "Pause all marketing?"
+msgstr "すべてのマーケティングを一時停止しますか？"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+msgid "Paused."
+msgstr "一時停止中。"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:26
+#: src/components/marketing_pause/PauseAllDialogs.tsx:106
+msgid "Resume marketing"
+msgstr "マーケティングを再開"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:103
+msgid "Resume marketing?"
+msgstr "マーケティングを再開しますか？"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:59
+msgid "Sign-up codes and other transactional emails still go out. An email being handed over at this moment can still leave."
+msgstr "登録コードやその他のトランザクションメールは引き続き送信されます。ちょうど今引き渡されているメールはまだ送信される可能性があります。"
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at}"
+msgstr "{at} から"
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at} by {who}"
+msgstr "{at} から {who} による"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:18
+msgid "Stops every flow, the Welcome flow included, and every broadcast at once, until somebody resumes them. Sign-up codes still go out."
+msgstr "ウェルカムフローを含むすべてのフローとすべてのブロードキャストを即座に停止し、誰かが再開するまで続きます。登録コードは引き続き送信されます。"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:16
+msgid "Whether marketing is paused could not be read."
+msgstr "マーケティングが一時停止中かどうかを読み取れませんでした。"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:62
+msgid "Why? (optional, everybody sees it)"
+msgstr "理由？(任意、全員に表示されます)"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
