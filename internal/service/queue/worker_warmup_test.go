@@ -127,7 +127,7 @@ func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
 		assert.Equal(t, domain.WarmupWindowLimit(1404), mostIn(times, domain.SenderWarmupWindow), "15 in 15 minutes is the domain's own pace")
 	})
 
-	t.Run("the records read fails: the warm-up limit still holds, not daily_cap", func(t *testing.T) {
+	t.Run("the records cannot be read all day: nothing goes, least of all at daily_cap", func(t *testing.T) {
 		record := warmingRecord("warm.example.com", 6)
 		record.DailyCap = 100000 // what a warming domain would run on if the limit were lost
 		l := warmingLaneWhoseRecordsRead(t, batchOf(200), []domain.SenderDomain{record}, errors.New("records read failed"),
@@ -136,7 +136,7 @@ func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
 
 		times := runADay(t, l, workspace)
 
-		assert.Len(t, times, 1404, "DailyCaps answered the warm-up's rounded limit, so a failed second read changes nothing")
+		assert.Empty(t, times)
 	})
 
 	t.Run("the same domain with the warm-up off is held to the hand-set total", func(t *testing.T) {

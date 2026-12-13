@@ -179,7 +179,8 @@ export function BeforeYouStart({
                 {toStage > 0 ? (
                   <>
                     <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-provider-note">
-                      {t`People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off.`}
+                      {t`People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off.`}{' '}
+                      {t`They join mixed in with the checked people. If nobody in the file can be checked, they all join at once.`}
                     </span>
                     <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-delivered-note">
                       {t`People we already delivered to need no check.`}

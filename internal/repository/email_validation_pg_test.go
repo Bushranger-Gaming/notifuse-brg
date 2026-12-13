@@ -194,7 +194,7 @@ func TestEmailValidationRepo_CountersStayTheRowsOwnNumbers(t *testing.T) {
 
 	// The insert stage: one of the approved rows cannot be written and moves from passed to rejected.
 	var bad int64
-	n, err = repo.ProcessApproved(ctx, evWorkspace, 100, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
+	n, err = repo.ProcessApproved(ctx, evWorkspace, 100, domain.EmailValidationMix{}, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
 		require.NotEmpty(t, claimed)
 		require.Equal(t, []string{"newsletter"}, claimed[0].ListIDs)
 		bad = claimed[0].ID
@@ -271,7 +271,7 @@ func TestEmailValidationRepo_CancelKeepsDecidedRowsAndStopsTheRest(t *testing.T)
 	assert.Zero(t, n)
 
 	// The approved row is inserted after the cancel: cancel keeps inserted rows, it does not undo a pass.
-	n, err = repo.ProcessApproved(ctx, evWorkspace, 10, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
+	n, err = repo.ProcessApproved(ctx, evWorkspace, 10, domain.EmailValidationMix{}, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
 		return nil, nil
 	})
 	require.NoError(t, err)

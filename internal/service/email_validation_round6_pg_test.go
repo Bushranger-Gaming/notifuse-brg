@@ -226,7 +226,8 @@ func TestEmailValidationD1_OneAddressWithoutAnAnswerStopsNobodyBehindIt(t *testi
 	passed := func() bool {
 		n := 0
 		for _, e := range others {
-			if b.rowState(res.JobID, e).State == domain.EmailValidationRowPassed {
+			// The Yahoo person is ready at once and joins with the last of the checked ones.
+			if state := b.rowState(res.JobID, e).State; state == domain.EmailValidationRowPassed || state == domain.EmailValidationRowApproved {
 				n++
 			}
 		}

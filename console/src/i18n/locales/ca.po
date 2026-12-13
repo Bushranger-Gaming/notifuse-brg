@@ -22420,3 +22420,24 @@ msgstr "Comprovats fa menys de 30 dies: {0, plural, one {no s'ha tornat a pregun
 #: src/components/import_validation/job/feedLook.ts
 msgid "Earlier check"
 msgstr "Comprovació anterior"
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "{readyText} ready, not added yet"
+msgstr "{readyText} a punt, encara no afegides"
+
+#. placeholder {0}: figures.ready
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Ready, joins with the others: {0, plural, one {# person without a check.} other {# people without a check.}} They join at the pace of the checked people, so the list never gets a lot of them at once."
+msgstr "A punt, entren amb els altres: {0, plural, one {# persona sense comprovar.} other {# persones sense comprovar.}} Entren al ritme de les persones comprovades, perquè la llista mai no en rebi moltes de cop."
+
+#: src/components/import_validation/job/CancelConfirm.tsx
+msgid "People without a check who were ready to join ({readyText}) are not added."
+msgstr "Les persones sense comprovar que estaven a punt ({readyText}) no s'afegeixen."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Ready, joins with the others"
+msgstr "A punt, entra amb els altres"
+
+#: src/components/import_validation/BeforeYouStart.tsx
+msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
+msgstr "Entren barrejades amb les persones comprovades. Si no es pot comprovar ningú del fitxer, entren totes de cop."

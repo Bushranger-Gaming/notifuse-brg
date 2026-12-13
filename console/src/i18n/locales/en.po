@@ -22420,3 +22420,24 @@ msgstr "Checked less than 30 days ago: {0, plural, one {# person was not asked a
 #: src/components/import_validation/job/feedLook.ts
 msgid "Earlier check"
 msgstr "Earlier check"
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "{readyText} ready, not added yet"
+msgstr "{readyText} ready, not added yet"
+
+#. placeholder {0}: figures.ready
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Ready, joins with the others: {0, plural, one {# person without a check.} other {# people without a check.}} They join at the pace of the checked people, so the list never gets a lot of them at once."
+msgstr "Ready, joins with the others: {0, plural, one {# person without a check.} other {# people without a check.}} They join at the pace of the checked people, so the list never gets a lot of them at once."
+
+#: src/components/import_validation/job/CancelConfirm.tsx
+msgid "People without a check who were ready to join ({readyText}) are not added."
+msgstr "People without a check who were ready to join ({readyText}) are not added."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Ready, joins with the others"
+msgstr "Ready, joins with the others"
+
+#: src/components/import_validation/BeforeYouStart.tsx
+msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
+msgstr "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."

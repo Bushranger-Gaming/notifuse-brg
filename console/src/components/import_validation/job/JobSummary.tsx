@@ -81,6 +81,7 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
   // While the import runs, people decided to pass but not inserted yet are in Checked and in Passed, not in
   // "added": so the label stops saying "inserted" and says how many are not added yet.
   const approvedText = formatCount(figures.approved)
+  const readyText = formatCount(figures.ready)
   const notAddedYet = active && figures.approved > 0
   const passedLabel = check || notAddedYet ? t`Passed` : t`Passed (inserted)`
   const safeText = formatCount(figures.safe)
@@ -117,7 +118,7 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
         label={t`Not checked`}
         value={figures.notChecked}
         dot="notChecked"
-        note={active ? undefined : check ? t`No mailbox check was made` : t`Added without a mailbox check`}
+        note={active ? (figures.ready > 0 ? t`${readyText} ready, not added yet` : undefined) : check ? t`No mailbox check was made` : t`Added without a mailbox check`}
       />
     )
   }
@@ -184,8 +185,17 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
   // somebody in "not checked": their provider cannot be asked, its checks were switched off, or it gave no answer twice (and the
   // provider's setting is to add such people, which is what Microsoft does unless told otherwise).
   const notes: Array<[string, string]> = []
-  if (figures.notChecked > 0) {
-    const count = figures.notChecked
+  if (figures.ready > 0) {
+    notes.push([
+      'ready-unchecked',
+      t`Ready, joins with the others: ${plural(figures.ready, {
+        one: '# person without a check.',
+        other: '# people without a check.'
+      })} They join at the pace of the checked people, so the list never gets a lot of them at once.`
+    ])
+  }
+  if (figures.notChecked > figures.ready) {
+    const count = figures.notChecked - figures.ready
     notes.push([
       'not-checked',
       // A check adds nobody to any list: its sentence says so by not saying "added".

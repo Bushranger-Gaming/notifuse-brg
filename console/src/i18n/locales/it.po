@@ -22420,3 +22420,24 @@ msgstr "Controllati meno di 30 giorni fa: {0, plural, one {# persona non è stat
 #: src/components/import_validation/job/feedLook.ts
 msgid "Earlier check"
 msgstr "Controllo precedente"
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "{readyText} ready, not added yet"
+msgstr "{readyText} pronte, non ancora aggiunte"
+
+#. placeholder {0}: figures.ready
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Ready, joins with the others: {0, plural, one {# person without a check.} other {# people without a check.}} They join at the pace of the checked people, so the list never gets a lot of them at once."
+msgstr "Pronte, entrano con le altre: {0, plural, one {# persona senza controllo.} other {# persone senza controllo.}} Entrano al ritmo delle persone controllate, così la lista non ne riceve mai molte in una volta."
+
+#: src/components/import_validation/job/CancelConfirm.tsx
+msgid "People without a check who were ready to join ({readyText}) are not added."
+msgstr "Le persone senza controllo che erano pronte ({readyText}) non vengono aggiunte."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Ready, joins with the others"
+msgstr "Pronta, entra con le altre"
+
+#: src/components/import_validation/BeforeYouStart.tsx
+msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
+msgstr "Entrano mescolate alle persone controllate. Se nessuno nel file può essere controllato, entrano tutte insieme."

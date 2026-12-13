@@ -22420,3 +22420,24 @@ msgstr "30日以内に確認済み: {0, plural, other {#人は再確認してい
 #: src/components/import_validation/job/feedLook.ts
 msgid "Earlier check"
 msgstr "以前の確認"
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "{readyText} ready, not added yet"
+msgstr "{readyText}人は準備完了、未追加"
+
+#. placeholder {0}: figures.ready
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Ready, joins with the others: {0, plural, one {# person without a check.} other {# people without a check.}} They join at the pace of the checked people, so the list never gets a lot of them at once."
+msgstr "準備完了、他の人と一緒に追加: {0, plural, other {検証なしの#人。}}検証済みの人と同じペースで追加され、リストに一度に多く入ることはありません。"
+
+#: src/components/import_validation/job/CancelConfirm.tsx
+msgid "People without a check who were ready to join ({readyText}) are not added."
+msgstr "検証なしで準備完了だった人（{readyText}）は追加されません。"
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Ready, joins with the others"
+msgstr "準備完了、他の人と一緒に追加"
+
+#: src/components/import_validation/BeforeYouStart.tsx
+msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
+msgstr "検証済みの人に混ざって追加されます。ファイル内の誰も検証できない場合は、全員が一度に追加されます。"
