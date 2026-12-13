@@ -626,3 +626,33 @@ func TestMailSwitchedOff_IsLikePaused(t *testing.T) {
 		})
 	}
 }
+
+// A second check of a person refused once waits for proof by first checks as every second check of the lane does: at least five
+// first checks answered in the last two hours, or no first check due. While thirty people wait for their first check and
+// the last ones were more than two hours ago, the second check comes after five of them.
+func TestMailAskAgain_TheSecondCheckWaitsForProofByFirstChecks(t *testing.T) {
+	b := mailInvalidBed(t)
+	dead, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 4)
+	res := b.upload("proof", append(append([]string{}, dead...), good...)...)
+	b.untilOnce(res.JobID, dead, 400, 20*time.Second)
+	b.clock.Advance(3 * time.Hour) // the second checks are due, and the answers that made the first confirmation are old
+	more := mailFile("mmsafe", "hotmail.com", 11, 30)
+	b.upload("more", more...)
+	from := len(b.asked(nil))
+	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.probe.askedFor(dead[0]) >= 2 })
+	var order []string
+	for _, e := range b.askedSince(from) {
+		if e != "canary" {
+			order = append(order, e)
+		}
+	}
+	require.Equal(t, 2, b.probe.askedFor(dead[0]), "asked at last: %s", b.log.text())
+	position := -1
+	for i, e := range order {
+		if e == dead[0] {
+			position = i
+		}
+	}
+	assert.GreaterOrEqual(t, position, domain.EmailValidationLaneRetryProofChecks, "after %d first checks that were answered, not before: %v", domain.EmailValidationLaneRetryProofChecks, order)
+	assert.Less(t, position, len(more), "and before the first checks are all done: they are no reason to wait for ever")
+}
