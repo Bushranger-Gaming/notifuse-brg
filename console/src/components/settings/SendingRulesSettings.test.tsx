@@ -21,6 +21,8 @@ vi.mock('../../services/api/workspace', () => ({
 }))
 
 vi.mock('../../services/api/nightPause', () => ({ nightPauseApi: { list: vi.fn(), set: vi.fn() } }))
+// The switch above the form has its own tests (components/marketing_pause)
+vi.mock('../marketing_pause/PauseAllCard', () => ({ PauseAllCard: () => <div data-testid="card-pause-all" /> }))
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
 

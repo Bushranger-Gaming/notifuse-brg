@@ -548,6 +548,12 @@ func (h *BroadcastHandler) HandleSendToIndividual(w http.ResponseWriter, r *http
 			WriteJSONError(w, "Broadcast not found", http.StatusNotFound)
 			return
 		}
+		// All marketing is paused: nothing is wrong with the request, it works after the resume.
+		var pausedErr *domain.MarketingPausedError
+		if errors.As(err, &pausedErr) {
+			WriteJSONError(w, pausedErr.Message, http.StatusConflict)
+			return
+		}
 		// The caller can read why, such as an integration that is switched off.
 		var validationErr domain.ValidationError
 		if errors.As(err, &validationErr) {

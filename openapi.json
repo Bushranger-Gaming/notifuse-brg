@@ -3142,6 +3142,19 @@
               }
             }
           },
+          "409": {
+            "description": "All marketing of the workspace is paused (`marketingPause.set`). Nothing is sent; the same request goes after the resume.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "All marketing is paused. Resume it to send this broadcast."
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {
@@ -9625,6 +9638,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrolMissedRunningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/marketingPause.set": {
+      "post": {
+        "summary": "Pause or resume all marketing",
+        "description": "The switch that holds every marketing email of the workspace: while it is on no email of a flow or a broadcast leaves, a Welcome flow's\nincluded, whatever the night pause of any level says. Transactional mail and test sends go on. The emails stay queued, the flows keep\ntheir people, and after the resume the usual limits pace what leaves.\n\nOwners only, like the sending rules. Switching on what is on already keeps the first time, person and reason, and is no error; the same for\noff. Saving the sending rules never changes it. What a round of the queue (about 2 seconds) already holds may still leave. The answer\ncarries `waiting`, the number of emails that are due.\n",
+        "operationId": "setMarketingPause",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMarketingPauseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingPauseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - `on` is missing or the reason is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/marketingPause.get": {
+      "get": {
+        "summary": "Read the pause of all marketing",
+        "description": "Answers the switch to every member of the workspace. Cheap enough to ask once a minute; `count=1` adds `waiting`, one count over the\nqueue.\n",
+        "operationId": "getMarketingPause",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "description": "1 adds the number of emails that are due and wait"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The switch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingPauseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -16968,6 +17117,33 @@
             },
             "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
           },
+          "marketing_pause": {
+            "type": "object",
+            "readOnly": true,
+            "description": "The pause of all marketing, as marketingPause.set left it; absent when nobody ever used it. Read only: a save of the rules keeps what is stored.",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it was last switched on or off; absent when nobody ever used it"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who switched it: the email, or the id of a user with none"
+              },
+              "by_name": {
+                "type": "string",
+                "description": "That person's name, empty when there is none"
+              },
+              "reason": {
+                "type": "string",
+                "description": "What the person wrote when switching it on"
+              }
+            }
+          },
           "night_pause": {
             "type": "object",
             "description": "The pause that holds the workspace's marketing mail (flows and broadcasts) at night. Three levels carry a setting — the campaign,\nthe sender domain, the workspace — and the most specific wins; a level without a setting of its own (a row of `night_pauses`,\nwritten by `nightPause.set`) follows the level above. Transactional mail, the SMTP bridge, system mail and test sends are never\npaused; mailbox checks and imports go on at night.\n",
@@ -18287,7 +18463,8 @@
             "enum": [
               "campaign",
               "sender",
-              "workspace"
+              "workspace",
+              "all"
             ],
             "description": "Which level's setting is in force."
           },
@@ -18420,6 +18597,56 @@
           "to": {
             "type": "string",
             "description": "Where the level's own window ends, set for `hours`."
+          }
+        }
+      },
+      "SetMarketingPauseRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "on"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true pauses all marketing, false resumes it"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Optional, kept while it is on"
+          }
+        }
+      },
+      "MarketingPauseResponse": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last switched on or off; absent when nobody ever used it"
+          },
+          "by": {
+            "type": "string",
+            "description": "Who switched it: the email, or the id of a user with none"
+          },
+          "by_name": {
+            "type": "string",
+            "description": "That person's name, empty when there is none"
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the person wrote when switching it on"
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Emails that are due and wait; in the answer of the switch, and of the read only with count=1"
           }
         }
       }

@@ -132,6 +132,7 @@ type App struct {
 	senderWarmupRepo              domain.SenderWarmupRepository
 	nightPauseRepo                domain.NightPauseRepository
 	nightPauseService             domain.NightPauseService
+	marketingPauseService         domain.MarketingPauseService
 	inboundWebhookEventRepo       domain.InboundWebhookEventRepository
 	telemetryRepo                 domain.TelemetryRepository
 	analyticsRepo                 domain.AnalyticsRepository
@@ -943,6 +944,7 @@ func (a *App) InitServices() error {
 	a.senderDomainService.SetWarmupRepo(a.senderWarmupRepo)
 	a.senderDomainService.SetNightPauseRepo(a.nightPauseRepo)
 	a.nightPauseService = service.NewNightPauseService(a.authService, a.workspaceRepo, a.nightPauseRepo, a.automationRepo, a.broadcastRepo, a.emailQueueRepo, a.logger)
+	a.marketingPauseService = service.NewMarketingPauseService(a.authService, a.workspaceRepo, a.emailQueueRepo, a.logger)
 	a.senderWarmupEngine = service.NewSenderWarmupEngine(a.workspaceRepo, a.senderDomainRepo, a.senderWarmupRepo, a.logger)
 	a.emailValidationRepo = repository.NewEmailValidationRepository(a.workspaceRepo)
 	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.emailValidationRepo, a.listRepo, a.logger)
@@ -1770,6 +1772,7 @@ func (a *App) InitHandlers() error {
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
 	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
 	nightPauseHandler := httpHandler.NewNightPauseHandler(a.nightPauseService, getJWTSecret, a.logger, a.config.IsDemo())
+	marketingPauseHandler := httpHandler.NewMarketingPauseHandler(a.marketingPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	emailValidationHandler := httpHandler.NewEmailValidationHandler(a.emailValidationService, getJWTSecret, a.logger, a.config.IsDemo())
 	supabaseWebhookHandler := httpHandler.NewSupabaseWebhookHandler(a.supabaseService, a.logger)
 	messageHistoryHandler := httpHandler.NewMessageHistoryHandler(
@@ -1873,6 +1876,7 @@ func (a *App) InitHandlers() error {
 	integrationSlowdownHandler.RegisterRoutes(a.mux)
 	senderDomainHandler.RegisterRoutes(a.mux)
 	nightPauseHandler.RegisterRoutes(a.mux)
+	marketingPauseHandler.RegisterRoutes(a.mux)
 	emailValidationHandler.RegisterRoutes(a.mux)
 	supabaseWebhookHandler.RegisterRoutes(a.mux)
 	messageHistoryHandler.RegisterRoutes(a.mux)
