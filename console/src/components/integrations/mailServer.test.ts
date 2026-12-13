@@ -8,6 +8,7 @@ import {
   mailServerToSave,
   readMailServer,
   settleChecks,
+  specialTextOutsideBounds,
   type MailServerForm
 } from './mailServer'
 
@@ -80,11 +81,44 @@ describe('what a save refuses', () => {
     expect(mailServerError({ ...off, hotmail: true, checksPerMinute: 4 })).toBeNull()
   })
 
-  it('refuses a text over 200 characters only while the special switch is on', () => {
+  it('refuses a text outside 10 to 200 characters, trimmed and counted in characters: the edges 9, 10, 200 and 201', () => {
+    expect(specialTextOutsideBounds('a'.repeat(9))).toBe(true)
+    expect(specialTextOutsideBounds('a'.repeat(10))).toBe(false)
+    expect(specialTextOutsideBounds('a'.repeat(200))).toBe(false)
+    expect(specialTextOutsideBounds('a'.repeat(201))).toBe(true)
+    // Spaces around it are nothing: trimmed first, then counted.
+    expect(specialTextOutsideBounds(`  ${'a'.repeat(9)}  `)).toBe(true)
+    expect(specialTextOutsideBounds(`  ${'a'.repeat(10)}  `)).toBe(false)
+    // Counted in characters, not UTF-16 units: five of this letter are ten units but five characters.
+    const wide = '𝐀'
+    expect(`${wide}${wide}${wide}${wide}${wide}`.length).toBe(10)
+    expect(specialTextOutsideBounds(wide.repeat(5))).toBe(true)
+    expect(specialTextOutsideBounds(wide.repeat(10))).toBe(false)
+    // Empty stands for the standard text and is always allowed.
+    expect(specialTextOutsideBounds('')).toBe(false)
+    expect(specialTextOutsideBounds('   ')).toBe(false)
+  })
+
+  it('refuses such a text only while the special switch is on', () => {
     const long = 'a'.repeat(201)
     expect(mailServerError({ ...off, others: true, text: long })).toBe('text')
     expect(mailServerError({ ...off, hotmail: true, text: long })).toBeNull()
     expect(mailServerError({ ...off, others: true, text: 'a'.repeat(200) })).toBeNull()
+    expect(mailServerError({ ...off, others: true, text: 'a'.repeat(9) })).toBe('text')
+  })
+
+  it('lets a stored text outside the bounds stop nothing until it or the part is changed', () => {
+    const stored = { others: true, special_answer_exists: true, special_answer_text: 'abc' }
+    // Shown as it is stored, and a save with nothing touched sends nothing of the part.
+    expect(mailServerError(readMailServer(stored), stored)).toBeNull()
+    // The text changed: the bounds apply.
+    expect(mailServerError({ ...readMailServer(stored), text: 'ab' }, stored)).toBe('text')
+    expect(mailServerError({ ...readMailServer(stored), text: 'a'.repeat(201) }, stored)).toBe('text')
+    // The part changed elsewhere: the save would send the stored text, and the server refuses a set text outside the bounds.
+    expect(mailServerError({ ...readMailServer(stored), hotmail: true }, stored)).toBe('text')
+    // A stored text with spaces around it goes on the wire trimmed: still nothing sent, still nothing stopped.
+    const spaced = { others: true, special_answer_exists: true, special_answer_text: ' abc ' }
+    expect(mailServerError(readMailServer(spaced), spaced)).toBeNull()
   })
 })
 

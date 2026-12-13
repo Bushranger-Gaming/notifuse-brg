@@ -83,6 +83,8 @@ export interface EmailValidationLaneStop {
   window_b?: EmailValidationLaneWindow
   /** The window that stopped the lane, set while it is stopped. A name the page does not know reads as no window. */
   stopped_by?: 'window_a' | 'window_b' | (string & {})
+  /** When the lane starts asking again by itself; absent while it stays stopped until an owner starts it. */
+  resumes_at?: string
   restarted_at?: string
   /** The owner's email, or the user id of an account with none. */
   restarted_by?: string

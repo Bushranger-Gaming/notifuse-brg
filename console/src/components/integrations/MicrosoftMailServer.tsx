@@ -3,7 +3,18 @@ import { Input, InputNumber, Switch } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
-import { advancedNonStandard, mailServerError, STANDARD_SPECIAL_TEXT, type MailServerForm } from './mailServer'
+import { Notice } from '../import_validation/Notice'
+import { formatDayAndClock } from '../import_validation/time'
+import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
+import type { EmailValidationSpecialAnswer } from '../../services/api/emailValidation'
+import type { MicrosoftMailServerSettings } from '../../services/api/workspace'
+import {
+  advancedNonStandard,
+  mailServerError,
+  readMailServer,
+  STANDARD_SPECIAL_TEXT,
+  type MailServerForm
+} from './mailServer'
 
 const LINE = '!m-0 text-xs leading-[18px] text-[#4b5563]'
 const ERROR = '!m-0 text-xs leading-[18px] text-[#cf1322]'
@@ -17,6 +28,14 @@ export interface MicrosoftMailServerProps {
   onSettleChecks: () => void
   /** The checks a minute that apply with nothing typed: the stored number, or 2. */
   fallbackChecks: number
+  /** What the server holds of this part: a stored switch decides what the notices under the switches say, and what a save leaves out. */
+  stored?: MicrosoftMailServerSettings
+  /** The stop of the checks at Microsoft's mail server, from the validator's status; absent while it never stopped. */
+  mailLane?: EmailValidationLaneStop
+  /** Whether Microsoft's special reply is still trusted, from the validator's status. */
+  specialAnswer?: EmailValidationSpecialAnswer
+  /** The workspace's clock, the one the times of the notices are said in. */
+  timezone: string
 }
 
 interface SwitchRowProps {
@@ -47,13 +66,71 @@ function SwitchRow({ checked, disabled, label, help, onChange, testId }: SwitchR
   )
 }
 
+interface SpecialAnswerNoticeProps {
+  /** The "since" moment already on the workspace's clock; empty when the server sent none. */
+  since: string
+  timezone: string
+}
+
+/** The server's own warning that Microsoft's special reply got the same answer for an invented address. */
+function SpecialAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
+  const { t } = useLingui()
+  return (
+    <Notice tone="warn" title={t`Microsoft's special reply is not trusted any more`} data-testid="mail-server-distrusted">
+      <p className="!m-0">
+        {since
+          ? t`Since ${since} (${timezone}) an invented address got the same reply, so it no longer counts as "this mailbox exists".`
+          : t`An invented address got the same reply, so it no longer counts as "this mailbox exists".`}
+      </p>
+      <p className="!m-0 mt-1">
+        {t`To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save.`}
+      </p>
+    </Notice>
+  )
+}
+
+interface MailLaneStoppedProps {
+  since: string
+  /** When the checks go on again by themselves, already on the workspace's clock; empty when they stay stopped. */
+  time: string
+  timezone: string
+}
+
+/** The server's own warning that the checks at Microsoft's mail server stopped themselves. */
+function MailLaneStoppedNotice({ since, time, timezone }: MailLaneStoppedProps) {
+  const { t } = useLingui()
+  return (
+    <Notice tone="warn" title={t`The checks at Microsoft's mail server stopped`} data-testid="mail-server-stopped">
+      <p className="!m-0">
+        {since
+          ? t`They stopped themselves on ${since} (${timezone}), because Microsoft gave no usable answers.`
+          : t`They stopped themselves, because Microsoft gave no usable answers.`}
+      </p>
+      {time ? <p className="!m-0 mt-1">{t`They go on by themselves on ${time} (${timezone}).`}</p> : null}
+    </Notice>
+  )
+}
+
 /**
  * Under Microsoft's pace, while its choice is Check: whether Microsoft is asked by its mail server, for hotmail.com and
  * for outlook.com, Live and MSN, and (under Advanced, with at least one switch on) how often and which special reply it
  * reads as a yes. Everything counts from Save; the form holds it. A number that is not a whole number from 1 to 4, or a
- * text over 200 characters, is said under its field and stops Save: nothing is corrected silently.
+ * text outside 10 to 200 characters (empty allowed), is said under its field and stops Save: nothing is corrected
+ * silently. Under the switches, two warnings of the server's own, read from its status: the special reply not trusted
+ * any more, and the checks at the mail server stopped. Both follow the switches as they are stored, not as they sit in
+ * the form: they say what the server does now, and nothing here changes it.
  */
-export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks, fallbackChecks }: MicrosoftMailServerProps) {
+export function MicrosoftMailServer({
+  isOwner,
+  value,
+  onChange,
+  onSettleChecks,
+  fallbackChecks,
+  stored,
+  mailLane,
+  specialAnswer,
+  timezone
+}: MicrosoftMailServerProps) {
   const { t } = useLingui()
   const [open, setOpen] = useState(false)
   const headingId = useId()
@@ -65,9 +142,12 @@ export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks, 
   const textHelpId = useId()
   const textErrorId = useId()
   const anyOn = value.hotmail || value.others
-  const error = mailServerError(value)
+  const error = mailServerError(value, stored)
   const checksInvalid = error === 'checks'
   const textInvalid = error === 'text'
+
+  // What the notices under the switches follow: the switches as the server holds them.
+  const storedOn = readMailServer(stored)
 
   // What the closed Advanced line names of what is not the standard: a number other than 2 a minute, a text of one's own.
   const nonStandard = advancedNonStandard(value, fallbackChecks)
@@ -100,6 +180,21 @@ export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks, 
         help={t`On: they are checked in about a second each, and Microsoft's special reply counts as "this mailbox exists". Off: they are checked through Microsoft's web page, as today.`}
         onChange={(others) => onChange({ others })}
       />
+
+      {storedOn.others && specialAnswer?.state === 'distrusted' ? (
+        <SpecialAnswerNotice
+          since={specialAnswer.since ? formatDayAndClock(specialAnswer.since, timezone) : ''}
+          timezone={timezone}
+        />
+      ) : null}
+
+      {mailLane?.stopped === true && (storedOn.hotmail || storedOn.others) ? (
+        <MailLaneStoppedNotice
+          since={mailLane.since ? formatDayAndClock(mailLane.since, timezone) : ''}
+          time={mailLane.resumes_at ? formatDayAndClock(mailLane.resumes_at, timezone) : ''}
+          timezone={timezone}
+        />
+      ) : null}
 
       {anyOn ? (
         <div className="flex flex-col gap-2.5">
@@ -167,7 +262,7 @@ export function MicrosoftMailServer({ isOwner, value, onChange, onSettleChecks, 
                     />
                     {textInvalid ? (
                       <p id={textErrorId} className={ERROR} role="alert" data-testid="mail-server-text-error">
-                        {t`At most 200 characters`}
+                        {t`Enter 10 to 200 characters, or leave it empty`}
                       </p>
                     ) : null}
                     <p id={textHelpId} className={LINE}>

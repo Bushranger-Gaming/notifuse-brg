@@ -246,16 +246,17 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       message.error(t`Only workspace owners can modify integrations`)
       return
     }
-    // A number that is not a whole number from 1 to 4, or a text over 200 characters, stops the save: the field under
-    // it says why, and the same words are said once more. The part is only refused while it is shown (Check chosen).
+    // A number that is not a whole number from 1 to 4, or a text outside 10 to 200 characters (empty allowed), stops
+    // the save: the field under it says why, and the same words are said once more. The part is only refused while it
+    // is shown (Check chosen).
     if (choices.microsoft === 'check') {
-      const error = mailServerError(mailServer)
+      const error = mailServerError(mailServer, storedMailServer)
       if (error === 'checks') {
         message.error(t`Enter a whole number from 1 to 4`)
         return
       }
       if (error === 'text') {
-        message.error(t`At most 200 characters`)
+        message.error(t`Enter 10 to 200 characters, or leave it empty`)
         return
       }
     }
@@ -549,7 +550,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
           value: mailServer,
           onChange: (patch) => setMailServer((current) => ({ ...current, ...patch })),
           onSettleChecks: settleMailServerChecks,
-          fallbackChecks: baseChecksPerMinute(storedMailServer)
+          fallbackChecks: baseChecksPerMinute(storedMailServer),
+          stored: storedMailServer
         }}
       />
       {asking && named.length > 0 ? (

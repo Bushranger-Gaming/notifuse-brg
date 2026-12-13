@@ -6,6 +6,8 @@ export const DEFAULT_MAIL_SERVER_CHECKS_PER_MINUTE = 2
 export const MIN_MAIL_SERVER_CHECKS_PER_MINUTE = 1
 export const MAX_MAIL_SERVER_CHECKS_PER_MINUTE = 4
 export const MAX_SPECIAL_TEXT_LENGTH = 200
+/** The lower bound of the special reply's text, the same bound the server sets a text with. */
+export const MIN_SPECIAL_TEXT_LENGTH = 10
 /** What an empty text stands for on the server. Shown as the placeholder only: it is Microsoft's own wording, never translated. */
 export const STANDARD_SPECIAL_TEXT = 'belong to multiple regions'
 
@@ -62,15 +64,32 @@ export const settleChecks = (typed: number | null, stored: MicrosoftMailServerSe
 export type MailServerFieldError = 'checks' | 'text'
 
 /**
- * What stops a save: a number that is not a whole number from 1 to 4 (counted only while a switch is on, for the number
- * the form shows), or a text over 200 characters (counted only while the special switch is on). Fields that are not
- * shown are saved as they are stored, so they never stop anything.
+ * Whether a text of the special reply is outside what the server takes: trimmed, counted in characters (so a letter
+ * with an accent of its own is one), fewer than 10 or more than 200. An empty one stands for the standard text and
+ * is always allowed.
  */
-export function mailServerError(form: MailServerForm): MailServerFieldError | null {
+export const specialTextOutsideBounds = (text: string): boolean => {
+  const trimmed = text.trim()
+  if (trimmed === '') return false
+  const length = [...trimmed].length
+  return length < MIN_SPECIAL_TEXT_LENGTH || length > MAX_SPECIAL_TEXT_LENGTH
+}
+
+/**
+ * What stops a save: a number that is not a whole number from 1 to 4 (counted only while a switch is on, for the number
+ * the form shows), or a text outside 10 to 200 characters, empty allowed (counted only while the special switch is on).
+ * A stored text outside the bounds stops nothing until it or anything else of the part is changed: a save that changed
+ * the part would send the text, and the server refuses a set text outside the bounds, so the change is stopped here.
+ * Fields that are not shown are saved as they are stored, so they never stop anything.
+ */
+export function mailServerError(
+  form: MailServerForm,
+  stored?: MicrosoftMailServerSettings
+): MailServerFieldError | null {
   if ((form.hotmail || form.others) && form.checksPerMinute !== null && !checksInRange(form.checksPerMinute)) {
     return 'checks'
   }
-  if (form.others && form.text.length > MAX_SPECIAL_TEXT_LENGTH) return 'text'
+  if (form.others && specialTextOutsideBounds(form.text) && mailServerToSave(stored, form) !== undefined) return 'text'
   return null
 }
 

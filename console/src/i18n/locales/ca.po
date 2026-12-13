@@ -22300,11 +22300,6 @@ msgstr "Avançat"
 msgid "All mail servers together get at most 4 checks a minute, Gmail included."
 msgstr "Tots els servidors de correu junts fan com a màxim 4 comprovacions per minut, Gmail inclòs."
 
-#: src/components/integrations/EmailValidationIntegration.tsx:258
-#: src/components/integrations/MicrosoftMailServer.tsx:170
-msgid "At most 200 characters"
-msgstr "Com a màxim 200 caràcters"
-
 #: src/components/integrations/MicrosoftMailServer.tsx:174
 msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
 msgstr "Canvieu-ho només si el Microsoft canvia la seva formulació. Buit significa el text estàndard."
@@ -22357,3 +22352,40 @@ msgstr "{0, plural, one {# comprovació per minut} other {# comprovacions per mi
 #: src/components/integrations/MicrosoftMailServer.tsx:125
 msgid "<0/> checks a minute by the mail server"
 msgstr "<0/> comprovacions per minut al servidor de correu"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:264
+msgid "Enter 10 to 200 characters, or leave it empty"
+msgstr "Introdueix de 10 a 200 caràcters, o deixa-ho buit"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:79
+msgid "Microsoft's special reply is not trusted any more"
+msgstr "La resposta especial de Microsoft ja no és fiable"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:82
+msgid "Since {since} ({timezone}) an invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Des del {since} ({timezone}) una adreça inventada ha rebut la mateixa resposta, així que ja no compta com \"aquesta bústia existeix\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:83
+msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Una adreça inventada ha rebut la mateixa resposta, així que ja no compta com \"aquesta bústia existeix\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:86
+msgid "To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save."
+msgstr "Per tornar a confiar-hi, desactiva outlook.com, Live i MSN i desa, després activa'ls de nou i desa."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:103
+msgid "The checks at Microsoft's mail server stopped"
+msgstr "Les comprovacions al servidor de correu del Microsoft es van aturar"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:106
+msgid "They stopped themselves on {since} ({timezone}), because Microsoft gave no usable answers."
+msgstr "Es van aturar soles el {since} ({timezone}), perquè Microsoft no va donar respostes utilitzables."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:107
+msgid "They stopped themselves, because Microsoft gave no usable answers."
+msgstr "Es van aturar soles, perquè Microsoft no va donar respostes utilitzables."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:109
+msgid "They go on by themselves on {time} ({timezone})."
+msgstr "Continuen soles el {time} ({timezone})."

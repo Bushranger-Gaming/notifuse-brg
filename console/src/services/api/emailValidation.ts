@@ -1,6 +1,15 @@
 import { api } from './client'
 import type { EmailValidationBrake, EmailValidationLaneStop } from './emailValidationJob'
 
+/**
+ * Whether Microsoft's special reply still counts as "this mailbox exists". Distrusted when an
+ * invented address got the same reply; trusted again once the switches are saved off and back on.
+ */
+export interface EmailValidationSpecialAnswer {
+  state: 'ok' | 'distrusted'
+  since?: string
+}
+
 /** The probe's verdict for an address. */
 export type EmailValidationStatus = 'safe' | 'risky' | 'invalid' | 'unknown'
 
@@ -220,6 +229,10 @@ export interface EmailValidationStatusBlock {
   last_test?: EmailValidationLastTest
   /** The Microsoft checks' brake; absent while they never stopped. */
   microsoft_lane?: EmailValidationLaneStop
+  /** The same stop of the checks at Microsoft's mail server; an older server sends neither this nor `special_answer`. */
+  microsoft_mail_lane?: EmailValidationLaneStop
+  /** Whether Microsoft's special reply is still trusted; an older server sends neither this nor `microsoft_mail_lane`. */
+  special_answer?: EmailValidationSpecialAnswer
   /** The provider groups whose answers are not trusted for now; empty when none. */
   brakes?: EmailValidationBrake[] | null
   /**

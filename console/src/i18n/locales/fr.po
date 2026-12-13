@@ -22300,11 +22300,6 @@ msgstr "Avancé"
 msgid "All mail servers together get at most 4 checks a minute, Gmail included."
 msgstr "Tous les serveurs de messagerie ensemble ont droit au maximum à 4 vérifications par minute, Gmail compris."
 
-#: src/components/integrations/EmailValidationIntegration.tsx:258
-#: src/components/integrations/MicrosoftMailServer.tsx:170
-msgid "At most 200 characters"
-msgstr "200 caractères maximum"
-
 #: src/components/integrations/MicrosoftMailServer.tsx:174
 msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
 msgstr "Ne changez ceci que si Microsoft change sa formulation. Vide signifie le texte standard."
@@ -22357,3 +22352,40 @@ msgstr "{0, plural, one {# vérification par minute} other {# vérifications par
 #: src/components/integrations/MicrosoftMailServer.tsx:125
 msgid "<0/> checks a minute by the mail server"
 msgstr "<0/> vérifications par minute sur le serveur de messagerie"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:264
+msgid "Enter 10 to 200 characters, or leave it empty"
+msgstr "Saisissez 10 à 200 caractères, ou laissez vide"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:79
+msgid "Microsoft's special reply is not trusted any more"
+msgstr "La réponse spéciale de Microsoft n'est plus fiable"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:82
+msgid "Since {since} ({timezone}) an invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Depuis le {since} ({timezone}), une adresse inventée a reçu la même réponse, elle ne compte donc plus comme « cette boîte aux lettres existe »."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:83
+msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Une adresse inventée a reçu la même réponse, elle ne compte donc plus comme « cette boîte aux lettres existe »."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:86
+msgid "To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save."
+msgstr "Pour la rendre fiable à nouveau, désactivez outlook.com, Live et MSN et enregistrez, puis réactivez-les et enregistrez."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:103
+msgid "The checks at Microsoft's mail server stopped"
+msgstr "Les vérifications au serveur de messagerie de Microsoft se sont arrêtées"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:106
+msgid "They stopped themselves on {since} ({timezone}), because Microsoft gave no usable answers."
+msgstr "Elles se sont arrêtées d'elles-mêmes le {since} ({timezone}), parce que Microsoft n'a donné aucune réponse utilisable."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:107
+msgid "They stopped themselves, because Microsoft gave no usable answers."
+msgstr "Elles se sont arrêtées d'elles-mêmes, parce que Microsoft n'a donné aucune réponse utilisable."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:109
+msgid "They go on by themselves on {time} ({timezone})."
+msgstr "Elles reprennent d’elles-mêmes le {time} ({timezone})."

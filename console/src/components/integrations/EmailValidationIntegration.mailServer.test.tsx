@@ -7,8 +7,10 @@ import { Button, message } from 'antd'
 import { EmailValidationIntegration } from './EmailValidationIntegration'
 import {
   getEmailValidationStatus,
-  type EmailValidationStatusBlock
+  type EmailValidationStatusBlock,
+  type EmailValidationSpecialAnswer
 } from '../../services/api/emailValidation'
+import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
 import type { Integration, Workspace } from '../../services/api/types'
 import type { EmailValidationSettings, MicrosoftMailServerSettings } from '../../services/api/workspace'
 
@@ -56,7 +58,10 @@ const stored = (
   updated_at: '2026-08-02T10:00:00Z'
 })
 
-const status = (waiting: Record<string, number>): EmailValidationStatusBlock => ({
+const status = (
+  waiting: Record<string, number>,
+  extra: Partial<EmailValidationStatusBlock> = {}
+): EmailValidationStatusBlock => ({
   configured: true,
   on: true,
   dnsbl: [],
@@ -66,7 +71,8 @@ const status = (waiting: Record<string, number>): EmailValidationStatusBlock => 
   daily_cap: null,
   timezone: 'Australia/Brisbane',
   waiting_by_group: waiting,
-  microsoft_lane: { stopped: false }
+  microsoft_lane: { stopped: false },
+  ...extra
 })
 
 const statusCall = vi.mocked(getEmailValidationStatus)
@@ -323,19 +329,62 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
   })
 
-  it('says it under the field and stops Save when the text is over 200 characters', async () => {
+  it('says it under the field and stops Save when the text is under the bound: the edges 9 and 10', { timeout: 20000 }, async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.click(othersSwitch())
+    await user.type(textField(), 'a'.repeat(9))
+    expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
+    expect(save).not.toHaveBeenCalled()
+
+    // The bound included, and spaces around the text are nothing: trimmed first, then counted.
+    await user.clear(textField())
+    await user.type(textField(), `  ${'a'.repeat(10)}  `)
+    expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toMatchObject({ special_answer_text: 'a'.repeat(10) })
+  })
+
+  it('says it under the field and stops Save when the text is over the bound: the edges 201 and 200', { timeout: 20000 }, async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.click(othersSwitch())
     await user.type(textField(), 'a'.repeat(201))
-    expect(screen.getByText('At most 200 characters')).toBeInTheDocument()
+    expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
     await user.click(saveButton())
-    await waitFor(() => expect(message.error).toHaveBeenCalledWith('At most 200 characters'))
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
     expect(save).not.toHaveBeenCalled()
 
-    await user.type(textField(), '{backspace}')
-    expect(screen.queryByText('At most 200 characters')).not.toBeInTheDocument()
+    // The bound included.
+    await user.clear(textField())
+    await user.type(textField(), 'a'.repeat(200))
+    expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toMatchObject({ special_answer_text: 'a'.repeat(200) })
+  })
+
+  it('shows a stored text outside the bounds as it is stored, and it stops nothing until the part is changed', async () => {
+    const outside = stored({ others: true, special_answer_exists: true, special_answer_text: 'abc' })
+    // Nothing touched: the field shows the stored text, nothing is refused, and a save sends nothing of the part.
+    const untouched = await open({ integration: outside })
+    await untouched.user.click(advancedButton())
+    expect(textField()).toHaveValue('abc')
+    expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
+    await untouched.user.click(saveButton())
+    await waitFor(() => expect(untouched.save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(untouched.save)).toBeUndefined()
+    cleanup()
+
+    // The part changed elsewhere: the save would send the stored text, so it is stopped with the field's words.
+    const { user, save } = await open({ integration: outside })
+    await user.click(advancedButton())
+    await user.click(hotmailSwitch())
+    expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('refuses only what is shown: with both switches off a bad number saves, and the stored number is kept', async () => {
@@ -355,9 +404,9 @@ describe('Microsoft by its mail server: what a save refuses', () => {
       integration: stored({ others: true, special_answer_exists: true, special_answer_text: 'abc' })
     })
     await user.type(textField(), 'a'.repeat(201))
-    expect(screen.getByText('At most 200 characters')).toBeInTheDocument()
+    expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
     await user.click(othersSwitch())
-    expect(screen.queryByText('At most 200 characters')).not.toBeInTheDocument()
+    expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
     expect(savedMailServer(save)).toMatchObject({ others: false, special_answer_text: 'abc' })
@@ -468,6 +517,164 @@ describe('Microsoft by its mail server: the pace of the web page beside it', () 
     // still stands, by the line it stood in before the pace had its own line for it.
     expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
     expect(screen.getByText('5400 people are waiting for their check.')).toBeInTheDocument()
+  })
+})
+
+describe("Microsoft by its mail server: the special reply distrusted", () => {
+  const withText = { others: true, special_answer_exists: true, special_answer_text: 'abc' }
+
+  it('warns under the two switches while the stored others switch is on, with the time and the way back', async () => {
+    statusCall.mockResolvedValue(
+      status({ microsoft: 5400 }, { special_answer: { state: 'distrusted', since: '2026-12-12T09:52:00Z' } })
+    )
+    await open({ integration: stored(withText) })
+
+    const notice = await screen.findByTestId('mail-server-distrusted')
+    expect(notice).toHaveTextContent("Microsoft's special reply is not trusted any more")
+    expect(notice).toHaveTextContent(
+      'Since Sat 12 Dec, 19:52 (Australia/Brisbane) an invented address got the same reply, so it no longer counts as "this mailbox exists".'
+    )
+    expect(notice).toHaveTextContent(
+      'To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save.'
+    )
+    // Under the two switches.
+    expect(
+      screen.getByTestId('mail-server-others').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('says it without the time when the server sent none', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: { state: 'distrusted' } }))
+    await open({ integration: stored(withText) })
+
+    const notice = await screen.findByTestId('mail-server-distrusted')
+    expect(notice).toHaveTextContent(
+      'An invented address got the same reply, so it no longer counts as "this mailbox exists".'
+    )
+    expect(notice).not.toHaveTextContent('Since')
+  })
+
+  it('follows the stored switch, not the form one: switching it off in the form keeps the warning until the save', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: { state: 'distrusted' } }))
+    const { user } = await open({ integration: stored(withText) })
+    await screen.findByTestId('mail-server-distrusted')
+
+    await user.click(othersSwitch())
+    expect(screen.getByTestId('mail-server-distrusted')).toBeInTheDocument()
+  })
+
+  it('shows nothing while the stored others switch is off, whatever the form holds', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: { state: 'distrusted' } }))
+    const { user } = await open({ integration: stored() })
+    await user.click(othersSwitch())
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-distrusted')).not.toBeInTheDocument()
+  })
+
+  it('shows nothing for the ok state, for a state it does not know, and while an older server sends no special_answer', async () => {
+    const states: EmailValidationSpecialAnswer[] = [
+      { state: 'ok' },
+      { state: 'rechecked' } as unknown as EmailValidationSpecialAnswer
+    ]
+    for (const specialAnswer of states) {
+      statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: specialAnswer }))
+      await open({ integration: stored(withText) })
+      await screen.findByText('5400 people are waiting for their check.')
+      expect(screen.queryByTestId('mail-server-distrusted')).not.toBeInTheDocument()
+      cleanup()
+    }
+
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }))
+    await open({ integration: stored(withText) })
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-distrusted')).not.toBeInTheDocument()
+  })
+})
+
+describe("Microsoft by its mail server: the checks at the mail server stopped", () => {
+  const both = { hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'abc' }
+  const STOPPED: EmailValidationLaneStop = {
+    stopped: true,
+    since: '2026-12-12T09:52:00Z',
+    resumes_at: '2026-12-13T09:52:00Z'
+  }
+
+  it('warns under the two switches while at least one stored switch is on, with when, why, and when they go on again', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { microsoft_mail_lane: STOPPED }))
+    await open({ integration: stored(both) })
+
+    const notice = await screen.findByTestId('mail-server-stopped')
+    expect(notice).toHaveTextContent("The checks at Microsoft's mail server stopped")
+    expect(notice).toHaveTextContent(
+      'They stopped themselves on Sat 12 Dec, 19:52 (Australia/Brisbane), because Microsoft gave no usable answers.'
+    )
+    expect(notice).toHaveTextContent('They go on by themselves on Sun 13 Dec, 19:52 (Australia/Brisbane).')
+  })
+
+  it('leaves out what is missing: the sentence of going on without resumes_at, the time without since', async () => {
+    statusCall.mockResolvedValue(
+      status({ microsoft: 5400 }, { microsoft_mail_lane: { stopped: true, since: '2026-12-12T09:52:00Z' } })
+    )
+    await open({ integration: stored({ hotmail: true }) })
+    const notice = await screen.findByTestId('mail-server-stopped')
+    expect(notice).not.toHaveTextContent('go on by themselves')
+    cleanup()
+
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { microsoft_mail_lane: { stopped: true } }))
+    await open({ integration: stored({ hotmail: true }) })
+    const bare = await screen.findByTestId('mail-server-stopped')
+    expect(bare).toHaveTextContent('They stopped themselves, because Microsoft gave no usable answers.')
+    expect(bare).not.toHaveTextContent('on Sat')
+  })
+
+  it('shows nothing while both stored switches are off, even switched on in the form', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { microsoft_mail_lane: STOPPED }))
+    const { user } = await open({ integration: stored() })
+    await user.click(hotmailSwitch())
+    await user.click(othersSwitch())
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-stopped')).not.toBeInTheDocument()
+  })
+
+  it('shows nothing while an older server sends no microsoft_mail_lane', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }))
+    await open({ integration: stored(both) })
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-stopped')).not.toBeInTheDocument()
+  })
+
+  it('keeps the web page lane its own notice: only the one that stopped is said', async () => {
+    // Only the mail server lane stopped.
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { microsoft_mail_lane: STOPPED }))
+    await open({ integration: stored(both) })
+    await screen.findByTestId('mail-server-stopped')
+    expect(screen.queryByTestId('providers-stopped')).not.toBeInTheDocument()
+    cleanup()
+
+    // Only the web page lane stopped.
+    statusCall.mockResolvedValue(
+      status({ microsoft: 5400 }, { microsoft_lane: { stopped: true, since: '2026-12-12T09:52:00Z' } })
+    )
+    await open({ integration: stored(both) })
+    await screen.findByTestId('providers-stopped')
+    expect(screen.queryByTestId('mail-server-stopped')).not.toBeInTheDocument()
+    cleanup()
+
+    // Both stopped: both notices, each once.
+    statusCall.mockResolvedValue(
+      status({ microsoft: 5400 }, { microsoft_lane: { stopped: true, since: '2026-12-12T09:52:00Z' }, microsoft_mail_lane: STOPPED })
+    )
+    await open({ integration: stored(both) })
+    expect(await screen.findAllByTestId('providers-stopped')).toHaveLength(1)
+    expect(await screen.findAllByTestId('mail-server-stopped')).toHaveLength(1)
+  })
+
+  it('keeps the line of the waiting people, once, with both stored switches on and the mail server lane stopped', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { microsoft_mail_lane: STOPPED }))
+    await open({ integration: stored(both) })
+
+    await screen.findByTestId('mail-server-stopped')
+    expect(screen.getAllByText('5400 people are waiting for their check.')).toHaveLength(1)
   })
 })
 

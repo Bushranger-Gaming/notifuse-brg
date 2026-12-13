@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getEmailValidationStatus } from '../../services/api/emailValidation'
+import { getEmailValidationStatus, type EmailValidationSpecialAnswer } from '../../services/api/emailValidation'
 import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
 import type { Provider } from './providerChoices'
 
@@ -7,13 +7,27 @@ import type { Provider } from './providerChoices'
 export type Waiting =
   | { kind: 'loading' }
   | { kind: 'failed' }
-  | { kind: 'ready'; byGroup: Record<string, number>; lane?: EmailValidationLaneStop }
+  | {
+      kind: 'ready'
+      byGroup: Record<string, number>
+      lane?: EmailValidationLaneStop
+      /** The same stop of the checks at Microsoft's mail server; absent when the server does not say. */
+      mailLane?: EmailValidationLaneStop
+      /** Whether Microsoft's special reply is still trusted; absent when the server does not say. */
+      specialAnswer?: EmailValidationSpecialAnswer
+    }
 
 async function fetchWaiting(workspaceId: string): Promise<Waiting> {
   try {
     const status = await getEmailValidationStatus(workspaceId)
     return status.waiting_by_group
-      ? { kind: 'ready', byGroup: status.waiting_by_group, lane: status.microsoft_lane }
+      ? {
+          kind: 'ready',
+          byGroup: status.waiting_by_group,
+          lane: status.microsoft_lane,
+          mailLane: status.microsoft_mail_lane,
+          specialAnswer: status.special_answer
+        }
       : { kind: 'failed' }
   } catch {
     return { kind: 'failed' }
