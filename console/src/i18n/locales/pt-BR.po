@@ -770,6 +770,10 @@ msgstr "Exceto {names}"
 msgid "Not Microsoft"
 msgstr "Exceto Microsoft"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Only {laneChecks, plural, one {# a minute can start: the checks a minute in all.} other {# a minute can start: the checks a minute in all.}}"
+msgstr "Apenas {laneChecks, plural, one {# por minuto pode começar: as verificações por minuto no total.} other {# por minuto podem começar: as verificações por minuto no total.}}"
+
 #: src/components/senders/SenderControl.tsx:127
 msgid "Only {names}"
 msgstr "Somente {names}"
@@ -9006,10 +9010,6 @@ msgstr "Falha ao salvar contato"
 #: src/components/contacts/ContactUpsertDrawer.tsx:412
 msgid "Failed to save contact. Please try again."
 msgstr "Falha ao salvar contato. Por favor, tente novamente."
-
-#: src/components/settings/Integrations.tsx:1157
-msgid "Failed to save email validation integration"
-msgstr "Falha ao salvar a integração de validação de e-mail"
 
 #: src/components/contacts/InlineEditableField.tsx:121
 msgid "Failed to save field"
@@ -23003,10 +23003,27 @@ msgstr "Verificar os endereços hotmail.com no servidor de e-mail deles"
 msgid "Checks a minute by the mail server"
 msgstr "Verificações por minuto no servidor de e-mail"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Checks a minute for each provider"
+msgstr "Verificações por minuto de cada provedor"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "2 for each checker server; with more than one, 2 times their number. All together never more than the checks a minute in all."
+msgstr "2 para cada servidor de verificação; com mais de um, 2 vezes o número deles. Todos juntos, nunca mais que as verificações por minuto no total."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:254
 #: src/components/integrations/MicrosoftMailServer.tsx:144
 msgid "Enter a whole number from 1 to 16"
 msgstr "Digite um número inteiro de 1 a 16"
+
+#: src/components/integrations/ProviderPace.tsx
+#: src/components/integrations/EmailValidationIntegration.tsx
+msgid "Enter a whole number from 1 to 60"
+msgstr "Digite um número inteiro de 1 a 60"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "Microsoft has its own pace, above under Providers."
+msgstr "A Microsoft tem seu próprio ritmo, acima em Provedores."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:84
 msgid "How Microsoft is asked"
