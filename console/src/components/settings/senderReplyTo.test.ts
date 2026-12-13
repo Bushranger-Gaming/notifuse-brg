@@ -36,6 +36,12 @@ describe('isValidReplyTo', () => {
   ])('refuses %s', (_name, value) => {
     expect(isValidReplyTo(value)).toBe(false)
   })
+
+  it('refuses a long wrong domain at once', () => {
+    const start = performance.now()
+    expect(isValidReplyTo(`support@${'a.'.repeat(200)}!`)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(500)
+  })
 })
 
 const sender = (id: string, reply_to?: string): Sender => ({

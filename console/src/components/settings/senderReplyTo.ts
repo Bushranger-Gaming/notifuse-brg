@@ -7,7 +7,8 @@ import type { Sender } from '../../services/api/types'
 // printable ASCII only, no name part, no second address, no space. The server also refuses a quoted
 // local part (the mail library hands it back without the quotes) and a trailing dot; so does this.
 const ATOM = "[A-Za-z0-9!#$%&'*+\\-/=?^_`{|}~]+"
-const DOMAIN_LABEL = '(?:[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\\-._~]*[A-Za-z0-9])'
+// No dot in here: the dots stand between the labels only. Matched in both places, a long wrong address would hold the page for minutes.
+const DOMAIN_LABEL = '(?:[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9\\-_~]*[A-Za-z0-9])'
 const DOMAIN_END = '(?:[A-Za-z]|[A-Za-z][A-Za-z0-9\\-_~]*[A-Za-z])'
 const PLAIN_ADDRESS = new RegExp(
   `^${ATOM}(?:\\.${ATOM})*@(?:${DOMAIN_LABEL}\\.)+${DOMAIN_END}$`
