@@ -164,9 +164,11 @@ export function MicrosoftMailServer({
 
   // Every refused save opens Advanced on the field it was refused for: a wrong number under a closed
   // Advanced stops the save with nothing in sight, so this puts the field in sight, again on every
-  // later press with the same error.
+  // later press with the same error. One from before this part was shown (Pause chosen, then Check again) is over.
+  const seenRefusal = useRef(refusal?.n ?? 0)
   useEffect(() => {
-    if (!refusal) return
+    if (!refusal || refusal.n === seenRefusal.current) return
+    seenRefusal.current = refusal.n
     setOpen(true)
     setRefusedField(refusal.field)
   }, [refusal])

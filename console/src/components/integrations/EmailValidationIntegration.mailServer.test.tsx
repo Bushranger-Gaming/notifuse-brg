@@ -475,6 +475,19 @@ describe('Microsoft by its mail server: a refused save under a closed Advanced',
     }
   })
 
+  it('forgets a refusal when the part is shown anew: Pause and Check again opens nothing and takes no focus', async () => {
+    const { user } = await openAdvanced({ integration: stored() })
+    await user.clear(checksField())
+    await user.type(checksField(), '9')
+    await user.click(saveButton())
+    await waitFor(() => expect(checksField()).toHaveFocus())
+
+    const microsoft = within(screen.getByTestId('provider-microsoft'))
+    await user.click(microsoft.getByRole('radio', { name: 'Pause' }))
+    await user.click(microsoft.getByRole('radio', { name: 'Check' }))
+    expect(advancedButton()).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('opens it on a wrong text and puts that field in focus', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.click(othersSwitch())
