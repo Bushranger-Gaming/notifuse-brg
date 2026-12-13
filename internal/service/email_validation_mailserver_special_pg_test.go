@@ -306,21 +306,24 @@ func TestMailSpecial_InEveryOtherCaseTheSameTextIsAnUnknownLikeAnyOther(t *testi
 func TestMailSpecial_ConfirmsTheWaitingInvalidAnswersOnlyWhileTheControlIsGood(t *testing.T) {
 	t.Run("good and fresh", func(t *testing.T) {
 		b := specialBed(t)
-		file := append(append(mailFile("mmrefused", "outlook.com", 1, 2), "mmspecial1@outlook.com"), mailFile("mmrefused", "outlook.com", 3, 1)...)
+		file := append(mailFile("mmrefused", "outlook.com", 1, 3), "mmspecial1@outlook.com")
 		res := b.upload("confirm", file...)
 		stages := 0
 		b.runRestarting(res.JobID, 200, 20*time.Second, func() bool {
 			// After the control was asked and before the special answer was read again, the refused are still waiting.
 			if len(madeUpAsks(b)) == 1 && b.probe.askedFor("mmspecial1@outlook.com") == 1 && stages == 0 {
 				stages++
-				for _, email := range []string{"mmrefused1@outlook.com", "mmrefused2@outlook.com"} {
-					assert.Equal(t, domain.EmailValidationRowWaiting, b.detail(res.JobID, email).State, "the control confirms nothing: %s", email)
+				for _, email := range []string{"mmrefused1@outlook.com", "mmrefused2@outlook.com", "mmrefused3@outlook.com"} {
+					d := b.detail(res.JobID, email)
+					assert.Equal(t, domain.EmailValidationRowWaiting, d.State, "the control confirms nothing: %s", email)
+					assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, d.Reason, "still waiting for a good answer, not confirmed: %s", email)
 				}
 			}
 			return b.job(res.JobID).State == domain.EmailValidationJobFinished
 		})
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
 		assert.Equal(t, 3, b.job(res.JobID).Rejected, "the special answer, read, confirmed them")
+		assert.Equal(t, 2, b.probe.askedFor("mmspecial1@outlook.com"), "by the special answer itself, not by a mailbox asked again at the end")
 		assert.Equal(t, 1, b.job(res.JobID).PassedSafe)
 		assert.Equal(t, 1, stages, "the moment between the control and the answer was seen")
 	})
@@ -336,5 +339,31 @@ func TestMailSpecial_ConfirmsTheWaitingInvalidAnswersOnlyWhileTheControlIsGood(t
 		}
 		assert.Zero(t, b.job(res.JobID).Rejected)
 		b.countersAddUp(res.JobID)
+	})
+}
+
+// With the special answer not read (the setting off, stored with "others" anyway), the people of the other Microsoft domains
+// stay with the browser; and the same words from another provider's mail server, or from a domain asked by the mail
+// server that is not one of "others", are an unknown like any other.
+func TestMailSpecial_WithTheSwitchOffOrForAnotherProviderThereIsNoAnswerRead(t *testing.T) {
+	t.Run("the switch off: the others stay with the browser", func(t *testing.T) {
+		settings := evMailSettings(true, true, 2)
+		settings.MicrosoftMailServer.SpecialAnswerExists = false // stored anyway: a save would refuse it
+		b := newEvBed(t, "UTC", settings)
+		res := b.upload("off", "msbrowser1@outlook.com", "mmsafe1@hotmail.com")
+		b.untilFinished(res.JobID, 400)
+		assert.Equal(t, domain.EmailValidationLaneWeb, b.detail(res.JobID, "msbrowser1@outlook.com").Lane, "by the browser")
+		assert.Equal(t, domain.EmailValidationLaneMicrosoftMail, b.detail(res.JobID, "mmsafe1@hotmail.com").Lane)
+		assert.Empty(t, madeUpAsks(b), "no control: nothing reads the special answer")
+	})
+	t.Run("another provider", func(t *testing.T) {
+		b := specialBed(t)
+		b.say("transient: 4.5.3 Recipients belong to multiple regions ATTR38")
+		res := b.upload("gmail", "mmerr1@gmail.com")
+		b.run(60, 31*time.Second, func() bool { return b.rowState(res.JobID, "mmerr1@gmail.com").State == domain.EmailValidationRowRetry })
+		d := b.detail(res.JobID, "mmerr1@gmail.com")
+		assert.Equal(t, domain.EmailValidationRowRetry, d.State, "an unknown like any other: %s", b.log.text())
+		assert.NotEqual(t, domain.EmailValidationReasonMSRegion, d.Reason)
+		assert.Empty(t, madeUpAsks(b))
 	})
 }

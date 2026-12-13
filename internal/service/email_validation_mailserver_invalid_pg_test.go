@@ -94,6 +94,12 @@ func TestMailInvalid_NobodyIsRejectedBeforeALaterGoodAnswer(t *testing.T) {
 	// The next good answer confirms all of them; they are decided without being asked again, through the whole
 	// guard: the control inbox, which answered safe an hour ago, is asked first.
 	b.exec(`UPDATE email_validation_state SET canary_at = $1`, b.clock.Now().Add(-time.Hour))
+	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
+	b.runRestarting(res.JobID, 2, 20*time.Second, nil)
+	for _, email := range refused {
+		assert.Equal(t, domain.EmailValidationRowRejected, b.detail(res.JobID, email).State, "confirmed by the first good answer: %s", email)
+	}
+	assert.Zero(t, b.probe.askedFor(good[5]), "at once, not at the end of the file")
 	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
 	for _, email := range refused {
@@ -442,7 +448,20 @@ func TestMailInvalid_TheRepositoryClaimsMarkedRowsOnlyTheirOwnWay(t *testing.T) 
 	has, err = b.repo.HasProbeWork(b.ctx, evWS, now, domain.EmailValidationLaneMicrosoftMail, nil)
 	require.NoError(t, err)
 	assert.False(t, has, "nothing is left to ask: the marked rows are asked by nobody")
-	// Confirmed: its own claim, and only that row.
+	// Confirmed: its own claim, and only that row. A decision on it that names no reason code drops the marker.
+	found, err := b.repo.ProcessNextProbe(b.ctx, evWS, now, domain.EmailValidationLaneMailConfirmed, nil, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		assert.Equal(t, emails[1], row.Email)
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmed, row.ReasonCode)
+		return domain.EmailValidationDecision{State: domain.EmailValidationRowApproved, Result: domain.EmailValidationResultSafe, Stage: domain.EmailValidationStageProbe,
+			Attempts: 1, CheckedAt: now, Day: "2026-12-12", ProviderGroup: domain.EmailValidationGroupMicrosoft, Lane: domain.EmailValidationLaneMicrosoftMail}, nil
+	})
+	require.NoError(t, err)
+	require.True(t, found)
+	decided := b.detail(res.JobID, emails[1])
+	assert.Equal(t, domain.EmailValidationRowApproved, decided.State)
+	assert.Empty(t, decided.Reason, "a row that is decided carries no marker of a waiting answer")
+	b.exec(`UPDATE email_validation_rows SET state = 'waiting', reason_code = 'ms_invalid_confirmed' WHERE job_id = $1 AND email = $2`, res.JobID, emails[1])
+	b.exec(`UPDATE email_validation_jobs SET n_approved = n_approved - 1, n_passed_safe = n_passed_safe - 1, n_waiting = n_waiting + 1 WHERE id = $1`, res.JobID)
 	assert.Equal(t, emails[1], claim(domain.EmailValidationLaneMailConfirmed)[0])
 	// Released: its own claim, only the one whose time is past.
 	assert.Equal(t, emails[0], claim(domain.EmailValidationLaneMailReleased)[0])

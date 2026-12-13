@@ -210,7 +210,9 @@ func fileIndex(file []string, email string) int {
 // A class with nothing due, or at its limit, is skipped: Gmail alone takes what the others leave, and the mail
 // server's own pace holds when it is the only one waiting.
 func TestMailTurns_AClassWithNoWorkOrAtItsLimitIsSkipped(t *testing.T) {
-	b := newEvBed(t, "UTC", evMailSettings(true, false, 1))
+	settings := evMailSettings(true, false, 1)
+	settings.Groups[domain.EmailValidationGroupGmail] = &domain.EmailValidationGroupSettings{PacePerMinute: 4}
+	b := newEvBed(t, "UTC", settings)
 	var file []string
 	for i := 1; i <= 30; i++ {
 		file = append(file, fmt.Sprintf("safe%d@gmail.com", i))
@@ -229,7 +231,7 @@ func TestMailTurns_AClassWithNoWorkOrAtItsLimitIsSkipped(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 3, mailEarly, "the mail server's three, at its pace of one a minute")
-	assert.GreaterOrEqual(t, gmailEarly, 5, "Gmail is not held back by a class that is at its limit: two a minute, not one")
+	assert.GreaterOrEqual(t, gmailEarly, 8, "Gmail takes the 3 a minute the mail server leaves of the slot's 4: it is not held back by a class that is at its limit")
 	b.run(720, time.Second, nil)
 	var asks []evAsk
 	for _, a := range b.asked(nil) {
@@ -240,7 +242,7 @@ func TestMailTurns_AClassWithNoWorkOrAtItsLimitIsSkipped(t *testing.T) {
 	mail := b.asked(byMailServer)
 	require.Len(t, mail, 3)
 	assert.Equal(t, 1, mostInAMinute(mail), "the mail server's own pace of 1 a minute")
-	assert.LessOrEqual(t, mostInAMinute(asks), 3, "Gmail at 2 a minute and the mail server at 1 take the slot's 3: nobody waits for a turn that is not theirs")
+	assert.LessOrEqual(t, mostInAMinute(asks), 4, "the slot's 4 a minute are shared")
 	gmail := 0
 	for _, a := range asks {
 		if classOf(a.email) == "gmail" {
