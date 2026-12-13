@@ -92,3 +92,18 @@ func TestSMTPMessageID(t *testing.T) {
 		})
 	}
 }
+
+func TestOnOneLine(t *testing.T) {
+	const raw = "Message-ID:\r\n <kanga_1@example.com>\r\nSubject: a\r\n b\r\nX-UNIONE:\r\n {\"a\":1}\r\nX-Other:\r\n c\r\n\r\nbody\r\nX-UNIONE:\r\n not a header\r\n"
+	assert.Equal(t, "Message-ID: <kanga_1@example.com>\r\nSubject: a\r\n b\r\nX-UNIONE: {\"a\":1}\r\nX-Other:\r\n c\r\n\r\nbody\r\nX-UNIONE:\r\n not a header\r\n",
+		string(onOneLine([]byte(raw), "Message-ID", "X-UNIONE")), "the named headers only, the first one too, never the body")
+
+	last := "Subject: a\r\nX-UNIONE:\r\n {}\r\n\r\nbody"
+	assert.Equal(t, "Subject: a\r\nX-UNIONE: {}\r\n\r\nbody", string(onOneLine([]byte(last), "X-UNIONE")), "the last header")
+
+	for _, same := range []string{
+		"Message-ID: <a@example.com>\r\n\r\nbody", "no headers at all", "", "X-UNIONE:\r\n " + strings.Repeat("a", 990) + "\r\n\r\nbody",
+	} {
+		assert.Equal(t, same, string(onOneLine([]byte(same), "Message-ID", "X-UNIONE")))
+	}
+}

@@ -233,6 +233,7 @@ func TestSMTPInbox(t *testing.T) {
 		require.NotEmpty(t, messageID)
 		assert.Equal(t, "<"+messageID+"@"+fromDomain+">", e.header.Get("Message-ID"))
 		assert.Equal(t, 1, len(textproto.MIMEHeader(e.header)["Message-Id"]), "one Message-ID")
+		assert.Contains(t, e.raw, "\nMessage-ID: <", "on the line of its name")
 
 		for i, line := range strings.Split(e.raw, "\n") {
 			assert.LessOrEqual(t, len(strings.TrimRight(line, "\r")), 998, "line %d of the raw message", i)
@@ -304,7 +305,7 @@ func TestSMTPInbox(t *testing.T) {
 		t.Helper()
 		values := textproto.MIMEHeader(e.header).Values("X-Unione")
 		require.Len(t, values, 1, "one X-UNIONE")
-		assert.Contains(t, e.raw, "\nX-UNIONE: {", "written as UniOne's documentation writes it, not folded")
+		assert.Contains(t, e.raw, "\nX-UNIONE: {", "on the line of its name, as UniOne's documentation writes it")
 		id := e.header.Get("X-Message-ID")
 		require.NotEmpty(t, id)
 		want := fmt.Sprintf(`{"global_metadata":{"notifuse_message_id":%q}}`, id)

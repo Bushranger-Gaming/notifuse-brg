@@ -1012,7 +1012,7 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 		smtpSettings,
 		request.FromAddress,
 		recipients,
-		buf.Bytes(),
+		onOneLine(buf.Bytes(), "Message-ID", "X-UNIONE"),
 		s.oauth2Provider,
 	); err != nil {
 		return fmt.Errorf("failed to send email: %w", err)

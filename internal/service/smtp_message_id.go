@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"net/mail"
 	"strings"
 
@@ -72,4 +73,36 @@ func validMessageIDDomain(host string) bool {
 		}
 	}
 	return true
+}
+
+// onOneLine writes the named headers of a raw message on one line each. go-mail breaks a value longer
+// than 76 characters right after the header's name ("Message-ID:" and the id on the next line). That is
+// allowed, but a value without a space in it gains nothing from it and not every receiver reads it. Only
+// the headers of the message itself are touched, and no line gets longer than the 998 characters the
+// standard allows.
+func onOneLine(raw []byte, names ...string) []byte {
+	end := bytes.Index(raw, []byte("\r\n\r\n"))
+	if end < 0 {
+		return raw
+	}
+	headers, rest := raw[:end], raw[end:]
+	for _, name := range names {
+		broken := []byte("\r\n" + name + ":\r\n ")
+		at := bytes.Index(append([]byte("\r\n"), headers...), broken)
+		if at < 0 {
+			continue
+		}
+		value := at + len(broken) - 2 // the line break put in front is not in headers
+		length := bytes.Index(headers[value:], []byte("\r\n"))
+		if length < 0 {
+			length = len(headers) - value
+		}
+		if len(name)+2+length > 998 {
+			continue
+		}
+		joined := append([]byte{}, headers[:at]...)
+		joined = append(joined, name+": "...)
+		headers = append(joined, headers[value:]...)
+	}
+	return append(append([]byte{}, headers...), rest...)
 }
