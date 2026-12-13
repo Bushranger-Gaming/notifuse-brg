@@ -339,7 +339,7 @@ func TestLaneRest_AStartByHandBringsTheSecondChecksIntoTwoToTwelveHours(t *testi
 	for i, offset := range []time.Duration{30 * time.Minute, 5 * time.Hour, 30 * time.Hour, 2 * time.Hour, 12 * time.Hour, time.Hour} {
 		b.exec(`UPDATE email_validation_rows SET retry_at = $1 WHERE job_id = $2 AND email = $3`, now.Add(offset), res.JobID, silent[i])
 	}
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", ""))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", "", 0))
 	want := []time.Duration{2 * time.Hour, 5 * time.Hour, 12 * time.Hour, 2 * time.Hour, 12 * time.Hour, 2 * time.Hour}
 	for i, got := range retryTimes(b, res.JobID, silent) {
 		assert.Equal(t, now.Add(want[i]).Unix(), got.Unix(), silent[i])

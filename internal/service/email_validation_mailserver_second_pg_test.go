@@ -263,7 +263,7 @@ func TestMailSecond_TheOtherEventsLeaveASecondConfirmation(t *testing.T) {
 			_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopHotmailAccepts, b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 			b.clock.Advance(time.Minute)
-			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 		},
 		"the end of a rest": func(b *evBed, jobID string) {
 			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopHotmailAccepts, b.mailSettings().MailRestsOf())
@@ -379,7 +379,7 @@ func TestMailSecond_OnlyTheLanesInvalidRejectsOfTheLast12HoursAreCounted(t *test
 	assert.Equal(t, 2, b.laneGate().Mail.RejectedBefore)
 
 	// A stop of another kind: 0.
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 	other, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, now, domain.EmailValidationMailStopHotmailAccepts, b.mailSettings().MailRestsOf())
 	require.NoError(t, err)
 	require.True(t, other.Stopped)
@@ -392,7 +392,7 @@ func TestMailSecond_OnlyTheLanesInvalidRejectsOfTheLast12HoursAreCounted(t *test
 	assert.NotContains(t, string(raw), "rejected_before")
 
 	// The next proven spell writes it anew.
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 	set(early[2], `checked_at = $3`, now.Add(-time.Hour))
 	again, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, now, domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 	require.NoError(t, err)
@@ -437,7 +437,7 @@ func TestMailSecond_AStartByHandNeverMovesANoteEarlierThanItsOwnTime(t *testing.
 	require.NoError(t, err)
 	restart := made.Add(3 * time.Hour)
 	b.clock.t = restart
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 
 	for _, email := range dead {
 		d := b.detail(res.JobID, email)

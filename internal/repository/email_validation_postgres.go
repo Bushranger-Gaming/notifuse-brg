@@ -743,14 +743,21 @@ func (r *emailValidationRepository) RunningToDo(ctx context.Context, workspaceID
 }
 
 const emailValidationRowColumns = `id, row_number, email, state, COALESCE(result, ''), COALESCE(reason_code, ''), COALESCE(reason, ''),
-	COALESCE(detail, ''), COALESCE(suggestion, ''), COALESCE(stage, ''), COALESCE(provider_group, ''), attempts, COALESCE(last_error, ''), checked_at, retry_at`
+	COALESCE(detail, ''), COALESCE(suggestion, ''), COALESCE(stage, ''), COALESCE(provider_group, ''), attempts, COALESCE(last_error, ''), checked_at, retry_at, asked::text`
 
 func scanEmailValidationRow(s rowScanner) (domain.EmailValidationRowView, error) {
 	var v domain.EmailValidationRowView
 	var checked, retryAt sql.NullTime
+	var asked string
 	if err := s.Scan(&v.ID, &v.Row, &v.Email, &v.State, &v.Result, &v.ReasonCode, &v.Reason, &v.Detail, &v.Suggestion,
-		&v.Stage, &v.ProviderGroup, &v.Attempts, &v.LastError, &checked, &retryAt); err != nil {
+		&v.Stage, &v.ProviderGroup, &v.Attempts, &v.LastError, &checked, &retryAt, &asked); err != nil {
 		return v, err
+	}
+	if asked != "" && asked != "{}" {
+		// How often this person was asked, per checker server (an empty object: never, or from before it was counted).
+		if err := json.Unmarshal([]byte(asked), &v.Asked); err != nil {
+			return v, fmt.Errorf("failed to read the asking counts of a row: %w", err)
+		}
 	}
 	if v.State == domain.EmailValidationRowRetry {
 		if retryAt.Valid {
@@ -1196,10 +1203,19 @@ func storeCheckedList(ctx context.Context, db interface {
 
 // applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
 // roll-up by exactly what changed. It runs inside the claiming transaction.
-func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string, sid string) error {
+// applyEmailValidationDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
+// roll-up by exactly what changed. It runs inside the claiming transaction. What a check of a server
+// learned rides with it: the asked counts on the row, the day's answers and final noes per server, and
+// a refusal's streak (with its stop, when it reaches the limit) — one transaction, so a count never
+// runs ahead of its row.
+func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string, sid string, peers bool) error {
 	deltas := map[string]*jobDeltas{}
 	rollup := map[rollupKey]int{}
 	cancelledJobs := map[string]bool{}
+	// The day's answers and final noes per server and provider, written with the decisions they came from.
+	type serverDayKey struct{ day, server, group string }
+	type serverDayCount struct{ answers, noes int }
+	dayAnswers := map[serverDayKey]serverDayCount{}
 
 	// A job cancelled while a worker held its rows does not get new work: rows it would send on to
 	// a probe are cancelled instead.
@@ -1284,11 +1300,48 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END,
 				first_server = CASE WHEN (CASE WHEN $17::boolean THEN NULL WHEN NULLIF($4, '') IS NOT NULL THEN $4
 					WHEN $2 <> 'waiting' AND reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE reason_code END) IN (`+mailNoteFamily+`)
-					THEN COALESCE(NULLIF($19::int, 0), first_server) ELSE NULL END`+contactClause+`
+					THEN COALESCE(NULLIF($19::int, 0), first_server) ELSE NULL END,
+				asked = CASE WHEN $21::boolean AND $20::int > 0
+					THEN jsonb_set(COALESCE(asked, '{}'::jsonb), ARRAY[$20::text], to_jsonb(COALESCE((COALESCE(asked, '{}'::jsonb) ->> $20::text), '0')::int + 1))
+					ELSE asked END`+contactClause+`
 			WHERE id = $1`,
 			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt,
-			nullable(d.ProviderGroup), nullable(d.Lane), d.ClearResult, d.Doubts, d.ClearReasonCode, d.Server, d.FirstServer); err != nil {
+			nullable(d.ProviderGroup), nullable(d.Lane), d.ClearResult, d.Doubts, d.ClearReasonCode, d.Server, d.FirstServer, d.Server, d.Answered); err != nil {
 			return fmt.Errorf("failed to write a decision: %w", err)
+		}
+		if d.Refusal != nil {
+			// The refusal's count (and its stop, when it reaches the limit) rides with the row's own write: one transaction.
+			refusedBy := strconv.Itoa(d.Server)
+			if d.Server <= 0 {
+				refusedBy = sid
+			}
+			if err := noteMailInvalidWithRow(ctx, tx, refusedBy, peers, d.Refusal.Limit, d.Refusal.Rests, d.CheckedAt); err != nil {
+				return fmt.Errorf("failed to count the refusal with its row: %w", err)
+			}
+		}
+		if d.Server > 0 && d.Day != "" {
+			group := d.ProviderGroup
+			if group == "" {
+				group = row.ProviderGroup
+			}
+			// The mail-server lane keeps its own pace key (the starts are counted under it), so its
+			// answers and noes are counted beside its starts.
+			lane := d.Lane
+			if lane == "" {
+				lane = row.Lane
+			}
+			if lane == domain.EmailValidationLaneMicrosoftMail && group == domain.EmailValidationGroupMicrosoft {
+				group = domain.EmailValidationPaceMicrosoftMail
+			}
+			key := serverDayKey{d.Day, strconv.Itoa(d.Server), group}
+			c := dayAnswers[key]
+			if d.Answered {
+				c.answers++
+			}
+			if newState == domain.EmailValidationRowRejected && d.ReasonCode == domain.EmailValidationReasonInvalid {
+				c.noes++
+			}
+			dayAnswers[key] = c
 		}
 
 		kind := row.JobKind
@@ -1383,6 +1436,19 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 	for group, at := range answered {
 		if err := refreshBrake(ctx, tx, group, at, sid); err != nil {
 			return err
+		}
+	}
+
+	// The day's answers and final noes per server and provider, with the decisions they came from.
+	for key, c := range dayAnswers {
+		if c.answers <= 0 && c.noes <= 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO email_validation_server_days (day, server, provider_group, answers, noes) VALUES ($1::date, $2::int, $3, $4, $5)
+			ON CONFLICT (server, day, provider_group) DO UPDATE SET answers = email_validation_server_days.answers + EXCLUDED.answers,
+				noes = email_validation_server_days.noes + EXCLUDED.noes`, key.day, key.server, key.group, c.answers, c.noes); err != nil {
+			return fmt.Errorf("failed to count the day's answers: %w", err)
 		}
 	}
 
@@ -1663,7 +1729,7 @@ func (r *emailValidationRepository) processUndecided(ctx context.Context, worksp
 	if err != nil {
 		return 0, err
 	}
-	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, nil, r.sid()); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, nil, r.sid(), r.peers); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1744,7 +1810,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 			KeptStricter: outcomes[c.ID].Kind == domain.EmailValidationInsertKeptStricter,
 		})
 	}
-	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf, r.sid()); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf, r.sid(), r.peers); err != nil {
 		return 0, dbCause(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -2068,7 +2134,7 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 		return true, err
 	}
 	decision.RowID = claimed.ID
-	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{claimed.ID: *claimed}, []domain.EmailValidationDecision{decision}, nil, sid); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{claimed.ID: *claimed}, []domain.EmailValidationDecision{decision}, nil, sid, r.peers); err != nil {
 		return true, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -2162,6 +2228,7 @@ func readGate(ctx context.Context, q interface {
 	var acceptsAllDay, proofRefused sql.NullString
 	var proofRefusedAt sql.NullTime
 	var rejectedBefore int
+	var refusalPeople sql.NullInt64
 	var brakesJSON []byte
 	var web, mail laneStateScan
 	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, web_in_flight_until, last_success_at,
@@ -2184,7 +2251,7 @@ func readGate(ctx context.Context, q interface {
 		CASE WHEN mail_control_unreliable_check_id IS NULL THEN NULL ELSE
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
-		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before
+		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before, mail_refusal_people
 		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
@@ -2197,7 +2264,7 @@ func readGate(ctx context.Context, q interface {
 		&hotmailAt, &hotmailState, &hotmailChecks, &g.HotmailControl.Wanted, &g.HotmailControl.Accepted,
 		&g.HotmailControl.Rested, &hotmailUnreliableAt, &hotmailUnreliableChecks,
 		&g.MailControl.Rested, &g.MailControl.Failed, &controlUnreliableAt, &controlUnreliableChecks,
-		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore)
+		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore, &refusalPeople)
 	if err := q.QueryRowContext(ctx, query).Scan(dests...); err != nil {
 		return g, err
 	}
@@ -2208,6 +2275,9 @@ func readGate(ctx context.Context, q interface {
 	g.WebSecondAsked, g.WebSecondAnswered = w.SecondAsked, w.SecondAnswered
 	g.Mail = mail.result()
 	g.Mail.RejectedBefore = rejectedBefore
+	if refusalPeople.Valid {
+		g.Mail.RefusalPeople = int(refusalPeople.Int64)
+	}
 	g.MailControl.State = controlState.String
 	if controlAt.Valid {
 		t := controlAt.Time
@@ -2388,6 +2458,13 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	until := req.Now.Add(req.Lease)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_pace_starts (started_at, lane, provider_group, server) VALUES ($1, $2, $3, `+sid+`)`,
 		req.Now, lane, req.Group); err != nil {
+		return slot, err
+	}
+	// The day's starts per server and provider (the status shows the split of the checks of today on STARTS, not answers: a server that asks
+	// and gets silence is not one that asks less), in the same transaction as the start itself.
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO email_validation_server_days (day, server, provider_group, starts) VALUES ($1::date, `+sid+`, $2, 1)
+		ON CONFLICT (server, day, provider_group) DO UPDATE SET starts = email_validation_server_days.starts + 1`, req.Day, req.Group); err != nil {
 		return slot, err
 	}
 	if lane == domain.EmailValidationLaneWeb {
@@ -2740,6 +2817,8 @@ type laneStopped struct {
 	// rejectedBefore is how many people housekeeping had rejected as invalid in the hours before a proven spell (countRejectedBefore); 0 for
 	// every other stop.
 	rejectedBefore int
+	// refusalPeople is how many different people the refusals in a row came from, at a stop for refusals; 0 for every other stop.
+	refusalPeople int
 }
 
 // countRejectedBefore is how many people of the mail-server lane were rejected as invalid in the EmailValidationMailRejectedLookBack before
@@ -2919,8 +2998,15 @@ func stopLane(ctx context.Context, tx *sql.Tx, sid string, peers bool, lane stri
 	if peers {
 		secondAt = at.UTC().Add(domain.EmailValidationLaneRetryAfterRest)
 	}
+	refusalPeople := 0
 	rejectedBefore := 0
 	if lane == domain.EmailValidationLaneMicrosoftMail && (domain.EmailValidationMailStopIsRefusals(why) || why == domain.EmailValidationMailStopRefused) {
+		// How many different people the refusals in a row came from, before the stop moves their rows ("6 refusals from 5 people").
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT email) FROM email_validation_rows r
+			WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`) AND r.server = `+sid,
+			domain.EmailValidationLaneMicrosoftMail).Scan(&refusalPeople); err != nil {
+			return laneStopped{}, err
+		}
 		// A stop that proves a spell of refusals (refusals in a row, a refusal text): the confirmations made during it are taken back
 		// before the stop moves the times, which is how the ones not due yet are told from the ones from before the spell. The second
 		// confirmations that are not decided yet are second checks again, behind the rest. The people housekeeping rejected in the hours before
@@ -2942,10 +3028,10 @@ func stopLane(ctx context.Context, tx *sql.Tx, sid string, peers bool, lane stri
 			return laneStopped{}, err
 		}
 	}
-	// A stop of the mail-server lane writes the number whatever its kind: the next proven spell writes it anew, any other stop makes it 0.
+	// A stop of the mail-server lane writes the numbers whatever its kind: the next proven spell writes them anew, any other stop makes them 0.
 	rejectedColumn := ""
 	if lane == domain.EmailValidationLaneMicrosoftMail {
-		rejectedColumn = `, mail_rejected_before = ` + strconv.Itoa(rejectedBefore)
+		rejectedColumn = `, mail_rejected_before = ` + strconv.Itoa(rejectedBefore) + `, mail_refusal_people = ` + strconv.Itoa(refusalPeople)
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET `+prefix+`stopped = TRUE, `+prefix+`stopped_at = $1, `+prefix+`stopped_silent = $2, `+prefix+`stopped_of = $3, `+prefix+`stopped_window = $4,
@@ -2984,7 +3070,7 @@ func stopLane(ctx context.Context, tx *sql.Tx, sid string, peers bool, lane stri
 			return laneStopped{}, err
 		}
 	}
-	return laneStopped{until: until, hours: hours, rejectedBefore: rejectedBefore}, nil
+	return laneStopped{until: until, hours: hours, rejectedBefore: rejectedBefore, refusalPeople: refusalPeople}, nil
 }
 
 // StopLane: see the interface.
@@ -3017,7 +3103,7 @@ func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, l
 	if err != nil {
 		return result, err
 	}
-	result.Stopped, result.RestUntil, result.RestHours, result.RejectedBefore = true, stop.until, stop.hours, stop.rejectedBefore
+	result.Stopped, result.RestUntil, result.RestHours, result.RejectedBefore, result.RefusalPeople = true, stop.until, stop.hours, stop.rejectedBefore, stop.refusalPeople
 	if err := tx.Commit(); err != nil {
 		return result, err
 	}
@@ -3026,27 +3112,22 @@ func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, l
 
 // NoteMailInvalid: see the interface. The gate's row is locked first, then the rows (held ones skipped, never waited
 // for): the same order as every other statement of the lanes, so two workers never wait for each other.
-func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int, rests domain.EmailValidationLaneRests) (domain.EmailValidationMailInvalid, error) {
+func (r *emailValidationRepository) ReadMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int, rests domain.EmailValidationLaneRests) (domain.EmailValidationMailInvalid, error) {
 	sid := r.sid()
 	var result domain.EmailValidationMailInvalid
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return result, err
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return result, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
-		return result, err
-	}
 	var streak, lastRest int
 	var already bool
 	var since int64
 	var restUntil sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT mail_invalid_streak, mail_stopped, mail_since_check_id, mail_rest_hours, mail_rest_until FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).
-		Scan(&streak, &already, &since, &lastRest, &restUntil); err != nil {
+	err = db.QueryRowContext(ctx, `SELECT mail_invalid_streak, mail_stopped, mail_since_check_id, mail_rest_hours, mail_rest_until FROM email_validation_state WHERE id = `+sid).
+		Scan(&streak, &already, &since, &lastRest, &restUntil)
+	if errors.Is(err, sql.ErrNoRows) {
+		streak, already, since, lastRest, restUntil = 0, false, 0, 0, sql.NullTime{}
+	} else if err != nil {
 		return result, err
 	}
 	streak++
@@ -3057,25 +3138,80 @@ func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspa
 		if restUntil.Valid {
 			result.RestUntil = restUntil.Time
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0 WHERE id = `+sid+``); err != nil {
-			return result, err
-		}
 		result.Released = true
-		return result, tx.Commit()
+		return result, nil
 	}
 	if streak < limit {
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = $1 WHERE id = `+sid+``, streak); err != nil {
-			return result, err
-		}
-		return result, tx.Commit()
+		return result, nil
 	}
-	// The sixth: none of them is ever confirmed. Their rows wait for the end of the rest (see stopLane).
-	stop, err := stopLane(ctx, tx, sid, r.peers, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopRefusalsText(limit), rests, time.Time{})
-	if err != nil {
+	// This is the one that makes the limit: none of them is ever confirmed, and their rows wait for the end of the rest.
+	// What the rest will be is read here (for the decision's own time and the log line); the write rides with the row.
+	var made int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = $1 AND server = `+sid+` AND id > $2`,
+		domain.EmailValidationLaneMicrosoftMail, since).Scan(&made); err != nil {
 		return result, err
 	}
-	result.Stopped, result.RestUntil, result.RestHours, result.RejectedBefore = true, stop.until, stop.hours, stop.rejectedBefore
-	return result, tx.Commit()
+	hours := rests.NextRestHours(lastRest, made)
+	result.Stopped, result.RestUntil, result.RestHours = true, at.Add(time.Duration(hours) * time.Hour), hours
+	if result.RejectedBefore, err = countRejectedQuery(ctx, db, sid, at); err != nil {
+		return result, err
+	}
+	result.RefusalPeople, err = r.countRefusalPeople(ctx, db)
+	return result, err
+}
+
+// countRefusalPeople is how many different people the refusals in a row (the "invalid" answers of the bound server that wait for a good one)
+// came from: a stop's log line and the status say it, so that a spell that kept asking the same few is not read as a wide one.
+func (r *emailValidationRepository) countRefusalPeople(ctx context.Context, q interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}) (int, error) {
+	var people int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(DISTINCT email) FROM email_validation_rows r
+		WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code IN (`+mailWaitingMarkers+`) AND r.server = `+r.sid(), domain.EmailValidationLaneMicrosoftMail).Scan(&people)
+	return people, err
+}
+
+// countRejectedQuery is countRejectedBefore over a single connection (the read before a decision).
+func countRejectedQuery(ctx context.Context, q interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, sid string, at time.Time) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM email_validation_rows r WHERE r.provider_group = $1 AND r.stage = $2 AND r.state = $3 AND r.reason_code = $4
+		  AND r.lane = $5 AND r.checked_at >= $6 AND r.checked_at <= $7 AND r.server = `+sid,
+		domain.EmailValidationGroupMicrosoft, domain.EmailValidationStageProbe, domain.EmailValidationRowRejected, domain.EmailValidationReasonInvalid,
+		domain.EmailValidationLaneMicrosoftMail, at.UTC().Add(-domain.EmailValidationMailRejectedLookBack), at.UTC()).Scan(&n)
+	return n, err
+}
+
+// noteMailInvalidWithRow writes the refusal a decision noted, on the open claiming transaction that
+// wrote the row (applyEmailValidationDecisions): the streak — and the stop, when this is the refusal
+// that reaches the limit — can not run ahead of the row it belongs to. A worker killed between the
+// checker's answer and this commit loses the count with the row, never keeps it without the row.
+func noteMailInvalidWithRow(ctx context.Context, tx *sql.Tx, sid string, peers bool, limit int, rests domain.EmailValidationLaneRests, at time.Time) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return err
+	}
+	var streak, lastRest int
+	var already bool
+	var since int64
+	if err := tx.QueryRowContext(ctx, `SELECT mail_invalid_streak, mail_stopped, mail_since_check_id, mail_rest_hours FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).
+		Scan(&streak, &already, &since, &lastRest); err != nil {
+		return err
+	}
+	if already {
+		// An answer that comes in while the lane rests (a check that began before the stop) is from before it too.
+		_, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = 0 WHERE id = `+sid)
+		return err
+	}
+	streak++
+	if streak < limit {
+		_, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_invalid_streak = $1 WHERE id = `+sid, streak)
+		return err
+	}
+	// The sixth: none of them is ever confirmed. Their rows wait for the end of the rest (see stopLane).
+	_, err := stopLane(ctx, tx, sid, peers, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopRefusalsText(limit), rests, time.Time{})
+	return err
 }
 
 // ConfirmMailInvalid: see the interface.
@@ -3652,7 +3788,7 @@ func (r *emailValidationRepository) ResumeLane(ctx context.Context, workspaceID,
 		UPDATE email_validation_state SET `+prefix+`stopped = FALSE, `+prefix+`restarted_at = $1, `+prefix+`restarted_by = $2,
 			`+prefix+`restart_reason = NULL, `+prefix+`rest_until = NULL, `+prefix+`rest_hours = CASE WHEN `+prefix+`rest_hours <= 0 THEN $3 ELSE `+prefix+`rest_hours END,
 			`+prefix+`a_silent = 0, `+prefix+`a_of = 0, `+prefix+`b_silent = 0, `+prefix+`b_of = 0,
-			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4 AND server = `+sid+`), 0)`+mailFreshnessReset(lane)+`
+			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4 AND server = `+sid+`), 0)`+mailFreshnessReset(lane)+mailRefusalPeopleReset(lane)+`
 		WHERE id = `+sid+` AND `+prefix+`stopped AND `+restUntilSQL(prefix)+` <= $1`,
 		at.UTC(), domain.EmailValidationLaneRestartedBySelf, rests.Normal().FirstHours, lane)
 	if err != nil {
@@ -3695,6 +3831,15 @@ func mailFreshnessReset(lane string) string {
 	}
 	return `, mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE` +
 		mailUnreliableRunOut
+}
+
+// mailRefusalPeopleReset clears how many people the refusals in a row came from when the mail lane goes on again: the
+// number belongs to the stop, and the status shows it only while the lane rests.
+func mailRefusalPeopleReset(lane string) string {
+	if lane != domain.EmailValidationLaneMicrosoftMail {
+		return ""
+	}
+	return `, mail_refusal_people = NULL`
 }
 
 // mailUnreliableRunOut is what a stop, a rest that is over and a start by hand also do: the made-up controls were good, bad or never
@@ -3740,7 +3885,7 @@ func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID
 		UPDATE email_validation_state SET `+prefix+`stopped = FALSE, `+prefix+`restarted_at = $1, `+prefix+`restarted_by = $2, `+prefix+`restart_reason = $3,
 			`+prefix+`rest_until = NULL, `+prefix+`rest_hours = 0,
 			`+prefix+`a_silent = 0, `+prefix+`a_of = 0, `+prefix+`b_silent = 0, `+prefix+`b_of = 0,
-			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4 AND server = `+sid+`), 0)`+mailFreshnessReset(lane)+forgotten+` WHERE id = `+sid+``,
+			`+prefix+`since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4 AND server = `+sid+`), 0)`+mailFreshnessReset(lane)+mailRefusalPeopleReset(lane)+forgotten+` WHERE id = `+sid+``,
 		at.UTC(), by, reason, lane); err != nil {
 		return err
 	}

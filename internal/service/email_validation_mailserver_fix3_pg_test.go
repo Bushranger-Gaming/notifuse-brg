@@ -140,7 +140,7 @@ func TestMailAskAgain_AFirstConfirmedRefusalSurvivesWhateverHappensBeforeTheSeco
 			require.True(b.t, stop.Stopped)
 			b.requireStillOnce(jobID, refusedFile(1, 2), "a stop")
 			b.clock.Advance(time.Minute)
-			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 		},
 	}
 	for name, event := range events {

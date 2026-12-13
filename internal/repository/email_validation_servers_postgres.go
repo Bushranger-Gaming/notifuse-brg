@@ -31,7 +31,8 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, COALESCE(blocked_reason, '') <> '', ip_listed_at, last_success_at, last_error_at, last_started_at, mail_stopped, web_stopped
+		SELECT id, COALESCE(blocked_reason, '') <> '', ip_listed_at, last_success_at, last_error_at, last_started_at, mail_stopped, web_stopped,
+			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, '')
 		FROM email_validation_state ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the servers' state: %w", err)
@@ -41,11 +42,68 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	for rows.Next() {
 		var f domain.EmailValidationServerFact
 		var listed, success, failed, started sql.NullTime
-		if err := rows.Scan(&f.Server, &f.Blocked, &listed, &success, &failed, &started, &f.MailStopped, &f.WebStopped); err != nil {
+		if err := rows.Scan(&f.Server, &f.Blocked, &listed, &success, &failed, &started, &f.MailStopped, &f.WebStopped,
+			&f.Day, &f.ProbesToday, &f.LastError); err != nil {
 			return nil, err
 		}
 		f.IPListedAt, f.LastSuccessAt, f.LastErrorAt, f.LastStartedAt = nullTimePtr(listed), nullTimePtr(success), nullTimePtr(failed), nullTimePtr(started)
 		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// ServerDayCounts is the numbers of one day per server and provider (starts, answers, noes), one query for the whole list: what the status
+// shows as the split of the checks of today per provider and server (judged on starts, the answers beside them) and as the final noes per
+// server and day. Servers and providers with no row are absent (their numbers are zero).
+func (r *emailValidationRepository) ServerDayCounts(ctx context.Context, workspaceID, day string) (map[int]map[string]domain.EmailValidationServerDayCount, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT server, provider_group, starts, answers, noes FROM email_validation_server_days WHERE day = $1::date`, day)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the day counts of the servers: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int]map[string]domain.EmailValidationServerDayCount{}
+	for rows.Next() {
+		var server int
+		var group string
+		var c domain.EmailValidationServerDayCount
+		if err := rows.Scan(&server, &group, &c.Starts, &c.Answers, &c.Noes); err != nil {
+			return nil, err
+		}
+		if out[server] == nil {
+			out[server] = map[string]domain.EmailValidationServerDayCount{}
+		}
+		out[server][group] = c
+	}
+	return out, rows.Err()
+}
+
+// WaitingOnServers is how many people wait for an answer of exactly each server (their check is that server's and its answer waits for its
+// good one): the people who are given back when it is switched off or taken out. One query over the partial index; servers nobody waits on
+// are absent.
+func (r *emailValidationRepository) WaitingOnServers(ctx context.Context, workspaceID string) (map[int]int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT server, COUNT(*) FROM email_validation_rows
+		WHERE state = 'waiting' AND reason_code IN (`+mailMarkers+`) GROUP BY server`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count the people who wait on a server: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int]int{}
+	for rows.Next() {
+		var server, n int
+		if err := rows.Scan(&server, &n); err != nil {
+			return nil, err
+		}
+		out[server] = n
 	}
 	return out, rows.Err()
 }

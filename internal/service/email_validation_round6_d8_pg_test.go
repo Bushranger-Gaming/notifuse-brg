@@ -375,7 +375,7 @@ func runD8(t *testing.T, seed int64) {
 			// More than five checks without an answer among the last 30, first or second ones, stopped the
 			// Microsoft lane (the file has addresses that never answer): a workspace owner starts it again,
 			// as the lane asks.
-			require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the checker answers again", ""))
+			require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the checker answers again", "", 0))
 			restarts++
 		}
 		switch {

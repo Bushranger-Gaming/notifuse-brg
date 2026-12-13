@@ -436,7 +436,7 @@ func TestHotmailControl_IsStaleAfterAStopARestAPauseAndAStartByHand(t *testing.T
 			require.NoError(b.t, err)
 			b.exec(`UPDATE email_validation_state SET mail_hotmail_control_check_id = 0, mail_hotmail_control_accepted = 1`)
 			b.clock.Advance(time.Minute)
-			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 		},
 		"Microsoft's method off": func(b *evBed) {
 			b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodOff

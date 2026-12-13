@@ -823,6 +823,25 @@ type validatorView struct {
 	pace      domain.EmailValidationPace
 	now       time.Time
 	reachable *reachEntry
+	// servers, when more than one checker server is configured: one entry per server that can ask
+	// now (in the settings, switched on, not blocked by a fault, not listed for an hour, not only
+	// failures for an hour), with its own settings (its pace numbers), its own gate and pace
+	// snapshot. The rates of the servers that can ask add up; a job says "waiting because ..." or
+	// "stopped" only when NO server can go on. nil with one server configured: the fields above are
+	// the whole truth then, exactly as they always were.
+	servers []serverTiming
+	// probesAll is the probes of today over ALL the servers' rows (the daily cap is one number over
+	// all of them, R7); meaningful only with several servers.
+	probesAll int
+}
+
+// serverTiming is one able server's contribution to the timing of every job.
+type serverTiming struct {
+	id        int
+	settings  *domain.EmailValidationSettings
+	gate      domain.EmailValidationGate
+	pace      domain.EmailValidationPace
+	reachable *reachEntry
 }
 
 func (s *EmailValidationService) validatorView(ctx context.Context, vc *validationContext) (*validatorView, error) {
@@ -844,7 +863,67 @@ func (s *EmailValidationService) validatorView(ctx context.Context, vc *validati
 		}
 		s.cacheMu.Unlock()
 	}
+	if vc.settings != nil && vc.settings.ServerCount() > 1 {
+		s.readAbleServers(ctx, vc, view, now)
+	}
 	return view, nil
+}
+
+// readAbleServers fills the able servers of the view (see validatorView). The reads are cheap (one
+// query for the facts, one gate and one pace snapshot per able server); when they fail the view says
+// nothing about several servers and the timing falls back to the first server's own reading, which
+// promises less than the truth and never more.
+func (s *EmailValidationService) readAbleServers(ctx context.Context, vc *validationContext, view *validatorView, now time.Time) {
+	settings := vc.settings
+	facts, err := s.repo.ServerFacts(ctx, vc.workspace.ID)
+	if err != nil {
+		return
+	}
+	day := vc.day(now)
+	for _, f := range facts {
+		if f.Day == day {
+			view.probesAll += f.ProbesToday
+		}
+	}
+	byID := map[int]domain.EmailValidationServerFact{}
+	for _, f := range facts {
+		byID[f.Server] = f
+	}
+	for _, id := range settings.ServerIDs() {
+		if !settings.Enabled || !settings.ServerOn(id) {
+			continue
+		}
+		f := byID[id]
+		if f.Blocked || (f.IPListedAt != nil && now.Sub(*f.IPListedAt) > time.Hour) {
+			continue
+		}
+		if f.LastErrorAt != nil && (f.LastSuccessAt == nil || f.LastErrorAt.After(*f.LastSuccessAt)) {
+			base := f.LastSuccessAt
+			if base == nil {
+				base = f.LastErrorAt
+			}
+			if now.Sub(*base) > time.Hour {
+				continue
+			}
+		}
+		bound := settings.ForServer(id)
+		gate, err := s.repo.ForServer(id).GateState(ctx, vc.workspace.ID, day)
+		if err != nil {
+			continue
+		}
+		pace, err := s.repo.ForServer(id).PaceSnapshot(ctx, vc.workspace.ID, now, bound.GroupWindows())
+		if err != nil {
+			continue
+		}
+		st := serverTiming{id: id, settings: bound, gate: gate, pace: pace}
+		s.cacheMu.Lock()
+		if entry, ok := s.reachCache[reachKey(vc.workspace.ID, bound)]; ok {
+			copied := entry
+			st.reachable = &copied
+		}
+		s.cacheMu.Unlock()
+		view.servers = append(view.servers, st)
+	}
 }
 
 func reachKey(workspaceID string, settings *domain.EmailValidationSettings) string {
@@ -877,18 +956,49 @@ func (v *validatorView) lastSuccess() *time.Time {
 // answered since. Any success at or after the failure (the worker's probe, a Test connection)
 // clears it at once; the 15 minutes only bound how old a failure may be and still count.
 func (v *validatorView) unreachable() bool {
+	if len(v.servers) > 0 {
+		// Every server that can ask has to be unreachable for the validator to be: one server's
+		// outage holds nobody back (R13 asks its control inbox, and its people keep their tries).
+		for i := range v.servers {
+			if !v.serverUnreachable(&v.servers[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return v.serverUnreachable(&serverTiming{settings: v.vc.settings, gate: v.gate, reachable: v.reachable})
+}
+
+// serverUnreachable: a probe or reachability call of this server failed within the last 15 minutes
+// and nothing of its has answered since.
+func (v *validatorView) serverUnreachable(st *serverTiming) bool {
 	var failedAt *time.Time
-	if v.reachable != nil && !v.reachable.ok {
-		at := v.reachable.at
+	if st.reachable != nil && !st.reachable.ok {
+		at := st.reachable.at
 		failedAt = &at
 	}
-	if g := v.gate; g.LastErrorAt != nil && (failedAt == nil || g.LastErrorAt.After(*failedAt)) {
+	if g := st.gate; g.LastErrorAt != nil && (failedAt == nil || g.LastErrorAt.After(*failedAt)) {
 		failedAt = g.LastErrorAt
 	}
 	if failedAt == nil || v.now.Sub(*failedAt) > 15*time.Minute {
 		return false
 	}
-	success := v.lastSuccess()
+	var success *time.Time
+	take := func(t *time.Time) {
+		if t != nil && (success == nil || t.After(*success)) {
+			c := *t
+			success = &c
+		}
+	}
+	take(st.gate.LastSuccessAt)
+	if st.gate.LastTest != nil && st.gate.LastTest.OK {
+		at := st.gate.LastTest.At
+		take(&at)
+	}
+	if st.reachable != nil && st.reachable.ok {
+		at := st.reachable.at
+		take(&at)
+	}
 	return success == nil || success.Before(*failedAt)
 }
 
@@ -899,12 +1009,63 @@ func (v *validatorView) paceOf(group string) int {
 	if v.vc.settings == nil || v.vc.settings.PausedOf(group) || v.vc.settings.MethodOf(group) == domain.EmailValidationMethodOff {
 		return 0
 	}
-	if lanes := v.vc.settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
+	if len(v.servers) > 0 {
+		// The rates of the servers that can ask add up: a provider's pace is per server (R9), and so
+		// is the port-25 slot's ceiling.
+		sum := 0
+		for i := range v.servers {
+			sum += v.servers[i].paceOf(group)
+		}
+		return sum
+	}
+	return v.singlePaceOf(v.vc.settings, group)
+}
+
+// singlePaceOf is paceOf for one server's settings.
+func (v *validatorView) singlePaceOf(settings *domain.EmailValidationSettings, group string) int {
+	if lanes := settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
 		// Every Microsoft person is asked by the mail server: its own speed — never above the port-25
 		// slot's mail_lane_per_minute it shares — not the browser's.
-		return v.vc.settings.MailSlotPaceOf()
+		return settings.MailSlotPaceOf()
 	}
-	return v.vc.settings.GroupPaceOf(group)
+	return settings.GroupPaceOf(group)
+}
+
+// mailLaneOf is the port-25 ceiling in force: the first server's own with one server, the sum of the
+// able servers' with several (each asks at its own ceiling, R9).
+func (v *validatorView) mailLaneOf() int {
+	if len(v.servers) == 0 {
+		return v.vc.settings.MailLanePerMinuteOf()
+	}
+	sum := 0
+	for i := range v.servers {
+		sum += v.servers[i].settings.MailLanePerMinuteOf()
+	}
+	return sum
+}
+
+// probesToday is the day's probes over all the servers (the daily cap is one number over all of them, R7).
+func (v *validatorView) probesToday() int {
+	if len(v.servers) == 0 {
+		used := v.gate.ProbesToday
+		if v.gate.Day != "" && v.gate.Day != v.vc.day(v.now) {
+			used = 0
+		}
+		return used
+	}
+	return v.probesAll
+}
+
+// paceOf is this server's own pace for a group (see validatorView.paceOf).
+func (st serverTiming) paceOf(group string) int {
+	settings := st.settings
+	if settings.PausedOf(group) || settings.MethodOf(group) == domain.EmailValidationMethodOff {
+		return 0
+	}
+	if lanes := settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
+		return settings.MailSlotPaceOf()
+	}
+	return settings.GroupPaceOf(group)
 }
 
 // windowOf is the rolling window paceOf counts in.
@@ -924,39 +1085,75 @@ func (v *validatorView) timeFor(group string, n int) time.Duration {
 // the port-25 ceiling and the groups' own windows all push it back.
 func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	t := v.now
-	// A day whose cap is spent opens again at 00:00 UTC.
-	if settings := v.vc.settings; settings != nil && settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap {
+	// A day whose cap is spent opens again at 00:00 UTC. The cap is one number over all the servers (R7).
+	if settings := v.vc.settings; settings != nil && settings.DailyCap > 0 && v.probesToday() >= settings.DailyCap {
 		if midnight := v.vc.nextMidnight(v.now); midnight.After(t) {
 			t = midnight
 		}
 	}
-	if v.gate.InFlightUntil != nil && v.gate.InFlightUntil.After(t) {
-		t = *v.gate.InFlightUntil
-	}
-	if v.gate.WebInFlightUntil != nil && v.gate.WebInFlightUntil.After(t) {
-		t = *v.gate.WebInFlightUntil
-	}
-	if v.pace.Port25Starts >= v.vc.settings.MailLanePerMinuteOf() && v.pace.Port25OldestStart != nil {
-		if open := v.pace.Port25OldestStart.Add(time.Minute); open.After(t) {
-			t = open
+	if len(v.servers) == 0 {
+		if v.gate.InFlightUntil != nil && v.gate.InFlightUntil.After(t) {
+			t = *v.gate.InFlightUntil
 		}
-	}
-	for group, n := range pending {
-		if n <= 0 {
-			continue
+		if v.gate.WebInFlightUntil != nil && v.gate.WebInFlightUntil.After(t) {
+			t = *v.gate.WebInFlightUntil
 		}
-		// The mail server has its own pace under its own key. With Microsoft asked two ways at once the group's key, the
-		// browser's, is the one looked at.
-		pace, key := v.paceOf(group), group
-		if lanes := v.vc.settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
-			key = domain.EmailValidationPaceMicrosoftMail
-		}
-		if pace <= 0 || v.pace.GroupStarts[key] < pace {
-			continue
-		}
-		if oldest, ok := v.pace.OldestStartAt[key]; ok {
-			if open := oldest.Add(v.windowOf(group)); open.After(t) {
+		if v.pace.Port25Starts >= v.vc.settings.MailLanePerMinuteOf() && v.pace.Port25OldestStart != nil {
+			if open := v.pace.Port25OldestStart.Add(time.Minute); open.After(t) {
 				t = open
+			}
+		}
+		for group, n := range pending {
+			if n <= 0 {
+				continue
+			}
+			// The mail server has its own pace under its own key. With Microsoft asked two ways at once the group's key, the
+			// browser's, is the one looked at.
+			pace, key := v.paceOf(group), group
+			if lanes := v.vc.settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
+				key = domain.EmailValidationPaceMicrosoftMail
+			}
+			if pace <= 0 || v.pace.GroupStarts[key] < pace {
+				continue
+			}
+			if oldest, ok := v.pace.OldestStartAt[key]; ok {
+				if open := oldest.Add(v.windowOf(group)); open.After(t) {
+					t = open
+				}
+			}
+		}
+		return t
+	}
+	// With several servers the next start is the earliest of the servers that can ask: one being
+	// busy or held back pushes nobody behind the others.
+	for i := range v.servers {
+		st := &v.servers[i]
+		if st.gate.InFlightUntil != nil && st.gate.InFlightUntil.After(t) {
+			t = *st.gate.InFlightUntil
+		}
+		if st.gate.WebInFlightUntil != nil && st.gate.WebInFlightUntil.After(t) {
+			t = *st.gate.WebInFlightUntil
+		}
+		if st.pace.Port25Starts >= st.settings.MailLanePerMinuteOf() && st.pace.Port25OldestStart != nil {
+			if open := st.pace.Port25OldestStart.Add(time.Minute); open.After(t) {
+				t = open
+			}
+		}
+		for group, n := range pending {
+			if n <= 0 {
+				continue
+			}
+			pace, key := st.paceOf(group), group
+			if lanes := st.settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
+				key = domain.EmailValidationPaceMicrosoftMail
+			}
+			if pace <= 0 || st.pace.GroupStarts[key] < pace {
+				continue
+			}
+			if oldest, ok := st.pace.OldestStartAt[key]; ok {
+				if open := oldest.Add(v.windowOf(group)); open.After(t) {
+					t = open
+				}
 			}
 		}
 	}
@@ -1011,16 +1208,13 @@ func (v *validatorView) finishTime(ahead, pending map[string]int, byLane map[str
 		}
 	}
 	if usesPort25 {
-		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / time.Duration(settings.MailLanePerMinuteOf()))
+		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / time.Duration(v.mailLaneOf()))
 		if laneFinish.After(finish) {
 			finish = laneFinish
 		}
 	}
 	if settings.DailyCap > 0 {
-		used := v.gate.ProbesToday
-		if v.gate.Day != "" && v.gate.Day != v.vc.day(v.now) {
-			used = 0
-		}
+		used := v.probesToday()
 		if over := used + whole - settings.DailyCap; over > 0 {
 			// What today's cap has no room for runs from 00:00 UTC on, a cap's worth a day.
 			fullDays := (over - 1) / settings.DailyCap
@@ -1081,10 +1275,37 @@ func (v *validatorView) checkable(counts map[string]int) (map[string]int, int, m
 // probe's IP, or the last control check failed less than five minutes ago (until says when it is
 // tried again). Empty when neither holds.
 func (v *validatorView) hold() (reason string, until *time.Time) {
-	if v.gate.IPListedAt != nil {
-		return domain.EmailValidationWaitingProbeIPListed, nil
+	if len(v.servers) == 0 {
+		if v.gate.IPListedAt != nil {
+			return domain.EmailValidationWaitingProbeIPListed, nil
+		}
+		if until := v.gate.ControlFailedUntil(v.now); until != nil {
+			return domain.EmailValidationWaitingControlInbox, until
+		}
+		return "", nil
 	}
-	if until := v.gate.ControlFailedUntil(v.now); until != nil {
+	// With several servers the waiting reasons hold only when NO server can go on: one server's
+	// listed address or failed control check holds its own asks back and nobody else's.
+	reason, until = domain.EmailValidationWaitingProbeIPListed, nil
+	anyListed := false
+	for i := range v.servers {
+		st := &v.servers[i]
+		if st.gate.IPListedAt != nil {
+			anyListed = true
+			continue
+		}
+		if u := st.gate.ControlFailedUntil(v.now); u != nil {
+			if until == nil || u.Before(*until) {
+				until = u
+			}
+			continue
+		}
+		return "", nil
+	}
+	if anyListed {
+		return reason, nil
+	}
+	if until != nil {
 		return domain.EmailValidationWaitingControlInbox, until
 	}
 	return "", nil
@@ -1098,7 +1319,19 @@ func (v *validatorView) down() bool {
 	if reason, _ := v.hold(); reason != "" {
 		return true
 	}
-	return settings == nil || !settings.Ready() || v.gate.BlockedReason != "" || v.unreachable()
+	if settings == nil || !settings.Ready() {
+		return true
+	}
+	if len(v.servers) == 0 {
+		return v.gate.BlockedReason != "" || v.unreachable()
+	}
+	// No server can go on: every one that could ask is blocked by a fault or unreachable.
+	for i := range v.servers {
+		if v.servers[i].gate.BlockedReason == "" && !v.serverUnreachable(&v.servers[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // timing is a job's ETA and why it waits. Only the addresses that need a mailbox check are in it,
@@ -1150,13 +1383,15 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	case job.Staged > 0:
 		// The free rules are still running: nothing waits on the validator yet.
 		timing.waiting = domain.EmailValidationWaitingCheckingRules
-	case v.gate.BlockedReason != "":
+	case v.allBlocked():
+		// Every server that could ask is stopped by a fault: with several, one fault holds only its
+		// own server back, and a job waits only when no server can go on.
 		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
 	case v.unreachable():
 		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
 	case need > 0 && v.holdReason() != "":
 		timing.waiting = v.holdReason()
-	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && need > 0:
+	case settings.DailyCap > 0 && v.probesToday() >= settings.DailyCap && need > 0:
 		timing.waiting = domain.EmailValidationWaitingDailyCap
 	case stoppedPending > 0 && need == 0:
 		timing.waiting = domain.EmailValidationWaitingMicrosoftStopped
@@ -1174,7 +1409,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	}
 	eta := &domain.EmailValidationETA{
 		RowsAhead:       ahead,
-		SecondsPerProbe: int(time.Minute / time.Duration(settings.MailLanePerMinuteOf()) / time.Second),
+		SecondsPerProbe: int(time.Minute / time.Duration(v.mailLaneOf()) / time.Second),
 		PacePerGroup:    map[string]int{},
 
 		SecondsBetweenChecks: map[string]int{},
@@ -1231,9 +1466,35 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 }
 
 // microsoftStopped reports that every lane the Microsoft group's people are in stopped itself and has not been
-// started again (a lane that goes on keeps the group's checks going).
+// started again (a lane that goes on keeps the group's checks going). With several servers it takes
+// every server that can ask: one server's stopped lane is its own, and the others go on asking.
 func (v *validatorView) microsoftStopped() bool {
-	return v.vc.settings != nil && v.vc.settings.MicrosoftLanesStopped(v.gate)
+	if v.vc.settings == nil {
+		return false
+	}
+	if len(v.servers) == 0 {
+		return v.vc.settings.MicrosoftLanesStopped(v.gate)
+	}
+	for i := range v.servers {
+		if !v.vc.settings.MicrosoftLanesStopped(v.servers[i].gate) {
+			return false
+		}
+	}
+	return true
+}
+
+// allBlocked says every server that can ask is stopped by a fault (with one server, the fault of the
+// one there is).
+func (v *validatorView) allBlocked() bool {
+	if len(v.servers) == 0 {
+		return v.gate.BlockedReason != ""
+	}
+	for i := range v.servers {
+		if v.servers[i].gate.BlockedReason == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // withoutStoppedLane leaves out of a count per provider group the groups whose lane is stopped, and
@@ -1325,7 +1586,7 @@ func laneStopFrom(st domain.EmailValidationLaneState, inUse bool, limits domain.
 	}
 	stop := &domain.EmailValidationLaneStop{
 		Stopped: st.Stopped, Since: st.StoppedAt, Silent: st.StoppedSilent, Of: st.StoppedOf,
-		RestartedAt: st.RestartedAt, RestartedBy: st.RestartedBy, RestartReason: st.RestartReason, RejectedBefore: st.RejectedBefore,
+		RestartedAt: st.RestartedAt, RestartedBy: st.RestartedBy, RestartReason: st.RestartReason, RejectedBefore: st.RejectedBefore, RefusalPeople: st.RefusalPeople,
 		WindowA: &domain.EmailValidationLaneWindowCount{Silent: st.ASilent, Of: st.AOf, Max: limits.A},
 		WindowB: &domain.EmailValidationLaneWindowCount{Silent: st.BSilent, Of: st.BOf, Max: limits.B},
 	}
@@ -1707,7 +1968,7 @@ func (s *EmailValidationService) CancelJob(ctx context.Context, workspaceID, job
 // when the lane named is not stopped, or when none is and none was named. Only a workspace owner may: an API key may not,
 // whatever its permissions, and neither does a successful Test connection. The reason (at least ten characters), who and
 // when are kept on the stop's own record of each lane started, and only that lane's checks after this moment count.
-func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string) error {
+func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string, server int) error {
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("failed to authenticate user: %w", err)
@@ -1736,13 +1997,30 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 		return err
 	}
 	settings := vc.settings // nil when the workspace has no validator: the default rests
+	if server > domain.EmailValidationFirstServerID {
+		// A start by hand of one server of the list: its own lanes, its own row, and the fact whether
+		// another server can ask is that of the others, not of the first (R6).
+		if _, ok := settings.ServerEntry(server); !ok {
+			return domain.NewValidationError(fmt.Sprintf("there is no server %d", server))
+		}
+	}
+	// A start by hand of one server of the list works on that server's own row (the first when nobody
+	// names one); with another server able to ask it moves no second check (R6): the one that rested
+	// waits before asking them itself.
+	repo := s.repo
+	if server > domain.EmailValidationFirstServerID {
+		repo = s.repo.ForServer(server)
+	}
+	if settings != nil && settings.ServerCount() > 1 {
+		repo = repo.WithPeers(s.othersAbleNow(ctx, workspaceID, settings, server))
+	}
 	started := 0
 	for _, each := range lanes {
 		// What the made-up controls of the mail-server lane had learned is forgotten by a start by hand (RestartLane): said once if a
 		// reading of the answers for what they are worth was going on.
 		var specialBegun, hotmailBegun bool
 		if each == domain.EmailValidationLaneMicrosoftMail {
-			if gate, gateErr := s.repo.GateState(ctx, workspaceID, s.now().UTC().Format("2006-01-02")); gateErr == nil {
+			if gate, gateErr := repo.GateState(ctx, workspaceID, s.now().UTC().Format("2006-01-02")); gateErr == nil {
 				specialBegun, hotmailBegun = gate.MailControl.UnreliableAt != nil, gate.HotmailControl.UnreliableAt != nil
 			}
 		}
@@ -1750,11 +2028,6 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 		rests := domain.EmailValidationLaneRests{}
 		if each == domain.EmailValidationLaneMicrosoftMail {
 			rests = settings.MailRestsOf()
-		}
-		// With another server able to ask, a start by hand moves no second check (R6): the one that rested waits before asking them itself.
-		repo := s.repo
-		if settings != nil && settings.ServerCount() > 1 {
-			repo = s.repo.WithPeers(s.othersAbleNow(ctx, workspaceID, settings, domain.EmailValidationFirstServerID))
 		}
 		err := repo.RestartLane(ctx, workspaceID, each, by, reason, s.now(), rests)
 		if errors.Is(err, domain.ErrEmailValidationLaneNotStopped) {
@@ -1970,6 +2243,22 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	status.On = settings.Ready()
 	status.DailyCapacity = settings.DailyCapacity()
 	status.PacePerMinute = settings.MailLanePerMinuteOf()
+	// The servers, one entry each: the overall numbers above become the numbers of all servers
+	// together (the probes of today, the capacity and the pace of the switched-on ones), and what
+	// each server is and does today is in `servers`. With one server configured the sums are the
+	// numbers there always were.
+	servers, probesToday, capacity := s.serverStatuses(ctx, vc, now)
+	status.Servers = servers
+	if len(servers) > 0 {
+		status.ProbesToday = probesToday
+		status.DailyCapacity = capacity
+		status.PacePerMinute = 0
+		for _, entry := range servers {
+			if entry.On {
+				status.PacePerMinute += entry.ChecksPerMinute
+			}
+		}
+	}
 	if settings.DailyCap > 0 {
 		cap := settings.DailyCap
 		status.DailyCap = &cap

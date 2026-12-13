@@ -71,7 +71,10 @@ func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspa
 // Before it comes to that a mailbox that passed before is asked (mailProof).
 func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings, row domain.EmailValidationClaimedRow, group string, at time.Time) (domain.EmailValidationDecision, error) {
 	limit := settings.MailRefusalsInARowOf()
-	result, err := w.repo.NoteMailInvalid(ctx, workspaceID, at, limit, settings.MailRestsOf())
+	// The read before the decision; the write (the streak, and the stop when this is the refusal that reaches the limit) rides with the row's
+	// own write in ONE transaction (see EmailValidationDecisionRefusal), so a count never runs ahead of its row: a refusal stored by a worker
+	// killed before its row was committed would make a stop out of nobody (a real case of the day-1 script, 13 Dec).
+	result, err := w.repo.ReadMailInvalid(ctx, workspaceID, at, limit, settings.MailRestsOf())
 	if err != nil {
 		return domain.EmailValidationDecision{}, err
 	}
@@ -96,9 +99,12 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 	}
 	until := at.Add(domain.EmailValidationMailInvalidWait)
 	if result.Stopped {
-		w.logMailRefusals(workspaceID, limit, result.RestHours, result.RestUntil, result.RejectedBefore)
+		// The line itself is written only after the transaction has committed (logStopIfItHappened): a stop lost with its transaction
+		// is never announced.
+		w.stopToLog = true
 		until = result.RestUntil
 	}
+	d.Refusal = &domain.EmailValidationDecisionRefusal{Limit: limit, Rests: settings.MailRestsOf()}
 	d.ReasonCode, d.RetryAt = domain.EmailValidationReasonMSInvalidWaiting, &until
 	if row.ReasonCode == domain.EmailValidationReasonMSInvalidOnce {
 		// The second check of a person who was refused once says "invalid" again: the second round of the wait.
@@ -107,11 +113,12 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 	return d, nil
 }
 
-// logMailRefusals logs that refusals in a row stopped the mail-server lane.
-func (w *EmailValidationWorker) logMailRefusals(workspaceID string, refusals, hours int, until time.Time, rejectedBefore int) {
+// logMailRefusals logs that refusals in a row stopped the mail-server lane, and how many different people they came from: a spell that kept
+// asking the same few is not read as a wide one. No address.
+func (w *EmailValidationWorker) logMailRefusals(workspaceID string, refusals, hours int, until time.Time, rejectedBefore, refusalPeople int) {
 	w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
 		"Email validation stopped the Microsoft mail-server lane: " + domain.EmailValidationMailStopRefusalsText(refusals) +
-			"; none of them counts, nobody is rejected, it rests " + strconv.Itoa(hours) + " hours and goes on by itself at " + until.UTC().Format(time.RFC3339) +
+			" from " + strconv.Itoa(refusalPeople) + " people; none of them counts, nobody is rejected, it rests " + strconv.Itoa(hours) + " hours and goes on by itself at " + until.UTC().Format(time.RFC3339) +
 			rejectedBeforeSaid(rejectedBefore))
 }
 
@@ -389,7 +396,7 @@ func (w *EmailValidationWorker) stopMailLaneRefusals(ctx context.Context, worksp
 	refusals := settings.MailRefusalsInARowOf()
 	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefusalsText(refusals), settings.MailRestsOf())
 	if err == nil && stop.Stopped {
-		w.logMailRefusals(workspaceID, refusals, stop.RestHours, stop.RestUntil, stop.RejectedBefore)
+		w.logMailRefusals(workspaceID, refusals, stop.RestHours, stop.RestUntil, stop.RejectedBefore, stop.RefusalPeople)
 	}
 	return err
 }

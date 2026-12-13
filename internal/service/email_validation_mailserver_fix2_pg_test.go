@@ -472,7 +472,7 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 	t.Run("only the mail lane is stopped: no lane named starts it", func(t *testing.T) {
 		b := mailInvalidBed(t)
 		stop(t, b, domain.EmailValidationLaneMicrosoftMail)
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 		gate := b.laneGate()
 		assert.False(t, gate.Mail.Stopped)
 		assert.Equal(t, "owner@example.test", gate.Mail.RestartedBy)
@@ -482,12 +482,12 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 		assert.Nil(t, gate.WebRestartedAt)
 		assert.Contains(t, b.log.text(), "lane=ms_mail")
 		assert.NotContains(t, b.log.text(), "lane=web")
-		assert.ErrorIs(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""), domain.ErrEmailValidationLaneNotStopped, "none is stopped now")
+		assert.ErrorIs(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0), domain.ErrEmailValidationLaneNotStopped, "none is stopped now")
 	})
 	t.Run("only the browser lane is stopped: as before", func(t *testing.T) {
 		b := mailInvalidBed(t)
 		stop(t, b, domain.EmailValidationLaneWeb)
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the browser answers again", ""))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the browser answers again", "", 0))
 		gate := b.laneGate()
 		assert.False(t, gate.WebStopped)
 		assert.Equal(t, "the browser answers again", gate.WebRestartReason)
@@ -496,7 +496,7 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 	t.Run("both are stopped: no lane named starts both", func(t *testing.T) {
 		b := mailInvalidBed(t)
 		stop(t, b, domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail)
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "both answer again", ""))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "both answer again", "", 0))
 		gate := b.laneGate()
 		assert.False(t, gate.WebStopped)
 		assert.False(t, gate.Mail.Stopped)
@@ -508,17 +508,17 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 	t.Run("each by name, with its own who, when and why", func(t *testing.T) {
 		b := mailInvalidBed(t)
 		stop(t, b, domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail)
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "only the mail server", domain.EmailValidationLaneMicrosoftMail))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "only the mail server", domain.EmailValidationLaneMicrosoftMail, 0))
 		gate := b.laneGate()
 		assert.False(t, gate.Mail.Stopped)
 		assert.True(t, gate.WebStopped, "the browser lane stays stopped")
 		assert.Equal(t, "only the mail server", gate.Mail.RestartReason)
 		assert.Empty(t, gate.WebRestartReason)
-		assert.ErrorIs(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the mail server again", domain.EmailValidationLaneMicrosoftMail), domain.ErrEmailValidationLaneNotStopped,
+		assert.ErrorIs(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the mail server again", domain.EmailValidationLaneMicrosoftMail, 0), domain.ErrEmailValidationLaneNotStopped,
 			"the lane named is not stopped, though the other is")
 		assert.True(t, b.laneGate().WebStopped)
 		b.clock.Advance(time.Minute)
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "only the browser", domain.EmailValidationLaneWeb))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "only the browser", domain.EmailValidationLaneWeb, 0))
 		gate = b.laneGate()
 		assert.False(t, gate.WebStopped)
 		assert.Equal(t, "only the browser", gate.WebRestartReason)
@@ -531,7 +531,7 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 		b := mailInvalidBed(t)
 		stop(t, b, domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail)
 		for _, lane := range []string{"gmail", "port25", "WEB", "ms_mail_confirmed", " "} {
-			err := b.svc.RestartMicrosoftLane(b.ctx, evWS, "a lane that is none", lane)
+			err := b.svc.RestartMicrosoftLane(b.ctx, evWS, "a lane that is none", lane, 0)
 			require.Error(t, err, lane)
 			assert.NotErrorIs(t, err, domain.ErrEmailValidationLaneNotStopped, lane)
 		}

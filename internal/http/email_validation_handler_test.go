@@ -175,19 +175,24 @@ func TestEmailValidationHandler_CheckAndJobActions(t *testing.T) {
 
 func TestEmailValidationHandler_RestartMicrosoftLane(t *testing.T) {
 	service, h := setupEmailValidationHandlerTest(t)
-	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "Microsoft answers again", "").Return(nil)
-	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "short", "").Return(domain.NewValidationError("a reason of at least 10 characters is required"))
-	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "not stopped now", "").Return(domain.ErrEmailValidationLaneNotStopped)
-	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "an api key tries", "").Return(&domain.ErrUnauthorized{Message: "only a workspace owner can start the Microsoft lane again"})
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "Microsoft answers again", "", 0).Return(nil)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "short", "", 0).Return(domain.NewValidationError("a reason of at least 10 characters is required"))
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "not stopped now", "", 0).Return(domain.ErrEmailValidationLaneNotStopped)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "an api key tries", "", 0).Return(&domain.ErrUnauthorized{Message: "only a workspace owner can start the Microsoft lane again"})
 
 	assert.Equal(t, http.StatusOK, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"Microsoft answers again"}`).Code)
 	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"short"}`).Code)
 	assert.Equal(t, http.StatusConflict, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"not stopped now"}`).Code)
 	assert.Equal(t, http.StatusForbidden, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"an api key tries"}`).Code)
+	// A server named is passed on as it is: 0 and 1 are the first, another number a server of the list (the service refuses one that is not in it).
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start the lane of server 2", "", 2).Return(nil)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start a server that is not there", "", 7).Return(domain.NewValidationError("there is no server 7"))
+	assert.Equal(t, http.StatusOK, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"start the lane of server 2","server":2}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"start a server that is not there","server":7}`).Code)
 	// A lane named is passed on as it is: "web", "ms_mail", or anything (the service refuses what it does not know).
-	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start the mail lane", "ms_mail").Return(nil)
-	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start the web lane", "web").Return(nil)
-	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start another lane", "gmail").Return(domain.NewValidationError(`lane must be "web" or "ms_mail" when it is given`))
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start the mail lane", "ms_mail", 0).Return(nil)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start the web lane", "web", 0).Return(nil)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "start another lane", "gmail", 0).Return(domain.NewValidationError(`lane must be "web" or "ms_mail" when it is given`))
 	assert.Equal(t, http.StatusOK, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"start the mail lane","lane":"ms_mail"}`).Code)
 	assert.Equal(t, http.StatusOK, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"start the web lane","lane":"web"}`).Code)
 	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"start another lane","lane":"gmail"}`).Code)

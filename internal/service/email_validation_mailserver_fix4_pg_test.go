@@ -328,7 +328,7 @@ func TestMailHotmailAcceptsAll_APauseAndAStartByHandBeginFromTheStart(t *testing
 		b.intoHotmailReading(false)
 		_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 		require.NoError(t, err)
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 		check(t, b, "a start by hand")
 		again(t, b, "a start by hand")
 	})

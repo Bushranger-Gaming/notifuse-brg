@@ -100,6 +100,10 @@ type EmailValidationWorker struct {
 	// server's repository, settings, client and logger, and is the same code. root is the worker that owns the shared state (nil in the root).
 	server int
 	root   *EmailValidationWorker
+	// stopToLog says this pass noted a refusal that reaches the limit (the lane would stop): the log line is written only after the
+	// transaction that carries the row and the count has committed, from what the database then says, so a stop that was lost with its
+	// transaction is never announced (a worker killed between the answer and the commit logs nothing).
+	stopToLog bool
 
 	mu         sync.Mutex
 	purgedDays map[string]string
@@ -1217,12 +1221,34 @@ func (w *EmailValidationWorker) probeLaneOnlyClaimed(ctx context.Context, worksp
 	found, err := w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		d, err := w.probeRow(ctx, workspaceID, vc, lane, row)
 		if d.State != "" {
-			// The decision comes from a check of this server: it is the server that gave the row's last answer.
+			// The decision comes from a check of this server: it is the server that gave the row's last answer, and the check was an
+			// answer about this person (or a documented silence): it counts in the day's answers and in the row's asked. A server that
+			// is down answers nothing and decides nothing here.
 			d.Server = w.serverID()
+			d.Answered = true
 		}
 		return d, err
 	})
+	w.logStopIfItHappened(ctx, workspaceID, vc, err)
 	return !found, err
+}
+
+// logStopIfItHappened writes the log line of a stop for refusals in a row that this pass noted, but
+// only now that the transaction carrying the row, the count and the stop has committed (or been
+// lost): what the database says is what the line says.
+func (w *EmailValidationWorker) logStopIfItHappened(ctx context.Context, workspaceID string, vc *validationContext, err error) {
+	if !w.stopToLog {
+		return
+	}
+	w.stopToLog = false
+	if err != nil {
+		return // the decision, with its refusal and its stop, was lost with the transaction: nothing happened, nothing is announced
+	}
+	gate, gerr := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
+	if gerr != nil || !gate.Mail.Stopped || gate.Mail.RestUntil == nil || !domain.EmailValidationMailStopIsRefusals(gate.Mail.StopReason) {
+		return
+	}
+	w.logMailRefusals(workspaceID, vc.settings.MailRefusalsInARowOf(), gate.Mail.RestHours, *gate.Mail.RestUntil, gate.Mail.RejectedBefore, gate.Mail.RefusalPeople)
 }
 
 // probeIPListed reports whether zen.spamhaus.org lists the probe's IP, and keeps what it saw in
