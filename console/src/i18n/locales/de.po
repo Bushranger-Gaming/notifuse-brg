@@ -1795,6 +1795,15 @@ msgstr "abgemeldete Personen inklusive"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "Not before marketing is resumed"
+msgstr "Nicht, bevor das Marketing fortgesetzt wird"
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "All marketing is paused. The emails wait until somebody resumes it."
+msgstr "Das gesamte Marketing ist pausiert. Die E-Mails warten, bis es jemand fortsetzt."
+
 #~ msgid "—"
 #~ msgstr ""
 

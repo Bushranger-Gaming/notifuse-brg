@@ -135,6 +135,19 @@ describe('SendOrScheduleModal: the question before a send', () => {
     expect(screen.getByTestId('send-done')).toHaveTextContent('Not before the sender is released')
   })
 
+  it('promises no day while all marketing is paused, and one again under a night pause', async () => {
+    const pausedBy = (source: string) =>
+      ({ ...broadcast, night_pause_in_force: { mode: 'hours', from: '01:00', to: '08:00', source, paused_now: true } }) as unknown as Broadcast
+    const { unmount } = renderModal(pausedBy('all'))
+    expect(await screen.findByText('All marketing is paused. The emails wait until somebody resumes it.')).toBeInTheDocument()
+    expect(screen.getByTestId('send-done')).toHaveTextContent('Not before marketing is resumed')
+    expect(await screen.findByRole('button', { name: 'Send to 4,210 people' })).toBeEnabled()
+    unmount()
+
+    renderModal(pausedBy('workspace'))
+    await waitFor(() => expect(screen.getByTestId('send-done')).toHaveTextContent(/^Probably/))
+  })
+
   it('still sends when the people could not be counted, and says so', async () => {
     state.recipients.mockRejectedValue(new Error('down'))
     renderModal()

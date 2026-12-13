@@ -92,13 +92,19 @@ export function SendSummary({
     who = <Spin size="small" />
   }
 
+  // All marketing is paused: no limit of a sender says when the emails leave, a person does
+  const { paused_now: pausedNow, source: pauseSource } = broadcast.night_pause_in_force ?? {}
+  const allPaused = pausedNow === true && pauseSource === 'all'
+
   const estimate =
     firstPeople !== undefined && addresses && domains.data && rules && startsAt
       ? estimateSend(firstPeople, addresses, domains.data.sender_domains, startsAt, new Date(), rules.sending_rules.sending_day_reset_utc ?? '22:00')
       : undefined
 
   let done: ReactNode = null
-  if (estimate?.status === 'day') {
+  if (allPaused) {
+    done = <span data-testid="send-done">{t`Not before marketing is resumed`}</span>
+  } else if (estimate?.status === 'day') {
     const date = formatInTimezone(estimate.day, timezone, 'dddd D MMMM')
     const isToday = formatInTimezone(estimate.day, timezone, 'YYYY-MM-DD') === formatInTimezone(new Date(), timezone, 'YYYY-MM-DD')
     const days = estimate.days + 1
@@ -146,6 +152,9 @@ export function SendSummary({
       </dl>
       {people === 0 ? (
         <Alert className="!mt-3" type="warning" showIcon title={t`Nobody would get this broadcast. Check its list and segments.`} />
+      ) : null}
+      {allPaused ? (
+        <Alert className="!mt-3" type="warning" showIcon title={t`All marketing is paused. The emails wait until somebody resumes it.`} />
       ) : null}
       {stopped ? (
         <Alert className="!mt-3" type="warning" showIcon title={t`${stopped} is not sending now. The emails wait until it sends again.`} />

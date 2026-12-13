@@ -1795,6 +1795,15 @@ msgstr "購読解除した人を含む"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "Not before marketing is resumed"
+msgstr "マーケティングが再開されるまで送れません"
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "All marketing is paused. The emails wait until somebody resumes it."
+msgstr "すべてのマーケティングが一時停止中です。メールは誰かが再開するまで待機します。"
+
 #~ msgid "—"
 #~ msgstr ""
 

@@ -1795,6 +1795,15 @@ msgstr "personas dadas de baja incluidas"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "Not before marketing is resumed"
+msgstr "No antes de que se reanude el marketing"
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "All marketing is paused. The emails wait until somebody resumes it."
+msgstr "Todo el marketing está pausado. Los correos esperan hasta que alguien lo reanude."
+
 #~ msgid "—"
 #~ msgstr ""
 
