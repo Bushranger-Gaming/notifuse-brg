@@ -948,6 +948,13 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 		msg.SetGenHeader(mail.HeaderMessageID, messageID)
 	}
 
+	// UniOne and Maileroo wrap every link again and add their own pixel unless the email says
+	// not to. Only an integration that was told to ("off", on a platform that has the header)
+	// sends it; any other combination sends nothing and is not an error.
+	if name, value, ok := request.Provider.ProviderTrackingHeader(); ok {
+		msg.SetGenHeader(mail.Header(name), value)
+	}
+
 	msg.Subject(request.Subject)
 	// The text beside the HTML: multipart/alternative, text first and HTML last as mail
 	// clients expect. An HTML that has nothing to read goes alone, as it always did.
