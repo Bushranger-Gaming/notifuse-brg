@@ -344,22 +344,58 @@ export interface EmailValidationGroupSettings {
 }
 
 /**
- * Asking Microsoft by its mail server instead of its web page. Missing or empty means everything off, the text
- * "belong to multiple regions" and 2 checks a minute. A save that leaves the object out keeps the stored one; the server
- * refuses `others` without `special_answer_exists`.
+ * What a person whom Microsoft's mail server refused twice, while nothing confirmed that the server still answers us
+ * honestly, becomes: `leave_out` (the default) rejects them as `in_doubt`; `add_unchecked` adds them without a check,
+ * like any other person added unchecked.
  */
-export interface MicrosoftMailServerSettings {
-  /** Ask hotmail.com by its mail server. */
+export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
+
+/**
+ * Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser, and the numbers of
+ * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: a save that sends 0, or leaves it out,
+ * keeps the stored number, and a number never stored is its default. A value out of range is refused by a save with the field's
+ * name, and one stored anyway reads as its default. The screen sets the switches and checks_per_minute so far.
+ */
+export interface EmailValidationMicrosoftMailServer {
+  /** hotmail.com is asked by its mail server. */
   hotmail?: boolean
-  /** Ask every other Microsoft address by its mail server. Needs special_answer_exists. */
+  /** Every other Microsoft consumer domain too; needs `special_answer_exists`. */
   others?: boolean
-  /** Read Microsoft's special reply as a yes: the mailbox exists. */
+  /** Microsoft's special answer ("belong to multiple regions") means the mailbox exists. */
   special_answer_exists?: boolean
-  /** The words of that special reply, at most 200 characters; empty means the standard text. */
+  /** The words that make an answer the special one, 10 to 200 characters; empty is the default. */
   special_answer_text?: string
-  /** Checks a minute by the mail server, 1 to 4 (all mail servers together get at most 4, Gmail included). */
+  /** Checks of this way started in a minute, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. */
   checks_per_minute?: number
+  /** The first rest of a stopped lane in hours, 1 to 48. A save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. The rests double up to `longest_rest_hours`. */
+  first_rest_hours?: number
+  /** The longest rest in hours, `first_rest_hours` to 168. A save that sends 0, or leaves it out, keeps the stored number, and it is 48 where none is stored. */
+  longest_rest_hours?: number
+  /** How long a person whose first check got no answer waits for the second, in hours, 1 to 48. A save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. */
+  second_try_hours?: number
+  /**
+   * How long after a confirmed first refusal a person is asked once more, in hours, 12 to 48. Never less than 12: 12 hours is our own
+   * guess of how long Microsoft refuses a sender, and a second question asked sooner could fall inside the same spell of refusals
+   * as the first. A save that names a number below 12 is refused with the field's name and the range; a number stored below 12 reads
+   * as 12. A save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. A change acts on the
+   * next confirmation.
+   */
+  ask_again_hours?: number
+  /** This many "invalid" answers in a row, with no good answer between them, rest the lane: 3 to 20. A save that sends 0, or leaves it out, keeps the stored number, and it is 6 where none is stored. */
+  refusals_in_a_row?: number
+  /** A good made-up control is asked again after this many checks of the lane: 10 to 200. A save that sends 0, or leaves it out, keeps the stored number, and it is 50 where none is stored. */
+  control_every?: number
+  /** What becomes of a person refused twice and never confirmed; absent or anything else reads as `leave_out`. */
+  unconfirmed?: EmailValidationUnconfirmed
+  /** Server-owned: when `special_answer_exists` was last switched on. A request's value is ignored. */
+  special_answer_on_since?: string
 }
+
+/** What the settings form edits of it so far: the switches, the words of the special answer and the pace. */
+export type MicrosoftMailServerSettings = Pick<
+  EmailValidationMicrosoftMailServer,
+  'hotmail' | 'others' | 'special_answer_exists' | 'special_answer_text' | 'checks_per_minute'
+>
 
 /**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
@@ -381,8 +417,17 @@ export interface EmailValidationSettings {
   encrypted_access_client_secret?: string
   /** Off, verified uploads wait and nothing is inserted unchecked. */
   enabled: boolean
-  /** Probes started per minute, one at a time; 1 to 60 (0 on the wire means the default, 4). */
+  /**
+   * The older pace of the whole box: it means nothing any more. It limits no start and sizes no day: `mail_lane_per_minute` does
+   * both (the groups' own paces limit their starts besides). Still loaded, validated (1 to 60) and saved as sent.
+   */
   pace_per_minute: number
+  /**
+   * How many checks may start in a minute on the port-25 slot, every provider and the control inbox together: 1 to 4;
+   * A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the
+   * checker box holds no more. A save with a number out of range is refused.
+   */
+  mail_lane_per_minute?: number
   /** Probes started per UTC day; 0 means only the pace limits. */
   daily_cap: number
   /** Minutes an address the probe could not judge waits before its one retry; 30 to 1440. */
@@ -402,8 +447,8 @@ export interface EmailValidationSettings {
   web_stop_outlook_max?: number
   /** By provider group. */
   groups?: Record<string, EmailValidationGroupSettings>
-  /** How Microsoft is asked by its mail server. Sent whole, and only when something in it changed. */
-  microsoft_mail_server?: MicrosoftMailServerSettings
+  /** Microsoft by its own mail server and the numbers of that way; missing means everything as before. */
+  microsoft_mail_server?: EmailValidationMicrosoftMailServer
 }
 
 /**

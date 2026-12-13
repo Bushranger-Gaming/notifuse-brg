@@ -301,7 +301,7 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	assert.Equal(t, true, st["configured"])
 	assert.Equal(t, true, st["reachable"], "the reachability call through the integration")
 	assert.Equal(t, "0.11.11", st["reacher_version"])
-	assert.Equal(t, float64(5760-5760+60*1440), st["daily_capacity"])
+	assert.Equal(t, float64(4*1440), st["daily_capacity"], "the day follows mail_lane_per_minute (4 without a stored one), not the older pace_per_minute of 60")
 	assert.Equal(t, float64(2), st["probes_today"])
 	_ = integrationID
 }
