@@ -1306,7 +1306,7 @@ func laneStopFrom(st domain.EmailValidationLaneState, inUse bool, limits domain.
 	}
 	stop := &domain.EmailValidationLaneStop{
 		Stopped: st.Stopped, Since: st.StoppedAt, Silent: st.StoppedSilent, Of: st.StoppedOf,
-		RestartedAt: st.RestartedAt, RestartedBy: st.RestartedBy, RestartReason: st.RestartReason,
+		RestartedAt: st.RestartedAt, RestartedBy: st.RestartedBy, RestartReason: st.RestartReason, RejectedBefore: st.RejectedBefore,
 		WindowA: &domain.EmailValidationLaneWindowCount{Silent: st.ASilent, Of: st.AOf, Max: limits.A},
 		WindowB: &domain.EmailValidationLaneWindowCount{Silent: st.BSilent, Of: st.BOf, Max: limits.B},
 	}

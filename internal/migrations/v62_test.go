@@ -17,7 +17,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
-var v62Columns = []string{"mail_hotmail_control_failed", "mail_accepts_all_day", "mail_accepts_all_passed", "mail_proof_refused", "mail_proof_refused_at", "mail_proof_pending"}
+var v62Columns = []string{"mail_hotmail_control_failed", "mail_accepts_all_day", "mail_accepts_all_passed", "mail_proof_refused", "mail_proof_refused_at", "mail_proof_pending", "mail_rejected_before"}
 
 func TestV62Migration_Metadata(t *testing.T) {
 	m := &V62Migration{}
@@ -89,7 +89,7 @@ func TestV62Migration_LeavesV61WithItsOwnColumns(t *testing.T) {
 	}
 }
 
-// A database as v61 left it gets the six columns, empty or at their defaults, in a transaction, twice; a fresh workspace has the same
+// A database as v61 left it gets the seven columns, empty or at their defaults, in a transaction, twice; a fresh workspace has the same
 // columns to the letter; and a row that was there keeps what it had.
 func TestV62Migration_OnADatabaseAsV61LeftIt(t *testing.T) {
 	db := migrationDatabase(t, false)
@@ -117,11 +117,11 @@ func TestV62Migration_OnADatabaseAsV61LeftIt(t *testing.T) {
 		assert.Equal(t, columnShape(t, fresh, "email_validation_state", column), columnShape(t, db, "email_validation_state", column), column)
 	}
 	var stopped bool
-	var hours, failed, passed int
+	var hours, failed, passed, rejectedBefore int
 	var day, refused *string
 	var pending bool
-	require.NoError(t, db.QueryRow(`SELECT mail_stopped, mail_rest_hours, mail_hotmail_control_failed, mail_accepts_all_passed, mail_accepts_all_day::text, mail_proof_refused, mail_proof_pending FROM email_validation_state WHERE id = 1`).
-		Scan(&stopped, &hours, &failed, &passed, &day, &refused, &pending))
+	require.NoError(t, db.QueryRow(`SELECT mail_stopped, mail_rest_hours, mail_hotmail_control_failed, mail_accepts_all_passed, mail_accepts_all_day::text, mail_proof_refused, mail_proof_pending, mail_rejected_before FROM email_validation_state WHERE id = 1`).
+		Scan(&stopped, &hours, &failed, &passed, &day, &refused, &pending, &rejectedBefore))
 	assert.True(t, stopped)
 	assert.Equal(t, 24, hours)
 	assert.Zero(t, failed)
@@ -129,6 +129,7 @@ func TestV62Migration_OnADatabaseAsV61LeftIt(t *testing.T) {
 	assert.Nil(t, day)
 	assert.Nil(t, refused)
 	assert.False(t, pending)
+	assert.Zero(t, rejectedBefore)
 	var rows int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_state`).Scan(&rows))
 	assert.Equal(t, 1, rows, "no row is written")

@@ -58,7 +58,7 @@ func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspa
 	if stop.Stopped {
 		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("marker", marker).Error(
 			"Email validation stopped the Microsoft mail-server lane: its mail server refused a check in words that are not about the mailbox; it rests " +
-				strconv.Itoa(stop.RestHours) + " hours and goes on by itself at " + stop.RestUntil.UTC().Format(time.RFC3339))
+				strconv.Itoa(stop.RestHours) + " hours and goes on by itself at " + stop.RestUntil.UTC().Format(time.RFC3339) + rejectedBeforeSaid(stop.RejectedBefore))
 	}
 	return nil
 }
@@ -96,7 +96,7 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 	}
 	until := at.Add(domain.EmailValidationMailInvalidWait)
 	if result.Stopped {
-		w.logMailRefusals(workspaceID, limit, result.RestHours, result.RestUntil)
+		w.logMailRefusals(workspaceID, limit, result.RestHours, result.RestUntil, result.RejectedBefore)
 		until = result.RestUntil
 	}
 	d.ReasonCode, d.RetryAt = domain.EmailValidationReasonMSInvalidWaiting, &until
@@ -108,10 +108,20 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 }
 
 // logMailRefusals logs that refusals in a row stopped the mail-server lane.
-func (w *EmailValidationWorker) logMailRefusals(workspaceID string, refusals, hours int, until time.Time) {
+func (w *EmailValidationWorker) logMailRefusals(workspaceID string, refusals, hours int, until time.Time, rejectedBefore int) {
 	w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
 		"Email validation stopped the Microsoft mail-server lane: " + domain.EmailValidationMailStopRefusalsText(refusals) +
-			"; none of them counts, nobody is rejected, it rests " + strconv.Itoa(hours) + " hours and goes on by itself at " + until.UTC().Format(time.RFC3339))
+			"; none of them counts, nobody is rejected, it rests " + strconv.Itoa(hours) + " hours and goes on by itself at " + until.UTC().Format(time.RFC3339) +
+			rejectedBeforeSaid(rejectedBefore))
+}
+
+// rejectedBeforeSaid is the end of a log line of a proven spell of refusals that says how many people were rejected on a second confirmation in
+// the 12 hours before it ("" when none were). No address is in it.
+func rejectedBeforeSaid(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return "; " + strconv.Itoa(n) + " people were rejected on a second confirmation in the 12 hours before; look at them"
 }
 
 // mailConfirm is what a good answer of the mail-server lane does: every "invalid" answer that waits for one is
@@ -183,9 +193,13 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 // that moment, not only at the stop): the confirmations made less than ask_again_hours before it, whose second check is not due yet, may have
 // been made inside that spell, so the note is taken back (takeBackYoungNotes: the row stays a second check with its tries, and a refusal it
 // gets is the first again); a first confirmation that is no note yet (a paused job, a held worker) is an ordinary waiting row again; a note
-// that was due already is from before the spell and stays, and so does a second confirmation (ms_invalid_confirmed_again). Only the answers that still wait for their
+// that was due already is from before the spell and stays. A second confirmation that is not decided yet (ms_invalid_confirmed_again, a paused
+// job or a held worker) is a second check again at that moment, with the first refusal remembered and due behind the rest (EmailValidationLaneRetryAfterRest
+// after the moment when no rest follows): its first refusal is from before, but the second one and the good answer that confirmed it
+// are from the spell, so nobody is rejected on them without another question. Only the answers that still wait for their
 // confirmation are released: a first one is an ordinary waiting row, a second one is a second check again with the first
-// refusal remembered. The tries are never forgotten.
+// refusal remembered. The tries are never forgotten. The people housekeeping had rejected as invalid in the 12 hours before a proven spell are
+// counted and said (the log line of the stop, the status's rejected_before): they were rejected on a second confirmation that may have been the spell's.
 func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 	at := w.now()
 	group := domain.EmailValidationGroupMicrosoft
@@ -354,12 +368,13 @@ func (w *EmailValidationWorker) askProof(ctx context.Context, workspaceID string
 // younger than ask_again_hours are taken back as at a stop for refusals (takeBackYoungNotes), and the next proof is a normal one: the refused
 // mailbox is not asked again, so a mailbox that really died costs one extra round, once.
 func (w *EmailValidationWorker) releaseAfterProof(ctx context.Context, workspaceID string) error {
-	released, err := w.repo.ReleaseMailInvalidAfterProof(ctx, workspaceID, w.now())
+	released, rejectedBefore, err := w.repo.ReleaseMailInvalidAfterProof(ctx, workspaceID, w.now())
 	if err != nil {
 		return err
 	}
 	w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("released", released).Warn(
-		"Email validation: the mailbox that passed before was refused as proof and the next one was answered; the lane goes on, but nobody who waits is confirmed by that answer: they are released as at a stop")
+		"Email validation: the mailbox that passed before was refused as proof and the next one was answered; the lane goes on, but nobody who waits is confirmed by that answer: they are released as at a stop" +
+			rejectedBeforeSaid(rejectedBefore))
 	return nil
 }
 
@@ -371,7 +386,7 @@ func (w *EmailValidationWorker) stopMailLaneRefusals(ctx context.Context, worksp
 	refusals := settings.MailRefusalsInARowOf()
 	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefusalsText(refusals), settings.MailRestsOf())
 	if err == nil && stop.Stopped {
-		w.logMailRefusals(workspaceID, refusals, stop.RestHours, stop.RestUntil)
+		w.logMailRefusals(workspaceID, refusals, stop.RestHours, stop.RestUntil, stop.RejectedBefore)
 	}
 	return err
 }
