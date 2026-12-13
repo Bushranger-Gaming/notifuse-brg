@@ -467,6 +467,8 @@ components:
       $ref: './components/schemas/integration.yaml#/DestinationGroup'
     EmailSender:
       $ref: './components/schemas/integration.yaml#/EmailSender'
+    EmailProviderPlatformSettings:
+      $ref: './components/schemas/integration.yaml#/EmailProviderPlatformSettings'
     ThrottleSettings:
       $ref: './components/schemas/integration.yaml#/ThrottleSettings'
     DestinationSlowdown:
