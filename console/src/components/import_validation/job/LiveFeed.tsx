@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, Segmented } from 'antd'
 import { useLingui } from '@lingui/react/macro'
+import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import type { EmailValidationRow } from '../../../services/api/emailValidationJob'
 import { useIsNarrow } from '../../../hooks/useIsNarrow'
 import { NO_DATA, formatCount } from '../../../lib/format'
@@ -8,7 +9,7 @@ import { formatInTimezone } from '../../../lib/workspaceTimezone'
 import { Notice } from '../Notice'
 import { feedTone, filterFeed, type FeedFilter } from './jobPage'
 import { DOT, useResultLabel, useStageLabel } from './feedLook'
-import { useFeedReason } from './reasons'
+import { useAskedAgain, useFeedReason } from './reasons'
 
 /** How many entries show before "Show all": the design's screenful. */
 export const FEED_PREVIEW = 10
@@ -19,18 +20,21 @@ interface LiveFeedProps {
   failed: string | null
   onRetry: () => void
   timezone: string
+  /** The job the rows belong to: a row says when it is asked again only while the job is running. */
+  job: Pick<EmailValidationJob, 'state'>
 }
 
 /**
  * The last 50 decisions of the running import, newest first: the one page where addresses are
  * shown while the import runs. Filtered in the page, since there are only fifty.
  */
-export function LiveFeed({ rows, loading, failed, onRetry, timezone }: LiveFeedProps) {
+export function LiveFeed({ rows, loading, failed, onRetry, timezone, job }: LiveFeedProps) {
   const { t } = useLingui()
   const narrow = useIsNarrow()
   const result = useResultLabel()
   const stage = useStageLabel()
   const reason = useFeedReason()
+  const askedAgain = useAskedAgain()
   const [filter, setFilter] = useState<FeedFilter>('all')
   const [all, setAll] = useState(false)
 
@@ -108,7 +112,7 @@ export function LiveFeed({ rows, loading, failed, onRetry, timezone }: LiveFeedP
                   </span>
                 </div>
                 <span className="text-xs leading-[18px] text-[#5f6775]">
-                  {[stage(row), time(row), reason(row)].filter((part) => part !== '').join(' · ')}
+                  {[stage(row), time(row), reason(row), askedAgain(row, job, timezone)].filter((part) => part !== '').join(' · ')}
                 </span>
               </li>
             )
@@ -139,6 +143,7 @@ export function LiveFeed({ rows, loading, failed, onRetry, timezone }: LiveFeedP
             {visible.map((row) => {
               const tone = feedTone(row)
               const cell = 'h-12 px-2 align-middle text-xs leading-[18px] border-0 border-b border-solid border-[#f0f0f0]'
+              const again = askedAgain(row, job, timezone)
               return (
                 <tr key={row.id}>
                   <td className={`${cell} tabular-nums text-[#5f6775]`}>{time(row)}</td>
@@ -150,7 +155,10 @@ export function LiveFeed({ rows, loading, failed, onRetry, timezone }: LiveFeedP
                       {result(row)}
                     </span>
                   </td>
-                  <td className={`${cell} text-[#5f6775]`}>{reason(row)}</td>
+                  <td className={`${cell} text-[#5f6775]`}>
+                    {reason(row)}
+                    {again ? <span className="block" data-testid="feed-asked-again">{again}</span> : null}
+                  </td>
                 </tr>
               )
             })}

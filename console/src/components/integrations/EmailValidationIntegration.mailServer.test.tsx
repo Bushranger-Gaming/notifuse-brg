@@ -8,11 +8,12 @@ import { EmailValidationIntegration } from './EmailValidationIntegration'
 import {
   getEmailValidationStatus,
   type EmailValidationStatusBlock,
+  type EmailValidationHotmailAnswer,
   type EmailValidationSpecialAnswer
 } from '../../services/api/emailValidation'
 import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
 import type { Integration, Workspace } from '../../services/api/types'
-import type { EmailValidationSettings, MicrosoftMailServerSettings } from '../../services/api/workspace'
+import type { EmailValidationSettings, EmailValidationMicrosoftMailServer } from '../../services/api/workspace'
 
 vi.mock('../../services/api/emailValidation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api/emailValidation')>()),
@@ -30,7 +31,7 @@ const workspace = {
 
 /** Microsoft on Check, with or without a pace of its own, and with whatever mail server object is stored. */
 const stored = (
-  mail?: MicrosoftMailServerSettings,
+  mail?: EmailValidationMicrosoftMailServer,
   secondsBetweenChecks?: number,
   overrides: Partial<EmailValidationSettings> = {}
 ): Integration => ({
@@ -717,6 +718,126 @@ describe("Microsoft by its mail server: the special reply distrusted", () => {
   })
 })
 
+describe("Microsoft by its mail server: the special reply that does not count for now", () => {
+  const withText = { others: true, special_answer_exists: true, special_answer_text: 'abc' }
+  const UNCONFIRMED_SPECIAL: EmailValidationSpecialAnswer = {
+    state: 'unconfirmed',
+    since: '2026-12-12T09:52:00Z',
+    // The server's words are for developers: none of them reaches the screen.
+    text: 'The made-up control at outlook.com got no good answer again after the lane\'s rest'
+  }
+
+  it('warns under the two switches while the stored others switch is on, with the time, and never shows the server text', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: UNCONFIRMED_SPECIAL }))
+    await open({ integration: stored(withText) })
+
+    const notice = await screen.findByTestId('mail-server-special-unconfirmed')
+    expect(notice).toHaveTextContent("Microsoft's special reply doesn't count for now")
+    expect(notice).toHaveTextContent(
+      'Since Sat 12 Dec, 19:52 (Australia/Brisbane) our test with an invented address gets no clear answer. Until it does, the special reply doesn\'t count as "this mailbox exists". The checks go on, and this ends by itself.'
+    )
+    expect(notice).not.toHaveTextContent('made-up control')
+    expect(screen.queryByTestId('mail-server-distrusted')).not.toBeInTheDocument()
+    expect(
+      screen.getByTestId('mail-server-others').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('says it without the time when the server sent none', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: { state: 'unconfirmed' } }))
+    await open({ integration: stored(withText) })
+
+    const notice = await screen.findByTestId('mail-server-special-unconfirmed')
+    expect(notice).toHaveTextContent(
+      'Our test with an invented address gets no clear answer. Until it does, the special reply doesn\'t count as "this mailbox exists". The checks go on, and this ends by itself.'
+    )
+    expect(notice).not.toHaveTextContent('Since')
+  })
+
+  it('shows nothing while the stored others switch is off, even with the hotmail switch on or the form switched on', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: UNCONFIRMED_SPECIAL }))
+    const { user } = await open({ integration: stored({ hotmail: true }) })
+    await user.click(othersSwitch())
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-special-unconfirmed')).not.toBeInTheDocument()
+  })
+
+  it('follows the stored switch: switching it off in the form keeps the notice until the save', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { special_answer: UNCONFIRMED_SPECIAL }))
+    const { user } = await open({ integration: stored(withText) })
+    await screen.findByTestId('mail-server-special-unconfirmed')
+    await user.click(othersSwitch())
+    expect(screen.getByTestId('mail-server-special-unconfirmed')).toBeInTheDocument()
+  })
+})
+
+describe('Microsoft by its mail server: a yes from hotmail.com that is not certain', () => {
+  const HOTMAIL_ANSWER: EmailValidationHotmailAnswer = {
+    state: 'unconfirmed',
+    since: '2026-12-12T09:52:00Z',
+    text: 'A made-up address at hotmail.com was taken three times in a row'
+  }
+
+  it('warns while the stored hotmail switch is on, with the time and the console\'s own words for accepts_all', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { hotmail_answer: HOTMAIL_ANSWER }))
+    await open({ integration: stored({ hotmail: true }) })
+
+    const notice = await screen.findByTestId('mail-server-hotmail-unconfirmed')
+    expect(notice).toHaveTextContent('A yes from hotmail.com is not certain for now')
+    expect(notice).toHaveTextContent(
+      'Since Sat 12 Dec, 19:52 (Australia/Brisbane) our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "Catch-all domain, mailbox cannot be confirmed". The checks go on, and this ends by itself.'
+    )
+    expect(notice).toHaveTextContent('At most 50 people a day pass this way. After that, these checks rest.')
+    expect(notice).not.toHaveTextContent('made-up address')
+    expect(
+      screen.getByTestId('mail-server-others').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('says it without the time when the server sent none', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { hotmail_answer: { state: 'unconfirmed' } }))
+    await open({ integration: stored({ hotmail: true }) })
+    const notice = await screen.findByTestId('mail-server-hotmail-unconfirmed')
+    expect(notice).toHaveTextContent('Our test with an invented address at hotmail.com does not get a clear "no such mailbox"')
+    expect(notice).not.toHaveTextContent('Since')
+  })
+
+  it('shows nothing while the stored hotmail switch is off, even with the others switch on or the form switched on', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }, { hotmail_answer: HOTMAIL_ANSWER }))
+    const { user } = await open({ integration: stored({ others: true, special_answer_exists: true }) })
+    await user.click(hotmailSwitch())
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-hotmail-unconfirmed')).not.toBeInTheDocument()
+  })
+
+  it('shows nothing for a state it does not know, and while the server sends no hotmail_answer', async () => {
+    statusCall.mockResolvedValue(
+      status({ microsoft: 5400 }, { hotmail_answer: { state: 'rechecked' } as unknown as EmailValidationHotmailAnswer })
+    )
+    await open({ integration: stored({ hotmail: true }) })
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-hotmail-unconfirmed')).not.toBeInTheDocument()
+    cleanup()
+
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }))
+    await open({ integration: stored({ hotmail: true }) })
+    await screen.findByText('5400 people are waiting for their check.')
+    expect(screen.queryByTestId('mail-server-hotmail-unconfirmed')).not.toBeInTheDocument()
+  })
+
+  it('shows beside the special reply notice when both are said, each once', async () => {
+    statusCall.mockResolvedValue(
+      status(
+        { microsoft: 5400 },
+        { hotmail_answer: HOTMAIL_ANSWER, special_answer: { state: 'unconfirmed', since: '2026-12-12T10:00:00Z' } }
+      )
+    )
+    await open({ integration: stored({ hotmail: true, others: true, special_answer_exists: true }) })
+    expect(await screen.findAllByTestId('mail-server-hotmail-unconfirmed')).toHaveLength(1)
+    expect(screen.getAllByTestId('mail-server-special-unconfirmed')).toHaveLength(1)
+  })
+})
+
 describe("Microsoft by its mail server: the checks at the mail server stopped", () => {
   const both = { hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'abc' }
   const STOPPED: EmailValidationLaneStop = {
@@ -823,5 +944,628 @@ describe('Microsoft by its mail server: a member', () => {
     await user.click(saveButton())
     await waitFor(() => expect(message.error).toHaveBeenCalledWith('Only workspace owners can modify integrations'))
     expect(save).not.toHaveBeenCalled()
+  })
+})
+
+const LANE = 'Checks a minute in all'
+const FIRST = 'First rest, in hours'
+const LONGEST = 'Longest rest, in hours'
+const SECOND = 'Second try after, in hours'
+const ASK_AGAIN = 'Ask a person again after a "no such mailbox", in hours'
+const REFUSALS = 'Rest after this many refusals in a row'
+const CONTROL = 'Checks between two tests with an invented address'
+const UNCONFIRMED = "People refused twice while Microsoft's answers were in doubt"
+const REST_GROUP = 'When Microsoft stops answering'
+
+const RANGE_FIELDS = [
+  { label: FIRST, key: 'first_rest_hours', min: 1, max: 48, ok: '24' },
+  { label: LONGEST, key: 'longest_rest_hours', min: 12, max: 168, ok: '100' },
+  { label: SECOND, key: 'second_try_hours', min: 1, max: 48, ok: '24' },
+  { label: ASK_AGAIN, key: 'ask_again_hours', min: 12, max: 48, ok: '24' },
+  { label: REFUSALS, key: 'refusals_in_a_row', min: 3, max: 20, ok: '10' },
+  { label: CONTROL, key: 'control_every', min: 10, max: 200, ok: '100' }
+] as const
+
+const rangeError = (min: number, max: number) => `Enter a whole number from ${min} to ${max}`
+const restGroup = () => screen.getByRole('group', { name: REST_GROUP })
+const unconfirmedGroup = () => screen.getByRole('radiogroup', { name: UNCONFIRMED })
+const laneField = () => screen.getByLabelText(LANE)
+const typeNumber = async (user: ReturnType<typeof userEvent.setup>, label: string, text: string) => {
+  const input = screen.getByLabelText(label)
+  await user.clear(input)
+  await user.type(input, text)
+}
+
+/** The mail_lane_per_minute of the one save, or undefined when the save carried none. */
+const savedLane = (save: ReturnType<typeof renderForm>['save']) => {
+  expect(save).toHaveBeenCalledTimes(1)
+  const settings = save.mock.calls[0][0].email_validation_settings
+  return settings && 'mail_lane_per_minute' in settings ? settings.mail_lane_per_minute : undefined
+}
+
+describe('The checks a minute in all', () => {
+  it('replaces the pace per minute: its label, its help, the number in force, and the stored pace is not on the form', async () => {
+    await open({ integration: stored() })
+    expect(screen.queryByLabelText('Pace per minute')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Probes started per minute/)).not.toBeInTheDocument()
+    expect(laneField()).toHaveDisplayValue('4')
+    expect(
+      screen.getByText("All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4")
+    ).toBeInTheDocument()
+  })
+
+  it('shows what is stored, and the default for a stored number that is missing, 0 or out of range', async () => {
+    await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
+    expect(laneField()).toHaveDisplayValue('2')
+    cleanup()
+    for (const bad of [undefined, 0, 5, 2.5]) {
+      await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: bad }) })
+      expect(laneField()).toHaveDisplayValue('4')
+      cleanup()
+    }
+  })
+
+  it('sends none of the new fields when a form is opened and saved, and keeps the stored pace as it is', async () => {
+    const { user, save } = await open({
+      integration: stored({ hotmail: true, first_rest_hours: 24, longest_rest_hours: 100 }, undefined, { mail_lane_per_minute: 3, pace_per_minute: 9 })
+    })
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const settings = save.mock.calls[0][0].email_validation_settings!
+    expect(settings).not.toHaveProperty('mail_lane_per_minute')
+    expect(settings).not.toHaveProperty('microsoft_mail_server')
+    expect(settings.pace_per_minute).toBe(9)
+  })
+
+  it('sends a changed number, and the default itself to go back to it', async () => {
+    const first = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 3 }) })
+    await typeNumber(first.user, LANE, '2')
+    await first.user.click(saveButton())
+    await waitFor(() => expect(first.save).toHaveBeenCalledTimes(1))
+    expect(savedLane(first.save)).toBe(2)
+    cleanup()
+
+    const back = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 3 }) })
+    await typeNumber(back.user, LANE, '4')
+    await back.user.click(saveButton())
+    await waitFor(() => expect(back.save).toHaveBeenCalledTimes(1))
+    expect(savedLane(back.save)).toBe(4)
+  })
+
+  it('sends nothing for the default when the stored one is missing or reads as the default', async () => {
+    const { user, save } = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 0 }) })
+    await typeNumber(user, LANE, '4')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedLane(save)).toBeUndefined()
+  })
+
+  it('is sent with the mail server part untouched: the two go apart', async () => {
+    const { user, save } = await open({ integration: stored({ hotmail: true }) })
+    await typeNumber(user, LANE, '1')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedLane(save)).toBe(1)
+    expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
+  })
+
+  it('stays inside 1 to 4 like its neighbours, and says what is missing when emptied', async () => {
+    const { user, save } = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 3 }) })
+    await typeNumber(user, LANE, '9')
+    await user.tab()
+    expect(laneField()).toHaveDisplayValue('4')
+    // Emptied and sent with Enter before the field was left: nothing has put a number back yet.
+    await user.clear(laneField())
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('Please enter a number')).toBeInTheDocument()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the stored number when emptied and left, and to 4 for a new integration', async () => {
+    const { user, save } = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
+    await user.clear(laneField())
+    expect(laneField()).toHaveDisplayValue('')
+    await user.tab()
+    expect(laneField()).toHaveDisplayValue('2')
+    // Nothing changed: the save carries no number.
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedLane(save)).toBeUndefined()
+    cleanup()
+
+    for (const bad of [undefined, 0, 60]) {
+      const other = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: bad }) })
+      await other.user.clear(laneField())
+      await other.user.tab()
+      expect(laneField()).toHaveDisplayValue('4')
+      cleanup()
+    }
+    // A new integration has no stored number.
+    const fresh = renderForm({})
+    await waitFor(() => expect(screen.getByLabelText('Integration Name')).toHaveValue('Email validation'))
+    await fresh.user.clear(laneField())
+    await fresh.user.tab()
+    expect(laneField()).toHaveDisplayValue('4')
+  })
+
+  it('is disabled for a member, and a save sends nothing', async () => {
+    const { user, save } = await open({ integration: stored(), isOwner: false })
+    expect(laneField()).toBeDisabled()
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Only workspace owners can modify integrations'))
+    expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe('The checks a minute in all: what the line under Advanced says', () => {
+  const LINE = (n: string) => `All mail servers together get at most ${n}, Gmail included.`
+
+  it('says 4 by default, the stored number, and a correct singular', async () => {
+    await openAdvanced({ integration: stored() })
+    expect(part()).toHaveTextContent(LINE('4 checks a minute'))
+    cleanup()
+    await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
+    expect(part()).toHaveTextContent(LINE('2 checks a minute'))
+    cleanup()
+    await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 1 }) })
+    expect(part()).toHaveTextContent(LINE('1 check a minute'))
+  })
+
+  it('follows the field while somebody types, and says the default while it is empty', async () => {
+    const { user } = await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
+    await typeNumber(user, LANE, '3')
+    expect(part()).toHaveTextContent(LINE('3 checks a minute'))
+    await typeNumber(user, LANE, '1')
+    expect(part()).toHaveTextContent(LINE('1 check a minute'))
+    await user.clear(laneField())
+    expect(part()).toHaveTextContent(LINE('2 checks a minute'))
+    expect(part()).not.toHaveTextContent('at most 2 checks a minute, Gmail included.Gmail')
+  })
+
+  it('says the number in force while the field is empty: the stored one, and 4 when there is none', async () => {
+    const { user } = await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 3 }) })
+    await user.clear(laneField())
+    expect(part()).toHaveTextContent(LINE('3 checks a minute'))
+    cleanup()
+    const fresh = await openAdvanced({ integration: stored() })
+    await fresh.user.clear(laneField())
+    expect(part()).toHaveTextContent(LINE('4 checks a minute'))
+  })
+
+  it('says the stored number while the typed number is wrong', async () => {
+    const { user } = await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
+    await typeNumber(user, LANE, '9')
+    expect(part()).toHaveTextContent(LINE('2 checks a minute'))
+  })
+})
+
+describe('When Microsoft stops answering: the group', () => {
+  it('is in Advanced, under the checks and the text, with its title and its six numbers', async () => {
+    const { user } = await openAdvanced({ integration: stored() })
+    await user.click(othersSwitch())
+    const group = within(restGroup())
+    expect(group.getByRole('heading', { name: REST_GROUP })).toBeInTheDocument()
+    for (const { label } of RANGE_FIELDS) expect(group.getByLabelText(label)).toBeInTheDocument()
+    expect(group.getByRole('radio', { name: 'Leave them out' })).toBeChecked()
+    expect(group.getByRole('radio', { name: 'Add them without a check' })).not.toBeChecked()
+    // Under what was there.
+    expect(textField().compareDocumentPosition(restGroup()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(checksField().compareDocumentPosition(restGroup()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('is not there while Advanced is closed or both switches are off', async () => {
+    const { user } = await open({ integration: stored() })
+    expect(screen.queryByTestId('mail-server-rest')).not.toBeInTheDocument()
+    await user.click(hotmailSwitch())
+    expect(screen.queryByTestId('mail-server-rest')).not.toBeInTheDocument()
+    await user.click(advancedButton())
+    expect(restGroup()).toBeInTheDocument()
+    await user.click(hotmailSwitch())
+    expect(screen.queryByTestId('mail-server-rest')).not.toBeInTheDocument()
+  })
+
+  it('shows the defaults for a stored object without them, and what is stored when it is in range', async () => {
+    await openAdvanced({ integration: stored({ hotmail: true }) })
+    expect(screen.getByLabelText(FIRST)).toHaveValue('12')
+    expect(screen.getByLabelText(LONGEST)).toHaveValue('48')
+    expect(screen.getByLabelText(SECOND)).toHaveValue('12')
+    expect(screen.getByLabelText(ASK_AGAIN)).toHaveValue('12')
+    expect(screen.getByLabelText(REFUSALS)).toHaveValue('6')
+    expect(screen.getByLabelText(CONTROL)).toHaveValue('50')
+    cleanup()
+
+    await openAdvanced({
+      integration: stored({
+        hotmail: true,
+        first_rest_hours: 24,
+        longest_rest_hours: 100,
+        second_try_hours: 3,
+        ask_again_hours: 17,
+        refusals_in_a_row: 20,
+        control_every: 10,
+        unconfirmed: 'add_unchecked'
+      })
+    })
+    expect(screen.getByLabelText(FIRST)).toHaveValue('24')
+    expect(screen.getByLabelText(LONGEST)).toHaveValue('100')
+    expect(screen.getByLabelText(SECOND)).toHaveValue('3')
+    expect(screen.getByLabelText(ASK_AGAIN)).toHaveValue('17')
+    expect(screen.getByLabelText(REFUSALS)).toHaveValue('20')
+    expect(screen.getByLabelText(CONTROL)).toHaveValue('10')
+    expect(screen.getByRole('radio', { name: 'Add them without a check' })).toBeChecked()
+  })
+
+  it('shows the default for a stored number that is 0 or out of range', async () => {
+    await openAdvanced({
+      integration: stored({
+        hotmail: true,
+        first_rest_hours: 0,
+        longest_rest_hours: 500,
+        second_try_hours: 49,
+        ask_again_hours: 0,
+        refusals_in_a_row: 2,
+        control_every: 201
+      })
+    })
+    expect(screen.getByLabelText(FIRST)).toHaveValue('12')
+    expect(screen.getByLabelText(LONGEST)).toHaveValue('48')
+    expect(screen.getByLabelText(SECOND)).toHaveValue('12')
+    expect(screen.getByLabelText(ASK_AGAIN)).toHaveValue('12')
+    expect(screen.getByLabelText(REFUSALS)).toHaveValue('6')
+    expect(screen.getByLabelText(CONTROL)).toHaveValue('50')
+  })
+
+  it('shows the default longest rest when the stored one is below the stored first rest', async () => {
+    await openAdvanced({ integration: stored({ hotmail: true, first_rest_hours: 30, longest_rest_hours: 20 }) })
+    expect(screen.getByLabelText(FIRST)).toHaveValue('30')
+    expect(screen.getByLabelText(LONGEST)).toHaveValue('48')
+  })
+
+  it('says what each field is for, and shows the help of the second choice only while it is chosen', async () => {
+    const { user } = await openAdvanced({ integration: stored() })
+    expect(part()).toHaveTextContent('After the checks stopped themselves. Each next rest is twice as long.')
+    expect(part()).toHaveTextContent('For a person whose first check got no answer.')
+    expect(part()).toHaveTextContent('Nobody is left out after one such answer. They are asked once more after this time.')
+    expect(part()).toHaveTextContent(
+      'They count for nobody: so many in a row usually means Microsoft refuses us, not that the people are gone.'
+    )
+    expect(part()).toHaveTextContent('Shows that Microsoft still answers honestly.')
+    expect(part()).not.toHaveTextContent('Some of these addresses may bounce.')
+
+    await user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Add them without a check' }))
+    expect(part()).toHaveTextContent('Some of these addresses may bounce.')
+    expect(within(unconfirmedGroup()).getByRole('radio', { name: 'Add them without a check' })).toHaveAccessibleDescription(
+      'Some of these addresses may bounce.'
+    )
+    await user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Leave them out' }))
+    expect(part()).not.toHaveTextContent('Some of these addresses may bounce.')
+  })
+
+  it('is a column of fields: every field has its label above it and nothing sits beside it', async () => {
+    await openAdvanced({ integration: stored() })
+    for (const { label } of RANGE_FIELDS) {
+      const input = screen.getByLabelText(label)
+      expect(input.closest('label')).toBeNull()
+      expect(document.querySelector(`label[for="${input.id}"]`)).toHaveTextContent(label)
+    }
+  })
+})
+
+describe.each(RANGE_FIELDS)('When Microsoft stops answering: $label', ({ label, min, max, ok }) => {
+  it('takes the bounds and refuses one step beyond them, with its own range under it', async () => {
+    const { user } = await openAdvanced({ integration: stored() })
+    for (const typed of [String(min), String(max), ok]) {
+      await typeNumber(user, label, typed)
+      expect(screen.queryByText(/^Enter a whole number from/)).not.toBeInTheDocument()
+    }
+    for (const typed of [String(min - 1), String(max + 1), '2.5']) {
+      await typeNumber(user, label, typed)
+      expect(screen.getByText(rangeError(min, max))).toBeInTheDocument()
+      expect(screen.getByLabelText(label)).toBeInvalid()
+    }
+    await typeNumber(user, label, ok)
+    expect(screen.queryByText(/^Enter a whole number from/)).not.toBeInTheDocument()
+  })
+
+  it('stops Save with the same words, opens Advanced on the field and gives it the focus', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await typeNumber(user, label, String(max + 1))
+    await user.click(advancedButton())
+    expect(advancedButton()).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith(rangeError(min, max)))
+    expect(save).not.toHaveBeenCalled()
+    expect(advancedButton()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText(label)).toHaveFocus()
+  })
+
+  it('goes back to the stored number when emptied and left, else to the default', async () => {
+    const { user } = await openAdvanced({ integration: stored({ hotmail: true }) })
+    await user.clear(screen.getByLabelText(label))
+    expect(screen.getByLabelText(label)).toHaveValue('')
+    await user.tab()
+    expect(screen.getByLabelText(label)).not.toHaveValue('')
+    const defaults: Record<string, string> = { [FIRST]: '12', [LONGEST]: '48', [SECOND]: '12', [ASK_AGAIN]: '12', [REFUSALS]: '6', [CONTROL]: '50' }
+    expect(screen.getByLabelText(label)).toHaveValue(defaults[label])
+    cleanup()
+
+    const stored2 = { hotmail: true, [RANGE_FIELDS.find((f) => f.label === label)!.key]: Number(ok) }
+    const second = await openAdvanced({ integration: stored(stored2) })
+    await second.user.clear(screen.getByLabelText(label))
+    await second.user.tab()
+    expect(screen.getByLabelText(label)).toHaveValue(ok)
+  })
+
+  it('is sent alone with the five whole when it is the only one changed, and never when it is not shown', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await typeNumber(user, label, ok)
+    await user.tab()
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const key = RANGE_FIELDS.find((f) => f.label === label)!.key
+    expect(savedMailServer(save)).toEqual({
+      hotmail: true,
+      others: false,
+      special_answer_exists: false,
+      special_answer_text: '',
+      checks_per_minute: 2,
+      [key]: Number(ok)
+    })
+    cleanup()
+    vi.clearAllMocks()
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }))
+
+    // Typed, then the switch is turned off: the field is not shown, so it is not sent (and the part has nothing else changed).
+    const hidden = await openAdvanced({ integration: stored() })
+    await typeNumber(hidden.user, label, ok)
+    await hidden.user.click(hotmailSwitch())
+    await hidden.user.click(saveButton())
+    await waitFor(() => expect(hidden.save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(hidden.save)).toBeUndefined()
+  })
+
+  it('never stops a save while it is not shown', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await typeNumber(user, label, String(max + 1))
+    await user.click(hotmailSwitch())
+    expect(screen.queryByText(rangeError(min, max))).not.toBeInTheDocument()
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toBeUndefined()
+  })
+})
+
+describe('When Microsoft stops answering: asking a person again', () => {
+  it('stands right after the second try', async () => {
+    await openAdvanced({ integration: stored() })
+    const second = screen.getByLabelText(SECOND)
+    const again = screen.getByLabelText(ASK_AGAIN)
+    const refusals = screen.getByLabelText(REFUSALS)
+    expect(second.compareDocumentPosition(again) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(again.compareDocumentPosition(refusals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('names own rest and test settings on the closed Advanced line when it is not 12', async () => {
+    await open({ integration: stored({ hotmail: true, ask_again_hours: 16 }) })
+    expect(advancedButton()).toHaveAccessibleName('Advanced: own rest and test settings')
+  })
+
+  it('goes back to 12 with its own wire name, and keeps the server\'s special_answer_on_since out of the save', async () => {
+    const { user, save } = await openAdvanced({
+      integration: stored({ hotmail: true, others: true, special_answer_exists: true, ask_again_hours: 16, special_answer_on_since: '2026-12-10T10:00:00Z' })
+    })
+    await typeNumber(user, ASK_AGAIN, '12')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const sent = savedMailServer(save)!
+    expect(sent).toMatchObject({ ask_again_hours: 12 })
+    expect(sent).not.toHaveProperty('special_answer_on_since')
+  })
+
+  it('sends nothing when the only difference is the server\'s special_answer_on_since', async () => {
+    const { user, save } = await open({
+      integration: stored({ hotmail: true, others: true, special_answer_exists: true, special_answer_on_since: '2026-12-10T10:00:00Z' })
+    })
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
+  })
+})
+
+describe('When Microsoft stops answering: the longest rest against the first', () => {
+  it('is in error at once, with the first rest as its lower bound, when the first is typed above it', async () => {
+    const { user } = await openAdvanced({ integration: stored() })
+    await typeNumber(user, FIRST, '30')
+    await typeNumber(user, LONGEST, '20')
+    expect(screen.getByText('Enter a whole number from 30 to 168')).toBeInTheDocument()
+    expect(screen.getByLabelText(LONGEST)).toBeInvalid()
+    expect(screen.getByLabelText(FIRST)).not.toBeInvalid()
+  })
+
+  it('is the longest that is in error when the first rest is typed above the one that is there', async () => {
+    const { user } = await openAdvanced({ integration: stored({ hotmail: true, first_rest_hours: 12, longest_rest_hours: 24 }) })
+    await typeNumber(user, FIRST, '30')
+    expect(screen.getByText('Enter a whole number from 30 to 168')).toBeInTheDocument()
+    expect(screen.getByLabelText(LONGEST)).toBeInvalid()
+    expect(screen.getByLabelText(FIRST)).not.toBeInvalid()
+
+    // Raising the longest, or lowering the first again, clears it.
+    await typeNumber(user, FIRST, '24')
+    expect(screen.queryByText(/^Enter a whole number from/)).not.toBeInTheDocument()
+  })
+
+  it('stops Save on the longest and focuses it, and a first rest equal to the longest is fine', async () => {
+    const { user, save } = await openAdvanced({ integration: stored({ hotmail: true, first_rest_hours: 12, longest_rest_hours: 24 }) })
+    await typeNumber(user, FIRST, '30')
+    await user.click(advancedButton())
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 30 to 168'))
+    expect(save).not.toHaveBeenCalled()
+    expect(advancedButton()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText(LONGEST)).toHaveFocus()
+
+    await typeNumber(user, FIRST, '24')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toMatchObject({ first_rest_hours: 24 })
+    expect(savedMailServer(save)).not.toHaveProperty('longest_rest_hours')
+  })
+
+  it('names the stored first rest as the bound while the first rest is wrong or empty', async () => {
+    const { user } = await openAdvanced({ integration: stored({ hotmail: true, first_rest_hours: 24, longest_rest_hours: 100 }) })
+    await typeNumber(user, LONGEST, '23')
+    expect(screen.getByText('Enter a whole number from 24 to 168')).toBeInTheDocument()
+    await typeNumber(user, FIRST, '99')
+    expect(screen.getByText('Enter a whole number from 24 to 168')).toBeInTheDocument()
+    expect(screen.getByText('Enter a whole number from 1 to 48')).toBeInTheDocument()
+  })
+
+  it('says both when two fields are wrong, the first in the order of the fields gets the focus', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await typeNumber(user, CONTROL, '5')
+    await typeNumber(user, SECOND, '60')
+    await user.click(advancedButton())
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 48'))
+    expect(save).not.toHaveBeenCalled()
+    expect(screen.getByText('Enter a whole number from 10 to 200')).toBeInTheDocument()
+    expect(screen.getByText('Enter a whole number from 1 to 48')).toBeInTheDocument()
+    expect(screen.getByLabelText(SECOND)).toHaveFocus()
+  })
+})
+
+describe('When Microsoft stops answering: the people refused twice', () => {
+  it('sends the whole object with the choice when it is the only change, and the way back', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Add them without a check' }))
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toEqual({
+      hotmail: true,
+      others: false,
+      special_answer_exists: false,
+      special_answer_text: '',
+      checks_per_minute: 2,
+      unconfirmed: 'add_unchecked'
+    })
+    cleanup()
+    vi.clearAllMocks()
+    statusCall.mockResolvedValue(status({ microsoft: 5400 }))
+
+    const back = await openAdvanced({ integration: stored({ hotmail: true, unconfirmed: 'add_unchecked' }) })
+    await back.user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Leave them out' }))
+    await back.user.click(saveButton())
+    await waitFor(() => expect(back.save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(back.save)).toMatchObject({ unconfirmed: 'leave_out' })
+  })
+
+  it('is sent with nothing else of the seven when two things changed', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Add them without a check' }))
+    await typeNumber(user, REFUSALS, '8')
+    await user.tab()
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toEqual({
+      hotmail: true,
+      others: false,
+      special_answer_exists: false,
+      special_answer_text: '',
+      checks_per_minute: 2,
+      refusals_in_a_row: 8,
+      unconfirmed: 'add_unchecked'
+    })
+  })
+
+  it('is not sent with both switches off', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Add them without a check' }))
+    await user.click(hotmailSwitch())
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toBeUndefined()
+  })
+})
+
+describe('When Microsoft stops answering: what a save sends', () => {
+  it('sends none of them when a form with stored numbers is opened and saved', async () => {
+    const { user, save } = await open({
+      integration: stored({
+        hotmail: true,
+        first_rest_hours: 24,
+        longest_rest_hours: 100,
+        second_try_hours: 3,
+        ask_again_hours: 17,
+        refusals_in_a_row: 20,
+        control_every: 10,
+        unconfirmed: 'add_unchecked'
+      })
+    })
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
+  })
+
+  it('sends none of the seven when a switch is changed with Advanced never opened', async () => {
+    const { user, save } = await open({ integration: stored({ hotmail: true, first_rest_hours: 24 }) })
+    await user.click(othersSwitch())
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const sent = savedMailServer(save)!
+    expect(sent).toMatchObject({ hotmail: true, others: true })
+    for (const key of ['first_rest_hours', 'longest_rest_hours', 'second_try_hours', 'ask_again_hours', 'refusals_in_a_row', 'control_every', 'unconfirmed']) {
+      expect(sent).not.toHaveProperty(key)
+    }
+  })
+
+  it('sends the default itself to go back to it', async () => {
+    const { user, save } = await openAdvanced({ integration: stored({ hotmail: true, first_rest_hours: 24 }) })
+    await typeNumber(user, FIRST, '12')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toMatchObject({ first_rest_hours: 12 })
+  })
+
+  it('sends nothing with Pause or Off, whatever was typed', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await typeNumber(user, FIRST, '24')
+    await user.click(radio('Pause'))
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
+  })
+})
+
+describe('When Microsoft stops answering: the closed Advanced line', () => {
+  it('names own rest and test settings when any of the seven differs from its default, and not before', async () => {
+    const { user } = await openAdvanced({ integration: stored() })
+    await user.click(advancedButton())
+    expect(advancedButton()).toHaveAccessibleName('Advanced')
+
+    await user.click(advancedButton())
+    await typeNumber(user, CONTROL, '60')
+    await user.click(advancedButton())
+    expect(advancedButton()).toHaveAccessibleName('Advanced: own rest and test settings')
+
+    await user.click(advancedButton())
+    await typeNumber(user, CONTROL, '50')
+    await user.click(advancedButton())
+    expect(advancedButton()).toHaveAccessibleName('Advanced')
+
+    await user.click(advancedButton())
+    await user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Add them without a check' }))
+    await user.click(advancedButton())
+    expect(advancedButton()).toHaveAccessibleName('Advanced: own rest and test settings')
+  })
+
+  it('comes after the checks and the own text, and names a stored number that is not the default', async () => {
+    await open({ integration: stored({ hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'my words and more', checks_per_minute: 3, second_try_hours: 24 }) })
+    expect(advancedButton()).toHaveAccessibleName('Advanced: 3 checks a minute, own text for the special reply, own rest and test settings')
+  })
+
+  it('does not name a stored number that is out of range: it reads as the default', async () => {
+    await open({ integration: stored({ hotmail: true, first_rest_hours: 99, control_every: 0 }) })
+    expect(advancedButton()).toHaveAccessibleName('Advanced')
   })
 })

@@ -1,22 +1,25 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ComponentRef } from 'react'
-import { Input, InputNumber, Switch } from 'antd'
+import { Input, InputNumber, Radio, Switch } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { Notice } from '../import_validation/Notice'
 import { formatDayAndClock } from '../import_validation/time'
 import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
-import type { EmailValidationSpecialAnswer } from '../../services/api/emailValidation'
-import type { MicrosoftMailServerSettings } from '../../services/api/workspace'
+import { useReasonLabel } from '../import_validation/job/reasons'
+import type { EmailValidationHotmailAnswer, EmailValidationSpecialAnswer } from '../../services/api/emailValidation'
+import type { EmailValidationMicrosoftMailServer } from '../../services/api/workspace'
 import {
   advancedNonStandard,
   checksInRange,
-  mailServerError,
+  mailServerErrors,
+  rangeOf,
   readMailServer,
   STANDARD_SPECIAL_TEXT,
   type MailServerFieldError,
-  type MailServerForm
+  type MailServerForm,
+  type NumberField,
+  type RestField
 } from './mailServer'
 
 const LINE = '!m-0 text-xs leading-[18px] text-[#4b5563]'
@@ -27,18 +30,22 @@ export interface MicrosoftMailServerProps {
   isOwner: boolean
   value: MailServerForm
   onChange: (patch: Partial<MailServerForm>) => void
-  /** The number field was left: an emptied one goes back to the stored number, or 2. */
-  onSettleChecks: () => void
+  /** A number field was left: an emptied one goes back to the stored number, or the default. */
+  onSettle: (field: NumberField) => void
   /** The checks a minute that apply with nothing typed: the stored number, or 2. */
   fallbackChecks: number
+  /** The checks a minute in all, as the field of the form holds it (4 while it is empty or wrong): the number the Advanced line says. */
+  laneChecks: number
   /** What the server holds of this part: a stored switch decides what the notices under the switches say, and what a save leaves out. */
-  stored?: MicrosoftMailServerSettings
+  stored?: EmailValidationMicrosoftMailServer
   /** What a refused save of this part has to show: the field it was refused for, and a number that grows with every refusal. */
   refusal?: { n: number; field: MailServerFieldError } | null
   /** The stop of the checks at Microsoft's mail server, from the validator's status; absent while it never stopped. */
   mailLane?: EmailValidationLaneStop
   /** Whether Microsoft's special reply is still trusted, from the validator's status. */
   specialAnswer?: EmailValidationSpecialAnswer
+  /** How a yes from hotmail.com is read, from the validator's status; absent while it is believed. */
+  hotmailAnswer?: EmailValidationHotmailAnswer
   /** The workspace's clock, the one the times of the notices are said in. */
   timezone: string
 }
@@ -71,6 +78,69 @@ function SwitchRow({ checked, disabled, label, help, onChange, testId }: SwitchR
   )
 }
 
+/** What a refused save puts in focus: any field of the part has these two. */
+interface Focusable {
+  focus: () => void
+  nativeElement: HTMLElement | null
+}
+
+interface RestNumberProps {
+  field: RestField
+  label: string
+  help?: string
+  value: number | null
+  /** The range its error names; undefined while the field is not wrong. */
+  invalid: { min: number; max: number } | undefined
+  disabled: boolean
+  onChange: (value: number | null) => void
+  onBlur: () => void
+  inputRef: (node: Focusable | null) => void
+}
+
+/** One whole number of "When Microsoft stops answering": its label, the number, its error and its help, one under the other. */
+function RestNumber({ field, label, help, value, invalid, disabled, onChange, onBlur, inputRef }: RestNumberProps) {
+  const { t } = useLingui()
+  const id = useId()
+  const helpId = useId()
+  const errorId = useId()
+  const describedBy = [help ? helpId : '', invalid ? errorId : ''].filter(Boolean).join(' ')
+  const { min, max } = invalid ?? { min: 0, max: 0 }
+  return (
+    <div className="flex flex-col gap-2" data-testid={`mail-server-${field}`}>
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <InputNumber
+        ref={inputRef}
+        id={id}
+        size="small"
+        step={1}
+        value={value}
+        disabled={disabled}
+        aria-describedby={describedBy || undefined}
+        aria-invalid={invalid !== undefined || undefined}
+        onChange={onChange}
+        onBlur={onBlur}
+        style={{ width: 96 }}
+      />
+      {invalid || help ? (
+        <div className="flex flex-col gap-1">
+          {invalid ? (
+            <p id={errorId} className={ERROR} role="alert" data-testid={`mail-server-${field}-error`}>
+              {t`Enter a whole number from ${min} to ${max}`}
+            </p>
+          ) : null}
+          {help ? (
+            <p id={helpId} className={LINE}>
+              {help}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 interface SpecialAnswerNoticeProps {
   /** The "since" moment already on the workspace's clock; empty when the server sent none. */
   since: string
@@ -90,6 +160,41 @@ function SpecialAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
       <p className="!m-0 mt-1">
         {t`To trust it again, switch "Check all other Microsoft addresses at their mail server" off and save, then switch it on and save.`}
       </p>
+    </Notice>
+  )
+}
+
+/** The server's own warning that the special reply is read as no answer for now, because the test with an invented address was not good. */
+function SpecialAnswerUnconfirmedNotice({ since, timezone }: SpecialAnswerNoticeProps) {
+  const { t } = useLingui()
+  return (
+    <Notice tone="warn" title={t`Microsoft's special reply doesn't count for now`} data-testid="mail-server-special-unconfirmed">
+      <p className="!m-0">
+        {since
+          ? t`Since ${since} (${timezone}) our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as "this mailbox exists". The checks go on, and this ends by itself.`
+          : t`Our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as "this mailbox exists". The checks go on, and this ends by itself.`}
+      </p>
+    </Notice>
+  )
+}
+
+/**
+ * The server's own warning that a yes from hotmail.com, hotmail.fr and hotmail.nl passes as "accepts all". The server reads it so
+ * when the test with an invented address at hotmail.com was taken three times in a row, or got no answer as often as stopped the
+ * lane: so the text says "may accept", not that Microsoft does. The 50 is the server's EmailValidationAcceptsAllPerDay.
+ */
+function HotmailAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
+  const { t } = useLingui()
+  const reasonLabel = useReasonLabel()
+  const label = reasonLabel('accepts_all')
+  return (
+    <Notice tone="warn" title={t`A yes from hotmail.com is not certain for now`} data-testid="mail-server-hotmail-unconfirmed">
+      <p className="!m-0">
+        {since
+          ? t`Since ${since} (${timezone}) our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "${label}". The checks go on, and this ends by itself.`
+          : t`Our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "${label}". The checks go on, and this ends by itself.`}
+      </p>
+      <p className="!m-0 mt-1">{t`At most 50 people a day pass this way. After that, these checks rest.`}</p>
     </Notice>
   )
 }
@@ -119,23 +224,27 @@ function MailLaneStoppedNotice({ since, time, timezone }: MailLaneStoppedProps) 
 /**
  * Under Microsoft's pace, while its choice is Check: whether Microsoft is asked by its mail server, for hotmail.com and
  * for every other Microsoft address, and (under Advanced, with at least one switch on) how often and which special reply it
- * reads as a yes. Everything counts from Save; the form holds it. A number that is not a whole number from 1 to 4, or a
+ * reads as a yes, and what happens when Microsoft stops answering (rests, second try, asking again, refusals, the test with an invented
+ * address, the people refused twice). Everything counts from Save; the form holds it. A number outside its range, or a
  * text outside 10 to 200 characters (empty allowed), is said under its field and stops Save: nothing is corrected
  * silently. A stopped save opens Advanced on the field that was refused, even when it was closed. Under the switches,
- * two warnings of the server's own, read from its status: the special reply not trusted any more, and the checks at the
- * mail server stopped. Both follow the switches as they are stored, not as they sit in the form: they say what the
+ * four warnings of the server's own, read from its status: the special reply not trusted any more, the special reply that
+ * does not count for now, a yes from hotmail.com that is not certain, and the checks at the mail server stopped. All
+ * follow the switches as they are stored, not as they sit in the form: they say what the
  * server does now, and nothing here changes it.
  */
 export function MicrosoftMailServer({
   isOwner,
   value,
   onChange,
-  onSettleChecks,
+  onSettle,
   fallbackChecks,
+  laneChecks,
   stored,
   refusal,
   mailLane,
   specialAnswer,
+  hotmailAnswer,
   timezone
 }: MicrosoftMailServerProps) {
   const { t } = useLingui()
@@ -149,12 +258,20 @@ export function MicrosoftMailServer({
   const textId = useId()
   const textHelpId = useId()
   const textErrorId = useId()
-  const checksRef = useRef<ComponentRef<typeof InputNumber>>(null)
-  const textRef = useRef<ComponentRef<typeof Input>>(null)
+  const restHeadingId = useId()
+  const unconfirmedId = useId()
+  const unconfirmedHelpId = useId()
+  // The fields a refused save can put in focus, by the name of their error.
+  const fieldRefs = useRef<Partial<Record<MailServerFieldError, Focusable | null>>>({})
   const anyOn = value.hotmail || value.others
-  const error = mailServerError(value, stored)
-  const checksInvalid = error === 'checks'
-  const textInvalid = error === 'text'
+  const errors = mailServerErrors(value, stored)
+  const checksInvalid = errors.includes('checks')
+  const textInvalid = errors.includes('text')
+  // The range under a number of the rest group that is wrong; undefined while it is not.
+  const invalidRange = (field: RestField) => (errors.includes(field) ? rangeOf(field, value, stored) : undefined)
+  const restRef = (field: RestField) => (node: Focusable | null) => {
+    fieldRefs.current[field] = node
+  }
 
   // The checks a minute the two switches share: the number as typed while it is a whole one from 1 to
   // 4, else the number that applies with nothing typed. The texts promise no more than this, and the
@@ -176,7 +293,7 @@ export function MicrosoftMailServer({
   // The focus and the scroll land once the refused field is rendered, after Advanced opened on it.
   useEffect(() => {
     if (refusedField === null) return
-    const field = refusedField === 'checks' ? checksRef.current : textRef.current
+    const field = fieldRefs.current[refusedField]
     if (!field) return
     field.focus()
     const element = field.nativeElement
@@ -188,13 +305,14 @@ export function MicrosoftMailServer({
   // What the notices under the switches follow: the switches as the server holds them.
   const storedOn = readMailServer(stored)
 
-  // What the closed Advanced line names of what is not the standard: a number other than 2 a minute, a text of one's own.
-  const nonStandard = advancedNonStandard(value, fallbackChecks)
+  // What the closed Advanced line names of what is not the standard: a number other than 2 a minute, a text of one's own, rest and test numbers of one's own.
+  const nonStandard = advancedNonStandard(value, storedOn)
   const summary = [
     ...(nonStandard.checks !== null
       ? [t`${plural(nonStandard.checks, { one: '# check a minute', other: '# checks a minute' })}`]
       : []),
-    ...(nonStandard.ownText ? [t`own text for the special reply`] : [])
+    ...(nonStandard.ownText ? [t`own text for the special reply`] : []),
+    ...(nonStandard.ownRest ? [t`own rest and test settings`] : [])
   ].join(', ')
 
   return (
@@ -223,6 +341,20 @@ export function MicrosoftMailServer({
       {storedOn.others && specialAnswer?.state === 'distrusted' ? (
         <SpecialAnswerNotice
           since={specialAnswer.since ? formatDayAndClock(specialAnswer.since, timezone) : ''}
+          timezone={timezone}
+        />
+      ) : null}
+
+      {storedOn.others && specialAnswer?.state === 'unconfirmed' ? (
+        <SpecialAnswerUnconfirmedNotice
+          since={specialAnswer.since ? formatDayAndClock(specialAnswer.since, timezone) : ''}
+          timezone={timezone}
+        />
+      ) : null}
+
+      {storedOn.hotmail && hotmailAnswer?.state === 'unconfirmed' ? (
+        <HotmailAnswerNotice
+          since={hotmailAnswer.since ? formatDayAndClock(hotmailAnswer.since, timezone) : ''}
           timezone={timezone}
         />
       ) : null}
@@ -258,7 +390,9 @@ export function MicrosoftMailServer({
                   <div className={`${LINE} flex flex-wrap items-center gap-x-1.5 gap-y-1`}>
                     <Trans>
                       <InputNumber
-                        ref={checksRef}
+                        ref={(node) => {
+                          fieldRefs.current.checks = node
+                        }}
                         id={checksId}
                         size="small"
                         step={1}
@@ -268,7 +402,7 @@ export function MicrosoftMailServer({
                         aria-describedby={checksInvalid ? `${checksHelpId} ${checksErrorId}` : checksHelpId}
                         aria-invalid={checksInvalid || undefined}
                         onChange={(checksPerMinute) => onChange({ checksPerMinute })}
-                        onBlur={onSettleChecks}
+                        onBlur={() => onSettle('checksPerMinute')}
                         style={{ width: 72 }}
                       />{' '}
                       checks a minute by the mail server
@@ -280,7 +414,7 @@ export function MicrosoftMailServer({
                     </p>
                   ) : null}
                   <p id={checksHelpId} className={LINE}>
-                    {t`All mail servers together get at most 4 checks a minute, Gmail included.`}
+                    {t`All mail servers together get at most ${plural(laneChecks, { one: '# check a minute, Gmail included.', other: '# checks a minute, Gmail included.' })}`}
                   </p>
                 </div>
 
@@ -290,7 +424,9 @@ export function MicrosoftMailServer({
                       {t`Microsoft's special reply contains`}
                     </label>
                     <Input
-                      ref={textRef}
+                      ref={(node) => {
+                        fieldRefs.current.text = node
+                      }}
                       id={textId}
                       size="small"
                       value={value.text}
@@ -311,6 +447,107 @@ export function MicrosoftMailServer({
                     </p>
                   </div>
                 ) : null}
+
+                <div
+                  className="flex flex-col gap-3 border-0 border-t border-solid border-[#f0f0f0] pt-3"
+                  role="group"
+                  aria-labelledby={restHeadingId}
+                  data-testid="mail-server-rest"
+                >
+                  <h5 id={restHeadingId} className="!m-0 text-sm font-medium leading-[22px] text-[#1e1e1e]">
+                    {t`When Microsoft stops answering`}
+                  </h5>
+                  <RestNumber
+                    field="firstRest"
+                    label={t`First rest, in hours`}
+                    help={t`After the checks stopped themselves. Each next rest is twice as long.`}
+                    value={value.firstRest}
+                    invalid={invalidRange('firstRest')}
+                    disabled={!isOwner}
+                    onChange={(firstRest) => onChange({ firstRest })}
+                    onBlur={() => onSettle('firstRest')}
+                    inputRef={restRef('firstRest')}
+                  />
+                  <RestNumber
+                    field="longestRest"
+                    label={t`Longest rest, in hours`}
+                    value={value.longestRest}
+                    invalid={invalidRange('longestRest')}
+                    disabled={!isOwner}
+                    onChange={(longestRest) => onChange({ longestRest })}
+                    onBlur={() => onSettle('longestRest')}
+                    inputRef={restRef('longestRest')}
+                  />
+                  <RestNumber
+                    field="secondTry"
+                    label={t`Second try after, in hours`}
+                    help={t`For a person whose first check got no answer.`}
+                    value={value.secondTry}
+                    invalid={invalidRange('secondTry')}
+                    disabled={!isOwner}
+                    onChange={(secondTry) => onChange({ secondTry })}
+                    onBlur={() => onSettle('secondTry')}
+                    inputRef={restRef('secondTry')}
+                  />
+                  <RestNumber
+                    field="askAgain"
+                    label={t`Ask a person again after a "no such mailbox", in hours`}
+                    help={t`Nobody is left out after one such answer. They are asked once more after this time.`}
+                    value={value.askAgain}
+                    invalid={invalidRange('askAgain')}
+                    disabled={!isOwner}
+                    onChange={(askAgain) => onChange({ askAgain })}
+                    onBlur={() => onSettle('askAgain')}
+                    inputRef={restRef('askAgain')}
+                  />
+                  <RestNumber
+                    field="refusals"
+                    label={t`Rest after this many refusals in a row`}
+                    help={t`They count for nobody: so many in a row usually means Microsoft refuses us, not that the people are gone.`}
+                    value={value.refusals}
+                    invalid={invalidRange('refusals')}
+                    disabled={!isOwner}
+                    onChange={(refusals) => onChange({ refusals })}
+                    onBlur={() => onSettle('refusals')}
+                    inputRef={restRef('refusals')}
+                  />
+                  <RestNumber
+                    field="controlEvery"
+                    label={t`Checks between two tests with an invented address`}
+                    help={t`Shows that Microsoft still answers honestly.`}
+                    value={value.controlEvery}
+                    invalid={invalidRange('controlEvery')}
+                    disabled={!isOwner}
+                    onChange={(controlEvery) => onChange({ controlEvery })}
+                    onBlur={() => onSettle('controlEvery')}
+                    inputRef={restRef('controlEvery')}
+                  />
+
+                  <div className="flex flex-col gap-2" data-testid="mail-server-unconfirmed">
+                    <div id={unconfirmedId} className={LABEL}>
+                      {t`People refused twice while Microsoft's answers were in doubt`}
+                    </div>
+                    <Radio.Group
+                      role="radiogroup"
+                      aria-labelledby={unconfirmedId}
+                      name={unconfirmedId}
+                      value={value.unconfirmed}
+                      disabled={!isOwner}
+                      onChange={(event) => onChange({ unconfirmed: event.target.value })}
+                      className="!flex !flex-col !gap-1"
+                    >
+                      <Radio value="leave_out">{t`Leave them out`}</Radio>
+                      <Radio value="add_unchecked" aria-describedby={value.unconfirmed === 'add_unchecked' ? unconfirmedHelpId : undefined}>
+                        {t`Add them without a check`}
+                      </Radio>
+                    </Radio.Group>
+                    {value.unconfirmed === 'add_unchecked' ? (
+                      <p id={unconfirmedHelpId} className={LINE}>
+                        {t`Some of these addresses may bounce.`}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
               </>
             ) : null}
           </div>

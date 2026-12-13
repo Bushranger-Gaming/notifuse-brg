@@ -355,8 +355,7 @@ export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
  * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: a save that sends 0, or leaves it out,
  * keeps the stored number, and a number never stored is its default. A value out of range is refused by a save with the field's
  * name, and one stored anyway reads as its default. The switches and the text are the same: a save that leaves one out, or
- * sends `null`, keeps the stored value; `false` and empty are values that are saved as sent. The screen sets the switches
- * and checks_per_minute so far.
+ * sends `null`, keeps the stored value; `false` and empty are values that are saved as sent.
  */
 export interface EmailValidationMicrosoftMailServer {
   /** hotmail.com is asked by its mail server. A save that leaves it out, or sends `null`, keeps the stored switch; `false` switches it off. */
@@ -395,12 +394,6 @@ export interface EmailValidationMicrosoftMailServer {
   /** Server-owned: when `special_answer_exists` was last switched on. A request's value is ignored. */
   special_answer_on_since?: string
 }
-
-/** What the settings form edits of it so far: the switches, the words of the special answer and the pace. */
-export type MicrosoftMailServerSettings = Pick<
-  EmailValidationMicrosoftMailServer,
-  'hotmail' | 'others' | 'special_answer_exists' | 'special_answer_text' | 'checks_per_minute'
->
 
 /**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a

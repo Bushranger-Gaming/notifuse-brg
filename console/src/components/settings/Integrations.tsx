@@ -369,6 +369,24 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
     return hint ? `••••••••${hint}` : t`Leave blank to keep the current value`
   }
 
+  // Reads the workspace again after a change the server has already taken. Only the reading may
+  // fail here: the caller's catch says "Failed to save", which would be false, and for a new
+  // integration the form would stay open and a second Save would create it twice. So the failure
+  // is a warning and the caller goes on as after a success.
+  const refreshAfterChange = async (deleted = false) => {
+    try {
+      const response = await workspaceService.get(workspace.id)
+      await onSave(response.workspace)
+    } catch (error) {
+      console.error('Error refreshing workspace after a change that was saved', error)
+      message.warning(
+        deleted
+          ? t`Deleted, but the page couldn't be refreshed. Reload it to see the change.`
+          : t`Saved, but the page couldn't be refreshed. Reload it to see the change.`
+      )
+    }
+  }
+
   // Set integration as default for a purpose
   const setIntegrationAsDefault = async (id: string, purpose: 'marketing' | 'transactional') => {
     try {
@@ -384,9 +402,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
 
       await workspaceService.update(updateData)
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange()
 
       message.success(purpose === 'marketing' ? t`Set as default marketing email provider` : t`Set as default transactional email provider`)
     } catch (error) {
@@ -610,9 +626,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         })
       }
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange()
 
       setSupabaseDrawerVisible(false)
       setEditingSupabaseIntegration(null)
@@ -662,9 +676,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         })
       }
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange()
 
       setLLMDrawerVisible(false)
       setEditingLLMIntegration(null)
@@ -713,9 +725,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         })
       }
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange()
 
       setFirecrawlDrawerVisible(false)
       setEditingFirecrawlIntegration(null)
@@ -775,9 +785,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         })
       }
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange()
 
       closeEmailValidationDrawer()
       message.success(t`Email validation integration saved successfully`)
@@ -834,9 +842,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         name: integration.name
       })
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange()
 
       closeZapierDrawer()
       message.success(t`Zapier integration saved successfully`)
@@ -988,9 +994,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         }
       }
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange()
 
       // Reset state
       cancelEmailProviderOperation()
@@ -1155,9 +1159,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
 
       await workspaceService.deleteIntegration(deleteRequest)
 
-      // Refresh workspace data
-      const response = await workspaceService.get(workspace.id)
-      await onSave(response.workspace)
+      await refreshAfterChange(true)
 
       message.success(t`Integration deleted successfully`)
       return true
