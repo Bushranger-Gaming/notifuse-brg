@@ -925,7 +925,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		// The verified (cold) upload pipeline: jobs, staged rows, the pace gate and the day roll-up
 		// (shared DDL with the v55 migration).
 		{failure: "failed to create email validation tables", statements: schema.EmailValidationTableDefinitions()},
-		// The rest of a stopped Microsoft lane (shared DDL with the v58 migration).
+		// The rest of a stopped Microsoft lane (shared DDL with the v59 migration).
 		{failure: "failed to add the rest of the Microsoft checks", statements: schema.EmailValidationLaneRestDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},

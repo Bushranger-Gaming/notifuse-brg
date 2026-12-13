@@ -409,7 +409,7 @@
       this moment count, in both windows. First and second checks count alike: the second one after a missing answer comes 12 hours later, is counted in its
       window and can stop the lane, so a Microsoft that stays silent stops the lane on second checks too, with the same rest; the people not asked yet keep their second
       check, moved behind the rest. `second_tries` also counts them. When the lane goes on (or an owner starts it) no second check comes before 2 hours have passed,
-      whoever left it earlier, and a second check is asked only when at least 5 first checks of the lane (second checks are no proof) were made in the last 2 hours
+      whoever left it earlier, and a second check is asked only when at least 5 first checks of the lane (second checks are no proof) got an answer in the last 2 hours
       or no first check is due. A pause of the group in the settings is
       apart from all this: while it lasts the lane does not go on, it stays stopped with its time, and goes on in the pass after the pause ends and the rest is over.
       A successful Test connection does not start it.

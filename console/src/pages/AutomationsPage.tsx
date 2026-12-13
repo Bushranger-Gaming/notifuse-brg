@@ -35,6 +35,7 @@ import { AutomationStatsDrawer } from '../components/automations/AutomationStats
 import { ErrorAlert } from '../components/common/ErrorAlert'
 import { FilteredEmpty } from '../components/common/FilteredEmpty'
 import { UpsertAutomationDrawer } from '../components/automations/UpsertAutomationDrawer'
+import { NightPauseDrawer } from '../components/night_pause/NightPauseDrawer'
 
 const { Text } = Typography
 
@@ -133,6 +134,9 @@ export function AutomationsPage() {
 
   // State for the flow whose message statistics are open
   const [statsAutomation, setStatsAutomation] = useState<Automation | undefined>(undefined)
+
+  // State for the flow whose night pause is open
+  const [nightPauseAutomation, setNightPauseAutomation] = useState<Automation | undefined>(undefined)
 
   // Fetch automations
   const {
@@ -329,7 +333,8 @@ export function AutomationsPage() {
     onPause: handlePause,
     onDelete: handleDelete,
     onEdit: handleEdit,
-    onStats: handleStats
+    onStats: handleStats,
+    onNightPause: setNightPauseAutomation
   }
 
   // Puts every filter and the page back to their defaults
@@ -501,6 +506,7 @@ export function AutomationsPage() {
               onPause={handlePause}
               onDelete={handleDelete}
               onEdit={handleEdit}
+              onNightPause={setNightPauseAutomation}
             />
           ))}
         </>
@@ -541,6 +547,15 @@ export function AutomationsPage() {
         workspaceId={workspaceId}
         automation={statsAutomation}
       />
+
+      {nightPauseAutomation && (
+        <NightPauseDrawer
+          workspaceId={workspaceId}
+          automation={nightPauseAutomation}
+          canWrite={!!permissions?.automations?.write}
+          onClose={() => setNightPauseAutomation(undefined)}
+        />
+      )}
 
       {/* Edit Automation Drawer (controlled) */}
       {currentWorkspace && editingAutomation && (

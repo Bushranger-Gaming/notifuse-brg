@@ -43,9 +43,9 @@ func (h *DeliverabilityHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/deliverability.reenable", requireAuth(http.HandlerFunc(h.handleReenable)))
 }
 
-// parseStatsRange reads the shared from/to query parameters as UTC dates. from
-// is required; to defaults to from when absent, so a single day needs one
-// parameter.
+// parseStatsRange reads the shared from/to query parameters as dates of the timezone
+// parameter (an IANA name), UTC when it is absent. from is required; to defaults to from when
+// absent, so a single day needs one parameter.
 func parseStatsRange(queryValues map[string][]string) (domain.DeliverabilityStatsParams, error) {
 	var params domain.DeliverabilityStatsParams
 	from, err := time.Parse("2006-01-02", firstQueryValue(queryValues, "from"))
@@ -53,6 +53,12 @@ func parseStatsRange(queryValues map[string][]string) (domain.DeliverabilityStat
 		return params, errRange("from", "YYYY-MM-DD")
 	}
 	params.From = from
+	if zone := firstQueryValue(queryValues, "timezone"); zone != "" {
+		if !domain.IsValidTimezone(zone) {
+			return params, fmt.Errorf("timezone must be an IANA time zone, e.g. Australia/Brisbane")
+		}
+		params.Timezone = zone
+	}
 	to := firstQueryValue(queryValues, "to")
 	if to == "" {
 		to = firstQueryValue(queryValues, "from")
@@ -76,7 +82,7 @@ func firstQueryValue(queryValues map[string][]string, key string) string {
 }
 
 func errRange(field, expected string) error {
-	return fmt.Errorf("%s must be a UTC date %s", field, expected)
+	return fmt.Errorf("%s must be a date %s", field, expected)
 }
 
 func (h *DeliverabilityHandler) handleDailyStats(w http.ResponseWriter, r *http.Request) {

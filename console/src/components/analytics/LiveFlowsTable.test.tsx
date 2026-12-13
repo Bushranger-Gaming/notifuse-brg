@@ -228,11 +228,11 @@ describe('LiveFlowsTable', () => {
     ])
   })
 
-  it("shows '-' for bounces and complaints when no message has delivery feedback, and for rates with nothing sent", async () => {
+  it("says Not reported for bounces and complaints when nothing came back, and '-' for rates with nothing sent", async () => {
     renderTable()
     await screen.findByText('No feedback')
 
-    // 200 sent, nothing delivered, bounced or complained: Bounced and Complaints are "-"
+    // 200 sent, nothing delivered, bounced or complained: Bounced and Complaints are not reported
     // while opens, clicks and unsubscribes are plain numbers.
     expect(cellTexts(rowOf('No feedback'))).toEqual([
       'No feedback',
@@ -241,8 +241,8 @@ describe('LiveFlowsTable', () => {
       '200',
       '10.0%',
       '2.5%',
-      '-',
-      '-',
+      'Not reported',
+      'Not reported',
       '0.0%',
       '0'
     ])

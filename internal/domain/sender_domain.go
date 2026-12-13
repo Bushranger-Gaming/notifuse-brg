@@ -368,6 +368,9 @@ type SenderDomainView struct {
 	// and BindingLimitText the same in plain words.
 	BindingLimit     string `json:"binding_limit"`
 	BindingLimitText string `json:"binding_limit_text"`
+	// PacePerDay is the number those words name: about how many emails the domain sends in a day.
+	// 0 while it sends nothing; absent when no limit holds it.
+	PacePerDay *int `json:"pace_per_day,omitempty"`
 	// StateResumesAt is when a domain the 5% stop holds sends again: the next sending-day
 	// reset, in UTC (RFC 3339). Null for every other hold, for a held_gate an API key wrote
 	// by other means, and for a stop whose day has ended while its judging has not

@@ -11,8 +11,14 @@ import type { Workspace } from '../../services/api/types'
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
 vi.mock('../../services/api/messages_history', () => ({ listMessages: vi.fn() }))
 vi.mock('../../services/api/template', () => ({
-  templatesApi: { get: vi.fn().mockResolvedValue({ template: null }) }
+  templatesApi: {
+    get: vi.fn().mockResolvedValue({ template: null }),
+    list: vi.fn().mockResolvedValue({ templates: [{ id: 'welcome', name: 'Welcome email' }] })
+  }
 }))
+vi.mock('../../services/api/automation', () => ({ automationApi: { list: vi.fn() } }))
+vi.mock('../../services/api/broadcast', () => ({ broadcastApi: { list: vi.fn() } }))
+vi.mock('../../services/api/list', () => ({ listsApi: { list: vi.fn() } }))
 
 const workspace = { id: 'ws-1', name: 'WS', settings: { timezone: 'UTC' } } as unknown as Workspace
 
@@ -53,7 +59,7 @@ describe('FailedMessagesTable', () => {
     await screen.findByText('a@example.invalid')
 
     const headers = Array.from(document.querySelectorAll('th')).map((th) => th.textContent)
-    for (const empty of ['External ID', 'Metadata', 'Broadcast', 'List', 'Integration', 'Sender']) {
+    for (const empty of ['External ID', 'Metadata', 'Flow or broadcast', 'List', 'Integration', 'Sender']) {
       expect(headers, empty).not.toContain(empty)
     }
     expect(headers).toEqual(expect.arrayContaining(['Contact Email', 'Template', 'Events', 'Reason', 'Created At']))
@@ -67,7 +73,7 @@ describe('FailedMessagesTable', () => {
     await screen.findByText('a@example.invalid')
 
     const headers = Array.from(document.querySelectorAll('th')).map((th) => th.textContent)
-    expect(headers).toEqual(expect.arrayContaining(['External ID', 'Broadcast']))
+    expect(headers).toEqual(expect.arrayContaining(['External ID', 'Flow or broadcast']))
     expect(headers).not.toContain('Metadata')
   })
 

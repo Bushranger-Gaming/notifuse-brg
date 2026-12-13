@@ -3142,6 +3142,19 @@
               }
             }
           },
+          "409": {
+            "description": "All marketing of the workspace is paused (`marketingPause.set`). Nothing is sent; the same request goes after the resume.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "All marketing is paused. Resume it to send this broadcast."
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {
@@ -3228,6 +3241,117 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/broadcasts.recipients": {
+      "get": {
+        "summary": "Count the recipients",
+        "description": "How many people the broadcast goes to as its audience stands now, the same people a send pages through. Blocked addresses are left out later, when their email is made.",
+        "operationId": "countBroadcastRecipients",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the broadcast",
+            "example": "broadcast_12345"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number of people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "recipients"
+                  ],
+                  "properties": {
+                    "recipients": {
+                      "type": "integer",
+                      "example": 4210
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - read access to broadcasts required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Broadcast not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Broadcast not found"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Failed to count the recipients"
                 }
               }
             }
@@ -9121,7 +9245,7 @@
     "/api/emailValidation.restartMicrosoftLane": {
       "post": {
         "summary": "Start the Microsoft lane again",
-        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). A stopped lane rests and then goes on by itself:\n12 hours, 24 and then 48 when it stops again before 30 checks were made since the last rest, 12 again after those 30 or a start here\n(`resumes_at`, `rest_hours`; also after a restart of the server). A workspace owner can start it here before that. Port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. First and second checks count alike: the second one after a missing answer comes 12 hours later, is counted in its\nwindow and can stop the lane, so a Microsoft that stays silent stops the lane on second checks too, with the same rest; the people not asked yet keep their second\ncheck, moved behind the rest. `second_tries` also counts them. When the lane goes on (or an owner starts it) no second check comes before 2 hours have passed,\nwhoever left it earlier, and a second check is asked only when at least 5 first checks of the lane (second checks are no proof) were made in the last 2 hours\nor no first check is due. A pause of the group in the settings is\napart from all this: while it lasts the lane does not go on, it stays stopped with its time, and goes on in the pass after the pause ends and the rest is over.\nA successful Test connection does not start it.\n",
+        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). A stopped lane rests and then goes on by itself:\n12 hours, 24 and then 48 when it stops again before 30 checks were made since the last rest, 12 again after those 30 or a start here\n(`resumes_at`, `rest_hours`; also after a restart of the server). A workspace owner can start it here before that. Port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. First and second checks count alike: the second one after a missing answer comes 12 hours later, is counted in its\nwindow and can stop the lane, so a Microsoft that stays silent stops the lane on second checks too, with the same rest; the people not asked yet keep their second\ncheck, moved behind the rest. `second_tries` also counts them. When the lane goes on (or an owner starts it) no second check comes before 2 hours have passed,\nwhoever left it earlier, and a second check is asked only when at least 5 first checks of the lane (second checks are no proof) got an answer in the last 2 hours\nor no first check is due. A pause of the group in the settings is\napart from all this: while it lasts the lane does not go on, it stays stopped with its time, and goes on in the pass after the pause ends and the rest is over.\nA successful Test connection does not start it.\n",
         "operationId": "restartEmailValidationMicrosoftLane",
         "tags": [
           "Email validation"
@@ -9528,6 +9652,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrolMissedRunningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/marketingPause.set": {
+      "post": {
+        "summary": "Pause or resume all marketing",
+        "description": "The switch that holds every marketing email of the workspace: while it is on no email of a flow or a broadcast leaves, a Welcome flow's\nincluded, whatever the night pause of any level says. Transactional mail and test sends go on. The emails stay queued, the flows keep\ntheir people, and after the resume the usual limits pace what leaves.\n\nOwners only, like the sending rules. Switching on what is on already keeps the first time, person and reason, and is no error; the same for\noff. Saving the sending rules never changes it. What a round of the queue (about 2 seconds) already holds may still leave. The answer\ncarries `waiting`, the number of emails that are due.\n",
+        "operationId": "setMarketingPause",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMarketingPauseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingPauseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - `on` is missing or the reason is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/marketingPause.get": {
+      "get": {
+        "summary": "Read the pause of all marketing",
+        "description": "Answers the switch to every member of the workspace. Cheap enough to ask once a minute; `count=1` adds `waiting`, one count over the\nqueue.\n",
+        "operationId": "getMarketingPause",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "description": "1 adds the number of emails that are due and wait"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The switch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingPauseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -16551,6 +16811,11 @@
                 "description": "The same in plain words.",
                 "example": "About 480 a day today, held by the domain's limit"
               },
+              "pace_per_day": {
+                "type": "integer",
+                "description": "About how many emails the domain sends in a day: the number `binding_limit_text` names. 0 while it sends nothing; absent when no limit holds it.",
+                "example": 480
+              },
               "state_resumes_at": {
                 "type": "string",
                 "format": "date-time",
@@ -16865,6 +17130,33 @@
               ]
             },
             "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
+          },
+          "marketing_pause": {
+            "type": "object",
+            "readOnly": true,
+            "description": "The pause of all marketing, as marketingPause.set left it; absent when nobody ever used it. Read only: a save of the rules keeps what is stored.",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it was last switched on or off; absent when nobody ever used it"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who switched it: the email, or the id of a user with none"
+              },
+              "by_name": {
+                "type": "string",
+                "description": "That person's name, empty when there is none"
+              },
+              "reason": {
+                "type": "string",
+                "description": "What the person wrote when switching it on"
+              }
+            }
           },
           "night_pause": {
             "type": "object",
@@ -18260,7 +18552,8 @@
             "enum": [
               "campaign",
               "sender",
-              "workspace"
+              "workspace",
+              "all"
             ],
             "description": "Which level's setting is in force."
           },
@@ -18393,6 +18686,56 @@
           "to": {
             "type": "string",
             "description": "Where the level's own window ends, set for `hours`."
+          }
+        }
+      },
+      "SetMarketingPauseRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "on"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "true pauses all marketing, false resumes it"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Optional, kept while it is on"
+          }
+        }
+      },
+      "MarketingPauseResponse": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last switched on or off; absent when nobody ever used it"
+          },
+          "by": {
+            "type": "string",
+            "description": "Who switched it: the email, or the id of a user with none"
+          },
+          "by_name": {
+            "type": "string",
+            "description": "That person's name, empty when there is none"
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the person wrote when switching it on"
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Emails that are due and wait; in the answer of the switch, and of the read only with count=1"
           }
         }
       }

@@ -1697,8 +1697,9 @@ const emailValidationProbeRow = `((r.state = 'waiting' AND (r.retry_at IS NULL O
 // emailValidationWebProbeRow is the same for the lanes of the Microsoft checks that have a second check
 // (the web lane and the mail-server lane), where a retry is a second check
 // and waits for proof (domain.EmailValidationLaneRetryProofChecks): at least that many first checks of
-// the lane were made since $3 (stored checks with second = false: a second check is no proof), or no
-// first check of the lane is due in any running job (a group left aside does not count). $4 is the number of checks. The proof is two uncorrelated subqueries inside
+// the lane got an answer since $3 (a check without one, and a second check, prove nothing), or no first
+// check of the lane is due in any running job (a group left aside does not count). $4 is the number of
+// checks. The proof is two uncorrelated subqueries inside
 // the retry branch only: a pass of a lane that has no due retry row never runs them, and every other
 // lane keeps emailValidationProbeRow. HasProbeWork and ProcessNextProbe both use it, so what one
 // reports is what the other claims. A row whose "invalid" answer of the mail-server lane waits for a
@@ -1710,7 +1711,7 @@ func emailValidationWebProbeRow(skipGroups []string) string {
 	}
 	return `((r.state = 'waiting' AND (r.retry_at IS NULL OR r.retry_at <= $1)` + notMarked("r") + `)
 		OR (r.state = 'retry' AND r.retry_at <= $1` + notMarked("r") + ` AND (
-			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = $2 AND c.at > $3 AND NOT c.second) >= $4
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = $2 AND c.at > $3 AND c.answered AND NOT c.second) >= $4
 			OR NOT EXISTS (SELECT 1 FROM email_validation_rows f JOIN email_validation_jobs fj ON fj.id = f.job_id
 				WHERE fj.state = 'running' AND fj.n_waiting > 0 AND f.state = 'waiting' AND (f.retry_at IS NULL OR f.retry_at <= $1)
 				AND f.lane = $2` + notMarked("f") + emailValidationGroupClauseOf("f", skipGroups) + `))))

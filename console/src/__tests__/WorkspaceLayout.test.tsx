@@ -8,6 +8,9 @@ import { useNavigate } from '@tanstack/react-router'
 import { isRootUser } from '../services/api/auth'
 import { workspaceService } from '../services/api/workspace'
 
+vi.mock('../components/marketing_pause/MarketingPauseBar', () => ({
+  MarketingPauseBar: ({ workspaceId }: { workspaceId: string }) => <div data-testid="pause-bar">{workspaceId}</div>
+}))
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: vi.fn()
 }))
@@ -243,10 +246,16 @@ describe('WorkspaceLayout optional sections', () => {
 
     expect(screen.queryByText('Web Analytics')).not.toBeInTheDocument()
     await userEvent.click(screen.getByText('Content'))
-    // File Manager and Templates are the group's own; Blog is the hidden one.
-    expect(screen.getByText('File Manager')).toBeInTheDocument()
+    expect(screen.queryByText('File Manager')).not.toBeInTheDocument()
     expect(screen.getByText('Templates')).toBeInTheDocument()
     expect(screen.queryByText('Blog')).not.toBeInTheDocument()
+  })
+
+  it('lists File Manager once a storage is set up', async () => {
+    signInWith({ file_manager: { endpoint: 'https://s3.example.com', access_key: 'k', bucket: 'images' } })
+    render(<WorkspaceLayout />)
+    await userEvent.click(await screen.findByText('Content'))
+    expect(screen.getByText('File Manager')).toBeInTheDocument()
   })
 
   it('lists Blog when the workspace switched it on, and Web Analytics when it did', async () => {
@@ -287,7 +296,7 @@ describe('WorkspaceLayout optional sections', () => {
   })
 
   it('falls back to File Manager when the member cannot read templates and the blog is hidden', async () => {
-    signInWith({})
+    signInWith({ file_manager: { endpoint: 'https://s3.example.com', access_key: 'k', bucket: 'images' } })
     vi.mocked(isRootUser).mockReturnValue(false)
     vi.mocked(workspaceService.getMembers).mockResolvedValue({
       members: [
@@ -404,7 +413,7 @@ describe('WorkspaceLayout under 768px', () => {
 
     const header = (await screen.findByTestId('nav-menu-button')).closest('.ant-layout-header') as HTMLElement
     expect(header.style.width).toBe('100%')
-    const content = screen.getByTestId('outlet').closest('.ant-layout') as HTMLElement
+    const content = screen.getByTestId('outlet').closest('.ant-layout')?.parentElement as HTMLElement
     expect(content.style.marginLeft).toBe('0px')
   })
 })
@@ -421,7 +430,7 @@ describe('WorkspaceLayout at desktop width', () => {
 
     expect(document.querySelector('.workspace-sider')).not.toBeNull()
     expect(screen.queryByTestId('nav-menu-button')).not.toBeInTheDocument()
-    const content = screen.getByTestId('outlet').closest('.ant-layout') as HTMLElement
+    const content = screen.getByTestId('outlet').closest('.ant-layout')?.parentElement as HTMLElement
     expect(content.style.marginLeft).toBe('250px')
   })
 })
@@ -474,5 +483,13 @@ describe('WorkspaceLayout outer-app content marker', () => {
     await screen.findByTestId('nav-menu-button')
 
     expect(contentArea()).not.toHaveClass('workspace-outer-content')
+  })
+})
+
+describe('WorkspaceLayout and the pause of all marketing', () => {
+  it('carries the red line on a page of any kind', async () => {
+    signInWith({})
+    render(<WorkspaceLayout />)
+    expect(await screen.findByTestId('pause-bar')).toHaveTextContent('ws1')
   })
 })

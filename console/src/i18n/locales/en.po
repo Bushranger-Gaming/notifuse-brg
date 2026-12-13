@@ -1351,8 +1351,551 @@ msgstr "{0} more emails today don't count towards the stop."
 msgid "{0} more emails today don't count: no delivery results from {silent}."
 msgstr "{0} more emails today don't count: no delivery results from {silent}."
 
+#: src/components/messages/MessageHistoryTable.tsx:343
+msgid "Broadcast to the list {listName}"
+msgstr "Broadcast to the list {listName}"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:305
+msgid "Change"
+msgstr "Change"
+
+#: src/components/messages/MessageHistoryTable.tsx:329
+msgid "Deleted flow"
+msgstr "Deleted flow"
+
+#: src/components/messages/MessageHistoryTable.tsx:313
+msgid "Deleted template"
+msgstr "Deleted template"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:302
+msgid "Developers call it by the name {notificationId}."
+msgstr "Developers call it by the name {notificationId}."
+
+#: src/components/messages/MessageHistoryTable.tsx:219
+#: src/components/messages/MessageHistoryTable.tsx:320
+msgid "Flow or broadcast"
+msgstr "Flow or broadcast"
+
+#. placeholder {0}: list.id
+#. placeholder {0}: template.id
+#: src/components/lists/ListDrawer.tsx:264
+#: src/components/templates/CreateTemplateDrawer.tsx:932
+msgid "ID, for developers: {0}"
+msgstr "ID, for developers: {0}"
+
+#: src/components/import_validation/NewListButton.tsx:62
+msgid "Make a new list"
+msgstr "Make a new list"
+
+#: src/components/import_validation/NewListButton.tsx:93
+msgid "Make list"
+msgstr "Make list"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:313
+msgid "Name for developers"
+msgstr "Name for developers"
+
+#: src/components/import_validation/NewListButton.tsx:80
+#: src/components/import_validation/NewListButton.tsx:81
+msgid "Name of the new list"
+msgstr "Name of the new list"
+
+#: src/components/analytics/LiveFlowsTable.tsx:195
+#: src/components/automations/AutomationStatsDrawer.tsx:235
+#: src/components/common/MessageStatTiles.tsx:109
+#: src/pages/DeliverabilityPage.tsx:143
+msgid "Not reported"
+msgstr "Not reported"
+
+#: src/components/messages/MessageHistoryTab.tsx:540
+msgid "Nothing found"
+msgstr "Nothing found"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:316
+msgid "Please enter a name for developers"
+msgstr "Please enter a name for developers"
+
+#: src/components/messages/MessageHistoryTab.tsx:261
+#: src/components/messages/MessageHistoryTab.tsx:268
+#: src/components/messages/MessageHistoryTab.tsx:275
+#: src/components/messages/MessageHistoryTab.tsx:282
+msgid "Search by name"
+msgstr "Search by name"
+
+#: src/components/import_validation/NewListButton.tsx:72
+msgid "The list could not be made: {reason}"
+msgstr "The list could not be made: {reason}"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:314
+msgid "The name a program uses to send this notification through the API"
+msgstr "The name a program uses to send this notification through the API"
+
+#: src/components/analytics/LiveFlowsTable.tsx:191
+#: src/components/common/MessageStatTiles.tsx:95
+msgid "The sending service reported no bounces for these emails. Some services never do."
+msgstr "The sending service reported no bounces for these emails. Some services never do."
+
+#: src/components/analytics/LiveFlowsTable.tsx:192
+#: src/components/common/MessageStatTiles.tsx:96
+msgid "The sending service reported no complaints for these emails. Some services never do."
+msgstr "The sending service reported no complaints for these emails. Some services never do."
+
+#: src/components/common/MessageStatTiles.tsx:94
+msgid "The sending service reported no deliveries for these emails. Some services never do."
+msgstr "The sending service reported no deliveries for these emails. Some services never do."
+
+#: src/components/import_validation/NewListButton.tsx:70
+msgid "There is already a list with this name."
+msgstr "There is already a list with this name."
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:323
+msgid "Use at most {TRANSACTIONAL_ID_MAX_LENGTH} characters"
+msgstr "Use at most {TRANSACTIONAL_ID_MAX_LENGTH} characters"
+
+#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:319
+msgid "Use only lowercase letters, numbers, and underscores"
+msgstr "Use only lowercase letters, numbers, and underscores"
+
+#. placeholder {0}: record.template_version
+#: src/components/messages/MessageHistoryTable.tsx:314
+msgid "Version {0}"
+msgstr "Version {0}"
+
+#: src/pages/LogsPage.tsx:101
+msgid "What happened to each email, and the messages between the CRM and the sending services"
+msgstr "What happened to each email, and the messages between the CRM and the sending services"
+
+#: src/components/messages/MessageHistoryTab.tsx
+msgid "The names could not be loaded. Try again later."
+msgstr "The names could not be loaded. Try again later."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "{waiting, plural, one {# email waits.} other {# emails wait.}}"
+msgstr "{waiting, plural, one {# email waits.} other {# emails wait.}}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:35
+msgid "All marketing is paused"
+msgstr "All marketing is paused"
+
+#: src/components/marketing_pause/MarketingPauseBar.tsx:29
+msgid "All marketing is paused."
+msgstr "All marketing is paused."
+
+#: src/components/marketing_pause/usePausedSince.ts:11
+msgid "By {who}"
+msgstr "By {who}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:68
+msgid "E.g. wrong price in the Friday email"
+msgstr "E.g. wrong price in the Friday email"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:128
+msgid "Flows and broadcasts go on where they stopped. What waits leaves within the usual limits of each sender and outside the night pause, not all at once."
+msgstr "Flows and broadcasts go on where they stopped. What waits leaves within the usual limits of each sender and outside the night pause, not all at once."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:75
+msgid "It could not be paused: {problem}"
+msgstr "It could not be paused: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:130
+msgid "It could not be resumed: {problem}"
+msgstr "It could not be resumed: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:114
+msgid "Marketing goes on"
+msgstr "Marketing goes on"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:57
+msgid "No email of any flow or broadcast leaves until somebody resumes it, the Welcome flow included. Emails that are due wait, and nobody drops out of a flow."
+msgstr "No email of any flow or broadcast leaves until somebody resumes it, the Welcome flow included. Emails that are due wait, and nobody drops out of a flow."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "No email waits."
+msgstr "No email waits."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:30
+#: src/components/marketing_pause/PauseAllCard.tsx:36
+#: src/components/marketing_pause/PauseAllDialogs.tsx:51
+msgid "Pause all marketing"
+msgstr "Pause all marketing"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:43
+msgid "Pause all marketing?"
+msgstr "Pause all marketing?"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+msgid "Paused."
+msgstr "Paused."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:26
+#: src/components/marketing_pause/PauseAllDialogs.tsx:106
+msgid "Resume marketing"
+msgstr "Resume marketing"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:103
+msgid "Resume marketing?"
+msgstr "Resume marketing?"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:59
+msgid "Sign-up codes and other transactional emails still go out. An email being handed over at this moment can still leave."
+msgstr "Sign-up codes and other transactional emails still go out. An email being handed over at this moment can still leave."
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at}"
+msgstr "Since {at}"
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at} by {who}"
+msgstr "Since {at} by {who}"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:18
+msgid "Stops every flow, the Welcome flow included, and every broadcast at once, until somebody resumes them. Sign-up codes still go out."
+msgstr "Stops every flow, the Welcome flow included, and every broadcast at once, until somebody resumes them. Sign-up codes still go out."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:16
+msgid "Whether marketing is paused could not be read."
+msgstr "Whether marketing is paused could not be read."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:62
+msgid "Why? (optional, everybody sees it)"
+msgstr "Why? (optional, everybody sees it)"
+
+#: src/components/night_pause/NightPauseControl.tsx:68
+msgid "{city} time"
+msgstr "{city} time"
+
+#: src/components/night_pause/NightPauseEffect.tsx:84
+msgid "{domain} has its own setting: {does}. Emails sent from it follow that."
+msgstr "{domain} has its own setting: {does}. Emails sent from it follow that."
+
+#: src/components/night_pause/NightPauseEffect.tsx:87
+msgid "{more, plural, one {# more sender has its own setting.} other {# more senders have their own setting.}}"
+msgstr "{more, plural, one {# more sender has its own setting.} other {# more senders have their own setting.}}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:96
+msgid "After saving"
+msgstr "After saving"
+
+#. placeholder {0}: day.time
+#. placeholder {1}: day.city
+#. placeholder {2}: day.utc
+#: src/components/night_pause/NightPauseRuleCard.tsx:63
+msgid "At {0} {1} time ({2} UTC) every sender gets its new daily limit, and senders stopped by the 5% rule start again. Changing the pause doesn't move this."
+msgstr "At {0} {1} time ({2} UTC) every sender gets its new daily limit, and senders stopped by the 5% rule start again. Changing the pause doesn't move this."
+
+#: src/components/night_pause/BroadcastNightPause.tsx:60
+msgid "Emails that are not out by {from} wait and go on at {to}."
+msgstr "Emails that are not out by {from} wait and go on at {to}."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:49
+msgid "Failed to save the night pause"
+msgstr "Failed to save the night pause"
+
+#: src/components/night_pause/NightPauseEffect.tsx:92
+msgid "Flows and broadcasts with their own setting keep it, also from this sender: {names}."
+msgstr "Flows and broadcasts with their own setting keep it, also from this sender: {names}."
+
+#: src/components/night_pause/NightPausePanel.tsx:42
+msgid "Follow Sending rules"
+msgstr "Follow Sending rules"
+
+#: src/components/night_pause/BroadcastNightPause.tsx:46
+#: src/components/night_pause/NightPauseDrawer.tsx:92
+msgid "Follow the sender"
+msgstr "Follow the sender"
+
+#: src/components/night_pause/NightPauseEffect.tsx:96
+msgid "In force now"
+msgstr "In force now"
+
+#: src/components/night_pause/NightPauseEffect.tsx:74
+msgid "It is night now: emails wait until {until}."
+msgstr "It is night now: emails wait until {until}."
+
+#: src/components/night_pause/NightPauseEffect.tsx:78
+msgid "Its emails go on at night, within the daily limit and the 5% stop of the sender."
+msgstr "Its emails go on at night, within the daily limit and the 5% stop of the sender."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:87
+#: src/components/night_pause/NightPausePanel.tsx:36
+#: src/components/night_pause/NightPauseRuleCard.tsx:37
+msgid "Marketing emails wait during the night and go out when the pause ends. Transactional emails are never paused."
+msgstr "Marketing emails wait during the night and go out when the pause ends. Transactional emails are never paused."
+
+#: src/components/night_pause/NightPauseControl.tsx:70
+msgid "Never pause"
+msgstr "Never pause"
+
+#: src/components/night_pause/usePauseWords.ts:8
+msgid "Never pauses"
+msgstr "Never pauses"
+
+#: src/components/night_pause/NightPauseEffect.tsx:63
+msgid "Never pauses, from Sending rules."
+msgstr "Never pauses, from Sending rules."
+
+#: src/components/night_pause/NightPauseEffect.tsx:69
+msgid "Never pauses, set on this broadcast."
+msgstr "Never pauses, set on this broadcast."
+
+#: src/components/night_pause/NightPauseEffect.tsx:67
+msgid "Never pauses, set on this flow."
+msgstr "Never pauses, set on this flow."
+
+#: src/components/night_pause/NightPauseEffect.tsx:65
+msgid "Never pauses, set on this sender."
+msgstr "Never pauses, set on this sender."
+
+#: src/components/night_pause/NightPauseEffect.tsx:61
+msgid "Never pauses."
+msgstr "Never pauses."
+
+#: src/components/automations/AutomationCard.tsx:202
+#: src/components/automations/AutomationCard.tsx:206
+#: src/components/automations/AutomationsTable.tsx:208
+#: src/components/automations/AutomationsTable.tsx:212
+#: src/components/night_pause/BroadcastNightPause.tsx:33
+#: src/components/night_pause/NightPauseControl.tsx:53
+#: src/components/night_pause/NightPausePanel.tsx:29
+#: src/components/night_pause/NightPausePanel.tsx:34
+#: src/components/night_pause/NightPauseRuleCard.tsx:35
+msgid "Night pause"
+msgstr "Night pause"
+
+#: src/components/night_pause/NightPauseDrawer.tsx:55
+msgid "Night pause of {name}"
+msgstr "Night pause of {name}"
+
+#: src/components/night_pause/NightPauseDrawer.tsx:46
+msgid "Night pause saved"
+msgstr "Night pause saved"
+
+#: src/components/night_pause/NightPauseControl.tsx:67
+msgid "Pause ends at"
+msgstr "Pause ends at"
+
+#: src/components/night_pause/NightPauseControl.tsx:64
+msgid "Pause from"
+msgstr "Pause from"
+
+#: src/components/night_pause/NightPauseControl.tsx:65
+msgid "Pause starts at"
+msgstr "Pause starts at"
+
+#. placeholder {0}: pause.from
+#. placeholder {1}: pause.to
+#: src/components/night_pause/usePauseWords.ts:8
+msgid "Pauses {0} to {1}"
+msgstr "Pauses {0} to {1}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:59
+msgid "Pauses {from} to {to} {city} time ({fromUtc} to {toUtc} UTC)."
+msgstr "Pauses {from} to {to} {city} time ({fromUtc} to {toUtc} UTC)."
+
+#: src/components/night_pause/NightPauseEffect.tsx:58
+msgid "Pauses {from} to {to} UTC."
+msgstr "Pauses {from} to {to} UTC."
+
+#: src/components/night_pause/NightPauseEffect.tsx:63
+msgid "Pauses {from} to {to}, from Sending rules."
+msgstr "Pauses {from} to {to}, from Sending rules."
+
+#: src/components/night_pause/NightPauseEffect.tsx:69
+msgid "Pauses {from} to {to}, set on this broadcast."
+msgstr "Pauses {from} to {to}, set on this broadcast."
+
+#: src/components/night_pause/NightPauseEffect.tsx:67
+msgid "Pauses {from} to {to}, set on this flow."
+msgstr "Pauses {from} to {to}, set on this flow."
+
+#: src/components/night_pause/NightPauseEffect.tsx:65
+msgid "Pauses {from} to {to}, set on this sender."
+msgstr "Pauses {from} to {to}, set on this sender."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:76
+msgid "The night pause could not be loaded."
+msgstr "The night pause could not be loaded."
+
+#: src/components/night_pause/BroadcastNightPause.tsx:40
+#: src/components/night_pause/NightPauseControl.tsx:73
+#: src/components/night_pause/NightPauseRuleCard.tsx:46
+msgid "The pause must end at another time than it starts."
+msgstr "The pause must end at another time than it starts."
+
+#. placeholder {0}: day.time
+#: src/components/night_pause/NightPauseRuleCard.tsx:61
+msgid "The sending day starts at {0}, whatever the pause is"
+msgstr "The sending day starts at {0}, whatever the pause is"
+
+#: src/components/night_pause/NightPauseRuleCard.tsx:69
+msgid "These do something else"
+msgstr "These do something else"
+
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "{count} people"
+msgstr "{count} people"
+
+#: src/components/broadcasts/SendSummary.tsx:111
+msgid "{days, plural, one {spread over # sending day} other {spread over # sending days}}"
+msgstr "{days, plural, one {spread over # sending day} other {spread over # sending days}}"
+
+#: src/components/broadcasts/SendSummary.tsx:151
+msgid "{stopped} is not sending now. The emails wait until it sends again."
+msgstr "{stopped} is not sending now. The emails wait until it sends again."
+
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "1 person"
+msgstr "1 person"
+
+#: src/components/broadcasts/SendSummary.tsx:114
+msgid "An estimate from what the sender may send in a day. Other flows and broadcasts of the same sender make it later."
+msgstr "An estimate from what the sender may send in a day. Other flows and broadcasts of the same sender make it later."
+
+#: src/components/broadcasts/SendSummary.tsx:78
+msgid "Blocked addresses are left out while it sends, so it can be a few fewer."
+msgstr "Blocked addresses are left out while it sends, so it can be a few fewer."
+
+#: src/components/broadcasts/SendSummary.tsx:123
+msgid "Choose a date and a time first"
+msgstr "Choose a date and a time first"
+
+#: src/services/api/permissions.ts:511
+msgid "Count the people a broadcast goes to"
+msgstr "Count the people a broadcast goes to"
+
+#: src/components/broadcasts/SendSummary.tsx:74
+msgid "First the A/B test, to {firstCount} of them. The rest get the winner once it is chosen."
+msgstr "First the A/B test, to {firstCount} of them. The rest get the winner once it is chosen."
+
+#: src/components/broadcasts/SendSummary.tsx:142
+msgid "No sender: choose one in the broadcast or its template."
+msgstr "No sender: choose one in the broadcast or its template."
+
+#: src/components/broadcasts/SendSummary.tsx:148
+msgid "Nobody would get this broadcast. Check its list and segments."
+msgstr "Nobody would get this broadcast. Check its list and segments."
+
+#: src/components/broadcasts/SendSummary.tsx:119
+msgid "Not before the sender is released"
+msgstr "Not before the sender is released"
+
+#: src/components/broadcasts/SendSummary.tsx:121
+msgid "Not known"
+msgstr "Not known"
+
+#: src/components/broadcasts/SendSummary.tsx:125
+msgid "Not known: the limits of the sender could not be read"
+msgstr "Not known: the limits of the sender could not be read"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}"
+msgstr "on the list {list}"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}, in the chosen segments"
+msgstr "on the list {list}, in the chosen segments"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably on {date}"
+msgstr "Probably on {date}"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably today"
+msgstr "Probably today"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:204
+msgid "Send this broadcast?"
+msgstr "Send this broadcast?"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:198
+msgid "Send to {count} people"
+msgstr "Send to {count} people"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:197
+msgid "Send to 1 person"
+msgstr "Send to 1 person"
+
+#: src/components/broadcasts/SendSummary.tsx:145
+msgid "Test done"
+msgstr "Test done"
+
+#: src/components/broadcasts/SendSummary.tsx:85
+msgid "The number of people could not be counted."
+msgstr "The number of people could not be counted."
+
+#: src/components/broadcasts/SendSummary.tsx:132
+msgid "To"
+msgstr "To"
+
+#. placeholder {0}: state.feedsOn
+#: src/components/broadcasts/moreOptions.ts:58
+msgid "{0, plural, one {# data feed} other {# data feeds}}"
+msgstr "{0, plural, one {# data feed} other {# data feeds}}"
+
+#: src/components/broadcasts/moreOptions.ts:46
+msgid "{tagCount, plural, one {# tag} other {# tags}}"
+msgstr "{tagCount, plural, one {# tag} other {# tags}}"
+
+#: src/components/broadcasts/moreOptions.ts:41
+msgid "A/B test on"
+msgstr "A/B test on"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:938
+msgid "Category and tags"
+msgstr "Category and tags"
+
+#: src/components/broadcasts/moreOptions.ts:44
+msgid "Category: {category}"
+msgstr "Category: {category}"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1000
+msgid "Data Feeds"
+msgstr "Data Feeds"
+
+#: src/components/broadcasts/moreOptions.ts:67
+msgid "night pause {from} to {to}"
+msgstr "night pause {from} to {to}"
+
+#: src/components/broadcasts/moreOptions.ts:63
+msgid "no night pause"
+msgstr "no night pause"
+
+#: src/components/broadcasts/moreOptions.ts:48
+msgid "no tracking"
+msgstr "no tracking"
+
+#: src/components/broadcasts/moreOptions.ts:55
+msgid "own UTM values"
+msgstr "own UTM values"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:679
+msgid "Show the A/B test"
+msgstr "Show the A/B test"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:676
+msgid "The A/B test below chooses the emails."
+msgstr "The A/B test below chooses the emails."
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1022
+msgid "Unsubscribed people"
+msgstr "Unsubscribed people"
+
+#: src/components/broadcasts/moreOptions.ts:71
+msgid "unsubscribed people included"
+msgstr "unsubscribed people included"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "Not before marketing is resumed"
+msgstr "Not before marketing is resumed"
+
+#: src/components/broadcasts/SendSummary.tsx
+msgid "All marketing is paused. The emails wait until somebody resumes it."
+msgstr "All marketing is paused. The emails wait until somebody resumes it."
+
 #~ msgid "—"
 #~ msgstr "—"
 
@@ -1954,10 +2497,6 @@ msgstr "1 minute"
 msgid "1 page"
 msgstr "1 page"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:602
-msgid "1. Audience"
-msgstr "1. Audience"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:861
 msgid "1. Settings"
 msgstr "1. Settings"
@@ -1979,17 +2518,9 @@ msgstr "2. Template"
 msgid "2. Template ({0})"
 msgstr "2. Template ({0})"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:606
-msgid "2. Web Analytics"
-msgstr "2. Web Analytics"
-
 #: src/components/email_builder/ui/FontStyleInput.tsx:112
 msgid "200 - Extra Light"
 msgstr "200 - Extra Light"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:610
-msgid "3. Data Feeds"
-msgstr "3. Data Feeds"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:873
 msgid "3. Translations"
@@ -1998,10 +2529,6 @@ msgstr "3. Translations"
 #: src/components/email_builder/ui/FontStyleInput.tsx:113
 msgid "300 - Light"
 msgstr "300 - Light"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:614
-msgid "4. Content"
-msgstr "4. Content"
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:114
 msgid "400 - Normal"
@@ -2816,14 +3343,6 @@ msgstr "API Endpoint"
 #: src/pages/SetupWizard.tsx:382
 msgid "API endpoint is required"
 msgstr "API endpoint is required"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:297
-msgid "API Identifier"
-msgstr "API Identifier"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:307
-msgid "API identifier must be at most {TRANSACTIONAL_ID_MAX_LENGTH} characters long"
-msgstr "API identifier must be at most {TRANSACTIONAL_ID_MAX_LENGTH} characters long"
 
 #: src/components/settings/ZapierSettings.tsx:259
 msgid "API key"
@@ -5892,12 +6411,6 @@ msgstr "Dashed"
 msgid "Date"
 msgstr "Date"
 
-#: src/components/deliverability/SuppressedTable.tsx:227
-#: src/components/deliverability/SuppressedTable.tsx:274
-#: src/pages/DeliverabilityPage.tsx:139
-msgid "Date (UTC)"
-msgstr "Date (UTC)"
-
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:146
 msgid "Date is required"
 msgstr "Date is required"
@@ -6523,11 +7036,6 @@ msgstr "Do you want to delete the"
 #: src/components/file_manager/fileManager.tsx:948
 msgid "Do you want to permanently delete this file from your storage?"
 msgstr "Do you want to permanently delete this file from your storage?"
-
-#. placeholder {0}: broadcast.name
-#: src/components/broadcasts/SendOrScheduleModal.tsx:194
-msgid "Do you want to send \"{0}\" immediately or schedule it for later?"
-msgstr "Do you want to send \"{0}\" immediately or schedule it for later?"
 
 #: src/layouts/WorkspaceLayout.tsx:683
 #~ msgid "Documentation"
@@ -7342,10 +7850,6 @@ msgstr "Enter a number above the amber one, at most 100"
 #: src/components/settings/SendingRulesSettings.tsx:492
 msgid "Enter a number from 0.05 to 1"
 msgstr "Enter a number from 0.05 to 1"
-
-#: src/components/lists/ListDrawer.tsx:222
-msgid "Enter a unique alphanumeric ID"
-msgstr "Enter a unique alphanumeric ID"
 
 #: src/components/settings/SendingRulesSettings.tsx:437
 msgid "Enter a whole number from 1 to 10,000,000"
@@ -9247,10 +9751,6 @@ msgstr "i.e: Big spenders..."
 msgid "i.e: Welcome Email"
 msgstr "i.e: Welcome Email"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:962
-msgid "i.e: welcome-email"
-msgstr "i.e: welcome-email"
-
 #: src/components/settings/LogoInput.tsx:45
 msgid "Icon detected successfully"
 msgstr "Icon detected successfully"
@@ -9284,10 +9784,6 @@ msgstr "ID"
 msgid "ID can only contain lowercase letters and numbers"
 msgstr "ID can only contain lowercase letters and numbers"
 
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:303
-msgid "ID can only contain lowercase letters, numbers, and underscores"
-msgstr "ID can only contain lowercase letters, numbers, and underscores"
-
 #: src/pages/BroadcastsPage.tsx:1995
 #: src/pages/ListsPage.tsx:594
 msgid "ID doesn't match"
@@ -9300,18 +9796,6 @@ msgstr "ID for API:"
 #: src/pages/CreateWorkspacePage.tsx:174
 msgid "ID is automatically generated but can be modified if needed"
 msgstr "ID is automatically generated but can be modified if needed"
-
-#: src/components/lists/ListDrawer.tsx:218
-msgid "ID must be alphanumeric"
-msgstr "ID must be alphanumeric"
-
-#: src/components/lists/ListDrawer.tsx:219
-msgid "ID must be less than 32 characters"
-msgstr "ID must be less than 32 characters"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:932
-msgid "ID must contain only lowercase letters, numbers, underscores, and hyphens"
-msgstr "ID must contain only lowercase letters, numbers, underscores, and hyphens"
 
 #: src/components/timeline/ContactTimeline.tsx:847
 #: src/pages/DashboardPage.tsx:96
@@ -10262,11 +10746,6 @@ msgstr "List every list and its settings, including double opt-in and template c
 msgid "List everything one contact is subscribed to (also needs Contacts read)"
 msgstr "List everything one contact is subscribed to (also needs Contacts read)"
 
-#: src/components/lists/ListDrawer.tsx:215
-#: src/components/messages/MessageHistoryTab.tsx:230
-msgid "List ID"
-msgstr "List ID"
-
 #. placeholder {0}: record.list_id
 #: src/components/contacts/ContactDetailsDrawer.tsx:1186
 msgid "List ID: {0}"
@@ -10936,10 +11415,6 @@ msgstr "Modest Branding"
 #~ msgid "Monitor message delivery status and webhook events"
 #~ msgstr "Monitor message delivery status and webhook events"
 
-#: src/pages/LogsPage.tsx:96
-msgid "Monitor message delivery status, webhook events and the audit trail"
-msgstr "Monitor message delivery status, webhook events and the audit trail"
-
 #: src/components/web_analytics/toolbar.tsx:25
 msgid "Month to date"
 msgstr "Month to date"
@@ -11214,11 +11689,6 @@ msgstr "No automations yet"
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 
-#: src/components/analytics/LiveFlowsTable.tsx:189
-#: src/components/common/MessageStatTiles.tsx:92
-msgid "No bounce feedback yet - it appears once the sending provider reports it"
-msgstr "No bounce feedback yet - it appears once the sending provider reports it"
-
 #: src/pages/DeliverabilityPage.tsx:249
 msgid "No bounces in this period"
 msgstr "No bounces in this period"
@@ -11282,11 +11752,6 @@ msgstr "No city data"
 msgid "No comparison"
 msgstr "No comparison"
 
-#: src/components/analytics/LiveFlowsTable.tsx:190
-#: src/components/common/MessageStatTiles.tsx:93
-msgid "No complaint feedback yet - it appears once the sending provider reports it"
-msgstr "No complaint feedback yet - it appears once the sending provider reports it"
-
 #: src/components/automations/nodes/FilterNode.tsx:61
 msgid "No conditions"
 msgstr "No conditions"
@@ -11342,10 +11807,6 @@ msgstr "No data returned"
 #: src/components/templates/TemplatePreviewDrawer.tsx:300
 msgid "No default sender configured"
 msgstr "No default sender configured"
-
-#: src/components/common/MessageStatTiles.tsx:91
-msgid "No delivery feedback yet - it appears once the sending provider reports it"
-msgstr "No delivery feedback yet - it appears once the sending provider reports it"
 
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:240
 #: src/pages/WebAnalyticsLivePage.tsx:187
@@ -12632,10 +13093,6 @@ msgstr "Please enter a custom label"
 msgid "Please enter a label for this connection"
 msgstr "Please enter a label for this connection"
 
-#: src/components/lists/ListDrawer.tsx:217
-msgid "Please enter a list ID"
-msgstr "Please enter a list ID"
-
 #: src/components/lists/ListDrawer.tsx:206
 msgid "Please enter a list name"
 msgstr "Please enter a list name"
@@ -12720,10 +13177,6 @@ msgstr "Please enter a website URL first"
 #: src/pages/CreateWorkspacePage.tsx:131
 msgid "Please enter a workspace name"
 msgstr "Please enter a workspace name"
-
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:300
-msgid "Please enter an API identifier"
-msgstr "Please enter an API identifier"
 
 #: src/components/settings/WorkspaceMembers.tsx:304
 #: src/components/settings/WorkspaceMembers.tsx:560
@@ -14976,10 +15429,6 @@ msgstr "Send Now"
 msgid "Send or Schedule"
 msgstr "Send or Schedule"
 
-#: src/components/broadcasts/SendOrScheduleModal.tsx:164
-msgid "Send or Schedule Broadcast"
-msgstr "Send or Schedule Broadcast"
-
 #: src/components/automations/config/EmailConfigForm.tsx:289
 msgid "Send recently active players first"
 msgstr "Send recently active players first"
@@ -16297,22 +16746,6 @@ msgstr "Template deleted successfully"
 msgid "Template Error"
 msgstr "Template Error"
 
-#: src/components/messages/MessageHistoryTab.tsx:231
-msgid "Template ID"
-msgstr "Template ID"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:924
-msgid "Template ID (utm_content)"
-msgstr "Template ID (utm_content)"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:952
-msgid "Template ID already exists"
-msgstr "Template ID already exists"
-
-#: src/components/templates/CreateTemplateDrawer.tsx:936
-msgid "Template ID must be at most {TEMPLATE_ID_MAX_LENGTH} characters long"
-msgstr "Template ID must be at most {TEMPLATE_ID_MAX_LENGTH} characters long"
-
 #: src/components/templates/ImportExportButton.tsx:181
 msgid "Template imported successfully"
 msgstr "Template imported successfully"
@@ -17065,25 +17498,13 @@ msgstr "This feature makes an HTTP request for each recipient before sending the
 msgid "This hook never blocks Supabase user creation for errors. However, if 'Reject Disposable Email Addresses' is enabled and a disposable email is detected, the user signup will be rejected by Supabase."
 msgstr "This hook never blocks Supabase user creation for errors. However, if 'Reject Disposable Email Addresses' is enabled and a disposable email is detected, the user signup will be rejected by Supabase."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:951
-msgid "This ID belongs to a deleted template and can't be reused"
-msgstr "This ID belongs to a deleted template and can't be reused"
-
 #: src/pages/CreateWorkspacePage.tsx:151
 msgid "This ID will be used in URLs and API requests. It can only contain lowercase letters and numbers."
 msgstr "This ID will be used in URLs and API requests. It can only contain lowercase letters and numbers."
 
-#: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:298
-msgid "This ID will be used when triggering the notification via API"
-msgstr "This ID will be used when triggering the notification via API"
-
 #: src/pages/AcceptInvitationPage.tsx:122
 msgid "This invitation link is invalid or has expired."
 msgstr "This invitation link is invalid or has expired."
-
-#: src/components/templates/CreateTemplateDrawer.tsx:925
-msgid "This is the ID that will be used as the utm_content parameter in the links URL to track the template"
-msgstr "This is the ID that will be used as the utm_content parameter in the links URL to track the template"
 
 #: src/services/api/permissions.ts:727
 msgid "This is where delivery statistics live, not under Broadcasts: a key that may create and send a broadcast still cannot read its open, click or bounce numbers without Message History read. The log carries recipient addresses and the rendered message data, so it is contact data by another name."

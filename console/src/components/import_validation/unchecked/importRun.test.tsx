@@ -32,6 +32,7 @@ const batchImport = vi.fn()
 const downloadFailedEmails = vi.fn()
 
 vi.mock('../../../contexts/AuthContext', () => ({
+  useWorkspacePermissions: () => ({ permissions: { lists: { read: true, write: true } }, loading: false }),
   useAuth: () => ({
     user: { id: 'u1', email: 'adrian@example.test' },
     workspaces: [{ id: 'ws1', settings: { timezone: 'Australia/Brisbane' }, integrations: [] }]

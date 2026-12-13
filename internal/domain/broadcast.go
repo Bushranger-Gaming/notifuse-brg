@@ -1537,6 +1537,9 @@ type BroadcastService interface {
 	// SendToIndividual sends a broadcast to an individual recipient
 	SendToIndividual(ctx context.Context, request *SendToIndividualRequest) error
 
+	// CountRecipients answers how many people the broadcast's audience holds now
+	CountRecipients(ctx context.Context, workspaceID, broadcastID string) (int, error)
+
 	// GetTestResults retrieves A/B test results for a broadcast
 	GetTestResults(ctx context.Context, workspaceID, broadcastID string) (*TestResultsResponse, error)
 
