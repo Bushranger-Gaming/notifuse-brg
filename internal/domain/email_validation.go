@@ -265,7 +265,8 @@ const (
 	// still waits for its confirmation is a second check again, with this code), unless the confirmation is younger than
 	// ask_again_hours when a stop that proves a spell of refusals comes (refusals in a row, a refusal text, or a mailbox that
 	// was refused as proof and the next one answered): then the code is taken back, the row stays a second check, and a
-	// refusal it gets is the first again. Forgotten are also the answers that wait for their confirmation, a move to another
+	// refusal it gets is the first again. A second confirmation that is not decided yet at such a moment is a second check again, with
+	// this code. Forgotten are also the answers that wait for their confirmation, a move to another
 	// lane (the browser decides there alone) and every other answer of the second check.
 	EmailValidationReasonMSInvalidOnce           = "ms_invalid_once"
 	EmailValidationReasonMSInvalidWaitingAgain   = "ms_invalid_waiting_again"
@@ -968,7 +969,10 @@ type EmailValidationLaneCheckResult struct {
 	// RestUntil and RestHours are the rest a stop begins: the lane goes on by itself after it.
 	RestUntil time.Time
 	RestHours int
-	A, B      EmailValidationLaneWindowCount
+	// RejectedBefore is how many people were rejected as invalid in the hours before the spell of refusals that this stop proves (0 for a stop
+	// that proves none): see EmailValidationMailRejectedLookBack.
+	RejectedBefore int
+	A, B           EmailValidationLaneWindowCount
 }
 
 // EmailValidationLaneCheck is one check of the Microsoft lane: the window of its address and whether
@@ -1035,6 +1039,10 @@ type EmailValidationLaneStop struct {
 	RestartedAt   *time.Time `json:"restarted_at,omitempty"`
 	RestartedBy   string     `json:"restarted_by,omitempty"`
 	RestartReason string     `json:"restart_reason,omitempty"`
+	// RejectedBefore is how many people were rejected as invalid, every one of them on a second confirmation, in the 12 hours before the last
+	// spell of refusals was proven (mail-server lane only; omitted at 0, and 0 after a stop of another kind). Their refusals may have been the
+	// spell's: somebody looks at them. No address is in the status.
+	RejectedBefore int `json:"rejected_before,omitempty"`
 }
 
 // The state of Microsoft's special answer as the status shows it.
@@ -1363,6 +1371,9 @@ type EmailValidationLaneState struct {
 	SecondAsked    int
 	SecondAnswered int
 	StopReason     string
+	// RejectedBefore is how many people housekeeping had rejected as invalid in the EmailValidationMailRejectedLookBack before the last spell of
+	// refusals was proven (the mail-server lane only); 0 after a stop of another kind.
+	RejectedBefore int
 }
 
 // The state of the made-up control (EmailValidationMailControl.State).
@@ -1657,15 +1668,18 @@ type EmailValidationRepository interface {
 	NewestHotmailSafe(ctx context.Context, workspaceID, skip string) (string, bool, error)
 	// NoteMailProofRefused remembers that the mailbox that passed before was refused when it was asked as proof, and that this was the first
 	// refusal (MailProofPending): until a proof is good or the lane stops, the next one is asked before the lane is stopped. In the same
-	// transaction the notes of the second checks that are not due yet and the first confirmations that are no note yet are taken back, for
-	// this refusal may be the first sign of a spell of refusals.
+	// transaction the notes of the second checks that are not due yet and the first confirmations that are no note yet are taken back, and the
+	// second confirmations that housekeeping has not decided yet are second checks again, for this refusal may be the first sign of a spell of
+	// refusals.
 	NoteMailProofRefused(ctx context.Context, workspaceID, email string, at time.Time) error
 	// ReleaseMailInvalidAfterProof is what a good answer of the mailbox asked after a first one was refused comes to: the lane goes on, but
 	// that answer confirms nobody, for the first refusal may be the first sign of a spell of refusals. The people who wait are released as
 	// at a stop (a first refusal that waits is an ordinary waiting row, a second one a second check that keeps its note, due at at plus
-	// EmailValidationLaneRetryAfterRest), the notes of the second checks that are not due yet are taken back, the count of refusals in a
-	// row starts over and the first refusal is no longer pending. It answers how many were released.
-	ReleaseMailInvalidAfterProof(ctx context.Context, workspaceID string, at time.Time) (int, error)
+	// EmailValidationLaneRetryAfterRest), the notes of the second checks that are not due yet are taken back, the second confirmations not
+	// decided yet are second checks again, the count of refusals in a row starts over and the first refusal is no longer pending. The people
+	// rejected as invalid in the EmailValidationMailRejectedLookBack before are counted and kept (mail_rejected_before). It answers how many
+	// were released and how many were rejected before.
+	ReleaseMailInvalidAfterProof(ctx context.Context, workspaceID string, at time.Time) (released, rejectedBefore int, err error)
 	// SetMailConfirmAsked records when the mailbox that confirms the waiting "invalid" answers was last asked for.
 	SetMailConfirmAsked(ctx context.Context, workspaceID string, at time.Time) error
 	// RecordMailControl writes the verdict of the made-up control of Microsoft's special answer: good (it was not given
@@ -1762,6 +1776,8 @@ type EmailValidationMailInvalid struct {
 	Stopped   bool
 	RestUntil time.Time
 	RestHours int
+	// RejectedBefore: see EmailValidationLaneCheckResult.
+	RejectedBefore int
 }
 
 // EmailValidationControlFailed is what counting a silent or "risky" answer of the made-up control at outlook.com came to.
@@ -1841,6 +1857,9 @@ const (
 	// 50 checks of the lane), and with every sixth mailbox dead (the worst rate seen at hotmail.com) it means at most about 8 bounces a
 	// day. A person beyond it is not decided and keeps her try and place, and the lane rests as the first time.
 	EmailValidationAcceptsAllPerDay = 50
+	// EmailValidationMailRejectedLookBack is how far before a proven spell of refusals the people housekeeping rejected as invalid are counted:
+	// 12 hours is our own guess of how long Microsoft refuses a sender, the same number as the shortest ask_again_hours.
+	EmailValidationMailRejectedLookBack = 12 * time.Hour
 	// EmailValidationMailProofRefusedFor is how long a mailbox that was refused when it was asked as proof is not asked again as proof,
 	// as long as another mailbox that passed exists.
 	EmailValidationMailProofRefusedFor = 30 * 24 * time.Hour

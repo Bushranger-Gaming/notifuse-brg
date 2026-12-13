@@ -303,6 +303,8 @@ func EmailValidationMailServerDefinitions() []string {
 //   - mail_proof_refused, mail_proof_refused_at and mail_proof_pending: the mailbox that passed before and was refused when it was asked
 //     as proof (not asked again as proof for 30 days if another exists), and whether it was the first refusal, which waits for the next
 //     mailbox's answer before the lane is stopped.
+//   - mail_rejected_before: how many people housekeeping had rejected as invalid (every one of them on a second confirmation) in the 12
+//     hours before the last spell of refusals was proven, 0 when the last stop was of another kind. The status shows it with the stop.
 func EmailValidationMailLimitsDefinitions() []string {
 	return []string{
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_failed INTEGER NOT NULL DEFAULT 0`,
@@ -311,5 +313,6 @@ func EmailValidationMailLimitsDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_refused TEXT`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_refused_at TIMESTAMPTZ`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_pending BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_rejected_before INTEGER NOT NULL DEFAULT 0`,
 	}
 }

@@ -4,7 +4,7 @@ package service_test
 // pass counts), a local checker. Never Microsoft.
 //
 //  1. A refused proving mailbox takes the young notes back at that moment, not only when the next one is answered or the lane stops for refusals.
-//  2. A confirmation that is no note yet (ms_invalid_confirmed) is taken back with them; the second round (...again) stays.
+//  2. A confirmation that is no note yet (ms_invalid_confirmed) is taken back with them; the second round (...again) is a second check again.
 //  3. A pending proof always ends: an answer that can't be read counts as one silent check while a first refusal is pending.
 //  4. When the day's limit of the accepts-all reading stops the lane, the rest ends not before the next 00:00 UTC.
 
@@ -108,7 +108,8 @@ func TestMailHoles_NoteMailProofRefusedTakesBackInOneTransaction(t *testing.T) {
 
 // 2. A confirmation that is no note yet: the job is paused before housekeeping makes the note, a refusal text stops the lane, and the marker is
 // gone with the stop (an ordinary waiting row, tries and place kept, the counters right). After the rest the next "invalid" is the first again.
-// The second round (ms_invalid_confirmed_again) stays: its first refusal is from before.
+// The second round (ms_invalid_confirmed_again) is a second check again with its first refusal remembered, behind the rest; the whole pass
+// is in email_validation_mailserver_second_pg_test.go.
 func TestMailHoles_AConfirmationThatIsNoNoteYetIsTakenBackToo(t *testing.T) {
 	t.Parallel()
 	b := mailInvalidBed(t)
@@ -141,8 +142,10 @@ func TestMailHoles_AConfirmationThatIsNoNoteYetIsTakenBackToo(t *testing.T) {
 		assert.Zero(t, d.Attempts, "tries kept: %s", email)
 	}
 	d := b.detail(res.JobID, dead[2])
-	assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmedAgain, d.Reason, "the second round stays: its first refusal is from before")
-	assert.Equal(t, domain.EmailValidationRowWaiting, d.State)
+	assert.Equal(t, domain.EmailValidationReasonMSInvalidOnce, d.Reason, "the second round is a second check again: its first refusal is remembered")
+	assert.Equal(t, domain.EmailValidationRowRetry, d.State)
+	require.NotNil(t, d.RetryAt)
+	assert.False(t, d.RetryAt.Before(gate.Mail.RestUntil.Add(domain.EmailValidationLaneRetryAfterRest)), "behind the rest")
 	b.countersAddUp(res.JobID)
 
 	// The job goes on after the rest: the next "invalid" of the two is the first again, no note began after the stop.
@@ -164,8 +167,8 @@ func TestMailHoles_AConfirmationThatIsNoNoteYetIsTakenBackToo(t *testing.T) {
 		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, d.Reason, "the first refusal again, not a second: %s\n%s", email, b.log.text())
 		assert.Equal(t, domain.EmailValidationRowWaiting, d.State, email)
 	}
-	assert.Equal(t, 1, b.job(res.JobID).Rejected, "only the one of the second round, whose confirmation stayed: decided by housekeeping once the job runs")
-	assert.Equal(t, domain.EmailValidationRowRejected, b.detail(res.JobID, dead[2]).State)
+	assert.Zero(t, b.job(res.JobID).Rejected, "the one of the second round is asked again, not rejected without a question")
+	assert.Equal(t, domain.EmailValidationRowRetry, b.detail(res.JobID, dead[2]).State, "its second check is not due yet")
 	b.countersAddUp(res.JobID)
 }
 

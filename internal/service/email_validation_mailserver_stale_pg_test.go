@@ -152,7 +152,9 @@ func TestMailInvalid_EveryWayOfLeavingTheWaitReleasesTheMarkers(t *testing.T) {
 		assert.Zero(t, b.laneGate().MailInvalidStreak)
 		b.countersAddUp(jobID)
 	}
-	check := func(t *testing.T, b *evBed, jobID string, waiting, confirmed []string) { checkWith(t, b, jobID, waiting, confirmed, false) }
+	check := func(t *testing.T, b *evBed, jobID string, waiting, confirmed []string) {
+		checkWith(t, b, jobID, waiting, confirmed, false)
+	}
 	t.Run("StopLane, whatever its reason", func(t *testing.T) {
 		for _, why := range []string{domain.EmailValidationMailStopRefused, ""} {
 			b, jobID, waiting, confirmed := setup(t)

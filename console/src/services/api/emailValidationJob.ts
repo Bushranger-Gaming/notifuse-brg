@@ -94,6 +94,12 @@ export interface EmailValidationLaneStop {
   /** The owner's email, the user id of an account with none, or "automatic": by itself after its rest. */
   restarted_by?: string
   restart_reason?: string
+  /**
+   * Mail-server lane only, and only when more than 0: how many people were rejected as invalid, every one of them on a second
+   * confirmation, in the 12 hours before the last spell of refusals was proven. Their refusals may have been the spell's, so
+   * somebody looks at them. A stop of another kind makes it absent. No address is in it.
+   */
+  rejected_before?: number
 }
 
 /**

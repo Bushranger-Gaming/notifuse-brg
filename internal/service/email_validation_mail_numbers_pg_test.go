@@ -611,7 +611,7 @@ func TestMailAskAgain_TheSecondAskComesAfterTheHoursThatAreSet(t *testing.T) {
 		name  string
 		set   int
 		hours int
-	}{{"nothing set", 0, 12}, {"2", 2, 2}, {"1", 1, 1}, {"30", 30, 30}, {"stored 100 reads as 12", 100, 12}, {"stored -1 reads as 12", -1, 12}} {
+	}{{"nothing set", 0, 12}, {"stored 2 reads as 12", 2, 12}, {"stored 1 reads as 12", 1, 12}, {"13", 13, 13}, {"30", 30, 30}, {"stored 100 reads as 12", 100, 12}, {"stored -1 reads as 12", -1, 12}} {
 		t.Run(c.name, func(t *testing.T) {
 			b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours = c.set })
 			dead, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 6)
@@ -629,7 +629,7 @@ func TestMailAskAgain_TheSecondAskComesAfterTheHoursThatAreSet(t *testing.T) {
 }
 
 func TestMailAskAgain_AChangeActsOnTheNextConfirmationAndThoseWhoWaitKeepTheirTime(t *testing.T) {
-	b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours = 3 })
+	b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours = 13 })
 	first, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 6)
 	res := b.upload("first", append(append([]string{}, first...), good...)...)
 	b.run(400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
@@ -640,7 +640,7 @@ func TestMailAskAgain_AChangeActsOnTheNextConfirmationAndThoseWhoWaitKeepTheirTi
 		require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, d.Reason, "%s\n%s", email, b.log.text())
 		require.NotNil(t, d.RetryAt)
 		kept[i] = *d.RetryAt
-		assert.WithinDuration(t, b.clock.Now().Add(3*time.Hour), *d.RetryAt, 10*time.Minute)
+		assert.WithinDuration(t, b.clock.Now().Add(13*time.Hour), *d.RetryAt, 10*time.Minute)
 	}
 
 	b.mailSettings().MicrosoftMailServer.AskAgainHours = 30

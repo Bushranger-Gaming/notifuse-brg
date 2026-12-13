@@ -15,7 +15,8 @@ import (
 // V62Migration gives the mail-server way of Microsoft's mailbox checks (lane ms_mail) the columns of its limits (13 Dec 2026): the silent
 // answers of the made-up control at hotmail.com since the lane rested for it, how many people the reading "Microsoft accepts every address at
 // hotmail.com" passed on a day (so that a whole import can not pass like that), and the mailbox that passed before and was refused as
-// proof (not asked again as proof for 30 days if another exists; whether it was the first refusal).
+// proof (not asked again as proof for 30 days if another exists; whether it was the first refusal), and how many people housekeeping had
+// rejected as invalid in the 12 hours before the last spell of refusals was proven (the seventh column, mail_rejected_before).
 //
 // Columns on email_validation_state only, each with a default or empty; no row is written. The way back to v61: the columns may stay, v61
 // names every column it writes and reads. Every statement is idempotent. New workspaces get the columns from internal/database/init.go.

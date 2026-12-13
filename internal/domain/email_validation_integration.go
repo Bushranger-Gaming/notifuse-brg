@@ -43,7 +43,8 @@ const (
 	// (everything except Microsoft's browser checks), whatever the groups' own paces.
 	EmailValidationPort25LanePerMinute = 4
 	// The port-25 slot's starts a minute are a setting (mail_lane_per_minute), never above what the checker box holds:
-	// at 6 a minute real checks took 20 to 70 seconds. 0 or missing is the default, which is the ceiling.
+	// at 6 a minute real checks took 20 to 70 seconds. A save that sends 0, or leaves it out, keeps the stored number, and it is
+	// the default, which is the ceiling, where none is stored.
 	EmailValidationDefaultMailLanePerMinute = EmailValidationPort25LanePerMinute
 	EmailValidationMinMailLanePerMinute     = 1
 	EmailValidationMaxMailLanePerMinute     = EmailValidationPort25LanePerMinute
@@ -179,8 +180,8 @@ type EmailValidationSettings struct {
 	// of it). This one is still loaded, validated and saved exactly as it always was; no form shows it.
 	PacePerMinute int `json:"pace_per_minute"`
 	// MailLanePerMinute is how many checks may start in a minute on the port-25 slot, every provider and the control
-	// inbox together: 1 to 4, missing or 0 is 4 (EmailValidationDefaultMailLanePerMinute). Never more than 4. A value
-	// stored out of range reads as 4, never as no limit (MailLanePerMinuteOf).
+	// inbox together: 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored
+	// (EmailValidationDefaultMailLanePerMinute). Never more than 4. A value stored out of range reads as 4, never as no limit (MailLanePerMinuteOf).
 	MailLanePerMinute int `json:"mail_lane_per_minute,omitempty"`
 	// DailyCap is the most probes started in a UTC day; zero means only the pace limits.
 	DailyCap int `json:"daily_cap"`
@@ -238,9 +239,11 @@ const (
 	EmailValidationDefaultMailSecondTryHours = int(EmailValidationLaneRetryWait / time.Hour)
 	EmailValidationMinMailSecondTryHours     = 1
 	EmailValidationMaxMailSecondTryHours     = 48
-	// ask_again_hours: how long after a confirmed first refusal a person is asked once more.
+	// ask_again_hours: how long after a confirmed first refusal a person is asked once more. Never below 12: 12 hours is our own guess of how
+	// long Microsoft refuses a sender (nobody has measured it), and a second question asked sooner could fall inside the same spell of refusals
+	// as the first, so that one spell would confirm both and reject a real person. A number stored below 12 (the least used to be 1) reads as 12.
 	EmailValidationDefaultMailAskAgainHours = int(EmailValidationMailAskAgainAfter / time.Hour)
-	EmailValidationMinMailAskAgainHours     = 1
+	EmailValidationMinMailAskAgainHours     = 12
 	EmailValidationMaxMailAskAgainHours     = 48
 	// refusals_in_a_row: this many "invalid" answers in a row without a good answer between them rest the lane; the
 	// proof by a mailbox that passed before comes one before.
@@ -279,24 +282,26 @@ type EmailValidationMicrosoftMailServer struct {
 	SpecialAnswerExists bool `json:"special_answer_exists"`
 	// SpecialAnswerText is the words that make an answer the special one ("" is the default).
 	SpecialAnswerText string `json:"special_answer_text"`
-	// ChecksPerMinute is the pace of the mail-server way, 1 to 4; 0 or missing is 2.
+	// ChecksPerMinute is the pace of the mail-server way, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored.
 	ChecksPerMinute int `json:"checks_per_minute"`
-	// FirstRestHours is the first rest of the lane after a stop, 1 to 48; 0 or missing is 12. The rests double from it
-	// up to LongestRestHours. The browser lane keeps its own (12, 24, 48).
+	// FirstRestHours is the first rest of the lane after a stop, 1 to 48; a save that sends 0, or leaves it out, keeps the stored number, and it is 12
+	// where none is stored. The rests double from it up to LongestRestHours. The browser lane keeps its own (12, 24, 48).
 	FirstRestHours int `json:"first_rest_hours,omitempty"`
-	// LongestRestHours is the longest rest, FirstRestHours to 168; 0 or missing is 48.
+	// LongestRestHours is the longest rest, FirstRestHours to 168; a save that sends 0, or leaves it out, keeps the stored number, and it is 48 where none is stored.
 	LongestRestHours int `json:"longest_rest_hours,omitempty"`
-	// SecondTryHours is how long a person whose first check got no answer waits for the second, 1 to 48; 0 or
-	// missing is 12.
+	// SecondTryHours is how long a person whose first check got no answer waits for the second, 1 to 48; a save that sends 0, or
+	// leaves it out, keeps the stored number, and it is 12 where none is stored.
 	SecondTryHours int `json:"second_try_hours,omitempty"`
 	// AskAgainHours is how long after a confirmed first refusal of Microsoft's mail server a person is asked once more
-	// (the second check nobody is rejected without), 1 to 48; 0 or missing is 12. A change acts on the next confirmation:
+	// (the second check nobody is rejected without), 12 to 48: 12 hours is our own guess of how long Microsoft refuses a sender, and a shorter
+	// wait could fit both questions inside one spell of refusals. A save that sends 0, or leaves it out, keeps the stored number, and it is
+	// 12 where none is stored; a number stored below 12 reads as 12. A change acts on the next confirmation:
 	// the people who wait already keep their time.
 	AskAgainHours int `json:"ask_again_hours,omitempty"`
 	// RefusalsInARow is how many "invalid" answers in a row, without a good answer between them, count for nobody and
-	// rest the lane, 3 to 20; 0 or missing is 6. The mailbox that passed before is asked one before.
+	// rest the lane, 3 to 20; a save that sends 0, or leaves it out, keeps the stored number, and it is 6 where none is stored. The mailbox that passed before is asked one before.
 	RefusalsInARow int `json:"refusals_in_a_row,omitempty"`
-	// ControlEvery is how many checks of the lane a good made-up control stays fresh for, 10 to 200; 0 or missing is 50.
+	// ControlEvery is how many checks of the lane a good made-up control stays fresh for, 10 to 200; a save that sends 0, or leaves it out, keeps the stored number, and it is 50 where none is stored.
 	ControlEvery int `json:"control_every,omitempty"`
 	// Unconfirmed is what becomes of a person whom Microsoft's mail server refused twice while nothing confirmed that it
 	// still answers us honestly: "leave_out" (the default, also when missing or stored as anything else: rejected as
@@ -344,8 +349,8 @@ func (m *EmailValidationMicrosoftMailServer) SecondTryHoursOf() int {
 	return m.SecondTryHours
 }
 
-// AskAgainHoursOf is the wait before a person refused once is asked again, in force: 1 to 48 as set, else 12. A value out
-// of range that is stored anyway reads as the default.
+// AskAgainHoursOf is the wait before a person refused once is asked again, in force: 12 to 48 as set, else 12. A value out
+// of range that is stored anyway (one below 12, which a save could name until then) reads as the default, 12.
 func (m *EmailValidationMicrosoftMailServer) AskAgainHoursOf() int {
 	if m == nil || m.AskAgainHours < EmailValidationMinMailAskAgainHours || m.AskAgainHours > EmailValidationMaxMailAskAgainHours {
 		return EmailValidationDefaultMailAskAgainHours
@@ -396,31 +401,31 @@ func (m *EmailValidationMicrosoftMailServer) validate() error {
 		return nil
 	}
 	if m.ChecksPerMinute != 0 && (m.ChecksPerMinute < EmailValidationMinMailChecksPerMinute || m.ChecksPerMinute > EmailValidationMaxMailChecksPerMinute) {
-		return fmt.Errorf("microsoft_mail_server.checks_per_minute must be between %d and %d, or 0 for the default (%d)",
+		return fmt.Errorf("microsoft_mail_server.checks_per_minute must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailChecksPerMinute, EmailValidationMaxMailChecksPerMinute, EmailValidationDefaultMailChecksPerMinute)
 	}
 	if m.FirstRestHours != 0 && (m.FirstRestHours < EmailValidationMinMailFirstRestHours || m.FirstRestHours > EmailValidationMaxMailFirstRestHours) {
-		return fmt.Errorf("microsoft_mail_server.first_rest_hours must be between %d and %d, or 0 for the default (%d)",
+		return fmt.Errorf("microsoft_mail_server.first_rest_hours must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailFirstRestHours, EmailValidationMaxMailFirstRestHours, EmailValidationDefaultMailFirstRestHours)
 	}
 	if m.LongestRestHours != 0 && (m.LongestRestHours < m.FirstRestHoursOf() || m.LongestRestHours > EmailValidationMaxMailLongestRestHours) {
-		return fmt.Errorf("microsoft_mail_server.longest_rest_hours must be between first_rest_hours (%d) and %d, or 0 for the default (%d)",
+		return fmt.Errorf("microsoft_mail_server.longest_rest_hours must be between first_rest_hours (%d) and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			m.FirstRestHoursOf(), EmailValidationMaxMailLongestRestHours, EmailValidationDefaultMailLongestRestHours)
 	}
 	if m.SecondTryHours != 0 && (m.SecondTryHours < EmailValidationMinMailSecondTryHours || m.SecondTryHours > EmailValidationMaxMailSecondTryHours) {
-		return fmt.Errorf("microsoft_mail_server.second_try_hours must be between %d and %d, or 0 for the default (%d)",
+		return fmt.Errorf("microsoft_mail_server.second_try_hours must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailSecondTryHours, EmailValidationMaxMailSecondTryHours, EmailValidationDefaultMailSecondTryHours)
 	}
 	if m.AskAgainHours != 0 && (m.AskAgainHours < EmailValidationMinMailAskAgainHours || m.AskAgainHours > EmailValidationMaxMailAskAgainHours) {
-		return fmt.Errorf("microsoft_mail_server.ask_again_hours must be between %d and %d, or 0 for the default (%d)",
+		return fmt.Errorf("microsoft_mail_server.ask_again_hours must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailAskAgainHours, EmailValidationMaxMailAskAgainHours, EmailValidationDefaultMailAskAgainHours)
 	}
 	if m.RefusalsInARow != 0 && (m.RefusalsInARow < EmailValidationMinMailRefusalsInARow || m.RefusalsInARow > EmailValidationMaxMailRefusalsInARow) {
-		return fmt.Errorf("microsoft_mail_server.refusals_in_a_row must be between %d and %d, or 0 for the default (%d)",
+		return fmt.Errorf("microsoft_mail_server.refusals_in_a_row must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailRefusalsInARow, EmailValidationMaxMailRefusalsInARow, EmailValidationDefaultMailRefusalsInARow)
 	}
 	if m.ControlEvery != 0 && (m.ControlEvery < EmailValidationMinMailControlEvery || m.ControlEvery > EmailValidationMaxMailControlEvery) {
-		return fmt.Errorf("microsoft_mail_server.control_every must be between %d and %d, or 0 for the default (%d)",
+		return fmt.Errorf("microsoft_mail_server.control_every must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailControlEvery, EmailValidationMaxMailControlEvery, EmailValidationDefaultMailControlEvery)
 	}
 	switch m.Unconfirmed {
@@ -1152,7 +1157,7 @@ func (s *EmailValidationSettings) validateShape() error {
 		return fmt.Errorf("pace per minute must be between 1 and %d", EmailValidationMaxPacePerMinute)
 	}
 	if s.MailLanePerMinute != 0 && (s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute) {
-		return fmt.Errorf("mail_lane_per_minute must be between %d and %d, or 0 for the default (%d)",
+		return fmt.Errorf("mail_lane_per_minute must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailLanePerMinute, EmailValidationMaxMailLanePerMinute, EmailValidationDefaultMailLanePerMinute)
 	}
 	if s.DailyCap < 0 || s.DailyCap > EmailValidationMaxDailyCap {
