@@ -55,7 +55,7 @@ var recipientSideBouncePatterns = []*regexp.Regexp{
 	// mailbox, an address the recipient's own rules refuse, a quota, a domain
 	// without mail hosts. "not listed in" is Domino's "recipient not listed in
 	// public Name & Address Book" — user unknown, despite the word "listed".
-	regexp.MustCompile(`(?i)\b(?:user unknown|does not exist|no such user|mailbox unavailable|mailbox not found|not listed in|account disabled|mailbox is disabled|inactive email address|no longer on system|recipient is invalid|over quota|out of storage|no such domain|no mail hosts)\b`),
+	regexp.MustCompile(`(?i)\b(?:user unknown|does not exist|no such user|mailbox unavailable|mailbox not found|not listed in|account disabled|mailbox is disabled|inactive email address|recipient address rejected|no longer on system|recipient is invalid|over quota|out of storage|no such domain|no mail hosts)\b`),
 	// More ways the same refusal is worded: the recipient does not exist, said
 	// the other way round ("unknown recipient", "recipient unknown", "unknown
 	// user", "user not found", "recipient not found", "no such recipient"), a
