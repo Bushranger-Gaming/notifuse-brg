@@ -23088,7 +23088,7 @@ msgstr "O nosso teste com um endereço inventado não recebe uma resposta clara.
 
 #: src/components/integrations/MicrosoftMailServer.tsx
 msgid "At most 50 people a day pass this way. After that, these checks rest."
-msgstr "No máximo 50 pessoas por dia passam dessa forma. Depois disso, essas verificações descansam."
+msgstr "No máximo 50 pessoas por dia passam dessa forma. Depois disso, essas verificações fazem uma pausa."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:191
 msgid "A yes from hotmail.com is not certain for now"

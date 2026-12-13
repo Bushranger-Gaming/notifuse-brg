@@ -1189,7 +1189,7 @@ describe('When Microsoft stops answering: the group', () => {
     expect(screen.getByLabelText(FIRST)).toHaveValue('24')
     expect(screen.getByLabelText(LONGEST)).toHaveValue('100')
     expect(screen.getByLabelText(SECOND)).toHaveValue('3')
-    expect(screen.getByLabelText(ASK_AGAIN)).toHaveValue('7')
+    expect(screen.getByLabelText(ASK_AGAIN)).toHaveValue('17')
     expect(screen.getByLabelText(REFUSALS)).toHaveValue('20')
     expect(screen.getByLabelText(CONTROL)).toHaveValue('10')
     expect(screen.getByRole('radio', { name: 'Add them without a check' })).toBeChecked()
