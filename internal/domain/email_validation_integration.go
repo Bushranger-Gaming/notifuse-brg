@@ -19,7 +19,7 @@ import (
 
 // Defaults of the settings a request may leave at zero.
 const (
-	// EmailValidationDefaultPacePerMinute is the pace the probe box was sized for: at most four
+	// EmailValidationDefaultPacePerMinute is the pace one checker server was sized for: at most four
 	// probes a minute, one at a time.
 	EmailValidationDefaultPacePerMinute = 4
 	// EmailValidationMaxPacePerMinute bounds what an owner can ask of one probe box.
@@ -41,15 +41,18 @@ const (
 	EmailValidationDefaultGroupPacePerMinute = 2
 	// EmailValidationMaxGroupPacePerMinute bounds a group's pace.
 	EmailValidationMaxGroupPacePerMinute = 60
-	// EmailValidationPort25LanePerMinute is the technical ceiling every port-25 check shares
-	// (everything except Microsoft's browser checks), whatever the groups' own paces.
-	EmailValidationPort25LanePerMinute = 4
-	// The port-25 slot's starts a minute are a setting (mail_lane_per_minute), never above what the checker box holds:
-	// at 6 a minute real checks took 20 to 70 seconds. A save that sends 0, or leaves it out, keeps the stored number, and it is
-	// the default, which is the ceiling, where none is stored.
+	// EmailValidationChecksPerMinutePerChecker is what one checker server holds in a minute; its own gate enforces it.
+	EmailValidationChecksPerMinutePerChecker = 4
+	// EmailValidationPort25LanePerMinute is the number of port-25 checks a minute that all of them share
+	// (everything except Microsoft's browser checks), whatever the groups' own paces, where nothing else is set: the default,
+	// what one checker server holds.
+	EmailValidationPort25LanePerMinute = EmailValidationChecksPerMinutePerChecker
+	// The port-25 slot's starts a minute are a setting (mail_lane_per_minute): 4 for each checker server, so 4 times the number of
+	// servers behind the checker's address, up to EmailValidationMaxMailLanePerMinute. A save that sends 0, or leaves it out, keeps the
+	// stored number, and it is the default, 4, where none is stored.
 	EmailValidationDefaultMailLanePerMinute = EmailValidationPort25LanePerMinute
 	EmailValidationMinMailLanePerMinute     = 1
-	EmailValidationMaxMailLanePerMinute     = EmailValidationPort25LanePerMinute
+	EmailValidationMaxMailLanePerMinute     = 16
 	// EmailValidationSecretRequiredMessage is what Save and Test connection answer when the
 	// endpoint address changed and the access secret was left blank: the stored token belongs to
 	// the stored address and is never sent to a new one.
@@ -95,7 +98,7 @@ const (
 	EmailValidationLaneWeb    = "web"
 	// EmailValidationLaneMicrosoftMail is the logical lane of a Microsoft consumer mailbox asked by
 	// Microsoft's own mail server (setting microsoft_mail_server). It is not a third physical lane: it
-	// uses the port-25 lane's slot (the 4 a minute, one at a time), with a pace of its own under the pace
+	// uses the port-25 lane's slot (mail_lane_per_minute, one at a time), with a pace of its own under the pace
 	// key EmailValidationPaceMicrosoftMail, and its own stop and rests (the mail_* columns of the gate).
 	EmailValidationLaneMicrosoftMail = "ms_mail"
 	// EmailValidationPaceMicrosoftMail is the key the starts of the mail-server way are kept under in the
@@ -184,8 +187,8 @@ type EmailValidationSettings struct {
 	// of it). This one is still loaded, validated and saved exactly as it always was; no form shows it.
 	PacePerMinute int `json:"pace_per_minute"`
 	// MailLanePerMinute is how many checks may start in a minute on the port-25 slot, every provider and the control
-	// inbox together: 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored
-	// (EmailValidationDefaultMailLanePerMinute). Never more than 4. A value stored out of range reads as 4, never as no limit (MailLanePerMinuteOf).
+	// inbox together: 1 to 16 (4 for each checker server). A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored
+	// (EmailValidationDefaultMailLanePerMinute). Never more than 16. A value stored out of range reads as 4, never as no limit (MailLanePerMinuteOf).
 	MailLanePerMinute int `json:"mail_lane_per_minute,omitempty"`
 	// DailyCap is the most probes started in a UTC day; zero means only the pace limits.
 	DailyCap int `json:"daily_cap"`
@@ -273,11 +276,11 @@ const (
 	// EmailValidationSpecialAnswerTextMin and Max bound a text that is set (in characters).
 	EmailValidationSpecialAnswerTextMin = 10
 	EmailValidationSpecialAnswerTextMax = 200
-	// The mail-server way is asked 1 to 4 times a minute, 2 by default (4 is the port-25 lane's own
-	// ceiling, which is Hostinger's limit and not a setting).
+	// The mail-server way is asked 1 to 16 times a minute, 2 by default; it shares the port-25 slot, so it never runs above
+	// mail_lane_per_minute (MailSlotPaceOf).
 	EmailValidationDefaultMailChecksPerMinute = 2
 	EmailValidationMinMailChecksPerMinute     = 1
-	EmailValidationMaxMailChecksPerMinute     = 4
+	EmailValidationMaxMailChecksPerMinute     = 16
 	// The numbers of the mail-server lane's rests and checks (13 Dec 2026, "all these things configurable"); each has
 	// today's value as its default, which is what a missing, zero or stored-anyway out-of-range value reads as.
 	// first_rest_hours: the first rest of a stopped lane, doubling up to longest_rest_hours.
@@ -338,7 +341,7 @@ type EmailValidationMicrosoftMailServer struct {
 	// SpecialAnswerText is the words that make an answer the special one. A save that leaves it out
 	// (or sends null) keeps the stored text; "" is the standard text.
 	SpecialAnswerText string `json:"special_answer_text"`
-	// ChecksPerMinute is the pace of the mail-server way, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored.
+	// ChecksPerMinute is the pace of the mail-server way, 1 to 16. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored.
 	ChecksPerMinute int `json:"checks_per_minute"`
 	// FirstRestHours is the first rest of the lane after a stop, 1 to 48; a save that sends 0, or leaves it out, keeps the stored number, and it is 12
 	// where none is stored. The rests double from it up to LongestRestHours. The browser lane keeps its own (12, 24, 48).
@@ -441,7 +444,7 @@ func (m *EmailValidationMicrosoftMailServer) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ChecksPerMinuteOf is the pace in force: 1 to 4 as set, else 2. A value out of range that is stored
+// ChecksPerMinuteOf is the pace in force: 1 to 16 as set, else 2. A value out of range that is stored
 // anyway reads as the default, never as "no limit".
 func (m *EmailValidationMicrosoftMailServer) ChecksPerMinuteOf() int {
 	if m == nil || m.ChecksPerMinute < EmailValidationMinMailChecksPerMinute || m.ChecksPerMinute > EmailValidationMaxMailChecksPerMinute {
@@ -613,7 +616,7 @@ func (s *EmailValidationSettings) MailServerInUse() bool {
 	return s.MailServerFor("a@"+EmailValidationHotmailDomain) || s.MailServerFor("a@outlook.com")
 }
 
-// MailLanePerMinuteOf is how many checks may start in a minute on the port-25 slot, in force: 1 to 4 as set, else 4.
+// MailLanePerMinuteOf is how many checks may start in a minute on the port-25 slot, in force: 1 to 16 as set, else 4.
 // A value out of range that is stored anyway (a hand-edited row) reads as 4, never as "no limit".
 func (s *EmailValidationSettings) MailLanePerMinuteOf() int {
 	if s == nil || s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute {

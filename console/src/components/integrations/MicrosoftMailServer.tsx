@@ -274,10 +274,13 @@ export function MicrosoftMailServer({
   }
 
   // The checks a minute the two switches share: the number as typed while it is a whole one from 1 to
-  // 4, else the number that applies with nothing typed. The texts promise no more than this, and the
+  // 16, else the number that applies with nothing typed. The texts promise no more than this, and the
   // number in them follows the field while somebody types.
-  const checksPerMinute =
-    value.checksPerMinute !== null && checksInRange(value.checksPerMinute) ? value.checksPerMinute : fallbackChecks
+  // The mail server shares the checks a minute in all, so never more than those.
+  const checksPerMinute = Math.min(
+    value.checksPerMinute !== null && checksInRange(value.checksPerMinute) ? value.checksPerMinute : fallbackChecks,
+    laneChecks
+  )
 
   // Every refused save opens Advanced on the field it was refused for: a wrong number under a closed
   // Advanced stops the save with nothing in sight, so this puts the field in sight, again on every
@@ -410,7 +413,7 @@ export function MicrosoftMailServer({
                   </div>
                   {checksInvalid ? (
                     <p id={checksErrorId} className={ERROR} role="alert" data-testid="mail-server-checks-error">
-                      {t`Enter a whole number from 1 to 4`}
+                      {t`Enter a whole number from 1 to 16`}
                     </p>
                   ) : null}
                   <p id={checksHelpId} className={LINE}>

@@ -273,7 +273,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     if (choices.microsoft === 'check') {
       const error = mailServerError(mailServer, storedMailServer)
       if (error !== null) {
-        if (error === 'checks') message.error(t`Enter a whole number from 1 to 4`)
+        if (error === 'checks') message.error(t`Enter a whole number from 1 to 16`)
         else if (error === 'text') message.error(t`Enter 10 to 200 characters, or leave it empty`)
         else {
           const { min, max } = rangeOf(error, mailServer, storedMailServer)
@@ -601,7 +601,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       <Form.Item
         label={t`Checks a minute in all`}
         name="mail_lane_per_minute"
-        extra={t`All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4`}
+        extra={t`All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16`}
         rules={[
           { required: true, message: t`Please enter a number` },
           {
@@ -609,7 +609,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
             validator: (_rule, value?: number | null) =>
               value == null || laneInRange(value)
                 ? Promise.resolve()
-                : Promise.reject(new Error(t`Enter a whole number from 1 to 4`))
+                : Promise.reject(new Error(t`Enter a whole number from 1 to 16`))
           }
         ]}
       >

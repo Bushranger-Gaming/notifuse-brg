@@ -321,7 +321,7 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationMailServerSetting(t *t
 		assert.Equal(t, *stored, *got.MicrosoftMailServer, "the stamp too: nothing was switched")
 	})
 	t.Run("a refused save names the field and stores nothing", func(t *testing.T) {
-		got, err := save(t, mail(true, false, false), &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 9})
+		got, err := save(t, mail(true, false, false), &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 17})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "checks_per_minute")
 		assert.Nil(t, got, "nothing was written")
@@ -383,7 +383,7 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationNumbersOfTheChecks(t *
 
 	t.Run("a refused number names its field and nothing is written", func(t *testing.T) {
 		for field, req := range map[string]*domain.EmailValidationSettings{
-			"mail_lane_per_minute":                     {MailLanePerMinute: 6},
+			"mail_lane_per_minute":                     {MailLanePerMinute: 17},
 			"microsoft_mail_server.first_rest_hours":   mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.FirstRestHours = 49 }),
 			"microsoft_mail_server.longest_rest_hours": mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.FirstRestHours, m.LongestRestHours = 24, 12 }),
 			"microsoft_mail_server.second_try_hours":   mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.SecondTryHours = -1 }),
