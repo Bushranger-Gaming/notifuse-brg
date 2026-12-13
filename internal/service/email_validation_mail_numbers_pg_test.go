@@ -335,7 +335,9 @@ func TestMailRefusals_TheMailboxThatPassedBeforeIsAskedOneBeforeTheNumberInARow(
 			good, dead := mailFile("mmsafe", "hotmail.com", 1, 20), refusedFile(1, 12)
 			res := b.upload("proof", append(append([]string{}, good...), dead...)...)
 			deadAskedWhenProven := -1
-			b.runRestarting(res.JobID, 1500, 20*time.Second, func() bool {
+			// Nobody is rejected on one refusal (the first confirmation makes a second check after ask_again_hours, 12 by default), so the
+			// job ends after the second round: the pass is a minute a step, as the other tests of the second round do.
+			b.runRestarting(res.JobID, 3000, time.Minute, func() bool {
 				require.False(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
 				if deadAskedWhenProven < 0 && b.probe.askedFor(good[19]) == 2 {
 					deadAskedWhenProven = 0
@@ -600,4 +602,71 @@ func TestMailControl_TheProofAtTheEndOfAnImportAsksTheControlFirstWhenItIsStaleB
 			assert.Len(t, madeUpAsks(b), c.after, "controls asked: a stale one is asked before the mailbox")
 		})
 	}
+}
+
+// The control at hotmail.com is fresh for control_every checks too (10 here, not 50), and the lane that two made-up addresses
+// there stopped rests first_rest_hours (2 here, not 12): every stop takes the rests in force, the control at hotmail.com included.
+func TestHotmailControl_FollowsControlEveryAndTheRestsOfTheSettings(t *testing.T) {
+	settings := evMailSettings(true, true, 4)
+	settings.MicrosoftMailServer.ControlEvery, settings.MicrosoftMailServer.FirstRestHours = 10, 2
+	b := newEvBedBare(t, "UTC", settings)
+	require.NoError(t, b.repo.RecordCanary(b.ctx, evWS, b.clock.Now(), true))
+	first := b.upload("good", mailFile("mmsafe", "hotmail.com", 1, 3)...)
+	b.run(100, 20*time.Second, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State, "%s", b.log.text())
+	require.True(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
+	require.NotNil(t, b.hotmailGate().ChecksSince)
+	room := 10 - *b.hotmailGate().ChecksSince
+
+	b.setMadeUpHotmail("safe")
+	b.probe.mu.Lock()
+	b.probe.kind = func(asked string) string {
+		if strings.HasPrefix(asked, "mmrefused") {
+			return "mmsafe"
+		}
+		return ""
+	}
+	b.probe.mu.Unlock()
+	dead := refusedFile(1, 40)
+	res := b.upload("dead", dead...)
+	b.run(900, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+	gate := b.laneGate()
+	require.True(t, gate.Mail.Stopped, "the lane stopped\n%s", b.log.text())
+	assert.Equal(t, domain.EmailValidationMailStopHotmailAccepts, gate.Mail.StopReason)
+	assert.Equal(t, 2, gate.Mail.RestHours, "it rests the first rest in force, not 12")
+	require.NotNil(t, gate.Mail.RestUntil)
+	assert.WithinDuration(t, b.clock.Now().Add(2*time.Hour), *gate.Mail.RestUntil, 5*time.Minute)
+	passed := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state IN ('passed', 'approved')`, res.JobID)
+	assert.Equal(t, room, passed, "exactly the checks the control was fresh for under control_every: 10 of the lane since it was asked")
+}
+
+// A start by hand takes the rests of the settings for the mail-server lane (second_try_hours 3), and the browser's own for the
+// browser lane (12), whoever asks: through the service, as an owner does.
+func TestMailRests_AStartByHandThroughTheServiceGivesEachLaneItsOwnRests(t *testing.T) {
+	t.Run("the mail-server lane", func(t *testing.T) {
+		b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.SecondTryHours = 3 })
+		silent := msSilent(1, 6)
+		res := b.upload("by hand", silent...)
+		b.untilMailStopped()
+		now := b.clock.Now()
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", domain.EmailValidationLaneMicrosoftMail))
+		for _, at := range retryTimes(b, res.JobID, silent) {
+			assert.Equal(t, now.Add(3*time.Hour).Unix(), at.Unix(), "brought forward to the second try of the settings")
+		}
+	})
+	t.Run("the browser lane keeps its own", func(t *testing.T) {
+		settings := evMailSettings(true, false, 4)
+		settings.MicrosoftMailServer.SecondTryHours = 3
+		b := newEvBed(t, "UTC", settings)
+		require.NoError(t, b.repo.RecordCanary(b.ctx, evWS, b.clock.Now(), true))
+		people := mailFile("msnoanswer", "live.com", 1, 6)
+		res := b.upload("browser", people...)
+		b.run(400, 31*time.Second, func() bool { return b.laneGate().WebStopped })
+		require.True(t, b.laneGate().WebStopped, "%s", b.log.text())
+		now := b.clock.Now()
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the browser answers again", domain.EmailValidationLaneWeb))
+		for _, at := range retryTimes(b, res.JobID, people) {
+			assert.Equal(t, now.Add(12*time.Hour).Unix(), at.Unix(), "the browser's second try is 12 hours, whatever the mail server's setting")
+		}
+	})
 }
