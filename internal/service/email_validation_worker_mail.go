@@ -303,17 +303,24 @@ func mailControlAddress() string {
 }
 
 // askMailControl asks Microsoft's mail server about a made-up address at outlook.com, to see that the special answer
-// still means something. It takes a slot like any check (the lane's pace key), is no row, and counts in no window and
-// no figure; it confirms nothing for the people who wait. The control is good, and fresh for the next 50 checks of the
+// still means something. It takes a slot like any check (the lane's pace key), is no row, and its answers count in no
+// window and no figure; it confirms nothing for the people who wait. The control is good, and fresh for the next 50 checks of the
 // lane, only on a real answer of the server about a mailbox: invalid, risky or safe. The special answer: from then on
 // that answer is read as unknown for everybody, until an owner switches special_answer_exists off and on again; it is
 // logged as an error without the address, and the status says so. An unknown with a refusal text (5.7., blocked, S3140,
 // S3150, RP-00, rate limit) rests the lane at once, as for a person, and is no good control. Every other unknown, a
-// timeout and a checker that is down: not good, still owed, asked again at the next slot. No slot: nothing was asked.
+// timeout and a checker that is down: not good, still owed, asked again at the next slot, and counted as one silent
+// check of the lane's window b (see mailControlSilent). No slot: nothing was asked.
 func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
 	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress())
-	if err != nil || state != mailAnswered {
+	if err != nil {
 		return err
+	}
+	switch state {
+	case mailNotAsked:
+		return nil
+	case mailNoAnswer:
+		return w.mailControlSilent(ctx, workspaceID, vc)
 	}
 	at := w.now()
 	switch {
@@ -325,12 +332,27 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		if marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText); marker != "" {
 			return w.stopMailLaneRefused(ctx, workspaceID, marker)
 		}
-		return nil // an unknown that says nothing about the made-up address: still owed
+		return w.mailControlSilent(ctx, workspaceID, vc) // an unknown that says nothing about the made-up address
 	case res.ProberTrouble != "":
-		return nil // the probe could not reach the server: no answer at all
+		return w.mailControlSilent(ctx, workspaceID, vc) // the probe could not reach the server
 	case res.Outcome == reacher.OutcomeInvalid || res.Outcome == reacher.OutcomeRisky || res.Outcome == reacher.OutcomeSafe:
 		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at)
 	}
+	return w.mailControlSilent(ctx, workspaceID, vc)
+}
+
+// mailControlSilent is a control check that got no answer about a mailbox (a timeout, a checker that is down, an unknown
+// that says nothing): it is not good and stays owed, and it counts as one silent check in the lane's window b (the
+// control is an address at outlook.com), so that a Microsoft that stays silent stops the lane and rests it like any
+// silent lane, instead of the control being asked at every slot for ever while nobody else is. Its answers count
+// nowhere: only this one, which is no answer, does.
+func (w *EmailValidationWorker) mailControlSilent(ctx context.Context, workspaceID string, vc *validationContext) error {
+	lane := domain.EmailValidationLaneMicrosoftMail
+	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowB, w.now(), false, false, vc.settings.StopLimitsOf(lane))
+	if err != nil {
+		return err
+	}
+	w.logLaneStopped(workspaceID, lane, res)
 	return nil
 }
 

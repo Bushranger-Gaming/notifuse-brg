@@ -1448,16 +1448,22 @@ func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID s
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a check of the Microsoft lane")
 		return domain.EmailValidationLaneCheckResult{}
 	}
-	if res.Stopped {
-		count, which := res.A, "the Microsoft domains besides outlook.com"
-		if res.StoppedBy == domain.EmailValidationLaneWindowB {
-			count, which = res.B, "outlook.com"
-		}
-		w.logger.WithField("workspace_id", workspaceID).WithField("lane", lane).Error(fmt.Sprintf(
-			"Email validation stopped the Microsoft lane: %d of the last %d checks of %s got no answer (more than %d); it rests %d hours and goes on by itself at %s",
-			count.Silent, count.Of, which, count.Max, res.RestHours, res.RestUntil.UTC().Format(time.RFC3339)))
-	}
+	w.logLaneStopped(workspaceID, lane, res)
 	return res
+}
+
+// logLaneStopped logs, as an error and without an address, that a check recorded for the lane stopped it.
+func (w *EmailValidationWorker) logLaneStopped(workspaceID, lane string, res domain.EmailValidationLaneCheckResult) {
+	if !res.Stopped {
+		return
+	}
+	count, which := res.A, "the Microsoft domains besides outlook.com"
+	if res.StoppedBy == domain.EmailValidationLaneWindowB {
+		count, which = res.B, "outlook.com"
+	}
+	w.logger.WithField("workspace_id", workspaceID).WithField("lane", lane).Error(fmt.Sprintf(
+		"Email validation stopped the Microsoft lane: %d of the last %d checks of %s got no answer (more than %d); it rests %d hours and goes on by itself at %s",
+		count.Silent, count.Of, which, count.Max, res.RestHours, res.RestUntil.UTC().Format(time.RFC3339)))
 }
 
 // noteNoAnswer records a probe attempt without an answer; the streak it answers is what asks

@@ -130,8 +130,9 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
 			res := b.upload("none", "mmspecial1@outlook.com", "mmspecial2@outlook.com")
-			b.run(40, 20*time.Second, nil)
+			b.run(8, 20*time.Second, nil) // fewer than 16 checks without an answer: the lane has not stopped yet
 			gate := b.laneGate()
+			assert.False(t, gate.Mail.Stopped)
 			assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State, "not fresh")
 			assert.True(t, gate.MailControl.Wanted, "asked again at the next slot")
 			assert.Greater(t, len(madeUpAsks(b)), 3, "and again, and again")
@@ -190,6 +191,59 @@ func TestMailSpecial_AControlAnsweredWith421IsStillOwed(t *testing.T) {
 	assert.True(t, gate.MailControl.Wanted, "still owed")
 	assert.Greater(t, len(madeUpAsks(b)), 1, "asked again at the next slot")
 	assert.Equal(t, domain.EmailValidationRowWaiting, b.detail(res.JobID, "mmspecial1@outlook.com").State)
+}
+
+// Only people at outlook.com wait and the made-up control never gets an answer: it is asked at every slot while it is owed
+// and nobody else is, so a silent Microsoft would never stop the lane and nobody would be asked again. A control check
+// without an answer counts as one silent check in the lane's window b: after 16 of them the lane stops and rests 12 hours
+// like any silent lane. Nobody loses a try or the place, and after the rest the control is owed again.
+func TestMailSpecial_AControlThatNeverAnswersStopsTheLaneAndRestsIt(t *testing.T) {
+	for _, mode := range []string{"timeout", "fault", "unknown", "421"} {
+		t.Run(mode, func(t *testing.T) {
+			b := specialBed(t)
+			b.setMadeUp(mode)
+			people := specialFile("mmspecial", 1, 3)
+			res := b.upload("never", people...)
+			b.run(400, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+			gate := b.laneGate()
+			require.True(t, gate.Mail.Stopped, "%s", b.log.text())
+			assert.Equal(t, domain.EmailValidationLaneWindowB, gate.Mail.StoppedWindow, "the control is an address at outlook.com")
+			assert.Equal(t, 16, gate.Mail.StoppedSilent, "more than 15 of the window b")
+			assert.Equal(t, 16, gate.Mail.StoppedOf)
+			assert.Empty(t, gate.Mail.StopReason, "a count of silent checks")
+			assert.Equal(t, 12, gate.Mail.RestHours)
+			require.NotNil(t, gate.Mail.RestUntil)
+			assert.Equal(t, gate.Mail.StoppedAt.Add(12*time.Hour).Unix(), gate.Mail.RestUntil.Unix())
+			assert.Len(t, madeUpAsks(b), 16)
+			assert.Equal(t, 16, b.laneChecks(), "only the controls: nobody was asked")
+			assert.False(t, gate.WebStopped)
+			assert.Contains(t, b.log.text(), "stopped the Microsoft lane")
+			for _, email := range people {
+				d := b.detail(res.JobID, email)
+				assert.Equal(t, domain.EmailValidationRowWaiting, d.State, email)
+				assert.Zero(t, d.Attempts, "no try is lost: %s", email)
+				assert.Equal(t, domain.EmailValidationLaneMicrosoftMail, d.Lane, email)
+			}
+			assert.Zero(t, b.job(res.JobID).PassedSafe+b.job(res.JobID).Rejected+b.job(res.JobID).NotChecked)
+			b.countersAddUp(res.JobID)
+
+			// It rests: nothing is asked.
+			b.run(20, 20*time.Second, nil)
+			assert.Len(t, madeUpAsks(b), 16)
+			assert.True(t, b.laneGate().Mail.Stopped)
+
+			// After the rest it goes on and the control is owed again.
+			b.clock.t = *gate.Mail.RestUntil
+			b.run(1, 20*time.Second, nil)
+			after := b.laneGate()
+			assert.False(t, after.Mail.Stopped)
+			assert.True(t, after.MailControl.Wanted, "still owed")
+			assert.Len(t, madeUpAsks(b), 17, "asked again")
+			for _, email := range people {
+				assert.Zero(t, b.detail(res.JobID, email).Attempts, "no try is lost: %s", email)
+			}
+		})
+	}
 }
 
 // A control that gets the special answer: from then on nobody passes by it. It is logged as an error without the
