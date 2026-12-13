@@ -8,6 +8,7 @@ import { forwardRef, useImperativeHandle } from "react";
 
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
+  licence: "active" as "active" | "none" | null,
   access: { canRead: true, isRoot: false, loading: false },
   refresh: vi.fn(),
   exportAs: vi.fn().mockResolvedValue(undefined),
@@ -27,6 +28,12 @@ vi.mock("../contexts/AuthContext", () => ({
   useAuth: () => ({
     user: { id: "u1", email: "ann@example.com" },
     workspaces: [{ id: "ws1", settings: { timezone: "UTC" } }],
+  }),
+}));
+vi.mock("../hooks/useLicense", () => ({
+  useLicense: () => ({
+    entitlements: state.licence === null ? null : { state: state.licence },
+    has: () => state.licence === null || state.licence === "active",
   }),
 }));
 vi.mock("../hooks/useAuditLogAccess", () => ({
@@ -70,6 +77,7 @@ const renderPage = () =>
 
 describe("LogsPage audit tab", () => {
   beforeEach(() => {
+    state.licence = "active";
     state.access = { canRead: true, isRoot: false, loading: false };
     state.navigate.mockClear();
     state.refresh.mockClear();
@@ -79,6 +87,19 @@ describe("LogsPage audit tab", () => {
   it("offers the Audit tab only to those who may read the log", () => {
     renderPage();
     expect(screen.getByText("Audit logs")).toBeInTheDocument();
+  });
+
+  it("lists the Audit tab while the licence is not known: not told is never unlicensed", () => {
+    state.licence = null;
+    renderPage();
+    expect(screen.getByText("Audit logs")).toBeInTheDocument();
+  });
+
+  it("does not list the Audit tab without a licence: nothing is recorded", () => {
+    state.licence = "none";
+    renderPage();
+    expect(screen.queryByText("Audit logs")).not.toBeInTheDocument();
+    expect(screen.queryByText(/audit/i)).not.toBeInTheDocument();
   });
 
   it("hides the Audit tab without the grant", () => {

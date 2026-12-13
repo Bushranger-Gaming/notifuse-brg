@@ -139,3 +139,27 @@ describe('CreateListDrawer category and tags', () => {
     expect(payload.tags).toEqual([])
   })
 })
+
+describe('CreateListDrawer and the id', () => {
+  it('asks for a name only, and makes the id itself', async () => {
+    vi.clearAllMocks()
+    ;(listsApi.create as Mock).mockResolvedValue({ list: {} })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AntApp>
+          <CreateListDrawer workspaceId="ws1" />
+        </AntApp>
+      </QueryClientProvider>
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Create List/i }))
+    expect(screen.queryByText('List ID')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByPlaceholderText('Enter list name'), 'VIP members')
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(listsApi.create).toHaveBeenCalledTimes(1))
+    expect((listsApi.create as Mock).mock.calls[0][0]).toMatchObject({
+      name: 'VIP members',
+      id: expect.stringMatching(/^vipmembers[a-z0-9]{6}$/)
+    })
+  })
+})

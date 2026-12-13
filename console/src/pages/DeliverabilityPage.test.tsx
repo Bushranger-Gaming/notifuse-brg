@@ -62,6 +62,7 @@ vi.mock('../services/api/workspace', () => ({
 }))
 
 vi.mock('../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [{ id: 'ws-1', settings: { timezone: 'Australia/Brisbane' } }] }),
   useWorkspacePermissions: () => ({
     permissions: { lists: { read: true, write: true }, contacts: { read: true, write: true } },
     loading: false
@@ -124,6 +125,33 @@ describe('DeliverabilityPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('asks for the days of the workspace, not of UTC or of this computer', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-12T15:30:00Z'), toFake: ['Date'] })
+    try {
+      render(<DeliverabilityPage />, { wrapper: Wrapper })
+      // 15:30 UTC on the 12th is 01:30 on the 13th in Brisbane
+      await waitFor(() => expect(getDailyStats).toHaveBeenCalledWith('ws-1', '2026-12-07', '2026-12-13', 'Australia/Brisbane'))
+      expect(getTopBounceReasons).toHaveBeenCalledWith('ws-1', '2026-12-07', '2026-12-13', 'Australia/Brisbane', 10)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says "Not reported", not zero, for a day nothing came back about', async () => {
+    const day = { delivered: 0, bounce_hard: 0, bounce_soft: 0, complaint: 0 }
+    vi.mocked(getDailyStats).mockResolvedValue({
+      days: [
+        { date: '2026-12-11', sent: 500, ...day },
+        { date: '2026-12-12', sent: 500, ...day, delivered: 498 }
+      ]
+    } as never)
+    render(<DeliverabilityPage />, { wrapper: Wrapper })
+    const row = (await screen.findByText('2026-12-11')).closest('tr') as HTMLElement
+    expect(within(row).getAllByText('Not reported')).toHaveLength(4)
+    const other = screen.getByText('2026-12-12').closest('tr') as HTMLElement
+    expect(within(other).queryByText('Not reported')).not.toBeInTheDocument()
+  })
+
   // On this page an empty table is the good outcome: it says which, instead of "No data"
   it('says an empty period is empty, not "No data"', async () => {
     vi.mocked(getDailyStats).mockResolvedValue({ days: [] })
@@ -146,7 +174,7 @@ describe('DeliverabilityPage', () => {
       .getAllByRole('columnheader')
       .map((header) => header.textContent)
     expect(headers).toEqual([
-      'Date (UTC)',
+      'Date',
       'Sent',
       'Delivered',
       'Hard bounces',

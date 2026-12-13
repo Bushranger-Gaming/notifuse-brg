@@ -23,6 +23,8 @@ export interface MessageHistory {
   external_id?: string
   contact_email: string
   broadcast_id?: string
+  /** The flow that sent it; a message has a broadcast or a flow, or neither. */
+  automation_id?: string
   list_id?: string
   template_id: string
   template_version: number
@@ -60,6 +62,7 @@ export interface MessageListParams {
   channel?: string
   contact_email?: string
   broadcast_id?: string
+  automation_id?: string
   template_id?: string
   is_sent?: boolean
   is_delivered?: boolean
@@ -107,6 +110,7 @@ export function listMessages(
   if (params.channel) queryParams.append('channel', params.channel)
   if (params.contact_email) queryParams.append('contact_email', params.contact_email)
   if (params.broadcast_id) queryParams.append('broadcast_id', params.broadcast_id)
+  if (params.automation_id) queryParams.append('automation_id', params.automation_id)
   if (params.template_id) queryParams.append('template_id', params.template_id)
   if (params.is_sent !== undefined) queryParams.append('is_sent', String(params.is_sent))
   if (params.is_delivered !== undefined)

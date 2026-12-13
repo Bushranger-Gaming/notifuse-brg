@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { SettingsSidebar, SETTINGS_SECTIONS, SettingsSection } from './SettingsSidebar'
+import { LicenseContext } from '../../contexts/licenseState'
 import { DEFAULT_CONSOLE_SECTIONS, type ConsoleSections } from '../../lib/consoleSections'
 
 // Every optional section switched on, so the walk below still reaches all of them.
@@ -61,7 +62,11 @@ describe('SettingsSidebar', () => {
     expect(screen.queryByText('Audit logs')).not.toBeInTheDocument()
     unmount()
 
-    render(<SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={true} isRoot={false} consoleSections={ALL_SECTIONS} />)
+    render(
+      <LicenseContext.Provider value={{ entitlements: { state: 'active', features: ['audit_logs'] }, loading: false } as never}>
+        <SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={true} isRoot={false} consoleSections={ALL_SECTIONS} />
+      </LicenseContext.Provider>
+    )
     fireEvent.click(screen.getByText('Audit logs'))
     expect(onSectionChange).toHaveBeenCalledWith('audit-logs')
   })
@@ -105,9 +110,9 @@ describe('SettingsSidebar', () => {
       expect(labels).not.toContain('Blog')
       expect(labels).not.toContain('Web Analytics')
       expect(labels).not.toContain('SMTP Bridge')
-      // The sections a casino CRM does use, the licence and the danger zone are all still there.
+      // The sections a casino CRM does use and the danger zone are all still there.
       expect(labels).toEqual(
-        expect.arrayContaining(['Team', 'Integrations', 'Sending rules', 'Webhooks', 'Custom Fields', 'General', 'Audit logs', 'Licence', 'Danger Zone'])
+        expect.arrayContaining(['Team', 'Integrations', 'Sending rules', 'Webhooks', 'Custom Fields', 'General', 'Danger Zone'])
       )
     })
 
@@ -129,6 +134,33 @@ describe('SettingsSidebar', () => {
       expect(SETTINGS_SECTIONS).toEqual(
         expect.arrayContaining(['blog', 'web-analytics', 'smtp-bridge'])
       )
+    })
+  })
+
+  describe('what is of no use without a licence', () => {
+    const labelsWith = (state: 'none' | 'active' | 'expired', activeSection: SettingsSection = 'team') => {
+      const entitlements = { state, features: state === 'active' ? ['audit_logs'] : [] }
+      render(
+        <LicenseContext.Provider value={{ entitlements, loading: false } as never}>
+          <SettingsSidebar activeSection={activeSection} onSectionChange={vi.fn()} isOwner isRoot consoleSections={ALL_SECTIONS} />
+        </LicenseContext.Provider>
+      )
+      return screen.getAllByRole('menuitem').map((item) => item.textContent)
+    }
+
+    it('is not listed on a deployment that has none', () => {
+      const labels = labelsWith('none')
+      expect(labels).not.toContain('Audit logs')
+      expect(labels).not.toContain('Licence')
+    })
+
+    it('is listed on a licensed one, and an expired licence still shows', () => {
+      expect(labelsWith('active')).toEqual(expect.arrayContaining(['Audit logs', 'Licence']))
+      expect(labelsWith('expired')).toContain('Licence')
+    })
+
+    it('shows in the menu while its address is open', () => {
+      expect(labelsWith('none', 'licence')).toContain('Licence')
     })
   })
 })

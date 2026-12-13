@@ -177,7 +177,7 @@ func TestDeliverabilityRepository_DailyStats(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"day", "sent", "delivered", "bounce_hard", "bounce_soft", "complaint"}).
 		AddRow("2026-12-07", 100, 90, 5, 3, 2)
 	mock.ExpectQuery(`WITH days AS`).
-		WithArgs(from, to).
+		WithArgs(from, to.AddDate(0, 0, 1), "UTC").
 		WillReturnRows(rows)
 
 	days, err := repo.DailyStats(ctx, ws, domain.DeliverabilityStatsParams{From: from, To: to})
@@ -205,9 +205,9 @@ func dailyStatsSQL(t *testing.T, from, to time.Time) (query string, args []inter
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
 	mock.ExpectQuery("daily").
-		WithArgs(from, to).
+		WithArgs(from, to.AddDate(0, 0, 1), "UTC").
 		WillReturnRows(sqlmock.NewRows([]string{"day", "sent", "delivered", "bounce_hard", "bounce_soft", "complaint"}))
-	args = []interface{}{from, to}
+	args = []interface{}{from, to.AddDate(0, 0, 1), "UTC"}
 
 	_, err = NewDeliverabilityRepository(mockWorkspaceRepo).
 		DailyStats(context.Background(), "ws-1", domain.DeliverabilityStatsParams{From: from, To: to})
@@ -243,15 +243,15 @@ func TestDeliverabilityRepository_DailyStatsQueryShape(t *testing.T) {
 		assert.NotContains(t, query, "(sent_at AT TIME ZONE 'UTC')::date <=")
 		assert.NotContains(t, query, "(mh.sent_at AT TIME ZONE 'UTC')::date >=")
 		assert.Equal(t, 1, strings.Count(query,
-			"sent_at >= ($1::date)::timestamp AT TIME ZONE 'UTC' AND sent_at < ($2::date + 1)::timestamp AT TIME ZONE 'UTC'"),
+			"sent_at >= $1 AND sent_at < $2"),
 			"the message_history scan")
 		assert.Equal(t, 1, strings.Count(query,
-			"mh.sent_at >= ($1::date)::timestamp AT TIME ZONE 'UTC' AND mh.sent_at < ($2::date + 1)::timestamp AT TIME ZONE 'UTC'"),
+			"mh.sent_at >= $1 AND mh.sent_at < $2"),
 			"the soft-bounce join")
 	})
 
 	t.Run("does not join every bounce event ever stored", func(t *testing.T) {
-		assert.Contains(t, query, "e.timestamp >= ($1::date)::timestamp AT TIME ZONE 'UTC'")
+		assert.Contains(t, query, "e.timestamp >= $1")
 	})
 
 	t.Run("reads no event later than 72 hours after the range ends", func(t *testing.T) {
@@ -259,8 +259,26 @@ func TestDeliverabilityRepository_DailyStatsQueryShape(t *testing.T) {
 		// events are matched in), so what a later event could add is nothing;
 		// without this bound the scan reaches every bounce stored after the range.
 		assert.Equal(t, 1, strings.Count(query,
-			"e.timestamp < (($2::date + 1)::timestamp AT TIME ZONE 'UTC') + interval '72 hours'"))
+			"e.timestamp < $2::timestamptz + interval '72 hours'"))
 	})
+}
+
+// The same dates on another calendar are other instants: a day in Brisbane starts at 14:00 UTC the day before.
+func TestDeliverabilityStatsParams_BoundsFollowTheZone(t *testing.T) {
+	day := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	for zone, want := range map[string][2]string{
+		"":                   {"2026-12-07T00:00:00Z", "2026-12-08T00:00:00Z"},
+		"Australia/Brisbane": {"2026-12-06T14:00:00Z", "2026-12-07T14:00:00Z"},
+		"no/zone":            {"2026-12-07T00:00:00Z", "2026-12-08T00:00:00Z"},
+	} {
+		from, to := domain.DeliverabilityStatsParams{From: day, To: day, Timezone: zone}.Bounds()
+		assert.Equal(t, want[0], from.UTC().Format(time.RFC3339), zone)
+		assert.Equal(t, want[1], to.UTC().Format(time.RFC3339), zone)
+	}
+	// The day the clocks go forward has 23 hours.
+	spring := time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)
+	from, to := domain.DeliverabilityStatsParams{From: spring, To: spring, Timezone: "America/New_York"}.Bounds()
+	assert.Equal(t, 23*time.Hour, to.Sub(from))
 }
 
 func TestDeliverabilityRepository_TopBounceReasons(t *testing.T) {
