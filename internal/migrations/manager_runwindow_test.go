@@ -97,6 +97,7 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 		sentinel := errors.New("cannot set local")
 		expectWorkspaceHoldsTables(wsMock, true)
 		wsMock.ExpectBegin()
+		wsMock.ExpectExec("SET LOCAL lock_timeout").WillReturnResult(sqlmock.NewResult(0, 0))
 		wsMock.ExpectExec("ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS sender_domain").WillReturnError(sentinel)
 		wsMock.ExpectRollback()
 		mock.ExpectRollback() // the migration lock
