@@ -126,7 +126,7 @@ export function AutomationStatsDrawer({
   // Feedback availability comes from the data only: a step can send through any
   // integration, so the workspace's default provider says nothing about it. When any
   // message in scope has delivery feedback (delivered, bounced or complained), all three
-  // show as numbers (a 0 is then a real 0); with none at all they show "-". Per step
+  // show as numbers (a 0 is then a real 0); with none at all they read "Not reported". Per step
   // the same rule on that step's own messages.
   const hasFeedback = (s: { total_delivered: number; total_bounced: number; total_complained: number }) =>
     s.total_delivered + s.total_bounced + s.total_complained > 0
@@ -181,9 +181,6 @@ export function AutomationStatsDrawer({
               </Text>
             </Tooltip>
           )}
-          <Text type="secondary" className="text-xs">
-            {record.template_id}
-          </Text>
         </div>
       )
     },
@@ -229,13 +226,13 @@ export function AutomationStatsDrawer({
       title: t`Bounced`,
       dataIndex: ['stats', 'total_bounced'],
       key: 'bounced',
-      width: 80,
+      width: 110,
       align: 'right',
       render: (value: number, record: AutomationStepStats) =>
         stepFeedbackAvailable(record) ? (
           <Count value={value} />
         ) : (
-          <span className="text-gray-500">{NO_DATA}</span>
+          <span className="text-gray-500">{record.stats?.total_sent > 0 ? t`Not reported` : NO_DATA}</span>
         )
     },
     {

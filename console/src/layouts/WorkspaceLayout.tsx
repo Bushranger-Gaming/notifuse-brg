@@ -263,6 +263,7 @@ export function WorkspaceLayout() {
   // member can reach none of it, instead of showing an empty expandable row.
   // Children carry no icons, matching the Web Analytics submenu.
   const contentChildren: MenuItem[] = []
+  const filesAreSetUp = Boolean(currentWorkspace?.settings?.file_manager?.bucket)
   if (hasAccess('templates')) {
     contentChildren.push({
       key: 'templates',
@@ -284,7 +285,9 @@ export function WorkspaceLayout() {
         )
       })
     }
-    contentChildren.push({
+    // Until a storage is set up the page has nothing to show. The picture picker of the email editor sets one up, and the
+    // page's address still opens it.
+    if (filesAreSetUp) contentChildren.push({
       key: 'file-manager',
       label: (
         <Link to="/console/workspace/$workspaceId/file-manager" params={{ workspaceId }}>

@@ -11,6 +11,7 @@ import { AuditLogActions } from "../components/logs/AuditLogActions";
 import type { AuditLogTableHandle } from "../components/settings/audit_logs/AuditLogTable";
 import { useAuditLogAccess } from "../hooks/useAuditLogAccess";
 import { useWorkspaceTimezone } from "../hooks/useWorkspaceTimezone";
+import { useLicense } from "../hooks/useLicense";
 
 const { Text } = Typography;
 
@@ -25,6 +26,11 @@ export function LogsPage() {
   const [activeTab, setActiveTab] = useState<string>(search.tab || "messages");
   const auditTable = useRef<AuditLogTableHandle>(null);
   const auditAccess = useAuditLogAccess(workspaceId);
+  // Without a licence nothing is recorded, so the tab is not listed; a link to it still opens it.
+  const { has } = useLicense();
+  const showsAudit =
+    auditAccess.canRead &&
+    (has("audit_logs") || search.tab === "audit");
 
   if (!workspaceId) {
     return <div>{t`Loading...`}</div>;
@@ -69,7 +75,7 @@ export function LogsPage() {
       label: t`Outgoing Webhooks`,
       children: <OutgoingWebhooksTab workspaceId={workspaceId} />,
     },
-    ...(auditAccess.canRead
+    ...(showsAudit
       ? [
           {
             key: "audit",
@@ -91,7 +97,7 @@ export function LogsPage() {
     <div className="p-6">
       <div className="mb-6">
         <div className="text-2xl font-medium">{t`Logs`}</div>
-        <Text type="secondary">{t`Monitor message delivery status, webhook events and the audit trail`}</Text>
+        <Text type="secondary">{t`What happened to each email, and the messages between the CRM and the sending services`}</Text>
       </div>
 
       <Tabs
@@ -99,7 +105,7 @@ export function LogsPage() {
         onChange={handleTabChange}
         items={items}
         tabBarExtraContent={
-          activeTab === "audit" && auditAccess.canRead ? (
+          activeTab === "audit" && showsAudit ? (
             <AuditLogActions
               onRefresh={() => auditTable.current?.refresh()}
               onExport={async (format) => {

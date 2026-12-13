@@ -264,50 +264,6 @@ describe('CreateTemplateDrawer template ID and editor mode', () => {
     vi.clearAllMocks()
   })
 
-  async function typeTemplateId(id: string) {
-    renderDrawer(<CreateTemplateDrawer workspace={workspace} />)
-    await userEvent.click(screen.getByRole('button', { name: /Create Template/i }))
-    await userEvent.type(screen.getByPlaceholderText('i.e: welcome-email'), id)
-  }
-
-  // A deleted template keeps its id (sent messages render from it) and no list shows it,
-  // so "already exists" alone leaves the author hunting for a template they deleted.
-  it('says an id belongs to a deleted template', async () => {
-    ;(templatesApi.get as Mock).mockResolvedValue({
-      template: { ...makeTemplate(2), deleted_at: '2026-09-27T13:00:00Z' }
-    })
-
-    await typeTemplateId('tmpl1')
-
-    expect(
-      await screen.findByText("This ID belongs to a deleted template and can't be reused")
-    ).toBeInTheDocument()
-    expect(screen.queryByText('Template ID already exists')).not.toBeInTheDocument()
-  })
-
-  it('keeps the plain message for an id taken by a live template', async () => {
-    ;(templatesApi.get as Mock).mockResolvedValue({ template: makeTemplate(2) })
-
-    await typeTemplateId('tmpl1')
-
-    expect(await screen.findByText('Template ID already exists')).toBeInTheDocument()
-    expect(
-      screen.queryByText("This ID belongs to a deleted template and can't be reused")
-    ).not.toBeInTheDocument()
-  })
-
-  it('accepts an id the server does not know', async () => {
-    ;(templatesApi.get as Mock).mockRejectedValue(new Error('Template not found'))
-
-    await typeTemplateId('fresh-id')
-
-    await waitFor(() => expect(templatesApi.get).toHaveBeenCalled())
-    expect(screen.queryByText('Template ID already exists')).not.toBeInTheDocument()
-    expect(
-      screen.queryByText("This ID belongs to a deleted template and can't be reused")
-    ).not.toBeInTheDocument()
-  })
-
   // The mode is locked once saved; the field's help says so, and how to switch anyway.
   it('explains in the editor mode help that the mode is permanent', async () => {
     renderDrawer(<CreateTemplateDrawer workspace={workspace} />)
@@ -328,45 +284,49 @@ describe('CreateTemplateDrawer template ID and editor mode', () => {
 describe('CreateTemplateDrawer name and ID length', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    // Every ID is free, so the uniqueness check never gets in the way.
-    ;(templatesApi.get as Mock).mockRejectedValue(new Error('Template not found'))
   })
 
-  const idInput = () => screen.getByPlaceholderText('i.e: welcome-email') as HTMLInputElement
   const nameInput = () => screen.getByPlaceholderText('i.e: Welcome Email') as HTMLInputElement
+  const save = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  }
+  const createdIds = () => (templatesApi.create as Mock).mock.calls.map(([request]) => request.id)
 
-  it('limits the name to 255 characters and the ID to 32', async () => {
+  it('asks for no id', async () => {
     renderDrawer(<CreateTemplateDrawer workspace={workspace} />)
     await userEvent.click(screen.getByRole('button', { name: /Create Template/i }))
 
     expect(nameInput()).toHaveAttribute('maxlength', '255')
-    expect(idInput()).toHaveAttribute('maxlength', '32')
+    expect(screen.queryByText(/Template ID/)).not.toBeInTheDocument()
   })
 
-  it('cuts the ID filled in from a long name to 32 characters, without a trailing hyphen', async () => {
-    renderDrawer(<CreateTemplateDrawer workspace={workspace} />)
-    await userEvent.click(screen.getByRole('button', { name: /Create Template/i }))
-
-    // kebab-cased, its first 32 characters end on a hyphen
-    await userEvent.type(nameInput(), 'Welcome email for new customers in France')
-
-    expect(idInput().value).toBe('welcome-email-for-new-customers')
-  })
-
-  it('keeps the -copy suffix within 32 characters when duplicating a long-named template', async () => {
-    const source = { ...makeTemplate(1), name: 'Welcome email for new customers in France' }
-    renderDrawer(<CreateTemplateDrawer workspace={workspace} fromTemplate={source} />)
+  it.each([
+    // kebab-cased and cut to 32 characters, with the suffix inside the limit
+    ['Welcome email for new customers in France', 'welcome-email-for-new-custo-copy'],
+    ['!!!', 'copy'],
+    ['ยินดีต้อนรับ', 'copy']
+  ])('saves the copy of %s under an id made from its name', async (name, id) => {
+    ;(templatesApi.create as Mock).mockResolvedValue({ template: makeTemplate(1) })
+    renderDrawer(<CreateTemplateDrawer workspace={workspace} fromTemplate={{ ...makeTemplate(1), name }} />)
     await userEvent.click(screen.getByRole('button', { name: /Clone Template/i }))
+    await save()
 
-    expect(idInput().value).toBe('welcome-email-for-new-custo-copy')
+    await waitFor(() => expect(createdIds()).toEqual([id]))
   })
 
-  it('gives the ID "copy" to the duplicate of a template whose name has no letters or digits', async () => {
-    const source = { ...makeTemplate(1), name: '!!!' }
-    renderDrawer(<CreateTemplateDrawer workspace={workspace} fromTemplate={source} />)
+  // A deleted template keeps its id and no list shows it: nobody is sent to hunt for a free one.
+  it('counts on when the id is taken, also by a deleted template', async () => {
+    const { ApiError } = await import('../../services/api/errors')
+    ;(templatesApi.create as Mock)
+      .mockRejectedValueOnce(new ApiError('Template id already exists', 400))
+      .mockRejectedValueOnce(new ApiError('Template id belongs to a deleted template and cannot be reused', 400))
+      .mockResolvedValue({ template: makeTemplate(1) })
+    renderDrawer(<CreateTemplateDrawer workspace={workspace} fromTemplate={makeTemplate(1)} />)
     await userEvent.click(screen.getByRole('button', { name: /Clone Template/i }))
+    await save()
 
-    expect(idInput().value).toBe('copy')
+    await waitFor(() => expect(createdIds()).toEqual(['welcome-copy', 'welcome-copy-2', 'welcome-copy-3']))
   })
 
   it('does not save a duplicate whose name, with " copy" added, exceeds 255 characters', async () => {
