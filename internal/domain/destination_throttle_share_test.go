@@ -29,6 +29,15 @@ func TestShareLimits_RoundTheWayTheThrottleDoes(t *testing.T) {
 		})
 	}
 	assert.Equal(t, 0, ShareWindowLimit(0, 40), "no limit to take a share of")
+
+	// A share that comes from a ratio (the integration's 7 of 100 and 29 of 100) is a float a hair off
+	// the whole percent: it must not move a limit by one.
+	seven, twentyNine := 0.07, 0.29
+	above, below := seven*100, twentyNine*100
+	assert.Greater(t, above, 7.0)
+	assert.Less(t, below, 29.0)
+	assert.Equal(t, 7, ShareWindowLimit(100, above), "7.000000000000001 does not round up to 8")
+	assert.Equal(t, 29, ShareDayLimit(100, below), "28.999999999999996 does not round down to 28")
 }
 
 func TestThrottleSettings_GroupRatio(t *testing.T) {

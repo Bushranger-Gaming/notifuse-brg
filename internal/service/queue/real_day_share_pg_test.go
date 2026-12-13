@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -228,6 +229,7 @@ func (d *realDay) withPrefix(prefix string) int {
 }
 
 var microsoftShare40 = map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 40}
+var microsoftShare25 = map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 25}
 
 // A warming domain with Microsoft at 40% and more Microsoft mail waiting, queued first, than fits:
 // at most floor(40% of 480) go to Microsoft in the 24 hours, never more than ceil(40% of 5) in a
@@ -277,7 +279,7 @@ func TestARealDay_ProviderShare_ASecondWarmingDomainWithItsMicrosoftFree(t *test
 // told what was sent by message_history, by destination group; it must not give Microsoft a
 // second share of the day.
 func TestARealDay_ProviderShare_ARestartInTheMiddleOfTheDay(t *testing.T) {
-	d := newShareDay(t, shareDayOptions{integrations: 1, shares: microsoftShare40})
+	d := newShareDay(t, shareDayOptions{integrations: 1, shares: microsoftShare25})
 	d.queueShare("m", "warm.example.com", "intg-1", 600, true, 2*time.Hour)
 	d.queueShare("o", "warm.example.com", "intg-1", 600, false, time.Hour)
 
@@ -288,8 +290,8 @@ func TestARealDay_ProviderShare_ARestartInTheMiddleOfTheDay(t *testing.T) {
 	d.runSteps(aDay / 2)
 
 	microsoft, others := d.counts()
-	assert.Equal(t, 192, microsoft, "one share of the day across both processes")
-	assert.Equal(t, 288, others)
+	assert.Equal(t, 120, microsoft, "one share of the day across both processes: floor(25% of 480), reached after the restart")
+	assert.Equal(t, 360, others)
 	assert.LessOrEqual(t, mostWithin(d.sentTimes(isMicrosoftAddress), 15*time.Minute), 2, "also across the restart")
 }
 
@@ -391,4 +393,78 @@ func TestARealDay_ProviderShare_ADomainThatIsNotWarmingBehavesAsBefore(t *testin
 	assert.Equal(t, 288, microsoft, "the integration's 3 of 5 in a quarter of an hour, not the share's 0")
 	assert.Equal(t, 192, others, "and the integration's 5 in all: the day's cap is 480 either way")
 	assert.LessOrEqual(t, mostWithin(d.sentTimes(isMicrosoftAddress), 15*time.Minute), 3)
+}
+
+// fetchRecorder is the queue the worker reads, noting every fetch of a lane and the full pairs it was
+// given.
+type fetchRecorder struct {
+	domain.EmailQueueRepository
+	mu      sync.Mutex
+	fetches int
+	pairs   [][]domain.FullClassPair
+}
+
+func (r *fetchRecorder) note(pairs []domain.FullClassPair) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fetches++
+	r.pairs = append(r.pairs, pairs)
+}
+
+func (r *fetchRecorder) reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fetches, r.pairs = 0, nil
+}
+
+func (r *fetchRecorder) FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID, integrationID string, limit int,
+	groups []domain.DestinationGroup, domains []string, pairs []domain.FullClassPair, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+	r.note(pairs)
+	return r.EmailQueueRepository.FetchPendingForIntegrationWithNightPause(ctx, workspaceID, integrationID, limit, groups, domains, pairs, night)
+}
+
+func (r *fetchRecorder) FetchPendingForIntegrationExcludingSenderDomains(ctx context.Context, workspaceID, integrationID string, limit int,
+	groups []domain.DestinationGroup, domains []string) ([]*domain.EmailQueueEntry, error) {
+	r.note(nil)
+	return r.EmailQueueRepository.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspaceID, integrationID, limit, groups, domains)
+}
+
+func (r *fetchRecorder) FetchPendingForIntegrationExcludingGroups(ctx context.Context, workspaceID, integrationID string, limit int,
+	groups []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
+	r.note(nil)
+	return r.EmailQueueRepository.FetchPendingForIntegrationExcludingGroups(ctx, workspaceID, integrationID, limit, groups)
+}
+
+// A full pair leaves the fetch as a pair, at both moments: when the round is still going (the pair
+// fills while its rows are sent, and the fetch that follows in the same round leaves it out), and at
+// the start of the next round, whose first fetch already leaves it out, so that the oldest rows of
+// the pair do not fill the batch.
+func TestARealDay_ProviderShare_AFullPairLeavesTheFetchAsAPair(t *testing.T) {
+	d := newShareDay(t, shareDayOptions{integrations: 1, shares: microsoftShare40})
+	recorder := &fetchRecorder{EmailQueueRepository: d.queue}
+	d.queue = recorder
+	d.startWorker(200)
+	d.queueShare("m", "warm.example.com", "intg-1", 600, true, 2*time.Hour)
+	d.queueShare("o", "warm.example.com", "intg-1", 10, false, time.Hour)
+
+	// The first round: 600 Microsoft rows fill the first fetch of 200, two of them go and the pair is
+	// full; the fetch that follows leaves the pair out, and the domain's other three places go to
+	// the others in the same round.
+	d.worker.RunRound(d.workspace)
+	microsoft, others := d.counts()
+	assert.Equal(t, 2, microsoft, "the share's 2 in a quarter of an hour")
+	assert.Equal(t, 3, others, "the others of the same round, in the places the pair leaves")
+	require.Greater(t, recorder.fetches, 1)
+	last := recorder.pairs[len(recorder.pairs)-1]
+	assert.Equal(t, []domain.FullClassPair{{Domain: "warm.example.com", Class: domain.ShareClassOf(domain.DestinationGroupMicrosoft)}}, last,
+		"the pair, and only the pair, was left out of the fetch that followed")
+
+	// The next round, in the same quarter of an hour, with more others waiting: its one fetch
+	// leaves the pair out from the start.
+	d.queueShare("p", "warm.example.com", "intg-1", 10, false, time.Hour)
+	recorder.reset()
+	d.worker.RunRound(d.workspace)
+	assert.Equal(t, 1, recorder.fetches, "the first fetch of the round leaves the full pair out, so no second one is needed")
+	require.Len(t, recorder.pairs, 1)
+	assert.Equal(t, []domain.FullClassPair{{Domain: "warm.example.com", Class: domain.ShareClassOf(domain.DestinationGroupMicrosoft)}}, recorder.pairs[0])
 }
