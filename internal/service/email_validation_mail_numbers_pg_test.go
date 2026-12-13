@@ -660,7 +660,7 @@ func TestMailAskAgain_AChangeActsOnTheNextConfirmationAndThoseWhoWaitKeepTheirTi
 	}
 }
 
-// The control at hotmail.com is fresh for control_every checks too (10 here, not 50), and the lane that two made-up addresses
+// The control at hotmail.com is fresh for control_every checks too (10 here, not 50), and the lane that three made-up addresses
 // there stopped rests first_rest_hours (2 here, not 12): every stop takes the rests in force, the control at hotmail.com included.
 func TestHotmailControl_FollowsControlEveryAndTheRestsOfTheSettings(t *testing.T) {
 	settings := evMailSettings(true, true, 4)

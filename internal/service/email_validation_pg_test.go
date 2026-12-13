@@ -226,6 +226,8 @@ type evProbe struct {
 	// text), "blocked" (unknown, a 5.7.1 refusal text), "421" (unknown, a plain 421), "timeout" (cut by Cloudflare) or
 	// "fault" (HTTP 500).
 	madeUp string
+	// madeUpSeq, while it is not empty, is the answers of the next made-up controls at outlook.com, one each, before madeUp holds again.
+	madeUpSeq []string
 	// madeUpHotmail is the same for the made-up control at hotmail.com (20 random letters and digits at hotmail.com): "refused" by
 	// default; "safe" and "risky" are the answers of a Microsoft that accepts every address.
 	madeUpHotmail string
@@ -369,7 +371,9 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		madeUp := ""
 		if evMadeUp(body.To) {
 			p.mu.Lock()
-			if madeUp = p.madeUp; madeUp == "" {
+			if len(p.madeUpSeq) > 0 {
+				madeUp, p.madeUpSeq = p.madeUpSeq[0], p.madeUpSeq[1:]
+			} else if madeUp = p.madeUp; madeUp == "" {
 				madeUp = "refused"
 			}
 			p.mu.Unlock()

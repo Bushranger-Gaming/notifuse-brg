@@ -1049,15 +1049,14 @@ type EmailValidationSpecialAnswer struct {
 
 // The words the status gives for a distrusted special answer (EmailValidationSpecialAnswer.Text).
 const (
-	EmailValidationSpecialAnswerTextDistrusted     = "The made-up control got Microsoft's special answer, so that answer says nothing about a mailbox. An owner switches special_answer_exists off and on again to read it again."
-	EmailValidationSpecialAnswerTextDistrustedSafe = "The made-up control got a safe answer: Microsoft's mail server accepts every address, so its special answer says nothing about a mailbox. An owner switches special_answer_exists off and on again to read it again."
+	EmailValidationSpecialAnswerTextDistrusted = "The made-up control got Microsoft's special answer, so that answer says nothing about a mailbox. An owner switches special_answer_exists off and on again to read it again."
 )
 
 // The words the status gives for a special answer that is read as unknown because its control stays bad after a rest, and for
 // the "safe" answers at hotmail.com, hotmail.fr and hotmail.nl that are read as accepts-all for the same reason.
 const (
 	EmailValidationSpecialAnswerTextUnconfirmed = "The made-up control at outlook.com got no good answer again after the lane's rest, so Microsoft's special answer is read as an unknown, as when special_answer_exists is off: the person's try is used and the group's unknown policy ends it. The control is asked again when this has run out (50 checks of the lane or 12 hours); a good one ends it at once, and so does a pause or a start by hand."
-	EmailValidationHotmailTextUnconfirmed       = "A made-up address at hotmail.com was taken again twice in a row after the lane's rest, so Microsoft accepts every address there: a safe at hotmail.com, hotmail.fr or hotmail.nl is read as at any server that accepts every address (passed as risky, accepts_all). It confirms nobody's refusal, starts no count over and proves nothing. The control is asked again when this has run out (50 checks of the lane or 12 hours); a good one ends it at once, and so does a pause or a start by hand."
+	EmailValidationHotmailTextUnconfirmed       = "A made-up address at hotmail.com was taken again three times in a row after the lane's rest, so Microsoft accepts every address there: a safe at hotmail.com, hotmail.fr or hotmail.nl is read as at any server that accepts every address (passed as risky, accepts_all). It confirms nobody's refusal, starts no count over and proves nothing. The control is asked again when this has run out (50 checks of the lane or 12 hours); a good one ends it at once, and so does a pause or a start by hand."
 )
 
 // EmailValidationHotmailAnswer is how the "safe" answers at hotmail.com, hotmail.fr and hotmail.nl are read when their made-up control
@@ -1348,9 +1347,6 @@ const (
 	// EmailValidationControlDistrusted: the control got the special answer, so that answer says nothing
 	// about a mailbox until an owner switches special_answer_exists off and on again.
 	EmailValidationControlDistrusted = "distrusted"
-	// EmailValidationControlDistrustedSafe: the control got a plain "safe" answer, so Microsoft's server accepts every
-	// address for now and its special answer says nothing about a mailbox either: the same distrust, with its own words.
-	EmailValidationControlDistrustedSafe = "distrusted_safe"
 	// EmailValidationMailControlEvery is how many checks of the mail lane a good control stays fresh for.
 	EmailValidationMailControlEvery = 50
 	// EmailValidationMailControlMaxAge is how long a good control stays fresh whatever the number of checks: a lane that
@@ -1369,7 +1365,7 @@ type EmailValidationMailControl struct {
 	Wanted      bool
 	// Accepted is, for the control of hotmail.com only, how many made-up addresses in a row were not refused ("safe" or "risky").
 	Accepted int
-	// Rested says the lane rested for this control (two made-up addresses at hotmail.com in a row accepted, or the silent or
+	// Rested says the lane rested for this control (three made-up addresses at hotmail.com in a row accepted, or the silent or
 	// "risky" answers of the one at outlook.com that made the lane stop) and the control was not good since: when it fails
 	// again it does not stop the lane a second time, the answers that need it are read for what they are worth (Unreliable).
 	Rested bool
@@ -1402,7 +1398,7 @@ func (c EmailValidationMailControl) Fresh(settings *EmailValidationSettings, now
 // Distrusted says the special answer is not to be read: the control got it and an owner has not switched
 // the setting off and on since (settings' SpecialAnswerOnSince later than the distrust).
 func (c EmailValidationMailControl) Distrusted(settings *EmailValidationSettings) bool {
-	if c.State != EmailValidationControlDistrusted && c.State != EmailValidationControlDistrustedSafe {
+	if c.State != EmailValidationControlDistrusted {
 		return false
 	}
 	if on := settings.SpecialAnswerOnSince(); on != nil && c.Since != nil && on.After(*c.Since) {
@@ -1767,8 +1763,10 @@ const (
 	// emailValidationMailStopRefusalsTail is what follows the number in that text.
 	emailValidationMailStopRefusalsTail = " refusals in a row: Microsoft may be refusing us"
 	// EmailValidationHotmailAcceptedInARow: this many made-up addresses at hotmail.com in a row that were not refused ("safe" or
-	// "risky") stop the lane: Microsoft accepts every address, so its answers there say nothing.
-	EmailValidationHotmailAcceptedInARow = 2
+	// "risky") stop the lane: Microsoft accepts every address, so its answers there say nothing. Three, not two: a single
+	// accepted one happens for a made-up address (1 of 5 asked live on 13 December, 1 of 34 before), two in a row would meet one
+	// by chance now and then; three in a row is a Microsoft that keeps accepting.
+	EmailValidationHotmailAcceptedInARow = 3
 	// EmailValidationMailStopHotmailAccepts is what the status and the log say when that stopped the lane.
 	EmailValidationMailStopHotmailAccepts = "Microsoft accepts every address at hotmail.com, so its answers say nothing"
 )

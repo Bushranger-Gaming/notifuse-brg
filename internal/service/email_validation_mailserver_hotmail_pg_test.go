@@ -139,7 +139,7 @@ func TestHotmailControl_TheFirstSafeWaitsForTheControlAndIsThenRead(t *testing.T
 
 // Microsoft accepts everything from some moment on: every dead mailbox comes back "safe". The control, which was good, is stale after
 // 50 checks of the lane; from then on nobody passes on a "safe" at hotmail.com until it is good again, and it is not: it is asked
-// twice, takes the made-up address both times, and the lane rests with a reason of its own. Nobody was decided on those answers.
+// three times, takes the made-up address each time, and the lane rests with a reason of its own. Nobody was decided on those answers.
 func TestHotmailControl_MicrosoftAcceptsEverythingAndTheLaneStopsBeforeMoreThanFiftyChecks(t *testing.T) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := hotmailBed(t)
@@ -180,7 +180,7 @@ func TestHotmailControl_MicrosoftAcceptsEverythingAndTheLaneStopsBeforeMoreThanF
 		// None passed after the control went stale: every check after the fiftieth since the control waits, undecided and with its tries.
 		waiting := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'waiting' AND attempts = 0`, res.JobID)
 		assert.Equal(t, len(dead)-passed, waiting, "everybody else waits, no try is lost")
-		assert.Equal(t, 3, len(hotmailControls(b)), "the good one, and two that were taken")
+		assert.Equal(t, 4, len(hotmailControls(b)), "the good one, and three that were taken")
 		assert.False(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 		assert.Zero(t, b.hotmailGate().Accepted, "and the count starts over with the rest")
 		assert.Zero(t, b.job(res.JobID).Rejected)
@@ -225,19 +225,48 @@ func TestHotmailControl_OneSafeThenARefusedControlDoesNotStopTheLane(t *testing.
 	})
 }
 
-// A "risky" control is not refused either: two in a row stop the lane (a risky and a safe count alike).
-func TestHotmailControl_TwoNotRefusedInARowStopTheLaneWhateverTheirWords(t *testing.T) {
-	for name, seq := range map[string][]string{"safe, risky": {"safe", "risky"}, "risky, risky": {"risky", "risky"}, "risky, safe": {"risky", "safe"}} {
+// Two made-up addresses in a row that were taken, then a refused one: no stop (single accepted ones happen: 1 of 5 asked live on
+// 13 December, 1 of 34 before). CHANGED: two in a row used to stop the lane.
+func TestHotmailControl_TwoNotRefusedInARowThenARefusedOneDoNotStopTheLane(t *testing.T) {
+	for name, seq := range map[string][]string{"safe, safe, refused": {"safe", "safe", "refused"}, "risky, safe, refused": {"risky", "safe", "refused"}} {
+		t.Run(name, func(t *testing.T) {
+			eachWorker(t, func(t *testing.T, restart bool) {
+				b := hotmailBed(t)
+				b.probe.mu.Lock()
+				b.probe.madeUpHotmailSeq = seq
+				b.probe.mu.Unlock()
+				person := "mmsafe1@hotmail.com"
+				res := b.upload("two", person)
+				b.runPasses(restart, res.JobID, 3, 20*time.Second, nil)
+				assert.Equal(t, 2, b.hotmailGate().Accepted, "two not refused: not enough")
+				assert.False(t, b.laneGate().Mail.Stopped, "no stop at two")
+				b.runPasses(restart, res.JobID, 10, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+				require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+				assert.False(t, b.laneGate().Mail.Stopped, "no stop")
+				assert.Zero(t, b.mailStops())
+				assert.True(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
+				assert.Zero(t, b.hotmailGate().Accepted, "the refused one starts the count over")
+				assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, person).State)
+				assert.Len(t, hotmailControls(b), 3)
+			})
+		})
+	}
+}
+
+// A "risky" control is not refused either: three in a row stop the lane (a risky and a safe count alike).
+// CHANGED: it said two in a row (TwoNotRefusedInARowStopTheLaneWhateverTheirWords).
+func TestHotmailControl_ThreeNotRefusedInARowStopTheLaneWhateverTheirWords(t *testing.T) {
+	for name, seq := range map[string][]string{"safe, risky, safe": {"safe", "risky", "safe"}, "risky, risky, risky": {"risky", "risky", "risky"}, "risky, safe, safe": {"risky", "safe", "safe"}} {
 		t.Run(name, func(t *testing.T) {
 			b := hotmailBed(t)
 			b.probe.mu.Lock()
 			b.probe.madeUpHotmailSeq = seq
 			b.probe.mu.Unlock()
-			res := b.upload("two", "mmsafe1@hotmail.com", "mmsafe2@hotmail.com")
-			b.runRestarting(res.JobID, 6, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+			res := b.upload("three", "mmsafe1@hotmail.com", "mmsafe2@hotmail.com")
+			b.runRestarting(res.JobID, 8, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
 			require.True(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
 			assert.Equal(t, domain.EmailValidationMailStopHotmailAccepts, b.laneGate().Mail.StopReason)
-			assert.Len(t, hotmailControls(b), 2)
+			assert.Len(t, hotmailControls(b), 3)
 			for _, email := range []string{"mmsafe1@hotmail.com", "mmsafe2@hotmail.com"} {
 				d := b.detail(res.JobID, email)
 				assert.Equal(t, domain.EmailValidationRowWaiting, d.State, "nobody was decided on it: %s", email)

@@ -1271,11 +1271,7 @@ func mailLaneStopOf(g domain.EmailValidationGate, settings *domain.EmailValidati
 // distrusted. A distrust that an owner has ended by switching the setting off and on is over.
 func specialAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings, now time.Time) *domain.EmailValidationSpecialAnswer {
 	if g.MailControl.Distrusted(settings) {
-		text := domain.EmailValidationSpecialAnswerTextDistrusted
-		if g.MailControl.State == domain.EmailValidationControlDistrustedSafe {
-			text = domain.EmailValidationSpecialAnswerTextDistrustedSafe
-		}
-		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerDistrusted, Since: g.MailControl.Since, Text: text}
+		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerDistrusted, Since: g.MailControl.Since, Text: domain.EmailValidationSpecialAnswerTextDistrusted}
 	}
 	if !settings.SpecialAnswerOn() {
 		return nil

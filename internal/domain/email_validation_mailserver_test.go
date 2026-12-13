@@ -246,6 +246,13 @@ func TestMailServerSetting_ADistrustOlderThanTheSwitchIsOver(t *testing.T) {
 	settings.MicrosoftMailServer.SpecialAnswerOnSince = &earlier
 	assert.True(t, distrusted.Distrusted(settings), "switched on before the distrust: still distrusted")
 	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, Since: &t0}.Distrusted(settings))
+	// A state stored under the name of the removed "safe" distrust reads as not good: neither distrusted nor fresh.
+	stored := EmailValidationMailControl{State: "distrusted_safe", Since: &t0, At: &t0}
+	one := 1
+	stored.ChecksSince = &one
+	assert.False(t, stored.Distrusted(settings))
+	assert.False(t, stored.Fresh(settings, t0))
+	assert.Equal(t, 3, EmailValidationHotmailAcceptedInARow, "three made-up addresses at hotmail.com in a row that were taken stop the lane")
 
 	n := 49
 	asked := t0

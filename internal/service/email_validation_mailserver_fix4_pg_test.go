@@ -89,14 +89,14 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 		hotmail := append(append([]string{}, real...), dead...)
 		res := b.upload("accepts everything", append(append([]string{}, hotmail...), behind...)...)
 
-		// The first person's "safe" waits for the control, which takes two made-up addresses in a row: the lane rests, 12 hours.
+		// The first person's "safe" waits for the control, which takes three made-up addresses in a row: the lane rests, 12 hours.
 		b.untilRested(restart, res.JobID)
 		gate := b.laneGate()
 		assert.Equal(t, domain.EmailValidationMailStopHotmailAccepts, gate.Mail.StopReason)
 		assert.Equal(t, 12, gate.Mail.RestHours)
 		assert.True(t, b.hotmailGate().Rested, "the lane rested for this control")
 		assert.False(t, b.hotmailGate().Unreliable(b.mailSettings(), b.clock.Now()), "nothing is read for what it is worth before the rest")
-		assert.Len(t, hotmailControls(b), 2)
+		assert.Len(t, hotmailControls(b), 3, "CHANGED: three taken, not two")
 		assert.Equal(t, 1, b.mailStops())
 		for _, email := range hotmail {
 			d := b.detail(res.JobID, email)
@@ -104,7 +104,7 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 			assert.Zero(t, d.Attempts, email)
 		}
 
-		// After the rest: the control is asked again, takes two made-up addresses again, and the lane does not stop again.
+		// After the rest: the control is asked again, takes three made-up addresses again, and the lane does not stop again.
 		checked := false
 		b.each(restart, res.JobID, 1500, 20*time.Second, func() bool {
 			if g := b.hotmailGate(); !checked && g.Unreliable(b.mailSettings(), b.clock.Now()) {
@@ -175,7 +175,7 @@ func TestMailHotmailAcceptsAll_HonestAgainAfterTheFirstRestEverybodyPassesAsSafe
 		assert.False(t, gate.Rested, "a good control forgets the rest: the next time it goes bad one rest comes first again")
 		assert.Nil(t, gate.UnreliableAt)
 		assert.Equal(t, 1, b.mailStops())
-		assert.Len(t, hotmailControls(b), 3, "two that were taken, one that was refused")
+		assert.Len(t, hotmailControls(b), 4, "CHANGED: three that were taken, one that was refused")
 		assert.Equal(t, 4, b.job(res.JobID).PassedSafe)
 	})
 }
@@ -360,9 +360,16 @@ func outlookBed(t *testing.T) *evBed { return specialBed(t) }
 // before), and after the rest the same number of them do not stop it again: the special answer is read as an unknown like any other, so
 // the person's try is used and the group's unknown policy ends it. The control's answers are not counted in the stop windows then.
 func TestMailControlFails_RiskyForEverRestsOnceAndTheSpecialAnswerIsReadAsUnknown(t *testing.T) {
+	// CHANGED: "safe" for ever is the same as "risky" for ever (it used to distrust the special answer for good).
+	for _, answer := range []string{"risky", "safe"} {
+		t.Run(answer, func(t *testing.T) { riskyForEver(t, answer) })
+	}
+}
+
+func riskyForEver(t *testing.T, answer string) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := outlookBed(t)
-		b.setMadeUp("risky")
+		b.setMadeUp(answer)
 		special, plain := specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 3)
 		res := b.upload("risky for ever", append(append([]string{}, special...), plain...)...)
 

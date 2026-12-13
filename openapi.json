@@ -18366,13 +18366,13 @@
           },
           "text": {
             "type": "string",
-            "description": "Why it is distrusted or unconfirmed (the made-up control got the special answer, got a safe answer because Microsoft accepts every address, or stayed bad after the lane rested for it) and what an owner does about it; absent while it is trusted"
+            "description": "Why it is distrusted or unconfirmed (the made-up control got the special answer, or stayed bad after the lane rested for it) and what an owner does about it; absent while it is trusted"
           }
         }
       },
       "EmailValidationHotmailAnswer": {
         "type": "object",
-        "description": "How a \"safe\" at hotmail.com, hotmail.fr or hotmail.nl is read when its made-up control, a made-up address at hotmail.com, stays bad: the lane rested once because two in a row were taken, and two in a row were taken again after the rest without a refused one in between. The lane is not stopped again; for as long as a good control would be fresh (50 checks of the lane or 12 hours) such a \"safe\" is decided as at any server that accepts every address (passed as risky, reason `accepts_all`), confirms nobody's refusal, starts no count over and proves nothing. Then the control is asked again at the next answer that needs it: refused ends it at once, taken again renews it. A pause and a start by hand end it. Absent while it does not hold.",
+        "description": "How a \"safe\" at hotmail.com, hotmail.fr or hotmail.nl is read when its made-up control, a made-up address at hotmail.com, stays bad: the lane rested once because three in a row were taken, and three in a row were taken again after the rest without a refused one in between. The lane is not stopped again; for as long as a good control would be fresh (50 checks of the lane or 12 hours) such a \"safe\" is decided as at any server that accepts every address (passed as risky, reason `accepts_all`), confirms nobody's refusal, starts no count over and proves nothing. Then the control is asked again at the next answer that needs it: refused ends it at once, taken again renews it. A pause and a start by hand end it. Absent while it does not hold.",
         "properties": {
           "state": {
             "type": "string",

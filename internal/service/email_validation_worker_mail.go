@@ -521,10 +521,9 @@ func mailControlAddress(host string) string {
 //     12 hours. Microsoft says what it says of an address nobody has.
 //   - the special answer: from then on that answer is read as unknown for everybody, until an owner switches
 //     special_answer_exists off and on again; it is logged as an error without the address, and the status says so.
-//   - "safe": Microsoft accepts everything, so its special answer says nothing about a mailbox either: distrusted in the
-//     same way, with its own log line and status text.
-//   - "risky" proves nothing (Microsoft accepts every address for a moment now and then): not good, not distrusted, still
-//     owed, asked again at the next slot, and counted as one silent check of the lane's window b (mailSilent) like an
+//   - "safe" and "risky" prove nothing (Microsoft accepts every address for a moment now and then, and a single "safe" for a
+//     mailbox nobody has happens: 1 of 79 measured, so a control every 50 checks would meet one by chance in a larger import):
+//     not good, not distrusted, still owed, asked again at the next slot, and counted as one silent check of the lane's window b (mailSilent) like an
 //     answer that says nothing, so that it cannot go on for ever: the lane rests, and is marked as rested for this control. After
 //     that rest, while no control was good in between, the same number of them do not stop the lane again but begin the state in
 //     which the special answer is read as an unknown (mailControlSilent), for as long as a good control would be fresh.
@@ -562,10 +561,6 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		}
 		w.logReadingOver(workspaceID, special, false, "the control was refused, as it should be")
 		return nil
-	case res.Outcome == reacher.OutcomeSafe:
-		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
-			"Email validation: Microsoft's mail server said a made-up address is safe, so it accepts every address and its special answer says nothing about a mailbox: it is read as unknown for everybody until special_answer_exists is switched off and on again")
-		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrustedSafe, at)
 	}
 	// Risky, and anything else that proves nothing: asked again at the next slot, one silent check.
 	return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress)
@@ -584,9 +579,9 @@ const mailHotmailControlAddress = "a@" + domain.EmailValidationHotmailMadeUpDoma
 // count in no window and no figure. What the made-up address may say:
 //
 //   - "invalid" from a mailbox that was really asked (not Skipped): good, fresh for the next 50 checks of the lane and 12 hours.
-//   - "safe" or "risky": Microsoft takes it, so it is not good, and another made-up address is asked at the next slot; two of them in
+//   - "safe" or "risky": Microsoft takes it, so it is not good, and another made-up address is asked at the next slot; three of them in
 //     a row stop the lane with a reason of its own (EmailValidationMailStopHotmailAccepts), which rests as after any stop. Nobody
-//     was decided on it. Two in a row again after that rest, without a good control in between, do not stop the lane again: a "safe"
+//     was decided on it. Three in a row again after that rest, without a good control in between, do not stop the lane again: a "safe"
 //     at the three domains is read as at any server that accepts every address (mailHotmailSafe) for as long as a good control would
 //     be fresh, and the control is asked again at the next answer that needs it.
 //   - No answer (a timeout, a 5xx), an unknown that says nothing, a probe that could not reach the server or asked no mailbox: not
