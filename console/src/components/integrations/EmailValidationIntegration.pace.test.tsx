@@ -194,7 +194,7 @@ describe('The checks a minute for each provider: the rows', () => {
   it('stands in with Gmail, Apple and other while the status loads, and when it cannot be read', async () => {
     statusCall.mockReturnValue(new Promise(() => {}))
     await open({ integration: stored() })
-    expect(rowGroups()).toEqual(['gmail', 'apple', 'other'])
+    expect(rowGroups()).toEqual(['gmail', 'apple', 'microsoft', 'other'])
     cleanup()
 
     statusCall.mockRejectedValue(new Error('Failed to fetch'))
@@ -300,6 +300,27 @@ describe('The checks a minute for each provider: the fields', () => {
 
     await user.type(fieldOf('Gmail'), '5')
     expect(screen.queryByText('the pace of provider group gmail must be between 0 and 60')).not.toBeInTheDocument()
+  })
+
+  it('forgets an old refusal when the next save fails for another reason', async () => {
+    vi.spyOn(message, 'error')
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError('the pace of provider group gmail must be between 0 and 60', 400))
+      .mockRejectedValueOnce(new Error('offline'))
+    const { user } = await open({ integration: stored({ gmail: { pace_per_minute: 2 } }), onSave })
+
+    await user.clear(fieldOf('Gmail'))
+    await user.type(fieldOf('Gmail'), '4')
+    await user.click(saveButton())
+    expect(await screen.findByText('the pace of provider group gmail must be between 0 and 60')).toBeInTheDocument()
+    expect(fieldOf('Gmail')).toHaveAttribute('aria-invalid', 'true')
+
+    await user.click(saveButton())
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.queryByText('the pace of provider group gmail must be between 0 and 60')).not.toBeInTheDocument()
+    )
   })
 
   it('is read-only for a member, like its neighbours', async () => {

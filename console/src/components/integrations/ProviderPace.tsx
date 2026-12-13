@@ -60,7 +60,7 @@ function PaceField({ group, label, disabled, typed, inForce, laneChecks, sentenc
           value={typed === undefined ? inForce : typed}
           disabled={disabled}
           aria-describedby={describedBy || undefined}
-          aria-invalid={invalid || undefined}
+          aria-invalid={invalid || sentence !== undefined || undefined}
           onChange={(value) => onChange(group, value)}
           onBlur={() => onSettle(group)}
           style={{ width: 120 }}
@@ -104,7 +104,7 @@ export interface ProviderPaceProps {
 /**
  * The checks a minute of each provider group, right under the checks a minute in all. One row per
  * group the validator's status or the stored settings names; only while neither is there Gmail,
- * Apple and other stand in. Microsoft has its own pace above, Yahoo cannot be checked. Every field
+ * Apple, Microsoft's line and other stand in. Microsoft has its own pace above, Yahoo cannot be checked. Every field
  * takes a whole number from 1 to 60 and shows the number in force with nothing typed.
  */
 export function ProviderPace({
@@ -141,6 +141,7 @@ export function ProviderPace({
   return (
     <section
       aria-labelledby={headingId}
+      aria-describedby={helpId}
       className="mb-6 flex flex-col gap-2.5"
       data-testid="provider-pace"
     >

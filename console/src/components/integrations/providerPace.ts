@@ -17,7 +17,7 @@ const NOTE_INSTEAD_OF_FIELD: ReadonlySet<string> = new Set(['microsoft'])
 const NOTHING_AT_ALL: ReadonlySet<string> = new Set(['yahoo'])
 
 /** What stands in while the validator's status does not name the groups (loading, unreadable, a new integration). */
-const STAND_INS: readonly string[] = ['gmail', 'apple', 'other']
+const STAND_INS: readonly string[] = ['gmail', 'apple', 'microsoft', 'other']
 
 /** One row of the group: `field` false means the one line that stands for Microsoft instead. */
 export interface PaceRow {
@@ -38,12 +38,12 @@ const rowOrder = (group: string): [number, string] => {
  * The rows to show: every group the validator's status names and every group the stored settings
  * hold, joined with anything a person already typed (a field must not lose its text when the
  * status arrives). While the status loads, cannot be read, or names nothing (a new integration),
- * Gmail, Apple and other stand in. Yahoo never shows; Microsoft is one line without a field.
+ * Gmail, Apple, Microsoft's line and other stand in, so no row moves when the status arrives. Yahoo never shows; Microsoft is one line without a field.
  */
 export function paceRows(waiting: Waiting, stored: Groups, typed: Record<string, number | null>): PaceRow[] {
   const named = waiting.kind === 'ready' ? Object.keys(waiting.byGroup) : []
   // A status that names nothing is the hook's own placeholder for a new integration, not a server
-  // that knows no group: the three stand in for it as well.
+  // that knows no group: they stand in for it as well.
   const standingIn = named.length === 0
   const groups = new Set<string>([
     ...(standingIn ? STAND_INS : []),
@@ -91,7 +91,10 @@ export function pacesToSave(
   const changed: Record<string, Pick<EmailValidationGroupSettings, 'pace_per_minute'>> = {}
   for (const [group, value] of Object.entries(typed)) {
     if (!groupPaceInRange(value)) continue
-    if (value === readGroupPace(stored?.[group])) continue
+    const held = stored?.[group]?.pace_per_minute
+    // A stored number out of range shows as 2, but the server refuses every save that carries it over: typing 2 repairs it.
+    const broken = Boolean(held) && !groupPaceInRange(held)
+    if (value === readGroupPace(stored?.[group]) && !broken) continue
     changed[group] = { pace_per_minute: value }
   }
   return Object.keys(changed).length > 0 ? changed : undefined

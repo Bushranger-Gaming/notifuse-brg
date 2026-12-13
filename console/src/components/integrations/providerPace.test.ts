@@ -42,14 +42,15 @@ describe('the rows of the groups', () => {
     )
   })
 
-  it('stand in with Gmail, Apple and other while the status loads, cannot be read, or names nothing', () => {
+  it('stand in with Gmail, Apple, the Microsoft line and other while the status loads, cannot be read, or names nothing', () => {
     for (const waiting of [{ kind: 'loading' }, { kind: 'failed' }, ready({})] as const) {
-      expect(rowGroups(paceRows(waiting, undefined, {}))).toEqual(['gmail', 'apple', 'other'])
+      expect(rowGroups(paceRows(waiting, undefined, {}))).toEqual(['gmail', 'apple', 'microsoft', 'other'])
     }
     // A stored group is a row of its own beside the stand-ins.
     expect(rowGroups(paceRows({ kind: 'failed' }, groups({ proton_mail: 5 }), {}))).toEqual([
       'gmail',
       'apple',
+      'microsoft',
       'proton_mail',
       'other'
     ])
@@ -91,8 +92,9 @@ describe('what a save sends for the paces', () => {
     // Nothing stored reads as 2, so 2 is no change and 3 is one.
     expect(pacesToSave(undefined, { gmail: 2 })).toBeUndefined()
     expect(pacesToSave(undefined, { gmail: 3 })).toEqual({ gmail: { pace_per_minute: 3 } })
-    // A stored number out of range reads as 2 as well.
-    expect(pacesToSave(groups({ gmail: 99 }), { gmail: 2 })).toBeUndefined()
+    // A stored number out of range reads as 2, but the server refuses every save that carries it over: typing 2 repairs it.
+    expect(pacesToSave(groups({ gmail: 99 }), { gmail: 2 })).toEqual({ gmail: { pace_per_minute: 2 } })
+    expect(pacesToSave(groups({ gmail: 99 }), {})).toBeUndefined()
   })
 
   it('sends several groups at once, and never an emptied or out-of-range field', () => {

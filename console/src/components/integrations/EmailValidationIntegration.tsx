@@ -322,6 +322,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     // A second press while the first is still deciding or saving does nothing.
     if (busy.current) return
     busy.current = true
+    // What the server refused last time is over: this save gets an answer of its own.
+    setPaceRefusal(null)
 
     const off = newlyOff(storedChoices, choices)
     if (off.length === 0) {
