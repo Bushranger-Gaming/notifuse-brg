@@ -95,6 +95,25 @@ func (cb *CircuitBreaker) Allow() (Ticket, bool) {
 	return Ticket{Epoch: cb.epoch, Probe: true}, true
 }
 
+// Holding says what Allow would answer, without taking the probe it may hand out and without
+// changing anything: held when the circuit is open within its cooldown or a probe is already out,
+// and when the cooldown ends. until is the zero time while a probe is out, because nobody knows then.
+func (cb *CircuitBreaker) Holding() (held bool, until time.Time) {
+	cb.mutex.RLock()
+	defer cb.mutex.RUnlock()
+
+	if !cb.isOpen {
+		return false, time.Time{}
+	}
+	if cb.probeInFlight {
+		return true, time.Time{}
+	}
+	if time.Since(cb.openedAt) < cb.cooldownPeriod {
+		return true, cb.openedAt.Add(cb.cooldownPeriod)
+	}
+	return false, time.Time{}
+}
+
 // CancelProbe gives back a probe that settled nothing — never sent, or refused for the
 // sending pace — so the next Allow can probe at once instead of after another cooldown.
 // Any other ticket is ignored.
@@ -252,6 +271,14 @@ func (icb *IntegrationCircuitBreaker) IsOpen(integrationID string) bool {
 		return cb.(*CircuitBreaker).IsOpen()
 	}
 	return false
+}
+
+// Holding says what Allow would answer for an integration, changing nothing (see CircuitBreaker.Holding).
+func (icb *IntegrationCircuitBreaker) Holding(integrationID string) (held bool, until time.Time) {
+	if cb, ok := icb.breakers.Load(integrationID); ok {
+		return cb.(*CircuitBreaker).Holding()
+	}
+	return false, time.Time{}
 }
 
 // Allow asks to send through an integration (see CircuitBreaker.Allow)
