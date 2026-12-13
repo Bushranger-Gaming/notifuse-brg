@@ -278,5 +278,17 @@ func EmailValidationMailServerDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_check_id BIGINT`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_wanted BOOLEAN NOT NULL DEFAULT FALSE`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_accepted INTEGER NOT NULL DEFAULT 0`,
+		// A control that does not get good again after a rest does not stop the lane for ever. rested: the lane rested for this control
+		// and the control was not good since (the next failure is read for what it is worth, not a stop). unreliable_at and
+		// unreliable_check_id: since when the answers that need the control are read like that, and the last check of the lane then
+		// (NULL: it ran out, a stop or a rest made it ask again; empty: not in that state). failed (outlook.com's control only): its
+		// silent or "risky" answers since the rest, which count instead of the lane's window while it is rested.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_rested BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_unreliable_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_unreliable_check_id BIGINT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_rested BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_failed INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_unreliable_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_unreliable_check_id BIGINT`,
 	)
 }

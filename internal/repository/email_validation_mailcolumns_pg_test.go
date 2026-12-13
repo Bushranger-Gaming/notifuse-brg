@@ -42,7 +42,9 @@ func TestEmailValidationRepo_EveryStopColumnOfTheBrowserLaneHasItsMailTwin(t *te
 
 	// The made-up control and the invalid answers in a row, in the same table and in the same schema for a new database.
 	for _, column := range []string{"mail_control_at", "mail_control_state", "mail_control_since", "mail_control_check_id", "mail_control_wanted", "mail_invalid_streak", "mail_confirm_asked_at",
-		"mail_hotmail_control_at", "mail_hotmail_control_state", "mail_hotmail_control_check_id", "mail_hotmail_control_wanted", "mail_hotmail_control_accepted"} {
+		"mail_hotmail_control_at", "mail_hotmail_control_state", "mail_hotmail_control_check_id", "mail_hotmail_control_wanted", "mail_hotmail_control_accepted",
+		"mail_hotmail_control_rested", "mail_hotmail_control_unreliable_at", "mail_hotmail_control_unreliable_check_id", "mail_control_rested", "mail_control_failed",
+		"mail_control_unreliable_at", "mail_control_unreliable_check_id"} {
 		assert.True(t, have[column], column)
 	}
 	// And no table of its own for it.
