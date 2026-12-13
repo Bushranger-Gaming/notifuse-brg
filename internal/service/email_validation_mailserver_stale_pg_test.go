@@ -165,6 +165,8 @@ func TestMailInvalid_EveryWayOfLeavingTheWaitReleasesTheMarkers(t *testing.T) {
 		b, jobID, waiting, confirmed := setup(t)
 		_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), "")
 		require.NoError(t, err)
+		b.exec(`UPDATE email_validation_rows SET reason_code = $2, retry_at = $3 WHERE job_id = $1 AND email = ANY($4)`,
+			jobID, domain.EmailValidationReasonMSInvalidWaiting, b.clock.Now().Add(24*time.Hour), pq.Array(waiting))
 		got, err := b.repo.NoteMailInvalid(b.ctx, evWS, b.clock.Now(), domain.EmailValidationMailInvalidInARow)
 		require.NoError(t, err)
 		assert.True(t, got.Released, "it waits for nothing")
