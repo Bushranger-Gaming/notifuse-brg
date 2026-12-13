@@ -26,6 +26,8 @@ function useWaitingWords(timezone: string, asksNothing: boolean) {
   const nameOf = (row: WaitingRow): string => {
     if (row.lane === 'ms_mail') return t`Microsoft, at its mail server`
     if (row.lane === 'web') return t`Microsoft, through its web page`
+    // A way the console has no name for is not named, whatever the server calls it.
+    if (row.lane === 'other') return t`Microsoft, checked another way`
     return providerName(row.group)
   }
   const moment = (value: string) => {

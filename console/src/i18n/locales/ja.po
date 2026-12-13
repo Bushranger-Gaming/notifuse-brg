@@ -2003,6 +2003,10 @@ msgstr "{0, plural, one {#人はすでにCRMにいます。} other {#人はす�
 msgid "Microsoft, at its mail server"
 msgstr "Microsoft（そのメールサーバーで）"
 
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft（別の方法で）"
+
 #: src/components/import_validation/job/WaitingProviders.tsx:28
 msgid "Microsoft, through its web page"
 msgstr "Microsoft（ウェブページ経由）"
@@ -2065,6 +2069,10 @@ msgstr "ウェブページ経由のMicrosoftの検証を除き、次の検証は
 #: src/components/import_validation/job/JobSummary.tsx:274
 msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
 msgstr "Microsoftのメールサーバーでの検証を除き、次の検証は{at}（{timezone}）に開始できます。"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "Microsoftのメールサーバーでの検証は続行されます。"
 
 #: src/components/import_validation/job/MicrosoftStop.tsx:269
 msgid "The other providers and the checks at Microsoft's mail server go on."

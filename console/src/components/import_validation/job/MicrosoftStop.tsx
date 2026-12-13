@@ -173,10 +173,20 @@ interface MicrosoftStopNoticeProps {
    */
   otherProvidersGo?: boolean
   /**
-   * The people of Microsoft's mail server way go on while this web way is stopped: the words then say it is the
-   * Microsoft checks through the web page that stopped, and that the mail server's checks go on.
+   * Another provider than Microsoft has people left to check. Only false when the server says so: where it does not
+   * say (an older one), the other providers are taken to go on.
+   */
+  otherProvidersLeft?: boolean
+  /**
+   * Some Microsoft people besides the web way go on while this web way is stopped: the words then say it is the
+   * Microsoft checks through the web page that stopped, and not Microsoft as a whole.
    */
   webPage?: boolean
+  /**
+   * The people of Microsoft's mail server way go on, so the words name them. Not for a way the console has no name
+   * for. Where it is left out, it is the same as `webPage`.
+   */
+  mailServerGoes?: boolean
   timezone: string
   /** The page was read again after the owner's answer: focus goes to the quiet line. */
   onSettled: () => void
@@ -196,7 +206,9 @@ export function MicrosoftStopNotice({
   pausedByHand = false,
   onlyMicrosoft,
   otherProvidersGo = true,
+  otherProvidersLeft = true,
   webPage = false,
+  mailServerGoes = webPage,
   timezone,
   onSettled
 }: MicrosoftStopNoticeProps) {
@@ -212,6 +224,18 @@ export function MicrosoftStopNotice({
     setAsking(false)
     trigger.current?.focus()
   }
+
+  // What goes on besides the stopped checks: only what has people is named.
+  const goesOn =
+    !otherProvidersGo
+      ? ''
+      : webPage && mailServerGoes
+        ? otherProvidersLeft
+          ? t`The other providers and the checks at Microsoft's mail server go on.`
+          : t`The checks at Microsoft's mail server go on.`
+        : otherProvidersLeft
+          ? t`The other providers go on.`
+          : ''
 
   const owner = known && isOwner
   return (
@@ -264,11 +288,7 @@ export function MicrosoftStopNotice({
             ? kind === 'check'
               ? t`Everything left to check is Microsoft's, so the check waits.`
               : t`Everything left to check is Microsoft's, so the import waits.`
-            : otherProvidersGo
-              ? webPage
-                ? t`The other providers and the checks at Microsoft's mail server go on.`
-                : t`The other providers go on.`
-              : ''}
+            : goesOn}
         </p>
         <p className="!m-0 mt-1">
           {t`Nobody is lost or rejected because of this.`} {resumes}

@@ -2003,6 +2003,10 @@ msgstr "{0, plural, one {# pessoa já está no CRM.} other {# pessoas já estão
 msgid "Microsoft, at its mail server"
 msgstr "Microsoft, no servidor de e-mail"
 
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft, verificado de outra forma"
+
 #: src/components/import_validation/job/WaitingProviders.tsx:28
 msgid "Microsoft, through its web page"
 msgstr "Microsoft, pela página web"
@@ -2065,6 +2069,10 @@ msgstr "A próxima verificação pode começar em {at} ({timezone}), sem as veri
 #: src/components/import_validation/job/JobSummary.tsx:274
 msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
 msgstr "A próxima verificação pode começar em {at} ({timezone}), sem as verificações no servidor de e-mail da Microsoft."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "As verificações no servidor de e-mail da Microsoft continuam."
 
 #: src/components/import_validation/job/MicrosoftStop.tsx:269
 msgid "The other providers and the checks at Microsoft's mail server go on."

@@ -1,6 +1,6 @@
 import type { EmailValidationEtaLane, EmailValidationJob, EmailValidationJobEta } from '../../../services/api/emailValidation'
 import type { EmailValidationLaneStop } from '../../../services/api/emailValidationJob'
-import { laneStopped } from './jobPage'
+import { isKnownWay, laneStopped } from './jobPage'
 
 /** The groups the console has a name for. Any other group the server sends is counted with `other`. */
 const KNOWN_GROUPS: ReadonlySet<string> = new Set(['gmail', 'apple', 'microsoft', 'yahoo', 'other'])
@@ -21,8 +21,8 @@ export interface WaitingRow {
   secondsBetween?: number
   /** Checks a minute; 0 for a provider that is not asked. Absent when no single pace is true. */
   perMinute?: number
-  /** Set only on the two rows Microsoft is split into, one for each way it is asked. */
-  lane?: MicrosoftWay
+  /** Set only on the rows Microsoft is split into, one for each way it is asked; `other` is every way the console has no name for. */
+  lane?: Way
   /**
    * Microsoft's one row, where one of its two ways stopped and the other did not: the row is not "Stopped", so this
    * says who waits for the stopped way and when it goes on, for a line under the card.
@@ -33,6 +33,9 @@ export interface WaitingRow {
 /** The two ways Microsoft people are asked: at Microsoft's mail server, or through its web page. */
 export type MicrosoftWay = 'ms_mail' | 'web'
 const WAYS: readonly MicrosoftWay[] = ['ms_mail', 'web']
+/** The ways of a row, the known two and the one that folds the others. */
+type Way = MicrosoftWay | 'other'
+const ORDER: readonly Way[] = ['ms_mail', 'web', 'other']
 
 /** The stop of each way: the mail server's own, and the one the web page has always had. */
 export interface MicrosoftStops {
@@ -56,66 +59,85 @@ function hold(row: Row, resumesAt: string | undefined) {
   if (time(resumesAt) !== null) row.resumesAt = resumesAt
 }
 
-/** Sets the numbers a row takes from one way's lane, which are that way's own and not the group's. */
-function takeLane(row: Row, lane: EmailValidationEtaLane) {
-  row.people = lane.pending
-  row.perMinute = lane.pace_per_minute
-  row.slow = (lane.seconds_between_checks ?? 0) > 0 ? [lane.seconds_between_checks as number] : []
-  row.fast = row.slow.length === 0
+/**
+ * Sets the numbers a row takes from the lanes of its way, which are the way's own and not the group's. Several lanes
+ * (ways the console has no name for) fold into one: people and pace added, the latest end.
+ */
+function takeLanes(row: Row, lanes: EmailValidationEtaLane[]) {
+  row.people = lanes.reduce((sum, lane) => sum + lane.pending, 0)
+  row.perMinute = lanes.reduce((sum, lane) => sum + lane.pace_per_minute, 0)
+  const slow = lanes.map((lane) => lane.seconds_between_checks ?? 0)
+  row.slow = slow.filter((seconds) => seconds > 0)
+  row.fast = slow.some((seconds) => !(seconds > 0))
   // No end while the way is stopped or asks nobody: the group's end is not this way's, so none is shown.
-  row.at = time(lane.finish_at) === null ? undefined : lane.finish_at
+  const ends = lanes.flatMap((lane) => (time(lane.finish_at) === null ? [] : [lane.finish_at as string]))
+  row.at = ends.sort((a, b) => (time(b) as number) - (time(a) as number))[0]
+}
+
+/** The row has no single pace: the group's pace is the web page's only while two ways are asked at different speeds. */
+function clearPace(row: Row) {
+  row.perMinute = undefined
+  row.slow = []
+  row.fast = true
 }
 
 /**
  * Microsoft's row or rows. Three ways to be told, newest first: `microsoft_lanes` (each way's own people, pace and
  * end), `microsoft_by_lane` (each way's people only) and neither (the group's numbers, and the web page's stop, which
  * is the only stop an older server knows). A way counts when it has people: the server leaves out one that has none.
+ * A way under a name the console does not know counts as one more way, `other`, and is never stopped: no stop of it
+ * is known.
  */
 function microsoftRows(base: Row, eta: EmailValidationJobEta, stops: MicrosoftStops): Row[] {
-  const waysOf = (people: (way: MicrosoftWay) => number | undefined) =>
-    WAYS.flatMap((way) => {
-      const count = people(way)
-      return count !== undefined && count > 0 ? [{ way, people: count }] : []
-    })
   const lanes = eta.microsoft_lanes
-  const fromLanes = waysOf((way) => lanes?.[way]?.pending)
-  const ways = fromLanes.length > 0 ? fromLanes : waysOf((way) => eta.microsoft_by_lane?.[way])
+  const byLane = eta.microsoft_by_lane
+  const own = (people: number | undefined) => (people !== undefined && people > 0 ? people : 0)
 
-  if (ways.length === 0) {
+  const otherLanes = Object.entries(lanes ?? {}).flatMap(([name, lane]) => (!isKnownWay(name) && lane && own(lane.pending) > 0 ? [lane] : []))
+  const fromLanes: Way[] = [...WAYS.filter((way) => own(lanes?.[way]?.pending) > 0), ...(otherLanes.length > 0 ? (['other'] as const) : [])]
+
+  const counted = Object.entries(byLane ?? {})
+  const unknownPeople = counted.reduce((sum, [name, people]) => (isKnownWay(name) ? sum : sum + own(people)), 0)
+  const fromCounts: { way: Way; people: number }[] = [
+    ...WAYS.map((way) => ({ way, people: own(byLane?.[way]) })),
+    { way: 'other' as const, people: unknownPeople }
+  ].filter(({ people }) => people > 0)
+
+  if (fromLanes.length === 0 && fromCounts.length === 0) {
     if (laneStopped(stops.web)) hold(base, stops.web?.resumes_at)
     return [base]
   }
 
   if (fromLanes.length > 0) {
     // Two ways are two rows, each with its own stop; one way is Microsoft's row, with that way's numbers and stop.
-    const split = fromLanes.length === 2
-    return fromLanes.map(({ way }) => {
+    const split = fromLanes.length > 1
+    return fromLanes.map((way) => {
       const row: Row = { ...base, lane: split ? way : undefined }
-      takeLane(row, (lanes as NonNullable<typeof lanes>)[way] as EmailValidationEtaLane)
+      takeLanes(row, way === 'other' ? otherLanes : [(lanes as NonNullable<typeof lanes>)[way] as EmailValidationEtaLane])
       row.held = undefined
-      if (laneStopped(stops[way])) hold(row, stops[way]?.resumes_at)
+      if (way !== 'other' && laneStopped(stops[way])) hold(row, stops[way]?.resumes_at)
       return row
     })
   }
 
   // Only the people of each way are known. The server's own total can differ from the group's: the ways' count is shown.
-  base.people = ways.reduce((sum, way) => sum + way.people, 0)
-  if (ways.length === 1) {
-    const stop = stops[ways[0].way]
-    if (laneStopped(stop)) hold(base, stop?.resumes_at)
+  base.people = fromCounts.reduce((sum, way) => sum + way.people, 0)
+  // The group's pace is true only while the map names one way. The server names every way it has, one at 0 too, and
+  // while there are two the group's pace is the web page's.
+  if (counted.filter(([, people]) => people !== undefined).length > 1) clearPace(base)
+  if (fromCounts.length === 1) {
+    const only = fromCounts[0].way
+    if (only !== 'other' && laneStopped(stops[only])) hold(base, stops[only]?.resumes_at)
     return [base]
   }
-  // No single pace is true while two ways are asked at different speeds: the group's pace is the web page's only.
-  base.perMinute = undefined
-  base.slow = []
-  base.fast = true
-  const stopped = ways.filter(({ way }) => laneStopped(stops[way]))
+  // A way the console has no name for is never stopped.
+  const stopped = fromCounts.flatMap((way) => (way.way !== 'other' && laneStopped(stops[way.way]) ? [{ way: way.way, people: way.people }] : []))
   const first = (list: typeof stopped) =>
     list
       .map(({ way }) => stops[way]?.resumes_at)
       .filter((at): at is string => time(at) !== null)
       .sort((a, b) => (time(a) as number) - (time(b) as number))[0]
-  if (stopped.length === ways.length) hold(base, first(stopped))
+  if (stopped.length === fromCounts.length) hold(base, first(stopped))
   else if (stopped.length === 1) base.stoppedWay = { ...stopped[0], resumesAt: first(stopped) }
   return [base]
 }
@@ -176,6 +198,6 @@ export function waitingRows(job: Pick<EmailValidationJob, 'eta'>, stops: Microso
       // A provider without a time of its own stands below those that have one.
       if (first !== second) return (second ?? -Infinity) - (first ?? -Infinity)
       // The same provider twice is Microsoft's two ways: the mail server first, always in the same order.
-      return b.people - a.people || a.group.localeCompare(b.group) || WAYS.indexOf(a.lane ?? 'ms_mail') - WAYS.indexOf(b.lane ?? 'ms_mail')
+      return b.people - a.people || a.group.localeCompare(b.group) || ORDER.indexOf(a.lane ?? 'ms_mail') - ORDER.indexOf(b.lane ?? 'ms_mail')
     })
 }

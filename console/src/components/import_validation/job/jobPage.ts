@@ -284,8 +284,13 @@ export function nobodyAsked(
   return validatorAsksNothing(job, validator) || ASKS_NOBODY_NOW.has(job.waiting_reason ?? '')
 }
 
-/** The two ways Microsoft people are asked: at Microsoft's mail server, or through its web page. */
+/** The two ways Microsoft people are asked that the console has a name for: at Microsoft's mail server, or through its web page. */
 type Way = 'ms_mail' | 'web'
+
+/** True for a name of a way the console knows. The server may send another (for example `port25`). */
+export function isKnownWay(name: string): name is Way {
+  return name === 'ms_mail' || name === 'web'
+}
 
 /** True when the server tells Microsoft's people by way (`microsoft_lanes` or `microsoft_by_lane`); a server of today does not. */
 export function microsoftWaysTold(job: Pick<EmailValidationJob, 'eta'>): boolean {
@@ -300,6 +305,18 @@ function wayWaiting(job: Pick<EmailValidationJob, 'eta'>, way: Way): number {
 }
 
 /**
+ * The people of this job who still wait for a Microsoft check by a way the console has no name for. Only meant for a
+ * server that tells the ways. Such a way has no stop we know of, so these people always go on.
+ */
+export function microsoftOtherWaiting(job: Pick<EmailValidationJob, 'eta'>): number {
+  const eta = job.eta
+  const told: [string, number | undefined][] = eta?.microsoft_lanes
+    ? Object.entries(eta.microsoft_lanes).map(([name, lane]) => [name, lane?.pending])
+    : Object.entries(eta?.microsoft_by_lane ?? {})
+  return told.reduce((sum, [name, count]) => (isKnownWay(name) ? sum : sum + Math.max(0, count ?? 0)), 0)
+}
+
+/**
  * The people of this job who still wait for a Microsoft check through the web page, the way the stop notice and its
  * button are about. A server that tells the ways says how many; one that does not has only the whole group.
  */
@@ -311,6 +328,16 @@ export function microsoftWaiting(job: Pick<EmailValidationJob, 'eta'>): number {
 /** The people of this job who still wait for a Microsoft check at its mail server; 0 where the server does not tell the ways. */
 export function microsoftMailWaiting(job: Pick<EmailValidationJob, 'eta'>): number {
   return microsoftWaysTold(job) ? wayWaiting(job, 'ms_mail') : 0
+}
+
+/**
+ * True when a provider other than Microsoft has people of this job left to check; false when the server says none has.
+ * Undefined where the server does not say (an older one has no `pending_by_group`).
+ */
+export function otherProvidersLeft(job: Pick<EmailValidationJob, 'eta'>): boolean | undefined {
+  const groups = job.eta?.pending_by_group
+  if (!groups) return undefined
+  return Object.entries(groups).some(([group, people]) => group !== 'microsoft' && people > 0)
 }
 
 type Held = Pick<EmailValidationJob, 'eta' | 'waiting_reason'>
@@ -336,20 +363,33 @@ export function microsoftMailHeld(job: Pick<EmailValidationJob, 'eta'>, validato
   return laneStopped(validator?.microsoft_mail_lane) && microsoftMailWaiting(job) > 0
 }
 
-/**
- * True when the people of the mail server way go on while the web way is held: the notice of the web stop then speaks
- * of the web page alone, as the rest of Microsoft is not stopped.
- */
-export function mailWayGoesOn(job: Pick<EmailValidationJob, 'eta'>, validator: Pick<EmailValidationValidatorSummary, 'microsoft_mail_lane'> | undefined): boolean {
+/** True when the people of the mail server way go on: somebody waits for it and its checks are not stopped. */
+export function mailServerGoesOn(job: Pick<EmailValidationJob, 'eta'>, validator: Pick<EmailValidationValidatorSummary, 'microsoft_mail_lane'> | undefined): boolean {
   return microsoftMailWaiting(job) > 0 && !laneStopped(validator?.microsoft_mail_lane)
 }
 
 /**
+ * True when some Microsoft people besides the web way go on while the web way is held: the notice of the web stop then
+ * speaks of the web page alone, as the rest of Microsoft is not stopped. The people of a way the console has no name
+ * for count, as no stop of it is known.
+ */
+export function mailWayGoesOn(job: Pick<EmailValidationJob, 'eta'>, validator: Pick<EmailValidationValidatorSummary, 'microsoft_mail_lane'> | undefined): boolean {
+  return mailServerGoesOn(job, validator) || microsoftOtherWaiting(job) > 0
+}
+
+/**
  * True when the job waits for Microsoft only because the checks at its mail server stopped: every way with people is
- * stopped, and the people are not of the web way. Nothing else of the job goes on, and no other notice says why.
+ * stopped, and the people are not of the web way or of a way the console has no name for. Nothing else of the job goes
+ * on, and no other notice says why.
  */
 export function onlyMailWayStopped(job: Held, validator: Stops): boolean {
-  return job.waiting_reason === 'microsoft_stopped' && microsoftWaysTold(job) && microsoftWaiting(job) === 0 && microsoftMailHeld(job, validator)
+  return (
+    job.waiting_reason === 'microsoft_stopped' &&
+    microsoftWaysTold(job) &&
+    microsoftWaiting(job) === 0 &&
+    microsoftOtherWaiting(job) === 0 &&
+    microsoftMailHeld(job, validator)
+  )
 }
 
 /**
@@ -381,10 +421,12 @@ export function timesLeaveOut(job: Held, validator: Stops): TimesLeaveOut {
   const web = microsoftHeld(job, validator)
   const mail = microsoftMailHeld(job, validator)
   if (!web && !mail) return 'nothing'
+  // With both held, what goes on is not told in one word: the times stand for the other providers.
+  if (web && mail) return 'microsoft'
   const webGoes = microsoftWaysTold(job) && microsoftWaiting(job) > 0 && !web
-  const mailGoes = mailWayGoesOn(job, validator)
-  if (web && mailGoes) return 'web'
-  if (mail && webGoes) return 'mail'
+  // The people of a way the console has no name for go on, whatever is stopped.
+  if (web && mailWayGoesOn(job, validator)) return 'web'
+  if (mail && (webGoes || microsoftOtherWaiting(job) > 0)) return 'mail'
   return 'microsoft'
 }
 

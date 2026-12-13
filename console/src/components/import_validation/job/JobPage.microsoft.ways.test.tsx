@@ -336,6 +336,165 @@ describe('the times of the summary, for both ways', () => {
   })
 })
 
+describe('the notice of the web stop says what goes on, and only what has people', () => {
+  const sentenceOf = async () => (await screen.findByTestId('notice-microsoft-stopped')).textContent ?? ''
+  // The web way is stopped. Gmail has people unless the test takes them out.
+  const eta = (pending: Record<string, number>, lanesOf = lanes(80, 120)): EmailValidationJobEta => ({
+    ...TODAY,
+    pending_by_group: pending,
+    microsoft_lanes: lanesOf,
+    microsoft_by_lane: undefined
+  })
+
+  it('names the other providers and the mail server when both go on', async () => {
+    renderPage(poll({ eta: eta({ microsoft: 200, gmail: 300 }) }, { microsoft_lane: webStop() }))
+
+    expect(await sentenceOf()).toContain("The other providers and the checks at Microsoft's mail server go on.")
+  })
+
+  it('names only the mail server when no other provider has people', async () => {
+    renderPage(poll({ eta: eta({ microsoft: 200 }) }, { microsoft_lane: webStop() }))
+
+    const text = await sentenceOf()
+    expect(text).toContain("The checks at Microsoft's mail server go on.")
+    expect(text).not.toContain('other providers')
+  })
+
+  it('names only the other providers when nobody waits at the mail server', async () => {
+    renderPage(poll({ eta: eta({ microsoft: 200, gmail: 300 }, lanes(0, 200)) }, { microsoft_lane: webStop() }))
+
+    const text = await sentenceOf()
+    expect(text).toContain('The other providers go on.')
+    expect(text).not.toContain('mail server')
+  })
+
+  it('names nothing when neither the mail server nor another provider has people', async () => {
+    renderPage(poll({ eta: eta({ microsoft: 200 }, lanes(0, 200)) }, { microsoft_lane: webStop() }))
+
+    const text = await sentenceOf()
+    expect(text).not.toContain('go on.')
+    expect(text).not.toContain('other providers')
+    expect(text).toContain('200 people of this import are waiting for Microsoft.')
+    expect(text).toContain('Nobody is lost or rejected because of this.')
+  })
+
+  it('counts a group with no people as no group, and Microsoft itself as none of the others', async () => {
+    renderPage(poll({ eta: eta({ microsoft: 200, gmail: 0, yahoo: 0 }, lanes(0, 200)) }, { microsoft_lane: webStop() }))
+
+    expect(await sentenceOf()).not.toContain('go on.')
+  })
+
+  it('counts a group the console has no name for as another provider', async () => {
+    renderPage(poll({ eta: eta({ microsoft: 200, fastmail: 5 }, lanes(0, 200)) }, { microsoft_lane: webStop() }))
+
+    expect(await sentenceOf()).toContain('The other providers go on.')
+  })
+
+  it('keeps the words of today when the server does not say who waits (no pending_by_group)', async () => {
+    const old: EmailValidationJobEta = { ...TODAY, pending_by_group: undefined, microsoft_lanes: lanes(0, 200) }
+    const view = renderPage(poll({ eta: old }, { microsoft_lane: webStop() }))
+    expect(await sentenceOf()).toContain('The other providers go on.')
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ eta: { ...old, microsoft_lanes: lanes(80, 120) } }, { microsoft_lane: webStop() }))
+    expect(await sentenceOf()).toContain("The other providers and the checks at Microsoft's mail server go on.")
+  })
+})
+
+describe('a way of Microsoft under a name the console has no name for (port25)', () => {
+  const port25 = (pending: number) => ({ port25: { pending, pace_per_minute: 4, finish_at: FINISH } })
+  const withPort25 = (lanesOf: NonNullable<EmailValidationJobEta['microsoft_lanes']>, pending: Record<string, number> = { microsoft: 200, gmail: 300 }): EmailValidationJobEta => ({
+    ...TODAY,
+    pending_by_group: pending,
+    microsoft_by_lane: undefined,
+    microsoft_lanes: lanesOf
+  })
+  const estimate = () => screen.getByTestId('job-estimate')
+
+  it('beside the web way stopped: the notice speaks of the web page, counts its people, and does not name the mail server', async () => {
+    renderPage(poll({ eta: withPort25({ ...lanes(0, 120), ...port25(80) }) }, { microsoft_lane: webStop() }))
+
+    const notice = await screen.findByTestId('notice-microsoft-stopped')
+    expect(notice).toHaveTextContent('The Microsoft checks through the web page stopped')
+    expect(notice).toHaveTextContent('120 people of this import are waiting for the Microsoft checks through the web page.')
+    expect(notice).toHaveTextContent('The other providers go on.')
+    expect(notice).not.toHaveTextContent('mail server')
+    expect(notice).not.toHaveTextContent('port25')
+    expect(estimate()).toHaveTextContent('Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane), not counting the Microsoft checks through the web page.')
+  })
+
+  it('beside the web way stopped, with nobody else: the notice says no provider goes on, and not that Microsoft stopped', async () => {
+    renderPage(poll({ eta: withPort25({ ...lanes(0, 120), ...port25(80) }, { microsoft: 200 }) }, { microsoft_lane: webStop() }))
+
+    const notice = await screen.findByTestId('notice-microsoft-stopped')
+    expect(notice).toHaveTextContent('The Microsoft checks through the web page stopped')
+    expect(notice).not.toHaveTextContent('go on.')
+    expect(notice).not.toHaveTextContent('mail server')
+  })
+
+  it('beside the web way stopped, the same from a server that only sends people by way', async () => {
+    const eta: EmailValidationJobEta = { ...TODAY, microsoft_by_lane: { ms_mail: 0, web: 120, port25: 80 } }
+    renderPage(poll({ eta }, { microsoft_lane: webStop() }))
+
+    const notice = await screen.findByTestId('notice-microsoft-stopped')
+    expect(notice).toHaveTextContent('The Microsoft checks through the web page stopped')
+    expect(notice).toHaveTextContent('120 people of this import are waiting for the Microsoft checks through the web page.')
+    expect(notice).not.toHaveTextContent('mail server')
+    expect(estimate()).toHaveTextContent('not counting the Microsoft checks through the web page.')
+  })
+
+  it('beside the mail server way stopped: the times leave out the mail server and the people of the other way are not left out', async () => {
+    renderPage(poll({ eta: withPort25({ ms_mail: { pending: 80, pace_per_minute: 2 }, ...port25(120) }) }, { microsoft_mail_lane: stoppedLane(MAIL_STOP) }))
+
+    await ready()
+    expect(estimate()).toHaveTextContent(
+      "Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane), not counting the checks at Microsoft's mail server."
+    )
+    expect(estimate()).not.toHaveTextContent('other providers')
+  })
+
+  it('beside the mail server way stopped, and the server says everything left waits: no notice says the mail server alone holds the job', async () => {
+    renderPage(
+      poll(
+        { eta: withPort25({ ms_mail: { pending: 80, pace_per_minute: 2 }, ...port25(120) }, { microsoft: 200 }), waiting_reason: 'microsoft_stopped' },
+        { microsoft_mail_lane: stoppedLane(MAIL_STOP) }
+      )
+    )
+
+    await ready()
+    expect(mail()).not.toBeInTheDocument()
+    expect(web()).not.toBeInTheDocument()
+  })
+
+  it('beside the web way running and the mail server way stopped: the web page is not said to be left out', async () => {
+    renderPage(poll({ eta: withPort25({ ...lanes(80, 60), ...port25(60) }) }, { microsoft_mail_lane: stoppedLane(MAIL_STOP) }))
+
+    await ready()
+    expect(estimate()).toHaveTextContent("not counting the checks at Microsoft's mail server.")
+    expect(web()).not.toBeInTheDocument()
+  })
+
+  it('beside both known ways stopped: the times stand for the other providers, and no way is said to go on', async () => {
+    renderPage(poll({ eta: withPort25({ ...lanes(80, 60), ...port25(60) }) }, { microsoft_lane: webStop(), microsoft_mail_lane: stoppedLane(MAIL_STOP) }))
+
+    const notice = await screen.findByTestId('notice-microsoft-stopped')
+    expect(notice).not.toHaveTextContent('mail server')
+    expect(estimate()).toHaveTextContent('Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane) for the other providers.')
+  })
+
+  it('alone, with the known ways stopped but without people: no notice and nothing left out', async () => {
+    renderPage(poll({ eta: withPort25(port25(200)) }, { microsoft_lane: webStop(), microsoft_mail_lane: stoppedLane(MAIL_STOP) }))
+
+    await ready()
+    expect(web()).not.toBeInTheDocument()
+    expect(mail()).not.toBeInTheDocument()
+    expect(estimate()).toHaveTextContent('Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane).')
+    expect(estimate()).not.toHaveTextContent('not counting')
+    expect(estimate()).not.toHaveTextContent('other providers')
+  })
+})
+
 describe('a server of today, which tells no ways', () => {
   it('changes nothing: the web notice counts the whole group, and its words are the old ones', async () => {
     renderPage(poll({ eta: TODAY }, { microsoft_lane: webStop(), microsoft_mail_lane: stoppedLane(MAIL_STOP) }))

@@ -286,6 +286,25 @@ describe('Microsoft with only microsoft_by_lane', () => {
     expect(wayNote()).not.toBeInTheDocument()
   })
 
+  it('shows no pace when the server names both ways and one has no people, as it always does', async () => {
+    // The group's pace (every 3 minutes) is the web page's. With the mail server way alone it is not true of these people.
+    const view = renderPage(poll({ eta: { ...WITH_BY_LANE, microsoft_by_lane: { ms_mail: 200, web: 0 } } }))
+    await showed()
+    expect(cells('provider-microsoft')).toEqual(['200', '–', 'About Tue 15 Dec, 14:10'])
+    view.unmount()
+
+    renderPage(poll({ eta: { ...WITH_BY_LANE, microsoft_by_lane: { ms_mail: 0, web: 200 } } }))
+    await showed()
+    expect(cells('provider-microsoft')).toEqual(['200', '–', 'About Tue 15 Dec, 14:10'])
+  })
+
+  it('keeps the stop of the one way with people when the server names both', async () => {
+    renderPage(poll({ eta: { ...WITH_BY_LANE, microsoft_by_lane: { ms_mail: 200, web: 0 } } }, { microsoft_mail_lane: stoppedLane(MAIL_BACK) }))
+
+    await showed()
+    expect(cells('provider-microsoft')).toEqual(['200', 'Stopped', 'Goes on about today 15:10'])
+  })
+
   it('is Stopped when every way that has people is stopped, and says when the first of them goes on', async () => {
     renderPage(poll({ eta: WITH_BY_LANE }, { microsoft_mail_lane: stoppedLane(MAIL_BACK), microsoft_lane: stoppedLane(WEB_BACK) }))
 
@@ -365,6 +384,108 @@ describe('Microsoft with only microsoft_by_lane', () => {
     await showed()
     expect(rowIds()).toEqual(['provider-gmail', 'provider-microsoft'])
     expect(sentence()).toHaveTextContent('Waiting for Gmail: 300 people, until about Thu 17 Dec, 14:10.')
+  })
+})
+
+describe('Microsoft asked a way the console has no name for (port25)', () => {
+  const PORT25 = { pending: 120, pace_per_minute: 4, finish_at: MON_1410 }
+  const OTHER = 'provider-microsoft-other'
+  const only = (lanes: NonNullable<EmailValidationJobEta['microsoft_lanes']>): EmailValidationJobEta => ({ ...TODAY, microsoft_by_lane: undefined, microsoft_lanes: lanes })
+  const text = () => document.body.textContent ?? ''
+
+  it('is one row, Microsoft, with its numbers, when it is the only way with people', async () => {
+    renderPage(poll({ eta: only({ port25: PORT25 }) }))
+
+    await showed()
+    expect(rowIds()).toEqual(['provider-microsoft', 'provider-gmail'])
+    expect(screen.getByTestId('provider-microsoft').querySelector('th')).toHaveTextContent(/^Microsoft$/)
+    expect(cells('provider-microsoft')).toEqual(['120', '4 a minute', 'About Mon 14 Dec, 14:10'])
+    expect(text()).not.toContain('port25')
+  })
+
+  it('is a row of its own beside the web way, which goes on', async () => {
+    renderPage(poll({ eta: only({ web: BOTH_LANES.web, port25: PORT25 }) }))
+
+    await showed()
+    expect(rowIds()).toHaveLength(3)
+    expect(screen.getByTestId(OTHER).querySelector('th')).toHaveTextContent(/^Microsoft, checked another way$/)
+    expect(cells(OTHER)).toEqual(['120', '4 a minute', 'About Mon 14 Dec, 14:10'])
+    expect(cells(WEB)).toEqual(['120', '1 every 3 minutes', 'About Tue 15 Dec, 14:10'])
+    expect(text()).not.toContain('port25')
+  })
+
+  it('is not stopped when the web way beside it is', async () => {
+    renderPage(poll({ eta: only({ web: BOTH_LANES.web, port25: PORT25 }) }, { microsoft_lane: stoppedLane(WEB_BACK) }))
+
+    await showed()
+    expect(cells(WEB)).toEqual(['120', 'Stopped', 'Goes on about Sun 13 Dec, 15:10'])
+    expect(cells(OTHER)).toEqual(['120', '4 a minute', 'About Mon 14 Dec, 14:10'])
+  })
+
+  it('is not stopped when the mail server way beside it is', async () => {
+    renderPage(poll({ eta: only({ ms_mail: BOTH_LANES.ms_mail, port25: PORT25 }) }, { microsoft_mail_lane: stoppedLane(MAIL_BACK) }))
+
+    await showed()
+    expect(cells(MAIL)).toEqual(['80', 'Stopped', 'Goes on about today 15:10'])
+    expect(cells(OTHER)).toEqual(['120', '4 a minute', 'About Mon 14 Dec, 14:10'])
+  })
+
+  it('is not stopped by the stops of the known ways when it is alone', async () => {
+    renderPage(poll({ eta: only({ port25: PORT25 }) }, { microsoft_lane: stoppedLane(WEB_BACK), microsoft_mail_lane: stoppedLane(MAIL_BACK) }))
+
+    await showed()
+    expect(cells('provider-microsoft')).toEqual(['120', '4 a minute', 'About Mon 14 Dec, 14:10'])
+  })
+
+  it('folds several such ways into one row: people and pace added, the latest end', async () => {
+    const other = { pending: 30, pace_per_minute: 1, finish_at: TUE_1410 }
+    renderPage(poll({ eta: only({ port25: PORT25, smtp_b: other, empty: { pending: 0, pace_per_minute: 0 } }) }))
+
+    await showed()
+    expect(rowIds()).toEqual(['provider-microsoft', 'provider-gmail'])
+    expect(cells('provider-microsoft')).toEqual(['150', '5 a minute', 'About Tue 15 Dec, 14:10'])
+    expect(text()).not.toContain('smtp_b')
+  })
+
+  it('folds beside a known way into one row of its own', async () => {
+    const other = { pending: 30, pace_per_minute: 1, finish_at: TUE_1410 }
+    renderPage(poll({ eta: only({ web: BOTH_LANES.web, port25: PORT25, smtp_b: other }) }))
+
+    await showed()
+    expect(cells(OTHER)).toEqual(['150', '5 a minute', 'About Tue 15 Dec, 14:10'])
+    expect(screen.getAllByTestId(/^provider-microsoft/)).toHaveLength(2)
+  })
+
+  it('shows its row on a narrow screen too', async () => {
+    env.narrow = true
+    renderPage(poll({ eta: only({ web: BOTH_LANES.web, port25: PORT25 }) }))
+
+    const list = await screen.findByTestId('providers-list')
+    expect(within(list).getByTestId(OTHER)).toHaveTextContent('Microsoft, checked another way')
+    expect(within(list).getByTestId(OTHER)).toHaveTextContent('120 still to check')
+  })
+
+  it('counts its people with the others when the server only sends people by way', async () => {
+    renderPage(poll({ eta: { ...TODAY, microsoft_by_lane: { web: 120, port25: 80 } } }))
+
+    await showed()
+    expect(cells('provider-microsoft')).toEqual(['200', '–', 'About Tue 15 Dec, 14:10'])
+    expect(text()).not.toContain('port25')
+  })
+
+  it('is not stopped by count either, and the stopped web way is still said', async () => {
+    renderPage(poll({ eta: { ...TODAY, microsoft_by_lane: { web: 120, port25: 80 } } }, { microsoft_lane: stoppedLane(WEB_BACK) }))
+
+    await showed()
+    expect(within(screen.getByTestId('provider-microsoft')).queryByText('Stopped')).not.toBeInTheDocument()
+    expect(wayNote()).toHaveTextContent(/^120 of the Microsoft people wait for the checks through the web page, which stopped\./)
+  })
+
+  it('is the only way with people by count: one row, never stopped, with the pace of the group while the map names one way', async () => {
+    renderPage(poll({ eta: { ...TODAY, microsoft_by_lane: { port25: 200 } } }, { microsoft_lane: stoppedLane(WEB_BACK), microsoft_mail_lane: stoppedLane(MAIL_BACK) }))
+
+    await showed()
+    expect(cells('provider-microsoft')).toEqual(['200', '1 every 3 minutes', 'About Tue 15 Dec, 14:10'])
   })
 })
 

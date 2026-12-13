@@ -2003,6 +2003,10 @@ msgstr "{0, plural, one {# persona ja és al CRM.} other {# persones ja són al 
 msgid "Microsoft, at its mail server"
 msgstr "Microsoft, al seu servidor de correu"
 
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft, comprovat d'una altra manera"
+
 #: src/components/import_validation/job/WaitingProviders.tsx:28
 msgid "Microsoft, through its web page"
 msgstr "Microsoft, a través de la seva pàgina web"
@@ -2065,6 +2069,10 @@ msgstr "La propera comprovació pot començar el {at} ({timezone}), sense les co
 #: src/components/import_validation/job/JobSummary.tsx:274
 msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
 msgstr "La propera comprovació pot començar el {at} ({timezone}), sense les comprovacions al servidor de correu de Microsoft."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "Les comprovacions al servidor de correu de Microsoft continuen."
 
 #: src/components/import_validation/job/MicrosoftStop.tsx:269
 msgid "The other providers and the checks at Microsoft's mail server go on."

@@ -171,14 +171,16 @@ export interface EmailValidationJobEta {
    * Microsoft people still to check, by the way they are asked: `ms_mail` (Microsoft's mail server) and `web`
    * (Microsoft's web page). Absent from an older server, while Microsoft is paused (its people are then in
    * `paused_by_group`), when its method is off and when no Microsoft person is left. With both ways in use,
-   * `pace_per_group.microsoft` is the web way's only and the group's end is the later of the two.
+   * `pace_per_group.microsoft` is the web way's only and the group's end is the later of the two. The server may
+   * name another way (for example `port25`, Microsoft asked by plain SMTP): the console has no name for it.
    */
-  microsoft_by_lane?: { ms_mail?: number; web?: number }
+  microsoft_by_lane?: Record<string, number | undefined>
   /**
    * The same by way, with each way's own pace and end; the newest server only. It has a key for each way that has
    * undecided people of the job, also when only one way is in use; absent in the same cases as `microsoft_by_lane`.
+   * The names the console knows are `ms_mail` and `web`; any other name is a way it has no name for.
    */
-  microsoft_lanes?: { ms_mail?: EmailValidationEtaLane; web?: EmailValidationEtaLane }
+  microsoft_lanes?: Record<string, EmailValidationEtaLane | undefined>
 }
 
 export interface EmailValidationJob {

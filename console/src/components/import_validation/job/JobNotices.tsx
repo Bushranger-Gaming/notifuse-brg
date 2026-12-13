@@ -22,11 +22,13 @@ import {
   isCheckingRules,
   jobEstimate,
   laneStopped,
+  mailServerGoesOn,
   mailWayGoesOn,
   microsoftMailWaiting,
   microsoftWaiting,
   onlyMailWayStopped,
   onlyMicrosoftLeft,
+  otherProvidersLeft,
   showWebStop
 } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
@@ -251,7 +253,9 @@ export function JobHolds({ workspaceId, job, validator, timezone, slowLines = tr
           pausedByHand={(job.eta?.paused_by_group?.microsoft ?? 0) > 0}
           onlyMicrosoft={onlyMicrosoftLeft(job)}
           otherProvidersGo={jobStatus(job).kind === 'running'}
+          otherProvidersLeft={otherProvidersLeft(job)}
           webPage={!onlyMicrosoftLeft(job) && mailWayGoesOn(job, validator)}
+          mailServerGoes={mailServerGoesOn(job, validator)}
           timezone={timezone}
           onSettled={() => {
             focusLine.current = true
