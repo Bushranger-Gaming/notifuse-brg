@@ -2608,7 +2608,7 @@ func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspa
 		return result, err
 	}
 	if !already && silent > limit {
-		stop, err := stopLane(ctx, tx, lane, at, window, silent, of, lastRest, since, "", limits.Rests)
+		stop, err := stopLane(ctx, tx, lane, at, window, silent, of, lastRest, since, "", limits.Rests, time.Time{})
 		if err != nil {
 			return result, err
 		}
@@ -2690,8 +2690,15 @@ func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time
 // confirmed less than ask_again_hours ago, which may have been inside the spell of refusals that is now seen (a Microsoft that refuses most checks for
 // some hours, one "safe" in between that confirmed up to five real people, then the lane stops for refusals in a row). The row stays a second
 // check with its tries and its place, behind the rest like the others, and a refusal it gets then is the first again: the note never was
-// one. A note that was due already is from before the spell and stays. It must run before the stop moves the times. On the open
-// transaction, which holds the gate's row; rows held by a worker are skipped, never waited for. Returns how many were taken back.
+// one. A note that was due already is from before the spell and stays.
+//
+// A first confirmation that is no note yet (ms_invalid_confirmed: a good answer marked the waiting person, housekeeping makes the note a
+// moment later, and not while the job is paused or the worker is held) is taken back too: the person is an ordinary waiting row again, the
+// marker and the time gone, the tries and the place kept. The row is in state waiting before and after, so the job's counters do not move.
+// A second confirmation (ms_invalid_confirmed_again) stays: its first refusal is from before.
+//
+// It must run before the stop moves the times. On the open transaction, which holds the gate's row; rows held by a worker are skipped, never
+// waited for. Returns how many were taken back.
 func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, at time.Time) (int, error) {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = NULL WHERE id IN (
@@ -2702,17 +2709,31 @@ func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, at time.Time) (int, err
 		return 0, fmt.Errorf("failed to take back the first refusals that were confirmed during a spell of refusals: %w", err)
 	}
 	n, err := res.RowsAffected()
-	return int(n), err
+	if err != nil {
+		return 0, err
+	}
+	res, err = tx.ExecContext(ctx, `
+		UPDATE email_validation_rows SET reason_code = NULL, retry_at = NULL WHERE id IN (
+			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $2
+			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
+		domain.EmailValidationLaneMicrosoftMail, domain.EmailValidationReasonMSInvalidConfirmed)
+	if err != nil {
+		return 0, fmt.Errorf("failed to take back the first confirmations that were no note yet: %w", err)
+	}
+	confirmed, err := res.RowsAffected()
+	return int(n) + int(confirmed), err
 }
 
 // stopLane stops the lane on the open transaction, which holds the gate's row: the rest is the next of 12, 24
 // and 48 hours (domain.EmailValidationNextRestHours, by how many checks the lane made since it was last
-// started), the second checks still to come wait until it is over and first checks have shown that Microsoft
+// started; the hours stored and doubled next time are those), and it ends not before notBefore when that is set (zero: no such
+// time; the day's limit of the accepts-all reading sets the next 00:00 UTC, so the rest never ends on the day whose count stopped it,
+// and only the end moves, never the hours), the second checks still to come wait until it is over and first checks have shown that Microsoft
 // answers again, and the made-up control is made not fresh. window and the counts are the ones that stopped
 // it ("" and 0 for a stop that is no count: a refusal text, six refusals in a row); why says in words what
 // stopped it when it was no count. The row being checked right now is held by its worker, which gives it the
 // same time (RestUntil): it is skipped here, never waited for.
-func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window string, silent, of, lastRest int, since int64, why string, rests domain.EmailValidationLaneRests) (laneStopped, error) {
+func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window string, silent, of, lastRest int, since int64, why string, rests domain.EmailValidationLaneRests, notBefore time.Time) (laneStopped, error) {
 	prefix := lanePrefix(lane)
 	var made int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = $1 AND id > $2`, lane, since).Scan(&made); err != nil {
@@ -2720,6 +2741,9 @@ func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window
 	}
 	hours := rests.NextRestHours(lastRest, made)
 	until := at.UTC().Add(time.Duration(hours) * time.Hour)
+	if until.Before(notBefore) {
+		until = notBefore.UTC()
+	}
 	if lane == domain.EmailValidationLaneMicrosoftMail && (domain.EmailValidationMailStopIsRefusals(why) || why == domain.EmailValidationMailStopRefused) {
 		// A stop that proves a spell of refusals (refusals in a row, a refusal text): the confirmations made during it are taken back
 		// before the stop moves the times, which is how the ones not due yet are told from the ones from before the spell.
@@ -2788,7 +2812,7 @@ func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, l
 	if already {
 		return result, tx.Commit()
 	}
-	stop, err := stopLane(ctx, tx, lane, at, "", 0, 0, lastRest, since, why, rests)
+	stop, err := stopLane(ctx, tx, lane, at, "", 0, 0, lastRest, since, why, rests, time.Time{})
 	if err != nil {
 		return result, err
 	}
@@ -2844,7 +2868,7 @@ func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspa
 		return result, tx.Commit()
 	}
 	// The sixth: none of them is ever confirmed. Their rows wait for the end of the rest (see stopLane).
-	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopRefusalsText(limit), rests)
+	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopRefusalsText(limit), rests, time.Time{})
 	if err != nil {
 		return result, err
 	}
@@ -2959,17 +2983,29 @@ func (r *emailValidationRepository) newestMailSafe(ctx context.Context, workspac
 	return email, true, nil
 }
 
-// NoteMailProofRefused: see the interface.
+// NoteMailProofRefused: see the interface. In one transaction: the gate's row first (the first refusal is pending from then on), then the notes
+// younger than ask_again_hours are taken back (takeBackYoungNotes), for the first refused proof may be the first sign of a spell of refusals
+// and the lane may never hear of a second one (it may stop for silence, be paused or be started by hand, which forget the pending refusal).
 func (r *emailValidationRepository) NoteMailProofRefused(ctx context.Context, workspaceID, email string, at time.Time) error {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO email_validation_state (id, mail_proof_refused, mail_proof_refused_at, mail_proof_pending) VALUES (1, $1, $2, TRUE)
 		ON CONFLICT (id) DO UPDATE SET mail_proof_refused = EXCLUDED.mail_proof_refused, mail_proof_refused_at = EXCLUDED.mail_proof_refused_at, mail_proof_pending = TRUE`,
-		email, at.UTC())
-	return err
+		email, at.UTC()); err != nil {
+		return err
+	}
+	if _, err := takeBackYoungNotes(ctx, tx, at); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ReleaseMailInvalidAfterProof: see the interface. The gate's row is locked first, then the rows (held ones skipped, never waited for): the same
@@ -3137,7 +3173,7 @@ func (r *emailValidationRepository) NoteHotmailControlAccepted(ctx context.Conte
 		result.AcceptsAll, result.Began = true, true
 		return result, tx.Commit()
 	}
-	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests)
+	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests, time.Time{})
 	if err != nil {
 		return result, err
 	}
@@ -3249,6 +3285,12 @@ func (r *emailValidationRepository) SetHotmailControlRested(ctx context.Context,
 	return r.setControlRested(ctx, workspaceID, hotmailControlColumns)
 }
 
+// nextMidnightUTC is the next 00:00 UTC after t, when the day's count of the accepts-all reading starts anew.
+func nextMidnightUTC(t time.Time) time.Time {
+	utc := t.UTC()
+	return time.Date(utc.Year(), utc.Month(), utc.Day()+1, 0, 0, 0, 0, time.UTC)
+}
+
 // PassAcceptsAll: see the interface. The gate's row is locked first, as for every statement of the lanes.
 func (r *emailValidationRepository) PassAcceptsAll(ctx context.Context, workspaceID string, at time.Time, day string, limit int, rests domain.EmailValidationLaneRests) (domain.EmailValidationAcceptsAllPass, error) {
 	var result domain.EmailValidationAcceptsAllPass
@@ -3281,8 +3323,9 @@ func (r *emailValidationRepository) PassAcceptsAll(ctx context.Context, workspac
 		return result, tx.Commit()
 	}
 	if passed >= limit {
-		// The day's limit: this person is not passed, keeps her try and her place, and the lane rests as the first time.
-		stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests)
+		// The day's limit: this person is not passed, keeps her try and her place, and the lane rests as the first time, with the hours it
+		// would rest anyway, but not before the next 00:00 UTC, when the count starts anew: the lane does not stop a second time for the same day's limit.
+		stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts, rests, nextMidnightUTC(at))
 		if err != nil {
 			return result, err
 		}

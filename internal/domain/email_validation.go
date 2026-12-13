@@ -1656,7 +1656,9 @@ type EmailValidationRepository interface {
 	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
 	NewestHotmailSafe(ctx context.Context, workspaceID, skip string) (string, bool, error)
 	// NoteMailProofRefused remembers that the mailbox that passed before was refused when it was asked as proof, and that this was the first
-	// refusal (MailProofPending): until a proof is good or the lane stops, the next one is asked before the lane is stopped.
+	// refusal (MailProofPending): until a proof is good or the lane stops, the next one is asked before the lane is stopped. In the same
+	// transaction the notes of the second checks that are not due yet and the first confirmations that are no note yet are taken back, for
+	// this refusal may be the first sign of a spell of refusals.
 	NoteMailProofRefused(ctx context.Context, workspaceID, email string, at time.Time) error
 	// ReleaseMailInvalidAfterProof is what a good answer of the mailbox asked after a first one was refused comes to: the lane goes on, but
 	// that answer confirms nobody, for the first refusal may be the first sign of a spell of refusals. The people who wait are released as
@@ -1686,6 +1688,8 @@ type EmailValidationRepository interface {
 	// PassAcceptsAll counts one person passed by the reading "Microsoft accepts every address at hotmail.com" on the day (the day of the
 	// gate), at most limit of them a day. The one beyond the limit is not counted (Allowed false): the lane rests as the first time, with the
 	// reason EmailValidationMailStopHotmailAccepts and the rests it is given (Stopped; Released when the lane rested already, so nothing is counted).
+	// The rest ends not before the next 00:00 UTC, when the count starts anew (a rest of 12 hours that would end the same day is made longer up to
+	// then; RestHours stays 12, 24 or 48, only RestUntil moves).
 	PassAcceptsAll(ctx context.Context, workspaceID string, at time.Time, day string, limit int, rests EmailValidationLaneRests) (EmailValidationAcceptsAllPass, error)
 	// NoteHotmailControlFailed counts one silent or unknown answer of the made-up control at hotmail.com while the lane rested for it already
 	// and the control was not good since, as NoteMailControlFailed does for the one at outlook.com. When limit of them came since the lane's
