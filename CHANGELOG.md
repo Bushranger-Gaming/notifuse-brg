@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [58.0] - unreleased
+
+- **Feature**: The warm-up plan and the limit per mail provider work together. The plan alone decides how much a sender in warm-up sends, per day and per 15 minutes; of that, a mail provider (Gmail, Microsoft, Yahoo, iCloud, others) gets at most its share. The share comes from the limits already set on the integration (Microsoft 2 of 6 is a third) and grows with the plan, so no number per 15 minutes has to be changed by hand. The largest provider of an integration, Gmail as a rule, has no ceiling, so a queue of nothing but Gmail's people goes out at the full pace; the others keep theirs, and when only Microsoft's people wait they get their share and no more. A share set by hand on a sender is always a ceiling. A sender can have shares of its own (`provider_shares` in `senderDomains.update`, percent per provider, `null` to go back). When a provider's share is used up, its emails wait and the others go on. `senderDomains.list` shows each share, the day's number and what was sent (`provider_limits`). Senders that are not in warm-up behave as before.
+- **Change**: The queue keeps each waiting email's sender domain in a column of its own (`email_queue.sender_domain`, filled by the database). Looking for the next emails no longer reads every waiting email: with 60,000 waiting it takes 22 ms where it took 1.3 s.
+
+  **Ops, for this release**: there is a migration. It rewrites the queue's table: about 2.5 s for 15,000 emails, 10 s for 60,000. Nothing can be queued meanwhile; the server runs it at its start, before it sends or takes requests, and a script that writes to the queue in those seconds waits and then goes on. Rehearse it on a copy. After the release, take the slowdowns with factor 1 off all three integrations (`integrations.clearDestinationSlowdown`), or the old numbers per 15 minutes keep holding.
+
+  **The way back to v57**: stop the server, `UPDATE settings SET value='57' WHERE key='db_version'` in the system database, start v57. Both new columns may stay. The limits per provider no longer hold a sender in warm-up then: set the slowdowns with factor 1 again.
+
 ## [57.0] - unreleased
 
 - **Console**: When half or more of an upload is already in the CRM, the import page asks "Update them or skip them?" with the numbers in the question and nothing chosen. Under "Skip them" it says how many people are then left to import, and Start waits for the answer. Every new file starts without an answer, and a screen reader is told when the question appears.

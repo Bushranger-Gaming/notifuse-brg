@@ -29,6 +29,9 @@ type senderDomainFixture struct {
 	workspace *domain.Workspace
 	// records is what the sender domain repository holds, by domain.
 	records map[string]*domain.SenderDomain
+	// ownSendTimes says the test sets its own expectation of the read of the sends per
+	// destination group, so holdRecords sets none.
+	ownSendTimes bool
 }
 
 const senderDomainWorkspaceID = "ws-sd"
@@ -103,6 +106,10 @@ func (f *senderDomainFixture) holdRecords() {
 	f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).
 		Return(map[string]domain.SenderDomainStats{}, nil).AnyTimes()
 	f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil).AnyTimes()
+	if !f.ownSendTimes {
+		f.repo.EXPECT().SendTimesSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any()).
+			Return(map[string]map[domain.DestinationGroup][]time.Time{}, nil).AnyTimes()
+	}
 }
 
 // holdPatch has the repository's Patch answer from f.records the way the transaction does: the

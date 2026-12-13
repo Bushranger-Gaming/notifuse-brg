@@ -118,6 +118,27 @@ func DestinationGroupOf(email string) DestinationGroup {
 // Throttle windows an email integration may use, in seconds.
 var ThrottleWindowSeconds = []int{60, 300, 900, 3600}
 
+// ShareClass names one class of a sender domain's day: a kind of email the domain's day is
+// shared out over, counted once for the domain whichever integration sends it. The
+// destination groups are the first classes (a ShareClass of a group is the group's name);
+// a later share (first emails to addresses without a good check) adds its own.
+type ShareClass string
+
+// ShareClassOf is the class of the destination group: the group's name.
+func ShareClassOf(group DestinationGroup) ShareClass {
+	return ShareClass(group)
+}
+
+// FullClassPair names one (sender domain, class) pair the worker asks about and a fetch
+// leaves out when it is full: the domain's share of its day for the class is spent. The
+// pair is the unit — never the class of every domain, never the whole domain — because the
+// rows of one class at one domain are the ones that cannot go, and the others behind them
+// in the queue still can.
+type FullClassPair struct {
+	Domain string
+	Class  ShareClass
+}
+
 // ThrottleSettings limits how fast an email integration sends, with two caps: at most
 // MaxPerWindow emails in any WindowSeconds across the integration, always, and, when
 // PerDestination is on, at most the group's limit in the window on top of it, in addition
@@ -152,6 +173,65 @@ func (t *ThrottleSettings) LimitFor(group DestinationGroup) int {
 		}
 	}
 	return t.MaxPerWindow
+}
+
+// GroupRatio is the integration's own share for a group: the group's limit over the
+// window's total (LimitFor(group) / MaxPerWindow, 2 of 5 is 0.4), which a warming domain's
+// sends to the group take when the domain names no share of its own. Only a throttle that
+// is enabled, valid and per destination has one, and a ratio of one or more is no share at
+// all: both answer false. So does the group with the largest limit (the first of them in
+// DestinationGroups when several have it): a share keeps one provider from taking too much,
+// and somebody has to fill the room the others leave. With Gmail 5 and Microsoft 2 of 6, a
+// queue of nothing but Gmail's people goes out at the sender's full pace, and Microsoft
+// never gets more than a third.
+func (t *ThrottleSettings) GroupRatio(group DestinationGroup) (float64, bool) {
+	if t == nil || !t.Enabled || !t.PerDestination || t.Validate() != nil || group == t.largestGroup() {
+		return 0, false
+	}
+	ratio := float64(t.LimitFor(group)) / float64(t.MaxPerWindow)
+	if ratio >= 1 {
+		return 0, false
+	}
+	return ratio, true
+}
+
+// largestGroup is the group with the largest limit, the first in DestinationGroups on a tie.
+func (t *ThrottleSettings) largestGroup() DestinationGroup {
+	largest := DestinationGroups[0]
+	for _, group := range DestinationGroups[1:] {
+		if t.LimitFor(group) > t.LimitFor(largest) {
+			largest = group
+		}
+	}
+	return largest
+}
+
+// ShareDayLimit is the day's share of a limit: floor(limit * pct/100), the product rounded
+// to nine decimals first so a float just above a whole number (20 * 0.35 =
+// 7.000000000000001) does not lose a place. At least 1 unless the share is 0, which is
+// nothing at all.
+func ShareDayLimit(limit int, pct float64) int {
+	if pct <= 0 {
+		return 0
+	}
+	day := int(math.Floor(shareProduct(limit, pct)))
+	if day < 1 {
+		day = 1
+	}
+	return day
+}
+
+// ShareWindowLimit is the window's share of a limit: ceil(limit * pct/100), rounded the
+// same way, so 20 at 35% is 7 and not 8.
+func ShareWindowLimit(limit int, pct float64) int {
+	if limit <= 0 || pct <= 0 {
+		return 0
+	}
+	return int(math.Ceil(shareProduct(limit, pct)))
+}
+
+func shareProduct(limit int, pct float64) float64 {
+	return math.Round(float64(limit)*pct/100*1e9) / 1e9
 }
 
 // Window is the throttle window as a duration.
