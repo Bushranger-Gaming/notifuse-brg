@@ -251,6 +251,11 @@ type EmailQueueWorker struct {
 	// to an address that bounced or complained. Injected via SetEmailSuppressionRepo; the app
 	// always wires it.
 	suppressionRepo domain.EmailSuppressionRepository
+	// contactListRepo is optional; when set, the worker reads the recipient's row on the
+	// email's list right before the provider send and does not send to someone who
+	// unsubscribed or complained since it was queued. Injected via SetContactListRepo; the
+	// app always wires it.
+	contactListRepo domain.ContactListRepository
 	// historyResender is optional; when set, the worker marks in message_history, right before
 	// the provider call, that a message whose last attempt failed is being sent again, and moves
 	// out of the window a row whose history cannot be written (see recordResend). Injected via
@@ -1383,6 +1388,12 @@ func (w *EmailQueueWorker) SetEmailSuppressionRepo(repo domain.EmailSuppressionR
 	w.suppressionRepo = repo
 }
 
+// SetContactListRepo injects the repository the worker reads a person's row on a list
+// through. Optional; when unset (a test harness) the opt-out check is skipped.
+func (w *EmailQueueWorker) SetContactListRepo(repo domain.ContactListRepository) {
+	w.contactListRepo = repo
+}
+
 // SetNightPauseRepo injects the repository the worker reads the night pause settings
 // through. Optional; when unset the worker sends as it always did, which is how a test
 // harness runs. When it is set and its read fails with no good read young enough to stand
@@ -1586,6 +1597,12 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// deletion is still blocked. The same last-moment position as the eligibility check, for
 	// the same reason: the row can have waited hours behind rate limits since it was queued.
 	if !w.checkNotSuppressed(workspace, integration, entry) {
+		return nil
+	}
+
+	// Someone who unsubscribed after this email was queued is not mailed either: the list
+	// status was read when the email was queued, and it can have waited up to two days.
+	if !w.checkNotOptedOut(workspace, integration, entry) {
 		return nil
 	}
 
@@ -2053,6 +2070,53 @@ func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integ
 	}
 	w.settleNotEligible(workspace, entry, fmt.Sprintf("%s address suppressed (%s)", domain.MessageSkippedPrefix, suppression.Cause))
 	return false
+}
+
+// checkNotOptedOut reads the recipient's row on the email's list right before the provider
+// send and reports whether the email may go out. The list status was read when the email was
+// queued and the email can have waited two days; an unsubscribe writes the list row and not
+// email_suppressions, so checkNotSuppressed cannot see it. A removed membership keeps its
+// opt-out, so it counts. Unsubscribed or complained is settled as skipped. Bounced is left to
+// email_suppressions: a flow's one retry after a sender-side rejection goes out to a contact
+// still marked bounced on purpose. No row, or any other status, sends.
+// A read that fails is handled as checkNotSuppressed handles it: the email waits. The address
+// is not logged.
+//
+// Rows queued before IgnoresOptOut existed have no field: a flow's row is checked, a
+// broadcast's row only when it carries a List-Unsubscribe URL (a notice carries none).
+func (w *EmailQueueWorker) checkNotOptedOut(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry) bool {
+	if w.contactListRepo == nil || entry.Payload.ListID == "" || entry.Payload.IgnoresOptOut {
+		return true
+	}
+	if entry.SourceType == domain.EmailQueueSourceBroadcast && entry.Payload.EmailOptions.ListUnsubscribeURL == "" {
+		return true
+	}
+	row, err := w.contactListRepo.GetContactListIncludingRemoved(w.sendCtx, workspace.ID, entry.ContactEmail, entry.Payload.ListID)
+	if err != nil {
+		var notFound *domain.ErrContactListNotFound
+		if errors.As(err, &notFound) {
+			return true
+		}
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":     entry.ID,
+			"workspace_id": workspace.ID,
+			"list_id":      entry.Payload.ListID,
+			"error":        err.Error(),
+		}).Warn("Reading the contact's list status failed; the email will be retried")
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: reading the contact's list status failed: "+err.Error(),
+			domain.CalculateNextRetryTime(entry.Attempts+1))
+		return false
+	}
+	switch row.Status {
+	case domain.ContactListStatusUnsubscribed:
+		w.settleNotEligible(workspace, entry, domain.MessageSkippedPrefix+" the person unsubscribed after this email was queued")
+		return false
+	case domain.ContactListStatusComplained:
+		w.settleNotEligible(workspace, entry, domain.MessageSkippedPrefix+" the person complained after this email was queued")
+		return false
+	}
+	return true
 }
 
 // settleNotEligible settles a queued email a send-time check refused (the suppression
