@@ -6,7 +6,7 @@ import { useIsNarrow } from '../../../hooks/useIsNarrow'
 import { NO_DATA, formatCount } from '../../../lib/format'
 import { formatClock, formatDayAndClock, isSameDay } from '../time'
 import { useProviderName } from './labels'
-import { validatorAsksNothing } from './jobPage'
+import { nobodyAsked } from './jobPage'
 import { waitingRows, type WaitingRow } from './waitingRows'
 
 type Waiting = Pick<EmailValidationJob, 'state' | 'waiting_reason' | 'eta'>
@@ -87,7 +87,7 @@ interface WaitingProvidersProps {
 export function WaitingProviders({ job, validator, timezone }: WaitingProvidersProps) {
   const { t } = useLingui()
   const narrow = useIsNarrow()
-  const words = useWaitingWords(timezone, validatorAsksNothing(job, validator))
+  const words = useWaitingWords(timezone, nobodyAsked(job, validator))
   if (job.state !== 'running') return null
   const rows = waitingRows(job, validator?.microsoft_lane)
   const noCheck = Math.max(0, job.eta?.no_check ?? 0)

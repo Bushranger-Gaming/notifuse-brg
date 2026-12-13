@@ -356,8 +356,10 @@ describe('the pace while the validator can ask nothing', () => {
     expect(cells('provider-microsoft')[1]).toBe('Stopped')
   })
 
-  it.each([
+  it.each<[string, Partial<EmailValidationJob>, object]>([
     ['the job waits because the validator is off', { waiting_reason: 'validator_off' as const }, {}],
+    ['the validator does not answer', { waiting_reason: 'validator_unreachable' as const }, {}],
+    ["the checker's address is on a block list", { waiting_reason: 'probe_ip_listed' as const }, {}],
     ['the validator is switched off', {}, { on: false }],
     ['the validator is not set up', {}, { configured: false }]
   ])('shows no pace when %s', async (_name, job, validator) => {
