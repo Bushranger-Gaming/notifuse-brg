@@ -130,6 +130,8 @@ type App struct {
 	messageHistoryRepo            domain.MessageHistoryRepository
 	senderDomainRepo              domain.SenderDomainRepository
 	senderWarmupRepo              domain.SenderWarmupRepository
+	nightPauseRepo                domain.NightPauseRepository
+	nightPauseService             domain.NightPauseService
 	inboundWebhookEventRepo       domain.InboundWebhookEventRepository
 	telemetryRepo                 domain.TelemetryRepository
 	analyticsRepo                 domain.AnalyticsRepository
@@ -630,6 +632,7 @@ func (a *App) InitRepositories() error {
 	a.transactionalNotificationRepo = repository.NewTransactionalNotificationRepository(a.workspaceRepo)
 	a.messageHistoryRepo = repository.NewMessageHistoryRepository(a.workspaceRepo)
 	a.senderDomainRepo = repository.NewSenderDomainRepository(a.workspaceRepo)
+	a.nightPauseRepo = repository.NewNightPauseRepository(a.workspaceRepo)
 	a.senderWarmupRepo = repository.NewSenderWarmupRepository(a.workspaceRepo)
 	a.inboundWebhookEventRepo = repository.NewInboundWebhookEventRepository(a.workspaceRepo)
 	a.telemetryRepo = repository.NewTelemetryRepository(a.workspaceRepo, a.logger)
@@ -938,6 +941,8 @@ func (a *App) InitServices() error {
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
 	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
 	a.senderDomainService.SetWarmupRepo(a.senderWarmupRepo)
+	a.senderDomainService.SetNightPauseRepo(a.nightPauseRepo)
+	a.nightPauseService = service.NewNightPauseService(a.authService, a.workspaceRepo, a.nightPauseRepo, a.automationRepo, a.broadcastRepo, a.emailQueueRepo, a.logger)
 	a.senderWarmupEngine = service.NewSenderWarmupEngine(a.workspaceRepo, a.senderDomainRepo, a.senderWarmupRepo, a.logger)
 	a.emailValidationRepo = repository.NewEmailValidationRepository(a.workspaceRepo)
 	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.emailValidationRepo, a.listRepo, a.logger)
@@ -1093,6 +1098,7 @@ func (a *App) InitServices() error {
 		a.dataFeedFetcher,    // Data feed fetcher for global/recipient data
 		a.config.APIEndpoint, // API endpoint for tracking URLs
 	)
+	a.broadcastService.SetNightPauseRepo(a.nightPauseRepo)
 
 	// Create broadcast factory with refactored components
 	broadcastConfig := broadcast.DefaultConfig()
@@ -1296,6 +1302,7 @@ func (a *App) InitServices() error {
 	a.novuBridge = newNovuBridge(a.config, service.NovuBridgeTimeout)
 	a.automationService.SetNovuBridge(a.novuBridge)
 	a.automationService.SetEnrolMissed(a.enrolMissedRepo, a.enrolMissedRunRepo)
+	a.automationService.SetNightPauseRepo(a.nightPauseRepo)
 	if !a.novuBridge.Configured() && (a.config.NovuBridge.URL != "" || a.config.NovuBridge.Secret != "") {
 		a.logger.Warn("BRG_NOVU_BRIDGE_URL and BRG_NOVU_BRIDGE_SECRET must both be set: automation novu_message nodes cannot send until they are")
 	}
@@ -1457,6 +1464,7 @@ func (a *App) InitServices() error {
 	// Enable the per-sender-domain daily caps of the sender_domains records: every send
 	// counts against the cap of the domain its From address leaves from.
 	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
+	a.emailQueueWorker.SetNightPauseRepo(a.nightPauseRepo)
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
@@ -1761,6 +1769,7 @@ func (a *App) InitHandlers() error {
 	sesHandler := httpHandler.NewSESHandler(a.sesDiscoveryService, getJWTSecret, a.logger)
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
 	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
+	nightPauseHandler := httpHandler.NewNightPauseHandler(a.nightPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	emailValidationHandler := httpHandler.NewEmailValidationHandler(a.emailValidationService, getJWTSecret, a.logger, a.config.IsDemo())
 	supabaseWebhookHandler := httpHandler.NewSupabaseWebhookHandler(a.supabaseService, a.logger)
 	messageHistoryHandler := httpHandler.NewMessageHistoryHandler(
@@ -1863,6 +1872,7 @@ func (a *App) InitHandlers() error {
 	sesHandler.RegisterRoutes(a.mux)
 	integrationSlowdownHandler.RegisterRoutes(a.mux)
 	senderDomainHandler.RegisterRoutes(a.mux)
+	nightPauseHandler.RegisterRoutes(a.mux)
 	emailValidationHandler.RegisterRoutes(a.mux)
 	supabaseWebhookHandler.RegisterRoutes(a.mux)
 	messageHistoryHandler.RegisterRoutes(a.mux)

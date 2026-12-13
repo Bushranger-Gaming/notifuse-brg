@@ -107,10 +107,9 @@ async function main() {
     const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'en-US' })
     await context.addInitScript((value) => localStorage.setItem('auth_token', value), token)
     const page = await context.newPage()
-    for (const [name, address, notice] of [['job', `contacts/import/jobs/${id}`, 'notice-microsoft-stopped'], ['status', 'contacts/import?tab=validation-status', 'status-microsoft-stopped']]) {
+    for (const [name, address, notice] of [['job', `contacts/import/jobs/${id}`, 'notice-microsoft-stopped'], ['status', 'contacts/import/status', 'status-microsoft-stopped']]) {
       await page.goto(`${BASE}/console/workspace/${WS}/${address}`)
       const box = page.getByTestId(notice)
-      if (name === 'status' && !(await box.isVisible().catch(() => false))) await page.getByRole('tab', { name: /Validation status/ }).click({ timeout: 8000 }).catch(() => {})
       await box.waitFor({ timeout: 20000 })
       const words = (await box.textContent())?.replace(/\s+/g, ' ')
       check(`[${width}] ${name}: says when they go on`, new RegExp(`The checks go on by themselves on \\w+ ${day} \\w+, ${clock} \\(Australia/Brisbane\\)\\.`).test(words), words)

@@ -23,6 +23,12 @@ import (
 // "news@<domain>" for each of the domains given.
 func capsWorkspace(domains ...string) *domain.Workspace {
 	workspace := throttledWorkspace(6000, nil)
+	// These lanes test the caps and the warm-up, not the night pause: their workspace runs
+	// with the pause off, so a warming domain's pace stays the day's 96 windows and the
+	// fake clock never lands in a window that would hold the rows.
+	never := domain.SendingRules{}
+	never.NightPause = domain.NightPauseRule{Mode: domain.NightPauseModeNever}
+	workspace.Settings.SendingRules = &never
 	senders := make([]domain.EmailSender, 0, len(domains))
 	for i, name := range domains {
 		senders = append(senders, domain.EmailSender{ID: "sender-" + name, Email: "news@" + name, Name: "News", IsDefault: i == 0})
@@ -75,7 +81,7 @@ func capsLaneWithHistory(t *testing.T, cfg *EmailQueueWorkerConfig, caps map[str
 	for name, cap := range caps {
 		records = append(records, domain.SenderDomain{Domain: name, DailyCap: cap, State: domain.SenderDomainStateActive})
 	}
-	repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, domains []string, since time.Time) (map[string][]time.Time, error) {
@@ -127,7 +133,7 @@ func TestEmailQueueWorker_SenderDomainCaps(t *testing.T) {
 		assert.Equal(t, 4, pending, "the other four stay queued as they are")
 	})
 
-	t.Run("a domain with no record, or a cap read that fails, sends as it always did", func(t *testing.T) {
+	t.Run("a domain with no record sends as it always did", func(t *testing.T) {
 		rows := []*domain.EmailQueueEntry{
 			capsRow("a1@example.net", "free.example.com"),
 			capsRow("a2@example.net", "free.example.com"),
@@ -136,19 +142,6 @@ func TestEmailQueueWorker_SenderDomainCaps(t *testing.T) {
 		l := capsLane(t, batchOf(10), map[string]int{"other.example.com": 1}, rows...)
 		l.round(t, capsWorkspace("free.example.com", "other.example.com"))
 		assert.Len(t, l.sent(), 3, "no record, no cap")
-
-		ctrl := gomock.NewController(t)
-		repo := mocks.NewMockSenderDomainRepository(ctrl)
-		repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, errors.New("database is down")).AnyTimes()
-		repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, errors.New("database is down")).AnyTimes()
-		repo.EXPECT().SendTimesSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-		failing := newThrottleLane(t, batchOf(10), 0, []*domain.EmailQueueEntry{
-			capsRow("b1@example.net", "capped.example.com"),
-			capsRow("b2@example.net", "capped.example.com"),
-		}...)
-		failing.w.SetSenderDomainRepo(repo)
-		failing.round(t, capsWorkspace("capped.example.com"))
-		assert.Len(t, failing.sent(), 2, "a read that fails enforces nothing this round")
 	})
 
 	t.Run("a cap of zero holds the domain's mail until the cap is raised", func(t *testing.T) {
@@ -298,7 +291,7 @@ func TestEmailQueueWorker_SenderDomainCapsCountTheSendsMadeBeforeTheProcessBegan
 		assert.Equal(t, 2, sentByPrefix(l.sent(), "a")["a"], "one more has a place now")
 	})
 
-	t.Run("a read that fails holds the domains to no cap this round, and is tried again", func(t *testing.T) {
+	t.Run("a read that fails makes the domains with a cap wait this round, and is tried again", func(t *testing.T) {
 		fail := true
 		var failMu sync.Mutex
 		l, reads := capsLaneWithHistory(t, batchOf(10), caps, func(l *throttleLane) (map[string][]time.Time, error) {
@@ -312,7 +305,7 @@ func TestEmailQueueWorker_SenderDomainCapsCountTheSendsMadeBeforeTheProcessBegan
 		workspace := capsWorkspace("capped.example.com", "other.example.com")
 
 		l.round(t, workspace)
-		assert.Len(t, l.sent(), 10, "no history to count from, so no cap to hold to: the round sends as it always did")
+		assert.Empty(t, l.sent(), "no history to count from: they wait")
 
 		failMu.Lock()
 		fail = false
@@ -320,5 +313,8 @@ func TestEmailQueueWorker_SenderDomainCapsCountTheSendsMadeBeforeTheProcessBegan
 		assert.Len(t, reads.all(), 1)
 		l.round(t, workspace)
 		assert.Len(t, reads.all(), 2, "the next round reads the day again")
+		counts := sentByPrefix(l.sent(), "a", "o")
+		assert.Equal(t, 0, counts["a"], "and knows now that this domain has spent its day")
+		assert.Equal(t, 3, counts["o"])
 	})
 }

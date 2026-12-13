@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -2099,6 +2100,50 @@ func (q *fakeQueue) fetch(integrationID string, limit int, excluded []domain.Des
 	return q.fetchExcluding(integrationID, limit, excluded, nil)
 }
 
+// fetchNight is fetchExcluding that also leaves out the rows the night pause holds, reading
+// the filter exactly as the repository's SQL does: the campaigns paused by their own rule,
+// and the campaigns with no rule of their own whose sender domain's answer (its own rule,
+// else the workspace's) is paused. A row with no From address is never left out.
+func (q *fakeQueue) fetchNight(integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string, night *domain.NightPauseFetchFilter) []*domain.EmailQueueEntry {
+	if night == nil || night.Empty() {
+		return q.fetchExcluding(integrationID, limit, excluded, excludedSenderDomains)
+	}
+	// The statement filters before it counts: the held rows take no place in the batch.
+	due := q.fetchExcluding(integrationID, math.MaxInt32, excluded, excludedSenderDomains)
+	campaignPaused := make(map[string]bool, len(night.CampaignsPaused))
+	for _, ref := range night.CampaignsPaused {
+		campaignPaused[ref.Kind+"/"+ref.ID] = true
+	}
+	campaignOwn := make(map[string]bool, len(night.CampaignsOwn))
+	for _, ref := range night.CampaignsOwn {
+		campaignOwn[ref.Kind+"/"+ref.ID] = true
+	}
+	domainPaused := make(map[string]bool, len(night.DomainsPaused))
+	for _, name := range night.DomainsPaused {
+		domainPaused[domain.NormalizeSenderDomain(name)] = true
+	}
+	domainOwn := make(map[string]bool, len(night.DomainsOwn))
+	for _, name := range night.DomainsOwn {
+		domainOwn[domain.NormalizeSenderDomain(name)] = true
+	}
+	var kept []*domain.EmailQueueEntry
+	for _, row := range due {
+		if campaignPaused[string(row.SourceType)+"/"+row.SourceID] {
+			continue
+		}
+		if !campaignOwn[string(row.SourceType)+"/"+row.SourceID] {
+			name := domain.SenderDomainOfEmail(row.Payload.FromAddress)
+			if name != "" && (domainPaused[name] || (!domainOwn[name] && night.WorkspacePaused)) {
+				continue
+			}
+		}
+		if kept = append(kept, row); len(kept) == limit {
+			break
+		}
+	}
+	return kept
+}
+
 // fetchExcluding is fetch that also leaves out the rows whose From address is on one of the
 // excluded sender domains, as the repository's statement does.
 func (q *fakeQueue) fetchExcluding(integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string) []*domain.EmailQueueEntry {
@@ -2168,6 +2213,10 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 	m.EXPECT().FetchPendingForIntegrationExcludingSenderDomains(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string) ([]*domain.EmailQueueEntry, error) {
 			return q.fetchExcluding(integrationID, limit, excluded, excludedSenderDomains), nil
+		}).AnyTimes()
+	m.EXPECT().FetchPendingForIntegrationWithNightPause(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+			return q.fetchNight(integrationID, limit, excluded, excludedSenderDomains, night), nil
 		}).AnyTimes()
 	m.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	m.EXPECT().MarkAsProcessing(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).

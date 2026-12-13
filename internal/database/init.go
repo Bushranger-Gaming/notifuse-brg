@@ -712,6 +712,8 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			PRIMARY KEY (domain, day, kind)
 		)`,
 	}
+	// The night pause's own settings, one row per level that carries one (V57 migration).
+	queries = append(queries, schema.NightPausesTableDefinitions()...)
 
 	// The current and next monthly web analytics partitions, so ingestion works
 	// immediately; the maintenance worker keeps creating them afterwards.

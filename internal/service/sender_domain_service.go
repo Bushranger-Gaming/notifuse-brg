@@ -24,6 +24,15 @@ type SenderDomainService struct {
 	warmupRepo    domain.SenderWarmupRepository
 	logger        logger.Logger
 	now           func() time.Time
+	// nightPauseRepo answers each domain's own night pause beside the record; nil until
+	// SetNightPauseRepo, and then the fields are absent.
+	nightPauseRepo domain.NightPauseRepository
+}
+
+// SetNightPauseRepo gives the service the night pause settings, which the page reads each
+// domain's own setting and what is in force from. Without it the page shows neither.
+func (s *SenderDomainService) SetNightPauseRepo(repo domain.NightPauseRepository) {
+	s.nightPauseRepo = repo
 }
 
 // SetWarmupRepo gives the service the warm-up engine's storage, which the page reads its small
@@ -210,8 +219,53 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 			Last24h:      stats[record.Domain],
 		})
 	}
+	// The pause first: what an integration allows in a day depends on the hours it leaves open.
+	s.describeNightPause(ctx, workspace, views, now)
 	s.describe(ctx, workspaceID, workspace, views, now)
 	return views, nil
+}
+
+// describeNightPause writes the pause fields of the views: each domain's own setting when it
+// has one, and what is in force for it now (its own setting, else the workspace's). One read
+// of the settings for the whole page; without the repo the fields are absent, and a read
+// that fails leaves them absent rather than the page blank.
+func (s *SenderDomainService) describeNightPause(ctx context.Context, workspace *domain.Workspace, views []domain.SenderDomainView, now time.Time) {
+	if s.nightPauseRepo == nil {
+		return
+	}
+	rows, err := s.nightPauseRepo.List(ctx, workspace.ID)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspace.ID).WithField("error", err.Error()).Warn("Failed to read the night pause settings: the page shows none")
+		return
+	}
+	own := make(map[domain.NightPauseKey]domain.NightPauseRow, len(rows))
+	for _, row := range rows {
+		own[row.Key()] = row
+	}
+	rule := workspace.Settings.EffectiveSendingRules().NightPause
+	for i := range views {
+		name := domain.NormalizeSenderDomain(views[i].Domain)
+		setting := domain.NightPauseSetting{Mode: domain.NightPauseModeFollow}
+		if row, ok := own[domain.NightPauseKey{Kind: domain.NightPauseKindSender, Ref: name}]; ok {
+			setting = row.SettingOf()
+		}
+		views[i].NightPause = &setting
+		state := domain.NightPauseInForce(now, rule, own, "", "", name)
+		views[i].NightPauseInForce = &state
+	}
+}
+
+// openWindows is how many of the day's 15-minute windows the domain may send in, by the pause in
+// force for it. Without the pause's storage the worker pauses nothing, and the day is whole; when
+// the settings could not be read the domain is taken to follow the workspace.
+func (s *SenderDomainService) openWindows(view *domain.SenderDomainView, rule domain.NightPauseRule) int {
+	if s.nightPauseRepo == nil {
+		return domain.SenderWarmupWindowsPerDay
+	}
+	if view.NightPause == nil || view.NightPause.Mode == domain.NightPauseModeFollow {
+		return domain.NightPauseRowOpenWindows(nil, rule)
+	}
+	return domain.NightPauseRowOpenWindows(&domain.NightPauseRow{Mode: view.NightPause.Mode, From: &view.NightPause.From, To: &view.NightPause.To}, rule)
 }
 
 // senderHistoryDays is how many sending days the page's small history holds.
@@ -301,7 +355,7 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 				used = append(used, provider)
 			}
 		}
-		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used)
+		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used, s.openWindows(view, rules.NightPause))
 
 		counts := days[view.Domain]
 		one := counts[domain.DayKey(today)]

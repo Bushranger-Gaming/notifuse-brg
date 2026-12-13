@@ -212,6 +212,13 @@ SenderDomainView:
             $ref: '#/SenderDomainPool'
         last_24h:
           $ref: '#/SenderDomainStats'
+        night_pause:
+          allOf:
+            - $ref: './night-pause.yaml#/NightPauseSetting'
+          description: "This domain's own night pause setting, `follow` when it has none and follows the workspace's."
+        night_pause_in_force:
+          type: object
+          description: "The pause that holds this domain's emails, from its own setting or the workspace's: mode, from, to, source (`sender` or `workspace`), `paused_now` and `resumes_at` (set only while it holds)."
         todays_cap:
           type: integer
           description: "The cap the domain is held to today: the exact warm-up limit rounded to the whole email while the warm-up is on, `daily_cap` otherwise."

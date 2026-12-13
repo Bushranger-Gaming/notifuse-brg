@@ -205,6 +205,39 @@ SendingRules:
           description: "When the new reset takes over: the next reset of the previous one."
     cancel_on_release:
       $ref: '#/CancelOnReleaseRule'
+    night_pause:
+      type: object
+      description: |
+        The pause that holds the workspace's marketing mail (flows and broadcasts) at night. Three levels carry a setting — the campaign,
+        the sender domain, the workspace — and the most specific wins; a level without a setting of its own (a row of `night_pauses`,
+        written by `nightPause.set`) follows the level above. Transactional mail, the SMTP bridge, system mail and test sends are never
+        paused; mailbox checks and imports go on at night.
+      properties:
+        mode:
+          type: string
+          enum: [hours, never]
+          default: hours
+          example: hours
+          description: '`hours` holds the mail inside the window; `never` pauses nothing.'
+        from:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          default: "01:00"
+          example: "01:00"
+          description: |
+            Where the window begins, "HH:MM". Paused at `from:00` exactly. May be later than `to`: the window then runs over midnight.
+            `from` equal to `to` is refused.
+        to:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          default: "08:00"
+          example: "08:00"
+          description: Where the window ends, "HH:MM". Open at `to:00` exactly.
+        time_zone:
+          type: string
+          default: Australia/Brisbane
+          example: Australia/Brisbane
+          description: The IANA zone the hours are read in, also for a sender's or a campaign's own hours.
 
 CancelOnReleaseRule:
   type: object

@@ -37,9 +37,9 @@ func warmingLaneWhoseRecordsRead(t *testing.T, cfg *EmailQueueWorkerConfig, reco
 		caps[record.Domain] = record.EffectiveDailyCap() // what DailyCaps answers, worked out in SQL
 	}
 	if listErr != nil {
-		repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, listErr).AnyTimes()
+		repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, listErr).AnyTimes()
 	} else {
-		repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
+		repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	}
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
@@ -127,7 +127,7 @@ func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
 		assert.Equal(t, domain.WarmupWindowLimit(1404), mostIn(times, domain.SenderWarmupWindow), "15 in 15 minutes is the domain's own pace")
 	})
 
-	t.Run("the records read fails: the warm-up limit still holds, not daily_cap", func(t *testing.T) {
+	t.Run("the records cannot be read all day: nothing goes, least of all at daily_cap", func(t *testing.T) {
 		record := warmingRecord("warm.example.com", 6)
 		record.DailyCap = 100000 // what a warming domain would run on if the limit were lost
 		l := warmingLaneWhoseRecordsRead(t, batchOf(200), []domain.SenderDomain{record}, errors.New("records read failed"),
@@ -136,7 +136,7 @@ func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
 
 		times := runADay(t, l, workspace)
 
-		assert.Len(t, times, 1404, "DailyCaps answered the warm-up's rounded limit, so a failed second read changes nothing")
+		assert.Empty(t, times)
 	})
 
 	t.Run("the same domain with the warm-up off is held to the hand-set total", func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestDestinationPolicy_WarmingDomainChain(t *testing.T) {
 	provider := &domain.EmailProvider{Kind: domain.EmailProviderKindSES, Throttle: throttle}
 	policy := destinationPolicyFor(provider, 6000, map[string]int{"warm.example.com": 1526, "plain.example.com": 480}, now)
 	require.NotNil(t, policy)
-	policy.warm("warm.example.com", 1526)
+	policy.warm("warm.example.com", 1526, domain.SenderWarmupWindowsPerDay)
 
 	keys := func(refs []bucketRef) []string {
 		out := make([]string, len(refs))
@@ -221,7 +221,7 @@ func TestDestinationPolicy_WarmingDomainChain(t *testing.T) {
 		provider := &domain.EmailProvider{Kind: domain.EmailProviderKindSES, Throttle: throttle,
 			DestinationSlowdowns: []domain.DestinationSlowdown{{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: now.Add(time.Hour)}}}
 		policy := destinationPolicyFor(provider, 6000, map[string]int{"warm.example.com": 1526}, now)
-		policy.warm("warm.example.com", 1526)
+		policy.warm("warm.example.com", 1526, domain.SenderWarmupWindowsPerDay)
 		assert.Equal(t, []string{"gmail", "sender-domain-window:warm.example.com", "sender-domain:warm.example.com"},
 			keys(policy.chain(domain.DestinationGroupGmail, "warm.example.com")))
 	})

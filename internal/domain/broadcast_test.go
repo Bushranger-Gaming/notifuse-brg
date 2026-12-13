@@ -2146,6 +2146,26 @@ func TestBroadcastStatus_IsValid(t *testing.T) {
 	}
 }
 
+// TestBroadcastStatus_Finished covers which statuses say the broadcast will never send
+// again of its own accord. A broadcast whose test is done or whose winner is chosen is
+// not finished: the winner still goes to the rest of the audience.
+func TestBroadcastStatus_Finished(t *testing.T) {
+	finished := []domain.BroadcastStatus{
+		domain.BroadcastStatusProcessed, domain.BroadcastStatusCancelled, domain.BroadcastStatusFailed,
+	}
+	for _, s := range finished {
+		assert.True(t, s.Finished(), "expected %s to be finished", s)
+	}
+	sending := []domain.BroadcastStatus{
+		domain.BroadcastStatusDraft, domain.BroadcastStatusScheduled, domain.BroadcastStatusProcessing,
+		domain.BroadcastStatusPaused, domain.BroadcastStatusTesting,
+		domain.BroadcastStatusTestCompleted, domain.BroadcastStatusWinnerSelected,
+	}
+	for _, s := range sending {
+		assert.False(t, s.Finished(), "expected %s to still send", s)
+	}
+}
+
 // TestGetBroadcastRequest_FromURLParams tests the FromURLParams method of GetBroadcastRequest
 func TestGetBroadcastRequest_FromURLParams(t *testing.T) {
 	tests := []struct {
