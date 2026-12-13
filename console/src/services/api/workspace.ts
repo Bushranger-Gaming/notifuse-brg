@@ -385,8 +385,11 @@ export interface EmailValidationMicrosoftMailServer {
   special_answer_on_since?: string
 }
 
-/** The name the settings form knows this object by. */
-export type MicrosoftMailServerSettings = EmailValidationMicrosoftMailServer
+/** What the settings form edits of it so far: the switches, the words of the special answer and the pace. */
+export type MicrosoftMailServerSettings = Pick<
+  EmailValidationMicrosoftMailServer,
+  'hotmail' | 'others' | 'special_answer_exists' | 'special_answer_text' | 'checks_per_minute'
+>
 
 /**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
