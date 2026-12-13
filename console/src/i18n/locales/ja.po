@@ -1896,6 +1896,10 @@ msgstr "マーケティングが再開されるまで送れません"
 msgid "All marketing is paused. The emails wait until somebody resumes it."
 msgstr "すべてのマーケティングが一時停止中です。メールは誰かが再開するまで待機します。"
 
+#: src/components/night_pause/NightPausePanel.tsx
+msgid "Nothing has changed. The pause that was set still applies."
+msgstr "変更はありません。設定済みの休止は引き続き適用されます。"
+
 #~ msgid "—"
 #~ msgstr ""
 

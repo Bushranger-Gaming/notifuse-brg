@@ -1896,6 +1896,10 @@ msgstr "Pas avant la reprise du marketing"
 msgid "All marketing is paused. The emails wait until somebody resumes it."
 msgstr "Tout le marketing est en pause. Les e-mails attendent que quelqu'un le reprenne."
 
+#: src/components/night_pause/NightPausePanel.tsx
+msgid "Nothing has changed. The pause that was set still applies."
+msgstr "Rien n'a changé. La pause qui avait été définie s'applique toujours."
+
 #~ msgid "—"
 #~ msgstr ""
 
