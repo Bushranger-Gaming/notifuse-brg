@@ -232,9 +232,9 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 type mailAsk int
 
 const (
-	// mailNotAsked: no slot was to be had just now (or the checker's gate was full): nothing was asked.
+	// mailNotAsked: no slot was to be had just now, the checker's gate was full or the checker is down: nobody was asked.
 	mailNotAsked mailAsk = iota
-	// mailNoAnswer: the checker gave no answer at all (it is down, or it cut the check): nothing came of it.
+	// mailNoAnswer: the check was cut or failed (a timeout, a 5xx): nothing came of it.
 	mailNoAnswer
 	// mailAnswered: Microsoft's server answered, and the result is the reply.
 	mailAnswered
@@ -297,9 +297,19 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 		}
 		return reacher.Result{}, mailNotAsked, nil
 	}
-	if err != nil {
-		// No answer at all (the checker is down, or it cut the check): nothing came of it.
+	if errors.Is(err, reacher.ErrTimedOut) || (errors.As(err, &statusErr) && statusErr.Code >= 500) {
+		// This one check was cut or failed: Microsoft may be silent, or the checker may be down.
 		return reacher.Result{}, mailNoAnswer, nil
+	}
+	if err != nil {
+		// The checker is down or refuses us (or used a method nobody chose): said in the status as for a person's check,
+		// which is what stops the worker on a wrong method. It says nothing about Microsoft: nothing was asked.
+		_, text, _ := classifyProbeError(err)
+		if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), text); recordErr != nil {
+			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
+		}
+		w.service.noteReachability(workspaceID, settings, false, text)
+		return reacher.Result{}, mailNotAsked, nil
 	}
 	return res, mailAnswered, nil
 }
@@ -327,8 +337,8 @@ func mailControlAddress() string {
 // that answer is read as unknown for everybody, until an owner switches special_answer_exists off and on again; it is
 // logged as an error without the address, and the status says so. An unknown with a refusal text (5.7., blocked, S3140,
 // S3150, RP-00, rate limit) rests the lane at once, as for a person, and is no good control. Every other unknown, a
-// timeout and a checker that is down: not good, still owed, asked again at the next slot, and counted as one silent
-// check of the lane's window b (see mailControlSilent). No slot: nothing was asked.
+// timeout and a 5xx: not good, still owed, asked again at the next slot, and counted as one silent check of the lane's
+// window b (see mailControlSilent). No slot, or a checker that is down: nothing was asked and nothing is counted.
 func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
 	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress())
 	if err != nil {
@@ -338,6 +348,12 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 	case mailNotAsked:
 		return nil
 	case mailNoAnswer:
+		// A timeout or a 5xx may be the checker's own trouble: the control inbox is owed and comes before the next check.
+		// When it does not answer safe the lane waits and no other silence is counted, so a checker that is down is
+		// never taken for a Microsoft that stays silent.
+		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+			return err
+		}
 		return w.mailControlSilent(ctx, workspaceID, vc)
 	}
 	at := w.now()
@@ -359,7 +375,7 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 	return w.mailControlSilent(ctx, workspaceID, vc)
 }
 
-// mailControlSilent is a control check that got no answer about a mailbox (a timeout, a checker that is down, an unknown
+// mailControlSilent is a control check that got no answer about a mailbox (a timeout, a 5xx, an unknown
 // that says nothing): it is not good and stays owed, and it counts as one silent check in the lane's window b (the
 // control is an address at outlook.com), so that a Microsoft that stays silent stops the lane and rests it like any
 // silent lane, instead of the control being asked at every slot for ever while nobody else is. Its answers count

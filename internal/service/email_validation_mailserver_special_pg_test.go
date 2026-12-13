@@ -130,7 +130,7 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
 			res := b.upload("none", "mmspecial1@outlook.com", "mmspecial2@outlook.com")
-			b.run(8, 20*time.Second, nil) // fewer than 16 checks without an answer: the lane has not stopped yet
+			b.run(12, 20*time.Second, nil) // fewer than 16 checks without an answer: the lane has not stopped yet
 			gate := b.laneGate()
 			assert.False(t, gate.Mail.Stopped)
 			assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State, "not fresh")
@@ -242,6 +242,33 @@ func TestMailSpecial_AControlThatNeverAnswersStopsTheLaneAndRestsIt(t *testing.T
 			for _, email := range people {
 				assert.Zero(t, b.detail(res.JobID, email).Attempts, "no try is lost: %s", email)
 			}
+		})
+	}
+}
+
+// A checker that is down is not a Microsoft that stays silent: the control inbox is asked between two control checks, and
+// while it does not answer, or the checker cannot be reached, the lane is not stopped and does not rest 12 hours.
+func TestMailSpecial_ACheckerThatIsDownNeverStopsTheLane(t *testing.T) {
+	for _, down := range []string{"every check answers 500", "nobody answers the connection"} {
+		t.Run(down, func(t *testing.T) {
+			b := specialBed(t)
+			res := b.upload("down", "mmspecial1@outlook.com")
+			b.run(40, 20*time.Second, func() bool { return b.laneGate().MailControl.Wanted })
+			require.True(t, b.laneGate().MailControl.Wanted, "%s", b.log.text())
+			if down == "every check answers 500" {
+				b.probe.mu.Lock()
+				b.probe.allFault = true
+				b.probe.mu.Unlock()
+			} else {
+				b.probe.server.Close()
+			}
+			b.run(200, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+			assert.False(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
+			assert.LessOrEqual(t, b.laneChecks(), 1, "at most the first failure is counted as silence")
+			assert.True(t, b.laneGate().MailControl.Wanted, "still owed")
+			d := b.detail(res.JobID, "mmspecial1@outlook.com")
+			assert.Equal(t, domain.EmailValidationRowWaiting, d.State)
+			assert.Zero(t, d.Attempts)
 		})
 	}
 }

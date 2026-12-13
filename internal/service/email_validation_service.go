@@ -1528,7 +1528,7 @@ func (s *EmailValidationService) microsoftCounted(ctx context.Context, workspace
 	}
 	return map[string]int{
 		settings.LaneOf(group, "a@"+domain.EmailValidationHotmailDomain): hotmail,
-		settings.LaneOf(group, "a@outlook.com"):                         others,
+		settings.LaneOf(group, "a@outlook.com"):                          others,
 	}, nil
 }
 

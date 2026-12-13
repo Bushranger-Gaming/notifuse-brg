@@ -219,6 +219,8 @@ type evProbe struct {
 	// text), "blocked" (unknown, a 5.7.1 refusal text), "421" (unknown, a plain 421), "timeout" (cut by Cloudflare) or
 	// "fault" (HTTP 500).
 	madeUp string
+	// allFault: the checker is down, every check answers HTTP 500 (the control inbox's too).
+	allFault bool
 	// mailError is the error text of an address named mmerr*: what Microsoft's server said in its temporary error.
 	mailError func(local string) string
 }
@@ -321,7 +323,12 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		p.asked = append(p.asked, evAsk{email: body.To, at: p.clock(), lane: r.Header.Get("X-Probe-Lane"),
 			hotmail: body.HotmailB2CVerifMethod, yahoo: body.YahooVerifMethod})
 		p.headers = r.Header.Clone()
+		allFault := p.allFault
 		p.mu.Unlock()
+		if allFault {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		if p.delay > 0 {
 			time.Sleep(p.delay)
 		}
