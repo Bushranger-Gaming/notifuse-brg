@@ -780,11 +780,13 @@ func turnClasses() []turnClass {
 }
 
 // probePhysical works the port-25 slot: the port-25 lane and, sharing the slot, the mail-server lane of
-// Microsoft. As long as no mail-server row is due the port-25 lane works exactly as before. When one is, the
-// slot gives its next start to one of {gmail, microsoft_mail, apple, every other group together} that has due
-// work and is not at its limit: one that has had no start for 5 minutes first, else the one with the most people
-// still undecided per recent start (see nextTurn; the starts are stored, so this holds over a restart); a tie goes to
-// the one whose last start is longest ago, then to the file's order. Within one the order is as before.
+// Microsoft. As long as no mail-server row is due the port-25 lane works exactly as before. When one is
+// (asked without the lane's pace: a lane that spent its minute still has people due, it is only not given
+// the turn), the slot gives its next start to one of {gmail, microsoft_mail, apple, every other group
+// together} that has due work and is not at its limit: one that has had no start for 5 minutes first, else
+// the one with the most people still undecided per recent start (see nextTurn; the starts are stored, so
+// this holds over a restart); a tie goes to the one whose last start is longest ago, then to the file's
+// order. Within one the order is as before. With no class to give it to, nothing is asked in that pass.
 func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) error {
 	settings := vc.settings
 	if !settings.MailServerInUse() {
@@ -808,13 +810,25 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 	if err != nil {
 		return err
 	}
-	mailDue, err := w.repo.HasProbeWork(ctx, workspaceID, now, domain.EmailValidationLaneMicrosoftMail, w.skipGroupsAtLimit(settings, snapshot, domain.EmailValidationLaneMicrosoftMail))
+	// Whether a mail-server person is due is asked without the lane's pace: a lane that spent its minute is
+	// nextTurn's to leave out, as every class at its own limit is, not a reason for the slot to fall back to
+	// the file's order or to ask the confirmation that belongs to the end of an import. A paused or
+	// switched-off Microsoft still counts as nobody.
+	// Whether a mail-server person is due is asked without the lane's pace: a lane that spent its minute is
+	// nextTurn's to leave out, as every class at its own limit is, not a reason for the slot to fall back to
+	// the file's order or to ask the confirmation that belongs to the end of an import. A paused or
+	// switched-off Microsoft still counts as nobody.
+	var mailSkip []string
+	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		mailSkip = []string{domain.EmailValidationGroupMicrosoft}
+	}
+	mailDue, err := w.repo.HasProbeWork(ctx, workspaceID, now, domain.EmailValidationLaneMicrosoftMail, mailSkip)
 	if err != nil {
 		return err
 	}
 	if !mailDue {
-		// Nothing of the mail lane to ask: somebody who waits for a confirmation would wait for ever at the end of
-		// an import, so one mailbox that passed before is asked again.
+		// Nobody of the mail lane is due at all (not merely at its limit): somebody who waits for a confirmation
+		// would wait for ever at the end of an import, so one mailbox that passed before is asked again.
 		if err := w.mailConfirmAsk(ctx, workspaceID, vc, gate, logged); err != nil {
 			return err
 		}
