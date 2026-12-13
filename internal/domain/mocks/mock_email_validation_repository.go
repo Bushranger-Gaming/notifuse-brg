@@ -381,18 +381,18 @@ func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailInvalid(arg0, arg1,
 }
 
 // ConfirmMailInvalid mocks base method.
-func (m *MockEmailValidationRepository) ConfirmMailInvalid(arg0 context.Context, arg1 string) (int, error) {
+func (m *MockEmailValidationRepository) ConfirmMailInvalid(arg0 context.Context, arg1 string, arg2 time.Time) (int, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ConfirmMailInvalid", arg0, arg1)
+	ret := m.ctrl.Call(m, "ConfirmMailInvalid", arg0, arg1, arg2)
 	ret0, _ := ret[0].(int)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ConfirmMailInvalid indicates an expected call of ConfirmMailInvalid.
-func (mr *MockEmailValidationRepositoryMockRecorder) ConfirmMailInvalid(arg0, arg1 interface{}) *gomock.Call {
+func (mr *MockEmailValidationRepositoryMockRecorder) ConfirmMailInvalid(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).ConfirmMailInvalid), arg0, arg1)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).ConfirmMailInvalid), arg0, arg1, arg2)
 }
 
 // HasMailInvalidWaiting mocks base method.

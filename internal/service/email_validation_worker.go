@@ -1002,6 +1002,11 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 			return w.askMailControl(ctx, workspaceID, vc)
 		}
 	}
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		if asked, err := w.mailProof(ctx, workspaceID, vc, gate); err != nil || asked {
+			return err
+		}
+	}
 	_, err = w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		return w.probeRow(ctx, workspaceID, vc, lane, row)
 	})
@@ -1158,7 +1163,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 
 	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeUnknown && res.ErrorText != "" {
 		// Microsoft's mail server said why in a temporary error: a refusal of us, or its special answer.
-		if d, handled, err := w.mailErrorText(ctx, workspaceID, vc, row, group, res, release); handled {
+		if d, handled, err := w.mailErrorText(ctx, workspaceID, vc, row, group, res, now, release); handled {
 			return d, err
 		}
 	}
@@ -1181,7 +1186,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	if lane == domain.EmailValidationLaneMicrosoftMail && (res.Outcome == reacher.OutcomeSafe || res.Outcome == reacher.OutcomeRisky) {
 		// A good answer of the mail-server lane shows that Microsoft's server still answers us: the "invalid"
 		// answers that wait for one are confirmed.
-		w.mailConfirm(ctx, workspaceID)
+		w.mailConfirm(ctx, workspaceID, now)
 	}
 
 	at := w.now()

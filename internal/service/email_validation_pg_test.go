@@ -215,7 +215,7 @@ type evProbe struct {
 	// Cloudflare, "mspage": a page the checker does not know); "" leaves the address's own answer.
 	kind func(email string) string
 	// madeUp is how Microsoft's mail server answers the made-up control address (20 random letters and digits
-	// at outlook.com): "refused" (the default: invalid, no text), "special", "safe", "risky", "unknown" (no
+	// at outlook.com): "refused" (the default: invalid, no text), "skipped" (invalid, but no mailbox was asked), "special", "safe", "risky", "unknown" (no
 	// text), "blocked" (unknown, a 5.7.1 refusal text), "421" (unknown, a plain 421), "timeout" (cut by Cloudflare) or
 	// "fault" (HTTP 500).
 	madeUp string
@@ -359,6 +359,8 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			_, _ = w.Write(msRisky)
 		case madeUp == "unknown":
 			_, _ = w.Write(unknown)
+		case madeUp == "skipped":
+			_, _ = w.Write(invalidData)
 		case madeUp == "blocked", madeUp == "421":
 			// Microsoft's temporary error with another text: a refusal of our server (5.7.1 ... blocked), or a plain 421.
 			text := "transient: 550 5.7.1 Service unavailable, client host blocked"

@@ -1403,10 +1403,10 @@ func (r *emailValidationRepository) MoveToLane(ctx context.Context, workspaceID,
 		scopeClause = ` AND lower(split_part(r.email, '@', 2)) <> '` + domain.EmailValidationHotmailDomain + `'`
 	}
 	res, err := db.ExecContext(ctx, `
-		UPDATE email_validation_rows SET lane = $2, retry_at = CASE WHEN state = 'retry' THEN LEAST(retry_at, $4) ELSE retry_at END,
+		UPDATE email_validation_rows SET lane = $2, retry_at = CASE WHEN state = 'retry' THEN LEAST(retry_at, $4) WHEN reason_code IN (`+mailMarkers+`) THEN NULL ELSE retry_at END,
 			reason_code = CASE WHEN reason_code IN (`+mailMarkers+`) THEN NULL ELSE reason_code END WHERE id IN (
 			SELECT r.id FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE j.state = 'running' AND j.n_waiting + j.n_retry > 0 AND r.state IN ('waiting', 'retry')
+			WHERE j.state IN ('running', 'paused') AND j.n_waiting + j.n_retry > 0 AND r.state IN ('waiting', 'retry')
 			  AND r.provider_group = $1 AND r.lane <> $2`+scopeClause+` LIMIT $3 FOR UPDATE OF r SKIP LOCKED)`, group, lane, limit, retryBy.UTC())
 	if err != nil {
 		return 0, fmt.Errorf("failed to move waiting rows to another lane: %w", err)
@@ -2500,7 +2500,19 @@ func stopLane(ctx context.Context, tx *sql.Tx, lane string, at time.Time, window
 		return laneStopped{}, err
 	}
 	// Whatever stopped the mail lane, an "invalid" from before the stop is not confirmed by a good answer after the rest.
-	if lane == domain.EmailValidationLaneMicrosoftMail {
+	switch {
+	case lane == domain.EmailValidationLaneMicrosoftMail && why == domain.EmailValidationMailStopRefusals:
+		// Six refusals in a row: the answers that made the stop end with the rest as a wait of 24 hours does, with a try
+		// used. Kept as they were, the same people would be asked first again, and six dead mailboxes in a row would
+		// stop the lane after every rest for ever.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_rows SET retry_at = $3 WHERE id IN (
+				SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $2
+				ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
+			lane, domain.EmailValidationReasonMSInvalidWaiting, until); err != nil {
+			return laneStopped{}, err
+		}
+	case lane == domain.EmailValidationLaneMicrosoftMail:
 		if _, err := releaseMailInvalidWaiting(ctx, tx); err != nil {
 			return laneStopped{}, err
 		}
@@ -2586,18 +2598,17 @@ func (r *emailValidationRepository) NoteMailInvalid(ctx context.Context, workspa
 		}
 		return result, tx.Commit()
 	}
-	// The sixth: none of them counts. The stop makes their rows ordinary waiting rows again, their tries kept.
+	// The sixth: none of them is ever confirmed. Their rows wait for the end of the rest (see stopLane).
 	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopRefusals)
 	if err != nil {
 		return result, err
 	}
-	result.Released = true
 	result.Stopped, result.RestUntil, result.RestHours = true, stop.until, stop.hours
 	return result, tx.Commit()
 }
 
 // ConfirmMailInvalid: see the interface.
-func (r *emailValidationRepository) ConfirmMailInvalid(ctx context.Context, workspaceID string) (int, error) {
+func (r *emailValidationRepository) ConfirmMailInvalid(ctx context.Context, workspaceID string, askedAt time.Time) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -2615,9 +2626,10 @@ func (r *emailValidationRepository) ConfirmMailInvalid(ctx context.Context, work
 	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = $3, retry_at = NULL WHERE id IN (
-			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $2
+			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $2 AND r.retry_at <= $4
 			ORDER BY r.id FOR UPDATE SKIP LOCKED)`,
-		domain.EmailValidationLaneMicrosoftMail, domain.EmailValidationReasonMSInvalidWaiting, domain.EmailValidationReasonMSInvalidConfirmed)
+		domain.EmailValidationLaneMicrosoftMail, domain.EmailValidationReasonMSInvalidWaiting, domain.EmailValidationReasonMSInvalidConfirmed,
+		askedAt.UTC().Add(domain.EmailValidationMailInvalidWait))
 	if err != nil {
 		return 0, err
 	}

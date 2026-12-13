@@ -144,12 +144,27 @@ func TestMailInvalid_EveryWayOfLeavingTheWaitReleasesTheMarkers(t *testing.T) {
 		b.countersAddUp(jobID)
 	}
 	t.Run("StopLane, whatever its reason", func(t *testing.T) {
-		for _, why := range []string{domain.EmailValidationMailStopRefused, domain.EmailValidationMailStopRefusals, ""} {
+		for _, why := range []string{domain.EmailValidationMailStopRefused, ""} {
 			b, jobID, waiting, confirmed := setup(t)
 			_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), why)
 			require.NoError(t, err)
 			check(t, b, jobID, waiting, confirmed)
 		}
+	})
+	t.Run("refusals in a row: they wait for the end of the rest, when each is a second check", func(t *testing.T) {
+		b, jobID, waiting, confirmed := setup(t)
+		stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefusals)
+		require.NoError(t, err)
+		for _, email := range waiting {
+			d := b.detail(jobID, email)
+			assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, d.Reason, email)
+			require.NotNil(t, d.RetryAt, email)
+			assert.Equal(t, stop.RestUntil.Unix(), d.RetryAt.Unix(), email)
+		}
+		for _, email := range confirmed {
+			assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmed, b.detail(jobID, email).Reason, "confirmed before: stays confirmed: %s", email)
+		}
+		assert.Zero(t, b.laneGate().MailInvalidStreak)
 	})
 	t.Run("a stop by a count of silent checks", func(t *testing.T) {
 		b, jobID, waiting, confirmed := setup(t)

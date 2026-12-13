@@ -1445,14 +1445,16 @@ type EmailValidationRepository interface {
 	// status. It only counts: the check itself goes into the windows through RecordLaneCheck.
 	RecordLaneSecondTry(ctx context.Context, workspaceID, lane string, answered bool) error
 	// NoteMailInvalid counts one more "invalid" answer of the mail-server lane in a row without a good answer
-	// between them. At the limit the sixth is not counted for anybody: the rows that wait for a good answer are
-	// ordinary waiting rows again (marker gone, tries kept), the streak starts over and the lane rests as after a
-	// stop, with a reason of its own. It answers what came of it.
+	// between them. At the limit the lane rests as after a stop, with a reason of its own, and the streak starts over:
+	// none of the answers is ever confirmed, and the rows that wait are freed when the rest is over, with one try used
+	// (as after a wait of 24 hours), so that the same people do not stop the lane after every rest. Released is for an
+	// answer that comes in while the lane rests: it waits for nothing. It answers what came of it.
 	NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int) (EmailValidationMailInvalid, error)
 	// ConfirmMailInvalid is what a good answer of the mail-server lane does to the "invalid" answers that wait for
 	// one: every such row becomes due at once, to be decided without being asked again; the streak starts
-	// over. It answers how many rows it freed.
-	ConfirmMailInvalid(ctx context.Context, workspaceID string) (int, error)
+	// over. askedAt is when the check with the good answer began: an "invalid" that came in later is not confirmed by
+	// it. It answers how many rows it freed.
+	ConfirmMailInvalid(ctx context.Context, workspaceID string, askedAt time.Time) (int, error)
 	// HasMailInvalidWaiting reports whether a row of a running job waits for a good answer of the mail-server lane.
 	HasMailInvalidWaiting(ctx context.Context, workspaceID string) (bool, error)
 	// NewestMailSafe is the address that passed as safe through the mail-server lane most recently, in any job
@@ -1533,6 +1535,9 @@ const (
 	EmailValidationMailInvalidWait = 24 * time.Hour
 	// EmailValidationMailConfirmEvery is the least between two askings of the mailbox that confirms them.
 	EmailValidationMailConfirmEvery = time.Hour
+	// EmailValidationMailProofEvery is the least between two askings of that mailbox before the last "invalid" in a row
+	// that would stop the lane: shorter than five checks take, so that every row of refusals gets its own proof.
+	EmailValidationMailProofEvery = time.Minute
 	// EmailValidationMailStopRefusals is what the status and the log say when six refusals in a row stopped the lane.
 	EmailValidationMailStopRefusals = "6 refusals in a row: Microsoft may be refusing us"
 )

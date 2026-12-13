@@ -129,9 +129,9 @@ func TestMailInvalid_ARiskyAnswerConfirmsToo(t *testing.T) {
 	b.countersAddUp(res.JobID)
 }
 
-// The made-up refusal by itself, with no good answer: six in a row count for nobody. They become ordinary waiting
-// rows again (marker gone, tries kept), the lane rests as after a stop with a reason of its own in the log and the
-// status, and all six are asked again after the rest.
+// The made-up refusal by itself, with no good answer and no mailbox that passed before: six in a row count for nobody.
+// The lane rests as after a stop with a reason of its own in the log and the status, and all six are asked again after
+// the rest, as second checks: behind the first ones, with one try used.
 func TestMailInvalid_SixInARowCountForNobodyAndTheLaneRests(t *testing.T) {
 	b := mailInvalidBed(t)
 	refused, tail := refusedFile(1, 6), mailFile("mmsafe", "hotmail.com", 1, 4)
@@ -149,9 +149,9 @@ func TestMailInvalid_SixInARowCountForNobodyAndTheLaneRests(t *testing.T) {
 	for _, email := range refused {
 		d := b.detail(res.JobID, email)
 		assert.Equal(t, domain.EmailValidationRowWaiting, d.State, email)
-		assert.Empty(t, d.Reason, "the marker is gone: %s", email)
-		assert.Nil(t, d.RetryAt, "due, as an ordinary row: %s", email)
-		assert.Zero(t, d.Attempts, "tries kept, none used: %s", email)
+		require.NotNil(t, d.RetryAt, email)
+		assert.Equal(t, gate.Mail.RestUntil.Unix(), d.RetryAt.Unix(), "freed when the rest is over: %s", email)
+		assert.Zero(t, d.Attempts, email)
 	}
 	assert.Zero(t, b.job(res.JobID).Rejected, "nobody is rejected")
 	b.countersAddUp(res.JobID)
@@ -174,7 +174,14 @@ func TestMailInvalid_SixInARowCountForNobodyAndTheLaneRests(t *testing.T) {
 	}
 	b.probe.mu.Unlock()
 	b.clock.t = *gate.Mail.RestUntil
-	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	b.restart()
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	for _, email := range refused {
+		d := b.detail(res.JobID, email)
+		assert.Equal(t, domain.EmailValidationRowRetry, d.State, "a second check, never confirmed: %s", email)
+		assert.Equal(t, 1, d.Attempts, email)
+	}
+	b.runRestarting(res.JobID, 800, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
 	for _, email := range refused {
 		assert.Equal(t, 2, b.probe.askedFor(email), "asked again after the rest: %s", email)
@@ -184,29 +191,118 @@ func TestMailInvalid_SixInARowCountForNobodyAndTheLaneRests(t *testing.T) {
 	b.countersAddUp(res.JobID)
 }
 
-// Ten in a row and never a good answer: the lane stops (and goes on stopping, with its rests), nobody is rejected,
-// nobody is added as not checked, nobody loses a try.
-func TestMailInvalid_TenInARowAndNeverAGoodOneStopsAndRejectsNobody(t *testing.T) {
+// Ten in a row and never a good answer: the lane stops, and stops again after its rest, but the import comes to its end:
+// nobody is asked more than twice, nobody is rejected, and everybody is added as not checked.
+func TestMailInvalid_TenInARowAndNeverAGoodOneEndsWithoutARejection(t *testing.T) {
 	b := mailInvalidBed(t)
 	refused := refusedFile(1, 10)
 	res := b.upload("ten", refused...)
-	for cycle, rest := range []int{12, 24, 48} {
-		b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
-		gate := b.laneGate()
-		require.True(t, gate.Mail.Stopped, "cycle %d: %s", cycle, b.log.text())
-		assert.Equal(t, rest, gate.Mail.RestHours, "cycle %d", cycle)
-		job := b.job(res.JobID)
-		assert.Zero(t, job.Rejected, "cycle %d: nobody is rejected", cycle)
-		assert.Zero(t, job.NotChecked, "cycle %d: nobody is added", cycle)
-		assert.Zero(t, job.PassedSafe+job.PassedRisky, "cycle %d", cycle)
-		assert.Equal(t, 10, job.Waiting, "cycle %d", cycle)
-		for _, email := range refused {
-			assert.Zero(t, b.detail(res.JobID, email).Attempts, "cycle %d: no try is used: %s", cycle, email)
+	done := func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished }
+	stops := 0
+	for cycle := 0; cycle < 8 && !done(); cycle++ {
+		b.runRestarting(res.JobID, 5000, time.Minute, func() bool { return done() || b.laneGate().Mail.Stopped })
+		assert.Zero(t, b.job(res.JobID).Rejected, "cycle %d: nobody is rejected", cycle)
+		if gate := b.laneGate(); gate.Mail.Stopped {
+			stops++
+			require.Equal(t, domain.EmailValidationMailStopRefusals, gate.Mail.StopReason)
+			b.clock.t = *gate.Mail.RestUntil
 		}
-		b.countersAddUp(res.JobID)
-		b.clock.t = *gate.Mail.RestUntil
 	}
-	assert.Equal(t, domain.EmailValidationJobRunning, b.job(res.JobID).State, "the job stays open")
+	require.True(t, done(), "the import ends: %+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	assert.Greater(t, stops, 1)
+	job := b.job(res.JobID)
+	assert.Equal(t, 10, job.NotChecked)
+	assert.Zero(t, job.Rejected+job.PassedSafe+job.PassedRisky)
+	for _, email := range refused {
+		assert.LessOrEqual(t, b.probe.askedFor(email), 2, email)
+	}
+	b.countersAddUp(res.JobID)
+}
+
+// Eight dead mailboxes in a row in a file, after twenty that passed: before the sixth the newest that passed is asked again. It
+// answers, so the dead ones are confirmed and the lane never stops.
+func TestMailInvalid_DeadMailboxesInARowAreProvenByOneThatPassedBefore(t *testing.T) {
+	b := mailInvalidBed(t)
+	good, dead, tail := mailFile("mmsafe", "hotmail.com", 1, 20), refusedFile(1, 8), mailFile("mmsafe", "hotmail.com", 21, 2)
+	res := b.upload("dead", append(append(append([]string{}, good...), dead...), tail...)...)
+	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool {
+		require.False(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
+		return b.job(res.JobID).State == domain.EmailValidationJobFinished
+	})
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	assert.Equal(t, 8, b.job(res.JobID).Rejected)
+	assert.Equal(t, 22, b.job(res.JobID).PassedSafe)
+	assert.Equal(t, 2, b.probe.askedFor(good[19]), "the newest that passed is asked again once, before the sixth")
+	for _, email := range dead {
+		assert.Equal(t, 1, b.probe.askedFor(email), email)
+	}
+	b.countersAddUp(res.JobID)
+}
+
+// The same file while Microsoft refuses us: the mailbox that passed before is refused too (or the text says it), so the
+// lane rests after the fifth, and nobody is rejected.
+func TestMailInvalid_TheMailboxThatPassedBeforeShowsThatMicrosoftRefusesUs(t *testing.T) {
+	for answer, reason := range map[string]string{"mmrefused": domain.EmailValidationMailStopRefusals, "mmerr": domain.EmailValidationMailStopRefused} {
+		t.Run(answer, func(t *testing.T) {
+			b := mailInvalidBed(t)
+			b.say("transient: 550 5.7.1 Service unavailable, client host blocked")
+			good, dead := mailFile("mmsafe", "hotmail.com", 1, 1), refusedFile(1, 8)
+			seen := 0
+			b.probe.mu.Lock()
+			b.probe.kind = func(email string) string {
+				if email == good[0] {
+					if seen++; seen > 1 {
+						return answer
+					}
+				}
+				return ""
+			}
+			b.probe.mu.Unlock()
+			res := b.upload("refused", append(append([]string{}, good...), dead...)...)
+			b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+			gate := b.laneGate()
+			require.True(t, gate.Mail.Stopped, "%s", b.log.text())
+			assert.Equal(t, reason, gate.Mail.StopReason)
+			assert.Zero(t, b.probe.askedFor(dead[5]), "the sixth person is not asked")
+			assert.Zero(t, b.job(res.JobID).Rejected)
+			assert.NotContains(t, b.log.text(), "mmsafe", "no address in the log")
+			b.countersAddUp(res.JobID)
+		})
+	}
+}
+
+// A good answer confirms only what came in before its check began.
+func TestMailInvalid_AGoodAnswerConfirmsNothingThatCameAfterIt(t *testing.T) {
+	b := mailInvalidBed(t)
+	refused := refusedFile(1, 2)
+	res := b.upload("later", refused...)
+	b.runRestarting(res.JobID, 100, 20*time.Second, func() bool {
+		return b.detail(res.JobID, refused[1]).Reason == domain.EmailValidationReasonMSInvalidWaiting
+	})
+	second := b.detail(res.JobID, refused[1]).RetryAt.Add(-domain.EmailValidationMailInvalidWait)
+	n, err := b.repo.ConfirmMailInvalid(b.ctx, evWS, second.Add(-time.Second))
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmed, b.detail(res.JobID, refused[0]).Reason)
+	assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, b.detail(res.JobID, refused[1]).Reason)
+}
+
+// A job that is paused while the way of asking changes is moved with the others: after it goes on its people are asked
+// the new way, and nobody stays in a lane that no one works.
+func TestMailServer_APausedJobsPeopleAreMovedToo(t *testing.T) {
+	b := mailInvalidBed(t)
+	people := mailFile("msbrowser", "hotmail.com", 1, 3)
+	b.pauseMicrosoft(true)
+	res := b.upload("paused", people...)
+	b.run(4, time.Second, nil)
+	require.Equal(t, domain.EmailValidationLaneMicrosoftMail, b.detail(res.JobID, people[0]).Lane)
+	b.exec(`UPDATE email_validation_jobs SET state = 'paused' WHERE id = $1`, res.JobID)
+	b.pauseMicrosoft(false)
+	b.setMail(false, false, 4)
+	b.run(4, 20*time.Second, nil)
+	b.exec(`UPDATE email_validation_jobs SET state = 'running' WHERE id = $1`, res.JobID)
+	b.run(60, 31*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s\n%s", b.detail(res.JobID, people[0]).Lane, b.log.text())
 }
 
 // The end of an import: the last five are invalid and nobody is left to ask. One mailbox that passed as safe before

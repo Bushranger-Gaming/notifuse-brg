@@ -925,11 +925,16 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 		if n <= 0 {
 			continue
 		}
-		pace := v.paceOf(group)
-		if pace <= 0 || v.pace.GroupStarts[group] < pace {
+		// The mail server has its own pace under its own key. With Microsoft asked two ways at once the group's key, the
+		// browser's, is the one looked at.
+		pace, key := v.paceOf(group), group
+		if lanes := v.vc.settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
+			key = domain.EmailValidationPaceMicrosoftMail
+		}
+		if pace <= 0 || v.pace.GroupStarts[key] < pace {
 			continue
 		}
-		if oldest, ok := v.pace.OldestStartAt[group]; ok {
+		if oldest, ok := v.pace.OldestStartAt[key]; ok {
 			if open := oldest.Add(v.windowOf(group)); open.After(t) {
 				t = open
 			}

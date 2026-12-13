@@ -125,7 +125,7 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			assert.Len(t, madeUpAsks(b), 1)
 		})
 	}
-	for _, mode := range []string{"timeout", "fault", "unknown", "421"} {
+	for _, mode := range []string{"timeout", "fault", "unknown", "421", "skipped"} {
 		t.Run("no answer at all: "+mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
