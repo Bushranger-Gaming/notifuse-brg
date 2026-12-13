@@ -174,21 +174,26 @@ export const specialTextOutsideBounds = (text: string): boolean => {
   return length < MIN_SPECIAL_TEXT_LENGTH || length > MAX_SPECIAL_TEXT_LENGTH
 }
 
+/** Whether the typed text differs from the stored one, both trimmed: an edit of spaces at the ends is no change. */
+const textChanged = (form: MailServerForm, base: MailServerRead): boolean => form.text.trim() !== base.text.trim()
+
 /**
  * Everything that stops a save, in the order the fields are shown: a number that is not a whole number from 1 to 4, a text
  * outside 10 to 200 characters (empty allowed), and each number of the rest group outside its own range (the longest rest
  * against the first rest in the form). The numbers count only while a switch is on, the text only while the special switch is on.
- * A stored text outside the bounds stops nothing until it or anything else of the part is changed: a save that changed
- * the part would send the text, and the server refuses a set text outside the bounds, so the change is stopped here.
- * Fields that are not shown are saved as they are stored, so they never stop anything.
+ * A stored text outside the bounds stops nothing while it stays as it is: it is not sent then. It stops a save when the text
+ * itself was changed, or when the special switch is being switched on (the server refuses a set text outside the bounds then).
+ * Fields that are not shown are not sent, so they never stop anything.
  */
 export function mailServerErrors(form: MailServerForm, stored?: EmailValidationMicrosoftMailServer): MailServerFieldError[] {
+  const base = readMailServer(stored)
   const anyOn = form.hotmail || form.others
   const errors: MailServerFieldError[] = []
   if (anyOn && form.checksPerMinute !== null && !checksInRange(form.checksPerMinute)) errors.push('checks')
-  if (form.others && specialTextOutsideBounds(form.text) && mailServerToSave(stored, form) !== undefined) errors.push('text')
+  const specialSwitchedOn = form.others && !base.others
+  if (form.others && specialTextOutsideBounds(form.text) && (textChanged(form, base) || specialSwitchedOn)) errors.push('text')
   if (anyOn) {
-    const firstRest = firstRestInForce(form.firstRest, readMailServer(stored))
+    const firstRest = firstRestInForce(form.firstRest, base)
     for (const field of REST_FIELDS) {
       const value = form[field]
       if (value !== null && !restInRange(field, value, firstRest)) errors.push(field)
@@ -220,29 +225,17 @@ export function advancedNonStandard(
   }
 }
 
-/** The five fields every save of the part sends whole. */
-type MailServerCore = Required<
-  Pick<EmailValidationMicrosoftMailServer, 'hotmail' | 'others' | 'special_answer_exists' | 'special_answer_text' | 'checks_per_minute'>
->
-
-/** The five as they go on the wire. The text is trimmed and kept to 200 characters. A save that gets here was
- * stopped already while a field was refused, so the bounds below are a backstop, not the rule. */
-const wire = (form: Pick<MailServerRead, 'hotmail' | 'others' | 'checksPerMinute' | 'text'>): MailServerCore => ({
-  hotmail: form.hotmail,
-  others: form.others,
-  special_answer_exists: form.others,
-  special_answer_text: form.text.trim().slice(0, MAX_SPECIAL_TEXT_LENGTH),
-  checks_per_minute: checksInRange(form.checksPerMinute) ? form.checksPerMinute : DEFAULT_MAIL_SERVER_CHECKS_PER_MINUTE
-})
-
 /**
- * What a save puts in `microsoft_mail_server`, and only when something in it changed compared with what is stored. Nothing
- * changed: undefined, and the key is left out, so the server keeps what it holds.
- * The five fields (the switches, the text, the checks a minute) go whole, as ever. Each of the seven of "When Microsoft stops
- * answering" goes only when it differs from what the stored object reads as, so a form that was opened and saved sends none
- * of them, and one that changed one of them sends the five plus that one.
- * What the form does not show is kept as it is stored: the number and the text while both switches are off, the text
- * while the special switch is off, the seven while both switches are off. An emptied number counts as the stored one.
+ * What a save puts in `microsoft_mail_server`: only what differs from what the stored object reads as, so a save never puts
+ * back a value that somebody else changed meanwhile. Nothing changed: undefined, and the key is left out, so the server keeps
+ * what it holds.
+ * `hotmail` goes only when its switch changed. `others` and `special_answer_exists` go together, and only when the other
+ * switch changed (it stands for both: on is both true, off is both false). `special_answer_text` goes only when the trimmed
+ * text changed (an emptied one goes as '', the standard text). `checks_per_minute` goes only when the number changed. Each of
+ * the seven of "When Microsoft stops answering" goes only when it differs from what the stored object reads as.
+ * What the form does not show is not sent: the number and the rest group while both switches are off, the text while the
+ * special switch is off. An emptied number counts as the stored one; a number outside its range is never sent (the save was
+ * stopped for it already, see mailServerErrors).
  * `special_answer_on_since` is the server's own: it is never read into the form nor sent, so a difference in it is no change.
  */
 export function mailServerToSave(
@@ -251,26 +244,26 @@ export function mailServerToSave(
 ): EmailValidationMicrosoftMailServer | undefined {
   const base = readMailServer(stored)
   const anyOn = form.hotmail || form.others
-  const sent = wire({
-    hotmail: form.hotmail,
-    others: form.others,
-    checksPerMinute: anyOn ? (form.checksPerMinute ?? base.checksPerMinute) : base.checksPerMinute,
-    text: form.others ? form.text : base.text
-  })
-  const before = wire(base)
-  const coreChanged = (Object.keys(sent) as (keyof MailServerCore)[]).some((key) => sent[key] !== before[key])
-
   const changed: EmailValidationMicrosoftMailServer = {}
+
+  if (form.hotmail !== base.hotmail) changed.hotmail = form.hotmail
+  if (form.others !== base.others) {
+    changed.others = form.others
+    changed.special_answer_exists = form.others
+  }
+  if (form.others && textChanged(form, base)) changed.special_answer_text = form.text.trim().slice(0, MAX_SPECIAL_TEXT_LENGTH)
+
   if (anyOn) {
+    const checks = form.checksPerMinute ?? base.checksPerMinute
+    if (checks !== base.checksPerMinute && checksInRange(checks)) changed.checks_per_minute = checks
     const firstRest = firstRestInForce(form.firstRest, base)
     for (const field of REST_FIELDS) {
       const value = form[field] ?? base[field]
-      // A number outside its range is never sent: the save was stopped for it already.
       if (value !== base[field] && restInRange(field, value, firstRest)) changed[REST_WIRE[field]] = value
     }
     if (form.unconfirmed !== base.unconfirmed) changed.unconfirmed = form.unconfirmed
   }
-  return coreChanged || Object.keys(changed).length > 0 ? { ...sent, ...changed } : undefined
+  return Object.keys(changed).length > 0 ? changed : undefined
 }
 
 /** A whole number from 1 to 4: the checks a minute in all, the bounds included. */

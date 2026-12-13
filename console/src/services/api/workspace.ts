@@ -357,13 +357,13 @@ export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
  * name, and one stored anyway reads as its default.
  */
 export interface EmailValidationMicrosoftMailServer {
-  /** hotmail.com is asked by its mail server. */
+  /** hotmail.com is asked by its mail server. A save that leaves it out keeps the stored value. */
   hotmail?: boolean
-  /** Every other Microsoft consumer domain too; needs `special_answer_exists`. */
+  /** Every other Microsoft consumer domain too; needs `special_answer_exists`. A save that leaves it out keeps the stored value. */
   others?: boolean
-  /** Microsoft's special answer ("belong to multiple regions") means the mailbox exists. */
+  /** Microsoft's special answer ("belong to multiple regions") means the mailbox exists. A save that leaves it out keeps the stored value. */
   special_answer_exists?: boolean
-  /** The words that make an answer the special one, 10 to 200 characters; empty is the default. */
+  /** The words that make an answer the special one, 10 to 200 characters; empty is the default. A save that leaves it out keeps the stored value. */
   special_answer_text?: string
   /** Checks of this way started in a minute, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. */
   checks_per_minute?: number
@@ -409,8 +409,11 @@ export interface EmailValidationSettings {
   /** Cloudflare Access service token secret. Send it only when it was typed. */
   access_client_secret?: string
   encrypted_access_client_secret?: string
-  /** Off, verified uploads wait and nothing is inserted unchecked. */
-  enabled: boolean
+  /**
+   * Off, verified uploads wait and nothing is inserted unchecked. Missing reads as on. Left out on an update, it keeps the
+   * stored value; false switches off.
+   */
+  enabled?: boolean
   /**
    * The older pace of the whole box: it means nothing any more. It limits no start and sizes no day: `mail_lane_per_minute` does
    * both (the groups' own paces limit their starts besides). Still loaded, validated (1 to 60) and saved as sent.

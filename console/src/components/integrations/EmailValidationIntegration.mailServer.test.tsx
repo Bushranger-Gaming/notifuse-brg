@@ -371,7 +371,7 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     expect(savedMailServer(save)).toMatchObject({ special_answer_text: 'a'.repeat(200) })
   })
 
-  it('shows a stored text outside the bounds as it is stored, and it stops nothing until the part is changed', async () => {
+  it('shows a stored text outside the bounds as it is stored, and it stops nothing until the text changes or the special switch is switched on', async () => {
     const outside = stored({ others: true, special_answer_exists: true, special_answer_text: 'abc' })
     // Nothing touched: the field shows the stored text, nothing is refused, and a save sends nothing of the part.
     const untouched = await open({ integration: outside })
@@ -383,14 +383,32 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     expect(savedMailServer(untouched.save)).toBeUndefined()
     cleanup()
 
-    // The part changed elsewhere: the save would send the stored text, so it is stopped with the field's words.
+    // Another switch changed: the text is not sent, so it stops nothing and the save sends that switch alone.
+    const other = await open({ integration: outside })
+    await other.user.click(advancedButton())
+    await other.user.click(hotmailSwitch())
+    expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
+    await other.user.click(saveButton())
+    await waitFor(() => expect(other.save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(other.save)).toEqual({ hotmail: true })
+    cleanup()
+
+    // The text itself changed: the bounds apply and the save is stopped with the field's words.
     const { user, save } = await open({ integration: outside })
     await user.click(advancedButton())
-    await user.click(hotmailSwitch())
+    await user.type(textField(), 'd')
     expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
     expect(save).not.toHaveBeenCalled()
+    cleanup()
+
+    // The special switch switched on sets the text, which the server refuses outside the bounds.
+    const switchedOn = await open({ integration: stored({ special_answer_text: 'abc' }) })
+    await switchedOn.user.click(othersSwitch())
+    await switchedOn.user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
+    expect(switchedOn.save).not.toHaveBeenCalled()
   })
 
   it('refuses only what is shown: with both switches off a bad number saves, and the stored number is kept', async () => {
@@ -415,7 +433,8 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(savedMailServer(save)).toMatchObject({ others: false, special_answer_text: 'abc' })
+    // The hotmail switch that openAdvanced turned on, and both halves of the special switch: the text is not sent.
+    expect(savedMailServer(save)).toEqual({ hotmail: true, others: false, special_answer_exists: false })
   })
 })
 
@@ -550,18 +569,56 @@ describe('Microsoft by its mail server: what Save sends', () => {
     expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
   })
 
-  it('sends the whole object when one switch is switched on', async () => {
+  it('sends the hotmail switch alone when it is switched on', async () => {
     const { user, save } = await open({ integration: stored() })
     await user.click(hotmailSwitch())
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(savedMailServer(save)).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2
-    })
+    expect(savedMailServer(save)).toEqual({ hotmail: true })
+  })
+
+  it('sends hotmail: false when the switch is switched off: false is a change, not a missing value', async () => {
+    const { user, save } = await open({ integration: stored({ hotmail: true, checks_per_minute: 3 }) })
+    await user.click(hotmailSwitch())
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toEqual({ hotmail: false })
+  })
+
+  it('does not send the hotmail switch when a number is changed: another owner may have switched it on meanwhile', async () => {
+    // Stored: hotmail off, the other switch on. The form is open, a number is changed and saved.
+    const { user, save } = await open({ integration: stored({ others: true, special_answer_exists: true, special_answer_text: 'my words and more' }) })
+    expect(hotmailSwitch()).not.toBeChecked()
+    await user.click(advancedButton())
+    await user.clear(checksField())
+    await user.type(checksField(), '4')
+    await user.tab()
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const sent = savedMailServer(save)
+    expect(sent).not.toHaveProperty('hotmail')
+    expect(sent).toEqual({ checks_per_minute: 4 })
+  })
+
+  it('sends a new integration the switch only when it is on', async () => {
+    const off = renderForm({ integration: undefined })
+    await waitFor(() => expect(screen.getByLabelText('Integration Name')).toHaveValue('Email validation'))
+    await off.user.type(screen.getByLabelText('Endpoint URL'), ENDPOINT)
+    await off.user.click(saveButton())
+    await waitFor(() => expect(off.save).toHaveBeenCalledTimes(1))
+    expect(off.save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
+    cleanup()
+    vi.clearAllMocks()
+    statusCall.mockResolvedValue(status({}))
+
+    const on = renderForm({ integration: undefined })
+    await waitFor(() => expect(screen.getByLabelText('Integration Name')).toHaveValue('Email validation'))
+    await on.user.type(screen.getByLabelText('Endpoint URL'), ENDPOINT)
+    await on.user.click(radio('Check'))
+    await on.user.click(hotmailSwitch())
+    await on.user.click(saveButton())
+    await waitFor(() => expect(on.save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(on.save)).toEqual({ hotmail: true })
   })
 
   it('sends nothing when the switch is turned off again before Save', async () => {
@@ -587,23 +644,44 @@ describe('Microsoft by its mail server: what Save sends', () => {
     await user.click(hotmailSwitch())
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(savedMailServer(save)).toMatchObject({ hotmail: true, others: false, special_answer_exists: false })
+    expect(savedMailServer(save)).toEqual({ hotmail: true, others: false, special_answer_exists: false })
   })
 
-  it('sends the whole object with a changed number and a changed text', async () => {
+  it('sends the special switch alone, as both halves, when it is the only one changed', async () => {
+    const { user, save } = await open({ integration: stored({ hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'my words and more' }) })
+    await user.click(othersSwitch())
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toEqual({ others: false, special_answer_exists: false })
+  })
+
+  it('sends the text alone when only the text changed, and an emptied one as an empty string', async () => {
+    const integration = stored({ hotmail: true, others: true, special_answer_exists: true, special_answer_text: 'my words and more' })
+    const { user, save } = await open({ integration })
+    await user.click(advancedButton())
+    await user.clear(textField())
+    await user.type(textField(), '  some other words ')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(save)).toEqual({ special_answer_text: 'some other words' })
+    cleanup()
+
+    const emptied = await open({ integration })
+    await emptied.user.click(advancedButton())
+    await emptied.user.clear(textField())
+    await emptied.user.click(saveButton())
+    await waitFor(() => expect(emptied.save).toHaveBeenCalledTimes(1))
+    expect(savedMailServer(emptied.save)).toEqual({ special_answer_text: '' })
+  })
+
+  it('sends the number with the switch that was changed, and nothing else', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.clear(checksField())
     await user.type(checksField(), '4')
     await user.tab()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(savedMailServer(save)).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 4
-    })
+    expect(savedMailServer(save)).toEqual({ hotmail: true, checks_per_minute: 4 })
   })
 
   it('sends nothing with Pause or Off: what was changed in the part is not shown and not sent', async () => {
@@ -1297,21 +1375,14 @@ describe.each(RANGE_FIELDS)('When Microsoft stops answering: $label', ({ label, 
     expect(screen.getByLabelText(label)).toHaveValue(ok)
   })
 
-  it('is sent alone with the five whole when it is the only one changed, and never when it is not shown', async () => {
+  it('is sent alone, with the switch openAdvanced turned on, when it is the only one changed, and never when it is not shown', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await typeNumber(user, label, ok)
     await user.tab()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
     const key = RANGE_FIELDS.find((f) => f.label === label)!.key
-    expect(savedMailServer(save)).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2,
-      [key]: Number(ok)
-    })
+    expect(savedMailServer(save)).toEqual({ hotmail: true, [key]: Number(ok) })
     cleanup()
     vi.clearAllMocks()
     statusCall.mockResolvedValue(status({ microsoft: 5400 }))
@@ -1436,19 +1507,12 @@ describe('When Microsoft stops answering: the longest rest against the first', (
 })
 
 describe('When Microsoft stops answering: the people refused twice', () => {
-  it('sends the whole object with the choice when it is the only change, and the way back', async () => {
+  it('sends the choice alone when it is the only change, and the way back', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Add them without a check' }))
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(savedMailServer(save)).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2,
-      unconfirmed: 'add_unchecked'
-    })
+    expect(savedMailServer(save)).toEqual({ hotmail: true, unconfirmed: 'add_unchecked' })
     cleanup()
     vi.clearAllMocks()
     statusCall.mockResolvedValue(status({ microsoft: 5400 }))
@@ -1457,7 +1521,7 @@ describe('When Microsoft stops answering: the people refused twice', () => {
     await back.user.click(within(unconfirmedGroup()).getByRole('radio', { name: 'Leave them out' }))
     await back.user.click(saveButton())
     await waitFor(() => expect(back.save).toHaveBeenCalledTimes(1))
-    expect(savedMailServer(back.save)).toMatchObject({ unconfirmed: 'leave_out' })
+    expect(savedMailServer(back.save)).toEqual({ unconfirmed: 'leave_out' })
   })
 
   it('is sent with nothing else of the seven when two things changed', async () => {
@@ -1467,15 +1531,7 @@ describe('When Microsoft stops answering: the people refused twice', () => {
     await user.tab()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(savedMailServer(save)).toEqual({
-      hotmail: true,
-      others: false,
-      special_answer_exists: false,
-      special_answer_text: '',
-      checks_per_minute: 2,
-      refusals_in_a_row: 8,
-      unconfirmed: 'add_unchecked'
-    })
+    expect(savedMailServer(save)).toEqual({ hotmail: true, refusals_in_a_row: 8, unconfirmed: 'add_unchecked' })
   })
 
   it('is not sent with both switches off', async () => {
@@ -1507,16 +1563,13 @@ describe('When Microsoft stops answering: what a save sends', () => {
     expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
   })
 
-  it('sends none of the seven when a switch is changed with Advanced never opened', async () => {
+  it('sends only the switch that changed, and none of the seven, with Advanced never opened', async () => {
     const { user, save } = await open({ integration: stored({ hotmail: true, first_rest_hours: 24 }) })
     await user.click(othersSwitch())
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    const sent = savedMailServer(save)!
-    expect(sent).toMatchObject({ hotmail: true, others: true })
-    for (const key of ['first_rest_hours', 'longest_rest_hours', 'second_try_hours', 'ask_again_hours', 'refusals_in_a_row', 'control_every', 'unconfirmed']) {
-      expect(sent).not.toHaveProperty(key)
-    }
+    // Only the special switch, as both halves: none of the seven, and not the hotmail switch that stayed as it was.
+    expect(savedMailServer(save)).toEqual({ others: true, special_answer_exists: true })
   })
 
   it('sends the default itself to go back to it', async () => {
