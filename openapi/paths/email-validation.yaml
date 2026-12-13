@@ -402,8 +402,11 @@
       or rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows
       (`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may
       (an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after
-      this moment count, in both windows. Only an address's first check counts: the second one after a missing answer, 12 hours later and never before 2
-      hours after a rest, is counted in `second_tries`. A pause of the group in the settings is apart from all this and stays until a person ends it. A successful Test connection does not start it.
+      this moment count, in both windows. Only an address's first check counts: the second one after a missing answer comes 12 hours later and is counted
+      in `second_tries`. When the lane goes on (or an owner starts it) no second check comes before 2 hours have passed, whoever left it earlier, and a second
+      check is asked only when at least 5 first checks of the lane were made in the last 2 hours or no first check is due. A pause of the group in the settings is
+      apart from all this: while it lasts the lane does not go on, it stays stopped with its time, and goes on in the pass after the pause ends and the rest is over.
+      A successful Test connection does not start it.
     operationId: restartEmailValidationMicrosoftLane
     tags: [Email validation]
     security:
@@ -492,7 +495,7 @@ components:
     description: The Microsoft (web) lane's brake; absent while it never stopped
     properties:
       stopped: {type: boolean}
-      resumes_at: {type: string, format: date-time, description: 'When the stopped lane goes on by itself; set while it is stopped. A pause of Microsoft in the settings outlasts it'}
+      resumes_at: {type: string, format: date-time, description: 'When the stopped lane goes on by itself; set while it is stopped. While Microsoft is paused in the settings the lane does not go on, also after this time'}
       rest_hours: {type: integer, description: 'The length of this rest: 12, 24 or 48; set while it is stopped'}
       second_tries:
         type: object

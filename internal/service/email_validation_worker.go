@@ -701,13 +701,17 @@ func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID stri
 func (w *EmailValidationWorker) skipGroupsAtLimit(settings *domain.EmailValidationSettings, snapshot domain.EmailValidationPace) []string {
 	var skip []string
 	for _, group := range domain.EmailValidationGroupsInOrder {
-		pace := settings.GroupPaceOf(group)
-		if settings.PausedOf(group) || settings.MethodOf(group) == domain.EmailValidationMethodOff ||
-			pace <= 0 || snapshot.GroupStarts[group] >= pace {
+		if switchedOff(settings, group) || snapshot.GroupStarts[group] >= settings.GroupPaceOf(group) {
 			skip = append(skip, group)
 		}
 	}
 	return skip
+}
+
+// switchedOff says a group is not checked at all by its settings: paused, a method that reads as off,
+// or a pace of zero. A group that only spent its rolling window is not: that is over in a minute.
+func switchedOff(settings *domain.EmailValidationSettings, group string) bool {
+	return settings.PausedOf(group) || settings.MethodOf(group) == domain.EmailValidationMethodOff || settings.GroupPaceOf(group) <= 0
 }
 
 // probeLane asks the probe about the next due row of one lane, if the shared gate gives the
@@ -724,8 +728,13 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 		return nil // a fault that stops the worker; the status says why, the rows wait
 	}
 	if lane == domain.EmailValidationLaneWeb && gate.WebStopped {
-		// The Microsoft lane stopped itself. It rests, and goes on by itself when the rest is over; a
-		// pause in the settings is apart from that (skipGroupsAtLimit) and stays.
+		// The Microsoft lane stopped itself. It rests, and goes on by itself when the rest is over - but
+		// not while Microsoft is paused in the settings: nothing is checked then, and the page must not
+		// say the lane went on. It stays stopped, with its time, and goes on in the pass that finds the
+		// pause gone and the rest over. The second checks are moved behind that moment by the resume.
+		if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+			return nil
+		}
 		resumed, err := w.repo.ResumeLane(ctx, workspaceID, lane, now)
 		if err != nil || !resumed {
 			return err
@@ -1113,7 +1122,8 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 }
 
 // afterLaneRest moves the second check of the row whose missing answer stopped the Microsoft lane
-// behind the lane's rest, like those of everybody else who waits for one.
+// behind the lane's rest. The row is held by its worker, so the stop's own move skips it; the resume
+// (ResumeLane) moves everybody's, whoever left them where they are, and is what holds if this does not.
 func afterLaneRest(d domain.EmailValidationDecision, stop domain.EmailValidationLaneCheckResult) domain.EmailValidationDecision {
 	if !stop.Stopped || d.State != domain.EmailValidationRowRetry {
 		return d
