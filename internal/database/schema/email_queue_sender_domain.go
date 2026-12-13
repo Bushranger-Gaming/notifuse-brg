@@ -11,7 +11,7 @@ package schema
 // domain of the From it will be sent with.
 //
 // PostgreSQL 17 accepts payload->>'from_address' in a generated column, so the expression needs
-// no rewriting to say the same. The column is added to existing databases by the v58
+// no rewriting to say the same. The column is added to existing databases by the
 // migration, which ADDs it with IF NOT EXISTS and holds the table's exclusive lock while it
 // rewrites it; fresh workspaces get it from internal/database/init.go, whose CREATE TABLE
 // carries this column.
