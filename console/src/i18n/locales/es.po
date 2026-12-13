@@ -2102,6 +2102,70 @@ msgstr "{waiting, plural, one {# persona de esta importación espera las comprob
 msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
 msgstr "{waiting, plural, one {# persona de esta importación las espera.} other {# personas de esta importación las esperan.}}"
 
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "Según su cuenta"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Cambiar y guardar"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "¿Cambiar el servicio de correo?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Los correos enviados a partir de ahora, incluidos los que ya están en espera, llevan nuestro identificador de mensaje en una cabecera, para que los resultados de UniOne puedan asociarse al correo exacto."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOne ya no recibe nuestro identificador de mensaje, por lo que sus resultados ya no pueden asociarse al correo exacto. Esto también vale para los correos que ya están en espera."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Enlaces y aperturas rastreados por el servicio de correo"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Servicio de correo"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "A Maileroo se le indica con cada correo que no rastree los enlaces ni las aperturas."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "Nada empieza por sí solo. Ahora puede desactivar en este formulario el rastreo propio de enlaces y aperturas de Maileroo."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "El rastreo de enlaces y aperturas del propio servicio de correo deja de estar desactivado."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "La empresa o el servidor que entrega los correos de esta integración."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "El servicio de correo de {integrationName} cambia de {from} a {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "Esto solo importa si sus reglas de envío dejan fuera del bloqueo del 5 % el correo de Postal: entonces los correos de esta integración vuelven a contar para él."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "Esto solo importa si sus reglas de envío dejan fuera del bloqueo del 5 % el correo de Postal: entonces los correos de esta integración ya no cuentan para él."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "Esto solo funciona después de que el soporte de UniOne lo haya permitido para nuestra cuenta."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "A UniOne se le indica con cada correo que no rastree los enlaces ni las aperturas, una vez que su soporte lo haya permitido para nuestra cuenta."
+
 #~ msgid "—"
 #~ msgstr ""
 

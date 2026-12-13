@@ -2102,6 +2102,70 @@ msgstr "{waiting, plural, one {# Person dieses Imports wartet auf die Microsoft-
 msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
 msgstr "{waiting, plural, one {# Person dieses Imports wartet darauf.} other {# Personen dieses Imports warten darauf.}}"
 
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "Wie im Konto eingestellt"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Ändern und speichern"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "Mailservice ändern?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Ab jetzt versendete E-Mails, auch die bereits wartenden, tragen unsere Nachrichten-ID in einem Header, sodass sich die Ergebnisse von UniOne der genauen E-Mail zuordnen lassen."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOne erhält unsere Nachrichten-ID nicht mehr, sodass sich seine Ergebnisse nicht mehr der genauen E-Mail zuordnen lassen. Das gilt auch für E-Mails, die bereits warten."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Vom Mailservice verfolgte Links und Öffnungen"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Mailservice"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "Maileroo wird bei jeder E-Mail angewiesen, Links und Öffnungen nicht zu verfolgen."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "Es startet nichts von selbst. Sie können jetzt in diesem Formular das eigene Tracking von Links und Öffnungen bei Maileroo ausschalten."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "Das eigene Tracking von Links und Öffnungen des Mailservice ist dann nicht mehr ausgeschaltet."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "Das Unternehmen oder der Server, der die E-Mails dieser Integration zustellt."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "Der Mailservice von {integrationName} wechselt von {from} zu {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "Das ist nur wichtig, wenn Ihre Versandregeln die E-Mails von Postal vom 5-%-Stopp ausnehmen: Dann zählen die E-Mails dieser Integration wieder dafür."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "Das ist nur wichtig, wenn Ihre Versandregeln die E-Mails von Postal vom 5-%-Stopp ausnehmen: Dann zählen die E-Mails dieser Integration nicht mehr dafür."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "Das funktioniert erst, nachdem der Support von UniOne es für unser Konto freigegeben hat."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "UniOne wird bei jeder E-Mail angewiesen, Links und Öffnungen nicht zu verfolgen, sobald der Support es für unser Konto freigegeben hat."
+
 #~ msgid "—"
 #~ msgstr ""
 

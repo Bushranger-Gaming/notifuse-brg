@@ -15,6 +15,12 @@ import {
 } from "./permissions";
 import type { PermissionResource, ResourcePermissions } from "./permissions";
 
+/**
+ * What an ApiError says when the response carried no sentence of the server's own (no JSON body, or
+ * a body without an `error`). A handler that wants to show the server's words checks for it.
+ */
+export const API_ERROR_FALLBACK_MESSAGE = "An error occurred";
+
 export class ApiError extends Error {
   constructor(
     message: string,
