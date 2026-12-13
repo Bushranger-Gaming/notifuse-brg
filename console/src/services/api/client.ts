@@ -4,6 +4,7 @@ import { router } from "../../router";
 // here because most call sites already import it from this module.
 export { ApiError, ApiUnreachableError } from "./errors";
 import {
+  API_ERROR_FALLBACK_MESSAGE,
   ApiError,
   ApiUnreachableError,
   permissionDeniedMessage,
@@ -53,7 +54,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
         : errorData?.error;
 
     throw new ApiError(
-      message || "An error occurred",
+      message || API_ERROR_FALLBACK_MESSAGE,
       response.status,
       errorData,
     );

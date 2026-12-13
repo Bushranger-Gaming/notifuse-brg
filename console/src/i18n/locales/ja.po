@@ -2102,6 +2102,70 @@ msgstr "{waiting, plural, one {このインポートの#人がウェブページ
 msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
 msgstr "{waiting, plural, one {このインポートの#人がその再開を待っています。} other {このインポートの#人がその再開を待っています。}}"
 
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "アカウントの設定に従う"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "変更して保存"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "メールサービスを変更しますか?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "今後送信されるメール(すでに待機中のメールを含む)には、ヘッダーに当社のメッセージIDが付くため、UniOneの結果を正確なメールと照合できます。"
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOneに当社のメッセージIDが渡されなくなるため、その結果を正確なメールと照合できなくなります。これは、すでに待機中のメールにも当てはまります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "メールサービスによるリンクと開封の追跡"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "メールサービス"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "Maileroo には、メールごとにリンクと開封を追跡しないよう伝えます。"
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "自動的に始まるものはありません。このフォームで、Maileroo 独自のリンクと開封の追跡をオフにできるようになります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "メールサービス自身によるリンクと開封の追跡は、オフではなくなります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "この連携のメールを配信する会社またはサーバーです。"
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "{integrationName} のメールサービスを {from} から {to} に変更します。"
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "これは、送信ルールで Postal のメールが 5% 停止の対象外になっている場合にのみ関係します。その場合、この連携のメールは再びその対象に数えられます。"
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "これは、送信ルールで Postal のメールが 5% 停止の対象外になっている場合にのみ関係します。その場合、この連携のメールはその対象に数えられなくなります。"
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "これは、UniOne のサポートが当社のアカウントに対して許可した後でのみ機能します。"
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "UniOne には、サポートが当社のアカウントに対して許可した後、メールごとにリンクと開封を追跡しないよう伝えます。"
+
 #~ msgid "—"
 #~ msgstr ""
 

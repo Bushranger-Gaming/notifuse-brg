@@ -2102,6 +2102,70 @@ msgstr "{waiting, plural, one {# persona d'aquesta importació espera les compro
 msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
 msgstr "{waiting, plural, one {# persona d'aquesta importació les espera.} other {# persones d'aquesta importació les esperen.}}"
 
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "Segons el seu compte"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Canvia i desa"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "Voleu canviar el servei de correu?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Els correus enviats a partir d'ara, inclosos els que ja són en espera, porten el nostre identificador de missatge en una capçalera, de manera que els resultats d'UniOne es poden associar al correu exacte."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOne ja no rep el nostre identificador de missatge, de manera que els seus resultats ja no es poden associar al correu exacte. Això també val per als correus que ja són en espera."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Enllaços i obertures seguits pel servei de correu"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Servei de correu"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "A Maileroo se li indica amb cada correu que no segueixi els enllaços ni les obertures."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "No s'inicia res per si sol. Ara podeu desactivar en aquest formulari el seguiment propi d'enllaços i obertures de Maileroo."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "El seguiment d'enllaços i obertures del mateix servei de correu deixa d'estar desactivat."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "L'empresa o el servidor que lliura els correus d'aquesta integració."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "El servei de correu de {integrationName} canvia de {from} a {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "Això només importa si les vostres regles d'enviament deixen fora de l'aturada del 5 % el correu de Postal: llavors els correus d'aquesta integració tornen a comptar per a l'aturada."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "Això només importa si les vostres regles d'enviament deixen fora de l'aturada del 5 % el correu de Postal: llavors els correus d'aquesta integració ja no compten per a l'aturada."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "Això només funciona després que el suport d'UniOne ho hagi permès per al nostre compte."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "A UniOne se li indica amb cada correu que no segueixi els enllaços ni les obertures, quan el seu suport ho hagi permès per al nostre compte."
+
 #~ msgid "—"
 #~ msgstr ""
 
