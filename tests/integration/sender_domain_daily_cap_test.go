@@ -112,6 +112,9 @@ func TestBroadcastSenderDomainDailyCapsHoldPerDomain(t *testing.T) {
 			testutil.WithContactListStatus(domain.ContactListStatusActive))
 		require.NoError(t, err)
 	}
+	// People whose mailboxes were checked: this test is about the daily caps, not about the share of a
+	// domain's day that goes to first emails to people without a good check.
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 
 	subject := "sender-domain-caps-" + tag
 	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
@@ -277,6 +280,9 @@ func TestBroadcastIntegrationHardLimitWinsOverDomainCap(t *testing.T) {
 			testutil.WithContactListStatus(domain.ContactListStatusActive))
 		require.NoError(t, err)
 	}
+	// People whose mailboxes were checked: this test is about the daily caps, not about the share of a
+	// domain's day that goes to first emails to people without a good check.
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 
 	subject := "domain-vs-hard-limit-" + tag
 	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
@@ -432,6 +438,9 @@ func TestBroadcastSenderDomainCapCountsSendsMadeBeforeTheProcessBegan(t *testing
 			testutil.WithContactListStatus(domain.ContactListStatusActive))
 		require.NoError(t, err)
 	}
+	// People whose mailboxes were checked: this test is about the daily caps, not about the share of a
+	// domain's day that goes to first emails to people without a good check.
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 
 	subject := "sender-domain-restart-" + tag
 	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
@@ -553,6 +562,9 @@ func TestBroadcastSpentSenderDomainDoesNotKeepTheOthersWaiting(t *testing.T) {
 			testutil.WithContactListStatus(domain.ContactListStatusActive))
 		require.NoError(t, err)
 	}
+	// People whose mailboxes were checked: this test is about the daily caps, not about the share of a
+	// domain's day that goes to first emails to people without a good check.
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 
 	subject := "sender-domain-backlog-" + tag
 	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
