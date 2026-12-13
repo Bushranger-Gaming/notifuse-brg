@@ -1438,6 +1438,9 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	if err != nil {
 		return nil, domain.NewValidationError(err.Error())
 	}
+	// The pause of all marketing has its own switch (marketingPause.set): a page that was opened before
+	// somebody used it must not undo it by saving a number.
+	saved.MarketingPause = before.MarketingPause
 	existingWorkspace.Settings.SendingRules = &saved
 	if err := s.repo.Update(ctx, existingWorkspace); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to update sending rules")

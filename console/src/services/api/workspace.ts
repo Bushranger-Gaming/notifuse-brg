@@ -692,6 +692,8 @@ export interface SendingRules {
    * The form does not edit this field and leaves it out of a save: the server keeps the stored one.
    */
   bounce_stop_skip_platforms?: string[]
+  /** The hours marketing emails wait at night. Absent from a server without the night pause. */
+  night_pause?: import('./nightPause').NightPauseRule
 }
 
 export interface GetSendingRulesResponse {

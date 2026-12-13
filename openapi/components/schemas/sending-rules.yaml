@@ -205,6 +205,26 @@ SendingRules:
           description: "When the new reset takes over: the next reset of the previous one."
     cancel_on_release:
       $ref: '#/CancelOnReleaseRule'
+    marketing_pause:
+      type: object
+      readOnly: true
+      description: 'The pause of all marketing, as marketingPause.set left it; absent when nobody ever used it. Read only: a save of the rules keeps what is stored.'
+      properties:
+        on:
+          type: boolean
+        since:
+          type: string
+          format: date-time
+          description: 'When it was last switched on or off; absent when nobody ever used it'
+        by:
+          type: string
+          description: 'Who switched it: the email, or the id of a user with none'
+        by_name:
+          type: string
+          description: 'That person''s name, empty when there is none'
+        reason:
+          type: string
+          description: 'What the person wrote when switching it on'
     night_pause:
       type: object
       description: |

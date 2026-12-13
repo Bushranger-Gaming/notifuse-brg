@@ -4389,3 +4389,28 @@ func TestBroadcastService_SendToIndividual_ListUnsubscribeHeader(t *testing.T) {
 		})
 	}
 }
+
+func TestBroadcastService_CountRecipients(t *testing.T) {
+	d := setupBroadcastSvc(t)
+	defer d.ctrl.Finish()
+
+	ctx := context.Background()
+	authOK(d.authService, ctx, "w1")
+	broadcast := testBroadcast("w1", "b1")
+	broadcast.Audience = domain.AudienceSettings{List: "vip", Segments: []string{"s1"}, ExcludeUnsubscribed: true}
+	d.repo.EXPECT().GetBroadcast(ctx, "w1", "b1").Return(broadcast, nil)
+	d.contactRepo.EXPECT().CountContactsForBroadcast(ctx, "w1", broadcast.Audience).Return(4210, nil)
+
+	count, err := d.svc.CountRecipients(ctx, "w1", "b1")
+	require.NoError(t, err)
+	assert.Equal(t, 4210, count)
+}
+
+func TestBroadcastService_CountRecipients_AnotherWorkspacesUser(t *testing.T) {
+	d := setupBroadcastSvc(t)
+	defer d.ctrl.Finish()
+	ctx := context.Background()
+	d.authService.EXPECT().AuthenticateUserForWorkspace(ctx, "w1").Return(ctx, nil, nil, errors.New("no access"))
+	_, err := d.svc.CountRecipients(ctx, "w1", "b1")
+	require.Error(t, err)
+}

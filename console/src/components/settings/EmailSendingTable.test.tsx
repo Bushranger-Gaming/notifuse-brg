@@ -470,7 +470,7 @@ describe('EmailSendingTable — health and slowdowns', () => {
     expect(await screen.findAllByText('None')).not.toHaveLength(0)
     const slowed = screen.getByText('Slowed').closest('tr') as HTMLElement
     await waitFor(() => expect(within(slowed).getByText(/Gmail 50%, Yahoo 25%/)).toBeInTheDocument())
-    expect(within(slowed).getByText(/until \d{2}:\d{2}/)).toBeInTheDocument()
+    expect(within(slowed).getByText(/until (\d{1,2} \w{3} )?\d{2}:\d{2}/)).toBeInTheDocument()
   })
 })
 

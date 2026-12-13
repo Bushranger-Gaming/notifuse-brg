@@ -1758,19 +1758,22 @@ export function BroadcastsPage() {
 
       {(hasBroadcasts || hasActiveFilter) && (
         <div className="flex flex-wrap justify-between items-center mb-6 gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented
-              value={statusGroup}
-              onChange={(value) => handleStatusGroupChange(value as string)}
-              options={[
-                { label: t`All`, value: 'all' },
-                { label: t`Draft`, value: 'draft' },
-                { label: t`Scheduled`, value: 'scheduled' },
-                { label: t`Sending`, value: 'sending' },
-                { label: t`Sent`, value: 'sent' },
-                { label: t`Failed`, value: 'failed' }
-              ]}
-            />
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            {/* Wider than a phone: it scrolls in its own box, not the page */}
+            <div className="max-w-full overflow-x-auto">
+              <Segmented
+                value={statusGroup}
+                onChange={(value) => handleStatusGroupChange(value as string)}
+                options={[
+                  { label: t`All`, value: 'all' },
+                  { label: t`Draft`, value: 'draft' },
+                  { label: t`Scheduled`, value: 'scheduled' },
+                  { label: t`Sending`, value: 'sending' },
+                  { label: t`Sent`, value: 'sent' },
+                  { label: t`Failed`, value: 'failed' }
+                ]}
+              />
+            </div>
             <Select
               allowClear
               placeholder={t`Category`}
@@ -1943,6 +1946,7 @@ export function BroadcastsPage() {
         onClose={closeScheduleModal}
         workspaceId={workspaceId}
         workspace={currentWorkspace}
+        listName={lists.find((list) => list.id === broadcastToSchedule?.audience?.list)?.name}
         onSuccess={() => {
           queryClient.invalidateQueries({
             queryKey: ['broadcasts', workspaceId, currentPage, pageSize]
