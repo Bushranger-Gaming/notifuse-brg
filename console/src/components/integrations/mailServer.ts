@@ -48,7 +48,8 @@ const REST_LIMITS: Record<RestField, { min: number; max: number }> = {
   firstRest: { min: 1, max: 48 },
   longestRest: { min: 1, max: 168 },
   secondTry: { min: 1, max: 48 },
-  askAgain: { min: 1, max: 48 },
+  // Never sooner than 12 hours: closer together, both questions can fall into the same spell of refusals.
+  askAgain: { min: 12, max: 48 },
   refusals: { min: 3, max: 20 },
   controlEvery: { min: 10, max: 200 }
 }

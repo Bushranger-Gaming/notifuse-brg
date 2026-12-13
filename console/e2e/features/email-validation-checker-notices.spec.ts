@@ -31,7 +31,7 @@ const INTEGRATION = {
       others: true,
       special_answer_exists: true,
       special_answer_on_since: '2026-12-10T08:00:00Z',
-      ask_again_hours: 6
+      ask_again_hours: 16
     }
   },
   created_at: '2026-12-01T10:00:00Z',
@@ -119,7 +119,7 @@ test.describe('Email validation: ask again, two notices, the time of a retry', (
         expect(boxes[i].x + boxes[i].width).toBeLessThanOrEqual(drawerBox.x + drawerBox.width)
         if (i > 0) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y + boxes[i - 1].height)
       }
-      await expect(drawer.getByLabel('Ask a person again after a "no such mailbox", in hours')).toHaveValue('6')
+      await expect(drawer.getByLabel('Ask a person again after a "no such mailbox", in hours')).toHaveValue('16')
       await expect(
         drawer.getByText('Nobody is left out after one such answer. They are asked once more after this time.')
       ).toBeVisible()

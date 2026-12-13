@@ -83,7 +83,7 @@ for (const width of [1440, 1728, 390]) {
       await drawer.getByLabel('Rest after this many refusals in a row').fill(String(n[5]))
       await drawer.getByLabel('Checks between two tests with an invented address').fill(String(n[6]))
     }
-    await fill([2, 6, 100, 4, 7, 9, 30])
+    await fill([2, 6, 100, 4, 17, 9, 30])
     await drawer.getByLabel('Add them without a check').click()
     await expect(drawer.getByText('All mail servers together get at most 2 checks a minute, Gmail included.')).toBeVisible()
     await expect(drawer.getByText('Some of these addresses may bounce.')).toBeVisible()
@@ -92,7 +92,7 @@ for (const width of [1440, 1728, 390]) {
     expect(held.mail_lane_per_minute).toBe(2)
     expect(held.pace_per_minute).toBe(6)
     expect(held.microsoft_mail_server).toMatchObject({
-      hotmail: true, checks_per_minute: 2, first_rest_hours: 6, longest_rest_hours: 100, second_try_hours: 4, ask_again_hours: 7,
+      hotmail: true, checks_per_minute: 2, first_rest_hours: 6, longest_rest_hours: 100, second_try_hours: 4, ask_again_hours: 17,
       refusals_in_a_row: 9, control_every: 30, unconfirmed: 'add_unchecked'
     })
 
@@ -100,7 +100,7 @@ for (const width of [1440, 1728, 390]) {
     drawer = await openForm(page)
     await expect(drawer.getByLabel('Checks a minute in all')).toHaveValue('2')
     await expect(drawer.getByLabel('Longest rest, in hours')).toHaveValue('100')
-    await expect(drawer.getByLabel('Ask a person again after a "no such mailbox", in hours')).toHaveValue('7')
+    await expect(drawer.getByLabel('Ask a person again after a "no such mailbox", in hours')).toHaveValue('17')
     await expect(drawer.getByRole('radio', { name: 'Add them without a check' })).toBeChecked()
     await drawer.getByTestId('mail-server-rest').scrollIntoViewIfNeeded()
     await page.waitForTimeout(400)

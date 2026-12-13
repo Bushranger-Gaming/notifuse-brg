@@ -373,7 +373,7 @@ export interface EmailValidationMicrosoftMailServer {
   longest_rest_hours?: number
   /** How long a person whose first check got no answer waits for the second, in hours, 1 to 48; 0 or missing is 12. */
   second_try_hours?: number
-  /** How long after a confirmed first refusal a person is asked once more, in hours, 1 to 48; 0 or missing is 12. A change acts on the next confirmation. */
+  /** How long after a confirmed first refusal a person is asked once more, in hours, 12 to 48; 0 or missing is 12. A change acts on the next confirmation. */
   ask_again_hours?: number
   /** This many "invalid" answers in a row, with no good answer between them, rest the lane: 3 to 20; 0 or missing is 6. */
   refusals_in_a_row?: number

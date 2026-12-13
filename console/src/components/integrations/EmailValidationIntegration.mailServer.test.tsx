@@ -787,6 +787,7 @@ describe('Microsoft by its mail server: a yes from hotmail.com that is not certa
     expect(notice).toHaveTextContent(
       'Since Sat 12 Dec, 19:52 (Australia/Brisbane) our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "Catch-all domain, mailbox cannot be confirmed". The checks go on, and this ends by itself.'
     )
+    expect(notice).toHaveTextContent('At most 50 people a day pass this way. After that, these checks rest.')
     expect(notice).not.toHaveTextContent('made-up address')
     expect(
       screen.getByTestId('mail-server-others').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING
@@ -960,7 +961,7 @@ const RANGE_FIELDS = [
   { label: FIRST, key: 'first_rest_hours', min: 1, max: 48, ok: '24' },
   { label: LONGEST, key: 'longest_rest_hours', min: 12, max: 168, ok: '100' },
   { label: SECOND, key: 'second_try_hours', min: 1, max: 48, ok: '24' },
-  { label: ASK_AGAIN, key: 'ask_again_hours', min: 1, max: 48, ok: '24' },
+  { label: ASK_AGAIN, key: 'ask_again_hours', min: 12, max: 48, ok: '24' },
   { label: REFUSALS, key: 'refusals_in_a_row', min: 3, max: 20, ok: '10' },
   { label: CONTROL, key: 'control_every', min: 10, max: 200, ok: '100' }
 ] as const
@@ -1179,7 +1180,7 @@ describe('When Microsoft stops answering: the group', () => {
         first_rest_hours: 24,
         longest_rest_hours: 100,
         second_try_hours: 3,
-        ask_again_hours: 7,
+        ask_again_hours: 17,
         refusals_in_a_row: 20,
         control_every: 10,
         unconfirmed: 'add_unchecked'
@@ -1346,13 +1347,13 @@ describe('When Microsoft stops answering: asking a person again', () => {
   })
 
   it('names own rest and test settings on the closed Advanced line when it is not 12', async () => {
-    await open({ integration: stored({ hotmail: true, ask_again_hours: 6 }) })
+    await open({ integration: stored({ hotmail: true, ask_again_hours: 16 }) })
     expect(advancedButton()).toHaveAccessibleName('Advanced: own rest and test settings')
   })
 
   it('goes back to 12 with its own wire name, and keeps the server\'s special_answer_on_since out of the save', async () => {
     const { user, save } = await openAdvanced({
-      integration: stored({ hotmail: true, others: true, special_answer_exists: true, ask_again_hours: 6, special_answer_on_since: '2026-12-10T10:00:00Z' })
+      integration: stored({ hotmail: true, others: true, special_answer_exists: true, ask_again_hours: 16, special_answer_on_since: '2026-12-10T10:00:00Z' })
     })
     await typeNumber(user, ASK_AGAIN, '12')
     await user.click(saveButton())
@@ -1495,7 +1496,7 @@ describe('When Microsoft stops answering: what a save sends', () => {
         first_rest_hours: 24,
         longest_rest_hours: 100,
         second_try_hours: 3,
-        ask_again_hours: 7,
+        ask_again_hours: 17,
         refusals_in_a_row: 20,
         control_every: 10,
         unconfirmed: 'add_unchecked'

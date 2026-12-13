@@ -322,7 +322,7 @@ describe('the rest group: each number\'s bounds', () => {
     firstRest: [1, 48],
     longestRest: [12, 168],
     secondTry: [1, 48],
-    askAgain: [1, 48],
+    askAgain: [12, 48],
     refusals: [3, 20],
     controlEvery: [10, 200]
   }
@@ -388,23 +388,23 @@ describe('the time before a person is asked again', () => {
     expect(readMailServer({ ask_again_hours: 30 }).askAgain).toBe(30)
     expect(readMailServer({ ask_again_hours: 49 }).askAgain).toBe(12)
     expect(mailServerError({ ...on, askAgain: 49 })).toBe('askAgain')
-    expect(mailServerError({ ...on, askAgain: 0 })).toBe('askAgain')
+    expect(mailServerError({ ...on, askAgain: 11 })).toBe('askAgain')
     expect(mailServerError({ ...on, askAgain: 48 })).toBeNull()
   })
 
   it('goes with the five when it is the one that changed, by its own name', () => {
-    expect(mailServerToSave({ hotmail: true }, { ...readMailServer({ hotmail: true }), askAgain: 6 })).toEqual({
+    expect(mailServerToSave({ hotmail: true }, { ...readMailServer({ hotmail: true }), askAgain: 14 })).toEqual({
       hotmail: true,
       others: false,
       special_answer_exists: false,
       special_answer_text: '',
       checks_per_minute: 2,
-      ask_again_hours: 6
+      ask_again_hours: 14
     })
   })
 
   it('counts as an own rest setting on the closed Advanced line', () => {
-    expect(advancedNonStandard({ ...off, hotmail: true, askAgain: 6 }, off).ownRest).toBe(true)
+    expect(advancedNonStandard({ ...off, hotmail: true, askAgain: 14 }, off).ownRest).toBe(true)
   })
 })
 

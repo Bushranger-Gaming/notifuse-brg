@@ -181,7 +181,7 @@ function SpecialAnswerUnconfirmedNotice({ since, timezone }: SpecialAnswerNotice
 /**
  * The server's own warning that a yes from hotmail.com, hotmail.fr and hotmail.nl passes as "accepts all". The server reads it so
  * when the test with an invented address at hotmail.com was taken three times in a row, or got no answer as often as stopped the
- * lane: so the text says "may accept", not that Microsoft does.
+ * lane: so the text says "may accept", not that Microsoft does. The 50 is the server's EmailValidationAcceptsAllPerDay.
  */
 function HotmailAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
   const { t } = useLingui()
@@ -194,6 +194,7 @@ function HotmailAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
           ? t`Since ${since} (${timezone}) our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "${label}". The checks go on, and this ends by itself.`
           : t`Our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "${label}". The checks go on, and this ends by itself.`}
       </p>
+      <p className="!m-0 mt-1">{t`At most 50 people a day pass this way. After that, these checks rest.`}</p>
     </Notice>
   )
 }

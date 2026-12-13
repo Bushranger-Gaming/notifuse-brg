@@ -23086,6 +23086,10 @@ msgstr "Depuis le {since} ({timezone}), notre test avec une adresse inventée ne
 msgid "Our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
 msgstr "Notre test avec une adresse inventée ne reçoit pas de réponse claire. Tant que c'est le cas, la réponse spéciale ne compte pas comme « cette boîte aux lettres existe ». Les vérifications continuent, et cela s'arrête de soi-même."
 
+#: src/components/integrations/MicrosoftMailServer.tsx
+msgid "At most 50 people a day pass this way. After that, these checks rest."
+msgstr "Au plus 50 personnes par jour passent de cette façon. Ensuite, ces vérifications sont en pause."
+
 #: src/components/integrations/MicrosoftMailServer.tsx:191
 msgid "A yes from hotmail.com is not certain for now"
 msgstr "Un « oui » de hotmail.com n'est pas certain pour l'instant"
