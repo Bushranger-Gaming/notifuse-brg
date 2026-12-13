@@ -130,7 +130,10 @@ export interface EmailValidationValidatorSummary {
   hold?: 'probe_ip_listed' | 'control_inbox_failed' | (string & {})
   /** When the validator's own test address is tried again (`control_inbox_failed` only). */
   hold_until?: string
+  /** The stop of the checks through Microsoft's web page; absent while they never stopped. */
   microsoft_lane?: EmailValidationLaneStop
+  /** The stop of the checks at Microsoft's mail server; absent while they never stopped and from a server that does not know that way. */
+  microsoft_mail_lane?: EmailValidationLaneStop
   /** The providers whose answers are not trusted for now; empty or absent when there are none. */
   brakes?: EmailValidationBrake[] | null
 }
@@ -173,12 +176,18 @@ export const actOnEmailValidationJob = (
     job_id: jobId
   })
 
-/** Starts the Microsoft checks again. Workspace owners only, never an API key; the reason is at least 10 characters. */
+/**
+ * Starts one way of the Microsoft checks again: `web` (Microsoft's web page) or `ms_mail` (its mail server). The way is
+ * always named, because the server starts every stopped one when it is left out. Workspace owners only, never an API
+ * key; the reason is at least 10 characters.
+ */
 export const restartEmailValidationMicrosoftLane = (
   workspaceId: string,
+  lane: 'web' | 'ms_mail',
   reason: string
 ): Promise<{ success: boolean }> =>
   api.post<{ success: boolean }>('/api/emailValidation.restartMicrosoftLane', {
     workspace_id: workspaceId,
+    lane,
     reason
   })

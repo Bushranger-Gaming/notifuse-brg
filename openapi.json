@@ -17197,7 +17197,7 @@
                 "postal"
               ]
             },
-            "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
+            "description": "The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these\nwords is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only `postal` can be named, not twice.\nWhatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of\n`senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.\n"
           },
           "night_pause": {
             "type": "object",
@@ -19026,6 +19026,33 @@
           "waiting": {
             "type": "integer",
             "description": "How many waiting emails of the domain carry the mark, and so wait for the share."
+          }
+        }
+      },
+      "EmailProviderPlatformSettings": {
+        "type": "object",
+        "description": "The two settings of an email integration (`email_provider`) that say which mail platform the mail leaves through and what the\nemail tells that platform. Both follow one rule on a save through `workspaces.updateIntegration`: a body that leaves the field\nout keeps the stored value, and an empty string clears it.\n",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "",
+              "postal",
+              "unione",
+              "maileroo"
+            ],
+            "description": "Which mail platform the integration sends through, one known word, or empty to clear it. The sending rule\n`bounce_stop_skip_platforms` can leave the mail of `postal` out of the 5% stop, never that of the other two. With `unione`, every email of an SMTP integration also carries Notifuse's message id in\nUniOne's own header, `X-UNIONE: {\"global_metadata\":{\"notifuse_message_id\":\"...\"}}`, and UniOne gives it back in its events.\nAn unknown word is refused.\n",
+            "example": "unione"
+          },
+          "provider_tracking": {
+            "type": "string",
+            "enum": [
+              "",
+              "off"
+            ],
+            "default": "",
+            "description": "Whether the email tells the platform not to track by itself. UniOne and Maileroo wrap every link again and add their own pixel\nunless the email says not to. Empty (the default): nothing is added, and the account's own setting stands. `off`: every email\nof the integration says so in the platform's header: `\"track_links\":0,\"track_read\":0` in `X-UNIONE` for `unione` (only after\nUniOne's support has allowed it for the account), `X-Maileroo-Track: no` for `maileroo`. `off` is only for an SMTP integration whose `platform` is `unione` or `maileroo`;\notherwise the save is refused with a 400 that says so, and so is clearing or changing the `platform` (or the provider kind)\nof an integration while `off` is set. The links and the pixel Notifuse itself writes are not affected.\n",
+            "example": "off"
           }
         }
       }

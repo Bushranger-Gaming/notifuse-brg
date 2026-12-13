@@ -1,6 +1,15 @@
 import { api } from './client'
 import type { EmailValidationBrake, EmailValidationLaneStop } from './emailValidationJob'
 
+/**
+ * Whether Microsoft's special reply still counts as "this mailbox exists". Distrusted when an
+ * invented address got the same reply; trusted again once the switches are saved off and back on.
+ */
+export interface EmailValidationSpecialAnswer {
+  state: 'ok' | 'distrusted'
+  since?: string
+}
+
 /** The probe's verdict for an address. */
 export type EmailValidationStatus = 'safe' | 'risky' | 'invalid' | 'unknown'
 
@@ -124,6 +133,18 @@ export interface EmailValidationJobCounts {
   approved?: number
 }
 
+/** One way Microsoft people are asked, as the server counts it for a job (`microsoft_lanes` of the estimate). */
+export interface EmailValidationEtaLane {
+  /** The job's people still to check this way. */
+  pending: number
+  /** Checks a minute; 0 when this way asks nobody. */
+  pace_per_minute: number
+  /** Only when this way is asked less than once a minute. */
+  seconds_between_checks?: number
+  /** Absent while this way is stopped or asks nobody. */
+  finish_at?: string
+}
+
 export interface EmailValidationJobEta {
   /** The addresses of earlier jobs that are probed first. */
   rows_ahead: number
@@ -136,18 +157,6 @@ export interface EmailValidationJobEta {
   cap_resets_at?: string | null
   /** This job's addresses still to ask, per provider group (gmail, apple, microsoft, yahoo, other). */
   pending_by_group?: Record<string, number>
-  /** This job's undecided Microsoft people per lane ({ web, ms_mail }); absent when it has none. The group's end is the later of the two lanes. */
-  microsoft_by_lane?: Record<string, number>
-  /**
-   * The same ways with their own pace and end, a key for each way that has undecided Microsoft people of the job (ms_mail, web, port25),
-   * also when only one is in use. finish_at is absent while that way is stopped and while nothing is asked; seconds_between_checks only
-   * for a way asked less than once a minute (pace_per_minute is then 1). The whole field is absent when Microsoft is paused, its method is
-   * off, or the job has none.
-   */
-  microsoft_lanes?: Record<
-    string,
-    { pending: number; pace_per_minute: number; seconds_between_checks?: number; finish_at?: string }
-  >
   /** Checks a minute per provider group; 0 means the group is not asked, and a group asked less than once a minute shows 1. */
   pace_per_group?: Record<string, number>
   /** The groups asked less than once a minute, with the seconds between two checks (microsoft: 180). Only slow groups are in it. */
@@ -158,6 +167,20 @@ export interface EmailValidationJobEta {
   paused_by_group?: Record<string, number>
   /** Each provider group's own part. */
   groups?: Record<string, { pending: number; pace_per_minute: number; finish_at?: string }>
+  /**
+   * Microsoft people still to check, by the way they are asked: `ms_mail` (Microsoft's mail server) and `web`
+   * (Microsoft's web page). Absent from an older server, while Microsoft is paused (its people are then in
+   * `paused_by_group`), when its method is off and when no Microsoft person is left. With both ways in use,
+   * `pace_per_group.microsoft` is the web way's only and the group's end is the later of the two. The server may
+   * name another way (for example `port25`, Microsoft asked by plain SMTP): the console has no name for it.
+   */
+  microsoft_by_lane?: Record<string, number | undefined>
+  /**
+   * The same by way, with each way's own pace and end; the newest server only. It has a key for each way that has
+   * undecided people of the job, also when only one way is in use; absent in the same cases as `microsoft_by_lane`.
+   * The names the console knows are `ms_mail` and `web`; any other name is a way it has no name for.
+   */
+  microsoft_lanes?: Record<string, EmailValidationEtaLane | undefined>
 }
 
 export interface EmailValidationJob {
@@ -232,6 +255,10 @@ export interface EmailValidationStatusBlock {
   last_test?: EmailValidationLastTest
   /** The Microsoft checks' brake; absent while they never stopped. */
   microsoft_lane?: EmailValidationLaneStop
+  /** The same stop of the checks at Microsoft's mail server; an older server sends neither this nor `special_answer`. */
+  microsoft_mail_lane?: EmailValidationLaneStop
+  /** Whether Microsoft's special reply is still trusted; an older server sends neither this nor `microsoft_mail_lane`. */
+  special_answer?: EmailValidationSpecialAnswer
   /** The providers an owner paused in the settings. */
   paused_groups?: string[]
   /** The provider groups whose answers are not trusted for now; empty when none. */

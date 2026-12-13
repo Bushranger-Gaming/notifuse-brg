@@ -165,11 +165,17 @@ export interface EmailProvider {
   senders: Sender[]
   rate_limit_per_minute: number
   /**
-   * Which mail platform the integration sends through, one known word ("postal"), so that the
-   * sending rule bounce_stop_skip_platforms can leave its mail out of the 5% stop. The form does not know this field: a save
-   * that leaves it out keeps the stored one on the server, and "" clears it.
+   * Which mail service delivers the integration's mail: "unione", "maileroo" or "postal" (the sending rule
+   * bounce_stop_skip_platforms can leave Postal's mail out of the 5% stop). The SMTP form edits it. A save that leaves it
+   * out keeps the stored one on the server, and "" clears it.
    */
   platform?: string
+  /**
+   * Whether the mail service's own tracking of links and opens is switched off: "off", or "" for as set in its
+   * account. Only meaningful while the platform is "unione" or "maileroo": the server answers 400 for "off" with any
+   * other. The SMTP form edits it. A save that leaves it out keeps the stored one, and "" clears it.
+   */
+  provider_tracking?: string
   throttle?: ThrottleSettings
   destination_slowdowns?: DestinationSlowdown[]
 }
@@ -348,7 +354,7 @@ export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
  * Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser, and the numbers of
  * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: missing or 0 is its default, a
  * value out of range is refused by a save with the field's name, and one stored anyway reads as its default. A save that
- * names the object but leaves a number out keeps the stored number. Types only: no screen sets them yet.
+ * names the object but leaves a number out keeps the stored number. The screen sets the switches and checks_per_minute so far.
  */
 export interface EmailValidationMicrosoftMailServer {
   /** hotmail.com is asked by its mail server. */
@@ -378,6 +384,9 @@ export interface EmailValidationMicrosoftMailServer {
   /** Server-owned: when `special_answer_exists` was last switched on. A request's value is ignored. */
   special_answer_on_since?: string
 }
+
+/** The name the settings form knows this object by. */
+export type MicrosoftMailServerSettings = EmailValidationMicrosoftMailServer
 
 /**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
