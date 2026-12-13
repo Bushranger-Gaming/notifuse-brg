@@ -16229,7 +16229,7 @@
       },
       "EmailSender": {
         "type": "object",
-        "description": "One sender of an email integration (an entry of `email_provider.senders`). An update of the integration replaces the whole list,\nso a sender sent without `route` or `purpose` has them cleared.\n",
+        "description": "One sender of an email integration (an entry of `email_provider.senders`). An update of the integration replaces the whole list,\nso a sender sent without `route` or `purpose` has them cleared. `reply_to` is the exception: left out, the stored one stays.\n",
         "required": [
           "id",
           "email",
@@ -16268,6 +16268,11 @@
             "maxLength": 200,
             "description": "Free text on what this sender is for. The console shows it as \"Used for\" and groups senders that share it; nothing reads it to\nsend. Trimmed, at most 200 characters, and left out of the response when empty.\n",
             "example": "Official domain of the brand"
+          },
+          "reply_to": {
+            "type": "string",
+            "description": "Where a reply to an email from this sender goes. It wins over the template's `reply_to` for the emails of flows and broadcasts,\nalso for those already waiting, and is not used for transactional emails. A flow that stops when the contact replies\n(`exit_on_reply`) keeps its template's address. Left out of a save, the stored one stays (by the sender's `id`); empty clears it.\n",
+            "example": "support@example.com"
           }
         }
       },

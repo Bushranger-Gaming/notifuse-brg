@@ -149,7 +149,7 @@ describe('Providers: the card', () => {
     expect(card).not.toHaveTextContent('Only workspace owners can change this.')
     // Under Enabled, before the pace.
     const enabled = screen.getByRole('switch', { name: 'Enabled' })
-    const pace = screen.getByLabelText('Pace per minute')
+    const pace = screen.getByLabelText('Checks a minute in all')
     expect(enabled.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(card.compareDocumentPosition(pace) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Microsoft is checked, with the number of people who wait for their check; Yahoo is off.

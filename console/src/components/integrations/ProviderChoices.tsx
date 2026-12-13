@@ -27,7 +27,7 @@ interface ProviderChoicesProps {
   /** Microsoft's pace between two checks, shown while its choice is Check. */
   pace: Pick<MicrosoftPaceProps, 'minutes' | 'stored' | 'onChange' | 'onBlur' | 'fallbackPerMinute'>
   /** Whether Microsoft is asked by its mail server, shown right after the pace while its choice is Check. */
-  mailServer: Omit<MicrosoftMailServerProps, 'isOwner' | 'timezone' | 'mailLane' | 'specialAnswer'>
+  mailServer: Omit<MicrosoftMailServerProps, 'isOwner' | 'timezone' | 'mailLane' | 'specialAnswer' | 'hotmailAnswer'>
 }
 
 interface ProviderRowProps extends Omit<ProviderChoicesProps, 'stored' | 'choices'> {
@@ -145,12 +145,13 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
             <>
               {/* With both switches on nobody is asked through the web page, so its pace is not shown. */}
               {mailServers < 2 ? <MicrosoftPace isOwner={isOwner} people={people} mailServers={mailServers} {...pace} /> : null}
-              {/* The two warnings of the mail server come from the same status as the waiting people. */}
+              {/* The warnings of the mail server come from the same status as the waiting people. */}
               <MicrosoftMailServer
                 isOwner={isOwner}
                 timezone={timezone}
                 mailLane={waiting.kind === 'ready' ? waiting.mailLane : undefined}
                 specialAnswer={waiting.kind === 'ready' ? waiting.specialAnswer : undefined}
+                hotmailAnswer={waiting.kind === 'ready' ? waiting.hotmailAnswer : undefined}
                 {...mailServer}
               />
             </>

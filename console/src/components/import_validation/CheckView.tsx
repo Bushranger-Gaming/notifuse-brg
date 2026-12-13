@@ -514,7 +514,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
               </Button>
             </div>
           ) : (
-            <CheckRowsTable workspaceId={workspaceId} jobId={jobId} filter={shownFilter} enabled={rowsEnabled} />
+            <CheckRowsTable workspaceId={workspaceId} jobId={jobId} filter={shownFilter} enabled={rowsEnabled} job={job} />
           )}
         </Card>
       </div>

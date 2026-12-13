@@ -1,6 +1,7 @@
 import { Button, Empty, Skeleton } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
+import type { EmailValidationJob } from '../../services/api/emailValidation'
 import type { EmailValidationRow } from '../../services/api/emailValidationJob'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
@@ -11,6 +12,7 @@ import type { RowFilter } from './checkDisplay'
 import { useCheckRows } from './checkHooks'
 import { useRowReason } from './checkWords'
 import { feedTone } from './job/jobPage'
+import { useAskedAgain } from './job/reasons'
 import { useResultLabel, useStageLabel } from './job/feedLook'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { isSameDay } from './time'
@@ -24,19 +26,22 @@ interface RowsTableProps {
   filter: RowFilter
   /** False while the check runs and the person has not asked for the results so far. */
   enabled: boolean
+  /** The check the rows belong to: a row says when it is asked again only while the check is running. */
+  job: Pick<EmailValidationJob, 'state'>
 }
 
 /**
  * The addresses of a check and what became of each, a page at a time. This table and the report
  * are the only places a check's addresses appear. A wide screen gets a table, a narrow one cards.
  */
-export function CheckRowsTable({ workspaceId, jobId, filter, enabled }: RowsTableProps) {
+export function CheckRowsTable({ workspaceId, jobId, filter, enabled, job }: RowsTableProps) {
   const { t } = useLingui()
   const isNarrow = useIsNarrow()
   const timezone = useWorkspaceTimezone(workspaceId)
   const resultLabel = useResultLabel()
   const rowReason = useRowReason()
   const rowStage = useStageLabel()
+  const askedAgain = useAskedAgain()
   // When a row was decided, on the workspace's clock: the time for today, the day too for an earlier day.
   const rowTime = (value: string | undefined): string => {
     if (!value) return NO_DATA
@@ -88,7 +93,7 @@ export function CheckRowsTable({ workspaceId, jobId, filter, enabled }: RowsTabl
       {isNarrow ? (
         <ul className="!m-0 flex list-none flex-col p-0" data-testid="rows-cards">
           {rows.map((row) => {
-            const detail = [rowStage(row), row.checked_at ? rowTime(row.checked_at) : '', rowReason(row)].filter((part) => part !== '' && part !== NO_DATA)
+            const detail = [rowStage(row), row.checked_at ? rowTime(row.checked_at) : '', rowReason(row), askedAgain(row, job, timezone)].filter((part) => part !== '' && part !== NO_DATA)
             return (
               <li key={row.id} className="flex flex-col gap-0.5 border-0 border-b border-solid border-[#f0f0f0] py-3" data-testid="check-row-card">
                 <div className="flex items-start justify-between gap-3">
@@ -117,19 +122,27 @@ export function CheckRowsTable({ workspaceId, jobId, filter, enabled }: RowsTabl
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} data-testid="check-result-row">
-                  <td className={`${CELL} whitespace-nowrap tabular-nums text-[#5f6775]`}>{rowTime(row.checked_at)}</td>
-                  <td className={`${CELL} break-all font-semibold`}>{row.email}</td>
-                  <td className={`${CELL} whitespace-nowrap text-[#4b5563]`}>{rowStage(row) || NO_DATA}</td>
-                  <td className={CELL}>
-                    <ToneLabel tone={feedTone(row)}>{resultLabel(row)}</ToneLabel>
-                  </td>
-                  <td className={`${CELL} text-[#4b5563]`}>
-                    {rowReason(row) || NO_DATA}
-                  </td>
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const again = askedAgain(row, job, timezone)
+                return (
+                  <tr key={row.id} data-testid="check-result-row">
+                    <td className={`${CELL} whitespace-nowrap tabular-nums text-[#5f6775]`}>{rowTime(row.checked_at)}</td>
+                    <td className={`${CELL} break-all font-semibold`}>{row.email}</td>
+                    <td className={`${CELL} whitespace-nowrap text-[#4b5563]`}>{rowStage(row) || NO_DATA}</td>
+                    <td className={CELL}>
+                      <ToneLabel tone={feedTone(row)}>{resultLabel(row)}</ToneLabel>
+                    </td>
+                    <td className={`${CELL} text-[#4b5563]`}>
+                      {rowReason(row) || NO_DATA}
+                      {again ? (
+                        <span className="block" data-testid="row-asked-again">
+                          {again}
+                        </span>
+                      ) : null}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

@@ -109,6 +109,11 @@ export interface Sender {
   route?: string
   /** Free text, at most 200 characters: what this sender is for ("Used for"). Absent when empty. */
   purpose?: string
+  /**
+   * Where a reply to a flow's or a broadcast's email from this sender goes, instead of the template's address. A save that leaves
+   * it out keeps the stored one on the server, and "" clears it.
+   */
+  reply_to?: string
 }
 
 /** The receiving providers a destination is grouped into; `other` is every address not listed. */
@@ -354,7 +359,7 @@ export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
  * Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser, and the numbers of
  * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: a save that sends 0, or leaves it out,
  * keeps the stored number, and a number never stored is its default. A value out of range is refused by a save with the field's
- * name, and one stored anyway reads as its default. The screen sets the switches and checks_per_minute so far.
+ * name, and one stored anyway reads as its default.
  */
 export interface EmailValidationMicrosoftMailServer {
   /** hotmail.com is asked by its mail server. */
@@ -390,12 +395,6 @@ export interface EmailValidationMicrosoftMailServer {
   /** Server-owned: when `special_answer_exists` was last switched on. A request's value is ignored. */
   special_answer_on_since?: string
 }
-
-/** What the settings form edits of it so far: the switches, the words of the special answer and the pace. */
-export type MicrosoftMailServerSettings = Pick<
-  EmailValidationMicrosoftMailServer,
-  'hotmail' | 'others' | 'special_answer_exists' | 'special_answer_text' | 'checks_per_minute'
->
 
 /**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
