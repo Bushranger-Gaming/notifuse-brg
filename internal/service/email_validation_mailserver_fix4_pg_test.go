@@ -84,7 +84,7 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := hotmailBed(t)
 		b.acceptsEverything()
-		real, dead := mailFile("mmsafe", "hotmail.com", 1, 6), refusedFile(1, 60)
+		real, dead := mailFile("mmsafe", "hotmail.com", 1, 6), refusedFile(1, 40) // 46 at hotmail.com: under the 50 a day that the reading passes
 		behind := append(specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 4)...)
 		hotmail := append(append([]string{}, real...), dead...)
 		res := b.upload("accepts everything", append(append([]string{}, hotmail...), behind...)...)
@@ -113,7 +113,8 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, status.Validator.HotmailAnswer, "the status says so")
 				assert.Equal(t, domain.EmailValidationSpecialAnswerUnconfirmed, status.Validator.HotmailAnswer.State)
-				assert.Equal(t, domain.EmailValidationHotmailTextUnconfirmed, status.Validator.HotmailAnswer.Text)
+				assert.Contains(t, status.Validator.HotmailAnswer.Text, domain.EmailValidationHotmailTextUnconfirmed)
+				assert.Contains(t, status.Validator.HotmailAnswer.Text, "of the 50 people a day that this reading passes have been passed today", "the status says the number")
 				assert.Contains(t, status.Validator.HotmailAnswer.Text, "accepts every address")
 				assert.NotNil(t, status.Validator.HotmailAnswer.Since)
 				assert.Contains(t, b.log.text(), "is read as at any server that accepts every address", "the log says it began")
@@ -127,7 +128,8 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 		gate = b.laneGate()
 		assert.False(t, gate.Mail.Stopped)
 		assert.Equal(t, 12, gate.Mail.RestHours, "the rest was the first, 12 hours: not 24")
-		assert.Equal(t, 1, strings.Count(b.log.text(), "the lane is not stopped again"), "one line when it began, not at each renewal")
+		assert.GreaterOrEqual(t, strings.Count(b.log.text(), "the lane is not stopped again"), 2, "one line each time the reading begins or begins again: when it began and when it was renewed")
+		assert.Equal(t, strings.Count(b.log.text(), "the lane is not stopped again"), strings.Count(b.log.text(), " people a day are passed so, "), "each says how many were passed today")
 
 		for _, email := range hotmail {
 			d := b.detail(res.JobID, email)

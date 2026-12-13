@@ -730,7 +730,7 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		if err != nil || !resumed {
 			return false, err
 		}
-		logged.WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("rest_hours", gate.Mail.RestHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
+		logRestOver(logged, domain.EmailValidationLaneMicrosoftMail, gate)
 	}
 	return gate.ControlFailedUntil(now) == nil, nil
 }
@@ -742,7 +742,7 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) error {
 	hotmail, special := gate.HotmailControl, gate.MailControl
 	if special.ChecksSince == nil && gate.MailInvalidStreak == 0 && hotmail.ChecksSince == nil && hotmail.Accepted == 0 &&
-		!special.Rested && special.Failed == 0 && special.UnreliableAt == nil && !hotmail.Rested && hotmail.UnreliableAt == nil {
+		!special.Rested && special.Failed == 0 && special.UnreliableAt == nil && !hotmail.Rested && hotmail.Failed == 0 && hotmail.UnreliableAt == nil && !gate.MailProofPending {
 		return nil
 	}
 	if err := w.repo.InvalidateMailControl(ctx, workspaceID, w.now()); err != nil {
@@ -1050,7 +1050,7 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 	if gate.BlockedReason != "" {
 		return nil // a fault that stops the worker; the status says why, the rows wait
 	}
-	if stopped, restHours := gate.LaneStopped(lane); stopped {
+	if stopped, _ := gate.LaneStopped(lane); stopped {
 		// A Microsoft lane stopped itself. It rests, and goes on by itself when the rest is over - but
 		// not while Microsoft is paused in the settings: nothing is checked then, and the page must not
 		// say the lane went on. It stays stopped, with its time, and goes on in the pass that finds the
@@ -1063,7 +1063,7 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 		if err != nil || !resumed {
 			return err
 		}
-		logged.WithField("lane", lane).WithField("rest_hours", restHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
+		logRestOver(logged, lane, gate)
 	}
 	// A control check that failed less than five minutes ago: an "invalid" could not be acted on,
 	// so no new address is asked until they are over. The status says why.
@@ -1614,6 +1614,29 @@ func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID s
 	}
 	w.logLaneStopped(workspaceID, lane, res)
 	return res
+}
+
+// logRestOver logs, once (only the worker whose ResumeLane did it gets here), that a stopped Microsoft lane went on by itself when its rest was over:
+// the reason it had stopped for, and how long it rested. No address.
+func logRestOver(logged logger.Logger, lane string, gate domain.EmailValidationGate) {
+	_, hours := gate.LaneStopped(lane)
+	logged.WithField("lane", lane).WithField("rest_hours", hours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on; it had stopped for this reason: " + laneStopWhy(gate, lane))
+}
+
+// laneStopWhy says in words why the lane stopped: the reason a stop that is no count of checks gives, else the count that made it.
+func laneStopWhy(gate domain.EmailValidationGate, lane string) string {
+	silent, of, window, reason := gate.Mail.StoppedSilent, gate.Mail.StoppedOf, gate.Mail.StoppedWindow, gate.Mail.StopReason
+	if lane == domain.EmailValidationLaneWeb {
+		silent, of, window, reason = gate.WebStoppedSilent, gate.WebStoppedOf, gate.WebStoppedWindow, ""
+	}
+	if reason != "" {
+		return reason
+	}
+	which := "the Microsoft domains besides outlook.com"
+	if window == domain.EmailValidationLaneWindowB {
+		which = "outlook.com"
+	}
+	return fmt.Sprintf("%d of the last %d checks of %s got no answer", silent, of, which)
 }
 
 // logLaneStopped logs, as an error and without an address, that a check recorded for the lane stopped it.

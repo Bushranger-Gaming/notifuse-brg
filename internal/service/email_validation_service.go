@@ -1293,7 +1293,8 @@ func hotmailAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidat
 	if !settings.MailServerFor("a@"+domain.EmailValidationHotmailDomain) || !g.HotmailControl.Unreliable(settings, now) {
 		return nil
 	}
-	return &domain.EmailValidationHotmailAnswer{State: domain.EmailValidationSpecialAnswerUnconfirmed, Since: g.HotmailControl.UnreliableAt, Text: domain.EmailValidationHotmailTextUnconfirmed}
+	return &domain.EmailValidationHotmailAnswer{State: domain.EmailValidationSpecialAnswerUnconfirmed, Since: g.HotmailControl.UnreliableAt,
+		Text: domain.EmailValidationHotmailTextUnconfirmedWith(g.AcceptsAllPassedOn(now.UTC().Format("2006-01-02")))}
 }
 
 // laneStopFrom is the status of one lane's brake: nil while the lane is not in use and never stopped.

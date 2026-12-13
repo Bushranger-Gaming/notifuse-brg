@@ -54,6 +54,8 @@ export interface EmailValidationRow {
   attempts?: number
   last_error?: string
   checked_at?: string
+  /** When a row in state retry is asked again (its retry time): the second check of a person Microsoft's mail server said does not exist is due then. */
+  asked_again_at?: string
 }
 
 /**
