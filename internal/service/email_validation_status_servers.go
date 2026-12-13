@@ -64,7 +64,7 @@ func (s *EmailValidationService) serverStatuses(ctx context.Context, vc *validat
 		bound := settings.ForServer(e.ID) // nil for a server that left the settings
 		entry := domain.EmailValidationServerStatus{
 			ID: e.ID, Name: e.Name, On: e.On() && inSettings[e.ID],
-			LastSuccessAt:   f.LastSuccessAt, LastError: f.LastError, LastErrorAt: f.LastErrorAt,
+			LastSuccessAt: f.LastSuccessAt, LastError: f.LastError, LastErrorAt: f.LastErrorAt,
 			ListedAt: f.IPListedAt, WaitingForSecondCheck: waiting[e.ID],
 		}
 		if bound != nil {

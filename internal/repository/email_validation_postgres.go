@@ -3154,7 +3154,7 @@ func (r *emailValidationRepository) ReadMailInvalid(ctx context.Context, workspa
 		return result, err
 	}
 	hours := rests.NextRestHours(lastRest, made)
-	result.Stopped, result.RestUntil, result.RestHours = true, at.Add(time.Duration(hours) * time.Hour), hours
+	result.Stopped, result.RestUntil, result.RestHours = true, at.Add(time.Duration(hours)*time.Hour), hours
 	if result.RejectedBefore, err = countRejectedQuery(ctx, db, sid, at); err != nil {
 		return result, err
 	}

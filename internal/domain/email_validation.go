@@ -49,7 +49,7 @@ type EmailValidationService interface {
 	// key may not), with a reason of at least ten characters; who and when are kept on the stop's own record of each lane
 	// started, and only checks after it count. ErrEmailValidationLaneNotStopped when the lane named is not stopped, or when
 	// none is stopped and none was named.
-// RestartMicrosoftLane starts a Microsoft lane before its rest is over, of the checker server named
+	// RestartMicrosoftLane starts a Microsoft lane before its rest is over, of the checker server named
 	// (the first when server is 0 or 1; a server that is not in the settings is refused). Who may is who
 	// may today: only a workspace owner, never an API key.
 	RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string, server int) error
