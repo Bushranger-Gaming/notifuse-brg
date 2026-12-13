@@ -1896,6 +1896,64 @@ msgstr "No abans que es reprengui el màrqueting"
 msgid "All marketing is paused. The emails wait until somebody resumes it."
 msgstr "Tot el màrqueting està en pausa. Els correus esperen fins que algú el reprengui."
 
+#: src/components/import_validation/job/WaitingProviders.tsx:37
+msgid "1 every {seconds} seconds"
+msgstr "1 cada {seconds} segons"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:52
+msgid "About {at}"
+msgstr "Cap a {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:110
+msgid "By mail provider"
+msgstr "Per proveïdor de correu"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:141
+msgid "Ends"
+msgstr "Acaba"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:47
+msgid "Goes on about {at}"
+msgstr "Continua cap a {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:39
+msgid "Not asked"
+msgstr "Sense consultar"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:140
+msgid "Pace"
+msgstr "Ritme"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:49
+msgid "Waits for an owner"
+msgstr "Espera un propietari"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:67
+msgid "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
+msgstr "{0, plural, one {Esperant {name}: {left} persona, fins aproximadament {at}.} other {Esperant {name}: {left} persones, fins aproximadament {at}.}}"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:64
+msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
+msgstr "{0, plural, one {Esperant {name}: {left} persona.} other {Esperant {name}: {left} persones.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:41
+msgid "{each} a minute"
+msgstr "{each} per minut"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:125
+msgid "{left} still to check"
+msgstr "{left} pendents de comprovar"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:36
+msgid "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
+msgstr "{minutes, plural, one {1 per minut} other {1 cada # minuts}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:98
+msgid "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
+msgstr "{noCheck, plural, one {{people} persona més no necessita comprovar la bústia: les comprovacions del seu proveïdor estan desactivades.} other {{people} persones més no necessiten comprovar la bústia: les comprovacions del seu proveïdor estan desactivades.}}"
+
 #: src/components/night_pause/NightPausePanel.tsx
 msgid "Nothing has changed. The pause that was set still applies."
 msgstr "No ha canviat res. La pausa que s'havia definit continua aplicant-se."

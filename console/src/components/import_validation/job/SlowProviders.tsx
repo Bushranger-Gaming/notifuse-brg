@@ -3,7 +3,7 @@ import { plural } from '@lingui/core/macro'
 import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import type { EmailValidationValidatorSummary } from '../../../services/api/emailValidationJob'
 import { useProviderName } from './labels'
-import { laneStopped } from './jobPage'
+import { laneStopped, validatorAsksNothing } from './jobPage'
 
 interface SlowProvidersProps {
   job: Pick<EmailValidationJob, 'state' | 'waiting_reason' | 'eta'>
@@ -18,8 +18,7 @@ interface SlowProvidersProps {
 export function SlowProviders({ job, validator }: SlowProvidersProps) {
   const { t } = useLingui()
   const nameOf = useProviderName()
-  if (job.state !== 'running' || job.waiting_reason === 'validator_off') return null
-  if (validator && (!validator.configured || !validator.on)) return null
+  if (job.state !== 'running' || validatorAsksNothing(job, validator)) return null
 
   const lines = Object.entries(job.eta?.seconds_between_checks ?? {}).flatMap(([group, seconds]) => {
     const waiting = job.eta?.pending_by_group?.[group] ?? 0
