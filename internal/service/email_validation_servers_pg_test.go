@@ -802,6 +802,13 @@ func TestServers_T7_AServerThatCanNotAskStrandsNobody(t *testing.T) {
 		"blocked by a fault": func(b *multiBed) {
 			b.exec(`UPDATE email_validation_state SET blocked_reason = 'a fault', blocked_at = $1 WHERE id = 2`, b.clock.Now())
 		},
+		"its address is on the block list for an hour": func(b *multiBed) {
+			b.svc.SetDNSBLResolver(&evListedFor{ip: "203.0.113.2"})
+			b.clock.Advance(6 * time.Minute)          // the last look at the block list is older than the five minutes it is kept
+			b.runOn([]int{2}, 2, 20*time.Second, nil) // it sees the listing and asks nothing new
+			require.NotNil(b.t, b.gateOf(2).IPListedAt, "server 2 saw its address listed")
+			b.clock.Advance(61 * time.Minute)
+		},
 		"the connection hangs for an hour": func(b *multiBed) {
 			b.clock.Advance(time.Minute)
 			b.probes[2].delay = 600 * time.Millisecond
