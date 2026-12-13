@@ -84,10 +84,13 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := hotmailBed(t)
 		b.acceptsEverything()
-		real, dead := mailFile("mmsafe", "hotmail.com", 1, 6), refusedFile(1, 40) // 46 at hotmail.com: under the 50 a day that the reading passes
-		behind := append(specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 4)...)
+		// 46 at hotmail.com, under the 50 a day that the reading passes; 16 of them come after 34 at outlook.com, so the reading has run out
+		// (50 checks of the lane) when they come, and begins again.
+		real, dead := mailFile("mmsafe", "hotmail.com", 1, 6), refusedFile(1, 40)
+		behind := append(specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 30)...)
 		hotmail := append(append([]string{}, real...), dead...)
-		res := b.upload("accepts everything", append(append([]string{}, hotmail...), behind...)...)
+		file := append(append(append([]string{}, hotmail[:30]...), behind...), hotmail[30:]...)
+		res := b.upload("accepts everything", file...)
 
 		// The first person's "safe" waits for the control, which takes three made-up addresses in a row: the lane rests, 12 hours.
 		b.untilRested(restart, res.JobID)
@@ -148,7 +151,7 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 		assert.Equal(t, len(behind), job.PassedSafe)
 		assert.Equal(t, len(hotmail), job.PassedRisky)
 		assert.Zero(t, job.Rejected)
-		assert.GreaterOrEqual(t, len(hotmailControls(b)), 6, "the two before the rest, two after it, and two more when the reading ran out (50 checks of the lane): renewed, no stop")
+		assert.GreaterOrEqual(t, len(hotmailControls(b)), 9, "three before the rest, three after it, and three more when the reading ran out (50 checks of the lane): renewed, no stop")
 		assert.True(t, b.hotmailGate().Rested, "no control was good in between")
 	})
 }
