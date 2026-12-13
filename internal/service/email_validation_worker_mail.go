@@ -345,7 +345,7 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: domain.EmailValidationLaneMicrosoftMail, Group: domain.EmailValidationPaceMicrosoftMail, GroupPace: settings.MailPaceOf(), GroupWindow: time.Minute,
+		Now: now, Lane: domain.EmailValidationLaneMicrosoftMail, LanePace: settings.MailLanePerMinuteOf(), Group: domain.EmailValidationPaceMicrosoftMail, GroupPace: settings.MailPaceOf(), GroupWindow: time.Minute,
 		Lease: w.probeTimeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {

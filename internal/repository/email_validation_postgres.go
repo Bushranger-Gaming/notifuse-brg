@@ -2091,7 +2091,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if req.GroupPace <= 0 || groupStarts >= req.GroupPace {
 		return slot, nil
 	}
-	if lane == domain.EmailValidationLanePort25 && laneStarts >= domain.EmailValidationPort25LanePerMinute {
+	if lane == domain.EmailValidationLanePort25 && laneStarts >= domain.EmailValidationLaneCeiling(req.LanePace) {
 		return slot, nil
 	}
 	today := previous.ProbesToday

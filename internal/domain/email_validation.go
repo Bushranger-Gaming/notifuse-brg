@@ -1272,12 +1272,25 @@ func (c EmailValidationMailControl) Distrusted(settings *EmailValidationSettings
 	return true
 }
 
+// EmailValidationLaneCeiling is how many starts a minute the port-25 slot allows for a LanePace: 1 to 4 as given,
+// anything else (0, a negative, more than the box holds) is 4.
+func EmailValidationLaneCeiling(pace int) int {
+	if pace < EmailValidationMinMailLanePerMinute || pace > EmailValidationMaxMailLanePerMinute {
+		return EmailValidationPort25LanePerMinute
+	}
+	return pace
+}
+
 // EmailValidationSlotRequest asks for the next probe slot of one lane.
 type EmailValidationSlotRequest struct {
 	Now time.Time
 	// Lane is the lane the probe runs in (port25 or web); the group's own pace and the lane's
 	// shared ceiling both apply on top of it.
 	Lane string
+	// LanePace is how many starts the port-25 slot allows in a minute, all providers and the control inbox together
+	// (the setting mail_lane_per_minute). 0, and anything out of 1 to EmailValidationPort25LanePerMinute, is
+	// EmailValidationPort25LanePerMinute: never "no limit", never more than the checker box holds.
+	LanePace int
 	// Group is the address's provider group, for its own pace.
 	Group string
 	// GroupPace is how many checks of the group may start in its window; 0 means the group may not ask.

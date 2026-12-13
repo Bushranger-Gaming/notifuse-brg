@@ -42,6 +42,11 @@ const (
 	// EmailValidationPort25LanePerMinute is the technical ceiling every port-25 check shares
 	// (everything except Microsoft's browser checks), whatever the groups' own paces.
 	EmailValidationPort25LanePerMinute = 4
+	// The port-25 slot's starts a minute are a setting (mail_lane_per_minute), never above what the checker box holds:
+	// at 6 a minute real checks took 20 to 70 seconds. 0 or missing is the default, which is the ceiling.
+	EmailValidationDefaultMailLanePerMinute = EmailValidationPort25LanePerMinute
+	EmailValidationMinMailLanePerMinute     = 1
+	EmailValidationMaxMailLanePerMinute     = EmailValidationPort25LanePerMinute
 	// EmailValidationSecretRequiredMessage is what Save and Test connection answer when the
 	// endpoint address changed and the access secret was left blank: the stored token belongs to
 	// the stored address and is never sent to a new one.
@@ -169,8 +174,14 @@ type EmailValidationSettings struct {
 	AccessClientSecret string `json:"access_client_secret,omitempty"`
 	// Enabled switches the probe on. Off, verified uploads wait and nothing is inserted.
 	Enabled bool `json:"enabled"`
-	// PacePerMinute is the most probes started in a minute; one at a time. Zero means the default.
+	// PacePerMinute is the older pace of the whole box: it limits nothing the worker starts (every start is limited by
+	// the groups' own paces and by MailLanePerMinute); it only sizes the day's capacity the dashboard shows
+	// (DailyCapacity, 1,440 minutes of it). Zero means the default.
 	PacePerMinute int `json:"pace_per_minute"`
+	// MailLanePerMinute is how many checks may start in a minute on the port-25 slot, every provider and the control
+	// inbox together: 1 to 4, missing or 0 is 4 (EmailValidationDefaultMailLanePerMinute). Never more than 4. A value
+	// stored out of range reads as 4, never as no limit (MailLanePerMinuteOf).
+	MailLanePerMinute int `json:"mail_lane_per_minute,omitempty"`
 	// DailyCap is the most probes started in a UTC day; zero means only the pace limits.
 	DailyCap int `json:"daily_cap"`
 	// UnknownRetryMinutes is the wait before the one retry of an address the probe could not
@@ -315,6 +326,15 @@ func (s *EmailValidationSettings) MailServerFor(email string) bool {
 // MailServerInUse says whether any Microsoft mailbox is asked by the mail server.
 func (s *EmailValidationSettings) MailServerInUse() bool {
 	return s.MailServerFor("a@"+EmailValidationHotmailDomain) || s.MailServerFor("a@outlook.com")
+}
+
+// MailLanePerMinuteOf is how many checks may start in a minute on the port-25 slot, in force: 1 to 4 as set, else 4.
+// A value out of range that is stored anyway (a hand-edited row) reads as 4, never as "no limit".
+func (s *EmailValidationSettings) MailLanePerMinuteOf() int {
+	if s == nil || s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute {
+		return EmailValidationDefaultMailLanePerMinute
+	}
+	return s.MailLanePerMinute
 }
 
 // MailPaceOf is the pace of the mail-server way in force (checks a minute).
@@ -599,6 +619,12 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	if s.PacePerMinute == 0 {
 		s.PacePerMinute = stored.PacePerMinute
 	}
+	if s.MailLanePerMinute == 0 {
+		// As it reads: a stored value out of range is the default and must not make a save that does not name it fail.
+		if kept := stored.MailLanePerMinuteOf(); stored.MailLanePerMinute != 0 && kept == stored.MailLanePerMinute {
+			s.MailLanePerMinute = kept
+		}
+	}
 	if s.UnknownRetryMinutes == 0 {
 		s.UnknownRetryMinutes = stored.UnknownRetryMinutes
 	}
@@ -869,6 +895,10 @@ func (s *EmailValidationSettings) validateShape() error {
 
 	if s.PacePerMinute < 0 || s.PacePerMinute > EmailValidationMaxPacePerMinute {
 		return fmt.Errorf("pace per minute must be between 1 and %d", EmailValidationMaxPacePerMinute)
+	}
+	if s.MailLanePerMinute != 0 && (s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute) {
+		return fmt.Errorf("mail_lane_per_minute must be between %d and %d, or 0 for the default (%d)",
+			EmailValidationMinMailLanePerMinute, EmailValidationMaxMailLanePerMinute, EmailValidationDefaultMailLanePerMinute)
 	}
 	if s.DailyCap < 0 || s.DailyCap > EmailValidationMaxDailyCap {
 		return fmt.Errorf("daily cap must be between 0 and %d", EmailValidationMaxDailyCap)
