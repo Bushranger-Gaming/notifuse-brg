@@ -39,7 +39,8 @@ const defaultSendingRulesJSON = `{
 	"cancel_on_release": {"rules": [
 		{"field": "custom_string_3", "block_if_equals": ["true"]},
 		{"field": "custom_string_5", "block_if_equals": ["true"]}
-	]}
+	]},
+	"unchecked_share_skip_categories": ["Welcome"]
 }`
 
 func TestDefaultSendingRules_AreTheAgreedNumbers(t *testing.T) {

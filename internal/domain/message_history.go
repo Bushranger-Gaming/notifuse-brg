@@ -65,6 +65,11 @@ type ChannelOptions struct {
 	// existed, or by a sender outside the integrations) counts with the rest wherever the row is
 	// read. Nothing sends from it: it is a record, not an address to route by.
 	IntegrationID string `json:"integration_id,omitempty"`
+	// UncheckedFirst says the email was a first email to somebody without a good check when it
+	// was sent (the queue row still carried the mark at the last look): it counted in its sender
+	// domain's unchecked share. The throttle's counters of the class are started from it after a
+	// restart (SenderDomainRepository.SendTimesSince), and the page counts it.
+	UncheckedFirst bool `json:"unchecked_first,omitempty"`
 
 	// Future: SMS options would go here
 	// Future: Push notification options would go here

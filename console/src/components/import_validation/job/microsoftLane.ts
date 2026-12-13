@@ -38,6 +38,20 @@ export function readLane(lane: EmailValidationLaneStop): LaneReading {
 }
 
 /**
+ * The sentence of how the stopped Microsoft checks go on: by themselves when their rest is over, with the time,
+ * unless an owner also paused Microsoft in the settings. A server that gives no time is one from before the rests.
+ */
+export function useLaneResumes() {
+  const { t } = useLingui()
+  return (lane: EmailValidationLaneStop, timezone: string, pausedByHand: boolean): string => {
+    if (pausedByHand) return t`Microsoft is also paused in the settings, so the checks go on only after a workspace owner ends that pause.`
+    if (!lane.resumes_at) return t`The checks stay stopped until a workspace owner starts them again.`
+    const when = formatDayAndClock(lane.resumes_at, timezone)
+    return t`The checks go on by themselves on ${when} (${timezone}).`
+  }
+}
+
+/**
  * The sentence of why the Microsoft checks stopped and since when: the group that stopped them, its count and its
  * limit, and the day. One place for the import page, the check page and the status tab; the server's names are read
  * by `readLane` and nowhere else.

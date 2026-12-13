@@ -76,7 +76,7 @@ func TestSenderDomainSendCountsAgreeWithTheRowsOf100kMessages(t *testing.T) {
 
 	total := 0
 	for _, name := range names {
-		assert.Equal(t, len(times[name]), counts[name], "%s: the count is the rows' length", name)
+		assert.Equal(t, sendsOf(times[name]), counts[name], "%s: the count is the rows' length", name)
 		total += counts[name]
 	}
 	assert.Greater(t, total, 5000, "the busy day has its sends counted")
@@ -85,7 +85,7 @@ func TestSenderDomainSendCountsAgreeWithTheRowsOf100kMessages(t *testing.T) {
 	t.Run("a domain that sent nothing is absent and a padded name is asked as the sends are read", func(t *testing.T) {
 		counts, err := repo.SendCountsSince(ctx, workspace.ID, []string{" D3.Example.TEST ", "silent.example.test"}, since)
 		require.NoError(t, err)
-		assert.Equal(t, len(times["d3.example.test"]), counts["d3.example.test"])
+		assert.Equal(t, sendsOf(times["d3.example.test"]), counts["d3.example.test"])
 		assert.Contains(t, counts, "d3.example.test")
 		assert.NotContains(t, counts, "silent.example.test")
 		empty, err := repo.SendCountsSince(ctx, workspace.ID, nil, since)
@@ -132,4 +132,13 @@ func TestSenderDomainSendCountsAgreeWithTheRowsOf100kMessages(t *testing.T) {
 		) sends
 		WHERE sender_domain = ANY($2)
 		GROUP BY sender_domain`, since, pq.Array(names))
+}
+
+// sendsOf is how many sends SendTimesSince answers for a domain, over every destination group.
+func sendsOf(sends domain.DomainSends) int {
+	total := 0
+	for _, times := range sends.ByGroup {
+		total += len(times)
+	}
+	return total
 }

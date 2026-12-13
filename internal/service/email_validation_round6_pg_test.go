@@ -480,7 +480,7 @@ func TestEmailValidationD14_ASwitchedOffControlInboxStillGetsItsCheck(t *testing
 	require.Equal(t, domain.EmailValidationMethodOff, settings.MethodOf(domain.EmailValidationGroupYahoo))
 	b := newEvBed(t, "UTC", settings)
 	res := b.upload("control off", "invalid1@example.test", "safe1@example.test", "msnoanswer1@hotmail.com", "msbrowser1@hotmail.com")
-	b.run(120, time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	b.run(900, time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	job := b.job(res.JobID)
 	require.Equal(t, domain.EmailValidationJobFinished, job.State, "the job ends: %+v", job.Counts())
 	assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid1@example.test").State)
@@ -637,7 +637,7 @@ func TestEmailValidationD18_TheUnknownPagePolicyDecidesHowAPageTheCheckerDoesNot
 		settings.Groups[domain.EmailValidationGroupMicrosoft].UnknownPagePolicy = policy
 		b := newEvBed(t, "UTC", settings)
 		res := b.upload("page", "mspage1@hotmail.com", "msnoanswer1@hotmail.com", "msbrowser1@hotmail.com")
-		b.run(80, 5*time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		b.run(200, 5*time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v", b.job(res.JobID).Counts())
 		assert.Equal(t, 2, b.probe.askedFor("mspage1@hotmail.com"), "the try and the one retry")
 		assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, "msbrowser1@hotmail.com").State)

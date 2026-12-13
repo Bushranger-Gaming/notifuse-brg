@@ -366,12 +366,16 @@ func runD8(t *testing.T, seed int64) {
 	passes := 0
 
 	restarts := 0
-	for ; passes < 12000 && !finished(); passes++ {
+	// The cap is 30000 passes (15 seconds each, 125 hours), not 12000 any more: the second checks of the
+	// Microsoft people who never answer count for the stop too (13 Dec 2026), so every six of them stop
+	// the lane, and each start by hand puts the second checks that are left 12 hours on.
+	for ; passes < 30000 && !finished(); passes++ {
 		total := si.total()
 		if gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12"); err == nil && gate.WebStopped {
-			// Four checks without an answer among the last 30 stopped the Microsoft lane (the file has
-			// addresses that never answer): a workspace owner starts it again, as the lane asks.
-			require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the checker answers again"))
+			// More than five checks without an answer among the last 30, first or second ones, stopped the
+			// Microsoft lane (the file has addresses that never answer): a workspace owner starts it again,
+			// as the lane asks.
+			require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the checker answers again", ""))
 			restarts++
 		}
 		switch {

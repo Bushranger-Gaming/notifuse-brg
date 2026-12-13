@@ -22774,6 +22774,18 @@ msgstr "30日以内に確認済み: {0, plural, other {#人は再確認してい
 msgid "Earlier check"
 msgstr "以前の確認"
 
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "The checks go on by themselves on {when} ({timezone})."
+msgstr "検証は {when}（{timezone}）に自動で再開します。"
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "Microsoft is also paused in the settings, so the checks go on only after a workspace owner ends that pause."
+msgstr "Microsoft は設定でも一時停止されています。ワークスペースのオーナーがその一時停止を解除するまで、検証は再開しません。"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx
+msgid "The Microsoft checks went on by themselves on {when} ({timezone})."
+msgstr "Microsoft の検証は {when}（{timezone}）に自動で再開しました。"
+
 #: src/components/import_validation/job/JobSummary.tsx
 msgid "{readyText} ready, not added yet"
 msgstr "{readyText}人は準備完了、未追加"

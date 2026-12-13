@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -468,4 +469,169 @@ func TestReleasesHeldMail(t *testing.T) {
 			assert.Equal(t, tt.expectedRelease, ReleasesHeldMail(tt.before, tt.after))
 		})
 	}
+}
+
+// The provider_shares field of a request tells a body that leaves it out from one that names
+// it: only UnmarshalJSON can see the difference, because a field that is not in the body is
+// never unmarshalled at all. Null is named and nil — back to the integration's own ratio —
+// and an object is named and mapped, its keys left as they are for the validation to refuse
+// any it does not know.
+func TestSettableProviderSharesReadsNullFromAbsent(t *testing.T) {
+	type body struct {
+		ProviderShares SettableProviderShares `json:"provider_shares,omitempty"`
+	}
+	t.Run("a body without the field names nothing", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{}`), &one))
+		assert.False(t, one.ProviderShares.Named)
+		assert.Nil(t, one.ProviderShares.Shares)
+	})
+	t.Run("null is named, and nil", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": null}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.Nil(t, one.ProviderShares.Shares)
+	})
+	t.Run("an object is named, and mapped", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": {"microsoft": 40}}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.Equal(t, map[DestinationGroup]int{DestinationGroupMicrosoft: 40}, one.ProviderShares.Shares)
+	})
+	t.Run("an empty object is named, and names no group", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": {}}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.Empty(t, one.ProviderShares.Shares)
+	})
+	t.Run("an unknown group stays an unknown group, for the validation to refuse", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"provider_shares": {"interprovider": 40}}`), &one))
+		assert.True(t, one.ProviderShares.Named)
+		assert.NotEqual(t, DestinationGroupGmail, DestinationGroup("interprovider"),
+			"the key is read as its own word, not folded into a known group")
+		assert.Equal(t, 40, one.ProviderShares.Shares[DestinationGroup("interprovider")])
+	})
+}
+
+// The provider shares a request carries: what the validation refuses, and what the write
+// makes of the record — a field left out keeps what is there, null takes every group back
+// to the integration's own ratio, and an object is the shares named.
+func TestUpdateSenderDomainRequestProviderShares(t *testing.T) {
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	existing := &SenderDomain{Domain: "warm.example.com", ProviderShares: map[DestinationGroup]int{DestinationGroupMicrosoft: 40}}
+
+	t.Run("an unknown group is refused", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true,
+			Shares: map[DestinationGroup]int{DestinationGroup("aol"): 40}}
+		err := req.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "provider_shares names an unknown group")
+	})
+	t.Run("over 100 and under 0 are refused", func(t *testing.T) {
+		for _, pct := range []int{101, -1} {
+			req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+			req.ProviderShares = SettableProviderShares{Named: true,
+				Shares: map[DestinationGroup]int{DestinationGroupGmail: pct}}
+			err := req.Validate()
+			require.Error(t, err, "provider_shares for gmail of %d", pct)
+			assert.Contains(t, err.Error(), "provider_shares for gmail must be between 0 and 100")
+		}
+	})
+	t.Run("the known groups, 0 and 100 included, pass", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true,
+			Shares: map[DestinationGroup]int{DestinationGroupMicrosoft: 40, DestinationGroupOther: 100, DestinationGroupGmail: 0}}
+		assert.NoError(t, req.Validate())
+	})
+	t.Run("left out, the shares are kept", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		record := req.AppliedTo(existing, now, "user-1")
+		assert.Equal(t, existing.ProviderShares, record.ProviderShares)
+	})
+	t.Run("null takes every group back to the integration's own ratio", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true}
+		record := req.AppliedTo(existing, now, "user-1")
+		assert.Nil(t, record.ProviderShares)
+	})
+	t.Run("an object is the shares named", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "warm.example.com"}
+		req.ProviderShares = SettableProviderShares{Named: true,
+			Shares: map[DestinationGroup]int{DestinationGroupYahoo: 60}}
+		record := req.AppliedTo(existing, now, "user-1")
+		assert.Equal(t, map[DestinationGroup]int{DestinationGroupYahoo: 60}, record.ProviderShares)
+	})
+}
+
+func TestSettableUncheckedSharePctReadsNullFromAbsent(t *testing.T) {
+	type body struct {
+		Pct SettableUncheckedSharePct `json:"unchecked_share_pct,omitempty"`
+	}
+	t.Run("left out is not named", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{}`), &one))
+		assert.False(t, one.Pct.Named)
+	})
+	t.Run("null is named, and no number: the default", func(t *testing.T) {
+		var one body
+		require.NoError(t, json.Unmarshal([]byte(`{"unchecked_share_pct":null}`), &one))
+		assert.True(t, one.Pct.Named)
+		assert.Nil(t, one.Pct.Pct)
+	})
+	t.Run("0 and 100 are numbers", func(t *testing.T) {
+		for _, n := range []int{0, 100} {
+			var one body
+			require.NoError(t, json.Unmarshal([]byte(fmt.Sprintf(`{"unchecked_share_pct":%d}`, n)), &one))
+			require.NotNil(t, one.Pct.Pct)
+			assert.Equal(t, n, *one.Pct.Pct)
+		}
+	})
+	t.Run("a word is refused", func(t *testing.T) {
+		var one body
+		assert.Error(t, json.Unmarshal([]byte(`{"unchecked_share_pct":"five"}`), &one))
+	})
+}
+
+func TestUpdateSenderDomainRequest_UncheckedSharePct(t *testing.T) {
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	pct := func(n int) *int { return &n }
+	request := func(share SettableUncheckedSharePct) *UpdateSenderDomainRequest {
+		return &UpdateSenderDomainRequest{WorkspaceID: "ws", Domain: "mail.example.com", UncheckedSharePct: share}
+	}
+
+	t.Run("validation", func(t *testing.T) {
+		assert.NoError(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(0)}).Validate())
+		assert.NoError(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(100)}).Validate())
+		assert.NoError(t, request(SettableUncheckedSharePct{Named: true}).Validate(), "null")
+		assert.ErrorContains(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(101)}).Validate(), "unchecked_share_pct")
+		assert.ErrorContains(t, request(SettableUncheckedSharePct{Named: true, Pct: pct(-1)}).Validate(), "unchecked_share_pct")
+	})
+	t.Run("left out leaves the share as it is, null goes back to the default, a number is the domain's own", func(t *testing.T) {
+		existing := &SenderDomain{Domain: "mail.example.com", DailyCap: 480, UncheckedSharePct: pct(20)}
+		kept := request(SettableUncheckedSharePct{}).AppliedTo(existing, now, "test")
+		require.NotNil(t, kept.UncheckedSharePct)
+		assert.Equal(t, 20, *kept.UncheckedSharePct)
+		cleared := request(SettableUncheckedSharePct{Named: true}).AppliedTo(existing, now, "test")
+		assert.Nil(t, cleared.UncheckedSharePct)
+		zero := request(SettableUncheckedSharePct{Named: true, Pct: pct(0)}).AppliedTo(existing, now, "test")
+		require.NotNil(t, zero.UncheckedSharePct)
+		assert.Equal(t, 0, *zero.UncheckedSharePct)
+		fresh := request(SettableUncheckedSharePct{}).AppliedTo(nil, now, "test")
+		assert.Nil(t, fresh.UncheckedSharePct)
+	})
+}
+
+func TestSenderDomain_UncheckedShare(t *testing.T) {
+	pct, source := (*SenderDomain)(nil).UncheckedShare()
+	assert.Equal(t, UncheckedFirstSharePctDefault, pct)
+	assert.Equal(t, UncheckedShareSourceDefault, source)
+	pct, source = (&SenderDomain{}).UncheckedShare()
+	assert.Equal(t, 5, pct, "the default is five percent")
+	assert.Equal(t, "default", source)
+	own := 0
+	pct, source = (&SenderDomain{UncheckedSharePct: &own}).UncheckedShare()
+	assert.Equal(t, 0, pct, "an own 0 is an own share, not the default")
+	assert.Equal(t, "domain", source)
 }

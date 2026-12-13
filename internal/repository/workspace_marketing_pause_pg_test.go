@@ -148,7 +148,7 @@ func TestEmailQueueFetch_MarketingPause_OnPostgres(t *testing.T) {
 		seedNightQueueRow(t, db, "intg-1", id, "bc", from)
 	}
 	fetch := func(filter *domain.NightPauseFetchFilter) int {
-		rows, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, filter)
+		rows, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nil, filter)
 		require.NoError(t, err)
 		return len(rows)
 	}
