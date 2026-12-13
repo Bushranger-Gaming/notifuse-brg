@@ -15,8 +15,19 @@ export interface SkippedPeople {
   listName: string
 }
 
+/** The numbers of the dry run that found most of the file already in the CRM, kept for the question. */
+export interface AskedPeople {
+  /** How many are already in the CRM. */
+  count: number
+  /** The people who could be imported: the file's usable, different addresses. */
+  total: number
+  /** How many are imported when the people already in the CRM are skipped. */
+  left: number
+}
+
 interface ExistingContactsChoiceProps {
-  value: ExistingContactsMode
+  /** Null while the question is open: nothing is preselected. */
+  value: ExistingContactsMode | null
   onChange: (value: ExistingContactsMode) => void
   /** More than one list is chosen: the texts say "the lists". */
   several?: boolean
@@ -24,13 +35,15 @@ interface ExistingContactsChoiceProps {
   noList?: boolean
   /** Set for a cold import that skips people already in the CRM while a list is chosen: they would not get into it. */
   skipped?: SkippedPeople | null
+  /** Set when most of the file is already in the CRM: the choice is then a question with no answer to begin with. */
+  asked?: AskedPeople | null
 }
 
 /** What a cold import does with people who are already in the CRM: leave them alone (the default) or update them. */
-export function ExistingContactsChoice({ value, onChange, several = false, noList = false, skipped = null }: ExistingContactsChoiceProps) {
+export function ExistingContactsChoice({ value, onChange, several = false, noList = false, skipped = null, asked = null }: ExistingContactsChoiceProps) {
   const { t } = useLingui()
   const name = useId()
-  const option = (mode: ExistingContactsMode, title: string, text: string) => (
+  const option = (mode: ExistingContactsMode, title: string, text: string, result?: string) => (
     <label className="flex cursor-pointer items-start gap-2.5" data-testid={`existing-${mode}`}>
       <input
         type="radio"
@@ -42,23 +55,29 @@ export function ExistingContactsChoice({ value, onChange, several = false, noLis
       <span className="flex flex-col gap-0.5">
         <span className="text-sm leading-[22px] text-[#1e1e1e]">{title}</span>
         <span className="text-xs leading-[18px] text-[#5f6775]">{text}</span>
+        {result ? (
+          <span className="text-xs font-medium leading-[18px] text-[#1e1e1e]" data-testid={`existing-${mode}-result`}>
+            {result}
+          </span>
+        ) : null}
       </span>
     </label>
   )
   return (
     <section className="flex flex-col gap-3" aria-labelledby="import-existing-heading" data-testid="existing-contacts">
       <h2 id="import-existing-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
-        {t`People already in the CRM`}
+        {asked ? questionTitle(asked, t) : t`People already in the CRM`}
       </h2>
-      <div role="radiogroup" aria-labelledby="import-existing-heading" className="flex flex-col gap-2.5">
+      <div role="radiogroup" aria-labelledby="import-existing-heading" aria-required={asked ? true : undefined} className="flex flex-col gap-2.5">
         {option(
           'skip',
-          t`Skip them (recommended)`,
+          asked ? t`Skip them` : t`Skip them (recommended)`,
           noList
             ? t`They are left alone: not checked and not changed. Only new people go through the checks.`
             : several
               ? t`They are left alone: not checked, not changed and not added to the lists. Only new people go through the checks.`
-              : t`They are left alone: not checked, not changed and not added to the list. Only new people go through the checks.`
+              : t`They are left alone: not checked, not changed and not added to the list. Only new people go through the checks.`,
+          asked ? importedAfterSkip(asked.left, t) : undefined
         )}
         {option(
           'update',
@@ -70,7 +89,7 @@ export function ExistingContactsChoice({ value, onChange, several = false, noLis
               : t`They go through the same steps as new people, are updated from the file and added to the list.`
         )}
       </div>
-      {skipped ? <SkippedNotice skipped={skipped} several={several} onUpdate={() => onChange('update')} /> : null}
+      {skipped && !asked ? <SkippedNotice skipped={skipped} several={several} onUpdate={() => onChange('update')} /> : null}
     </section>
   )
 }
@@ -116,4 +135,22 @@ function SkippedNotice({ skipped, several, onUpdate }: { skipped: SkippedPeople;
       {update}
     </p>
   )
+}
+
+type Translate = ReturnType<typeof useLingui>['t']
+
+/** The question that replaces the quiet default: the numbers are those of the dry run that raised it. */
+function questionTitle({ count: n, total: all }: AskedPeople, t: Translate) {
+  const count = formatCount(n)
+  const total = formatCount(all)
+  return n === 1
+    ? t`${count} of ${total} people is already in the CRM. Update or skip that person?`
+    : t`${count} of ${total} people are already in the CRM. Update them or skip them?`
+}
+
+/** What skipping leaves to import, said in numbers. */
+function importedAfterSkip(left: number, t: Translate) {
+  const count = formatCount(left)
+  if (left === 0) return t`Nobody is left to import.`
+  return left === 1 ? t`${count} person is imported.` : t`${count} people are imported.`
 }
