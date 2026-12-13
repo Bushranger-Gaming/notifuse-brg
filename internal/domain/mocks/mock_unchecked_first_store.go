@@ -50,18 +50,19 @@ func (mr *MockUncheckedFirstStoreMockRecorder) ClearUncheckedFirst(arg0, arg1, a
 }
 
 // RefreshUncheckedFirst mocks base method.
-func (m *MockUncheckedFirstStore) RefreshUncheckedFirst(arg0 context.Context, arg1 string, arg2 []string) (int64, error) {
+func (m *MockUncheckedFirstStore) RefreshUncheckedFirst(ctx context.Context, workspaceID string, skipCategories []string, after string, limit int) (int64, string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RefreshUncheckedFirst", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "RefreshUncheckedFirst", ctx, workspaceID, skipCategories, after, limit)
 	ret0, _ := ret[0].(int64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // RefreshUncheckedFirst indicates an expected call of RefreshUncheckedFirst.
-func (mr *MockUncheckedFirstStoreMockRecorder) RefreshUncheckedFirst(arg0, arg1, arg2 interface{}) *gomock.Call {
+func (mr *MockUncheckedFirstStoreMockRecorder) RefreshUncheckedFirst(ctx, workspaceID, skipCategories, after, limit interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshUncheckedFirst", reflect.TypeOf((*MockUncheckedFirstStore)(nil).RefreshUncheckedFirst), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RefreshUncheckedFirst", reflect.TypeOf((*MockUncheckedFirstStore)(nil).RefreshUncheckedFirst), ctx, workspaceID, skipCategories, after, limit)
 }
 
 // UncheckedFirstFacts mocks base method.

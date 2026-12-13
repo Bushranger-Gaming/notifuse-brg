@@ -64,8 +64,11 @@ func TestUncheckedRefs(t *testing.T) {
 		policy.uncheckedBase["free.example.com"] = 39
 		assert.Equal(t, 1, policy.uncheckedRefs("free.example.com")[0].spec.limit, "5% of 39 is under 2")
 	})
-	t.Run("a domain the policy does not know takes no place", func(t *testing.T) {
-		assert.Nil(t, uncheckedPolicy(t, now, nil, nil).uncheckedRefs("other.example.com"))
+	t.Run("a domain the policy does not know has the default share, no domain has none", func(t *testing.T) {
+		refs := uncheckedPolicy(t, now, nil, nil).uncheckedRefs("other.example.com")
+		require.Len(t, refs, 1)
+		assert.Equal(t, 1, refs[0].spec.limit, "nothing known of its day: the one send the share has at least")
+		assert.Nil(t, uncheckedPolicy(t, now, nil, nil).uncheckedRefs(""))
 	})
 	t.Run("a held domain's class takes no place", func(t *testing.T) {
 		policy := uncheckedPolicy(t, now, map[string]int{"a.example.com": 480}, nil)

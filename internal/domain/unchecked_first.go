@@ -122,12 +122,12 @@ func (r SendingRules) UncheckedShareLeavesOut(category string) bool {
 // worker dependency of its own (SetUncheckedFirstStore), so that a worker without it sends as
 // it always did.
 type UncheckedFirstStore interface {
-	// RefreshUncheckedFirst turns the mark of the waiting emails that are no longer first emails
-	// to somebody without a good check (a good check or a delivery came in since they were
-	// queued) from true to false, in one UPDATE, and answers how many; also those of the flows
-	// whose category is left out of the share now. It never turns a mark on, and it passes over
-	// a row somebody else holds: the next refresh takes it.
-	RefreshUncheckedFirst(ctx context.Context, workspaceID string, skipCategories []string) (int64, error)
+	// RefreshUncheckedFirst looks at the next limit marked emails behind the id after ("" starts
+	// from the first) and turns off the marks that are no longer true: a good check or a delivery
+	// came in since the email was queued, or its flow's category is left out of the share now. It
+	// answers how many it turned off and the id to go on from, "" when it has seen the last one. It
+	// never turns a mark on, and it passes over a row somebody else holds: the next time takes it.
+	RefreshUncheckedFirst(ctx context.Context, workspaceID string, skipCategories []string, after string, limit int) (changed int64, last string, err error)
 
 	// ClearUncheckedFirst turns one row's mark off: the last look found it no longer true.
 	ClearUncheckedFirst(ctx context.Context, workspaceID string, id string) error

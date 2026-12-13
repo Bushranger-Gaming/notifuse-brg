@@ -62,12 +62,18 @@ func UncheckedFirstGoodCheckSQL(email string) string {
 func UncheckedFirstDeliveredSQL(email, now string) string {
 	return fmt.Sprintf(`EXISTS (
 		SELECT 1 FROM message_history mh
-		WHERE mh.contact_email = %[1]s
-			AND (mh.delivered_at IS NOT NULL
+		WHERE mh.contact_email = %s
+			AND %s
+	)`, email, UncheckedFirstDeliveredRowSQL(now))
+}
+
+// UncheckedFirstDeliveredRowSQL is the condition on one message_history row, named mh, that makes it
+// a delivery for UncheckedFirstDeliveredSQL.
+func UncheckedFirstDeliveredRowSQL(now string) string {
+	return fmt.Sprintf(`(mh.delivered_at IS NOT NULL
 				OR (mh.failed_at IS NULL AND mh.bounced_at IS NULL
-					AND mh.sent_at < %[2]s::timestamptz - interval '%[3]d seconds'
-					AND mh.channel_options->>'integration_id' IN (SELECT integration_id FROM silent)))
-	)`, email, now, int64(domain.SilentDeliveryAfter.Seconds()))
+					AND mh.sent_at < %s::timestamptz - interval '%d seconds'
+					AND mh.channel_options->>'integration_id' IN (SELECT integration_id FROM silent)))`, now, int64(domain.SilentDeliveryAfter.Seconds()))
 }
 
 // UncheckedFirstSQL is true when the address is a first email to somebody without a good

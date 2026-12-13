@@ -301,9 +301,11 @@ type EmailQueueWorker struct {
 	// right before the provider call (see checkUncheckedFirst). Injected via
 	// SetUncheckedFirstStore; the app always wires it.
 	uncheckedStore domain.UncheckedFirstStore
-	// lastUncheckedRefresh is when each workspace's marks were last refreshed.
-	uncheckedMu          sync.Mutex
-	lastUncheckedRefresh map[string]time.Time
+	// uncheckedRefresh is where each workspace's refresh of the marks stands, uncheckedRefreshes the
+	// ones running now.
+	uncheckedMu        sync.Mutex
+	uncheckedRefresh   map[string]*uncheckedRefreshState
+	uncheckedRefreshes sync.WaitGroup
 	// uncheckedBase is, per workspace and sender domain with no cap, what it sent in the last 24
 	// hours when it was last read: its day for the unchecked share.
 	uncheckedBase map[string]map[string]uncheckedBaseEntry
@@ -391,21 +393,21 @@ func NewEmailQueueWorker(
 		// Seeded so the first sweep happens one interval from now. Left at the zero
 		// time it would DELETE across every workspace database on the first poll tick,
 		// during startup, for no reason — nothing has aged out in the meantime.
-		lastCleanupTime:      time.Now(),
-		lastOrphanCheck:      make(map[string]time.Time),
-		lastUncheckedRefresh: make(map[string]time.Time),
-		recordsSnapshot:      make(map[string]recordsSnapshot),
-		nightSnapshot:        make(map[string]nightSnapshot),
-		nightLogged:          make(map[string]time.Time),
-		reboundLogged:        make(map[string]time.Time),
-		refusalLogged:        make(map[string]time.Time),
-		now:                  time.Now,
-		rateLimiter:          NewIntegrationRateLimiter(),
-		destThrottle:         NewDestinationThrottle(),
-		circuitBreaker:       NewIntegrationCircuitBreaker(cbConfig),
-		errorClassifier:      emailerror.NewClassifier(),
-		config:               config,
-		logger:               log,
+		lastCleanupTime:  time.Now(),
+		lastOrphanCheck:  make(map[string]time.Time),
+		uncheckedRefresh: make(map[string]*uncheckedRefreshState),
+		recordsSnapshot:  make(map[string]recordsSnapshot),
+		nightSnapshot:    make(map[string]nightSnapshot),
+		nightLogged:      make(map[string]time.Time),
+		reboundLogged:    make(map[string]time.Time),
+		refusalLogged:    make(map[string]time.Time),
+		now:              time.Now,
+		rateLimiter:      NewIntegrationRateLimiter(),
+		destThrottle:     NewDestinationThrottle(),
+		circuitBreaker:   NewIntegrationCircuitBreaker(cbConfig),
+		errorClassifier:  emailerror.NewClassifier(),
+		config:           config,
+		logger:           log,
 	}
 }
 
@@ -474,6 +476,7 @@ func (w *EmailQueueWorker) Start(ctx context.Context) error {
 	go func() {
 		defer close(loopDone)
 		w.processLoop()
+		w.uncheckedRefreshes.Wait()
 	}()
 
 	return nil
@@ -592,7 +595,8 @@ func (w *EmailQueueWorker) processAllWorkspaces() {
 func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	integrations := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
 
-	// The marks of the unchecked share that are no longer true are turned off, every five minutes.
+	// The marks of the unchecked share that are no longer true are turned off, every five minutes,
+	// beside the round.
 	w.refreshUncheckedMarks(workspace)
 
 	// The records themselves — the state each domain is in, and its warm-up — read once a
@@ -1171,7 +1175,10 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// no cap, what it sent in the last 24 hours, is read when it has marked emails in hand (see
 	// readyUncheckedDomains); the ones read before are kept up to date.
 	pcts := map[string]int{}
-	for _, name := range laneSenderDomains(integration, domainCaps) {
+	knowShare := func(name string) {
+		if _, known := pcts[name]; known {
+			return
+		}
 		pct := domain.UncheckedFirstSharePctDefault
 		if record, ok := domainRecords[name]; ok {
 			pct, _ = record.UncheckedShare()
@@ -1179,12 +1186,14 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		pcts[name] = pct
 		policy.uncheckedShare(name, pct, false)
 	}
+	for _, name := range laneSenderDomains(integration, domainCaps) {
+		knowShare(name)
+	}
 	ready := map[string]struct{}{}
 	var known []string
 	for _, name := range w.knownUncheckedDomains(workspace.ID) {
-		_, capped := domainCaps[name]
-		_, inLane := pcts[name]
-		if !capped && inLane {
+		if _, capped := domainCaps[name]; !capped {
+			knowShare(name)
 			known = append(known, name)
 			ready[name] = struct{}{}
 		}
@@ -1319,9 +1328,8 @@ passes:
 			if _, capped := domainCaps[name]; capped || name == "" {
 				continue
 			}
-			if _, inLane := pcts[name]; !inLane {
-				continue
-			}
+			// Also a From domain that is none of the integration's senders.
+			knowShare(name)
 			if _, done := ready[name]; !done {
 				ready[name] = struct{}{}
 				unready = append(unready, name)
@@ -1682,9 +1690,29 @@ func (w *EmailQueueWorker) SetSenderDomainRepo(repo domain.SenderDomainRepositor
 // uncheckedRefreshInterval is how often a workspace's marks of the unchecked share are refreshed.
 const uncheckedRefreshInterval = 5 * time.Minute
 
-// uncheckedRefreshTimeout is the longest one refresh may take: it runs before the workspace's
-// sends, and somebody's lock on the queue's table must not hold them up.
+// uncheckedRefreshTimeout is the longest one batch of the refresh may take.
 const uncheckedRefreshTimeout = 5 * time.Second
+
+// uncheckedRefreshBatch is how many marked emails one batch looks at. A batch that fails makes the
+// next one a quarter as large, down to uncheckedRefreshMinBatch, so that a slow database still lets
+// the refresh get on.
+const (
+	uncheckedRefreshBatch    = 1000
+	uncheckedRefreshMinBatch = 10
+)
+
+// uncheckedRefreshAlertAfter is how many failures in a row make the refresh an error in the log:
+// people who got a good check stay held for as long as it fails.
+const uncheckedRefreshAlertAfter = 3
+
+// uncheckedRefreshState is where the refresh of one workspace's marks stands.
+type uncheckedRefreshState struct {
+	last    time.Time // when it last began
+	running bool
+	after   string // the id the next batch goes on from, "" the first
+	batch   int
+	failed  int // in a row
+}
 
 // SetUncheckedFirstStore injects what the worker refreshes and reads the mark of the unchecked
 // share through. Optional; when unset the worker sends as it always did.
@@ -1692,36 +1720,86 @@ func (w *EmailQueueWorker) SetUncheckedFirstStore(store domain.UncheckedFirstSto
 	w.uncheckedStore = store
 }
 
-// refreshUncheckedMarks turns off, with one UPDATE every uncheckedRefreshInterval for the
-// workspace, the marks of the waiting emails whose address got a good check or a delivery since
-// the email was queued. It never turns a mark on. A refresh that fails is tried again next round.
+// refreshUncheckedMarks starts, every uncheckedRefreshInterval for the workspace, the refresh that
+// turns off the marks of the waiting emails whose address got a good check or a delivery since the
+// email was queued. It runs beside the round, never before its sends: a slow one holds up nothing. One
+// at a time for a workspace; the worker's loop waits for it when it stops.
 func (w *EmailQueueWorker) refreshUncheckedMarks(workspace *domain.Workspace) {
 	if w.uncheckedStore == nil {
 		return
 	}
 	now := w.clock()
 	w.uncheckedMu.Lock()
-	last, ok := w.lastUncheckedRefresh[workspace.ID]
-	if ok && now.Sub(last) < uncheckedRefreshInterval {
+	state, ok := w.uncheckedRefresh[workspace.ID]
+	if !ok {
+		state = &uncheckedRefreshState{batch: uncheckedRefreshBatch}
+		w.uncheckedRefresh[workspace.ID] = state
+	}
+	if state.running || (ok && now.Sub(state.last) < uncheckedRefreshInterval) {
 		w.uncheckedMu.Unlock()
 		return
 	}
-	w.lastUncheckedRefresh[workspace.ID] = now
+	state.running, state.last = true, now
 	w.uncheckedMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(w.ctx, uncheckedRefreshTimeout)
-	defer cancel()
-	if _, err := w.uncheckedStore.RefreshUncheckedFirst(ctx, workspace.ID, workspace.Settings.EffectiveSendingRules().UncheckedShareSkipCategories); err != nil {
-		if w.ctx.Err() == nil {
-			w.logger.WithFields(map[string]interface{}{
-				"workspace_id": workspace.ID,
-				"error":        err.Error(),
-			}).Warn("Failed to refresh the marks of the first emails to people without a good check; tried again in a minute")
+	ctx := w.ctx
+	skip := workspace.Settings.EffectiveSendingRules().UncheckedShareSkipCategories
+	w.uncheckedRefreshes.Add(1)
+	go func() {
+		defer w.uncheckedRefreshes.Done()
+		w.runUncheckedRefresh(ctx, workspace.ID, skip, state)
+	}()
+}
+
+// runUncheckedRefresh goes through the workspace's marked emails batch by batch. A batch that fails
+// ends it: the next try, a minute later, goes on from there with a smaller batch, and nothing the
+// batches before it did is lost. Only the running refresh touches after, batch and failed.
+func (w *EmailQueueWorker) runUncheckedRefresh(ctx context.Context, workspaceID string, skip []string, state *uncheckedRefreshState) {
+	var err error
+	for ctx.Err() == nil {
+		batchCtx, cancel := context.WithTimeout(ctx, uncheckedRefreshTimeout)
+		var last string
+		_, last, err = w.uncheckedStore.RefreshUncheckedFirst(batchCtx, workspaceID, skip, state.after, state.batch)
+		cancel()
+		if err != nil {
+			break
 		}
-		w.uncheckedMu.Lock()
-		w.lastUncheckedRefresh[workspace.ID] = now.Add(time.Minute - uncheckedRefreshInterval)
-		w.uncheckedMu.Unlock()
+		state.after = last
+		if last == "" {
+			break
+		}
 	}
+
+	if err != nil && ctx.Err() == nil {
+		state.failed++
+		state.batch = max(state.batch/4, uncheckedRefreshMinBatch)
+		log := w.logger.WithFields(map[string]interface{}{
+			"event":           "unchecked_refresh_failed",
+			"workspace_id":    workspaceID,
+			"failed_in_a_row": state.failed,
+			"error":           err.Error(),
+		})
+		if state.failed == uncheckedRefreshAlertAfter {
+			log.Error("The marks of first emails to people without a good check have failed to refresh three times in a row: people checked since then are still held; tried again every minute")
+		} else {
+			log.Warn("Failed to refresh the marks of the first emails to people without a good check; tried again in a minute")
+		}
+	} else if err == nil && ctx.Err() == nil {
+		if state.failed >= uncheckedRefreshAlertAfter {
+			w.logger.WithFields(map[string]interface{}{
+				"event":        "unchecked_refresh_back",
+				"workspace_id": workspaceID,
+			}).Info("The marks of first emails to people without a good check are refreshed again")
+		}
+		state.failed, state.batch = 0, uncheckedRefreshBatch
+	}
+
+	w.uncheckedMu.Lock()
+	if err != nil {
+		state.last = state.last.Add(time.Minute - uncheckedRefreshInterval)
+	}
+	state.running = false
+	w.uncheckedMu.Unlock()
 }
 
 // SetEmailSuppressionRepo injects the repository the worker reads email_suppressions through.

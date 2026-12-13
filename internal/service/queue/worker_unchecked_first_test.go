@@ -33,7 +33,7 @@ func uncheckedLane(t *testing.T, rows ...*domain.EmailQueueEntry) (*throttleLane
 	store := mocks.NewMockUncheckedFirstStore(gomock.NewController(t))
 	l.w.SetUncheckedFirstStore(store)
 	// The refresh is a round's business; these tests are about the last look.
-	l.w.lastUncheckedRefresh["ws-1"] = l.clock.Now()
+	l.w.uncheckedRefresh["ws-1"] = &uncheckedRefreshState{last: l.clock.Now(), batch: uncheckedRefreshBatch}
 	l.w.now = l.clock.Now
 	return l, store, capsWorkspace("news.example.com")
 }
@@ -150,24 +150,90 @@ func TestEmailQueueWorker_UncheckedFirst_TheRefreshRunsEveryFiveMinutes(t *testi
 	rules := domain.DefaultSendingRules()
 	workspace.Settings.SendingRules = &rules
 
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(0), nil).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}, "", 1000).Return(int64(0), "", nil).Times(1)
 	l.round(t, workspace)
 	l.clock.Advance(4 * time.Minute)
 	l.round(t, workspace)
 
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(3), nil).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}, "", 1000).Return(int64(3), "", nil).Times(1)
 	l.clock.Advance(time.Minute + time.Second)
 	l.round(t, workspace)
 
 	// A refresh that fails is tried again in a minute, not in five.
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(0), errors.New("down")).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}, "", 1000).Return(int64(0), "", errors.New("down")).Times(1)
 	l.clock.Advance(5 * time.Minute)
 	l.round(t, workspace)
 	l.clock.Advance(30 * time.Second)
 	l.round(t, workspace)
-	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}).Return(int64(0), nil).Times(1)
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", []string{"Welcome"}, "", 250).Return(int64(0), "", nil).Times(1)
 	l.clock.Advance(31 * time.Second)
 	l.round(t, workspace)
+}
+
+// The refresh goes batch by batch to the end. A batch that fails ends it, and the next try goes on from
+// there with a smaller batch; the third failure in a row is an error in the log, once, and so is the
+// first success after it a line.
+func TestEmailQueueWorker_UncheckedFirst_TheRefreshGoesOnWhereItFailed(t *testing.T) {
+	l := newThrottleLane(t, batchOf(10), 0)
+	store := mocks.NewMockUncheckedFirstStore(gomock.NewController(t))
+	l.w.SetUncheckedFirstStore(store)
+	l.w.now = l.clock.Now
+	records := &logRecords{}
+	l.w.logger = &capturingLogger{records: records}
+	workspace := capsWorkspace("news.example.com")
+	next := func(after string, batch int, last string, err error) *gomock.Call {
+		return store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", gomock.Any(), after, batch).Return(int64(0), last, err).Times(1)
+	}
+	down := errors.New("canceling statement due to user request")
+	gomock.InOrder(
+		next("", 1000, "id-1", nil), next("id-1", 1000, "id-2", nil), next("id-2", 1000, "", down),
+		next("id-2", 250, "", down),
+		next("id-2", 62, "", down),
+		next("id-2", 15, "", down),
+		next("id-2", 10, "id-3", nil), next("id-3", 10, "", nil),
+		next("", 1000, "", nil),
+	)
+	count := func(part string) int { return len(records.matching(part)) }
+
+	l.round(t, workspace)
+	for i := 0; i < 2; i++ {
+		l.clock.Advance(time.Minute + time.Second)
+		l.round(t, workspace)
+	}
+	assert.Equal(t, 1, count("three times in a row"), "the third failure is the alert")
+	l.clock.Advance(time.Minute + time.Second)
+	l.round(t, workspace)
+	assert.Equal(t, 1, count("three times in a row"), "said once, not every minute")
+	assert.Equal(t, 0, count("are refreshed again"))
+	l.clock.Advance(time.Minute + time.Second)
+	l.round(t, workspace)
+	assert.Equal(t, 1, count("are refreshed again"))
+	l.clock.Advance(5*time.Minute + time.Second)
+	l.round(t, workspace)
+}
+
+// A refresh that hangs holds up no email: the round sends and ends, and no second refresh starts.
+func TestEmailQueueWorker_UncheckedFirst_TheRefreshHoldsUpNoSend(t *testing.T) {
+	l := newThrottleLane(t, batchOf(10), 0, mailRow("intg-1", "a@example.net"))
+	l.queue.rows[0].Payload.FromAddress = "news@news.example.com"
+	store := mocks.NewMockUncheckedFirstStore(gomock.NewController(t))
+	l.w.SetUncheckedFirstStore(store)
+	l.w.now = l.clock.Now
+	release := make(chan struct{})
+	store.EXPECT().RefreshUncheckedFirst(gomock.Any(), "ws-1", gomock.Any(), "", 1000).
+		DoAndReturn(func(context.Context, string, []string, string, int) (int64, string, error) {
+			<-release
+			return 0, "", nil
+		}).Times(1)
+	workspace := capsWorkspace("news.example.com")
+
+	within(t, 5*time.Second, func() { l.w.processWorkspace(workspace) })
+	assert.Equal(t, []string{"a@example.net"}, l.sent())
+	l.clock.Advance(6 * time.Minute)
+	within(t, 5*time.Second, func() { l.w.processWorkspace(workspace) })
+
+	close(release)
+	l.w.uncheckedRefreshes.Wait()
 }
 
 // uncheckedRepoLane is a lane over a sender domain with no record whose repository answers what a

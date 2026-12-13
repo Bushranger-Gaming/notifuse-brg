@@ -65,42 +65,76 @@ func markUncheckedFirst(ctx context.Context, tx *sql.Tx, entries []*domain.Email
 	return nil
 }
 
-// refreshUncheckedFirstSQL turns off the marks that are no longer true: a good check or a
-// delivery came in since the email was queued, or the flow's category ($2, trimmed and without
-// capitals) is left out of the share now. It only ever turns true into false. A row somebody
-// else has locked is passed over: the worker runs this before its sends, which must not wait.
+// refreshUncheckedFirstSQL looks at the next $4 marked rows behind the id $3, in the order of their
+// ids, and turns off the marks that are no longer true: a good check or a delivery came in since the
+// email was queued, or the flow's category ($2, trimmed and without capitals) is left out of the share
+// now. It only ever turns true into false, and answers how many it turned, how many rows it looked at
+// and the last id it looked at. A row somebody else has locked is passed over. Batches, so that one
+// that is cut off loses nothing of those before it. The people of the batch are asked about one by one
+// (the LIMIT keeps the planner from reading the whole message history for a batch).
 var refreshUncheckedFirstSQL = `
 	WITH ` + schema.UncheckedFirstSilentCTE("$1") + `,
+	batch AS MATERIALIZED (
+		SELECT id, contact_email FROM email_queue WHERE unchecked_first AND id > $3 ORDER BY id LIMIT $4
+	),
+	asked AS MATERIALIZED (SELECT DISTINCT contact_email AS email FROM batch),
+	still AS MATERIALIZED (
+		SELECT asked.email FROM asked
+		WHERE NOT ` + schema.UncheckedFirstGoodCheckSQL("asked.email") + ` AND NOT EXISTS (
+			SELECT 1 FROM (
+				SELECT 1 FROM message_history mh WHERE mh.contact_email = asked.email AND ` + schema.UncheckedFirstDeliveredRowSQL("$1") + ` LIMIT 1
+			) delivered
+		)
+	),
 	gone AS (
-		SELECT email_queue.id FROM email_queue
-		WHERE unchecked_first AND (
-			NOT ` + schema.UncheckedFirstSQL("email_queue.contact_email", "$1") + `
-			OR (source_type = 'automation' AND EXISTS (
+		SELECT email_queue.id FROM email_queue JOIN batch ON batch.id = email_queue.id
+		WHERE email_queue.unchecked_first AND (
+			NOT EXISTS (SELECT 1 FROM still WHERE still.email = email_queue.contact_email)
+			OR (email_queue.source_type = 'automation' AND EXISTS (
 				SELECT 1 FROM automations a
 				WHERE a.id = email_queue.source_id AND lower(btrim(COALESCE(a.category, ''))) = ANY($2::text[])
 			))
 		)
 		FOR UPDATE OF email_queue SKIP LOCKED
+	),
+	turned AS (
+		UPDATE email_queue SET unchecked_first = false FROM gone WHERE email_queue.id = gone.id RETURNING 1
 	)
-	UPDATE email_queue SET unchecked_first = false FROM gone WHERE email_queue.id = gone.id`
+	SELECT (SELECT COUNT(*) FROM turned), (SELECT COUNT(*) FROM batch), COALESCE((SELECT MAX(id) FROM batch), '')`
 
-// RefreshUncheckedFirst turns off, in one UPDATE, the marks of the waiting emails that are no
-// longer first emails to somebody without a good check or whose flow's category is left out of
-// the share, and answers how many. Never false into true.
-func (r *EmailQueueRepository) RefreshUncheckedFirst(ctx context.Context, workspaceID string, skipCategories []string) (int64, error) {
+// RefreshUncheckedFirst looks at one batch of the marked rows and turns off the marks that are no
+// longer true (see domain.UncheckedFirstStore). Never false into true.
+func (r *EmailQueueRepository) RefreshUncheckedFirst(ctx context.Context, workspaceID string, skipCategories []string, after string, limit int) (int64, string, error) {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
-		return 0, fmt.Errorf("failed to get database connection: %w", err)
+		return 0, after, fmt.Errorf("failed to get database connection: %w", err)
 	}
 	skipped := make([]string, len(skipCategories))
 	for i, category := range skipCategories {
 		skipped[i] = domain.NormalizeUncheckedShareCategory(category)
 	}
-	result, err := db.ExecContext(ctx, refreshUncheckedFirstSQL, time.Now().UTC(), pq.Array(skipped))
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("failed to refresh the marks of the first emails: %w", err)
+		return 0, after, fmt.Errorf("failed to begin the refresh of the marks of the first emails: %w", err)
 	}
-	return result.RowsAffected()
+	defer func() { _ = tx.Rollback() }()
+	// Compiling this statement (PostgreSQL's JIT) takes half a second, running it a few milliseconds.
+	if _, err := tx.ExecContext(ctx, `SET LOCAL jit = off`); err != nil {
+		return 0, after, fmt.Errorf("failed to refresh the marks of the first emails: %w", err)
+	}
+	var changed int64
+	var seen int
+	var last string
+	if err := tx.QueryRowContext(ctx, refreshUncheckedFirstSQL, time.Now().UTC(), pq.Array(skipped), after, limit).Scan(&changed, &seen, &last); err != nil {
+		return 0, after, fmt.Errorf("failed to refresh the marks of the first emails: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, after, fmt.Errorf("failed to refresh the marks of the first emails: %w", err)
+	}
+	if seen < limit {
+		last = ""
+	}
+	return changed, last, nil
 }
 
 // ClearUncheckedFirst turns one row's mark off.

@@ -266,12 +266,15 @@ func (p *destinationPolicy) uncheckedShare(name string, pct int, held bool) {
 // cap), at least 1 unless the share is 0, and the window ceil(share of its window limit). A
 // domain with no cap has no fixed day: its day is what it has sent in the last 24 hours
 // (uncheckedBase), unknown it is nothing, which still leaves the one send the share has at
-// least. A share of 100 or more only counts. Nothing for a domain the
-// policy does not know.
+// least. A share of 100 or more only counts. A domain the policy does not
+// know has the default share; an email with no sender domain has none.
 func (p *destinationPolicy) uncheckedRefs(name string) []bucketRef {
-	share, ok := p.unchecked[name]
-	if !ok || name == "" {
+	if name == "" {
 		return nil
+	}
+	share, ok := p.unchecked[name]
+	if !ok {
+		share = uncheckedShare{pct: domain.UncheckedFirstSharePctDefault}
 	}
 	pct := share.pct
 	if share.held {

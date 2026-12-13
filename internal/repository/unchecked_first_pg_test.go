@@ -218,7 +218,59 @@ func TestMarkUncheckedFirst_TheSameAddressInTwoKindsOfEmail(t *testing.T) {
 	assert.Equal(t, map[string]bool{"left-out": false, "counted": true}, marks)
 }
 
-// The refresh turns a mark that is no longer true off, in one UPDATE, and never turns one on: a good
+// refreshAll runs the refresh batch by batch to its end, as the worker does.
+func refreshAll(repo *EmailQueueRepository, workspaceID string, skipCategories []string, batch int) (int64, error) {
+	var total int64
+	after := ""
+	for {
+		changed, last, err := repo.RefreshUncheckedFirst(context.Background(), workspaceID, skipCategories, after, batch)
+		if err != nil {
+			return total, err
+		}
+		total += changed
+		if last == "" {
+			return total, nil
+		}
+		after = last
+	}
+}
+
+// A batch looks at so many marked rows and no more, in the order of their ids, and says where the next
+// one goes on; what it turned off stays off whatever happens to the next.
+func TestRefreshUncheckedFirst_GoesOnBatchByBatch(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	ctx := context.Background()
+	var entries []*domain.EmailQueueEntry
+	for i := 1; i <= 5; i++ {
+		id := fmt.Sprintf("q-%d", i)
+		entries = append(entries, &domain.EmailQueueEntry{ID: id, SourceType: domain.EmailQueueSourceBroadcast, SourceID: "b", IntegrationID: "intg-1",
+			ProviderKind: domain.EmailProviderKindSMTP, ContactEmail: id + "@example.test", MessageID: "m-" + id, TemplateID: "tpl", AskUncheckedFirst: true})
+	}
+	require.NoError(t, repo.Enqueue(ctx, "ws", entries))
+	for _, id := range []string{"q-2", "q-3", "q-5"} {
+		ufInsertContact(t, db, id+"@example.test", ufChecks[4])
+	}
+
+	for _, want := range []struct {
+		after   string
+		changed int64
+		last    string
+	}{{"", 1, "q-2"}, {"q-2", 1, "q-4"}, {"q-4", 1, ""}, {"", 0, "q-4"}, {"q-4", 0, ""}} {
+		changed, last, err := repo.RefreshUncheckedFirst(ctx, "ws", nil, want.after, 2)
+		require.NoError(t, err)
+		assert.Equal(t, want.changed, changed, "after %q", want.after)
+		assert.Equal(t, want.last, last, "after %q", want.after)
+	}
+
+	// One that is cut off says to go on from where it began.
+	cut, cancel := context.WithCancel(ctx)
+	cancel()
+	_, last, err := repo.RefreshUncheckedFirst(cut, "ws", nil, "q-1", 2)
+	require.Error(t, err)
+	assert.Equal(t, "q-1", last)
+}
+
+// The refresh turns a mark that is no longer true off and never turns one on: a good
 // check that comes in after the queueing, or a delivery, frees the row; a check gone bad does not mark it.
 func TestRefreshUncheckedFirst_OnlyTurnsTrueIntoFalse(t *testing.T) {
 	repo, db := newEmailQueueFetchPG(t)
@@ -252,7 +304,7 @@ func TestRefreshUncheckedFirst_OnlyTurnsTrueIntoFalse(t *testing.T) {
 		"postal@example.test": true, "wasgood@example.test": false}, marks())
 
 	// Nothing changed: nothing is touched.
-	changed, err := repo.RefreshUncheckedFirst(ctx, "ws", nil)
+	changed, err := refreshAll(repo, "ws", nil, 2)
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, changed)
 
@@ -263,7 +315,7 @@ func TestRefreshUncheckedFirst_OnlyTurnsTrueIntoFalse(t *testing.T) {
 	_, err = db.Exec(`UPDATE contacts SET email_check_status = 'invalid' WHERE email = 'wasgood@example.test'`)
 	require.NoError(t, err)
 
-	changed, err = repo.RefreshUncheckedFirst(ctx, "ws", nil)
+	changed, err = refreshAll(repo, "ws", nil, 2)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, changed)
 	assert.Equal(t, map[string]bool{"stays@example.test": true, "checked@example.test": false, "delivered@example.test": false,
@@ -309,14 +361,14 @@ func TestRefreshUncheckedFirst_WaitsForNobodyAndFreesLeftOutFlows(t *testing.T) 
 	_, err = somebody.Exec(`UPDATE email_queue SET updated_at = NOW() WHERE id = 'locked'`)
 	require.NoError(t, err)
 	began := time.Now()
-	changed, err := repo.RefreshUncheckedFirst(ctx, "ws", []string{"Welcome"})
+	changed, err := refreshAll(repo, "ws", []string{"Welcome"}, 2)
 	require.NoError(t, err)
 	assert.Less(t, time.Since(began), 3*time.Second, "it waits for nobody's lock")
 	assert.EqualValues(t, 2, changed)
 	assert.Equal(t, []string{"cold", "locked"}, marked())
 
 	require.NoError(t, somebody.Rollback())
-	changed, err = repo.RefreshUncheckedFirst(ctx, "ws", []string{"Welcome"})
+	changed, err = refreshAll(repo, "ws", []string{"Welcome"}, 2)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, changed)
 	assert.Equal(t, []string{"cold"}, marked())
