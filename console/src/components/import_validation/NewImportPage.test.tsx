@@ -2327,6 +2327,53 @@ describe('NewImportPage: most of the file is already in the CRM, so it asks: upd
     await waitFor(() => expect(started()).toHaveLength(1))
     expect(started()[0]).toMatchObject({ import_all_anyway: true, existing_contacts: 'skip' })
   })
+
+  it('says the count of Import all anyway under Skip them, and no line while that is not counted', async () => {
+    let release: (answer: EmailValidationStageResult) => void = () => {}
+    const skipAll = split({ total_rows: 1500, new_rows: 410, already_in_job: 0, already_in_crm: 1090 })
+    stage.mockImplementation((params: { dry_run?: boolean; import_all_anyway?: boolean }) => {
+      if (params.import_all_anyway) return new Promise((resolve) => (release = resolve))
+      return Promise.resolve(params.dry_run ? split({ total_rows: 1500, new_rows: 260, already_in_job: 150, already_in_crm: 1240 }) : {})
+    })
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByRole('heading', { name: TITLE })
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are imported.')
+
+    // Asked of the server and not there yet: nothing is said, and the question itself stays as it was.
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    await waitFor(() => expect(dryRuns().some((request) => request.import_all_anyway)).toBe(true))
+    expect(screen.queryByTestId('existing-skip-result')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(skipRadio()).not.toBeChecked()
+
+    // Its answer, asked with Skip, is the count: more than without it.
+    await act(async () => release(skipAll))
+    expect(await screen.findByTestId('existing-skip-result')).toHaveTextContent('410 people are imported.')
+    expect(dryRuns().filter((request) => request.import_all_anyway).every((request) => request.existing_contacts === 'skip')).toBe(true)
+
+    // Back to the first choice: the first count again, without a new question.
+    await user.click(screen.getByRole('radio', { name: /Import only the 260 new/ }))
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are imported.')
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+  })
+
+  it('says no count under Skip them when Update is chosen with Import all anyway, as that answer was not asked with Skip', async () => {
+    answerByChoice(
+      split({ total_rows: 1500, new_rows: 260, already_in_job: 150, already_in_crm: 1240 }),
+      split({ total_rows: 1500, new_rows: 1500, already_in_crm: 0 })
+    )
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByRole('heading', { name: TITLE })
+
+    await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
+    await user.click(updateRadio())
+
+    expect(updateRadio()).toBeChecked()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(screen.queryByTestId('existing-skip-result')).not.toBeInTheDocument()
+  })
 })
 
 describe('NewImportPage: one confirmation, with the words each import needs', () => {

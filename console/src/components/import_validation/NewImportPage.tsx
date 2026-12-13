@@ -268,6 +268,9 @@ export function NewImportPage() {
     // Only a server that counts them (already_in_crm is there) can raise it, and only from its answer for Skip.
     setAsked({ count: inCrm, total: usable, left: split.new_rows })
   }
+  // What skipping leaves to import is said for the choice of "Import all anyway" in force. With it on, that is its own answer, asked
+  // with Skip; until that is there (or when Update was chosen, which it was not asked with) no number is said.
+  const leftAfterSkip = !asked ? null : !importAll ? asked.left : existing === 'skip' && dryRunAll.data ? dryRunAll.data.new_rows : null
   const skippedPeople =
     mode === 'cold' && existing === 'skip' && !noList && file && !problem && split && inCrm > 0
       ? {
@@ -677,7 +680,7 @@ export function NewImportPage() {
               several={several}
               noList={noList}
               skipped={skippedPeople}
-              asked={asked}
+              asked={asked && { ...asked, left: leftAfterSkip }}
             />
           ) : null}
 

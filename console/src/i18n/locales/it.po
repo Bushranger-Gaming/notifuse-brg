@@ -1469,6 +1469,34 @@ msgstr "Che cosa è successo a ogni email, e i messaggi tra il CRM e i servizi d
 msgid "The names could not be loaded. Try again later."
 msgstr "Non è stato possibile caricare i nomi. Riprova più tardi."
 
+#: src/components/import_validation/ExistingContactsChoice.tsx:54
+msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
+msgstr "{count} persone su {total} sono già nel CRM. Le aggiorni o le salti?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:53
+msgid "{count} of {total} people is already in the CRM. Update or skip that person?"
+msgstr "{count} persona su {total} è già nel CRM. Aggiorni o salti questa persona?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} people are imported."
+msgstr "{count} persone vengono importate."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} person is imported."
+msgstr "{count} persona viene importata."
+
+#: src/components/import_validation/NewImportPage.tsx:524
+msgid "Say above whether the {count} people already in the CRM are updated or skipped."
+msgstr "Indica sopra se le {count} persone già nel CRM vengono aggiornate o saltate."
+
+#: src/components/import_validation/NewImportPage.tsx:523
+msgid "Say above whether the person already in the CRM is updated or skipped."
+msgstr "Indica sopra se la persona già nel CRM viene aggiornata o saltata."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:89
+msgid "Skip them"
+msgstr "Salta"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

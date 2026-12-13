@@ -49,12 +49,29 @@ describe('ExistingContactsChoice', () => {
     expect(onChange).toHaveBeenLastCalledWith('update')
   })
 
-  it('shows the question instead of the yellow notice', () => {
+  it('shows the question instead of the quiet line', () => {
     render(
       <ExistingContactsChoice value={null} onChange={() => {}} asked={ASKED} skipped={{ count: 1240, total: 1500, listName: 'VIP' }} />
     )
 
     expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
     expect(screen.queryByTestId('existing-skipped-quiet')).not.toBeInTheDocument()
+  })
+
+  it('shows no result line while the number is not there', () => {
+    render(<ExistingContactsChoice value={null} onChange={() => {}} asked={{ ...ASKED, left: null }} />)
+
+    expect(screen.getByRole('heading', { name: /1,240 of 1,500 people are already in the CRM/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('existing-skip-result')).not.toBeInTheDocument()
+  })
+
+  it('keeps the quiet line with its button, even when most of the people are already in the CRM', async () => {
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(<ExistingContactsChoice value="skip" onChange={onChange} skipped={{ count: 8, total: 10, listName: 'VIP' }} />)
+
+    expect(screen.getByTestId('existing-skipped-quiet')).toHaveTextContent("8 of 10 people are already in the CRM. They are skipped and won't get into VIP.")
+    await user.click(screen.getByRole('button', { name: 'Update them' }))
+    expect(onChange).toHaveBeenCalledWith('update')
   })
 })
