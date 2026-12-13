@@ -1359,6 +1359,10 @@ type EmailValidationRepository interface {
 	// to probe and applies the decision, in one transaction. It returns false when there was no
 	// row to claim.
 	ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string, probe func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
+	// NextProbeOrder is where the next row ProcessNextProbe would claim for the lane (and groups left aside)
+	// stands in the order the rows are asked in: false when there is none. The fair turns of the port-25 slot
+	// compare two of them to decide by the file's order.
+	NextProbeOrder(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (EmailValidationProbeOrder, bool, error)
 	// HasProbeWork reports whether a row of one lane waits for a probe (a retry only when due, and on the
 	// web lane only when the second checks are allowed: see EmailValidationLaneRetryProofChecks).
 	HasProbeWork(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (bool, error)
@@ -1444,6 +1448,28 @@ type EmailValidationDailyTotal struct {
 	Outcome string
 	Code    string
 	N       int
+}
+
+// EmailValidationProbeOrder is a row's place in the order of asking: the job first (first in, first out), then the
+// line of the uploaded file.
+type EmailValidationProbeOrder struct {
+	JobCreatedAt time.Time
+	JobID        string
+	RowNumber    int
+	RowID        int64
+}
+
+// Before says this place comes before the other.
+func (o EmailValidationProbeOrder) Before(other EmailValidationProbeOrder) bool {
+	switch {
+	case !o.JobCreatedAt.Equal(other.JobCreatedAt):
+		return o.JobCreatedAt.Before(other.JobCreatedAt)
+	case o.JobID != other.JobID:
+		return o.JobID < other.JobID
+	case o.RowNumber != other.RowNumber:
+		return o.RowNumber < other.RowNumber
+	}
+	return o.RowID < other.RowID
 }
 
 // EmailValidationPace is the state of the two lanes' rolling windows: what was started of late, per

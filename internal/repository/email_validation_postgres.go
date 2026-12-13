@@ -1762,6 +1762,28 @@ func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceI
 	return has, nil
 }
 
+// NextProbeOrder: see the interface. The order is the one ProcessNextProbe claims in: the jobs by their creation,
+// then the rows of a job by their line in the file.
+func (r *emailValidationRepository) NextProbeOrder(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (domain.EmailValidationProbeOrder, bool, error) {
+	var order domain.EmailValidationProbeOrder
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return order, false, err
+	}
+	condition, args := emailValidationProbeCondition(now, lane, skipGroups)
+	err = db.QueryRowContext(ctx, `
+		SELECT j.created_at, j.id, r.row_number, r.id FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+		WHERE j.state = 'running' AND j.n_waiting + j.n_retry > 0 AND `+condition+emailValidationGroupClause(skipGroups)+`
+		ORDER BY j.created_at, j.id, r.row_number, r.id LIMIT 1`, args...).Scan(&order.JobCreatedAt, &order.JobID, &order.RowNumber, &order.RowID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return order, false, nil
+	}
+	if err != nil {
+		return order, false, fmt.Errorf("failed to look for the next row to probe: %w", err)
+	}
+	return order, true, nil
+}
+
 // emailValidationGroupClause leaves out the groups at their pace limit (or switched off), so the
 // claim takes the next address of another group instead and the order holds within each.
 func emailValidationGroupClause(skipGroups []string) string {

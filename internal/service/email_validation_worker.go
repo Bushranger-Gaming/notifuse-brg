@@ -711,16 +711,159 @@ func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID stri
 	wg.Wait()
 }
 
-// probePhysical works the port-25 slot: the port-25 lane and, beside it, the mail-server lane of Microsoft,
-// which shares the slot.
+// mailLaneReady says whether the mail-server lane may ask now, and does what a lane does before asking: it
+// stays silent while Microsoft is paused or its method is off (and its control, which a pause makes stale, must
+// be asked again), and goes on by itself when its rest is over. Port 25 and the other lanes go on whatever it says.
+func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) (bool, error) {
+	settings := vc.settings
+	now := w.now()
+	if gate.BlockedReason != "" {
+		return false, nil
+	}
+	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		return false, nil
+	}
+	if gate.Mail.Stopped {
+		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now)
+		if err != nil || !resumed {
+			return false, err
+		}
+		logged.WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("rest_hours", gate.Mail.RestHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
+	}
+	return gate.ControlFailedUntil(now) == nil, nil
+}
+
+// withoutGroups is the groups of skip plus every group that is not one of only: the groups left aside to
+// leave only those named.
+func withoutGroups(skip, only []string) []string {
+	out := slices.Clone(skip)
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if !slices.Contains(only, group) && !slices.Contains(out, group) {
+			out = append(out, group)
+		}
+	}
+	return out
+}
+
+// turnClass is one of the four that share the port-25 slot when the mail-server lane has work: Gmail, the mail
+// server of Microsoft, Apple, and every other group together. lane is the lane its rows are in, groups the
+// provider groups the slot may be given to for it, key the pace key whose starts say when it last had a turn.
+type turnClass struct {
+	name   string
+	lane   string
+	groups []string
+	keys   []string
+}
+
+// turnClasses are the classes of the fair turns, in the order the file's order breaks a tie by when the
+// starts say nothing.
+func turnClasses() []turnClass {
+	others := []string{}
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if group != domain.EmailValidationGroupGmail && group != domain.EmailValidationGroupApple {
+			others = append(others, group)
+		}
+	}
+	return []turnClass{
+		{name: "gmail", lane: domain.EmailValidationLanePort25, groups: []string{domain.EmailValidationGroupGmail}, keys: []string{domain.EmailValidationGroupGmail}},
+		{name: "microsoft_mail", lane: domain.EmailValidationLaneMicrosoftMail, groups: []string{domain.EmailValidationGroupMicrosoft}, keys: []string{domain.EmailValidationPaceMicrosoftMail}},
+		{name: "apple", lane: domain.EmailValidationLanePort25, groups: []string{domain.EmailValidationGroupApple}, keys: []string{domain.EmailValidationGroupApple}},
+		{name: "others", lane: domain.EmailValidationLanePort25, groups: others, keys: others},
+	}
+}
+
+// probePhysical works the port-25 slot: the port-25 lane and, sharing the slot, the mail-server lane of
+// Microsoft. As long as no mail-server row is due the port-25 lane works exactly as before. When one is, the
+// slot gives its next start to the one of {gmail, microsoft_mail, apple, every other group together} that has due
+// work, is not at its limit and whose last start (the starts are stored, so this holds over a restart) is longest
+// ago; two that have not started yet go in the file's order. Within one the order is as before.
 func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) error {
-	if !vc.settings.MailServerInUse() {
+	settings := vc.settings
+	if !settings.MailServerInUse() {
 		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
 	}
-	if err := w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLaneMicrosoftMail, logged); err != nil {
+	now := w.now()
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
+	if err != nil {
 		return err
 	}
-	return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
+	mailMayAsk, err := w.mailLaneReady(ctx, workspaceID, vc, gate, logged)
+	if err != nil {
+		return err
+	}
+	if !mailMayAsk {
+		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
+	}
+	snapshot, err := w.repo.PaceSnapshot(ctx, workspaceID, now, settings.GroupWindows())
+	if err != nil {
+		return err
+	}
+	mailDue, err := w.repo.HasProbeWork(ctx, workspaceID, now, domain.EmailValidationLaneMicrosoftMail, w.skipGroupsAtLimit(settings, snapshot, domain.EmailValidationLaneMicrosoftMail))
+	if err != nil {
+		return err
+	}
+	if !mailDue {
+		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
+	}
+	chosen, err := w.nextTurn(ctx, workspaceID, vc, snapshot, now)
+	if err != nil || chosen == nil {
+		return err
+	}
+	return w.probeLaneOnly(ctx, workspaceID, vc, chosen.lane, chosen.groups, logged)
+}
+
+// nextTurn is the class that gets the slot's next start (see probePhysical), nil when none has work.
+func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string, vc *validationContext, snapshot domain.EmailValidationPace, now time.Time) (*turnClass, error) {
+	settings := vc.settings
+	type candidate struct {
+		class *turnClass
+		last  time.Time
+		skip  []string
+	}
+	var candidates []candidate
+	classes := turnClasses()
+	for i := range classes {
+		class := &classes[i]
+		skip := withoutGroups(w.skipGroupsAtLimit(settings, snapshot, class.lane), class.groups)
+		has, err := w.repo.HasProbeWork(ctx, workspaceID, now, class.lane, skip)
+		if err != nil {
+			return nil, err
+		}
+		if !has {
+			continue
+		}
+		var last time.Time
+		for _, key := range class.keys {
+			if at := snapshot.LastStartAt[key]; at.After(last) {
+				last = at
+			}
+		}
+		candidates = append(candidates, candidate{class: class, last: last, skip: skip})
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		switch {
+		case c.last.Before(best.last):
+			best = c
+		case c.last.Equal(best.last):
+			// Nobody started yet (or the very same moment): the file's order decides.
+			a, okA, err := w.repo.NextProbeOrder(ctx, workspaceID, now, best.class.lane, best.skip)
+			if err != nil {
+				return nil, err
+			}
+			b, okB, err := w.repo.NextProbeOrder(ctx, workspaceID, now, c.class.lane, c.skip)
+			if err != nil {
+				return nil, err
+			}
+			if okA && okB && b.Before(a) {
+				best = c
+			}
+		}
+	}
+	return best.class, nil
 }
 
 // skipGroupsAtLimit names the groups a lane must leave aside right now: those whose checks are
@@ -752,6 +895,12 @@ func switchedOff(settings *domain.EmailValidationSettings, group string) bool {
 // lane a slot. A group at its limit is skipped and the next address of another group is taken
 // instead; the order holds within a group. Nothing is decided on a fault of ours: the row waits.
 func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID string, vc *validationContext, lane string, logged logger.Logger) error {
+	return w.probeLaneOnly(ctx, workspaceID, vc, lane, nil, logged)
+}
+
+// probeLaneOnly is probeLane for the groups named (nil: every group): the fair turns of the port-25 slot
+// hand it to one of them.
+func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID string, vc *validationContext, lane string, only []string, logged logger.Logger) error {
 	settings := vc.settings
 	now := w.now()
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
@@ -786,6 +935,9 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 		return err
 	}
 	skip := w.skipGroupsAtLimit(settings, snapshot, lane)
+	if only != nil {
+		skip = withoutGroups(skip, only)
+	}
 	has, err := w.repo.HasProbeWork(ctx, workspaceID, now, lane, skip)
 	if err != nil || !has {
 		return err
