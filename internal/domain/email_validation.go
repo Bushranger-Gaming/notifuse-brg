@@ -248,6 +248,16 @@ const (
 	// once one came: it is decided at once, without being asked again, through the trust guard.
 	EmailValidationReasonMSInvalidWaiting   = "ms_invalid_waiting"
 	EmailValidationReasonMSInvalidConfirmed = "ms_invalid_confirmed"
+	// EmailValidationReasonMSInvalidOnce marks a row of the mail-server lane whose "invalid" answer was confirmed ONCE:
+	// a spell of refusals shorter than five checks can't be seen, so nobody is rejected on one refusal. The row is a
+	// second check (state retry) due EmailValidationMailAskAgainAfter later, with its tries kept, and the fact that it
+	// was refused once is this code. EmailValidationReasonMSInvalidWaitingAgain and ...ConfirmedAgain are the
+	// waiting and the confirmed marker of that second round: a row with them is the second time "invalid" (and the
+	// confirmed one is the only one that is rejected). Every release (a stop, a pause, a start by hand, the end of a
+	// rest, a move to another lane) and every other answer of the second check forgets all three.
+	EmailValidationReasonMSInvalidOnce           = "ms_invalid_once"
+	EmailValidationReasonMSInvalidWaitingAgain   = "ms_invalid_waiting_again"
+	EmailValidationReasonMSInvalidConfirmedAgain = "ms_invalid_confirmed_again"
 )
 
 // EmailValidationRecentCheck is how long a mailbox check on record answers for an upload: a person
@@ -1538,6 +1548,9 @@ const (
 	// count for nobody: Microsoft's server may be refusing us, and a refusal of OUR server comes back exactly
 	// like a dead mailbox.
 	EmailValidationMailInvalidInARow = 6
+	// EmailValidationMailAskAgainAfter is how long after a first confirmation of an "invalid" answer the person is asked once
+	// more (the second check that nobody is rejected without).
+	EmailValidationMailAskAgainAfter = time.Hour
 	// EmailValidationMailInvalidWait is how long a person waits for a good answer to confirm an "invalid" one
 	// before it is an ordinary waiting row again, with one try used.
 	EmailValidationMailInvalidWait = 24 * time.Hour

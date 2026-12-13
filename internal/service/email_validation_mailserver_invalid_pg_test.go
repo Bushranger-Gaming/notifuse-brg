@@ -97,17 +97,16 @@ func TestMailInvalid_NobodyIsRejectedBeforeALaterGoodAnswer(t *testing.T) {
 	b.exec(`UPDATE email_validation_state SET canary_at = $1`, b.clock.Now().Add(-time.Hour))
 	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
 	b.runRestarting(res.JobID, 2, 20*time.Second, nil)
-	for _, email := range refused {
-		assert.Equal(t, domain.EmailValidationRowRejected, b.detail(res.JobID, email).State, "confirmed by the first good answer: %s", email)
-	}
+	// Confirmed by the first good answer, but nobody is rejected on one refusal: each is a second check due in an hour.
+	b.requireOnce(res.JobID, refused)
+	assert.Zero(t, b.job(res.JobID).Rejected, "not rejected by the first confirmation")
 	assert.Zero(t, b.probe.askedFor(good[5]), "at once, not at the end of the file")
-	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	b.untilJobFinished(res.JobID)
 	for _, email := range refused {
 		row := b.rowState(res.JobID, email)
 		assert.Equal(t, domain.EmailValidationRowRejected, row.State, email)
 		assert.Equal(t, domain.EmailValidationReasonInvalid, row.ReasonCode, email)
-		assert.Equal(t, 1, b.probe.askedFor(email), "decided without being asked again: %s", email)
+		assert.Equal(t, 2, b.probe.askedFor(email), "asked once more, refused again and confirmed again, then rejected: %s", email)
 		assert.Equal(t, 1, b.detail(res.JobID, email).Attempts, "the check it was asked with is its try")
 	}
 	job := b.job(res.JobID)
@@ -224,7 +223,7 @@ func TestMailInvalid_DeadMailboxesInARowAreProvenByOneThatPassedBefore(t *testin
 	assert.Equal(t, 22, b.job(res.JobID).PassedSafe)
 	assert.Equal(t, 2, b.probe.askedFor(good[19]), "the newest that passed is asked again once, before the sixth")
 	for _, email := range dead {
-		assert.Equal(t, 1, b.probe.askedFor(email), email)
+		assert.Equal(t, 2, b.probe.askedFor(email), "asked once more before it was rejected: %s", email)
 	}
 	b.countersAddUp(res.JobID)
 }
@@ -398,15 +397,16 @@ func TestMailInvalid_TheEndOfAnImportAsksAMailboxThatPassedBefore(t *testing.T) 
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
 	for _, email := range refused {
 		assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, email).State, email)
-		assert.Equal(t, 1, b.probe.askedFor(email), "decided without being asked again: %s", email)
+		assert.Equal(t, 2, b.probe.askedFor(email), "asked once more, not rejected on one refusal: %s", email)
 	}
-	// Exactly one of the ones that passed was asked a second time, and it is the newest of them.
+	// Exactly one of the ones that passed was asked again, and it is the newest of them: once for the first confirmation, once
+	// for the second (an hour or more later, after the five were asked once more and refused again).
 	var again []string
 	for _, email := range good {
-		if b.probe.askedFor(email) == 2 {
+		if b.probe.askedFor(email) > 1 {
 			again = append(again, email)
+			assert.Equal(t, 3, b.probe.askedFor(email), email)
 		}
-		assert.LessOrEqual(t, b.probe.askedFor(email), 2, email)
 	}
 	assert.Equal(t, []string{good[len(good)-1]}, again, "the newest one that passed")
 	gate := b.laneGate()
@@ -417,7 +417,7 @@ func TestMailInvalid_TheEndOfAnImportAsksAMailboxThatPassedBefore(t *testing.T) 
 	b.countersAddUp(res.JobID)
 	var checks int
 	require.NoError(t, b.db.QueryRow(`SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = 'ms_mail'`).Scan(&checks))
-	assert.Equal(t, 17, checks, "and in no window: 12 + 5 checks of people, none of the mailbox asked again")
+	assert.Equal(t, 22, checks, "and in no window: 12 + 5 + 5 checks of people, none of the mailbox asked again")
 }
 
 // Nobody passed before, or the mailbox asked again gives no good answer: they are ordinary again after 24 hours, with
@@ -537,21 +537,52 @@ func TestMailInvalid_SkippedStaysAsToday(t *testing.T) {
 	assert.Zero(t, b.laneGate().MailInvalidStreak, "not counted as a refusal in a row")
 }
 
-// The decision of a confirmed row is the trust guard's, as for any "invalid": while the probe's IP is listed on the
-// block list nothing is decided (and nothing new is asked); when it lets go the rows are decided.
+// The rejection of a row confirmed the second time is the trust guard's, as for any "invalid": while the probe's IP is listed
+// on the block list nothing is decided (and nothing new is asked); when it lets go the rows are rejected. The first
+// confirmation rejects nobody, so the guard has nothing to say to it; the second check is a new check and is not asked
+// while the IP is listed.
 func TestMailInvalid_AConfirmedRowStillGoesThroughTheTrustGuard(t *testing.T) {
 	b := mailInvalidBed(t)
 	refused, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 10)
 	res := b.upload("guard", append(append([]string{}, refused...), good...)...)
 	b.run(400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
 	require.Equal(t, 1, b.probe.askedFor(good[0]))
-	// The list lists the probe's IP right after the good answer: the confirmed rows are not rejected.
-	b.svc.SetDNSBLResolver(evResolver{
+	b.untilOnce(res.JobID, refused, 20, 20*time.Second)
+
+	// The list lists the probe's IP: the second checks are not asked while it does.
+	listed := evResolver{
 		"2.0.0.127.zen.spamhaus.org":    {"127.0.0.2"},
 		"238.64.7.187.zen.spamhaus.org": {"127.0.0.4"},
-	})
-	b.clock.Advance(6 * time.Minute)
+	}
+	b.svc.SetDNSBLResolver(listed)
+	b.clock.Advance(2 * time.Hour)
 	asked := b.probe.count()
+	b.run(10, 20*time.Second, nil)
+	assert.Equal(t, asked, b.probe.count(), "nothing new is asked while it is listed")
+	for _, email := range refused {
+		assert.Equal(t, domain.EmailValidationRowRetry, b.rowState(res.JobID, email).State, email)
+	}
+	b.svc.SetDNSBLResolver(&evDNSBL{})
+	b.clock.Advance(6 * time.Minute)
+	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool {
+		return b.detail(res.JobID, refused[0]).Reason == domain.EmailValidationReasonMSInvalidWaitingAgain && b.detail(res.JobID, refused[1]).Reason == domain.EmailValidationReasonMSInvalidWaitingAgain
+	})
+	for _, email := range refused {
+		d := b.detail(res.JobID, email)
+		require.Equal(t, domain.EmailValidationReasonMSInvalidWaitingAgain, d.Reason, "%s\n%s", email, b.log.text())
+		assert.Equal(t, domain.EmailValidationRowWaiting, d.State, email)
+	}
+
+	// The second confirmation comes while the list lists the IP again: the confirmed rows are not rejected.
+	b.svc.SetDNSBLResolver(listed)
+	b.clock.Advance(6 * time.Minute)
+	n, err := b.repo.ConfirmMailInvalid(b.ctx, evWS, b.clock.Now())
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	for _, email := range refused {
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidConfirmedAgain, b.detail(res.JobID, email).Reason, email)
+	}
+	asked = b.probe.count()
 	b.run(10, 20*time.Second, nil)
 	for _, email := range refused {
 		assert.NotEqual(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, email).State, "listed IP: not rejected: %s", email)
@@ -565,7 +596,7 @@ func TestMailInvalid_AConfirmedRowStillGoesThroughTheTrustGuard(t *testing.T) {
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
 	for _, email := range refused {
 		assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, email).State, email)
-		assert.Equal(t, 1, b.probe.askedFor(email), email)
+		assert.Equal(t, 2, b.probe.askedFor(email), email)
 	}
 	b.countersAddUp(res.JobID)
 }

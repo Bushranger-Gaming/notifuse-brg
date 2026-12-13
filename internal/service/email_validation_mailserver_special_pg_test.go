@@ -442,13 +442,18 @@ func TestMailSpecial_ConfirmsTheWaitingInvalidAnswersOnlyWhileTheControlIsGood(t
 					assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, d.Reason, "still waiting for a good answer, not confirmed: %s", email)
 				}
 			}
-			return b.job(res.JobID).State == domain.EmailValidationJobFinished
+			return b.detail(res.JobID, "mmrefused3@outlook.com").Reason == domain.EmailValidationReasonMSInvalidOnce
 		})
-		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
-		assert.Equal(t, 3, b.job(res.JobID).Rejected, "the special answer, read, confirmed them")
+		// The special answer, read, confirmed them: once, so nobody is rejected on it.
+		b.requireOnce(res.JobID, []string{"mmrefused1@outlook.com", "mmrefused2@outlook.com", "mmrefused3@outlook.com"})
+		assert.Zero(t, b.job(res.JobID).Rejected)
 		assert.Equal(t, 2, b.probe.askedFor("mmspecial1@outlook.com"), "by the special answer itself, not by a mailbox asked again at the end")
-		assert.Equal(t, 1, b.job(res.JobID).PassedSafe)
 		assert.Equal(t, 1, stages, "the moment between the control and the answer was seen")
+		// Asked once more and refused again, they are confirmed the second time by the mailbox asked again at the end.
+		b.untilJobFinished(res.JobID)
+		assert.Equal(t, 3, b.job(res.JobID).Rejected)
+		assert.Equal(t, 3, b.probe.askedFor("mmspecial1@outlook.com"), "the mailbox asked again at the end")
+		assert.Equal(t, 1, b.job(res.JobID).PassedSafe)
 	})
 	t.Run("distrusted", func(t *testing.T) {
 		b := specialBed(t)

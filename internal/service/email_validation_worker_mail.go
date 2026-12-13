@@ -89,6 +89,10 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 		until = result.RestUntil
 	}
 	d.ReasonCode, d.RetryAt = domain.EmailValidationReasonMSInvalidWaiting, &until
+	if row.ReasonCode == domain.EmailValidationReasonMSInvalidOnce {
+		// The second check of a person who was refused once says "invalid" again: the second round of the wait.
+		d.ReasonCode = domain.EmailValidationReasonMSInvalidWaitingAgain
+	}
 	return d, nil
 }
 
@@ -148,12 +152,30 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 	}
 }
 
-// decideConfirmed decides a row whose "invalid" answer a later good answer confirmed, without asking again: through
-// the whole trust guard as any "invalid" is - rejected as invalid, or whatever the guard says (the row waits, owed
-// a control check, held back by a listed IP or by the brake). Its check was the try it was asked with.
+// decideConfirmed decides a row whose "invalid" answer a later good answer confirmed, without asking again.
+//
+// Nobody is rejected on one refusal: a spell of refusals shorter than five checks can't be seen (it never makes five in a
+// row), so the FIRST time a good answer confirms a row it is not rejected but becomes a second check, due
+// EmailValidationMailAskAgainAfter later, with its tries kept and the fact remembered on the row (ms_invalid_once).
+// What the second check says is decided by probeRow: "invalid" again is the second round of the wait (mailInvalid:
+// ms_invalid_waiting_again), anything else decides the row on that answer and the memory is gone. The SECOND time a good
+// answer confirms it (ms_invalid_confirmed_again) it is rejected, through the whole trust guard as any "invalid" is - rejected
+// as invalid, or whatever the guard says (the row waits, owed a control check, held back by a listed IP or by the brake).
+// Its check was the try it was asked with.
+//
+// Why a row cannot go round for ever: the second round has no third. It ends in a reject when a good answer confirms it;
+// when none does it ends after 24 hours (releaseWaiting: one try used, the second time in doubt); any answer that is not
+// "invalid" decides the row; and every release forgets the memory but never the tries.
 func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 	at := w.now()
 	group := domain.EmailValidationGroupMicrosoft
+	if row.ReasonCode != domain.EmailValidationReasonMSInvalidConfirmedAgain {
+		retryAt := at.Add(domain.EmailValidationMailAskAgainAfter)
+		return domain.EmailValidationDecision{
+			State: domain.EmailValidationRowRetry, Attempts: row.Attempts, Doubts: row.Doubts, RetryAt: &retryAt,
+			ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail, ReasonCode: domain.EmailValidationReasonMSInvalidOnce,
+		}, nil
+	}
 	d := domain.EmailValidationDecision{
 		Stage: domain.EmailValidationStageProbe, Attempts: row.Attempts + 1, CheckedAt: at, Day: vc.day(at),
 		ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail, Doubts: row.Doubts,
