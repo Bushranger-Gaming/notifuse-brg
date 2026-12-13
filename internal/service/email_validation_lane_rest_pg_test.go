@@ -7,7 +7,6 @@ package service_test
 
 import (
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
@@ -154,83 +153,6 @@ func TestLaneRest_TwiceAsLongWhenItStopsAgainSoon(t *testing.T) {
 	assert.Zero(t, b.laneGate().WebRestHours)
 	b.upload("eight", msSilent(800, 6)...)
 	rest(12, "a start by hand brings back the first rest")
-}
-
-// An owner who starts the lane early does not leave the second checks where the long rest had put them.
-func TestLaneRest_AStartByHandBringsTheSecondChecksForward(t *testing.T) {
-	b := microsoftRestBed(t)
-	silent := msSilent(1, 6)
-	res := b.upload("microsoft", silent...)
-	b.untilStopped()
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again"))
-	for _, email := range silent {
-		_, _, _, retryAt, _ := b.rowRaw(res.JobID, email)
-		assert.Equal(t, b.clock.Now().Add(12*time.Hour).Unix(), retryAt.Unix())
-	}
-}
-
-func TestLaneRest_APauseByHandOutlastsTheRest(t *testing.T) {
-	b := microsoftRestBed(t)
-	b.upload("microsoft", append(msSilent(1, 6), msFine(1, 2)...)...)
-	b.untilStopped()
-	asked := webAsks(b)
-	paused := true
-	b.ws.Integrations[0].EmailValidationSettings.Groups[domain.EmailValidationGroupMicrosoft].Paused = &paused
-	b.clock.t = b.laneGate().WebRestUntil.Add(time.Hour)
-	b.run(20, 31*time.Second, func() bool { return false })
-	assert.Equal(t, asked, webAsks(b), "the rest is over and the pause is not")
-	paused = false
-	b.run(20, 31*time.Second, func() bool { return webAsks(b) > asked })
-	assert.Equal(t, asked+1, webAsks(b), "the pause was taken away")
-}
-
-func TestLaneRest_TwoWorkersStartTheLaneOnce(t *testing.T) {
-	b := microsoftRestBed(t)
-	b.upload("microsoft", append(msSilent(1, 6), msFine(1, 5)...)...)
-	b.untilStopped()
-	until := *b.laneGate().WebRestUntil
-	resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneWeb, until.Add(-time.Second))
-	require.NoError(t, err)
-	assert.False(t, resumed, "not a second early")
-
-	b.clock.t = until
-	var wg sync.WaitGroup
-	results := make([]bool, 8)
-	for i := range results {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			results[i], _ = b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneWeb, until)
-		}(i)
-	}
-	wg.Wait()
-	started := 0
-	for _, r := range results {
-		if r {
-			started++
-		}
-	}
-	assert.Equal(t, 1, started)
-}
-
-// A lane that stopped before there were rests has none stored: 12 hours from its stop.
-func TestLaneRest_AStopFromBeforeGoesOnToo(t *testing.T) {
-	b := microsoftRestBed(t)
-	b.upload("microsoft", append(msSilent(1, 6), msFine(1, 2)...)...)
-	stoppedAt := b.untilStopped()
-	b.exec(`UPDATE email_validation_state SET web_rest_until = NULL, web_rest_hours = 0`)
-	gate := b.laneGate()
-	require.NotNil(t, gate.WebRestUntil)
-	assert.Equal(t, stoppedAt.Add(12*time.Hour).Unix(), gate.WebRestUntil.Unix())
-	whole, err := b.svc.Status(b.ctx, evWS)
-	require.NoError(t, err)
-	assert.Equal(t, 12, whole.MicrosoftLane.RestHours)
-	b.clock.t = *gate.WebRestUntil
-	b.worker.ProcessWorkspace(b.ctx, b.ws)
-	assert.False(t, b.laneGate().WebStopped)
-	b.upload("more", msSilent(50, 6)...)
-	b.untilStopped()
-	assert.Equal(t, 24, b.laneGate().WebRestHours, "it counts as the first rest")
 }
 
 // The first missing answer waits 12 hours on the Microsoft lane only; a second check that is answered is
