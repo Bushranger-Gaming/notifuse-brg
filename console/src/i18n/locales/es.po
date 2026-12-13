@@ -1999,6 +1999,109 @@ msgstr "Queda {count} persona por importar."
 msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 msgstr "{0, plural, one {# persona ya está en el CRM.} other {# personas ya están en el CRM.}}"
 
+#: src/components/import_validation/job/WaitingProviders.tsx:27
+msgid "Microsoft, at its mail server"
+msgstr "Microsoft, en su servidor de correo"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft, comprobado de otra manera"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:28
+msgid "Microsoft, through its web page"
+msgstr "Microsoft, mediante su página web"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:89
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks at the mail server, which stopped.} other {{left} of the Microsoft people wait for the checks at the mail server, which stopped.}}"
+msgstr "{0, plural, one {{left} de las personas de Microsoft espera las comprobaciones en el servidor de correo, que se detuvieron.} other {{left} de las personas de Microsoft esperan las comprobaciones en el servidor de correo, que se detuvieron.}}"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:93
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks through the web page, which stopped.} other {{left} of the Microsoft people wait for the checks through the web page, which stopped.}}"
+msgstr "{0, plural, one {{left} de las personas de Microsoft espera las comprobaciones mediante la página web, que se detuvieron.} other {{left} de las personas de Microsoft esperan las comprobaciones mediante la página web, que se detuvieron.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:99
+msgid "They go on about {at}."
+msgstr "Continúan aprox. {at}."
+
+#: src/components/import_validation/CheckView.tsx:285
+msgid "Estimated finish, not counting the Microsoft checks through the web page {estimate}"
+msgstr "Finalización estimada sin las comprobaciones de Microsoft mediante la página web {estimate}"
+
+#: src/components/import_validation/CheckView.tsx:287
+msgid "Estimated finish, not counting the checks at Microsoft's mail server {estimate}"
+msgstr "Finalización estimada sin las comprobaciones en el servidor de correo de Microsoft {estimate}"
+
+#: src/components/import_validation/job/JobSummary.tsx:254
+msgid "Expected to finish by {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "Se prevé que termine el {at} ({timezone}), sin las comprobaciones de Microsoft mediante la página web."
+
+#: src/components/import_validation/job/JobSummary.tsx:256
+msgid "Expected to finish by {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "Se prevé que termine el {at} ({timezone}), sin las comprobaciones en el servidor de correo de Microsoft."
+
+#: src/components/import_validation/CheckView.tsx:273
+msgid "Next check, not counting the Microsoft checks through the web page {nextCheck}"
+msgstr "Próxima comprobación sin las comprobaciones de Microsoft mediante la página web {nextCheck}"
+
+#: src/components/import_validation/CheckView.tsx:275
+msgid "Next check, not counting the checks at Microsoft's mail server {nextCheck}"
+msgstr "Próxima comprobación sin las comprobaciones en el servidor de correo de Microsoft {nextCheck}"
+
+#: src/components/import_validation/job/microsoftLane.ts:85
+msgid "The Microsoft checks through the web page stopped themselves on {since} ({timezone})."
+msgstr "Las comprobaciones de Microsoft mediante la página web se detuvieron solas el {since} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts:88
+msgid "The Microsoft checks through the web page stopped themselves."
+msgstr "Las comprobaciones de Microsoft mediante la página web se detuvieron solas."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:223
+#: src/components/import_validation/ValidationStatusTab.tsx:141
+msgid "The Microsoft checks through the web page stopped"
+msgstr "Las comprobaciones de Microsoft mediante la página web se han detenido"
+
+#: src/components/import_validation/job/JobSummary.tsx:272
+msgid "The next check can start at {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "La próxima comprobación puede empezar el {at} ({timezone}), sin las comprobaciones de Microsoft mediante la página web."
+
+#: src/components/import_validation/job/JobSummary.tsx:274
+msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "La próxima comprobación puede empezar el {at} ({timezone}), sin las comprobaciones en el servidor de correo de Microsoft."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "Las comprobaciones en el servidor de correo de Microsoft continúan."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:269
+msgid "The other providers and the checks at Microsoft's mail server go on."
+msgstr "Los otros proveedores y las comprobaciones en el servidor de correo de Microsoft continúan."
+
+#: src/components/import_validation/job/microsoftLane.ts:80
+msgid "Too many Microsoft checks through the web page got no answer."
+msgstr "Demasiadas comprobaciones de Microsoft mediante la página web no recibieron respuesta."
+
+#: src/components/import_validation/job/microsoftLane.ts:76
+msgid "{silent} of the last {of} Microsoft checks through the web page got no answer."
+msgstr "{silent} de las últimas {of} comprobaciones de Microsoft mediante la página web no recibieron respuesta."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:245
+msgid "{waiting, plural, one {# person of this check is waiting for the Microsoft checks through the web page.} other {# people of this check are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# persona de esta comprobación espera las comprobaciones de Microsoft mediante la página web.} other {# personas de esta comprobación esperan las comprobaciones de Microsoft mediante la página web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:314
+msgid "{waiting, plural, one {# person of this check is waiting for them.} other {# people of this check are waiting for them.}}"
+msgstr "{waiting, plural, one {# persona de esta comprobación las espera.} other {# personas de esta comprobación las esperan.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "{waiting, plural, one {# person of this import is waiting for the Microsoft checks through the web page.} other {# people of this import are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# persona de esta importación espera las comprobaciones de Microsoft mediante la página web.} other {# personas de esta importación esperan las comprobaciones de Microsoft mediante la página web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:318
+msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
+msgstr "{waiting, plural, one {# persona de esta importación las espera.} other {# personas de esta importación las esperan.}}"
+
 #~ msgid "—"
 #~ msgstr ""
 
@@ -22806,3 +22909,102 @@ msgstr "Lista, entra con los demás"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Entran mezcladas con las personas comprobadas. Si no se puede comprobar a nadie del archivo, entran todas a la vez."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:115
+msgid "Advanced"
+msgstr "Avanzado"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:148
+msgid "All mail servers together get at most 4 checks a minute, Gmail included."
+msgstr "Todos los servidores de correo juntos hacen como máximo 4 comprobaciones por minuto, Gmail incluido."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
+msgstr "Cambie esto solo si Microsoft cambia su redacción. Vacío significa el texto estándar."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "Check hotmail.com addresses at their mail server"
+msgstr "Comprobar las direcciones hotmail.com en su servidor de correo"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:131
+msgid "Checks a minute by the mail server"
+msgstr "Comprobaciones por minuto en el servidor de correo"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:254
+#: src/components/integrations/MicrosoftMailServer.tsx:144
+msgid "Enter a whole number from 1 to 4"
+msgstr "Introduzca un número entero del 1 al 4"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:84
+msgid "How Microsoft is asked"
+msgstr "Cómo se pregunta a Microsoft"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:155
+msgid "Microsoft's special reply contains"
+msgstr "La respuesta especial de Microsoft contiene"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:78
+msgid "own text for the special reply"
+msgstr "texto propio para la respuesta especial"
+
+#: src/components/integrations/MicrosoftPace.tsx:91
+msgid "This pace is for the addresses that are still asked through the web page."
+msgstr "Este ritmo es para las direcciones que todavía se comprueban mediante la página web."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:76
+msgid "{0, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{0, plural, one {# comprobación por minuto} other {# comprobaciones por minuto}}"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:125
+msgid "<0/> checks a minute by the mail server"
+msgstr "<0/> comprobaciones por minuto en el servidor de correo"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:264
+msgid "Enter 10 to 200 characters, or leave it empty"
+msgstr "Introduce de 10 a 200 caracteres, o déjalo vacío"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:79
+msgid "Microsoft's special reply is not trusted any more"
+msgstr "La respuesta especial de Microsoft ya no es de fiar"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:82
+msgid "Since {since} ({timezone}) an invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Desde el {since} ({timezone}) una dirección inventada recibió la misma respuesta, así que ya no cuenta como \"este buzón existe\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:83
+msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Una dirección inventada recibió la misma respuesta, así que ya no cuenta como \"este buzón existe\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:103
+msgid "The checks at Microsoft's mail server stopped"
+msgstr "Las comprobaciones en el servidor de correo de Microsoft se detuvieron"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:106
+msgid "They stopped themselves on {since} ({timezone}), because Microsoft gave no usable answers."
+msgstr "Se detuvieron solas el {since} ({timezone}), porque Microsoft no dio respuestas utilizables."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:107
+msgid "They stopped themselves, because Microsoft gave no usable answers."
+msgstr "Se detuvieron solas, porque Microsoft no dio respuestas utilizables."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:109
+msgid "They go on by themselves on {time} ({timezone})."
+msgstr "Siguen solas el {time} ({timezone})."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:216
+msgid "Check all other Microsoft addresses at their mail server"
+msgstr "Comprobar todas las demás direcciones de Microsoft en su servidor de correo"
+
+#. placeholder {checksPerMinute}: the checks a minute both switches share, as typed while it is a whole number from 1 to 4, else the number that applies
+#: src/components/integrations/MicrosoftMailServer.tsx:209
+msgid "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Activado: hasta {checksPerMinute, plural, one {# persona por minuto se comprueba} other {# personas por minuto se comprueban}}, para ambos interruptores juntos. Desactivado: se comprueban mediante la página web de Microsoft, más despacio."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:217
+msgid "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Activado: outlook.com, Live, MSN, hotmail.com.au y las demás se comprueban al mismo ritmo, y la respuesta especial de Microsoft cuenta como «este buzón existe». Desactivado: se comprueban mediante la página web de Microsoft, más despacio."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
+msgstr "Para volver a fiarse de ella, desactiva «Comprobar todas las demás direcciones de Microsoft en su servidor de correo» y guarda, luego actívalo de nuevo y guarda."

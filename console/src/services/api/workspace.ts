@@ -165,11 +165,18 @@ export interface EmailProvider {
   senders: Sender[]
   rate_limit_per_minute: number
   /**
-   * Which mail platform the integration sends through, one known word ("postal"), so that the
+   * Which mail platform the integration sends through, one known word ("postal", "unione" or "maileroo"), so that the
    * sending rule bounce_stop_skip_platforms can leave its mail out of the 5% stop. The form does not know this field: a save
    * that leaves it out keeps the stored one on the server, and "" clears it.
    */
   platform?: string
+  /**
+   * "" (the default: the platform's own tracking is as the account is set) or "off" (every email carries the platform's
+   * header that switches its link and open tracking off). "off" needs an SMTP integration whose platform is "unione" or
+   * "maileroo". The form does not know this field: a save that leaves it out keeps the stored one on the server, and ""
+   * clears it.
+   */
+  provider_tracking?: string
   throttle?: ThrottleSettings
   destination_slowdowns?: DestinationSlowdown[]
 }
@@ -338,6 +345,24 @@ export interface EmailValidationGroupSettings {
 }
 
 /**
+ * Asking Microsoft by its mail server instead of its web page. Missing or empty means everything off, the text
+ * "belong to multiple regions" and 2 checks a minute. A save that leaves the object out keeps the stored one; the server
+ * refuses `others` without `special_answer_exists`.
+ */
+export interface MicrosoftMailServerSettings {
+  /** Ask hotmail.com by its mail server. */
+  hotmail?: boolean
+  /** Ask every other Microsoft address by its mail server. Needs special_answer_exists. */
+  others?: boolean
+  /** Read Microsoft's special reply as a yes: the mailbox exists. */
+  special_answer_exists?: boolean
+  /** The words of that special reply, at most 200 characters; empty means the standard text. */
+  special_answer_text?: string
+  /** Checks a minute by the mail server, 1 to 4 (all mail servers together get at most 4, Gmail included). */
+  checks_per_minute?: number
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -378,6 +403,8 @@ export interface EmailValidationSettings {
   web_stop_outlook_max?: number
   /** By provider group. */
   groups?: Record<string, EmailValidationGroupSettings>
+  /** How Microsoft is asked by its mail server. Sent whole, and only when something in it changed. */
+  microsoft_mail_server?: MicrosoftMailServerSettings
 }
 
 /**
