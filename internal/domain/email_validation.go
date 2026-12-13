@@ -61,10 +61,16 @@ type TestEmailValidationRequest struct {
 	EndpointURL        string `json:"endpoint_url,omitempty"`
 	AccessClientID     string `json:"access_client_id,omitempty"`
 	AccessClientSecret string `json:"access_client_secret,omitempty"`
+	// ServerID names the checker server the test is for (see EmailValidationServer); 0 or 1 is the first. A successful test of a server clears the
+	// fault that blocked it, as it always did for the first.
+	ServerID int `json:"server_id,omitempty"`
 }
 
 // Validate checks the request is usable.
 func (r *TestEmailValidationRequest) Validate() error {
+	if r.ServerID < 0 {
+		return fmt.Errorf("server_id must be a whole number from 1")
+	}
 	if strings.TrimSpace(r.WorkspaceID) == "" {
 		return fmt.Errorf("workspace_id is required")
 	}

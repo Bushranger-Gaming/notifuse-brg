@@ -456,3 +456,30 @@ func (w *EmailValidationWorker) holdDown(ctx context.Context, workspaceID string
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not hold its lease after its server was found down")
 	}
 }
+
+// othersAbleNow says, from the servers' rows alone, that a server other than self can ask right now (R6): in the settings, switched on, not blocked by
+// a fault, its address not on the block list for more than an hour, and its Microsoft lane not resting. The worker's view adds one thing to this (a server
+// that has only failures and no success on record, counted from when this process first saw it); a call that has no worker (a start by hand) does not.
+func (s *EmailValidationService) othersAbleNow(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings, self int) bool {
+	if settings == nil || settings.ServerCount() < 2 {
+		return false
+	}
+	facts, err := s.repo.ServerFacts(ctx, workspaceID)
+	if err != nil {
+		return false // the safe reading: nobody else is counted on, and the second checks are moved as they always were
+	}
+	now := s.now()
+	for _, f := range facts {
+		if f.Server == self || !settings.Enabled || !settings.ServerOn(f.Server) || f.Blocked || f.MailStopped {
+			continue
+		}
+		if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > emailValidationStrandedAfter {
+			continue
+		}
+		if f.LastErrorAt != nil && f.LastSuccessAt != nil && f.LastErrorAt.After(*f.LastSuccessAt) && now.Sub(*f.LastSuccessAt) > emailValidationStrandedAfter {
+			continue
+		}
+		return true
+	}
+	return false
+}

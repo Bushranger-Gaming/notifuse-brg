@@ -1476,3 +1476,31 @@ func TestServers_AnotherAddressIsAnotherSender(t *testing.T) {
 		})
 	}
 }
+
+// Test connection of a server of the list goes through that server's endpoint and token, in its own slot, and a good test clears the fault that blocked that
+// server and no other.
+func TestServers_TestConnectionOfOneServer(t *testing.T) {
+	b := newMultiBed(t, 3, defaultEvSettings())
+	for _, id := range []int{1, 2, 3} {
+		require.NoError(t, b.repo.ForServer(id).EnsureServer(b.ctx, evWS))
+	}
+	b.exec(`UPDATE email_validation_state SET blocked_reason = 'a fault', blocked_at = $1`, b.clock.Now())
+	result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1", ServerID: 2})
+	require.NoError(t, err)
+	require.True(t, result.Reachable, "%+v", result)
+	assert.Equal(t, 1, b.probes[2].count(), "asked through the endpoint of server 2")
+	assert.Zero(t, b.probes[1].count()+b.probes[3].count(), "and through no other")
+	assert.Empty(t, b.gateOf(2).BlockedReason, "the fault that blocked server 2 is cleared by its own good test")
+	assert.Equal(t, "a fault", b.gateOf(1).BlockedReason, "server 1's is not")
+	assert.Equal(t, "a fault", b.gateOf(3).BlockedReason, "nor server 3's")
+	assert.NotNil(t, b.gateOf(2).LastTest)
+	assert.Nil(t, b.gateOf(1).LastTest)
+	_, err = b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1", ServerID: 9})
+	require.ErrorContains(t, err, "there is no server 9")
+	// The first server, by default, as it always was.
+	result, err = b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+	require.NoError(t, err)
+	require.True(t, result.Reachable)
+	assert.Equal(t, 1, b.probes[1].count())
+	assert.Empty(t, b.gateOf(1).BlockedReason)
+}

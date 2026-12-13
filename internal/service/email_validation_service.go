@@ -241,6 +241,23 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 		settings = &copied
 		stored = settings
 	}
+	// A test of a server of the list is made through that server's endpoint and token, in its own slot of the gate, and its result is its own: the
+	// first server (the default) is as it always was.
+	repo := s.repo
+	if req.ServerID > domain.EmailValidationFirstServerID {
+		bound := stored.ForServer(req.ServerID)
+		if bound == nil {
+			return nil, domain.NewValidationError(fmt.Sprintf("there is no server %d", req.ServerID))
+		}
+		if req.IntegrationID != "" {
+			settings = bound
+		}
+		stored = bound
+		repo = s.repo.ForServer(req.ServerID)
+		if err := repo.EnsureServer(ctx, req.WorkspaceID); err != nil {
+			return nil, err
+		}
+	}
 	// The stored secret belongs to the stored endpoint address: when the typed endpoint's host,
 	// scheme or port differs and no secret was typed, nothing is sent anywhere - the caller is
 	// asked for the secret again instead.
@@ -282,7 +299,7 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	// The wait is wall time, whatever clock the pipeline runs on.
 	deadline := time.Now().Add(emailValidationTestWait)
 	for {
-		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
+		slot, err := repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
 			Now: s.now(), Lane: domain.EmailValidationLanePort25, LanePace: settings2.MailLanePerMinuteOf(),
 			// A person waits for this answer: a provider asked less than once a minute does not hold it.
 			Group: settings2.ControlPaceGroup(domain.EmailValidationGroupOf(s.testAddress, nil)), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
@@ -322,12 +339,12 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 			if statusErr.RetryAfter > 0 {
 				wait = statusErr.RetryAfter
 			}
-			if holdErr := s.repo.HoldProbeSlot(ctx, req.WorkspaceID, token, s.now().Add(wait), true); holdErr != nil {
-				_ = s.repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, true)
+			if holdErr := repo.HoldProbeSlot(ctx, req.WorkspaceID, token, s.now().Add(wait), true); holdErr != nil {
+				_ = repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, true)
 			}
 		} else {
 			// A call that never reached a mail server does not count against the day.
-			_ = s.repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, err != nil && !errors.Is(err, context.DeadlineExceeded))
+			_ = repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, err != nil && !errors.Is(err, context.DeadlineExceeded))
 		}
 	}
 	test := domain.EmailValidationLastTest{At: started}
@@ -347,7 +364,7 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 		// unreachable without waiting for the cache to expire.
 		s.noteReachability(req.WorkspaceID, settings, true, "")
 	}
-	if recordErr := s.repo.RecordTest(ctx, req.WorkspaceID, test); recordErr != nil {
+	if recordErr := repo.RecordTest(ctx, req.WorkspaceID, test); recordErr != nil {
 		s.logger.WithField("workspace_id", req.WorkspaceID).Warn("Failed to record the connection test")
 	}
 	return result, nil
@@ -1734,7 +1751,12 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 		if each == domain.EmailValidationLaneMicrosoftMail {
 			rests = settings.MailRestsOf()
 		}
-		err := s.repo.RestartLane(ctx, workspaceID, each, by, reason, s.now(), rests)
+		// With another server able to ask, a start by hand moves no second check (R6): the one that rested waits before asking them itself.
+		repo := s.repo
+		if settings != nil && settings.ServerCount() > 1 {
+			repo = s.repo.WithPeers(s.othersAbleNow(ctx, workspaceID, settings, domain.EmailValidationFirstServerID))
+		}
+		err := repo.RestartLane(ctx, workspaceID, each, by, reason, s.now(), rests)
 		if errors.Is(err, domain.ErrEmailValidationLaneNotStopped) {
 			continue // with no lane named, the ones that run are left as they are
 		}
