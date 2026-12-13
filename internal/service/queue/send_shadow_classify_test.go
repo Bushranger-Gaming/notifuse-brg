@@ -32,7 +32,7 @@ func newPutBackWorld(t *testing.T, world *tableWorld) *putBackWorld {
 		{integrationID: tableIntegration, senderDomain: "warm.example.com", group: domain.DestinationGroupOther},
 	}
 	facts := newShadowFacts(worker, world.workspace, reads, asked)
-	round := &roundShadow{s: worker.shadow, workspace: world.workspace, reads: reads, facts: facts}
+	round := &roundShadow{s: worker.shadow, workspace: world.workspace, reads: reads, start: facts}
 	return &putBackWorld{world: world, worker: worker, facts: facts.get(),
 		lane: &laneShadow{r: round, integration: &world.workspace.Integrations[0], facts: facts}}
 }

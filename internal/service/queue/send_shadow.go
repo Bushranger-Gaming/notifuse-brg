@@ -203,10 +203,6 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 	s.mu.Unlock()
 
 	round := &roundShadow{s: s, space: space, workspace: workspace, reads: reads}
-	func() {
-		defer s.recoverIn(workspace.ID, domain.SendMomentShadow, "round")
-		round.facts = newShadowFacts(w, workspace, reads, nil)
-	}()
 	space.mu.Lock()
 	space.round = round
 	space.mu.Unlock()

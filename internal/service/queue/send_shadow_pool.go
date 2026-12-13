@@ -19,7 +19,7 @@ func (s *sendShadow) Enabled(workspaceID string) bool {
 	}
 	space.mu.Lock()
 	defer space.mu.Unlock()
-	return space.round != nil && space.round.facts != nil
+	return space.round != nil
 }
 
 // PoolSenderAsked is one sender a pool asked about.
@@ -32,7 +32,7 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	space.mu.Lock()
 	round := space.round
 	space.mu.Unlock()
-	if round == nil || round.facts == nil {
+	if round == nil {
 		return
 	}
 

@@ -101,36 +101,58 @@ type roundShadow struct {
 	space     *shadowSpace
 	workspace *domain.Workspace
 	reads     roundReads
-	// facts are the workspace's own, with no lane asked, made from a copy taken at the start of the round: the fifth number reads them, and
-	// the integrations the round did not run a lane for are answered from them.
-	facts *shadowFacts
-	// poolFacts are made from a second copy, taken when the round's lanes are done: a pool that asks after the round, as a flow or a
-	// broadcast does between two rounds, asks the buckets as the round's own sends left them, with the round's own reads. Nil until the
-	// round is done, and then the pool asks the start's.
-	poolMu    sync.Mutex
+
+	// factsMu guards the two facts below, which are made when somebody first asks for them and not before: a round whose lanes make their own
+	// copy (processLane, pass) and that no pool asks about makes no other.
+	factsMu sync.Mutex
+	// start are the workspace's own facts, with no lane asked, made from a copy taken at the first use in the round: the integrations the round
+	// did not run a lane for are answered from them, and the fifth number reads them.
+	start *shadowFacts
+	// finished says the round's lanes are done. poolFacts are made from a copy taken at the first use of a pool after that: a pool that asks
+	// between two rounds, as a flow or a broadcast does, asks the buckets as the round's own sends left them, with the round's own reads; while
+	// the round runs it asks the start's.
+	finished  bool
 	poolFacts *shadowFacts
 }
 
-// finish is called when the round's lanes are done: it takes the second copy of the workspace's buckets for the pools.
+// startFacts is the facts of the start of the round, made once.
+func (r *roundShadow) startFacts() *shadowFacts {
+	r.factsMu.Lock()
+	defer r.factsMu.Unlock()
+	if r.start == nil {
+		r.start = newShadowFacts(r.s.w, r.workspace, r.reads, nil)
+	}
+	return r.start
+}
+
+// finish is called when the round's lanes are done.
 func (r *roundShadow) finish() {
 	if r == nil {
 		return
 	}
-	defer r.s.recoverIn(r.workspace.ID, domain.SendMomentShadow, "finish")
-	facts := newShadowFacts(r.s.w, r.workspace, r.reads, nil)
-	r.poolMu.Lock()
-	r.poolFacts = facts
-	r.poolMu.Unlock()
+	r.factsMu.Lock()
+	r.finished = true
+	r.factsMu.Unlock()
 }
 
 // forPool is the facts a pool asks: the buckets after the round's sends when the round is done, else the start's.
 func (r *roundShadow) forPool() *shadowFacts {
-	r.poolMu.Lock()
-	defer r.poolMu.Unlock()
-	if r.poolFacts != nil {
-		return r.poolFacts
+	r.factsMu.Lock()
+	done, made := r.finished, r.poolFacts
+	r.factsMu.Unlock()
+	if !done {
+		return r.startFacts()
 	}
-	return r.facts
+	if made != nil {
+		return made
+	}
+	facts := newShadowFacts(r.s.w, r.workspace, r.reads, nil)
+	r.factsMu.Lock()
+	defer r.factsMu.Unlock()
+	if r.poolFacts == nil {
+		r.poolFacts = facts
+	}
+	return r.poolFacts
 }
 
 // unreadable says the round's reads failed and no lane runs: every integration's emails are left out for one reason, which is
@@ -155,7 +177,7 @@ func (r *roundShadow) off(integration *domain.Integration) {
 }
 
 func (r *roundShadow) publishAllOut(integration *domain.Integration, rule string) {
-	rec := &laneRecord{at: r.s.w.clock(), facts: r.facts, allOut: rule}
+	rec := &laneRecord{at: r.s.w.clock(), facts: r.startFacts(), allOut: rule}
 	r.space.mu.Lock()
 	r.space.lanes[integration.ID] = rec
 	r.space.mu.Unlock()
@@ -318,7 +340,7 @@ func (l *laneShadow) publish() {
 	l.published = true
 	if l.rec.facts == nil && !l.rec.notAsked {
 		// No row was reached, so no copy was made: what the lane left out is still an answer, and is asked of the round's own facts.
-		l.rec.facts = l.r.facts
+		l.rec.facts = l.r.startFacts()
 	}
 	l.r.space.mu.Lock()
 	l.r.space.lanes[l.integration.ID] = l.rec

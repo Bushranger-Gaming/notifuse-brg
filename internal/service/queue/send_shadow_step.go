@@ -313,24 +313,25 @@ func (s *sendShadow) sampleOneClock(space *shadowSpace, workspaceID string, now 
 	space.mu.Lock()
 	round := space.round
 	space.mu.Unlock()
-	if round == nil || round.facts == nil {
+	if round == nil {
 		return
 	}
 	hour := hourOf(now)
-	b := round.facts.builder
 	names := make([]string, 0, len(round.reads.caps))
+	space.mu.Lock()
 	for name := range round.reads.caps {
-		names = append(names, name)
+		if !space.oneClock[name].Equal(hour) {
+			names = append(names, name)
+		}
+	}
+	space.mu.Unlock()
+	if len(names) == 0 {
+		return
 	}
 	sort.Strings(names)
+	facts := round.startFacts()
 	for _, name := range names {
-		space.mu.Lock()
-		done := space.oneClock[name].Equal(hour)
-		space.mu.Unlock()
-		if done {
-			continue
-		}
-		clock, ok := round.facts.oneClockOf(name)
+		clock, ok := facts.oneClockOf(name)
 		if !ok {
 			continue
 		}
@@ -338,13 +339,13 @@ func (s *sendShadow) sampleOneClock(space *shadowSpace, workspaceID string, now 
 		space.oneClock[name] = hour
 		space.mu.Unlock()
 		more, fewer := clock.difference()
-		facts, _ := json.Marshal(map[string]interface{}{"limit": clock.limit, "sent_24_hours": clock.in24h, "sent_since_reset": clock.sinceReset,
-			"pace_per_hour": clock.perHour, "reset_utc": b.workspace.Settings.EffectiveSendingRules().SendingDayResetUTC})
+		numbers, _ := json.Marshal(map[string]interface{}{"limit": clock.limit, "sent_24_hours": clock.in24h, "sent_since_reset": clock.sinceReset,
+			"pace_per_hour": clock.perHour, "reset_utc": round.workspace.Settings.EffectiveSendingRules().SendingDayResetUTC})
 		if more > 0 {
-			space.recordN(hour, domain.SendMomentOneClock, name, "more", domain.SendDiffOneClock, int64(more), "", facts, now)
+			space.recordN(hour, domain.SendMomentOneClock, name, "more", domain.SendDiffOneClock, int64(more), "", numbers, now)
 		}
 		if fewer > 0 {
-			space.recordN(hour, domain.SendMomentOneClock, name, "fewer", domain.SendDiffOneClock, int64(fewer), "", facts, now)
+			space.recordN(hour, domain.SendMomentOneClock, name, "fewer", domain.SendDiffOneClock, int64(fewer), "", numbers, now)
 		}
 	}
 }

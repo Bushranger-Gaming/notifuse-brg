@@ -39,9 +39,13 @@ func (s *shadowPG) waitingEmails(n int) {
 }
 
 // noGroups is the comparison's store that reads no groups: what the round alone costs, with the minute's step doing nothing.
-type noGroups struct{ *repository.SendDecisionRepository }
+type noGroups struct {
+	*repository.SendDecisionRepository
+}
 
-func (noGroups) WaitingGroups(context.Context, string) ([]domain.WaitingGroup, error) { return nil, nil }
+func (noGroups) WaitingGroups(context.Context, string) ([]domain.WaitingGroup, error) {
+	return nil, nil
+}
 
 func medianOf(values []time.Duration) time.Duration {
 	sorted := append([]time.Duration(nil), values...)
@@ -99,23 +103,21 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 				s.worker.RunRound(s.workspace)
 				return time.Since(began)
 			}
-			const second, minute = 5 * time.Second, 2 * time.Minute
+			const second, minute, cycles = 5 * time.Second, 2 * time.Minute, 8
 			// Rounds that count for nothing: the caches, the connections, the first copies, and the comparison's first step.
 			round(false, minute)
 			round(false, second)
 			round(true, minute)
+			round(true, second)
 			sentBefore := len(s.sent)
+			// Cycles of four rounds, so that what drifts (the database's caches, the queue that gets shorter) is spread over all three kinds: two rounds with
+			// the rule off; then the rule goes on and the comparison starts, which has its minute's step due at once, beside that round; and the round after
+			// it, five seconds on, which has none (the step is not due) and is the round alone.
 			var off, noStep, withStep []time.Duration
-			for i := 0; i < 5; i++ {
-				off = append(off, round(false, second))
-			}
-			round(true, minute) // the rule goes on: the comparison starts, with its first step
-			s.worker.ShadowWait()
-			for i := 0; i < 5; i++ {
-				noStep = append(noStep, round(true, second)) // the step is not due: the round alone
-			}
-			for i := 0; i < 5; i++ {
-				withStep = append(withStep, round(true, minute)) // the step is due at the start of every round and runs beside it
+			for i := 0; i < cycles; i++ {
+				off = append(off, round(false, second), round(false, second))
+				withStep = append(withStep, round(true, minute))
+				noStep = append(noStep, round(true, second))
 			}
 			s.worker.ShadowWait()
 			sent := len(s.sent) - sentBefore
@@ -125,8 +127,8 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 			// In production the step is due once a minute and a round is a second: one round in sixty has the step beside it.
 			mixed := (59*float64(meanOf(noStep)) + float64(meanOf(withStep))) / 60
 			production := (mixed - float64(meanOf(off))) / float64(meanOf(off)) * 100
-			line := fmt.Sprintf("%6d waiting of %d bytes, five rounds each: off %v (median %v); comparison on, the round alone %v (median %v) %+.2f%%; with the minute's step beside it %v (median %v) %+.2f%%; one round in sixty has the step: %+.2f%% of a round; %d emails sent in the rounds",
-				waiting, size, meanOf(off).Round(time.Millisecond), medianOf(off).Round(time.Millisecond), meanOf(noStep).Round(time.Millisecond), medianOf(noStep).Round(time.Millisecond), pct(noStep),
+			line := fmt.Sprintf("%6d waiting of %d bytes, %d rounds of the rule off and %d of each way on: off %v (median %v); comparison on, the round alone %v (median %v) %+.2f%%; with the minute's step beside it %v (median %v) %+.2f%%; one round in sixty has the step: %+.2f%% of a round; %d emails sent in the rounds",
+				waiting, size, len(off), cycles, meanOf(off).Round(time.Millisecond), medianOf(off).Round(time.Millisecond), meanOf(noStep).Round(time.Millisecond), medianOf(noStep).Round(time.Millisecond), pct(noStep),
 				meanOf(withStep).Round(time.Millisecond), medianOf(withStep).Round(time.Millisecond), pct(withStep), production, sent)
 			t.Log(line)
 			t.Logf("off rounds %v", off)
