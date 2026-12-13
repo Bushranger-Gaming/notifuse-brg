@@ -100,15 +100,13 @@ func TestWorkspaceUpdate_KeepsTheStoredMarketingPause_OnPostgres(t *testing.T) {
 				pause, _ := rules["marketing_pause"].(map[string]any)
 				return pause["on"]
 			}
-			stale, err := f.repo.GetByID(ctx, f.id)
-			require.NoError(t, err)
-			stale.Settings.SecretKey = "a-made-up-key"
+			stale := &domain.Workspace{ID: f.id, Name: "Acme", Settings: domain.WorkspaceSettings{Timezone: "UTC", SendingRules: rules, SecretKey: "a-made-up-key"}}
 			require.NoError(t, f.repo.Update(ctx, stale))
 			assert.Nil(t, pausedOf(), "a save makes no pause of its own")
 
 			_, _, err = f.repo.SetMarketingPause(ctx, f.id, domain.MarketingPause{On: true, By: "tony"})
 			require.NoError(t, err)
-			stale.Name = "Renamed"
+			stale.Name, stale.Settings.SecretKey = "Renamed", "a-made-up-key"
 			require.NoError(t, f.repo.Update(ctx, stale))
 			assert.Equal(t, true, pausedOf(), "still paused")
 			assert.Equal(t, "Renamed", f.read(t).Name)
