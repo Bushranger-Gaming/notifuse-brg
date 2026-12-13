@@ -96,7 +96,7 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 		assert.Equal(t, 12, gate.Mail.RestHours)
 		assert.True(t, b.hotmailGate().Rested, "the lane rested for this control")
 		assert.False(t, b.hotmailGate().Unreliable(b.mailSettings(), b.clock.Now()), "nothing is read for what it is worth before the rest")
-		assert.Len(t, hotmailControls(b), 3, "CHANGED: three taken, not two")
+		assert.Len(t, hotmailControls(b), 3, "three taken")
 		assert.Equal(t, 1, b.mailStops())
 		for _, email := range hotmail {
 			d := b.detail(res.JobID, email)
@@ -175,7 +175,7 @@ func TestMailHotmailAcceptsAll_HonestAgainAfterTheFirstRestEverybodyPassesAsSafe
 		assert.False(t, gate.Rested, "a good control forgets the rest: the next time it goes bad one rest comes first again")
 		assert.Nil(t, gate.UnreliableAt)
 		assert.Equal(t, 1, b.mailStops())
-		assert.Len(t, hotmailControls(b), 4, "CHANGED: three that were taken, one that was refused")
+		assert.Len(t, hotmailControls(b), 4, "three that were taken, one that was refused")
 		assert.Equal(t, 4, b.job(res.JobID).PassedSafe)
 	})
 }
@@ -360,7 +360,7 @@ func outlookBed(t *testing.T) *evBed { return specialBed(t) }
 // before), and after the rest the same number of them do not stop it again: the special answer is read as an unknown like any other, so
 // the person's try is used and the group's unknown policy ends it. The control's answers are not counted in the stop windows then.
 func TestMailControlFails_RiskyForEverRestsOnceAndTheSpecialAnswerIsReadAsUnknown(t *testing.T) {
-	// CHANGED: "safe" for ever is the same as "risky" for ever (it used to distrust the special answer for good).
+	// "safe" for ever is the same as "risky" for ever.
 	for _, answer := range []string{"risky", "safe"} {
 		t.Run(answer, func(t *testing.T) { riskyForEver(t, answer) })
 	}

@@ -226,7 +226,7 @@ func TestHotmailControl_OneSafeThenARefusedControlDoesNotStopTheLane(t *testing.
 }
 
 // Two made-up addresses in a row that were taken, then a refused one: no stop (single accepted ones happen: 1 of 5 asked live on
-// 13 December, 1 of 34 before). CHANGED: two in a row used to stop the lane.
+// 13 December, 1 of 34 before).
 func TestHotmailControl_TwoNotRefusedInARowThenARefusedOneDoNotStopTheLane(t *testing.T) {
 	for name, seq := range map[string][]string{"safe, safe, refused": {"safe", "safe", "refused"}, "risky, safe, refused": {"risky", "safe", "refused"}} {
 		t.Run(name, func(t *testing.T) {
@@ -254,7 +254,6 @@ func TestHotmailControl_TwoNotRefusedInARowThenARefusedOneDoNotStopTheLane(t *te
 }
 
 // A "risky" control is not refused either: three in a row stop the lane (a risky and a safe count alike).
-// CHANGED: it said two in a row (TwoNotRefusedInARowStopTheLaneWhateverTheirWords).
 func TestHotmailControl_ThreeNotRefusedInARowStopTheLaneWhateverTheirWords(t *testing.T) {
 	for name, seq := range map[string][]string{"safe, risky, safe": {"safe", "risky", "safe"}, "risky, risky, risky": {"risky", "risky", "risky"}, "risky, safe, safe": {"risky", "safe", "safe"}} {
 		t.Run(name, func(t *testing.T) {

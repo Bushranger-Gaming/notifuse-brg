@@ -391,9 +391,8 @@ func askedWithoutCanary(b *evBed, from int) []string {
 }
 
 // 5. What the made-up address may say. "Invalid" from a mailbox that was really asked is good (TestMailSpecial_WhatMakesTheControlGood...).
-// CHANGED (it said a single "safe" distrusts the special answer until an owner switches it off and on): a single "safe" for a mailbox
-// nobody has happens (1 of 79 measured), so "safe" is read as "risky" is: it proves nothing, nothing is distrusted. One "safe", then a
-// refused one: the special answer is read, as it would have been with no "safe" before.
+// A single "safe" for a mailbox nobody has happens (1 of 79 measured), so "safe" is read as "risky" is: it proves nothing, nothing is
+// distrusted. One "safe", then a refused one: the special answer is read, as it would have been with no "safe" before.
 func TestMailControl_OneSafeAnswerForTheMadeUpAddressThenARefusedOneDistrustsNothing(t *testing.T) {
 	b := specialBed(t)
 	b.probe.mu.Lock()
@@ -548,8 +547,12 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 func TestMailSwitchedOff_IsLikePaused(t *testing.T) {
 	ways := map[string]struct{ off, on func(b *evBed) }{
 		"Microsoft's method is off": {
-			off: func(b *evBed) { b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodOff },
-			on:  func(b *evBed) { b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodBrowser },
+			off: func(b *evBed) {
+				b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodOff
+			},
+			on: func(b *evBed) {
+				b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodBrowser
+			},
 		},
 		"the mail-server way is not in use": {
 			off: func(b *evBed) { b.setMail(false, false, 4) },
