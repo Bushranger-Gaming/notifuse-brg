@@ -931,10 +931,38 @@ describe('The checks a minute in all', () => {
     await typeNumber(user, LANE, '9')
     await user.tab()
     expect(laneField()).toHaveDisplayValue('4')
+    // Emptied and sent with Enter before the field was left: nothing has put a number back yet.
     await user.clear(laneField())
-    await user.click(saveButton())
+    await user.keyboard('{Enter}')
     expect(await screen.findByText('Please enter a number')).toBeInTheDocument()
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the stored number when emptied and left, and to 4 for a new integration', async () => {
+    const { user, save } = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
+    await user.clear(laneField())
+    expect(laneField()).toHaveDisplayValue('')
+    await user.tab()
+    expect(laneField()).toHaveDisplayValue('2')
+    // Nothing changed: the save carries no number.
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedLane(save)).toBeUndefined()
+    cleanup()
+
+    for (const bad of [undefined, 0, 60]) {
+      const other = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: bad }) })
+      await other.user.clear(laneField())
+      await other.user.tab()
+      expect(laneField()).toHaveDisplayValue('4')
+      cleanup()
+    }
+    // A new integration has no stored number.
+    const fresh = renderForm({})
+    await waitFor(() => expect(screen.getByLabelText('Integration Name')).toHaveValue('Email validation'))
+    await fresh.user.clear(laneField())
+    await fresh.user.tab()
+    expect(laneField()).toHaveDisplayValue('4')
   })
 
   it('is disabled for a member, and a save sends nothing', async () => {
@@ -967,14 +995,24 @@ describe('The checks a minute in all: what the line under Advanced says', () => 
     await typeNumber(user, LANE, '1')
     expect(part()).toHaveTextContent(LINE('1 check a minute'))
     await user.clear(laneField())
-    expect(part()).toHaveTextContent(LINE('4 checks a minute'))
-    expect(part()).not.toHaveTextContent('at most 4 checks a minute, Gmail included.Gmail')
+    expect(part()).toHaveTextContent(LINE('2 checks a minute'))
+    expect(part()).not.toHaveTextContent('at most 2 checks a minute, Gmail included.Gmail')
   })
 
-  it('says the default while the typed number is wrong', async () => {
+  it('says the number in force while the field is empty: the stored one, and 4 when there is none', async () => {
+    const { user } = await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 3 }) })
+    await user.clear(laneField())
+    expect(part()).toHaveTextContent(LINE('3 checks a minute'))
+    cleanup()
+    const fresh = await openAdvanced({ integration: stored() })
+    await fresh.user.clear(laneField())
+    expect(part()).toHaveTextContent(LINE('4 checks a minute'))
+  })
+
+  it('says the stored number while the typed number is wrong', async () => {
     const { user } = await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
     await typeNumber(user, LANE, '9')
-    expect(part()).toHaveTextContent(LINE('4 checks a minute'))
+    expect(part()).toHaveTextContent(LINE('2 checks a minute'))
   })
 })
 

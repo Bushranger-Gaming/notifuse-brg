@@ -543,11 +543,6 @@ msgstr "OK · {duration}"
 msgid "Other ({0})"
 msgstr "Altri ({0})"
 
-#: src/components/settings/EmailValidationTable.tsx:154
-#: src/components/settings/EmailValidationTable.tsx:412
-msgid "Pace / min"
-msgstr "Ritmo / min"
-
 #: src/components/settings/EmailSendingTable.tsx:885
 msgid "per destination"
 msgstr "per destinazione"
@@ -22904,6 +22899,11 @@ msgstr "Tutti i provider insieme, Gmail compreso. La pagina web di Microsoft ha 
 #: src/components/integrations/EmailValidationIntegration.tsx:588
 msgid "Checks a minute in all"
 msgstr "Controlli al minuto in totale"
+
+#: src/components/settings/EmailValidationTable.tsx:167
+#: src/components/settings/EmailValidationTable.tsx:428
+msgid "Checks / min"
+msgstr "Controlli / min"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:451
 msgid "Checks between two tests with an invented address"

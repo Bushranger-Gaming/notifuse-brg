@@ -320,6 +320,15 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   const settleMailServerNumber = (field: NumberField) =>
     setMailServer((current) => ({ ...current, [field]: settleNumber(current[field], readMailServer(storedMailServer)[field]) }))
 
+  // An emptied field of the checks a minute in all goes back to the number the stored one reads as (4 for a new
+  // integration) when it is left, like the numbers of the mail server part.
+  const settleLane = () => {
+    const typed: unknown = form.getFieldValue('mail_lane_per_minute')
+    if (typed === null || typed === undefined || typed === '') {
+      form.setFieldValue('mail_lane_per_minute', readLane(integration?.email_validation_settings?.mail_lane_per_minute))
+    }
+  }
+
   // The providers the question names: Off newly chosen, and somebody waits or how many is not known.
   const named = newlyOff(storedChoices, choices).filter((provider) => waitingAt(waiting, provider) !== 0)
 
@@ -569,7 +578,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
           onChange: (patch) => setMailServer((current) => ({ ...current, ...patch })),
           onSettle: settleMailServerNumber,
           fallbackChecks: readMailServer(storedMailServer).checksPerMinute,
-          laneChecks: laneShown(mailLaneTyped),
+          laneChecks: laneShown(mailLaneTyped, readLane(integration?.email_validation_settings?.mail_lane_per_minute)),
           stored: storedMailServer,
           refusal: mailServerRefusal
         }}
@@ -599,7 +608,13 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
           }
         ]}
       >
-        <InputNumber min={MIN_MAIL_LANE_PER_MINUTE} max={MAX_MAIL_LANE_PER_MINUTE} precision={0} style={{ width: 160 }} />
+        <InputNumber
+          min={MIN_MAIL_LANE_PER_MINUTE}
+          max={MAX_MAIL_LANE_PER_MINUTE}
+          precision={0}
+          style={{ width: 160 }}
+          onBlur={settleLane}
+        />
       </Form.Item>
 
       <Form.Item

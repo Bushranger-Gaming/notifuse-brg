@@ -543,11 +543,6 @@ msgstr "OK · {duration}"
 msgid "Other ({0})"
 msgstr "Otros ({0})"
 
-#: src/components/settings/EmailValidationTable.tsx:154
-#: src/components/settings/EmailValidationTable.tsx:412
-msgid "Pace / min"
-msgstr "Ritmo / min"
-
 #: src/components/settings/EmailSendingTable.tsx:885
 msgid "per destination"
 msgstr "por destino"
@@ -22904,6 +22899,11 @@ msgstr "Todos los proveedores juntos, Gmail incluido. La página web de Microsof
 #: src/components/integrations/EmailValidationIntegration.tsx:588
 msgid "Checks a minute in all"
 msgstr "Comprobaciones por minuto en total"
+
+#: src/components/settings/EmailValidationTable.tsx:167
+#: src/components/settings/EmailValidationTable.tsx:428
+msgid "Checks / min"
+msgstr "Comprobaciones / min"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:451
 msgid "Checks between two tests with an invented address"

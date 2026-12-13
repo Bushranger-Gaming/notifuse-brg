@@ -473,6 +473,9 @@ describe('the checks a minute in all', () => {
   it('shows the default in the texts while the field is empty or wrong', () => {
     expect(laneShown(2)).toBe(2)
     for (const bad of [null, undefined, 0, 9, 1.5]) expect(laneShown(bad)).toBe(4)
+    // With the stored number as the fallback, it is the one in force that is said.
+    expect(laneShown(3, 2)).toBe(3)
+    for (const bad of [null, undefined, 0, 9, 1.5]) expect(laneShown(bad, 2)).toBe(2)
   })
 
   it('is sent only when it differs from what the stored one reads as', () => {

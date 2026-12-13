@@ -274,9 +274,12 @@ export const laneInRange = (value: number | null | undefined): value is number =
 export const readLane = (stored: number | undefined): number =>
   laneInRange(stored) ? stored : DEFAULT_MAIL_LANE_PER_MINUTE
 
-/** The number the texts say for the checks a minute in all: the field while it holds a whole number from 1 to 4, else 4. */
-export const laneShown = (typed: number | null | undefined): number =>
-  laneInRange(typed) ? typed : DEFAULT_MAIL_LANE_PER_MINUTE
+/**
+ * The number the texts say for the checks a minute in all: the field while it holds a whole number from 1 to 4, else the
+ * fallback, which is the number in force (what the stored one reads as, 4 for a new integration).
+ */
+export const laneShown = (typed: number | null | undefined, fallback: number = DEFAULT_MAIL_LANE_PER_MINUTE): number =>
+  laneInRange(typed) ? typed : fallback
 
 /**
  * What a save puts in `mail_lane_per_minute`: the number in the field, and only when it differs from what the stored one
