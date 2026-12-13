@@ -8443,6 +8443,9 @@
                     "special_answer": {
                       "$ref": "#/components/schemas/EmailValidationSpecialAnswer"
                     },
+                    "hotmail_answer": {
+                      "$ref": "#/components/schemas/EmailValidationHotmailAnswer"
+                    },
                     "brakes": {
                       "$ref": "#/components/schemas/EmailValidationBrakes"
                     },
@@ -8705,6 +8708,9 @@
                         },
                         "special_answer": {
                           "$ref": "#/components/schemas/EmailValidationSpecialAnswer"
+                        },
+                        "hotmail_answer": {
+                          "$ref": "#/components/schemas/EmailValidationHotmailAnswer"
                         },
                         "brakes": {
                           "$ref": "#/components/schemas/EmailValidationBrakes"
@@ -18287,17 +18293,40 @@
             "type": "string",
             "enum": [
               "ok",
-              "distrusted"
+              "distrusted",
+              "unconfirmed"
+            ],
+            "description": "unconfirmed: the made-up control did not get good again after the lane rested for it (the same number of silent or \"risky\" answers again), so the special answer is read as an unknown, as when `special_answer_exists` is off, for as long as a good control would be fresh (50 checks of the lane or 12 hours); a good control, a pause or a start by hand ends it"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the made-up control last said so; for unconfirmed, when the answer began to be read as an unknown"
+          },
+          "text": {
+            "type": "string",
+            "description": "Why it is distrusted or unconfirmed (the made-up control got the special answer, got a safe answer because Microsoft accepts every address, or stayed bad after the lane rested for it) and what an owner does about it; absent while it is trusted"
+          }
+        }
+      },
+      "EmailValidationHotmailAnswer": {
+        "type": "object",
+        "description": "How a \"safe\" at hotmail.com, hotmail.fr or hotmail.nl is read when its made-up control, a made-up address at hotmail.com, stays bad: the lane rested once because two in a row were taken, and two in a row were taken again after the rest without a refused one in between. The lane is not stopped again; for as long as a good control would be fresh (50 checks of the lane or 12 hours) such a \"safe\" is decided as at any server that accepts every address (passed as risky, reason `accepts_all`), confirms nobody's refusal, starts no count over and proves nothing. Then the control is asked again at the next answer that needs it: refused ends it at once, taken again renews it. A pause and a start by hand end it. Absent while it does not hold.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unconfirmed"
             ]
           },
           "since": {
             "type": "string",
             "format": "date-time",
-            "description": "When the made-up control last said so"
+            "description": "When these answers began to be read so"
           },
           "text": {
             "type": "string",
-            "description": "Why it is distrusted (the made-up control got the special answer, or got a safe answer because Microsoft accepts every address) and what an owner does about it; absent while it is trusted"
+            "description": "Why, and what it means for the people at the three domains"
           }
         }
       },
