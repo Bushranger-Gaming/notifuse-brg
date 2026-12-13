@@ -16731,7 +16731,11 @@
               },
               "tomorrows_cap_if_clean": {
                 "type": "integer",
-                "description": "The limit tomorrow would have if today is judged clean and used: the day's limit grown by the next day's step. The same as today's while the warm-up is off."
+                "description": "The limit tomorrow would have if today is judged clean and used: the day's limit grown by the next day's step. The same as today's while the warm-up is off, and while it is held by hand (`warmup_hold`)."
+              },
+              "tomorrows_cap_without_hold": {
+                "type": "integer",
+                "description": "Only while the warm-up is held by hand (`warmup_hold`): the limit a clean, used day would have brought without the hold."
               },
               "tomorrows_cap_if_bad": {
                 "type": "integer",

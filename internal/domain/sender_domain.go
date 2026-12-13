@@ -396,6 +396,9 @@ type SenderDomainView struct {
 	TodaysCap           int `json:"todays_cap"`
 	TomorrowsCapIfClean int `json:"tomorrows_cap_if_clean"`
 	TomorrowsCapIfBad   int `json:"tomorrows_cap_if_bad"`
+	// TomorrowsCapWithoutHold is answered only while somebody holds the warm-up (warmup_hold):
+	// TomorrowsCapIfClean is today's limit then, and this is what it would have grown to.
+	TomorrowsCapWithoutHold *int `json:"tomorrows_cap_without_hold,omitempty"`
 	// NextGrowthPct is the growth, in percent, the next day's step of the scale adds; it is
 	// answered while the warm-up is on.
 	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`

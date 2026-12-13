@@ -1034,8 +1034,19 @@ msgid "Growth of step {position}"
 msgstr "Creixement del pas {position}"
 
 #: src/components/settings/WarmupPanel.tsx:236
-msgid "Held by hand: the limit does not move."
-msgstr "Retingut manualment: el límit no es mou."
+msgid "Held by hand: the limit does not grow until the hold is taken off."
+msgstr "Retingut manualment: el límit no creix fins que es tregui la retenció."
+
+#. placeholder {0}: note.limit.toLocaleString()
+#. placeholder {1}: note.grown.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
+msgstr "Demà: es queda en {0}, perquè l'escalfament està retingut manualment. Sense la retenció creixeria fins a {1} si avui va bé."
+
+#. placeholder {0}: note.bad.toLocaleString()
+#: src/components/settings/WarmupPanel.tsx
+msgid "After a bad day: {0}."
+msgstr "Després d'un mal dia: {0}."
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"

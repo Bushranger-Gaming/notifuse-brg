@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/mail"
 	"strings"
 	"unicode/utf8"
 
@@ -160,18 +161,38 @@ type EmailSender struct {
 	ReplyTo *string `json:"reply_to,omitempty"`
 }
 
-// ReplyToOf is the Reply-To of a flow's or a broadcast's email from fromAddress: the address the sender
-// has of its own, else the template's.
-func (e *EmailProvider) ReplyToOf(fromAddress, templateReplyTo string) string {
+// ReplyToOf is the Reply-To of a flow's or a broadcast's email from fromAddress, queued for the sender
+// senderID: the address that sender has of its own, else the template's. Without that sender (an id from
+// before a change of the integration) the first sender with the address answers.
+func (e *EmailProvider) ReplyToOf(senderID, fromAddress, templateReplyTo string) string {
 	if e == nil {
 		return templateReplyTo
 	}
+	var found *EmailSender
 	for i := range e.Senders {
-		if sender := &e.Senders[i]; sender.ReplyTo != nil && *sender.ReplyTo != "" && strings.EqualFold(sender.Email, fromAddress) {
-			return *sender.ReplyTo
+		sender := &e.Senders[i]
+		if !strings.EqualFold(sender.Email, fromAddress) {
+			continue
+		}
+		if found == nil || (senderID != "" && sender.ID == senderID) {
+			found = sender
 		}
 	}
+	if found != nil && found.ReplyTo != nil && *found.ReplyTo != "" {
+		return *found.ReplyTo
+	}
 	return templateReplyTo
+}
+
+// validReplyTo says whether an address can stand in a Reply-To header of every provider: one plain
+// ASCII address, as the mail library reads it when the email is sent. One that was accepted here and
+// refused there would fail every email of the sender.
+func validReplyTo(address string) bool {
+	if !govalidator.IsEmail(address) || !govalidator.IsPrintableASCII(address) {
+		return false
+	}
+	parsed, err := mail.ParseAddress(address)
+	return err == nil && parsed.Name == "" && parsed.Address == address
 }
 
 // KeepSenderReplyTo gives every sender whose reply_to a save left out the one it has in the stored
@@ -179,7 +200,9 @@ func (e *EmailProvider) ReplyToOf(fromAddress, templateReplyTo string) string {
 func (e *EmailProvider) KeepSenderReplyTo(stored *EmailProvider) {
 	known := make(map[string]*string, len(stored.Senders))
 	for _, sender := range stored.Senders {
-		known[sender.ID] = sender.ReplyTo
+		if sender.ID != "" {
+			known[sender.ID] = sender.ReplyTo
+		}
 	}
 	for i := range e.Senders {
 		if e.Senders[i].ReplyTo == nil {
@@ -283,7 +306,7 @@ func (e *EmailProvider) Validate(passphrase string) error {
 		e.Senders[i].Purpose = purpose
 		if sender.ReplyTo != nil {
 			replyTo := strings.TrimSpace(*sender.ReplyTo)
-			if replyTo != "" && !govalidator.IsEmail(replyTo) {
+			if replyTo != "" && !validReplyTo(replyTo) {
 				return fmt.Errorf("invalid reply_to address: %s for sender at index %d", replyTo, i)
 			}
 			e.Senders[i].ReplyTo = &replyTo

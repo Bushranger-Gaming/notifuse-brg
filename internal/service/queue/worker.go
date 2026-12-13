@@ -1910,7 +1910,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// A flow that stops when somebody answers keeps the address its template names, where its replies
 	// are read.
 	if entry.Payload.ContactAutomationID == nil {
-		entry.Payload.EmailOptions.ReplyTo = integration.EmailProvider.ReplyToOf(entry.Payload.FromAddress, entry.Payload.EmailOptions.ReplyTo)
+		entry.Payload.EmailOptions.ReplyTo = integration.EmailProvider.ReplyToOf(entry.Payload.ResolvedSenderID, entry.Payload.FromAddress, entry.Payload.EmailOptions.ReplyTo)
 	}
 
 	// Build the send request

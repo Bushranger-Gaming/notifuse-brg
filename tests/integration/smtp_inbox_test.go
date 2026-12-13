@@ -60,11 +60,18 @@ func TestSMTPInbox(t *testing.T) {
 	// The body of every template: a text, an ordinary link and the unsubscribe link.
 	const body = `<p>Hello there.</p><p><a href="https://example.com/docs">Read the docs</a></p>` +
 		`<p><a href="{{ unsubscribe_url }}">Unsubscribe</a></p>`
+	templateReplyTo := "" // what the templates made from here on name
 	newTemplate := func(t *testing.T) *domain.Template {
 		t.Helper()
 		template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateEmailContent(body))
 		require.NoError(t, err)
 		require.Equal(t, "marketing", template.Category)
+		if templateReplyTo != "" {
+			db, err := factory.GetWorkspaceDB(workspace.ID)
+			require.NoError(t, err)
+			_, err = db.Exec(`UPDATE templates SET email = jsonb_set(email, '{reply_to}', to_jsonb($1::text)) WHERE id = $2`, templateReplyTo, template.ID)
+			require.NoError(t, err)
+		}
 		return template
 	}
 
@@ -395,7 +402,8 @@ func TestSMTPInbox(t *testing.T) {
 			_ = resp.Body.Close()
 			return resp.StatusCode, string(payload)
 		}
-		assert.Empty(t, delivered(t, sendFlow(t)).header.Get("Reply-To"), "no address yet")
+		templateReplyTo = "template@example.com"
+		assert.Equal(t, "<template@example.com>", delivered(t, sendFlow(t)).header.Get("Reply-To"), "no address of its own yet")
 
 		status, payload := save("not an address")
 		assert.Equal(t, http.StatusBadRequest, status, payload)
@@ -409,7 +417,7 @@ func TestSMTPInbox(t *testing.T) {
 
 		status, payload = save("")
 		require.Equal(t, http.StatusOK, status, payload)
-		assert.Empty(t, delivered(t, sendFlow(t)).header.Get("Reply-To"), "cleared")
+		assert.Equal(t, "<template@example.com>", delivered(t, sendFlow(t)).header.Get("Reply-To"), "cleared")
 	})
 }
 
