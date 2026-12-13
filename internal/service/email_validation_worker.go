@@ -717,11 +717,13 @@ func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID stri
 func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) (bool, error) {
 	settings := vc.settings
 	now := w.now()
+	// A pause counts also while a fault stops the worker: what the lane learned is from before it, so the answers that wait for a good
+	// one are released even then. It is looked at first.
+	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		return false, w.mailLaneSwitchedOff(ctx, workspaceID, vc, gate)
+	}
 	if gate.BlockedReason != "" {
 		return false, nil
-	}
-	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
-		return false, w.mailLaneSwitchedOff(ctx, workspaceID, gate)
 	}
 	if gate.Mail.Stopped {
 		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now)
@@ -737,11 +739,18 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 // mail-server way is not in use): a pause makes the made-up control stale, so the special answer is not read again before it
 // is asked, and the "invalid" answers that wait for a good one are from before the pause: they are asked again, never
 // confirmed after it. It does nothing while there is nothing to forget.
-func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspaceID string, gate domain.EmailValidationGate) error {
-	if gate.MailControl.ChecksSince == nil && gate.MailInvalidStreak == 0 && gate.HotmailControl.ChecksSince == nil && gate.HotmailControl.Accepted == 0 {
+func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) error {
+	hotmail, special := gate.HotmailControl, gate.MailControl
+	if special.ChecksSince == nil && gate.MailInvalidStreak == 0 && hotmail.ChecksSince == nil && hotmail.Accepted == 0 &&
+		!special.Rested && special.Failed == 0 && special.UnreliableAt == nil && !hotmail.Rested && hotmail.UnreliableAt == nil {
 		return nil
 	}
-	return w.repo.InvalidateMailControl(ctx, workspaceID, w.now())
+	if err := w.repo.InvalidateMailControl(ctx, workspaceID, w.now()); err != nil {
+		return err
+	}
+	// A pause is a start from the beginning for the controls: one rest first again if one of them goes bad.
+	w.logReadingOver(workspaceID, special.UnreliableAt != nil, hotmail.UnreliableAt != nil, "Microsoft was paused or its mail-server way was switched off")
+	return nil
 }
 
 // withoutGroups is the groups of skip plus every group that is not one of only: the groups left aside to
@@ -799,7 +808,7 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 		if err != nil {
 			return err
 		}
-		if err := w.mailLaneSwitchedOff(ctx, workspaceID, gate); err != nil {
+		if err := w.mailLaneSwitchedOff(ctx, workspaceID, vc, gate); err != nil {
 			return err
 		}
 		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
@@ -1198,18 +1207,23 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// group's unknown page policy covers; no_connect is not.
 		return w.noAnswer(ctx, workspaceID, vc, lane, group, row, text, res.ProberTrouble == reacher.ProberTroubleHeadless)
 	}
+	// acceptsAll: a "safe" at hotmail.com, hotmail.fr or hotmail.nl whose control stays bad after a rest is read as at any server that
+	// accepts every address (mailHotmailSafe).
+	acceptsAll := false
 	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe && domain.EmailValidationHotmailControlDomain(row.Email) {
 		// A "safe" at one of the three domains that Reacher does not test for a catch-all says something only while the made-up
 		// control at hotmail.com is good and fresh: before that nobody is decided on it, and it confirms nobody.
-		if d, handled, err := w.mailHotmailSafe(ctx, workspaceID, vc); handled {
+		d, handled, readAsAcceptsAll, err := w.mailHotmailSafe(ctx, workspaceID, vc)
+		if handled {
 			return d, err
 		}
+		acceptsAll = readAsAcceptsAll
 	}
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
 	}
 	w.noteLaneCheck(ctx, workspaceID, vc, lane, row, true)
-	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe {
+	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe && !acceptsAll {
 		// A good answer of the mail-server lane shows that Microsoft's server still answers us: the "invalid"
 		// answers that wait for one are confirmed. Only "safe" does (see mailGoodAnswer): a "risky" confirms nobody and
 		// does not start the count of refusals over, and it is no refusal either.
@@ -1224,9 +1238,10 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	}
 	switch res.Outcome {
 	case reacher.OutcomeSafe:
-		if !settings.SafeProvesMailboxOf(group) {
+		if !settings.SafeProvesMailboxOf(group) || acceptsAll {
 			// Ops' control: at these providers a safe answer proves the mailbox; everywhere else
-			// the server accepts every address and bounces later, so it proves nothing.
+			// the server accepts every address and bounces later, so it proves nothing. Nor does it at hotmail.com, hotmail.fr and
+			// hotmail.nl while their made-up control stays bad after a rest: Microsoft accepts every address there.
 			d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultRisky
 			d.ReasonCode, d.Reason = domain.EmailValidationReasonAcceptsAll, "This mail server accepts every address, so we can't confirm the mailbox"
 			break

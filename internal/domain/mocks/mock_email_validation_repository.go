@@ -542,6 +542,35 @@ func (mr *MockEmailValidationRepositoryMockRecorder) SetHotmailControlWanted(arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetHotmailControlWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetHotmailControlWanted), arg0, arg1, arg2)
 }
 
+// NoteMailControlFailed mocks base method.
+func (m *MockEmailValidationRepository) NoteMailControlFailed(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int) (domain.EmailValidationControlFailed, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteMailControlFailed", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(domain.EmailValidationControlFailed)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NoteMailControlFailed indicates an expected call of NoteMailControlFailed.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailControlFailed(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailControlFailed", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailControlFailed), arg0, arg1, arg2, arg3)
+}
+
+// SetMailControlRested mocks base method.
+func (m *MockEmailValidationRepository) SetMailControlRested(arg0 context.Context, arg1 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMailControlRested", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetMailControlRested indicates an expected call of SetMailControlRested.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetMailControlRested(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailControlRested", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailControlRested), arg0, arg1)
+}
+
 // InvalidateMailControl mocks base method.
 func (m *MockEmailValidationRepository) InvalidateMailControl(arg0 context.Context, arg1 string, arg2 time.Time) error {
 	m.ctrl.T.Helper()

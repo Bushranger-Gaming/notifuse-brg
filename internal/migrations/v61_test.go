@@ -78,7 +78,9 @@ func TestV61Migration_HoldsTheMailServerLanesColumnsToo(t *testing.T) {
 		"mail_since_check_id", "mail_rest_until", "mail_rest_hours", "mail_second_asked", "mail_second_answered", "mail_stop_reason", "web_stop_reason",
 		"mail_control_at", "mail_control_state", "mail_control_since", "mail_control_check_id", "mail_control_wanted",
 		"mail_invalid_streak", "mail_confirm_asked_at",
-		"mail_hotmail_control_at", "mail_hotmail_control_state", "mail_hotmail_control_check_id", "mail_hotmail_control_wanted", "mail_hotmail_control_accepted"} {
+		"mail_hotmail_control_at", "mail_hotmail_control_state", "mail_hotmail_control_check_id", "mail_hotmail_control_wanted", "mail_hotmail_control_accepted",
+		"mail_hotmail_control_rested", "mail_hotmail_control_unreliable_at", "mail_hotmail_control_unreliable_check_id", "mail_control_rested", "mail_control_failed",
+		"mail_control_unreliable_at", "mail_control_unreliable_check_id"} {
 		assert.Contains(t, text, "ADD COLUMN IF NOT EXISTS "+column, column)
 	}
 	assert.NotContains(t, text, "CREATE TABLE", "no new table")
