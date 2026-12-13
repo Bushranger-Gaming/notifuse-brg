@@ -1398,10 +1398,22 @@ func (s *EmailValidationSettings) validateShape() error {
 // ValidateForUpdate checks an update request's settings before the stored secret is put back:
 // a blank secret there means "keep the stored one", so the id/secret pairing is not judged yet.
 // Neither is the pairing of others and special_answer_exists: that one is judged on the values
-// after the fields the body does not name are kept (see validatePairing), by the Validate the
-// service runs on the merged settings.
+// after the fields the body does not name are kept (see validatePairing), by ValidateMerged and
+// by the Validate the service runs on the merged settings.
 func (s *EmailValidationSettings) ValidateForUpdate() error {
 	return s.validateShape()
+}
+
+// ValidateMerged judges the settings as a whole once the fields a save does not name have been
+// kept: their shape and the pairing of others and special_answer_exists, without the passphrase.
+// The secret's own pairing and its encryption stay with Validate, which the service runs once
+// the stored secret is back in place; a refusal here is the person's to fix, so it reaches them
+// as a 400 with its sentence, and nothing is written.
+func (s *EmailValidationSettings) ValidateMerged() error {
+	if err := s.validateShape(); err != nil {
+		return err
+	}
+	return s.MicrosoftMailServer.validatePairing()
 }
 
 // Validate checks the settings and encrypts the secret, as every integration's Validate does.

@@ -1906,6 +1906,13 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	}
 	claimed = true
 
+	// Where a reply goes is the sender's to say, read now: a change counts for the waiting emails too.
+	// A flow that stops when somebody answers keeps the address its template names, where its replies
+	// are read.
+	if entry.Payload.ContactAutomationID == nil {
+		entry.Payload.EmailOptions.ReplyTo = integration.EmailProvider.ReplyToOf(entry.Payload.ResolvedSenderID, entry.Payload.FromAddress, entry.Payload.EmailOptions.ReplyTo)
+	}
+
 	// Build the send request
 	request := entry.Payload.ToSendEmailProviderRequest(
 		workspace.ID,

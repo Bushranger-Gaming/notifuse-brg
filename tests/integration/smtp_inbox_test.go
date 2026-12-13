@@ -60,11 +60,18 @@ func TestSMTPInbox(t *testing.T) {
 	// The body of every template: a text, an ordinary link and the unsubscribe link.
 	const body = `<p>Hello there.</p><p><a href="https://example.com/docs">Read the docs</a></p>` +
 		`<p><a href="{{ unsubscribe_url }}">Unsubscribe</a></p>`
+	templateReplyTo := "" // what the templates made from here on name
 	newTemplate := func(t *testing.T) *domain.Template {
 		t.Helper()
 		template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateEmailContent(body))
 		require.NoError(t, err)
 		require.Equal(t, "marketing", template.Category)
+		if templateReplyTo != "" {
+			db, err := factory.GetWorkspaceDB(workspace.ID)
+			require.NoError(t, err)
+			_, err = db.Exec(`UPDATE templates SET email = jsonb_set(email, '{reply_to}', to_jsonb($1::text)) WHERE id = $2`, templateReplyTo, template.ID)
+			require.NoError(t, err)
+		}
 		return template
 	}
 
@@ -374,6 +381,43 @@ func TestSMTPInbox(t *testing.T) {
 		stored := storedIntegration(t, client, workspace.ID, integration.ID)["email_provider"].(map[string]interface{})
 		assert.Equal(t, "", stored["provider_tracking"])
 		assert.Equal(t, "maileroo", stored["platform"], "the platform stays")
+	})
+
+	t.Run("a sender's own reply address is on the emails of flows and broadcasts, not on a transactional one", func(t *testing.T) {
+		require.NoError(t, testutil.ClearMailpitMessages(t))
+		save := func(replyTo interface{}) (int, string) {
+			provider := storedIntegration(t, client, workspace.ID, integration.ID)["email_provider"].(map[string]interface{})
+			for _, sender := range provider["senders"].([]interface{}) {
+				if replyTo == nil {
+					delete(sender.(map[string]interface{}), "reply_to")
+				} else {
+					sender.(map[string]interface{})["reply_to"] = replyTo
+				}
+			}
+			resp, err := client.Post("/api/workspaces.updateIntegration", map[string]interface{}{
+				"workspace_id": workspace.ID, "integration_id": integration.ID, "name": "Mailpit SMTP", "provider": provider,
+			})
+			require.NoError(t, err)
+			payload, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			return resp.StatusCode, string(payload)
+		}
+		templateReplyTo = "template@example.com"
+		assert.Equal(t, "<template@example.com>", delivered(t, sendFlow(t)).header.Get("Reply-To"), "no address of its own yet")
+
+		status, payload := save("not an address")
+		assert.Equal(t, http.StatusBadRequest, status, payload)
+		status, payload = save("support@example.com")
+		require.Equal(t, http.StatusOK, status, payload)
+		status, payload = save(nil) // a form that does not know the field
+		require.Equal(t, http.StatusOK, status, payload)
+		assert.Equal(t, "<support@example.com>", delivered(t, sendFlow(t)).header.Get("Reply-To"))
+		assert.Equal(t, "<support@example.com>", delivered(t, sendBroadcast(t)).header.Get("Reply-To"))
+		assert.Empty(t, delivered(t, sendTransactional(t)).header.Get("Reply-To"))
+
+		status, payload = save("")
+		require.Equal(t, http.StatusOK, status, payload)
+		assert.Equal(t, "<template@example.com>", delivered(t, sendFlow(t)).header.Get("Reply-To"), "cleared")
 	})
 }
 

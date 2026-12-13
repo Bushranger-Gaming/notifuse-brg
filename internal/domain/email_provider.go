@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/mail"
 	"strings"
 	"unicode/utf8"
 
@@ -154,6 +155,60 @@ type EmailSender struct {
 	// Purpose says what this sender is for (for example "Kanga's official domain"). Free text for
 	// the console to show; nothing reads it to send. Absent when empty.
 	Purpose string `json:"purpose,omitempty"`
+	// ReplyTo is where a reply to a flow's or a broadcast's email from this sender goes, whatever the
+	// template says (EmailProvider.ReplyToOf). Nil is not named: a save that leaves it out keeps the
+	// stored one of the sender with the same id; "" clears it, and the template's address counts again.
+	ReplyTo *string `json:"reply_to,omitempty"`
+}
+
+// ReplyToOf is the Reply-To of a flow's or a broadcast's email from fromAddress, queued for the sender
+// senderID: the address that sender has of its own, else the template's. Without that sender (an id from
+// before a change of the integration) the first sender with the address answers.
+func (e *EmailProvider) ReplyToOf(senderID, fromAddress, templateReplyTo string) string {
+	if e == nil {
+		return templateReplyTo
+	}
+	var found *EmailSender
+	for i := range e.Senders {
+		sender := &e.Senders[i]
+		if !strings.EqualFold(sender.Email, fromAddress) {
+			continue
+		}
+		if found == nil || (senderID != "" && sender.ID == senderID) {
+			found = sender
+		}
+	}
+	if found != nil && found.ReplyTo != nil && *found.ReplyTo != "" {
+		return *found.ReplyTo
+	}
+	return templateReplyTo
+}
+
+// validReplyTo says whether an address can stand in a Reply-To header of every provider: one plain
+// ASCII address, as the mail library reads it when the email is sent. One that was accepted here and
+// refused there would fail every email of the sender.
+func validReplyTo(address string) bool {
+	if !govalidator.IsEmail(address) || !govalidator.IsPrintableASCII(address) {
+		return false
+	}
+	parsed, err := mail.ParseAddress(address)
+	return err == nil && parsed.Name == "" && parsed.Address == address
+}
+
+// KeepSenderReplyTo gives every sender whose reply_to a save left out the one it has in the stored
+// provider, by its id: a form that does not know the field must not clear it.
+func (e *EmailProvider) KeepSenderReplyTo(stored *EmailProvider) {
+	known := make(map[string]*string, len(stored.Senders))
+	for _, sender := range stored.Senders {
+		if sender.ID != "" {
+			known[sender.ID] = sender.ReplyTo
+		}
+	}
+	for i := range e.Senders {
+		if e.Senders[i].ReplyTo == nil {
+			e.Senders[i].ReplyTo = known[e.Senders[i].ID]
+		}
+	}
 }
 
 // NewEmailSender creates a new sender with the given email and name
@@ -249,6 +304,13 @@ func (e *EmailProvider) Validate(passphrase string) error {
 		}
 		e.Senders[i].Route = route
 		e.Senders[i].Purpose = purpose
+		if sender.ReplyTo != nil {
+			replyTo := strings.TrimSpace(*sender.ReplyTo)
+			if replyTo != "" && !validReplyTo(replyTo) {
+				return fmt.Errorf("invalid reply_to address: %s for sender at index %d", replyTo, i)
+			}
+			e.Senders[i].ReplyTo = &replyTo
+		}
 		// If ID is set but not a valid UUID, generate a new one
 		if sender.ID != "" && !govalidator.IsUUID(sender.ID) {
 			newUUID := uuid.New().String()

@@ -182,6 +182,33 @@ func TestMailSwitches_OthersIsJudgedOnTheValuesAfterTheKeeping(t *testing.T) {
 	assert.Equal(t, EmailValidationOthersNeedSpecialMessage, err.Error())
 }
 
+// ValidateMerged is the whole judgement of the settings a save has already merged with what is
+// stored, without the passphrase: the pairing ValidateForUpdate leaves to the keeping, never the
+// secret, which the stored one is only put back into afterwards.
+func TestMailSwitches_ValidateMergedJudgesThePairingAndNotTheSecret(t *testing.T) {
+	both := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, Others: true, SpecialAnswerExists: true})
+
+	// A save that sends only special_answer_exists false, others stored on: refused with the sentence.
+	save := msBrowserSettings(decodeMail(t, `{"special_answer_exists":false}`))
+	save.KeepUnnamedFrom(both)
+	require.NoError(t, save.ValidateForUpdate(), "the raw request names nothing impossible")
+	err := save.ValidateMerged()
+	require.Error(t, err, "after the keeping others is on and the special answer is not")
+	assert.Equal(t, EmailValidationOthersNeedSpecialMessage, err.Error())
+
+	// The secret is not judged: an access client id with a blank secret waits for the stored one.
+	withID := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+	withID.AccessClientID = "abc.access"
+	assert.NoError(t, withID.ValidateMerged())
+
+	// A rest the keeping has made longer than the longest is refused naming the field.
+	save = msBrowserSettings(decodeMail(t, `{"first_rest_hours":36}`))
+	save.KeepUnnamedFrom(msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 12, LongestRestHours: 24}))
+	err = save.ValidateMerged()
+	require.Error(t, err, "the longest rest is stored as 24 and the save names 36 for the first")
+	assert.Contains(t, err.Error(), "microsoft_mail_server.longest_rest_hours")
+}
+
 // A stored row read and written again loses nothing and gains nothing: the presence notes the
 // decode keeps are never written, and no switch or text is turned into its default or back.
 func TestMailSwitches_AStoredRowReadAndWrittenAgainLosesNothingAndGainsNothing(t *testing.T) {

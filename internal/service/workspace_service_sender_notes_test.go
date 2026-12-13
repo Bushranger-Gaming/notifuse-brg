@@ -22,6 +22,8 @@ func TestWorkspaceService_UpdateIntegration_StoresSenderRouteAndPurpose(t *testi
 	const integrationID = "integration123"
 	const promoID = "11111111-1111-4111-8111-111111111111"
 	const archiveID = "22222222-2222-4222-8222-222222222222"
+	const newsID = "33333333-3333-4333-8333-333333333333"
+	address := func(s string) *string { return &s }
 
 	smtp := func() *domain.SMTPSettings {
 		return &domain.SMTPSettings{Host: "smtp.example.com", Port: 587, Username: "u", EncryptedPassword: "STORED"}
@@ -70,6 +72,26 @@ func TestWorkspaceService_UpdateIntegration_StoresSenderRouteAndPurpose(t *testi
 			},
 			want: []domain.EmailSender{
 				{ID: promoID, Email: "promo@example.com", Name: "Promo", IsDefault: true},
+			},
+		},
+		{
+			name: "the reply address is kept when a save leaves it out, replaced by another and cleared by an empty one",
+			stored: []domain.EmailSender{
+				{ID: promoID, Email: "promo@example.com", Name: "Promo", IsDefault: true, ReplyTo: address("support@example.com")},
+				{ID: archiveID, Email: "old@example.com", Name: "Old", ReplyTo: address("old-support@example.com")},
+				{ID: newsID, Email: "news@example.com", Name: "News", ReplyTo: address("support@example.com")},
+			},
+			incoming: []domain.EmailSender{
+				{ID: newsID, Email: "news@example.com", Name: "News", ReplyTo: address("")},
+				{ID: promoID, Email: "promo@example.com", Name: "Promo", IsDefault: true},
+				{ID: archiveID, Email: "old@example.com", Name: "Old", ReplyTo: address(" help@example.com ")},
+				{Email: "new@example.com", Name: "New"},
+			},
+			want: []domain.EmailSender{
+				{ID: newsID, Email: "news@example.com", Name: "News", ReplyTo: address("")},
+				{ID: promoID, Email: "promo@example.com", Name: "Promo", IsDefault: true, ReplyTo: address("support@example.com")},
+				{ID: archiveID, Email: "old@example.com", Name: "Old", ReplyTo: address("help@example.com")},
+				{Email: "new@example.com", Name: "New"},
 			},
 		},
 	}
