@@ -69,7 +69,7 @@ func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspa
 // answer between them is the last: none of them is ever confirmed, the lane rests as after a stop, with a reason of its
 // own, and when the rest is over each is a second check, behind the first ones (the second time it ends in doubt).
 // Before it comes to that a mailbox that passed before is asked (mailProof).
-func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings, row domain.EmailValidationClaimedRow, group string, at time.Time) (domain.EmailValidationDecision, error) {
+func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings, row domain.EmailValidationClaimedRow, group, day string, at time.Time) (domain.EmailValidationDecision, error) {
 	limit := settings.MailRefusalsInARowOf()
 	// The read before the decision; the write (the streak, and the stop when this is the refusal that reaches the limit) rides with the row's
 	// own write in ONE transaction (see EmailValidationDecisionRefusal), so a count never runs ahead of its row: a refusal stored by a worker
@@ -81,6 +81,9 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 	d := domain.EmailValidationDecision{
 		State: domain.EmailValidationRowWaiting, Attempts: row.Attempts, Doubts: row.Doubts,
 		ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail,
+		// The answer's own moment and day: the refusal's write (and the stop it may make) rides with
+		// this decision, and both need them.
+		CheckedAt: at, Day: day,
 	}
 	if result.Released {
 		// It came in while the lane rests: an ordinary waiting row, the tries kept. The second check of a person who was

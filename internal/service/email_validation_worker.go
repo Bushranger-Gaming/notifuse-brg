@@ -1459,7 +1459,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		if lane == domain.EmailValidationLaneMicrosoftMail && mailRefusalInDisguise(res) {
 			// A role name that Microsoft refused (see mailRefusalInDisguise): handled exactly like "invalid".
 			release(false)
-			return w.mailInvalid(ctx, workspaceID, vc.settings, row, group, at)
+			return w.mailInvalid(ctx, workspaceID, vc.settings, row, group, vc.day(at), at)
 		}
 		if hasSubReason(res, reacher.SubFullInbox) {
 			// Also on a server that accepts every address: "full" is said about this mailbox. The
@@ -1483,7 +1483,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// (the makers' issue #1684): the answer cannot show which. Nobody is rejected on it until a later
 			// good answer of the lane shows that the server still answers us.
 			release(false)
-			return w.mailInvalid(ctx, workspaceID, settings, row, group, at)
+			return w.mailInvalid(ctx, workspaceID, settings, row, group, vc.day(at), at)
 		}
 		// The guard may need the control inbox, which takes a probe slot of its own: this
 		// probe's slot is given back first (the check itself is done and counted), so the lane is
