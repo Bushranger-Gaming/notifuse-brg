@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { EmailValidationJobEta } from '../../../services/api/emailValidation'
 import { poll, stoppedLane } from './jobFixtures'
 import { calls, renderPage, resetKit } from './jobPageKit'
@@ -131,14 +132,22 @@ describe('the web way stopped while the mail server way goes on', () => {
     expect(notice).toHaveTextContent('4 of the last 22 Microsoft checks got no answer. The Microsoft checks stopped themselves on')
   })
 
-  it('keeps the old words when the people of the mail server way are stopped too', async () => {
+  it('with both ways stopped, speaks of the web page and starts only that way', async () => {
+    const user = userEvent.setup()
+    calls.restart.mockResolvedValue({ success: true })
     renderPage(poll({ eta: BOTH }, { microsoft_lane: webStop(), microsoft_mail_lane: stoppedLane(MAIL_STOP) }))
 
     const notice = await screen.findByTestId('notice-microsoft-stopped')
-    expect(notice).toHaveTextContent('The Microsoft checks stopped')
-    expect(notice).toHaveTextContent('120 people of this import are waiting for Microsoft.')
+    expect(notice).toHaveTextContent('The Microsoft checks through the web page stopped')
+    expect(notice).toHaveTextContent('120 people of this import are waiting for the Microsoft checks through the web page.')
     expect(notice).toHaveTextContent('The other providers go on.')
     expect(notice).not.toHaveTextContent('mail server')
+
+    await user.click(await screen.findByTestId('restart-microsoft'))
+    await user.type(screen.getByTestId('restart-reason'), 'Microsoft answers again')
+    await user.click(screen.getByTestId('restart-confirm'))
+    // Without the way the server would also end the rest of the mail server's checks.
+    expect(calls.restart).toHaveBeenCalledWith('ws1', 'web', 'Microsoft answers again')
   })
 })
 
@@ -187,7 +196,7 @@ describe('the notice of the web way only shows where the web way has people', ()
     )
 
     const notice = await screen.findByTestId('notice-microsoft-stopped')
-    expect(notice).toHaveTextContent('120 people of this import are waiting for Microsoft.')
+    expect(notice).toHaveTextContent('120 people of this import are waiting for the Microsoft checks through the web page.')
     expect(notice).toHaveTextContent("Everything left to check is Microsoft's, so the import waits.")
     // One notice says it; the mail server's stop is on the card.
     expect(mail()).not.toBeInTheDocument()

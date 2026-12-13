@@ -174,12 +174,18 @@ export const actOnEmailValidationJob = (
     job_id: jobId
   })
 
-/** Starts the Microsoft checks again. Workspace owners only, never an API key; the reason is at least 10 characters. */
+/**
+ * Starts one way of the Microsoft checks again: `web` (Microsoft's web page) or `ms_mail` (its mail server). The way is
+ * always named, because the server starts every stopped one when it is left out. Workspace owners only, never an API
+ * key; the reason is at least 10 characters.
+ */
 export const restartEmailValidationMicrosoftLane = (
   workspaceId: string,
+  lane: 'web' | 'ms_mail',
   reason: string
 ): Promise<{ success: boolean }> =>
   api.post<{ success: boolean }>('/api/emailValidation.restartMicrosoftLane', {
     workspace_id: workspaceId,
+    lane,
     reason
   })

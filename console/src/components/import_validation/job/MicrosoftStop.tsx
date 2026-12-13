@@ -57,7 +57,8 @@ function RestartPanel({ workspaceId, jobId, onClose, onSettled }: RestartPanelPr
     setBusy(true)
     setError(null)
     try {
-      await restartEmailValidationMicrosoftLane(workspaceId, reason.trim())
+      // Only the way this notice is about: the rest of the mail server's checks, if they stopped too, goes on.
+      await restartEmailValidationMicrosoftLane(workspaceId, 'web', reason.trim())
       message.success(t`The Microsoft checks are started again.`)
       await queryClient.invalidateQueries({
         queryKey: jobQueryKeys.job(workspaceId, jobId)
@@ -178,8 +179,8 @@ interface MicrosoftStopNoticeProps {
    */
   otherProvidersLeft?: boolean
   /**
-   * Some Microsoft people besides the web way go on while this web way is stopped: the words then say it is the
-   * Microsoft checks through the web page that stopped, and not Microsoft as a whole.
+   * Some Microsoft people of the job are asked another way: the words, and the button, are then about the checks
+   * through the web page and not about Microsoft as a whole, also while the other way is stopped too.
    */
   webPage?: boolean
   /**
@@ -321,7 +322,7 @@ interface MicrosoftMailStopNoticeProps {
 
 /**
  * The checks at Microsoft's mail server stopped themselves. Said where nothing else says why a job waits, and on the
- * validator's status tab. It has no button: the owner's way to start Microsoft again is for the web page only. Says
+ * validator's status tab. It has no button, because this way goes on by itself after its rest. Says
  * how many people of the job wait for it, when it goes on by itself (nothing where the server gives no time) and that
  * nobody is lost.
  */

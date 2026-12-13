@@ -23,8 +23,8 @@ import {
   jobEstimate,
   laneStopped,
   mailServerGoesOn,
-  mailWayGoesOn,
   microsoftMailWaiting,
+  microsoftOtherWaiting,
   microsoftWaiting,
   onlyMailWayStopped,
   onlyMicrosoftLeft,
@@ -254,7 +254,7 @@ export function JobHolds({ workspaceId, job, validator, timezone, slowLines = tr
           onlyMicrosoft={onlyMicrosoftLeft(job)}
           otherProvidersGo={jobStatus(job).kind === 'running'}
           otherProvidersLeft={otherProvidersLeft(job)}
-          webPage={!onlyMicrosoftLeft(job) && mailWayGoesOn(job, validator)}
+          webPage={microsoftMailWaiting(job) + microsoftOtherWaiting(job) > 0}
           mailServerGoes={mailServerGoesOn(job, validator)}
           timezone={timezone}
           onSettled={() => {
