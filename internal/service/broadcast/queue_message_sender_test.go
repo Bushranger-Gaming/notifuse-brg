@@ -196,12 +196,17 @@ func TestQueueMessageSender_SendToRecipient(t *testing.T) {
 			},
 		}
 
-		// Expect enqueue call
+		// Expect enqueue call, and what the entry asks of the queue: the mark of the unchecked share
+		// (a broadcast has no category, so none is left out)
+		var queued []*domain.EmailQueueEntry
 		mockQueueRepo.EXPECT().Enqueue(
 			gomock.Any(),
 			"workspace-1",
 			gomock.Any(),
-		).Return(nil)
+		).DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry) error {
+			queued = entries
+			return nil
+		})
 
 		sender := NewQueueMessageSender(
 			mockQueueRepo,
@@ -231,6 +236,8 @@ func TestQueueMessageSender_SendToRecipient(t *testing.T) {
 		)
 
 		assert.NoError(t, err)
+		require.Len(t, queued, 1)
+		assert.True(t, queued[0].AskUncheckedFirst, "a broadcast asks the queue for the mark of the unchecked share")
 	})
 
 	t.Run("returns error on enqueue failure", func(t *testing.T) {

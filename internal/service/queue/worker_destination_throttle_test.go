@@ -59,6 +59,7 @@ func (l *throttleLane) runOn(clock *driftClock) {
 func (l *throttleLane) round(t *testing.T, workspace *domain.Workspace) {
 	t.Helper()
 	within(t, 10*time.Second, func() { l.w.processWorkspace(workspace) })
+	l.w.uncheckedRefreshes.Wait() // it runs beside the round
 }
 
 func (l *throttleLane) sent() []string {

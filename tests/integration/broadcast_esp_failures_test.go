@@ -99,6 +99,7 @@ func TestBroadcastESPFailure_AllReject(t *testing.T) {
 	t.Logf("Step 6: Bulk importing %d contacts...", contactCount)
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode, "Import should succeed")
 
@@ -366,6 +367,7 @@ func TestBroadcastESPFailure_PartialSuccess(t *testing.T) {
 	t.Logf("Step 7: Bulk importing %d contacts...", contactCount)
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -669,6 +671,7 @@ func TestBroadcastESPFailure_CircuitBreaker(t *testing.T) {
 	// Import contacts
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -892,6 +895,7 @@ func TestBroadcastConcurrentExecution(t *testing.T) {
 
 	resp, err := client.BatchImportContacts(contacts, []string{list.ID})
 	require.NoError(t, err)
+	require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 

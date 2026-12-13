@@ -43,8 +43,8 @@ func warmingLaneWhoseRecordsRead(t *testing.T, cfg *EmailQueueWorkerConfig, reco
 	}
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
-		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
-			return map[string]map[domain.DestinationGroup][]time.Time{}, nil
+		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string]domain.DomainSends, error) {
+			return map[string]domain.DomainSends{}, nil
 		}).AnyTimes()
 	l.w.SetSenderDomainRepo(repo)
 	return l

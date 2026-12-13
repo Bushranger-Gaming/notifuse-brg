@@ -96,6 +96,17 @@ type EmailQueueEntry struct {
 	// the sender it names.
 	SenderDomain string `json:"sender_domain,omitempty"`
 
+	// UncheckedFirst is the mark on a waiting email: a first email to somebody without a good
+	// mailbox check (IsUncheckedFirst), counted in its sender domain's unchecked share. It is
+	// the database column email_queue.unchecked_first, written when the email is queued
+	// (AskUncheckedFirst) and only ever turned from true to false after that.
+	UncheckedFirst bool `json:"unchecked_first,omitempty"`
+
+	// AskUncheckedFirst asks the queue to write the mark when the entry is queued, for the
+	// whole batch in one query: set by the writers of flows and broadcasts, left false for a flow
+	// of a category the share leaves out (SendingRules.UncheckedShareLeavesOut). Never stored.
+	AskUncheckedFirst bool `json:"-"`
+
 	// Retry tracking
 	Attempts    int        `json:"attempts"`
 	MaxAttempts int        `json:"max_attempts"`
