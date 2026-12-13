@@ -83,7 +83,7 @@ func TestMailServerSetting_ASaveRefusesWhatIsOutOfRangeAndNamesTheField(t *testi
 		s := msBrowserSettings(mail)
 		return s.ValidateForUpdate()
 	}
-	for _, bad := range []int{-1, 5, 6, 100} {
+	for _, bad := range []int{-1, 17, 100} {
 		err := check(&EmailValidationMicrosoftMailServer{ChecksPerMinute: bad})
 		require.Error(t, err, "%d a minute", bad)
 		assert.Contains(t, err.Error(), "checks_per_minute")
@@ -117,7 +117,7 @@ func TestMailServerSetting_ASaveRefusesWhatIsOutOfRangeAndNamesTheField(t *testi
 }
 
 func TestMailServerSetting_AnOutOfRangeValueThatIsStoredReadsAsTheDefaultNeverAsNoLimit(t *testing.T) {
-	for _, stored := range []int{0, -1, -50, 5, 60, 1000} {
+	for _, stored := range []int{0, -1, -50, 17, 60, 1000} {
 		m := &EmailValidationMicrosoftMailServer{ChecksPerMinute: stored}
 		assert.Equal(t, 2, m.ChecksPerMinuteOf(), "%d reads as the default", stored)
 		assert.Equal(t, 2, msBrowserSettings(m).MailPaceOf())
@@ -148,7 +148,7 @@ func TestMailServerSetting_TheWayNeverGoesFasterThanTheSlotItShares(t *testing.T
 	lane2.MailLanePerMinute = 2
 	assert.Equal(t, 2, lane2.MailSlotPaceOf())
 	stored := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 1})
-	stored.MailLanePerMinute = 9 // out of range, stored anyway: reads as 4, so the way's own 1 decides
+	stored.MailLanePerMinute = 17 // out of range, stored anyway: reads as 4, so the way's own 1 decides
 	assert.Equal(t, 1, stored.MailSlotPaceOf())
 	assert.Equal(t, 2, (*EmailValidationSettings)(nil).MailSlotPaceOf())
 }

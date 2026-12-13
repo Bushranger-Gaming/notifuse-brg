@@ -23005,8 +23005,8 @@ msgstr "Controlli al minuto sul server di posta"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:254
 #: src/components/integrations/MicrosoftMailServer.tsx:144
-msgid "Enter a whole number from 1 to 4"
-msgstr "Inserire un numero intero da 1 a 4"
+msgid "Enter a whole number from 1 to 16"
+msgstr "Inserire un numero intero da 1 a 16"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:84
 msgid "How Microsoft is asked"
@@ -23123,8 +23123,8 @@ msgid "All mail servers together get at most {laneChecks, plural, one {# check a
 msgstr "Tutti i server di posta insieme hanno al massimo {laneChecks, plural, one {# controllo al minuto, Gmail compreso.} other {# controlli al minuto, Gmail compreso.}}"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:590
-msgid "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
-msgstr "Tutti i provider insieme, Gmail compreso. La pagina web di Microsoft ha un ritmo proprio. Da 1 a 4"
+msgid "All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16"
+msgstr "Tutti i provider insieme, Gmail compreso. 4 per ogni server di verifica; con più di uno, 4 volte il loro numero. La pagina web di Microsoft ha un ritmo proprio. Da 1 a 16"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:588
 msgid "Checks a minute in all"

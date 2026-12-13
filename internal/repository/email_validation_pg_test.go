@@ -1005,3 +1005,32 @@ func TestEmailValidationRepo_TheNumbersOfTheFairTurnsAreCheapAt50kRows(t *testin
 		}
 	}
 }
+
+// The slot's number is the request's LanePace: 8 starts fit in a minute and the ninth waits until the first has left the
+// minute; 16 is the most a save takes, and a number out of 1 to 16 is 4.
+func TestEmailValidationRepo_TheSlotLetsLanePaceStartsInAMinute(t *testing.T) {
+	for _, c := range []struct{ pace, most int }{{8, 8}, {16, 16}, {7, 7}, {0, 4}, {17, 4}, {-2, 4}} {
+		t.Run(fmt.Sprintf("pace %d", c.pace), func(t *testing.T) {
+			repo, _ := newEmailValidationPG(t)
+			ctx := context.Background()
+			now := time.Now().UTC()
+			ask := func(at time.Time, token string) bool {
+				slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: at, Lane: domain.EmailValidationLanePort25,
+					LanePace: c.pace, Group: domain.EmailValidationGroupOther, GroupPace: domain.EmailValidationMaxGroupPacePerMinute,
+					Lease: 105 * time.Second, Day: "2026-12-12", Token: token, DontCount: true})
+				require.NoError(t, err)
+				if slot.Acquired {
+					// one probe at a time: this one is over at once
+					require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, token, false))
+				}
+				return slot.Acquired
+			}
+			for i := 0; i < c.most; i++ {
+				assert.True(t, ask(now.Add(time.Duration(i)*time.Second), fmt.Sprintf("s%d", i)), "start %d of %d", i+1, c.most)
+			}
+			assert.False(t, ask(now.Add(time.Duration(c.most)*time.Second), "over"), "start %d within the minute is refused", c.most+1)
+			assert.False(t, ask(now.Add(59*time.Second), "still"), "the first is still in the minute")
+			assert.True(t, ask(now.Add(61*time.Second), "later"), "the first has left the minute")
+		})
+	}
+}

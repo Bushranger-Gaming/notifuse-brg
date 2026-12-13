@@ -8413,7 +8413,7 @@
                     },
                     "pace_per_minute": {
                       "type": "integer",
-                      "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 4, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+                      "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 16, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                     },
                     "daily_cap": {
                       "type": "integer",
@@ -8729,7 +8729,7 @@
                         },
                         "pace_per_minute": {
                           "type": "integer",
-                          "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 4, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+                          "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 16, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                         }
                       }
                     }
@@ -18453,9 +18453,9 @@
           "mail_lane_per_minute": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 4,
+            "maximum": 16,
             "default": 4,
-            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: `daily_capacity` and the status's `pace_per_minute` are 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 16, 4 for each checker server, so 4 times the number of servers; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 16. A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: the status's `pace_per_minute` is this number, and `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
           },
           "microsoft_mail_server": {
             "type": "object",
@@ -18486,9 +18486,9 @@
               "checks_per_minute": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 4,
+                "maximum": 16,
                 "default": 2,
-                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
+                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 16; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (`mail_lane_per_minute`, one at a time) with everybody else and never runs above it, and its pace is kept apart from the browser's"
               },
               "first_rest_hours": {
                 "type": "integer",

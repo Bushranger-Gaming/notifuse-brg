@@ -14,7 +14,7 @@ import (
 // ---- mail_lane_per_minute ---------------------------------------------------------------------------
 
 func TestMailLanePerMinute_MissingZeroAndOutOfRangeReadAsFourNeverAsNoLimit(t *testing.T) {
-	for _, stored := range []int{0, -1, -50, 5, 6, 60, 1000} {
+	for _, stored := range []int{0, -1, -50, 17, 60, 1000} {
 		s := &EmailValidationSettings{MailLanePerMinute: stored}
 		assert.Equal(t, 4, s.MailLanePerMinuteOf(), "%d reads as 4", stored)
 		assert.Equal(t, 4, EmailValidationLaneCeiling(stored), "the slot reads %d as 4", stored)
@@ -32,7 +32,7 @@ func TestMailLanePerMinute_ASaveRefusesWhatIsOutOfRangeAndNamesTheField(t *testi
 		s.MailLanePerMinute = n
 		return s.ValidateForUpdate()
 	}
-	for _, bad := range []int{-1, 5, 6, 100} {
+	for _, bad := range []int{-1, 17, 100} {
 		err := check(bad)
 		require.Error(t, err, "%d a minute", bad)
 		assert.Contains(t, err.Error(), "mail_lane_per_minute")
@@ -53,12 +53,12 @@ func TestMailLanePerMinute_ASaveThatLeavesItOutKeepsTheStoredOneAndAnOldRowLoads
 	// default, and does not make the save of something else fail; it reads as 4 at runtime whatever the row says. What the save
 	// itself sends goes to the validation as sent: -1 is refused naming the field.
 	hand := msBrowserSettings(nil)
-	hand.MailLanePerMinute = 9
+	hand.MailLanePerMinute = 17
 	save = msBrowserSettings(nil)
 	save.KeepUnnamedFrom(hand)
 	assert.Equal(t, 0, save.MailLanePerMinute, "carried as it reads")
 	assert.NoError(t, save.ValidateForUpdate())
-	assert.Equal(t, 4, (&EmailValidationSettings{MailLanePerMinute: 9}).MailLanePerMinuteOf(), "it still reads as 4")
+	assert.Equal(t, 4, (&EmailValidationSettings{MailLanePerMinute: 17}).MailLanePerMinuteOf(), "it still reads as 4")
 	save = msBrowserSettings(nil)
 	save.MailLanePerMinute = -1
 	save.KeepUnnamedFrom(hand)
@@ -442,7 +442,7 @@ func TestMailNumbers_TheWordsAboutZeroSayWhatHolds(t *testing.T) {
 	err = msBrowserSettings(nil).ValidateForUpdate()
 	require.NoError(t, err)
 	lane := msBrowserSettings(nil)
-	lane.MailLanePerMinute = 6
+	lane.MailLanePerMinute = 17
 	err = lane.ValidateForUpdate()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "mail_lane_per_minute")
@@ -504,3 +504,51 @@ func TestMailNumbers_TheWordsAboutZeroSayWhatHolds(t *testing.T) {
 
 // fieldsAboutZero are the numbers whose 0 means "left out" (mail_lane_per_minute and the mail-server way's).
 var fieldsAboutZero = []string{"mail_lane_per_minute", "checks_per_minute", "first_rest_hours", "longest_rest_hours", "second_try_hours", "ask_again_hours", "refusals_in_a_row", "control_every"}
+
+// 4 for each checker server, so 4 times the number of servers: 1 to 16 is read as given, 16 is accepted by a save and 17 is
+// refused, 0 keeps the stored number and where none is stored it is 4. The same 1 to 16 for the mail server's checks a minute.
+func TestMailLanePerMinute_UpToSixteenForSeveralCheckerServers(t *testing.T) {
+	assert.Equal(t, 4, EmailValidationChecksPerMinutePerChecker)
+	assert.Equal(t, 16, EmailValidationMaxMailLanePerMinute)
+	assert.Equal(t, 16, EmailValidationMaxMailChecksPerMinute)
+	assert.Equal(t, 4, EmailValidationDefaultMailLanePerMinute)
+	assert.Equal(t, 4, EmailValidationPort25LanePerMinute)
+	assert.Equal(t, 2, EmailValidationDefaultMailChecksPerMinute)
+	for n := 1; n <= 16; n++ {
+		assert.Equal(t, n, (&EmailValidationSettings{MailLanePerMinute: n}).MailLanePerMinuteOf())
+		assert.Equal(t, n, EmailValidationLaneCeiling(n))
+		assert.Equal(t, n, (&EmailValidationMicrosoftMailServer{ChecksPerMinute: n}).ChecksPerMinuteOf())
+		lane := msBrowserSettings(nil)
+		lane.MailLanePerMinute = n
+		assert.NoError(t, lane.ValidateForUpdate(), "%d a minute", n)
+		assert.NoError(t, msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: n}).ValidateForUpdate(), "%d a minute", n)
+	}
+	for _, bad := range []int{17, 18, 100} {
+		lane := msBrowserSettings(nil)
+		lane.MailLanePerMinute = bad
+		err := lane.ValidateForUpdate()
+		require.Error(t, err, "%d", bad)
+		assert.Contains(t, err.Error(), "mail_lane_per_minute must be between 1 and 16")
+		err = msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: bad}).ValidateForUpdate()
+		require.Error(t, err, "%d", bad)
+		assert.Contains(t, err.Error(), "checks_per_minute must be between 1 and 16")
+	}
+
+	// A save that sends 0 keeps the stored number, where none is stored it is 4.
+	stored := msBrowserSettings(nil)
+	stored.MailLanePerMinute = 12
+	save := msBrowserSettings(nil)
+	save.KeepUnnamedFrom(stored)
+	assert.Equal(t, 12, save.MailLanePerMinute)
+	none := msBrowserSettings(nil)
+	none.KeepUnnamedFrom(msBrowserSettings(nil))
+	assert.Equal(t, 4, none.MailLanePerMinuteOf())
+
+	// The mail server's pace never runs above the slot it shares; the day's capacity follows the number.
+	fast := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 16})
+	fast.MailLanePerMinute = 8
+	assert.Equal(t, 8, fast.MailSlotPaceOf())
+	fast.MailLanePerMinute = 16
+	assert.Equal(t, 16, fast.MailSlotPaceOf())
+	assert.Equal(t, 16*1440, fast.DailyCapacity())
+}
