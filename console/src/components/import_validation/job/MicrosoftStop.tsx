@@ -57,7 +57,8 @@ function RestartPanel({ workspaceId, jobId, onClose, onSettled }: RestartPanelPr
     setBusy(true)
     setError(null)
     try {
-      await restartEmailValidationMicrosoftLane(workspaceId, reason.trim())
+      // Only the way this notice is about: the rest of the mail server's checks, if they stopped too, goes on.
+      await restartEmailValidationMicrosoftLane(workspaceId, 'web', reason.trim())
       message.success(t`The Microsoft checks are started again.`)
       await queryClient.invalidateQueries({
         queryKey: jobQueryKeys.job(workspaceId, jobId)
@@ -172,6 +173,21 @@ interface MicrosoftStopNoticeProps {
    * the notice does not say it does.
    */
   otherProvidersGo?: boolean
+  /**
+   * Another provider than Microsoft has people left to check. Only false when the server says so: where it does not
+   * say (an older one), the other providers are taken to go on.
+   */
+  otherProvidersLeft?: boolean
+  /**
+   * Some Microsoft people of the job are asked another way: the words, and the button, are then about the checks
+   * through the web page and not about Microsoft as a whole, also while the other way is stopped too.
+   */
+  webPage?: boolean
+  /**
+   * The people of Microsoft's mail server way go on, so the words name them. Not for a way the console has no name
+   * for. Where it is left out, it is the same as `webPage`.
+   */
+  mailServerGoes?: boolean
   timezone: string
   /** The page was read again after the owner's answer: focus goes to the quiet line. */
   onSettled: () => void
@@ -191,6 +207,9 @@ export function MicrosoftStopNotice({
   pausedByHand = false,
   onlyMicrosoft,
   otherProvidersGo = true,
+  otherProvidersLeft = true,
+  webPage = false,
+  mailServerGoes = webPage,
   timezone,
   onSettled
 }: MicrosoftStopNoticeProps) {
@@ -199,13 +218,25 @@ export function MicrosoftStopNotice({
   const [asking, setAsking] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
 
-  const why = useLaneWhy()(lane, timezone)
+  const why = useLaneWhy()(lane, timezone, webPage)
   const resumes = useLaneResumes()(lane, timezone, pausedByHand)
 
   const close = () => {
     setAsking(false)
     trigger.current?.focus()
   }
+
+  // What goes on besides the stopped checks: only what has people is named.
+  const goesOn =
+    !otherProvidersGo
+      ? ''
+      : webPage && mailServerGoes
+        ? otherProvidersLeft
+          ? t`The other providers and the checks at Microsoft's mail server go on.`
+          : t`The checks at Microsoft's mail server go on.`
+        : otherProvidersLeft
+          ? t`The other providers go on.`
+          : ''
 
   const owner = known && isOwner
   return (
@@ -214,7 +245,7 @@ export function MicrosoftStopNotice({
     <div className="flex flex-col gap-2">
       <Notice
         tone="warn"
-        title={t`The Microsoft checks stopped`}
+        title={webPage ? t`The Microsoft checks through the web page stopped` : t`The Microsoft checks stopped`}
         data-testid="notice-microsoft-stopped"
         actions={
           owner ? (
@@ -235,22 +266,30 @@ export function MicrosoftStopNotice({
           {why}{' '}
           {waiting > 0
             ? kind === 'check'
-              ? t`${plural(waiting, {
-                  one: '# person of this check is waiting for Microsoft.',
-                  other: '# people of this check are waiting for Microsoft.'
-                })}`
-              : t`${plural(waiting, {
-                  one: '# person of this import is waiting for Microsoft.',
-                  other: '# people of this import are waiting for Microsoft.'
-                })}`
+              ? webPage
+                ? t`${plural(waiting, {
+                    one: '# person of this check is waiting for the Microsoft checks through the web page.',
+                    other: '# people of this check are waiting for the Microsoft checks through the web page.'
+                  })}`
+                : t`${plural(waiting, {
+                    one: '# person of this check is waiting for Microsoft.',
+                    other: '# people of this check are waiting for Microsoft.'
+                  })}`
+              : webPage
+                ? t`${plural(waiting, {
+                    one: '# person of this import is waiting for the Microsoft checks through the web page.',
+                    other: '# people of this import are waiting for the Microsoft checks through the web page.'
+                  })}`
+                : t`${plural(waiting, {
+                    one: '# person of this import is waiting for Microsoft.',
+                    other: '# people of this import are waiting for Microsoft.'
+                  })}`
             : ''}{' '}
           {onlyMicrosoft
             ? kind === 'check'
               ? t`Everything left to check is Microsoft's, so the check waits.`
               : t`Everything left to check is Microsoft's, so the import waits.`
-            : otherProvidersGo
-              ? t`The other providers go on.`
-              : ''}
+            : goesOn}
         </p>
         <p className="!m-0 mt-1">
           {t`Nobody is lost or rejected because of this.`} {resumes}
@@ -268,6 +307,46 @@ export function MicrosoftStopNotice({
         />
       ) : null}
     </div>
+  )
+}
+
+interface MicrosoftMailStopNoticeProps {
+  lane: EmailValidationLaneStop
+  /** The people of this job who wait for the mail server way; left out where there is no job (the status tab). */
+  waiting?: number
+  /** An import or a check: the words say which. */
+  kind?: 'upload' | 'check'
+  timezone: string
+  testId: string
+}
+
+/**
+ * The checks at Microsoft's mail server stopped themselves. Said where nothing else says why a job waits, and on the
+ * validator's status tab. It has no button, because this way goes on by itself after its rest. Says
+ * how many people of the job wait for it, when it goes on by itself (nothing where the server gives no time) and that
+ * nobody is lost.
+ */
+export function MicrosoftMailStopNotice({ lane, waiting = 0, kind = 'upload', timezone, testId }: MicrosoftMailStopNoticeProps) {
+  const { t } = useLingui()
+  const time = lane.resumes_at ? formatDayAndClock(lane.resumes_at, timezone) : ''
+  const people =
+    waiting > 0
+      ? kind === 'check'
+        ? t`${plural(waiting, {
+            one: '# person of this check is waiting for them.',
+            other: '# people of this check are waiting for them.'
+          })}`
+        : t`${plural(waiting, {
+            one: '# person of this import is waiting for them.',
+            other: '# people of this import are waiting for them.'
+          })}`
+      : ''
+  const goOn = time ? t`They go on by themselves on ${time} (${timezone}).` : ''
+  return (
+    <Notice tone="warn" title={t`The checks at Microsoft's mail server stopped`} data-testid={testId}>
+      {people || goOn ? <p className="!m-0">{[people, goOn].filter(Boolean).join(' ')}</p> : null}
+      <p className={people || goOn ? '!m-0 mt-1' : '!m-0'}>{t`Nobody is lost or rejected because of this.`}</p>
+    </Notice>
   )
 }
 

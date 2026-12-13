@@ -264,41 +264,55 @@ func TestLaneRest_SecondChecksAreNoProofForSecondChecks(t *testing.T) {
 }
 
 // What lets the second checks go is an answer, not a question: at outlook.com the stop allows 15 silent
-// checks of 30, so five silent first checks must not open the door to everybody's last chance.
+// checks of 30, so five silent first checks must not open the door to everybody's last chance. The same for
+// the mail-server lane of Microsoft (ms_mail), which has second checks too.
 func TestLaneRest_SilentFirstChecksAreNoProof(t *testing.T) {
-	b := microsoftRestBed(t)
-	silent, fresh := []string{"msnoanswer1@outlook.com", "msnoanswer2@outlook.com"}, []string{"msbrowser1@outlook.com", "msbrowser2@outlook.com"}
-	first := b.upload("asked before", silent...)
-	b.untilAllRetry(first.JobID, silent)
-	pauseMicrosoft(b, true)
-	b.upload("never asked", fresh...)
-	b.run(3, 31*time.Second, nil)
-	pauseMicrosoft(b, false)
-	b.exec(`UPDATE email_validation_rows SET retry_at = $1 WHERE state = 'retry'`, b.clock.Now().Add(-time.Minute))
-	b.exec(`DELETE FROM email_validation_lane_checks`)
+	for _, lane := range []string{domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail} {
+		t.Run(lane, func(t *testing.T) {
+			var b *evBed
+			var silent, fresh []string
+			if lane == domain.EmailValidationLaneWeb {
+				b = microsoftRestBed(t)
+				silent, fresh = []string{"msnoanswer1@outlook.com", "msnoanswer2@outlook.com"}, []string{"msbrowser1@outlook.com", "msbrowser2@outlook.com"}
+			} else {
+				b = mailRestBed(t)
+				silent, fresh = []string{"msnoanswer1@hotmail.com", "msnoanswer2@hotmail.com"}, []string{"mmsafe1@hotmail.com", "mmsafe2@hotmail.com"}
+			}
+			first := b.upload("asked before", silent...)
+			b.untilAllRetry(first.JobID, silent)
+			pauseMicrosoft(b, true)
+			second := b.upload("never asked", fresh...)
+			b.run(3, 31*time.Second, nil)
+			require.Equal(t, lane, b.laneOfRow(first.JobID, silent[0]), "the lane under test")
+			require.Equal(t, lane, b.laneOfRow(second.JobID, fresh[0]), "the lane under test")
+			pauseMicrosoft(b, false)
+			b.exec(`UPDATE email_validation_rows SET retry_at = $1 WHERE state = 'retry'`, b.clock.Now().Add(-time.Minute))
+			b.exec(`DELETE FROM email_validation_lane_checks`)
 
-	claim := func() string {
-		var email string
-		_, err := b.repo.ProcessNextProbe(b.ctx, evWS, b.clock.Now(), domain.EmailValidationLaneWeb, nil,
-			func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
-				email = row.Email
-				return domain.EmailValidationDecision{LastError: "left as it was"}, nil
-			})
-		require.NoError(t, err)
-		return email
+			claim := func() string {
+				var email string
+				_, err := b.repo.ProcessNextProbe(b.ctx, evWS, b.clock.Now(), lane, nil,
+					func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+						email = row.Email
+						return domain.EmailValidationDecision{LastError: "left as it was"}, nil
+					})
+				require.NoError(t, err)
+				return email
+			}
+			record := func(answered bool) {
+				for i := 0; i < domain.EmailValidationLaneRetryProofChecks; i++ {
+					res, err := b.repo.RecordLaneCheck(b.ctx, evWS, lane, domain.EmailValidationLaneWindowB, b.clock.Now().Add(-30*time.Minute), answered, false,
+						domain.EmailValidationLaneLimits{A: 5, B: 15})
+					require.NoError(t, err)
+					require.False(t, res.Stopped)
+				}
+			}
+			record(false)
+			assert.Contains(t, fresh, claim(), "five silent first checks: the second ones still wait for first ones")
+			record(true)
+			assert.Contains(t, silent, claim(), "five answered ones: they may go")
+		})
 	}
-	record := func(answered bool) {
-		for i := 0; i < domain.EmailValidationLaneRetryProofChecks; i++ {
-			res, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowB, b.clock.Now().Add(-30*time.Minute), answered, false,
-				domain.EmailValidationLaneLimits{A: 5, B: 15})
-			require.NoError(t, err)
-			require.False(t, res.Stopped)
-		}
-	}
-	record(false)
-	assert.Contains(t, fresh, claim(), "five silent first checks: the second ones still wait for first ones")
-	record(true)
-	assert.Contains(t, silent, claim(), "five answered ones: they may go")
 }
 
 func TestLaneRest_TheSecondCheckStaysAFlagOnTheStoredCheck(t *testing.T) {

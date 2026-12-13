@@ -69,6 +69,14 @@ type Result struct {
 	ReacherVersion string
 	// VerifMethod is the method the probe says it used ("Smtp", "Headless", "Skipped" or empty).
 	VerifMethod string
+	// ErrorText is what the mail server said in the error of the SMTP exchange (smtp.error.message) when it
+	// said one, "" otherwise: Microsoft's temporary errors come with their text. It is the server's own words:
+	// callers read it, and must never log it or store it next to an address.
+	ErrorText string
+	// Deliverable is smtp.is_deliverable: the mail server said it takes the address. Reacher looks at the catch-all, the
+	// role name, the disposable domain and the full inbox BEFORE it looks at this, so "risky" with Deliverable false and
+	// neither catch-all nor full inbox is a mail server that refused the address (a role name), not one that accepts it.
+	Deliverable bool
 	// ProberTrouble says the PROBE could not judge the mailbox: its own browser crashed
 	// (ProberTroubleHeadless) or it could not reach the mailbox's server (ProberTroubleNoConnect).
 	// Such an answer is never a verdict in any group.
@@ -417,11 +425,31 @@ type answer struct {
 }
 
 type smtpBlock struct {
-	CanConnect   bool            `json:"can_connect_smtp"`
-	HasFullInbox bool            `json:"has_full_inbox"`
-	IsCatchAll   bool            `json:"is_catch_all"`
-	IsDisabled   bool            `json:"is_disabled"`
-	Error        json.RawMessage `json:"error"`
+	CanConnect    bool            `json:"can_connect_smtp"`
+	HasFullInbox  bool            `json:"has_full_inbox"`
+	IsCatchAll    bool            `json:"is_catch_all"`
+	IsDeliverable bool            `json:"is_deliverable"`
+	IsDisabled    bool            `json:"is_disabled"`
+	Error         json.RawMessage `json:"error"`
+}
+
+// errorTextOf is the message of an smtp.error: {"type": "...", "message": "..."} as Reacher gives it, or the
+// text itself when the reply holds one; "" when there is none.
+func errorTextOf(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var object struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &object) == nil && object.Message != "" {
+		return strings.TrimSpace(object.Message)
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return strings.TrimSpace(text)
+	}
+	return ""
 }
 
 // ParseResult maps Reacher's JSON reply to a Result, told which verification method the request
@@ -457,6 +485,7 @@ func ParseResult(data []byte, chosenMethod string) (Result, error) {
 		VerifMethod:    a.Debug.SMTP.Method.Type,
 		SMTPAttempted:  a.Debug.SMTP.Method.Type != "" && !strings.EqualFold(a.Debug.SMTP.Method.Type, "Skipped"),
 		Outcome:        outcomeOf(*a.IsReachable),
+		Deliverable:    smtp.IsDeliverable,
 	}
 	// The probe's own trouble, which says nothing about the mailbox: its headless browser
 	// crashed (smtp.error.type HeadlessError), or it could not connect to or resolve the
@@ -494,6 +523,7 @@ func ParseResult(data []byte, chosenMethod string) (Result, error) {
 	if smtp.IsDisabled {
 		result.SubReasons = append(result.SubReasons, SubDisabled)
 	}
+	result.ErrorText = errorTextOf(smtp.Error)
 	if len(smtp.Error) > 0 && string(smtp.Error) != "null" {
 		result.SubReasons = append(result.SubReasons, SubSMTPError)
 	} else if a.MX.AcceptsMail && result.SMTPAttempted && !smtp.CanConnect {

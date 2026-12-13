@@ -1999,6 +1999,173 @@ msgstr "{count} person is left to import."
 msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 msgstr "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 
+#: src/components/import_validation/job/WaitingProviders.tsx:27
+msgid "Microsoft, at its mail server"
+msgstr "Microsoft, at its mail server"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:30
+msgid "Microsoft, checked another way"
+msgstr "Microsoft, checked another way"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:28
+msgid "Microsoft, through its web page"
+msgstr "Microsoft, through its web page"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:89
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks at the mail server, which stopped.} other {{left} of the Microsoft people wait for the checks at the mail server, which stopped.}}"
+msgstr "{0, plural, one {{left} of the Microsoft people waits for the checks at the mail server, which stopped.} other {{left} of the Microsoft people wait for the checks at the mail server, which stopped.}}"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:93
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks through the web page, which stopped.} other {{left} of the Microsoft people wait for the checks through the web page, which stopped.}}"
+msgstr "{0, plural, one {{left} of the Microsoft people waits for the checks through the web page, which stopped.} other {{left} of the Microsoft people wait for the checks through the web page, which stopped.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:99
+msgid "They go on about {at}."
+msgstr "They go on about {at}."
+
+#: src/components/import_validation/CheckView.tsx:285
+msgid "Estimated finish, not counting the Microsoft checks through the web page {estimate}"
+msgstr "Estimated finish, not counting the Microsoft checks through the web page {estimate}"
+
+#: src/components/import_validation/CheckView.tsx:287
+msgid "Estimated finish, not counting the checks at Microsoft's mail server {estimate}"
+msgstr "Estimated finish, not counting the checks at Microsoft's mail server {estimate}"
+
+#: src/components/import_validation/job/JobSummary.tsx:254
+msgid "Expected to finish by {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "Expected to finish by {at} ({timezone}), not counting the Microsoft checks through the web page."
+
+#: src/components/import_validation/job/JobSummary.tsx:256
+msgid "Expected to finish by {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "Expected to finish by {at} ({timezone}), not counting the checks at Microsoft's mail server."
+
+#: src/components/import_validation/CheckView.tsx:273
+msgid "Next check, not counting the Microsoft checks through the web page {nextCheck}"
+msgstr "Next check, not counting the Microsoft checks through the web page {nextCheck}"
+
+#: src/components/import_validation/CheckView.tsx:275
+msgid "Next check, not counting the checks at Microsoft's mail server {nextCheck}"
+msgstr "Next check, not counting the checks at Microsoft's mail server {nextCheck}"
+
+#: src/components/import_validation/job/microsoftLane.ts:85
+msgid "The Microsoft checks through the web page stopped themselves on {since} ({timezone})."
+msgstr "The Microsoft checks through the web page stopped themselves on {since} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts:88
+msgid "The Microsoft checks through the web page stopped themselves."
+msgstr "The Microsoft checks through the web page stopped themselves."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:223
+#: src/components/import_validation/ValidationStatusTab.tsx:141
+msgid "The Microsoft checks through the web page stopped"
+msgstr "The Microsoft checks through the web page stopped"
+
+#: src/components/import_validation/job/JobSummary.tsx:272
+msgid "The next check can start at {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "The next check can start at {at} ({timezone}), not counting the Microsoft checks through the web page."
+
+#: src/components/import_validation/job/JobSummary.tsx:274
+msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:235
+msgid "The checks at Microsoft's mail server go on."
+msgstr "The checks at Microsoft's mail server go on."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:269
+msgid "The other providers and the checks at Microsoft's mail server go on."
+msgstr "The other providers and the checks at Microsoft's mail server go on."
+
+#: src/components/import_validation/job/microsoftLane.ts:80
+msgid "Too many Microsoft checks through the web page got no answer."
+msgstr "Too many Microsoft checks through the web page got no answer."
+
+#: src/components/import_validation/job/microsoftLane.ts:76
+msgid "{silent} of the last {of} Microsoft checks through the web page got no answer."
+msgstr "{silent} of the last {of} Microsoft checks through the web page got no answer."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:245
+msgid "{waiting, plural, one {# person of this check is waiting for the Microsoft checks through the web page.} other {# people of this check are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# person of this check is waiting for the Microsoft checks through the web page.} other {# people of this check are waiting for the Microsoft checks through the web page.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:314
+msgid "{waiting, plural, one {# person of this check is waiting for them.} other {# people of this check are waiting for them.}}"
+msgstr "{waiting, plural, one {# person of this check is waiting for them.} other {# people of this check are waiting for them.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "{waiting, plural, one {# person of this import is waiting for the Microsoft checks through the web page.} other {# people of this import are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# person of this import is waiting for the Microsoft checks through the web page.} other {# people of this import are waiting for the Microsoft checks through the web page.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:318
+msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
+msgstr "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
+
+#: src/components/settings/Integrations.tsx
+msgid "As set in its account"
+msgstr "As set in its account"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change and save"
+msgstr "Change and save"
+
+#: src/components/settings/Integrations.tsx
+msgid "Change the mail service?"
+msgstr "Change the mail service?"
+
+#: src/components/settings/Integrations.tsx
+msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+msgstr "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+
+#: src/components/settings/Integrations.tsx
+msgid "Links and opens tracked by the mail service"
+msgstr "Links and opens tracked by the mail service"
+
+#: src/components/settings/Integrations.tsx
+msgid "Mail service"
+msgstr "Mail service"
+
+#: src/components/settings/Integrations.tsx
+msgid "Maileroo is told with every email not to track links and opens."
+msgstr "Maileroo is told with every email not to track links and opens."
+
+#: src/components/settings/Integrations.tsx
+msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+msgstr "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service's own tracking of links and opens is no longer switched off."
+msgstr "The mail service's own tracking of links and opens is no longer switched off."
+
+#: src/components/settings/Integrations.tsx
+msgid "The company or server that delivers the emails of this integration."
+msgstr "The company or server that delivers the emails of this integration."
+
+#: src/components/settings/Integrations.tsx
+msgid "The mail service of {integrationName} changes from {from} to {to}."
+msgstr "The mail service of {integrationName} changes from {from} to {to}."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+msgstr "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+msgstr "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+
+#: src/components/settings/Integrations.tsx
+msgid "This only works after UniOne's support has allowed it for our account."
+msgstr "This only works after UniOne's support has allowed it for our account."
+
+#: src/components/settings/Integrations.tsx
+msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+msgstr "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+
 #~ msgid "—"
 #~ msgstr "—"
 
@@ -22807,66 +22974,101 @@ msgstr "Ready, joins with the others"
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 
-#: src/components/settings/Integrations.tsx
-msgid "As set in its account"
-msgstr "As set in its account"
+#: src/components/integrations/MicrosoftMailServer.tsx:115
+msgid "Advanced"
+msgstr "Advanced"
 
-#: src/components/settings/Integrations.tsx
-msgid "Change and save"
-msgstr "Change and save"
+#: src/components/integrations/MicrosoftMailServer.tsx:148
+msgid "All mail servers together get at most 4 checks a minute, Gmail included."
+msgstr "All mail servers together get at most 4 checks a minute, Gmail included."
 
-#: src/components/settings/Integrations.tsx
-msgid "Change the mail service?"
-msgstr "Change the mail service?"
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
+msgstr "Change this only if Microsoft changes its wording. Empty means the standard text."
 
-#: src/components/settings/Integrations.tsx
-msgid "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
-msgstr "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "Check hotmail.com addresses at their mail server"
+msgstr "Check hotmail.com addresses at their mail server"
 
-#: src/components/settings/Integrations.tsx
-msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
-msgstr "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+#: src/components/integrations/MicrosoftMailServer.tsx:131
+msgid "Checks a minute by the mail server"
+msgstr "Checks a minute by the mail server"
 
-#: src/components/settings/Integrations.tsx
-msgid "Links and opens tracked by the mail service"
-msgstr "Links and opens tracked by the mail service"
+#: src/components/integrations/EmailValidationIntegration.tsx:254
+#: src/components/integrations/MicrosoftMailServer.tsx:144
+msgid "Enter a whole number from 1 to 4"
+msgstr "Enter a whole number from 1 to 4"
 
-#: src/components/settings/Integrations.tsx
-msgid "Mail service"
-msgstr "Mail service"
+#: src/components/integrations/MicrosoftMailServer.tsx:84
+msgid "How Microsoft is asked"
+msgstr "How Microsoft is asked"
 
-#: src/components/settings/Integrations.tsx
-msgid "Maileroo is told with every email not to track links and opens."
-msgstr "Maileroo is told with every email not to track links and opens."
+#: src/components/integrations/MicrosoftMailServer.tsx:155
+msgid "Microsoft's special reply contains"
+msgstr "Microsoft's special reply contains"
 
-#: src/components/settings/Integrations.tsx
-msgid "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
-msgstr "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
+#: src/components/integrations/MicrosoftMailServer.tsx:78
+msgid "own text for the special reply"
+msgstr "own text for the special reply"
 
-#: src/components/settings/Integrations.tsx
-msgid "The mail service's own tracking of links and opens is no longer switched off."
-msgstr "The mail service's own tracking of links and opens is no longer switched off."
+#: src/components/integrations/MicrosoftPace.tsx:91
+msgid "This pace is for the addresses that are still asked through the web page."
+msgstr "This pace is for the addresses that are still asked through the web page."
 
-#: src/components/settings/Integrations.tsx
-msgid "The company or server that delivers the emails of this integration."
-msgstr "The company or server that delivers the emails of this integration."
+#: src/components/integrations/MicrosoftMailServer.tsx:76
+msgid "{0, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{0, plural, one {# check a minute} other {# checks a minute}}"
 
-#: src/components/settings/Integrations.tsx
-msgid "The mail service of {integrationName} changes from {from} to {to}."
-msgstr "The mail service of {integrationName} changes from {from} to {to}."
+#: src/components/integrations/MicrosoftMailServer.tsx:125
+msgid "<0/> checks a minute by the mail server"
+msgstr "<0/> checks a minute by the mail server"
 
-#: src/components/settings/Integrations.tsx
-msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
-msgstr "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration count for it again."
+#: src/components/integrations/EmailValidationIntegration.tsx:258
+#: src/components/integrations/MicrosoftMailServer.tsx:264
+msgid "Enter 10 to 200 characters, or leave it empty"
+msgstr "Enter 10 to 200 characters, or leave it empty"
 
-#: src/components/settings/Integrations.tsx
-msgid "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
-msgstr "This only matters if your sending rules leave Postal's mail out of the 5% stop: then the emails of this integration no longer count for it."
+#: src/components/integrations/MicrosoftMailServer.tsx:79
+msgid "Microsoft's special reply is not trusted any more"
+msgstr "Microsoft's special reply is not trusted any more"
 
-#: src/components/settings/Integrations.tsx
-msgid "This only works after UniOne's support has allowed it for our account."
-msgstr "This only works after UniOne's support has allowed it for our account."
+#: src/components/integrations/MicrosoftMailServer.tsx:82
+msgid "Since {since} ({timezone}) an invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "Since {since} ({timezone}) an invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
 
-#: src/components/settings/Integrations.tsx
-msgid "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
-msgstr "UniOne is told with every email not to track links and opens, once its support has allowed that for our account."
+#: src/components/integrations/MicrosoftMailServer.tsx:83
+msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+msgstr "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:103
+msgid "The checks at Microsoft's mail server stopped"
+msgstr "The checks at Microsoft's mail server stopped"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:106
+msgid "They stopped themselves on {since} ({timezone}), because Microsoft gave no usable answers."
+msgstr "They stopped themselves on {since} ({timezone}), because Microsoft gave no usable answers."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:107
+msgid "They stopped themselves, because Microsoft gave no usable answers."
+msgstr "They stopped themselves, because Microsoft gave no usable answers."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:109
+msgid "They go on by themselves on {time} ({timezone})."
+msgstr "They go on by themselves on {time} ({timezone})."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:216
+msgid "Check all other Microsoft addresses at their mail server"
+msgstr "Check all other Microsoft addresses at their mail server"
+
+#. placeholder {checksPerMinute}: the checks a minute both switches share, as typed while it is a whole number from 1 to 4, else the number that applies
+#: src/components/integrations/MicrosoftMailServer.tsx:209
+msgid "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+msgstr "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:217
+msgid "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+msgstr "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
+msgstr "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."

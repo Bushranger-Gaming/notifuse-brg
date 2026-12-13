@@ -43,10 +43,12 @@ type EmailValidationService interface {
 	ReportOnly(ctx context.Context, workspaceID, jobID, only string, w io.Writer) (string, error)
 	// Totals is the roll-up of the last N days.
 	Totals(ctx context.Context, workspaceID string, days int) (*EmailValidationTotals, error)
-	// RestartMicrosoftLane starts the Microsoft lane again after it stopped itself. Only a
-	// workspace owner may (an API key may not), with a reason of at least ten characters; who and
-	// when are kept on the stop's own record, and only checks after it count.
-	RestartMicrosoftLane(ctx context.Context, workspaceID, reason string) error
+	// RestartMicrosoftLane starts a Microsoft lane again after it stopped itself. lane is "web" (the browser), "ms_mail"
+	// (the mail server) or "" (every stopped Microsoft lane); anything else is refused. Only a workspace owner may (an API
+	// key may not), with a reason of at least ten characters; who and when are kept on the stop's own record of each lane
+	// started, and only checks after it count. ErrEmailValidationLaneNotStopped when the lane named is not stopped, or when
+	// none is stopped and none was named.
+	RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string) error
 }
 
 // TestEmailValidationRequest is the body of emailValidation.testConnection. The form may test
@@ -190,6 +192,10 @@ type EmailValidationBrake struct {
 // seventh asking, about 14 hours after the first, is the one that ends it.
 const EmailValidationDoubtLimit = 6
 
+// EmailValidationUnconfirmedReason is what an in_doubt row says when Microsoft's mail server refused it and, over two tries,
+// no good answer showed that the server was not refusing us.
+const EmailValidationUnconfirmedReason = "Microsoft's mail server said this mailbox doesn't exist, but we couldn't confirm it"
+
 // EmailValidationInDoubtReason is what an in_doubt row says in words.
 const EmailValidationInDoubtReason = "The checker said this mailbox doesn't exist, but too many of its answers did, so we couldn't confirm it"
 
@@ -232,6 +238,31 @@ const (
 	EmailValidationReasonFullMailbox = "full_mailbox"
 	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
 	EmailValidationReasonInvalidContact = "invalid_contact"
+	// EmailValidationReasonMSRegion: Microsoft's mail server gave its special answer (a temporary error
+	// that says the recipients belong to multiple regions), which for a consumer mailbox of "others" is
+	// read as "exists" when the setting says so and the made-up control is good and fresh. It is the
+	// reason code of the passed row, so these people can be counted.
+	EmailValidationReasonMSRegion = "ms_region"
+	// EmailValidationReasonMSInvalidWaiting marks a waiting row of the mail-server lane whose "invalid"
+	// answer is not acted on yet: Microsoft's server answers a refusal of OUR server with "invalid" and no
+	// text, exactly as it answers a dead mailbox, so it is acted on only once a later good answer of the
+	// lane shows that the server still answers us. EmailValidationReasonMSInvalidConfirmed marks the row
+	// once one came: it is decided at once, without being asked again, through the trust guard.
+	EmailValidationReasonMSInvalidWaiting   = "ms_invalid_waiting"
+	EmailValidationReasonMSInvalidConfirmed = "ms_invalid_confirmed"
+	// EmailValidationReasonMSInvalidOnce marks a row of the mail-server lane whose "invalid" answer was confirmed ONCE:
+	// a spell of refusals shorter than five checks can't be seen, so nobody is rejected on one refusal. The row is a
+	// second check (state retry) due EmailValidationMailAskAgainAfter later, with its tries kept, and the fact that it
+	// was refused once is this code. EmailValidationReasonMSInvalidWaitingAgain and ...ConfirmedAgain are the
+	// waiting and the confirmed marker of that second round: a row with them is the second time "invalid" (and the
+	// confirmed one is the only one that is rejected). A first refusal that was confirmed stays true whatever happens
+	// afterwards: a stop, a pause, a start by hand and the end of a rest keep this code on the row (a second refusal that
+	// still waits for its confirmation is a second check again, with this code). Forgotten are only the answers that wait
+	// for their confirmation, a move to another lane (the browser decides there alone) and every other answer of the
+	// second check.
+	EmailValidationReasonMSInvalidOnce           = "ms_invalid_once"
+	EmailValidationReasonMSInvalidWaitingAgain   = "ms_invalid_waiting_again"
+	EmailValidationReasonMSInvalidConfirmedAgain = "ms_invalid_confirmed_again"
 )
 
 // EmailValidationRecentCheck is how long a mailbox check on record answers for an upload: a person
@@ -402,6 +433,11 @@ type EmailValidationETA struct {
 	// PendingByGroup is this job's own undecided addresses that need a mailbox check, per group (the
 	// rows ahead not included; the groups whose method is off are in NoCheck instead).
 	PendingByGroup map[string]int `json:"pending_by_group"`
+	// MicrosoftByLane is this job's undecided Microsoft people per lane they are asked in ({"web": n, "ms_mail": m}): the
+	// first days hotmail.com may go by the mail server and every other Microsoft domain by the browser, each lane at its
+	// own pace and with its own stop, so the Microsoft group's time is the later of the two. Absent when the job has no
+	// undecided Microsoft person (the same people as PendingByGroup's "microsoft").
+	MicrosoftByLane map[string]int `json:"microsoft_by_lane,omitempty"`
 	// NoCheck is the job's undecided addresses that need no mailbox check (their provider's method
 	// is off: they are added as not checked), left out of every number here.
 	NoCheck int `json:"no_check"`
@@ -484,6 +520,15 @@ type EmailValidationValidatorSummary struct {
 	HoldUntil *time.Time `json:"hold_until,omitempty"`
 	// MicrosoftLane is the brake of the Microsoft (web) lane; absent while it never stopped.
 	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
+	// MicrosoftMailLane is the same for the mail-server lane of Microsoft (setting microsoft_mail_server),
+	// counted apart; absent while that way is not in use and never stopped.
+	MicrosoftMailLane *EmailValidationLaneStop `json:"microsoft_mail_lane,omitempty"`
+	// SpecialAnswer says whether Microsoft's special answer can be trusted to mean "exists": ok, or distrusted since
+	// the made-up control got it. Absent while the special answer is not read and never was distrusted.
+	SpecialAnswer *EmailValidationSpecialAnswer `json:"special_answer,omitempty"`
+	// HotmailAnswer says when a "safe" at hotmail.com, hotmail.fr and hotmail.nl is read as at a server that accepts every address
+	// because the made-up control at hotmail.com stays bad after a rest; absent otherwise.
+	HotmailAnswer *EmailValidationHotmailAnswer `json:"hotmail_answer,omitempty"`
 	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
 	Brakes []EmailValidationBrake `json:"brakes"`
 	// LastTest is the last Test connection.
@@ -713,6 +758,15 @@ type EmailValidationStatus struct {
 	LastTest      *EmailValidationLastTest `json:"last_test,omitempty"`
 	// MicrosoftLane is the brake of the Microsoft (web) lane; absent while it never stopped.
 	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
+	// MicrosoftMailLane is the same for the mail-server lane of Microsoft (setting microsoft_mail_server),
+	// counted apart; absent while that way is not in use and never stopped.
+	MicrosoftMailLane *EmailValidationLaneStop `json:"microsoft_mail_lane,omitempty"`
+	// SpecialAnswer says whether Microsoft's special answer can be trusted to mean "exists": ok, or distrusted since
+	// the made-up control got it. Absent while the special answer is not read and never was distrusted.
+	SpecialAnswer *EmailValidationSpecialAnswer `json:"special_answer,omitempty"`
+	// HotmailAnswer says when a "safe" at hotmail.com, hotmail.fr and hotmail.nl is read as at a server that accepts every address
+	// because the made-up control at hotmail.com stays bad after a rest; absent otherwise.
+	HotmailAnswer *EmailValidationHotmailAnswer `json:"hotmail_answer,omitempty"`
 	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
 	Brakes []EmailValidationBrake `json:"brakes"`
 	// PausedGroups are the provider groups whose checks are stopped (the groups' paused setting):
@@ -918,6 +972,45 @@ type EmailValidationLaneStop struct {
 	RestartReason string     `json:"restart_reason,omitempty"`
 }
 
+// The state of Microsoft's special answer as the status shows it.
+const (
+	EmailValidationSpecialAnswerOK         = "ok"
+	EmailValidationSpecialAnswerDistrusted = "distrusted"
+	// EmailValidationSpecialAnswerUnconfirmed: the made-up control did not get good again after the lane rested for it, so the
+	// special answer is read as an unknown, as when the setting is off, until a control is good.
+	EmailValidationSpecialAnswerUnconfirmed = "unconfirmed"
+)
+
+// EmailValidationSpecialAnswer is whether Microsoft's special answer is trusted: State is ok or distrusted, and Since
+// when the made-up control last said so.
+type EmailValidationSpecialAnswer struct {
+	State string     `json:"state"`
+	Since *time.Time `json:"since,omitempty"`
+	// Text says why it is distrusted and what an owner does about it; absent while it is trusted.
+	Text string `json:"text,omitempty"`
+}
+
+// The words the status gives for a distrusted special answer (EmailValidationSpecialAnswer.Text).
+const (
+	EmailValidationSpecialAnswerTextDistrusted     = "The made-up control got Microsoft's special answer, so that answer says nothing about a mailbox. An owner switches special_answer_exists off and on again to read it again."
+	EmailValidationSpecialAnswerTextDistrustedSafe = "The made-up control got a safe answer: Microsoft's mail server accepts every address, so its special answer says nothing about a mailbox. An owner switches special_answer_exists off and on again to read it again."
+)
+
+// The words the status gives for a special answer that is read as unknown because its control stays bad after a rest, and for
+// the "safe" answers at hotmail.com, hotmail.fr and hotmail.nl that are read as accepts-all for the same reason.
+const (
+	EmailValidationSpecialAnswerTextUnconfirmed = "The made-up control at outlook.com got no good answer again after the lane's rest, so Microsoft's special answer is read as an unknown, as when special_answer_exists is off: the person's try is used and the group's unknown policy ends it. The control is asked again when this has run out (50 checks of the lane or 12 hours); a good one ends it at once, and so does a pause or a start by hand."
+	EmailValidationHotmailTextUnconfirmed       = "A made-up address at hotmail.com was taken again twice in a row after the lane's rest, so Microsoft accepts every address there: a safe at hotmail.com, hotmail.fr or hotmail.nl is read as at any server that accepts every address (passed as risky, accepts_all). It confirms nobody's refusal, starts no count over and proves nothing. The control is asked again when this has run out (50 checks of the lane or 12 hours); a good one ends it at once, and so does a pause or a start by hand."
+)
+
+// EmailValidationHotmailAnswer is how the "safe" answers at hotmail.com, hotmail.fr and hotmail.nl are read when their made-up control
+// stays bad: State is unconfirmed, Since when they began to be read so. It is absent while they are believed or wait for the control.
+type EmailValidationHotmailAnswer struct {
+	State string     `json:"state"`
+	Since *time.Time `json:"since,omitempty"`
+	Text  string     `json:"text,omitempty"`
+}
+
 // EmailValidationLaneSecondTries counts the second checks of the Microsoft lane.
 type EmailValidationLaneSecondTries struct {
 	Asked    int `json:"asked"`
@@ -1024,12 +1117,23 @@ type EmailValidationDecision struct {
 	LastError string
 	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
 	ClearResult bool
-	CheckedAt   time.Time
+	// ClearReasonCode empties the row's reason code (a row that waited for a good answer of the mail-server
+	// lane and is an ordinary waiting row again).
+	ClearReasonCode bool
+	CheckedAt       time.Time
 	// KeptStricter marks an inserted row whose contact kept a stricter protection.
 	KeptStricter bool
 	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
 	Day string
 }
+
+// The domain scope of a move to another lane: every domain of the group, hotmail.com only, or every domain
+// of the group except hotmail.com.
+const (
+	EmailValidationScopeAll     = ""
+	EmailValidationScopeHotmail = "hotmail"
+	EmailValidationScopeOthers  = "others"
+)
 
 // EmailValidationMix says how an upload's people without a mailbox check join its lists mixed in with
 // the checked ones (Adrian, 12 Dec 2026): never a larger share of them than of the people who need a
@@ -1125,6 +1229,128 @@ type EmailValidationGate struct {
 	// NoAnswerStreak is the probe attempts in a row that gave no answer (Build B's STREAK rule:
 	// after five, the control inbox is asked before anything else is).
 	NoAnswerStreak int
+	// Mail is the stop of the mail-server lane of Microsoft (ms_mail): the same record as the Web*
+	// fields hold for the browser lane, counted apart. MailControl is the made-up control that guards
+	// Microsoft's special answer, MailInvalidStreak the "invalid" answers of that lane in a row without
+	// a good answer between them, MailConfirmAskedAt when the mailbox that confirms them was last asked for.
+	Mail        EmailValidationLaneState
+	MailControl EmailValidationMailControl
+	// HotmailControl is the made-up control of the "safe" answers at hotmail.com, hotmail.fr and hotmail.nl
+	// (EmailValidationHotmailControlDomain), in a state of its own beside MailControl: its Accepted counts the answers
+	// "safe" or "risky" (not refused) in a row.
+	HotmailControl     EmailValidationMailControl
+	MailInvalidStreak  int
+	MailConfirmAskedAt *time.Time
+}
+
+// LaneStopped says whether a lane of the Microsoft checks (web or ms_mail) is stopped, and the hours of its
+// last rest.
+func (g EmailValidationGate) LaneStopped(lane string) (bool, int) {
+	switch lane {
+	case EmailValidationLaneWeb:
+		return g.WebStopped, g.WebRestHours
+	case EmailValidationLaneMicrosoftMail:
+		return g.Mail.Stopped, g.Mail.RestHours
+	}
+	return false, 0
+}
+
+// EmailValidationLaneHasStop says whether a lane has a stop and rests of its own (the Microsoft lanes do; the
+// port-25 lane does not).
+func EmailValidationLaneHasStop(lane string) bool {
+	return lane == EmailValidationLaneWeb || lane == EmailValidationLaneMicrosoftMail
+}
+
+// EmailValidationLaneState is the stop of one lane of the Microsoft checks as the gate's row keeps it:
+// stopped (and, once it is, since when, with how many checks without an answer of how many, and the
+// window whose count did it), until when it rests and for how many hours (0 after a start by hand), the
+// two windows' counts since the lane was last started, who started it again last, when and why, the
+// second checks it made and answered, and the words of the reason it stopped when it was not a count.
+type EmailValidationLaneState struct {
+	Stopped        bool
+	StoppedAt      *time.Time
+	StoppedSilent  int
+	StoppedOf      int
+	StoppedWindow  string
+	ASilent, AOf   int
+	BSilent, BOf   int
+	RestUntil      *time.Time
+	RestHours      int
+	RestartedAt    *time.Time
+	RestartedBy    string
+	RestartReason  string
+	SecondAsked    int
+	SecondAnswered int
+	StopReason     string
+}
+
+// The state of the made-up control (EmailValidationMailControl.State).
+const (
+	// EmailValidationControlGood: the control was asked and did not get the special answer.
+	EmailValidationControlGood = "good"
+	// EmailValidationControlDistrusted: the control got the special answer, so that answer says nothing
+	// about a mailbox until an owner switches special_answer_exists off and on again.
+	EmailValidationControlDistrusted = "distrusted"
+	// EmailValidationControlDistrustedSafe: the control got a plain "safe" answer, so Microsoft's server accepts every
+	// address for now and its special answer says nothing about a mailbox either: the same distrust, with its own words.
+	EmailValidationControlDistrustedSafe = "distrusted_safe"
+	// EmailValidationMailControlEvery is how many checks of the mail lane a good control stays fresh for.
+	EmailValidationMailControlEvery = 50
+	// EmailValidationMailControlMaxAge is how long a good control stays fresh whatever the number of checks: a lane that
+	// made few checks for a long time still asks it again before the special answer is read.
+	EmailValidationMailControlMaxAge = 12 * time.Hour
+)
+
+// EmailValidationMailControl is the state of the made-up control: when it was asked, its verdict ("",
+// good or distrusted), since when that verdict stands, how many checks of the lane were made since it
+// was asked (nil: not fresh, a rest, a pause or a restart by hand, or never asked) and whether it is owed.
+type EmailValidationMailControl struct {
+	At          *time.Time
+	State       string
+	Since       *time.Time
+	ChecksSince *int
+	Wanted      bool
+	// Accepted is, for the control of hotmail.com only, how many made-up addresses in a row were not refused ("safe" or "risky").
+	Accepted int
+	// Rested says the lane rested for this control (two made-up addresses at hotmail.com in a row accepted, or the silent or
+	// "risky" answers of the one at outlook.com that made the lane stop) and the control was not good since: when it fails
+	// again it does not stop the lane a second time, the answers that need it are read for what they are worth (Unreliable).
+	Rested bool
+	// Failed is, for the control of outlook.com only, its silent or "risky" answers since the lane's last rest while Rested: they
+	// count instead of the lane's window, and as many as made the lane stop before begin the state of Unreliable.
+	Failed int
+	// UnreliableAt and UnreliableChecks are when the answers that need the control began to be read for what they are worth, and
+	// how many checks of the lane were made since (nil: it ran out, or a stop or a rest made the control be asked again).
+	UnreliableAt     *time.Time
+	UnreliableChecks *int
+}
+
+// Unreliable says the control failed again after a rest without having been good in between, and the answers that need it
+// are read for what they are worth: a "safe" at hotmail.com, hotmail.fr and hotmail.nl as at a server that accepts every
+// address, the special answer as an unknown. It holds for as long as a good control would (Fresh): the checks of
+// EmailValidationMailControlEvery and EmailValidationMailControlMaxAge; then the control is asked again.
+func (c EmailValidationMailControl) Unreliable(now time.Time) bool {
+	return c.UnreliableChecks != nil && *c.UnreliableChecks < EmailValidationMailControlEvery &&
+		c.UnreliableAt != nil && now.Sub(*c.UnreliableAt) < EmailValidationMailControlMaxAge
+}
+
+// Fresh says the control is good, was asked less than EmailValidationMailControlEvery checks ago AND is younger than
+// EmailValidationMailControlMaxAge at now (a control with no time is not fresh).
+func (c EmailValidationMailControl) Fresh(now time.Time) bool {
+	return c.State == EmailValidationControlGood && c.ChecksSince != nil && *c.ChecksSince < EmailValidationMailControlEvery &&
+		c.At != nil && now.Sub(*c.At) < EmailValidationMailControlMaxAge
+}
+
+// Distrusted says the special answer is not to be read: the control got it and an owner has not switched
+// the setting off and on since (settings' SpecialAnswerOnSince later than the distrust).
+func (c EmailValidationMailControl) Distrusted(settings *EmailValidationSettings) bool {
+	if c.State != EmailValidationControlDistrusted && c.State != EmailValidationControlDistrustedSafe {
+		return false
+	}
+	if on := settings.SpecialAnswerOnSince(); on != nil && c.Since != nil && on.After(*c.Since) {
+		return false
+	}
+	return true
 }
 
 // EmailValidationSlotRequest asks for the next probe slot of one lane.
@@ -1189,6 +1415,9 @@ type EmailValidationRepository interface {
 	// PendingAhead is the undecided addresses of the running jobs created before the job, per
 	// provider group (from the jobs' counters).
 	PendingAhead(ctx context.Context, workspaceID string, job *EmailValidationJob) (map[string]int, error)
+	// PendingMicrosoftByDomain counts the job's own undecided (staged, waiting, retry) Microsoft people in one query over
+	// its rows: the ones at hotmail.com and the ones at every other Microsoft domain, which may go by different lanes.
+	PendingMicrosoftByDomain(ctx context.Context, workspaceID, jobID string) (hotmail, others int, err error)
 	// RunningToDo is the undecided rows of every running job.
 	RunningToDo(ctx context.Context, workspaceID string) (int, error)
 	// results narrows the rows further by result (safe, risky, delivered, not_checked); both empty
@@ -1224,10 +1453,12 @@ type EmailValidationRepository interface {
 	UploadsWaitingByGroup(ctx context.Context, workspaceID string) (map[string]int, error)
 
 	// MoveToLane moves up to limit rows of a provider group that wait for a check in another lane
-	// to lane, and answers how many it moved. A second check planned for later than retryBy comes then
-	// (the Microsoft lane's wait and its rests are not the other lane's). Everything else about a row
-	// stays as it is.
-	MoveToLane(ctx context.Context, workspaceID, group, lane string, retryBy time.Time, limit int) (int, error)
+	// to lane, and answers how many it moved. scope narrows the group's rows by their domain
+	// (EmailValidationScopeAll, Hotmail or Others: the lane depends on the domain). A second check planned
+	// for later than retryBy comes then (the Microsoft lanes' wait and rests are not the other lane's). A
+	// marker of a mail-server answer that waits for a good one is dropped by the move. Everything else about
+	// a row stays as it is: its tries, its place in the file, its state.
+	MoveToLane(ctx context.Context, workspaceID, group, scope, lane string, retryBy time.Time, limit int) (int, error)
 	// ProcessApproved claims up to limit approved rows of one upload job (file order) and hands them
 	// to insert INSIDE the claiming transaction: insert writes the contacts and ALL the job's list
 	// memberships on that transaction, and returns what became of the rows that did not simply
@@ -1244,6 +1475,10 @@ type EmailValidationRepository interface {
 	// to probe and applies the decision, in one transaction. It returns false when there was no
 	// row to claim.
 	ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string, probe func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
+	// NextProbeOrder is where the next row ProcessNextProbe would claim for the lane (and groups left aside)
+	// stands in the order the rows are asked in: false when there is none. The fair turns of the port-25 slot
+	// compare two of them to decide by the file's order.
+	NextProbeOrder(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (EmailValidationProbeOrder, bool, error)
 	// HasProbeWork reports whether a row of one lane waits for a probe (a retry only when due, and on the
 	// web lane only when the second checks are allowed: see EmailValidationLaneRetryProofChecks).
 	HasProbeWork(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (bool, error)
@@ -1291,9 +1526,70 @@ type EmailValidationRepository interface {
 	// now: later ones are brought forward, earlier ones moved back. ErrEmailValidationLaneNotStopped when
 	// it is not.
 	RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time) error
-	// RecordLaneSecondTry counts a second check of the lane, answered or not, for the status. It only
-	// counts: the check itself goes into the windows through RecordLaneCheck.
-	RecordLaneSecondTry(ctx context.Context, workspaceID string, answered bool) error
+	// RecordLaneSecondTry counts a second check of the lane (web or ms_mail), answered or not, for the
+	// status. It only counts: the check itself goes into the windows through RecordLaneCheck.
+	RecordLaneSecondTry(ctx context.Context, workspaceID, lane string, answered bool) error
+	// NoteMailInvalid counts one more "invalid" answer of the mail-server lane in a row without a good answer
+	// between them. At the limit the lane rests as after a stop, with a reason of its own, and the streak starts over:
+	// none of the answers is ever confirmed, and the rows that wait are freed when the rest is over, with one try used
+	// (as after a wait of 24 hours), so that the same people do not stop the lane after every rest. Released is for an
+	// answer that comes in while the lane rests: it waits for nothing. It answers what came of it.
+	NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int) (EmailValidationMailInvalid, error)
+	// ConfirmMailInvalid is what a good answer of the mail-server lane does to the "invalid" answers that wait for
+	// one: every such row becomes due at once, to be decided without being asked again; the streak starts
+	// over. askedAt is when the check with the good answer began: an "invalid" that came in later is not confirmed by
+	// it. It answers how many rows it freed.
+	ConfirmMailInvalid(ctx context.Context, workspaceID string, askedAt time.Time) (int, error)
+	// NewestMailInvalidAt is when the newest "invalid" answer that waits for a good one came in (nil: none waits).
+	NewestMailInvalidAt(ctx context.Context, workspaceID string) (*time.Time, error)
+	// HasMailInvalidWaiting reports whether a row of a running job waits for a good answer of the mail-server lane.
+	HasMailInvalidWaiting(ctx context.Context, workspaceID string) (bool, error)
+	// NewestMailSafe is the address that passed as safe through the mail-server lane most recently, in any job
+	// (false: none): the mailbox that is asked again to show that the lane is answered. Only somebody who is still a
+	// contact and is not on the block list: a deleted contact is never sent to the checker, and a mailbox that bounced
+	// since would answer "invalid" and rest the lane.
+	NewestMailSafe(ctx context.Context, workspaceID string) (string, bool, error)
+	// NewestHotmailSafe is NewestMailSafe among the addresses at hotmail.com only: its "safe" is a real answer of
+	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
+	NewestHotmailSafe(ctx context.Context, workspaceID string) (string, bool, error)
+	// SetMailConfirmAsked records when the mailbox that confirms the waiting "invalid" answers was last asked for.
+	SetMailConfirmAsked(ctx context.Context, workspaceID string, at time.Time) error
+	// RecordMailControl writes the verdict of the made-up control of Microsoft's special answer: good (it was not given
+	// the special answer: fresh for the next EmailValidationMailControlEvery checks of the mail lane) or distrusted
+	// (it was: the special answer says nothing about a mailbox from then on). It clears what was owed.
+	RecordMailControl(ctx context.Context, workspaceID, state string, at time.Time) error
+	// SetMailControlWanted records that the made-up control is owed (a special answer came while it was not fresh), or no longer.
+	SetMailControlWanted(ctx context.Context, workspaceID string, wanted bool) error
+	// RecordHotmailControlGood writes that the made-up control at hotmail.com was refused ("invalid" from a mailbox that was
+	// really asked): good, fresh for the next EmailValidationMailControlEvery checks of the mail lane and
+	// EmailValidationMailControlMaxAge, the answers in a row that were not refused start over, and nothing is owed.
+	RecordHotmailControlGood(ctx context.Context, workspaceID string, at time.Time) error
+	// NoteHotmailControlAccepted counts one made-up address at hotmail.com that was not refused ("safe" or "risky"): the control
+	// is not good, another one is owed at the next slot, and when limit of them came in a row the lane rests as after any stop
+	// with the reason EmailValidationMailStopHotmailAccepts (Stopped; Released when the lane rested already). When the lane rested for
+	// this control before and it was not good since, it does not stop again: AcceptsAll, the "safe" answers are read as at any server
+	// that accepts every address (see EmailValidationMailControl.Unreliable).
+	NoteHotmailControlAccepted(ctx context.Context, workspaceID string, at time.Time, limit int) (EmailValidationHotmailAccepted, error)
+	// SetHotmailControlWanted records that the made-up control at hotmail.com is owed (a "safe" came while it was not good
+	// and fresh), or no longer.
+	SetHotmailControlWanted(ctx context.Context, workspaceID string, wanted bool) error
+	// NoteMailControlFailed counts one silent or "risky" answer of the made-up control at outlook.com while the lane rested for it
+	// already and the control was not good since (Counted: false when it did not, and the answer counts in the lane's window as any
+	// silent check does). When limit of them came since the lane's last rest, the special answer is read as an unknown for as long as
+	// a good control would be fresh (Began when it was not so before), and nothing is owed. Counted without more while the lane rests.
+	NoteMailControlFailed(ctx context.Context, workspaceID string, at time.Time, limit int) (EmailValidationControlFailed, error)
+	// SetMailControlRested records that the lane rested because of the made-up control at outlook.com (its own silent or "risky"
+	// answers stopped it): its next failure after the rest does not stop the lane again.
+	SetMailControlRested(ctx context.Context, workspaceID string) error
+	// InvalidateMailControl makes a good control not fresh (a pause made it stale): it must be asked again before the
+	// special answer is read, and the "invalid" answers that wait for a good one are from before the pause and are never
+	// confirmed after it: a first refusal that waits is an ordinary waiting row again, a second one is a second check due at
+	// at (the first refusal that was confirmed is still remembered). A distrust is left as it is.
+	InvalidateMailControl(ctx context.Context, workspaceID string, at time.Time) error
+	// StopLane stops a lane (web or ms_mail) at once for a reason that is no count of checks without an
+	// answer, by the same rests (12, 24, 48 hours) as any stop; why says it in words for the status and the
+	// log. Stopped is false when the lane was stopped already.
+	StopLane(ctx context.Context, workspaceID, lane string, at time.Time, why string) (EmailValidationLaneCheckResult, error)
 	// ResumeLane starts a stopped lane whose rest is over: only its checks after this one count. In the
 	// same transaction every second check of the lane due before at + EmailValidationLaneRetryAfterRest is
 	// moved to that time. It answers whether this call did it, so two workers start it once.
@@ -1327,6 +1623,93 @@ type EmailValidationDailyTotal struct {
 	N       int
 }
 
+// EmailValidationMailInvalid is what counting an "invalid" answer of the mail-server lane came to.
+type EmailValidationMailInvalid struct {
+	// Streak is how many are in a row now.
+	Streak int
+	// Released: the answer came in while the lane rests (a check that began before the stop): it waits for nothing, and
+	// RestUntil is when the rest is over. Stopped: this was the one that made six, none of them counts, and the lane
+	// rests until RestUntil.
+	Released  bool
+	Stopped   bool
+	RestUntil time.Time
+	RestHours int
+}
+
+// EmailValidationControlFailed is what counting a silent or "risky" answer of the made-up control at outlook.com came to.
+type EmailValidationControlFailed struct {
+	// Counted: the lane rested for this control and it was not good since, so the answer was counted here and not in the
+	// lane's window. Otherwise nothing was counted.
+	Counted bool
+	// Failed is how many there are since the lane's last rest.
+	Failed int
+	// Began: this was the last one needed, and the special answer is read as an unknown from now on (it was not before).
+	Began bool
+}
+
+// EmailValidationHotmailAccepted is what counting a made-up address at hotmail.com that was not refused came to.
+type EmailValidationHotmailAccepted struct {
+	// Accepted is how many are in a row now.
+	Accepted int
+	// AcceptsAll: the lane rested for this control before and it was not good since, so it did not stop it again: the "safe"
+	// answers at the three domains are read as at any server that accepts every address, for as long as a good control would
+	// be fresh. Began: that was not so before.
+	AcceptsAll bool
+	Began      bool
+	// Stopped: this was the last one, and the lane rests until RestUntil. Released: the lane rested already, so nothing was counted.
+	Stopped   bool
+	Released  bool
+	RestUntil time.Time
+	RestHours int
+}
+
+// The numbers of the "invalid" answers of the mail-server lane that wait for a good one (13 Dec 2026).
+const (
+	// EmailValidationMailInvalidInARow: this many "invalid" answers in a row without a good answer between them
+	// count for nobody: Microsoft's server may be refusing us, and a refusal of OUR server comes back exactly
+	// like a dead mailbox.
+	EmailValidationMailInvalidInARow = 6
+	// EmailValidationMailAskAgainAfter is how long after a first confirmation of an "invalid" answer the person is asked once
+	// more (the second check that nobody is rejected without). Our choice, agreed with the day-1 script (one rule, one
+	// number): nobody has seen how long a spell of refusals lasts; our lanes rest 12 hours for the same reason; a person
+	// who waits half a day costs nothing, a real person rejected does.
+	EmailValidationMailAskAgainAfter = 12 * time.Hour
+	// EmailValidationMailInvalidWait is how long a person waits for a good answer to confirm an "invalid" one
+	// before it is an ordinary waiting row again, with one try used.
+	EmailValidationMailInvalidWait = 24 * time.Hour
+	// EmailValidationMailConfirmEvery is the least between two askings of the mailbox that confirms them.
+	EmailValidationMailConfirmEvery = time.Hour
+	// EmailValidationMailStopRefusals is what the status and the log say when six refusals in a row stopped the lane.
+	EmailValidationMailStopRefusals = "6 refusals in a row: Microsoft may be refusing us"
+	// EmailValidationHotmailAcceptedInARow: this many made-up addresses at hotmail.com in a row that were not refused ("safe" or
+	// "risky") stop the lane: Microsoft accepts every address, so its answers there say nothing.
+	EmailValidationHotmailAcceptedInARow = 2
+	// EmailValidationMailStopHotmailAccepts is what the status and the log say when that stopped the lane.
+	EmailValidationMailStopHotmailAccepts = "Microsoft accepts every address at hotmail.com, so its answers say nothing"
+)
+
+// EmailValidationProbeOrder is a row's place in the order of asking: the job first (first in, first out), then the
+// line of the uploaded file.
+type EmailValidationProbeOrder struct {
+	JobCreatedAt time.Time
+	JobID        string
+	RowNumber    int
+	RowID        int64
+}
+
+// Before says this place comes before the other.
+func (o EmailValidationProbeOrder) Before(other EmailValidationProbeOrder) bool {
+	switch {
+	case !o.JobCreatedAt.Equal(other.JobCreatedAt):
+		return o.JobCreatedAt.Before(other.JobCreatedAt)
+	case o.JobID != other.JobID:
+		return o.JobID < other.JobID
+	case o.RowNumber != other.RowNumber:
+		return o.RowNumber < other.RowNumber
+	}
+	return o.RowID < other.RowID
+}
+
 // EmailValidationPace is the state of the two lanes' rolling windows: what was started of late, per
 // group (each in its own window) and per lane (in the last minute), and when each lane's lease runs out.
 type EmailValidationPace struct {
@@ -1341,6 +1724,10 @@ type EmailValidationPace struct {
 	// OldestStartAt is when the oldest start of the window began, per group (when a group is at
 	// its limit, its next slot opens as that start leaves the window).
 	OldestStartAt map[string]time.Time
+	// LastStartAt is when the newest start of the port-25 slot began, per pace key, over the last hour
+	// (the starts are stored, so it holds over a restart): the fair turns of the slot read it. The
+	// browser lane's starts are not in it.
+	LastStartAt map[string]time.Time
 	// Port25FreeAt and WebFreeAt are when the lane's lease runs out (the earliest a new probe of
 	// the lane may start).
 	Port25FreeAt *time.Time

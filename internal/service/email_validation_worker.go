@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -148,6 +149,11 @@ func (w *EmailValidationWorker) routesFor(workspaceID string, settings *domain.E
 		route.key = route.method
 		if route.paused {
 			route.key += "+paused"
+		}
+		if group == domain.EmailValidationGroupMicrosoft {
+			// Which lane each of its domains is asked in is part of how the group is routed: a change of
+			// the mail-server setting must match the waiting people with it like a change of the method.
+			route.key += "+" + strings.Join(settings.MicrosoftLanes(), ",")
 		}
 		routes[group] = route
 		if old := last.groups[group]; old == nil || old.key != route.key {
@@ -360,7 +366,7 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 			// already gave: no second lookup happens for it.
 			group := domain.EmailValidationGroupOf(row.Email, r.MXHosts)
 			d.ProviderGroup = group
-			d.Lane = settings.LaneOf(group)
+			d.Lane = settings.LaneOf(group, row.Email)
 			switch {
 			case r.Invalid():
 				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, r.ReasonCode, r.Reason
@@ -507,12 +513,19 @@ func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID 
 	// Only Microsoft has more than one lane, and a provider whose checks are stopped by the pause
 	// setting is moved nowhere: its rows wait as they are until it is unpaused.
 	if group := domain.EmailValidationGroupMicrosoft; settings.MethodOf(group) != domain.EmailValidationMethodOff && !settings.PausedOf(group) {
-		lane := settings.LaneOf(group)
-		n, err := w.repo.MoveToLane(ctx, workspaceID, group, lane, now.Add(retryWait(settings, lane)), emailValidationMoveBatch)
-		if err != nil {
-			return err
+		// The lane depends on the domain: hotmail.com and the other Microsoft domains may be asked by
+		// different ways (setting microsoft_mail_server), so each is moved by its own.
+		for _, scope := range []struct{ scope, sample string }{
+			{domain.EmailValidationScopeHotmail, "a@" + domain.EmailValidationHotmailDomain},
+			{domain.EmailValidationScopeOthers, "a@outlook.com"},
+		} {
+			lane := settings.LaneOf(group, scope.sample)
+			n, err := w.repo.MoveToLane(ctx, workspaceID, group, scope.scope, lane, now.Add(retryWait(settings, lane)), emailValidationMoveBatch)
+			if err != nil {
+				return err
+			}
+			done = done && n < emailValidationMoveBatch
 		}
-		done = done && n < emailValidationMoveBatch
 	}
 	if done {
 		w.mu.Lock()
@@ -557,7 +570,7 @@ func (w *EmailValidationWorker) mixOf(ctx context.Context, workspaceID string, v
 	}
 	for _, group := range domain.EmailValidationGroupsInOrder {
 		switch {
-		case vc.settings.PausedOf(group), gate.WebStopped && vc.settings.LaneOf(group) == domain.EmailValidationLaneWeb:
+		case vc.settings.PausedOf(group), group == domain.EmailValidationGroupMicrosoft && vc.settings.MicrosoftLanesStopped(gate):
 			mix.Still = append(mix.Still, group)
 		case vc.settings.MethodOf(group) == domain.EmailValidationMethodOff:
 			mix.Off = append(mix.Off, group)
@@ -664,8 +677,12 @@ func invalidReason(res reacher.Result) string {
 	return "The mail server says this mailbox does not exist"
 }
 
-// reacherMethodsFor is the request a group's probe is asked by: both methods named, always.
-func reacherMethodsFor(settings *domain.EmailValidationSettings, group string) reacher.CheckMethods {
+// reacherMethodsFor is the request a group's probe is asked by: both methods named, always. The mail-server
+// lane of Microsoft is asked by SMTP whatever the group's browser setting says.
+func reacherMethodsFor(settings *domain.EmailValidationSettings, group, lane string) reacher.CheckMethods {
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		return reacher.SMTPMethods()
+	}
 	if group == domain.EmailValidationGroupMicrosoft && settings.MethodOf(group) == domain.EmailValidationMethodBrowser {
 		return reacher.BrowserMethodsForMicrosoft()
 	}
@@ -677,31 +694,228 @@ func reacherMethodsFor(settings *domain.EmailValidationSettings, group string) r
 // one address per pass; the pass interval and the lanes' pace windows do the rest.
 func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) {
 	settings := vc.settings
-	lanes := []string{domain.EmailValidationLanePort25}
-	if settings.LaneOf(domain.EmailValidationGroupMicrosoft) == domain.EmailValidationLaneWeb {
-		lanes = append(lanes, domain.EmailValidationLaneWeb)
+	steps := []func() error{func() error { return w.probePhysical(ctx, workspaceID, vc, logged) }}
+	if slices.Contains(settings.MicrosoftLanes(), domain.EmailValidationLaneWeb) {
+		steps = append(steps, func() error { return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLaneWeb, logged) })
 	}
 	var wg sync.WaitGroup
-	for _, lane := range lanes {
+	for _, step := range steps {
 		wg.Add(1)
-		go func(lane string) {
+		go func(step func() error) {
 			defer wg.Done()
-			if err := w.probeLane(ctx, workspaceID, vc, lane, logged); err != nil {
+			if err := step(); err != nil {
 				logged.WithField("error", err.Error()).Error("Email validation probe step failed")
 			}
-		}(lane)
+		}(step)
 	}
 	wg.Wait()
+}
+
+// mailLaneReady says whether the mail-server lane may ask now, and does what a lane does before asking: it
+// stays silent while Microsoft is paused or its method is off (and its control, which a pause makes stale, must
+// be asked again), and goes on by itself when its rest is over. Port 25 and the other lanes go on whatever it says.
+func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) (bool, error) {
+	settings := vc.settings
+	now := w.now()
+	// A pause counts also while a fault stops the worker: what the lane learned is from before it, so the answers that wait for a good
+	// one are released even then. It is looked at first.
+	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		return false, w.mailLaneSwitchedOff(ctx, workspaceID, vc, gate)
+	}
+	if gate.BlockedReason != "" {
+		return false, nil
+	}
+	if gate.Mail.Stopped {
+		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now)
+		if err != nil || !resumed {
+			return false, err
+		}
+		logged.WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("rest_hours", gate.Mail.RestHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
+	}
+	return gate.ControlFailedUntil(now) == nil, nil
+}
+
+// mailLaneSwitchedOff is what the mail-server lane does while it is switched off (Microsoft is paused, its method is off, or the
+// mail-server way is not in use): a pause makes the made-up control stale, so the special answer is not read again before it
+// is asked, and the "invalid" answers that wait for a good one are from before the pause: they are asked again, never
+// confirmed after it. It does nothing while there is nothing to forget.
+func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) error {
+	hotmail, special := gate.HotmailControl, gate.MailControl
+	if special.ChecksSince == nil && gate.MailInvalidStreak == 0 && hotmail.ChecksSince == nil && hotmail.Accepted == 0 &&
+		!special.Rested && special.Failed == 0 && special.UnreliableAt == nil && !hotmail.Rested && hotmail.UnreliableAt == nil {
+		return nil
+	}
+	if err := w.repo.InvalidateMailControl(ctx, workspaceID, w.now()); err != nil {
+		return err
+	}
+	// A pause is a start from the beginning for the controls: one rest first again if one of them goes bad.
+	w.logReadingOver(workspaceID, special.UnreliableAt != nil, hotmail.UnreliableAt != nil, "Microsoft was paused or its mail-server way was switched off")
+	return nil
+}
+
+// withoutGroups is the groups of skip plus every group that is not one of only: the groups left aside to
+// leave only those named.
+func withoutGroups(skip, only []string) []string {
+	out := slices.Clone(skip)
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if !slices.Contains(only, group) && !slices.Contains(out, group) {
+			out = append(out, group)
+		}
+	}
+	return out
+}
+
+// turnClass is one of the four that share the port-25 slot when the mail-server lane has work: Gmail, the mail
+// server of Microsoft, Apple, and every other group together. lane is the lane its rows are in, groups the
+// provider groups the slot may be given to for it, key the pace key whose starts say when it last had a turn.
+type turnClass struct {
+	name   string
+	lane   string
+	groups []string
+	keys   []string
+}
+
+// turnClasses are the classes of the fair turns, in the order the file's order breaks a tie by when the
+// starts say nothing.
+func turnClasses() []turnClass {
+	others := []string{}
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if group != domain.EmailValidationGroupGmail && group != domain.EmailValidationGroupApple {
+			others = append(others, group)
+		}
+	}
+	return []turnClass{
+		{name: "gmail", lane: domain.EmailValidationLanePort25, groups: []string{domain.EmailValidationGroupGmail}, keys: []string{domain.EmailValidationGroupGmail}},
+		{name: "microsoft_mail", lane: domain.EmailValidationLaneMicrosoftMail, groups: []string{domain.EmailValidationGroupMicrosoft}, keys: []string{domain.EmailValidationPaceMicrosoftMail}},
+		{name: "apple", lane: domain.EmailValidationLanePort25, groups: []string{domain.EmailValidationGroupApple}, keys: []string{domain.EmailValidationGroupApple}},
+		{name: "others", lane: domain.EmailValidationLanePort25, groups: others, keys: others},
+	}
+}
+
+// probePhysical works the port-25 slot: the port-25 lane and, sharing the slot, the mail-server lane of
+// Microsoft. As long as no mail-server row is due the port-25 lane works exactly as before. When one is, the
+// slot gives its next start to the one of {gmail, microsoft_mail, apple, every other group together} that has due
+// work, is not at its limit and whose last start (the starts are stored, so this holds over a restart) is longest
+// ago; two that have not started yet go in the file's order. Within one the order is as before.
+func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) error {
+	settings := vc.settings
+	now := w.now()
+	if !settings.MailServerInUse() {
+		// Switched off is like paused: the mail-server way is not in use any more, or Microsoft's method is off. What the
+		// lane learned is from before it: the "invalid" answers that wait are released and the made-up control is stale
+		// (see mailLaneSwitchedOff), so a refusal of an hour ago is never confirmed by a good answer after the way is on again.
+		gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
+		if err != nil {
+			return err
+		}
+		if err := w.mailLaneSwitchedOff(ctx, workspaceID, vc, gate); err != nil {
+			return err
+		}
+		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
+	}
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
+	if err != nil {
+		return err
+	}
+	// What needs no check of its own and no slot: the rows decided by a confirmation or by 24 hours of waiting.
+	w.mailHousekeeping(ctx, workspaceID, vc, gate, logged)
+	mailMayAsk, err := w.mailLaneReady(ctx, workspaceID, vc, gate, logged)
+	if err != nil {
+		return err
+	}
+	if !mailMayAsk {
+		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
+	}
+	snapshot, err := w.repo.PaceSnapshot(ctx, workspaceID, now, settings.GroupWindows())
+	if err != nil {
+		return err
+	}
+	mailDue, err := w.repo.HasProbeWork(ctx, workspaceID, now, domain.EmailValidationLaneMicrosoftMail, w.skipGroupsAtLimit(settings, snapshot, domain.EmailValidationLaneMicrosoftMail))
+	if err != nil {
+		return err
+	}
+	if !mailDue {
+		// Nothing of the mail lane to ask: somebody who waits for a confirmation would wait for ever at the end of
+		// an import, so one mailbox that passed before is asked again.
+		if err := w.mailConfirmAsk(ctx, workspaceID, vc, gate, logged); err != nil {
+			return err
+		}
+		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
+	}
+	chosen, err := w.nextTurn(ctx, workspaceID, vc, snapshot, now)
+	if err != nil || chosen == nil {
+		return err
+	}
+	return w.probeLaneOnly(ctx, workspaceID, vc, chosen.lane, chosen.groups, logged)
+}
+
+// nextTurn is the class that gets the slot's next start (see probePhysical), nil when none has work.
+func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string, vc *validationContext, snapshot domain.EmailValidationPace, now time.Time) (*turnClass, error) {
+	settings := vc.settings
+	type candidate struct {
+		class *turnClass
+		last  time.Time
+		skip  []string
+	}
+	var candidates []candidate
+	classes := turnClasses()
+	for i := range classes {
+		class := &classes[i]
+		skip := withoutGroups(w.skipGroupsAtLimit(settings, snapshot, class.lane), class.groups)
+		has, err := w.repo.HasProbeWork(ctx, workspaceID, now, class.lane, skip)
+		if err != nil {
+			return nil, err
+		}
+		if !has {
+			continue
+		}
+		var last time.Time
+		for _, key := range class.keys {
+			if at := snapshot.LastStartAt[key]; at.After(last) {
+				last = at
+			}
+		}
+		candidates = append(candidates, candidate{class: class, last: last, skip: skip})
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		switch {
+		case c.last.Before(best.last):
+			best = c
+		case c.last.Equal(best.last):
+			// Nobody started yet (or the very same moment): the file's order decides.
+			a, okA, err := w.repo.NextProbeOrder(ctx, workspaceID, now, best.class.lane, best.skip)
+			if err != nil {
+				return nil, err
+			}
+			b, okB, err := w.repo.NextProbeOrder(ctx, workspaceID, now, c.class.lane, c.skip)
+			if err != nil {
+				return nil, err
+			}
+			if okA && okB && b.Before(a) {
+				best = c
+			}
+		}
+	}
+	return best.class, nil
 }
 
 // skipGroupsAtLimit names the groups a lane must leave aside right now: those whose checks are
 // stopped by the pause setting, those switched off (a pace of zero, or a method that reads as off),
 // and those that spent their rolling window. The control inbox is asked whatever its provider's
 // pause says (see askCanary).
-func (w *EmailValidationWorker) skipGroupsAtLimit(settings *domain.EmailValidationSettings, snapshot domain.EmailValidationPace) []string {
+func (w *EmailValidationWorker) skipGroupsAtLimit(settings *domain.EmailValidationSettings, snapshot domain.EmailValidationPace, lane string) []string {
 	var skip []string
 	for _, group := range domain.EmailValidationGroupsInOrder {
-		if switchedOff(settings, group) || snapshot.GroupStarts[group] >= settings.GroupPaceOf(group) {
+		starts, pace := snapshot.GroupStarts[group], settings.GroupPaceOf(group)
+		if lane == domain.EmailValidationLaneMicrosoftMail && group == domain.EmailValidationGroupMicrosoft {
+			// The mail-server way has its own pace, kept apart from the browser's under its own key.
+			starts, pace = snapshot.GroupStarts[domain.EmailValidationPaceMicrosoftMail], settings.MailPaceOf()
+		}
+		if switchedOff(settings, group) || starts >= pace {
 			skip = append(skip, group)
 		}
 	}
@@ -718,6 +932,12 @@ func switchedOff(settings *domain.EmailValidationSettings, group string) bool {
 // lane a slot. A group at its limit is skipped and the next address of another group is taken
 // instead; the order holds within a group. Nothing is decided on a fault of ours: the row waits.
 func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID string, vc *validationContext, lane string, logged logger.Logger) error {
+	return w.probeLaneOnly(ctx, workspaceID, vc, lane, nil, logged)
+}
+
+// probeLaneOnly is probeLane for the groups named (nil: every group): the fair turns of the port-25 slot
+// hand it to one of them.
+func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID string, vc *validationContext, lane string, only []string, logged logger.Logger) error {
 	settings := vc.settings
 	now := w.now()
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
@@ -727,11 +947,12 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 	if gate.BlockedReason != "" {
 		return nil // a fault that stops the worker; the status says why, the rows wait
 	}
-	if lane == domain.EmailValidationLaneWeb && gate.WebStopped {
-		// The Microsoft lane stopped itself. It rests, and goes on by itself when the rest is over - but
+	if stopped, restHours := gate.LaneStopped(lane); stopped {
+		// A Microsoft lane stopped itself. It rests, and goes on by itself when the rest is over - but
 		// not while Microsoft is paused in the settings: nothing is checked then, and the page must not
 		// say the lane went on. It stays stopped, with its time, and goes on in the pass that finds the
 		// pause gone and the rest over. The second checks are moved behind that moment by the resume.
+		// Port 25 and the other lanes go on meanwhile: this lane's stop is its own.
 		if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
 			return nil
 		}
@@ -739,7 +960,7 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 		if err != nil || !resumed {
 			return err
 		}
-		logged.WithField("rest_hours", gate.WebRestHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
+		logged.WithField("lane", lane).WithField("rest_hours", restHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
 	}
 	// A control check that failed less than five minutes ago: an "invalid" could not be acted on,
 	// so no new address is asked until they are over. The status says why.
@@ -750,7 +971,10 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 	if err != nil {
 		return err
 	}
-	skip := w.skipGroupsAtLimit(settings, snapshot)
+	skip := w.skipGroupsAtLimit(settings, snapshot, lane)
+	if only != nil {
+		skip = withoutGroups(skip, only)
+	}
 	has, err := w.repo.HasProbeWork(ctx, workspaceID, now, lane, skip)
 	if err != nil || !has {
 		return err
@@ -788,6 +1012,27 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 					return err
 				}
 			}
+		}
+	}
+	if lane == domain.EmailValidationLaneMicrosoftMail && gate.MailControl.Wanted {
+		// A special answer came while the made-up control was not fresh: it is asked before any address, in the
+		// slot of its own pass (like the control inbox that is owed). Nobody is asked about while it is not.
+		if !settings.SpecialAnswerOn() || gate.MailControl.Distrusted(settings) {
+			if err := w.repo.SetMailControlWanted(ctx, workspaceID, false); err != nil {
+				return err
+			}
+		} else {
+			return w.askMailControl(ctx, workspaceID, vc)
+		}
+	}
+	if lane == domain.EmailValidationLaneMicrosoftMail && gate.HotmailControl.Wanted {
+		// A "safe" at hotmail.com, hotmail.fr or hotmail.nl came while the made-up control at hotmail.com was not good and fresh
+		// (or the last one was not refused and another is owed): asked before any address, in the slot of its own pass.
+		return w.askHotmailControl(ctx, workspaceID, vc)
+	}
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		if asked, err := w.mailProof(ctx, workspaceID, vc, gate); err != nil || asked {
+			return err
 		}
 	}
 	_, err = w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
@@ -851,8 +1096,13 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	if lane == domain.EmailValidationLaneWeb {
 		timeout = emailValidationBrowserTimeout
 	}
+	paceKey, pace, window := group, settings.GroupPaceOf(group), settings.GroupWindowOf(group)
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		// The mail-server way takes the port-25 slot under a pace key of its own, at its own speed.
+		paceKey, pace, window = domain.EmailValidationPaceMicrosoftMail, settings.MailPaceOf(), time.Minute
+	}
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: lane, Group: group, GroupPace: settings.GroupPaceOf(group), GroupWindow: settings.GroupWindowOf(group),
+		Now: now, Lane: lane, Group: paceKey, GroupPace: pace, GroupWindow: window,
 		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), DailyCap: settings.DailyCap, Token: token,
 	})
 	if err != nil || !slot.Acquired {
@@ -871,7 +1121,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 
 	client := w.service.reacherClient(settings)
 	client.Timeout = timeout
-	methods := reacherMethodsFor(settings, group)
+	methods := reacherMethodsFor(settings, group, lane)
 
 	// The checker's own gate being full (429) is never a verdict, never a failure and never a
 	// use of the retry. Nothing sleeps here (the claiming transaction and the row lock would stay
@@ -939,6 +1189,12 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	}
 	w.service.noteReachability(workspaceID, settings, true, "")
 
+	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeUnknown && res.ErrorText != "" {
+		// Microsoft's mail server said why in a temporary error: a refusal of us, or its special answer.
+		if d, handled, err := w.mailErrorText(ctx, workspaceID, vc, row, group, res, now, release); handled {
+			return d, err
+		}
+	}
 	if res.ProberTrouble != "" {
 		// The probe could not judge (its browser crashed, or it could not reach the mailbox's
 		// server): never a verdict in any group.
@@ -951,10 +1207,28 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// group's unknown page policy covers; no_connect is not.
 		return w.noAnswer(ctx, workspaceID, vc, lane, group, row, text, res.ProberTrouble == reacher.ProberTroubleHeadless)
 	}
+	// acceptsAll: a "safe" at hotmail.com, hotmail.fr or hotmail.nl whose control stays bad after a rest is read as at any server that
+	// accepts every address (mailHotmailSafe).
+	acceptsAll := false
+	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe && domain.EmailValidationHotmailControlDomain(row.Email) {
+		// A "safe" at one of the three domains that Reacher does not test for a catch-all says something only while the made-up
+		// control at hotmail.com is good and fresh: before that nobody is decided on it, and it confirms nobody.
+		d, handled, readAsAcceptsAll, err := w.mailHotmailSafe(ctx, workspaceID, vc)
+		if handled {
+			return d, err
+		}
+		acceptsAll = readAsAcceptsAll
+	}
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
 	}
 	w.noteLaneCheck(ctx, workspaceID, vc, lane, row, true)
+	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe && !acceptsAll {
+		// A good answer of the mail-server lane shows that Microsoft's server still answers us: the "invalid"
+		// answers that wait for one are confirmed. Only "safe" does (see mailGoodAnswer): a "risky" confirms nobody and
+		// does not start the count of refusals over, and it is no refusal either.
+		w.mailConfirm(ctx, workspaceID, now)
+	}
 
 	at := w.now()
 	d := domain.EmailValidationDecision{
@@ -964,15 +1238,21 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	}
 	switch res.Outcome {
 	case reacher.OutcomeSafe:
-		if !settings.SafeProvesMailboxOf(group) {
+		if !settings.SafeProvesMailboxOf(group) || acceptsAll {
 			// Ops' control: at these providers a safe answer proves the mailbox; everywhere else
-			// the server accepts every address and bounces later, so it proves nothing.
+			// the server accepts every address and bounces later, so it proves nothing. Nor does it at hotmail.com, hotmail.fr and
+			// hotmail.nl while their made-up control stays bad after a rest: Microsoft accepts every address there.
 			d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultRisky
 			d.ReasonCode, d.Reason = domain.EmailValidationReasonAcceptsAll, "This mail server accepts every address, so we can't confirm the mailbox"
 			break
 		}
 		d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultSafe
 	case reacher.OutcomeRisky:
+		if lane == domain.EmailValidationLaneMicrosoftMail && mailRefusalInDisguise(res) {
+			// A role name that Microsoft refused (see mailRefusalInDisguise): handled exactly like "invalid".
+			release(false)
+			return w.mailInvalid(ctx, workspaceID, row, group, at)
+		}
 		if hasSubReason(res, reacher.SubFullInbox) {
 			// Also on a server that accepts every address: "full" is said about this mailbox. The
 			// trust guard is not asked: it is there for the checker's "does not exist".
@@ -990,47 +1270,63 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// proof; the second time the group's unknown policy ends it.
 			return w.noAnswerDecision(settings, row, group, lane, at, vc.day(at), "The checker asked no mailbox about this address"), nil
 		}
+		if lane == domain.EmailValidationLaneMicrosoftMail {
+			// Microsoft's server refusing US is answered "invalid" with no text, exactly as a dead mailbox is
+			// (the makers' issue #1684): the answer cannot show which. Nobody is rejected on it until a later
+			// good answer of the lane shows that the server still answers us.
+			release(false)
+			return w.mailInvalid(ctx, workspaceID, row, group, at)
+		}
 		// The guard may need the control inbox, which takes a probe slot of its own: this
 		// probe's slot is given back first (the check itself is done and counted), so the lane is
 		// free for it. Releasing twice is harmless - the token no longer names a lease.
 		release(false)
-		verdict, why, err := w.doubt(ctx, workspaceID, vc, group)
-		if err != nil {
-			return domain.EmailValidationDecision{}, err
-		}
-		switch verdict {
-		case doubtListed, doubtControlNotAsked, doubtControlNotSafe:
-			// The probe box, not the address: the row keeps its place and its tries, nothing is
-			// decided, and the lane waits (a listed IP and a failed control check each hold the
-			// asking, see probeLane). A control check that could not be asked for just now is owed.
-			if verdict == doubtControlNotAsked {
-				if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
-					return domain.EmailValidationDecision{}, err
-				}
-			}
-			return domain.EmailValidationDecision{LastError: "could not be checked: " + why}, nil
-		case doubtInDoubt, doubtBrake:
-			if verdict == doubtBrake && row.Doubts >= domain.EmailValidationDoubtLimit {
-				// Six doubts about 14 hours long never settled it (the brake's window does not move
-				// when the last people of a group are all really invalid): the row ends, rejected as
-				// in_doubt - never as invalid, never added as not checked.
-				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInDoubt, domain.EmailValidationInDoubtReason
-				return d, nil
-			}
-			// "Invalid" is acted on only when the whole guard holds: the row keeps its state and
-			// its tries and is asked again later, never rejected on it.
-			retryAt := at.Add(emailValidationDoubtWait(row.Doubts))
-			return domain.EmailValidationDecision{
-				State: row.State, Attempts: row.Attempts, Doubts: row.Doubts + 1, RetryAt: &retryAt,
-				LastError: "could not be checked: " + why, ProviderGroup: group, Lane: lane,
-			}, nil
-		}
-		d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInvalid, invalidReason(res)
+		return w.invalidThroughGuard(ctx, workspaceID, vc, row, group, lane, d, at, invalidReason(res))
 	default:
 		// A real unknown of a group the checker can judge: the group's own policy says whether
 		// the one retry ends in a reject or in an address added as not checked.
 		d = w.unknownDecision(settings, row, d, at, "The mail server gave no answer", domain.EmailValidationReasonUnknown)
 	}
+	return d, nil
+}
+
+// invalidThroughGuard acts on an "invalid" answer through the whole trust guard as before (the control inbox, our
+// IP on the block list, the group's brake): the row is rejected as invalid, or - when the guard doubts the
+// answer - it keeps its state and its tries and is asked again later, never rejected on a doubt. d is the
+// decision so far (what the check was), reason the words of the reject.
+func (w *EmailValidationWorker) invalidThroughGuard(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group, lane string, d domain.EmailValidationDecision, at time.Time, reason string) (domain.EmailValidationDecision, error) {
+	verdict, why, err := w.doubt(ctx, workspaceID, vc, group)
+	if err != nil {
+		return domain.EmailValidationDecision{}, err
+	}
+	switch verdict {
+	case doubtListed, doubtControlNotAsked, doubtControlNotSafe:
+		// The probe box, not the address: the row keeps its place and its tries, nothing is
+		// decided, and the lane waits (a listed IP and a failed control check each hold the
+		// asking, see probeLane). A control check that could not be asked for just now is owed.
+		if verdict == doubtControlNotAsked {
+			if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+				return domain.EmailValidationDecision{}, err
+			}
+		}
+		return domain.EmailValidationDecision{LastError: "could not be checked: " + why}, nil
+	case doubtInDoubt, doubtBrake:
+		if verdict == doubtBrake && row.Doubts >= domain.EmailValidationDoubtLimit {
+			// Six doubts about 14 hours long never settled it (the brake's window does not move
+			// when the last people of a group are all really invalid): the row ends, rejected as
+			// in_doubt - never as invalid, never added as not checked.
+			d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInDoubt, domain.EmailValidationInDoubtReason
+			return d, nil
+		}
+		// "Invalid" is acted on only when the whole guard holds: the row keeps its state and
+		// its tries and is asked again later, never rejected on it.
+		retryAt := at.Add(emailValidationDoubtWait(row.Doubts))
+		return domain.EmailValidationDecision{
+			State: row.State, Attempts: row.Attempts, Doubts: row.Doubts + 1, RetryAt: &retryAt,
+			LastError: "could not be checked: " + why, ProviderGroup: group, Lane: lane,
+		}, nil
+	}
+	d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInvalid, reason
 	return d, nil
 }
 
@@ -1051,7 +1347,7 @@ func emailValidationDoubtWait(doubts int) time.Duration {
 // and on the Microsoft lane at least its own.
 func retryWait(settings *domain.EmailValidationSettings, lane string) time.Duration {
 	wait := time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute
-	if lane == domain.EmailValidationLaneWeb && wait < domain.EmailValidationLaneRetryWait {
+	if domain.EmailValidationLaneHasStop(lane) && wait < domain.EmailValidationLaneRetryWait {
 		return domain.EmailValidationLaneRetryWait
 	}
 	return wait
@@ -1108,6 +1404,13 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 	}
 	w.noteNoAnswer(ctx, workspaceID, vc)
 	stop := w.noteLaneCheck(ctx, workspaceID, vc, lane, row, false)
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		// The control inbox may have answered minutes before the checker went down. This lane asks several times a minute
+		// and rests after six silent checks, so the inbox is asked afresh before its next check.
+		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+			return domain.EmailValidationDecision{}, err
+		}
+	}
 	at := w.now()
 	if unknownPage && row.Attempts > 0 && vc.settings.UnknownPagePolicyOf(group) == domain.EmailValidationUnknownPageNotChecked {
 		d := domain.EmailValidationDecision{
@@ -1190,30 +1493,36 @@ func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID str
 // stopped lane stays stopped, also after a restart of the server, until its rest is over or a workspace
 // owner starts it by hand; port 25 goes on and nothing about the Microsoft rows is decided.
 func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID string, vc *validationContext, lane string, row domain.EmailValidationClaimedRow, answered bool) domain.EmailValidationLaneCheckResult {
-	if lane != domain.EmailValidationLaneWeb {
+	if !domain.EmailValidationLaneHasStop(lane) {
 		return domain.EmailValidationLaneCheckResult{}
 	}
 	second := row.Attempts > 0
 	if second {
-		if err := w.repo.RecordLaneSecondTry(ctx, workspaceID, answered); err != nil {
+		if err := w.repo.RecordLaneSecondTry(ctx, workspaceID, lane, answered); err != nil {
 			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not count a second check of the Microsoft lane")
 		}
 	}
-	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowOf(row.Email), w.now(), answered, second, vc.settings.WebStopLimits())
+	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowOf(row.Email), w.now(), answered, second, vc.settings.StopLimitsOf(lane))
 	if err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a check of the Microsoft lane")
 		return domain.EmailValidationLaneCheckResult{}
 	}
-	if res.Stopped {
-		count, which := res.A, "the Microsoft domains besides outlook.com"
-		if res.StoppedBy == domain.EmailValidationLaneWindowB {
-			count, which = res.B, "outlook.com"
-		}
-		w.logger.WithField("workspace_id", workspaceID).Error(fmt.Sprintf(
-			"Email validation stopped the Microsoft lane: %d of the last %d checks of %s got no answer (more than %d); it rests %d hours and goes on by itself at %s",
-			count.Silent, count.Of, which, count.Max, res.RestHours, res.RestUntil.UTC().Format(time.RFC3339)))
-	}
+	w.logLaneStopped(workspaceID, lane, res)
 	return res
+}
+
+// logLaneStopped logs, as an error and without an address, that a check recorded for the lane stopped it.
+func (w *EmailValidationWorker) logLaneStopped(workspaceID, lane string, res domain.EmailValidationLaneCheckResult) {
+	if !res.Stopped {
+		return
+	}
+	count, which := res.A, "the Microsoft domains besides outlook.com"
+	if res.StoppedBy == domain.EmailValidationLaneWindowB {
+		count, which = res.B, "outlook.com"
+	}
+	w.logger.WithField("workspace_id", workspaceID).WithField("lane", lane).Error(fmt.Sprintf(
+		"Email validation stopped the Microsoft lane: %d of the last %d checks of %s got no answer (more than %d); it rests %d hours and goes on by itself at %s",
+		count.Silent, count.Of, which, count.Max, res.RestHours, res.RestUntil.UTC().Format(time.RFC3339)))
 }
 
 // noteNoAnswer records a probe attempt without an answer; the streak it answers is what asks
