@@ -1561,6 +1561,177 @@ msgstr "No se pudo leer si el marketing está pausado."
 msgid "Why? (optional, everybody sees it)"
 msgstr "¿Por qué? (opcional, todos lo ven)"
 
+#: src/components/night_pause/NightPauseControl.tsx:68
+msgid "{city} time"
+msgstr "hora de {city}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:84
+msgid "{domain} has its own setting: {does}. Emails sent from it follow that."
+msgstr "{domain} tiene su propio ajuste: {does}. Los correos enviados desde él lo siguen."
+
+#: src/components/night_pause/NightPauseEffect.tsx:87
+msgid "{more, plural, one {# more sender has its own setting.} other {# more senders have their own setting.}}"
+msgstr "{more, plural, one {# remitente más tiene su propio ajuste.} other {# remitentes más tienen su propio ajuste.}}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:96
+msgid "After saving"
+msgstr "Después de guardar"
+
+#. placeholder {0}: day.time
+#. placeholder {1}: day.city
+#. placeholder {2}: day.utc
+#: src/components/night_pause/NightPauseRuleCard.tsx:63
+msgid "At {0} {1} time ({2} UTC) every sender gets its new daily limit, and senders stopped by the 5% rule start again. Changing the pause doesn't move this."
+msgstr "A las {0}, hora de {1} ({2} UTC), cada remitente recibe su nuevo límite diario y los detenidos por la regla del 5 % vuelven a empezar. Cambiar la pausa no mueve esto."
+
+#: src/components/night_pause/BroadcastNightPause.tsx:60
+msgid "Emails that are not out by {from} wait and go on at {to}."
+msgstr "Los correos que no hayan salido a las {from} esperan y continúan a las {to}."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:49
+msgid "Failed to save the night pause"
+msgstr "No se pudo guardar la pausa nocturna"
+
+#: src/components/night_pause/NightPauseEffect.tsx:92
+msgid "Flows and broadcasts with their own setting keep it, also from this sender: {names}."
+msgstr "Los flujos y envíos con su propio ajuste lo mantienen, también desde este remitente: {names}."
+
+#: src/components/night_pause/NightPausePanel.tsx:42
+msgid "Follow Sending rules"
+msgstr "Seguir las reglas de envío"
+
+#: src/components/night_pause/BroadcastNightPause.tsx:46
+#: src/components/night_pause/NightPauseDrawer.tsx:92
+msgid "Follow the sender"
+msgstr "Seguir al remitente"
+
+#: src/components/night_pause/NightPauseEffect.tsx:96
+msgid "In force now"
+msgstr "En vigor ahora"
+
+#: src/components/night_pause/NightPauseEffect.tsx:74
+msgid "It is night now: emails wait until {until}."
+msgstr "Ahora es de noche: los correos esperan hasta las {until}."
+
+#: src/components/night_pause/NightPauseEffect.tsx:78
+msgid "Its emails go on at night, within the daily limit and the 5% stop of the sender."
+msgstr "Sus correos siguen por la noche, dentro del límite diario y la parada del 5 % del remitente."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:87
+#: src/components/night_pause/NightPausePanel.tsx:36
+#: src/components/night_pause/NightPauseRuleCard.tsx:37
+msgid "Marketing emails wait during the night and go out when the pause ends. Transactional emails are never paused."
+msgstr "Los correos de marketing esperan durante la noche y salen cuando termina la pausa. Los correos transaccionales nunca se pausan."
+
+#: src/components/night_pause/NightPauseControl.tsx:70
+msgid "Never pause"
+msgstr "No pausar nunca"
+
+#: src/components/night_pause/usePauseWords.ts:8
+msgid "Never pauses"
+msgstr "Nunca se pausa"
+
+#: src/components/night_pause/NightPauseEffect.tsx:63
+msgid "Never pauses, from Sending rules."
+msgstr "Nunca se pausa, según las reglas de envío."
+
+#: src/components/night_pause/NightPauseEffect.tsx:69
+msgid "Never pauses, set on this broadcast."
+msgstr "Nunca se pausa, ajustado en este envío."
+
+#: src/components/night_pause/NightPauseEffect.tsx:67
+msgid "Never pauses, set on this flow."
+msgstr "Nunca se pausa, ajustado en este flujo."
+
+#: src/components/night_pause/NightPauseEffect.tsx:65
+msgid "Never pauses, set on this sender."
+msgstr "Nunca se pausa, ajustado en este remitente."
+
+#: src/components/night_pause/NightPauseEffect.tsx:61
+msgid "Never pauses."
+msgstr "Nunca se pausa."
+
+#: src/components/automations/AutomationCard.tsx:202
+#: src/components/automations/AutomationCard.tsx:206
+#: src/components/automations/AutomationsTable.tsx:208
+#: src/components/automations/AutomationsTable.tsx:212
+#: src/components/night_pause/BroadcastNightPause.tsx:33
+#: src/components/night_pause/NightPauseControl.tsx:53
+#: src/components/night_pause/NightPausePanel.tsx:29
+#: src/components/night_pause/NightPausePanel.tsx:34
+#: src/components/night_pause/NightPauseRuleCard.tsx:35
+msgid "Night pause"
+msgstr "Pausa nocturna"
+
+#: src/components/night_pause/NightPauseDrawer.tsx:55
+msgid "Night pause of {name}"
+msgstr "Pausa nocturna de {name}"
+
+#: src/components/night_pause/NightPauseDrawer.tsx:46
+msgid "Night pause saved"
+msgstr "Pausa nocturna guardada"
+
+#: src/components/night_pause/NightPauseControl.tsx:67
+msgid "Pause ends at"
+msgstr "La pausa termina a las"
+
+#: src/components/night_pause/NightPauseControl.tsx:64
+msgid "Pause from"
+msgstr "Pausar de"
+
+#: src/components/night_pause/NightPauseControl.tsx:65
+msgid "Pause starts at"
+msgstr "La pausa empieza a las"
+
+#. placeholder {0}: pause.from
+#. placeholder {1}: pause.to
+#: src/components/night_pause/usePauseWords.ts:8
+msgid "Pauses {0} to {1}"
+msgstr "Pausa de {0} a {1}"
+
+#: src/components/night_pause/NightPauseEffect.tsx:59
+msgid "Pauses {from} to {to} {city} time ({fromUtc} to {toUtc} UTC)."
+msgstr "Pausa de {from} a {to}, hora de {city} ({fromUtc} a {toUtc} UTC)."
+
+#: src/components/night_pause/NightPauseEffect.tsx:58
+msgid "Pauses {from} to {to} UTC."
+msgstr "Pausa de {from} a {to} UTC."
+
+#: src/components/night_pause/NightPauseEffect.tsx:63
+msgid "Pauses {from} to {to}, from Sending rules."
+msgstr "Pausa de {from} a {to}, según las reglas de envío."
+
+#: src/components/night_pause/NightPauseEffect.tsx:69
+msgid "Pauses {from} to {to}, set on this broadcast."
+msgstr "Pausa de {from} a {to}, ajustada en este envío."
+
+#: src/components/night_pause/NightPauseEffect.tsx:67
+msgid "Pauses {from} to {to}, set on this flow."
+msgstr "Pausa de {from} a {to}, ajustada en este flujo."
+
+#: src/components/night_pause/NightPauseEffect.tsx:65
+msgid "Pauses {from} to {to}, set on this sender."
+msgstr "Pausa de {from} a {to}, ajustada en este remitente."
+
+#: src/components/night_pause/NightPauseDrawer.tsx:76
+msgid "The night pause could not be loaded."
+msgstr "No se pudo cargar la pausa nocturna."
+
+#: src/components/night_pause/BroadcastNightPause.tsx:40
+#: src/components/night_pause/NightPauseControl.tsx:73
+#: src/components/night_pause/NightPauseRuleCard.tsx:46
+msgid "The pause must end at another time than it starts."
+msgstr "La pausa debe terminar a una hora distinta de la de inicio."
+
+#. placeholder {0}: day.time
+#: src/components/night_pause/NightPauseRuleCard.tsx:61
+msgid "The sending day starts at {0}, whatever the pause is"
+msgstr "El día de envío empieza a las {0}, sea cual sea la pausa"
+
+#: src/components/night_pause/NightPauseRuleCard.tsx:69
+msgid "These do something else"
+msgstr "Estos hacen otra cosa"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

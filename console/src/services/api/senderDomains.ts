@@ -107,6 +107,9 @@ export interface BounceStopToday {
 
 export interface SenderDomainView {
   domain: string
+  /** Its own night pause; absent from a server without one. Written through nightPause.set. */
+  night_pause?: import('./nightPause').NightPauseSetting
+  night_pause_in_force?: import('./nightPause').NightPauseInForce
   daily_cap: number
   warmup_day?: number
   warmup_status?: string

@@ -6,6 +6,9 @@ import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { PauseAllCard } from '../marketing_pause/PauseAllCard'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
+import { NightPauseRuleCard } from '../night_pause/NightPauseRuleCard'
+import { nightPausesQueryKey } from '../../hooks/useNightPauses'
+import { senderDomainsQueryKey } from '../../hooks/useSenderDomains'
 import { DESTINATION_GROUPS, THROTTLE_WINDOW_SECONDS } from './destinationThrottle'
 import { useDestinationGroupLabel, useThrottleWindowLabel } from './destinationThrottleHooks'
 import {
@@ -87,6 +90,15 @@ export function SendingRulesSettings({
     queryClient.setQueryData<GetSendingRulesResponse>(sendingRulesQueryKey(workspace.id), (old) =>
       old ? { ...old, sending_rules: saved } : old
     )
+    // What follows the workspace's night pause changes with it.
+    for (const queryKey of [
+      nightPausesQueryKey(workspace.id),
+      senderDomainsQueryKey(workspace.id),
+      ['automations', workspace.id],
+      ['broadcasts', workspace.id]
+    ]) {
+      void queryClient.invalidateQueries({ queryKey })
+    }
   }
 
   const save = async () => {
@@ -196,6 +208,14 @@ export function SendingRulesSettings({
           // between them: the margin utility the cards used to carry never applied to an antd card.
           className="sending-rules flex flex-col gap-4"
         >
+          {data?.sending_rules.night_pause && (
+            <NightPauseRuleCard
+              workspaceId={workspace.id}
+              rules={data.sending_rules}
+              saved={data.sending_rules.night_pause}
+              locked={locked}
+            />
+          )}
           <DeliverabilityCard locked={locked} />
           <BounceHandlingCard form={form} locked={locked} />
           <AlertsCard form={form} locked={locked} />
