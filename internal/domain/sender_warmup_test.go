@@ -350,6 +350,20 @@ func TestSenderDomainEffectiveDailyCap(t *testing.T) {
 		assert.Equal(t, 1841, WarmupRoundCap(record.TomorrowCapIfBad()))
 		assert.Equal(t, 10.0, record.NextGrowthPct())
 	})
+	t.Run("held by hand: a clean day changes nothing, a bad day still cuts", func(t *testing.T) {
+		record := warming(2, 625)
+		assert.False(t, record.WarmupHeldByHand())
+		hold := true
+		record.WarmupHold = &hold
+		assert.True(t, record.WarmupHeldByHand())
+		assert.Equal(t, 625, WarmupRoundCap(record.TomorrowCapIfClean()))
+		assert.Equal(t, 781, WarmupRoundCap(record.TomorrowCapWithoutHold()))
+		assert.Equal(t, 500, WarmupRoundCap(record.TomorrowCapIfBad()))
+		assert.True(t, *record.WarmupHold, "asking what would have been leaves the hold alone")
+		record.WarmupEnabled = false
+		assert.False(t, record.WarmupHeldByHand(), "no warm-up, nothing to hold")
+		assert.Equal(t, 480, WarmupRoundCap(record.TomorrowCapIfClean()))
+	})
 	t.Run("a limit below the start is cut no further, and reads as itself", func(t *testing.T) {
 		record := warming(3, 100)
 		assert.Equal(t, 100.0, record.WarmupLimit(), "what is stored is the limit; the floor is a cut's, not a read's")

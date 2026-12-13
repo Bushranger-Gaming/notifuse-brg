@@ -382,7 +382,7 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 		gatesOn := record.WarmupGatesEnabled == nil || *record.WarmupGatesEnabled
 		heldByLimit := peaks[name] >= domain.WarmupRoundCap(limit)
 		judgement := domain.JudgeWarmupDay(before, limit, record.WarmupScale(), gatesOn, stops[name], heldByLimit, health)
-		if record.WarmupHold != nil && *record.WarmupHold && judgement.Outcome == domain.SenderWarmupOutcomeGrew {
+		if record.WarmupHeldByHand() && judgement.Outcome == domain.SenderWarmupOutcomeGrew {
 			// Someone asked for the limit to be held where it is (v52's warmup_hold): a day
 			// that would have grown stays. A bad day still cuts: that is the domain's safety.
 			judgement = domain.SenderWarmupJudgement{

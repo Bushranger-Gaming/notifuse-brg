@@ -271,24 +271,40 @@ export function tomorrowsLimit(
 
 export type TomorrowNote =
   | { kind: 'bad_day'; limit: number }
+  | { kind: 'held_by_hand'; limit: number; grown: number; bad?: number }
   | { kind: 'held'; reason?: string; clean?: number; bad?: number }
   | { kind: 'both'; clean: number; bad: number }
 
 /**
  * The sentence under the three numbers. A domain stopped today says tomorrow's limit follows
- * from the bad day. Otherwise both numbers, after the reason the server gave when the newest
+ * from the bad day. One somebody holds says that it stays, and what it would have grown to. Otherwise both numbers, after the reason the server gave when the newest
  * judged day held the limit. Undefined when the server did not answer them.
  */
 export function tomorrowNote(
   view: Pick<
     SenderDomainView,
-    'state' | 'state_resumes_at' | 'tomorrows_cap_if_clean' | 'tomorrows_cap_if_bad' | 'history' | 'last_reason'
+    | 'state'
+    | 'state_resumes_at'
+    | 'tomorrows_cap_if_clean'
+    | 'tomorrows_cap_if_bad'
+    | 'tomorrows_cap_without_hold'
+    | 'history'
+    | 'last_reason'
   >
 ): TomorrowNote | undefined {
   if (isStoppedToday(view)) {
     return view.tomorrows_cap_if_bad === undefined
       ? undefined
       : { kind: 'bad_day', limit: view.tomorrows_cap_if_bad }
+  }
+  // The server answers the number without the hold only while somebody holds the warm-up.
+  if (view.tomorrows_cap_without_hold !== undefined && view.tomorrows_cap_if_clean !== undefined) {
+    return {
+      kind: 'held_by_hand',
+      limit: view.tomorrows_cap_if_clean,
+      grown: view.tomorrows_cap_without_hold,
+      bad: view.tomorrows_cap_if_bad
+    }
   }
   const judged = lastJudgedDay(view.history)
   // The log of the day only says "held at day 1"; why is the engine's last reason.
