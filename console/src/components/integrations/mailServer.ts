@@ -1,0 +1,87 @@
+import type { MicrosoftMailServerSettings } from '../../services/api/workspace'
+
+/** The checks a minute by the mail server when nothing is stored (the server's own default). */
+export const DEFAULT_MAIL_SERVER_CHECKS_PER_MINUTE = 2
+/** The bounds of the checks a minute by the mail server: all mail servers together get at most 4, Gmail included. */
+export const MIN_MAIL_SERVER_CHECKS_PER_MINUTE = 1
+export const MAX_MAIL_SERVER_CHECKS_PER_MINUTE = 4
+export const MAX_SPECIAL_TEXT_LENGTH = 200
+/** What an empty text stands for on the server. Shown as the placeholder only: it is Microsoft's own wording, never translated. */
+export const STANDARD_SPECIAL_TEXT = 'belong to multiple regions'
+
+/**
+ * What the form shows of the mail server part. `others` is the one switch for outlook.com, Live and MSN: on means
+ * `others` and `special_answer_exists` both true. `checksPerMinute` is null while its field is empty.
+ */
+export interface MailServerForm {
+  hotmail: boolean
+  others: boolean
+  checksPerMinute: number | null
+  text: string
+}
+
+/** How many of the two switches are on: 0, 1 or 2. With 2 nobody is asked through the web page any more. */
+export const mailServersOn = (form: Pick<MailServerForm, 'hotmail' | 'others'>): 0 | 1 | 2 =>
+  form.hotmail && form.others ? 2 : form.hotmail || form.others ? 1 : 0
+
+const wholeChecks = (value: number): number =>
+  Math.min(MAX_MAIL_SERVER_CHECKS_PER_MINUTE, Math.max(MIN_MAIL_SERVER_CHECKS_PER_MINUTE, Math.round(value)))
+
+/** The number of a stored object that counts: a whole number from 1 to 4. Anything else is as good as missing. */
+const storedChecks = (stored: MicrosoftMailServerSettings | undefined): number | null => {
+  const value = stored?.checks_per_minute
+  return typeof value === 'number' && Number.isInteger(value) && value === wholeChecks(value) ? value : null
+}
+
+/** The checks a minute that apply with nothing typed: the stored number, else 2. */
+export const baseChecksPerMinute = (stored: MicrosoftMailServerSettings | undefined): number =>
+  storedChecks(stored) ?? DEFAULT_MAIL_SERVER_CHECKS_PER_MINUTE
+
+/**
+ * What a stored object stands for on the form. Missing or empty: both off, 2 a minute, no text. The special switch is on
+ * only with both fields true: a stored `others` without `special_answer_exists` shows as off.
+ */
+export const readMailServer = (
+  stored: MicrosoftMailServerSettings | undefined
+): MailServerForm & { checksPerMinute: number } => ({
+  hotmail: stored?.hotmail === true,
+  others: stored?.others === true && stored.special_answer_exists === true,
+  checksPerMinute: baseChecksPerMinute(stored),
+  text: stored?.special_answer_text ?? ''
+})
+
+/** What an emptied field goes back to when it is left: the stored number, or 2. A typed one is made whole and kept inside 1 to 4. */
+export const settleChecks = (typed: number | null, stored: MicrosoftMailServerSettings | undefined): number =>
+  typed === null || Number.isNaN(typed) ? baseChecksPerMinute(stored) : wholeChecks(typed)
+
+/** The whole object as it goes on the wire. The text is trimmed and kept to 200 characters. */
+const wire = (form: MailServerForm & { checksPerMinute: number }): Required<MicrosoftMailServerSettings> => ({
+  hotmail: form.hotmail,
+  others: form.others,
+  special_answer_exists: form.others,
+  special_answer_text: form.text.trim().slice(0, MAX_SPECIAL_TEXT_LENGTH),
+  checks_per_minute: wholeChecks(form.checksPerMinute)
+})
+
+/**
+ * What a save puts in `microsoft_mail_server`: the whole object, and only when something in it changed compared with what
+ * is stored. Nothing changed: undefined, and the key is left out, so the server keeps what it holds.
+ * What the form does not show is kept as it is stored: the number and the text while both switches are off, the text
+ * while the special switch is off. An emptied number counts as the stored one.
+ */
+export function mailServerToSave(
+  stored: MicrosoftMailServerSettings | undefined,
+  form: MailServerForm
+): Required<MicrosoftMailServerSettings> | undefined {
+  const base = readMailServer(stored)
+  const anyOn = form.hotmail || form.others
+  const sent = wire({
+    hotmail: form.hotmail,
+    others: form.others,
+    checksPerMinute: anyOn ? (form.checksPerMinute ?? base.checksPerMinute) : base.checksPerMinute,
+    text: form.others ? form.text : base.text
+  })
+  const before = wire(base)
+  const same = (Object.keys(sent) as (keyof typeof sent)[]).every((key) => sent[key] === before[key])
+  return same ? undefined : sent
+}

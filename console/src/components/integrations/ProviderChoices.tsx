@@ -7,6 +7,8 @@ import { useProviderName } from '../import_validation/job/labels'
 import { formatDayAndClock } from '../import_validation/time'
 import { canCheck, paceTakesShown, PROVIDERS, type Choice, type Choices, type Provider } from './providerChoices'
 import { MicrosoftPace, type MicrosoftPaceProps } from './MicrosoftPace'
+import { MicrosoftMailServer, type MicrosoftMailServerProps } from './MicrosoftMailServer'
+import { mailServersOn } from './mailServer'
 import { waitingAt, type Waiting } from './useWaitingPeople'
 
 const CHOICES: readonly Choice[] = ['check', 'pause', 'off']
@@ -24,6 +26,8 @@ interface ProviderChoicesProps {
   onRetry: () => void
   /** Microsoft's pace between two checks, shown while its choice is Check. */
   pace: Pick<MicrosoftPaceProps, 'minutes' | 'stored' | 'onChange' | 'onBlur' | 'fallbackPerMinute'>
+  /** Whether Microsoft is asked by its mail server, shown right after the pace while its choice is Check. */
+  mailServer: Omit<MicrosoftMailServerProps, 'isOwner'>
 }
 
 interface ProviderRowProps extends Omit<ProviderChoicesProps, 'stored' | 'choices'> {
@@ -33,7 +37,7 @@ interface ProviderRowProps extends Omit<ProviderChoicesProps, 'stored' | 'choice
   switchingOff: boolean
 }
 
-function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezone, onChoose, onRetry, pace }: ProviderRowProps) {
+function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezone, onChoose, onRetry, pace, mailServer }: ProviderRowProps) {
   const { t } = useLingui()
   const nameOf = useProviderName()
   const nameId = useId()
@@ -55,6 +59,8 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
   // It says how many wait itself.
   const stopped = !yahoo && choice === 'check' && waiting.kind === 'ready' && waiting.lane?.stopped === true
   const lane = waiting.kind === 'ready' ? waiting.lane : undefined
+  // How many of the two mail server switches are on: with one on the pace line of how long they take is left out, with two the pace itself.
+  const mailServers = mailServersOn(mailServer.value)
   const since = lane?.since ? formatDayAndClock(lane.since, timezone) : ''
 
   // What the choice does, in the words of the design. The number is only said when it is known and above zero.
@@ -62,7 +68,7 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
   if (choice === 'check') {
     lines.push(t`Addresses are checked before anyone is added.`)
     // The number is said once: by the stop, or by the line of how long they take at Microsoft's own pace.
-    const saidAlready = stopped || (provider === 'microsoft' && paceTakesShown(pace.minutes, people))
+    const saidAlready = stopped || (provider === 'microsoft' && mailServers === 0 && paceTakesShown(pace.minutes, people))
     if (people && !saidAlready) {
       lines.push(
         t`${plural(people, {
@@ -134,9 +140,13 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
           <p id={line === reason ? reasonId : undefined} className={LINE}>
             {line}
           </p>
-          {/* Under the first line of Check: how slowly Microsoft is asked. */}
+          {/* Under the first line of Check: how slowly Microsoft is asked, and whether by its mail server. */}
           {index === 0 && choice === 'check' && provider === 'microsoft' ? (
-            <MicrosoftPace isOwner={isOwner} people={people} {...pace} />
+            <>
+              {/* With both switches on nobody is asked through the web page, so its pace is not shown. */}
+              {mailServers < 2 ? <MicrosoftPace isOwner={isOwner} people={people} mailServers={mailServers} {...pace} /> : null}
+              <MicrosoftMailServer isOwner={isOwner} {...mailServer} />
+            </>
           ) : null}
         </Fragment>
       ))}

@@ -25,6 +25,7 @@ import {
   type Choices,
   type Provider
 } from './providerChoices'
+import { mailServersOn, mailServerToSave, readMailServer, settleChecks, type MailServerForm } from './mailServer'
 import { useWaitingPeople, waitingAt } from './useWaitingPeople'
 
 interface EmailValidationIntegrationProps {
@@ -111,6 +112,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   // The pace between Microsoft's checks, in minutes: what the form shows, and sent only when it was changed.
   const storedMicrosoft = integration?.email_validation_settings?.groups?.microsoft
   const [paceMinutes, setPaceMinutes] = useState<number | null>(storedPaceMinutes(storedMicrosoft))
+  // How Microsoft is asked by its mail server: what the form shows. It counts from Save, like the choices.
+  const storedMailServer = integration?.email_validation_settings?.microsoft_mail_server
+  const [mailServer, setMailServer] = useState<MailServerForm>(readMailServer(storedMailServer))
   const { waiting, read } = useWaitingPeople(workspace.id, Boolean(integration))
   // The question Save asks when Off is newly chosen. `attempt` numbers every Save, so that an answer to the question
   // (or a number that comes back after Cancel) counts once and only for the attempt it belongs to.
@@ -160,6 +164,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     }
     setChoices(readChoices(settings?.groups))
     setPaceMinutes(storedPaceMinutes(settings?.groups?.microsoft))
+    setMailServer(readMailServer(settings?.microsoft_mail_server))
   }, [integration, form])
 
   const storedClientId = integration?.email_validation_settings?.access_client_id?.trim() ?? ''
@@ -182,7 +187,10 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const stored = integration?.email_validation_settings
       const clientId = filled(values.access_client_id)
       const secret = filled(values.access_client_secret)
-      const groups = groupsToSave(stored?.groups, picked, paceMinutes)
+      // With both mail server switches on the pace of the web page is not shown, so what was typed there is not sent.
+      const groups = groupsToSave(stored?.groups, picked, mailServersOn(mailServer) === 2 ? null : paceMinutes)
+      // The mail server part is shown only while Microsoft is on Check; with Pause or Off what was changed is not sent.
+      const microsoftMailServer = picked.microsoft === 'check' ? mailServerToSave(stored?.microsoft_mail_server, mailServer) : undefined
 
       const settings: EmailValidationSettings = {
         ...(stored?.provider ? { provider: stored.provider } : {}),
@@ -198,7 +206,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         typo_suggestions: values.typo_suggestions ?? true,
         disposable_check: values.disposable_check ?? true,
         // Only the providers whose choice changed: the server keeps everything a save does not name.
-        ...(groups ? { groups } : {})
+        ...(groups ? { groups } : {}),
+        // Whole, and only when something in it changed: the server keeps what a save leaves out.
+        ...(microsoftMailServer ? { microsoft_mail_server: microsoftMailServer } : {})
       }
 
       const integrationData: Integration = {
@@ -264,6 +274,10 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         ? storedPaceMinutes(storedMicrosoft)
         : Math.min(MAX_PACE_MINUTES, Math.max(MIN_PACE_MINUTES, Math.round(current * 2) / 2))
     )
+
+  // An emptied number of checks a minute goes back to the stored one (or 2) when its field is left; a typed one is made whole.
+  const settleMailServerChecks = () =>
+    setMailServer((current) => ({ ...current, checksPerMinute: settleChecks(current.checksPerMinute, storedMailServer) }))
 
   // The providers the question names: Off newly chosen, and somebody waits or how many is not known.
   const named = newlyOff(storedChoices, choices).filter((provider) => waitingAt(waiting, provider) !== 0)
@@ -508,6 +522,11 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
           onChange: setPaceMinutes,
           onBlur: settlePace,
           fallbackPerMinute: fallbackPerMinute(storedMicrosoft)
+        }}
+        mailServer={{
+          value: mailServer,
+          onChange: (patch) => setMailServer((current) => ({ ...current, ...patch })),
+          onSettleChecks: settleMailServerChecks
         }}
       />
       {asking && named.length > 0 ? (

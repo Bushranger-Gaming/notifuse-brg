@@ -338,6 +338,24 @@ export interface EmailValidationGroupSettings {
 }
 
 /**
+ * Asking Microsoft by its mail server instead of its web page. Missing or empty means everything off, the text
+ * "belong to multiple regions" and 2 checks a minute. A save that leaves the object out keeps the stored one; the server
+ * refuses `others` without `special_answer_exists`.
+ */
+export interface MicrosoftMailServerSettings {
+  /** Ask hotmail.com by its mail server. */
+  hotmail?: boolean
+  /** Ask outlook.com, Live and MSN by their mail server. Needs special_answer_exists. */
+  others?: boolean
+  /** Read Microsoft's special reply as a yes: the mailbox exists. */
+  special_answer_exists?: boolean
+  /** The words of that special reply, at most 200 characters; empty means the standard text. */
+  special_answer_text?: string
+  /** Checks a minute by the mail server, 1 to 4 (all mail servers together get at most 4, Gmail included). */
+  checks_per_minute?: number
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -378,6 +396,8 @@ export interface EmailValidationSettings {
   web_stop_outlook_max?: number
   /** By provider group. */
   groups?: Record<string, EmailValidationGroupSettings>
+  /** How Microsoft is asked by its mail server. Sent whole, and only when something in it changed. */
+  microsoft_mail_server?: MicrosoftMailServerSettings
 }
 
 /**
