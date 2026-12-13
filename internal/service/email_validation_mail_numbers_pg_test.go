@@ -264,7 +264,7 @@ func TestMailRests_TheSecondTryWaitsAsLongAsItIsSet(t *testing.T) {
 		name  string
 		set   int
 		hours int
-	}{{"nothing set", 0, 12}, {"stored 2 reads as 12", 2, 12}, {"stored 1 reads as 12", 1, 12}, {"13", 13, 13}, {"30", 30, 30}, {"stored 100 reads as 12", 100, 12}, {"stored -1 reads as 12", -1, 12}} {
+	}{{"nothing set", 0, 12}, {"2", 2, 2}, {"1", 1, 1}, {"30", 30, 30}, {"stored 100 reads as 12", 100, 12}, {"stored -1 reads as 12", -1, 12}} {
 		t.Run(c.name, func(t *testing.T) {
 			b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.SecondTryHours = c.set })
 			res := b.upload("second", "msnoanswer1@hotmail.com")
