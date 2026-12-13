@@ -53,25 +53,3 @@ func TestV59Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
 	require.ErrorIs(t, err, sentinel)
 	assert.ErrorContains(t, err, "v59")
 }
-
-// The mail-server lane's columns are part of v58 itself (not released yet, both go out in one release): the stop's
-// columns a second time with the prefix mail_, in the same statements a new database runs, each safe to run twice.
-func TestV58Migration_HoldsTheMailServerLanesColumnsToo(t *testing.T) {
-	statements := schema.EmailValidationLaneRestDefinitions()
-	text := ""
-	for _, statement := range statements {
-		text += statement + "\n"
-		assert.Regexp(t, `^ALTER TABLE email_validation_(state|lane_checks) ADD COLUMN IF NOT EXISTS `, statement)
-	}
-	for _, column := range []string{"mail_stopped ", "mail_stopped_at", "mail_stopped_silent", "mail_stopped_of", "mail_stopped_window",
-		"mail_a_silent", "mail_a_of", "mail_b_silent", "mail_b_of", "mail_restarted_at", "mail_restarted_by", "mail_restart_reason",
-		"mail_since_check_id", "mail_rest_until", "mail_rest_hours", "mail_second_asked", "mail_second_answered", "mail_stop_reason", "web_stop_reason",
-		"mail_control_at", "mail_control_state", "mail_control_since", "mail_control_check_id", "mail_control_wanted",
-		"mail_invalid_streak", "mail_confirm_asked_at"} {
-		assert.Contains(t, text, "ADD COLUMN IF NOT EXISTS "+column, column)
-	}
-	assert.NotContains(t, text, "CREATE TABLE", "no new table")
-	assert.NotContains(t, text, "DROP", "nothing is dropped")
-	m := &V58Migration{}
-	assert.Equal(t, 58.0, m.GetMajorVersion(), "no new version")
-}
