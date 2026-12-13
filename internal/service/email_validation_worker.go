@@ -1357,6 +1357,13 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 	}
 	w.noteNoAnswer(ctx, workspaceID, vc)
 	stop := w.noteLaneCheck(ctx, workspaceID, vc, lane, row, false)
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		// The control inbox may have answered minutes before the checker went down. This lane asks several times a minute
+		// and rests after six silent checks, so the inbox is asked afresh before its next check.
+		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+			return domain.EmailValidationDecision{}, err
+		}
+	}
 	at := w.now()
 	if unknownPage && row.Attempts > 0 && vc.settings.UnknownPagePolicyOf(group) == domain.EmailValidationUnknownPageNotChecked {
 		d := domain.EmailValidationDecision{

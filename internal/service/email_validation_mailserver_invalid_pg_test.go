@@ -352,6 +352,19 @@ func TestMailInvalid_ACheckerThatIsDownForADayIsNotASilentMicrosoft(t *testing.T
 	assert.Zero(t, b.job(res.JobID).Rejected)
 }
 
+// The checker hangs right after the control inbox answered: one person's check is counted as silence, then the inbox is asked
+// afresh, and the lane does not rest for it.
+func TestMailServer_ACheckerThatHangsDoesNotRestTheLane(t *testing.T) {
+	b := mailInvalidBed(t)
+	b.probe.mu.Lock()
+	b.probe.allCut = true
+	b.probe.mu.Unlock()
+	b.upload("hangs", mailFile("mmsafe", "hotmail.com", 1, 12)...)
+	b.run(60, 15*time.Second, nil)
+	assert.False(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
+	assert.LessOrEqual(t, b.laneChecks(), 1)
+}
+
 // A good answer confirms only what came in before its check began.
 func TestMailInvalid_AGoodAnswerConfirmsNothingThatCameAfterIt(t *testing.T) {
 	b := mailInvalidBed(t)

@@ -228,6 +228,8 @@ type evProbe struct {
 	madeUp string
 	// allFault: the checker is down, every check answers HTTP 500 (the control inbox's too).
 	allFault bool
+	// allCut: the checker hangs, every check is cut by Cloudflare (the control inbox's too).
+	allCut bool
 	// mailError is the error text of an address named mmerr*: what Microsoft's server said in its temporary error.
 	mailError func(local string) string
 }
@@ -330,8 +332,12 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		p.asked = append(p.asked, evAsk{email: body.To, at: p.clock(), lane: r.Header.Get("X-Probe-Lane"),
 			hotmail: body.HotmailB2CVerifMethod, yahoo: body.YahooVerifMethod})
 		p.headers = r.Header.Clone()
-		allFault := p.allFault
+		allFault, allCut := p.allFault, p.allCut
 		p.mu.Unlock()
+		if allCut {
+			w.WriteHeader(524)
+			return
+		}
 		if allFault {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
