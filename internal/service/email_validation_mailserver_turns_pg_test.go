@@ -159,6 +159,7 @@ func TestMailTurns_FourWaitingEachGetsItsTurnOver20Minutes(t *testing.T) {
 		assert.InDelta(t, len(asks)/4, n, 1, "%s got %d of %d: %v", class, n, len(asks), per)
 	}
 	require.Len(t, per, 4)
+	assert.Equal(t, file[:4], emailsOf(asks[:4]), "nobody had started yet: the first four go in the file's order")
 	// In turn: every four in a row hold each of the four once (a class at its limit would be skipped; none is).
 	for i := 0; i+4 <= len(asks); i++ {
 		seen := map[string]bool{}
@@ -179,6 +180,22 @@ func TestMailTurns_FourWaitingEachGetsItsTurnOver20Minutes(t *testing.T) {
 			assert.Less(t, fileIndex(file, got[i-1]), fileIndex(file, got[i]), "%s keeps the file's order", class)
 		}
 	}
+}
+
+// Two that have not started yet go in the file's order, whatever the order the classes are listed in.
+func TestMailTurns_TwoThatHaveNotStartedYetGoInTheFilesOrder(t *testing.T) {
+	b := newEvBed(t, "UTC", evMailSettings(true, false, 2))
+	file := []string{"safe1@icloud.com", "mmsafe1@hotmail.com", "risky1@example.test", "safe1@gmail.com", "safe2@icloud.com", "mmsafe2@hotmail.com"}
+	b.upload("file order", file...)
+	b.run(60, 2*time.Second, nil)
+	var got []string
+	for _, a := range b.asked(nil) {
+		if !controlAsks(a) && a.email != "emilyypondd@gmail.com" {
+			got = append(got, a.email)
+		}
+	}
+	require.GreaterOrEqual(t, len(got), 4)
+	assert.Equal(t, file[:4], got[:4], "the file's order, not the order of Gmail, the mail server, Apple and the others")
 }
 
 func fileIndex(file []string, email string) int {

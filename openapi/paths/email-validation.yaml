@@ -96,6 +96,8 @@
                 last_error: {type: string}
                 blocked: {type: string, description: 'Why the worker stopped asking on purpose (an answer came back by a method that was not chosen); only a successful Test connection clears it. Absent while nothing is wrong'}
                 microsoft_lane: {$ref: '#/components/LaneStop'}
+                microsoft_mail_lane: {$ref: '#/components/LaneStop', description: 'The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` and has no `stopped_by`'}
+                special_answer: {$ref: '#/components/SpecialAnswer'}
                 brakes: {$ref: '#/components/Brakes'}
                 paused_groups:
                   type: array
@@ -214,6 +216,8 @@
                     hold: {type: string, enum: [probe_ip_listed, control_inbox_failed], description: 'Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe''s IP, or the last control check failed less than five minutes ago'}
                     hold_until: {type: string, format: date-time, description: 'When the control inbox is tried again (control_inbox_failed)'}
                     microsoft_lane: {$ref: '#/components/LaneStop'}
+                    microsoft_mail_lane: {$ref: '#/components/LaneStop', description: 'The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` and has no `stopped_by`'}
+                    special_answer: {$ref: '#/components/SpecialAnswer'}
                     brakes: {$ref: '#/components/Brakes'}
                     probes_today: {type: integer}
                     daily_cap: {type: integer, nullable: true, description: 'The integration''s cap of probes a day; null when it has none'}
@@ -529,6 +533,15 @@ components:
       restarted_at: {type: string, format: date-time}
       restarted_by: {type: string, description: 'The owner who started it, or "automatic" after its rest'}
       restart_reason: {type: string}
+  SpecialAnswer:
+    type: object
+    description: >-
+      Whether Microsoft's special answer (a temporary error that says the recipients belong to multiple regions) can be trusted to mean that a mailbox exists.
+      A made-up address at outlook.com is asked before the answer is read and again every 50 checks of the mail-server lane; if it gets the special answer, that
+      answer is read as unknown for everybody until an owner switches `special_answer_exists` off and on again. Absent while the special answer is not read and never was distrusted.
+    properties:
+      state: {type: string, enum: [ok, distrusted]}
+      since: {type: string, format: date-time, description: 'When the made-up control last said so'}
   JobAction:
     type: object
     required: [workspace_id, job_id]
@@ -544,7 +557,7 @@ components:
       state: {type: string}
       outcome: {type: string, enum: [passed, 'added, not checked', 'not checked', rejected, 'already in CRM', suppressed, cancelled, pending], description: 'not checked is the same address in a job of kind check (nothing is added anywhere); added, not checked stays for an upload. already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected'}
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
-      reason_code: {type: string, description: 'Among others: invalid (the mailbox does not exist) and full_mailbox, for which an upload also puts the address on the block list as bounced (source mailbox_missing and full_mailbox), unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax'}
+      reason_code: {type: string, description: 'Among others: invalid (the mailbox does not exist) and full_mailbox, for which an upload also puts the address on the block list as bounced (source mailbox_missing and full_mailbox), unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax, ms_region (Microsoft''s mail server gave its special answer for a mailbox of a domain asked by mail server, read as exists while the made-up control is good and fresh; the row passed as safe, and this code lets it be counted), ms_invalid_waiting and ms_invalid_confirmed (only on a waiting row of the mail-server lane whose "invalid" answer waits for a good answer, or has one and is decided at once; never on a decided row)'}
       reason: {type: string}
       detail: {type: string, description: 'The probe''s sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable), or recent_check: decided on a mailbox check less than 30 days old, which the contact already had'}
       suggestion: {type: string}
