@@ -323,6 +323,26 @@ describe('UpsertTransactionalNotificationDrawer name and API identifier length',
     expect(idInput()).toHaveAttribute('maxlength', '32')
   })
 
+  it('says the name developers use instead of asking for it, and lets it be changed', async () => {
+    await openCreateDrawer()
+    await userEvent.type(nameInput(), 'Password reset')
+    expect(await screen.findByText(/Developers call it by the name password_reset\./)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }))
+    await userEvent.clear(idInput())
+    await userEvent.type(idInput(), 'pw')
+    // A change of the name no longer overwrites what was typed
+    await userEvent.type(nameInput(), ' email')
+    expect(idInput().value).toBe('pw')
+  })
+
+  it('asks for it when the name has no letter the server accepts', async () => {
+    await openCreateDrawer()
+    await userEvent.type(nameInput(), 'รหัสผ่าน')
+    expect(await screen.findByText('Name for developers')).toBeVisible()
+    expect(idInput().value).toBe('')
+  })
+
   it('cuts the identifier and utm_content filled in from a long name to 32 characters', async () => {
     await openCreateDrawer()
 

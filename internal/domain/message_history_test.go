@@ -561,6 +561,7 @@ func TestMessageListParams_FromQuery(t *testing.T) {
 				"channel":       {"email"},
 				"contact_email": {"contact@example.com"},
 				"broadcast_id":  {"a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"},
+				"automation_id": {"welcome_flow_1"},
 				"template_id":   {"7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d"},
 			},
 			want: MessageListParams{
@@ -568,6 +569,7 @@ func TestMessageListParams_FromQuery(t *testing.T) {
 				Channel:      "email",
 				ContactEmail: "contact@example.com",
 				BroadcastID:  "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
+				AutomationID: "welcome_flow_1",
 				TemplateID:   "7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d",
 				Limit:        20, // Default limit
 			},

@@ -5,6 +5,8 @@ import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import type { ColumnsType } from 'antd/es/table'
 import { useWorkspacePermissions } from '../../contexts/AuthContext'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import {
   listSuppressedByAddress,
   reenableSuppressed,
@@ -14,7 +16,7 @@ import {
 import { ErrorAlert } from '../common/ErrorAlert'
 import { ReenableListsModal } from './ReenableListsModal'
 import { bouncedLists, restorableLists } from './bouncedLists'
-import { NO_DATA, formatDate } from '../../lib/format'
+import { NO_DATA } from '../../lib/format'
 
 // The tabs the backend's status filter selects: the suppressed rows are the
 // bounces and the complaints together, the unsubscribed ones their own tab.
@@ -47,6 +49,7 @@ function NoReEnable({ reason, testId }: { reason: string; testId: string }) {
  */
 export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
   const { t } = useLingui()
+  const timezone = useWorkspaceTimezone(workspaceId)
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const { permissions } = useWorkspacePermissions(workspaceId)
@@ -224,11 +227,11 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       render: (reason: string | undefined) => reason || NO_DATA
     },
     {
-      title: t`Date (UTC)`,
+      title: t`Date`,
       dataIndex: 'date',
       key: 'date',
       width: 180,
-      render: (date: string | undefined) => formatDate(date, { utc: true })
+      render: (date: string | undefined) => (date ? formatInTimezone(date, timezone, 'YYYY-MM-DD HH:mm') : NO_DATA)
     },
     ...(status === 'suppressed'
       ? [
@@ -271,11 +274,11 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       render: (reason: string | undefined) => reason || NO_DATA
     },
     {
-      title: t`Date (UTC)`,
+      title: t`Date`,
       dataIndex: 'date',
       key: 'date',
       width: 180,
-      render: (date: string | undefined) => formatDate(date, { utc: true })
+      render: (date: string | undefined) => (date ? formatInTimezone(date, timezone, 'YYYY-MM-DD HH:mm') : NO_DATA)
     },
     {
       title: t`Actions`,

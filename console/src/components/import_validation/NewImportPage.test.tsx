@@ -32,6 +32,7 @@ vi.mock('@tanstack/react-router', () => ({
   )
 }))
 vi.mock('../../contexts/AuthContext', () => ({
+  useWorkspacePermissions: () => ({ permissions: { lists: { read: true, write: true } }, loading: false }),
   useAuth: () => ({
     workspaces: [
       {

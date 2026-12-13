@@ -23,24 +23,14 @@ func NewDeliverabilityRepository(workspaceRepo domain.WorkspaceRepository) domai
 	return &deliverabilityRepository{workspaceRepo: workspaceRepo}
 }
 
-// dayExpression buckets a message by the UTC date it was sent on, which every
+// dayExpression buckets a message by the date it was sent on in the zone $3, which every
 // outcome of that message is counted under: the page answers "what happened to
 // the day's sending", not "what landed today".
-const dayExpression = `to_char((sent_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD')`
+const dayExpression = `to_char((sent_at AT TIME ZONE $3::text)::date, 'YYYY-MM-DD')`
 
-// The range of UTC dates $1..$2 (inclusive) as the timestamps its first instant and
-// the first instant after it. Compared against sent_at and the event timestamp as
-// they are, with the casts on the parameter side only, so an index on the column
-// can answer the range; a cast of the column to a date could not.
-const (
-	dayRangeStart = `($1::date)::timestamp AT TIME ZONE 'UTC'`
-	dayRangeEnd   = `($2::date + 1)::timestamp AT TIME ZONE 'UTC'`
-
-	// The last instant an event can be reported for a message sent inside the
-	// range: the 72-hour window delivery events are matched in, past the range's
-	// end. Later events are not read.
-	eventRangeEnd = `(` + dayRangeEnd + `) + interval '72 hours'`
-)
+// The last instant an event can be reported for a message sent before $2, the end of the range: the
+// 72-hour window delivery events are matched in. Later events are not read.
+const eventRangeEnd = `$2::timestamptz + interval '72 hours'`
 
 func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID string) (*sql.DB, error) {
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
@@ -50,14 +40,13 @@ func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID s
 	return workspaceDB, nil
 }
 
-// DailyStats returns one row per UTC day in the range that sent anything. Hard
+// DailyStats returns one row per day of the zone in the range that sent anything. Hard
 // bounces and complaints are the message columns the webhook and ingest paths
 // set; soft bounces live only in inbound_webhook_events, so they are counted
 // from there — every bounce event naming a message that never hard-bounced.
 //
-// $1 and $2 are the first and last UTC date. The day range is covered by
-// idx_message_history_sent_at_id, whose plain timestamp comparisons the bounds
-// match. The soft-bounce
+// $1 and $2 are the first instant of the range and the first one after it, $3 the zone the days are
+// read in. The range is covered by idx_message_history_sent_at_id. The soft-bounce
 // join reads only events from the range start up to 72 hours past its end, as an
 // event cannot precede the send it reports on and none is reported later than the
 // window events are matched in; within that, a bounce reported after the range
@@ -80,19 +69,19 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 				COUNT(bounced_at)::int AS bounce_hard,
 				COUNT(complained_at)::int AS complaint
 			FROM message_history
-			WHERE sent_at >= ` + dayRangeStart + `
-				AND sent_at < ` + dayRangeEnd + `
+			WHERE sent_at >= $1
+				AND sent_at < $2
 			GROUP BY 1
 		), soft AS (
 			SELECT ` + dayExpression + ` AS day, COUNT(*)::int AS bounce_soft
 			FROM inbound_webhook_events e
 			JOIN message_history mh ON mh.id = e.message_id
 			WHERE e.type = 'bounce'
-				AND e.timestamp >= ` + dayRangeStart + `
+				AND e.timestamp >= $1
 				AND e.timestamp < ` + eventRangeEnd + `
 				AND mh.bounced_at IS NULL
-				AND mh.sent_at >= ` + dayRangeStart + `
-				AND mh.sent_at < ` + dayRangeEnd + `
+				AND mh.sent_at >= $1
+				AND mh.sent_at < $2
 			GROUP BY 1
 		)
 		SELECT days.day, days.sent, days.delivered, days.bounce_hard,
@@ -101,7 +90,8 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 		LEFT JOIN soft ON soft.day = days.day
 		ORDER BY days.day`
 
-	rows, err := workspaceDB.QueryContext(ctx, query, params.From, params.To)
+	start, end := params.Bounds()
+	rows, err := workspaceDB.QueryContext(ctx, query, start, end, params.Zone())
 	if err != nil {
 		tracing.MarkSpanError(ctx, err)
 		return nil, fmt.Errorf("failed to query daily deliverability: %w", err)
@@ -147,7 +137,8 @@ func (r *deliverabilityRepository) TopBounceReasons(ctx context.Context, workspa
 		ORDER BY 2 DESC, 1
 		LIMIT $3`
 
-	rows, err := workspaceDB.QueryContext(ctx, query, params.From, params.To.AddDate(0, 0, 1), limit)
+	start, end := params.Bounds()
+	rows, err := workspaceDB.QueryContext(ctx, query, start, end, limit)
 	if err != nil {
 		tracing.MarkSpanError(ctx, err)
 		return nil, fmt.Errorf("failed to query top bounce reasons: %w", err)
