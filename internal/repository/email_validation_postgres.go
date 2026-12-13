@@ -1097,12 +1097,14 @@ func checkedListResult(email, stage, state, result, reason string, at time.Time)
 // storeCheckedList stores results of a "check a list" on the contacts they are about, by the rule of contacts.setEmailChecks
 // (the newer result stays; an address that is no contact is left out). It writes the result and nothing else: nobody is
 // added, blocked or taken off a list. A contact somebody else is writing at that moment is passed over, not waited for; the
-// end of the job (FinishDoneJobs) stores them all once more.
-func storeCheckedList(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheckWrite) error {
+// end of the job stores what is still missing (storeFinishedLists).
+func storeCheckedList(ctx context.Context, db interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, checks []domain.EmailCheckWrite) error {
 	for start := 0; start < len(checks); start += domain.MaxEmailChecks {
 		part := checks[start:min(start+domain.MaxEmailChecks, len(checks))]
 		var updated, unknown int
-		if err := tx.QueryRowContext(ctx, setEmailChecksQuery, emailCheckArrays(part)...).Scan(&updated, &unknown); err != nil {
+		if err := db.QueryRowContext(ctx, setEmailChecksQuery, emailCheckArrays(part)...).Scan(&updated, &unknown); err != nil {
 			return fmt.Errorf("failed to store the results of a checked list on its contacts: %w", err)
 		}
 	}
@@ -2474,54 +2476,64 @@ func (r *emailValidationRepository) FinishDoneJobs(ctx context.Context, workspac
 	if err != nil {
 		return 0, err
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
+	const done = `state = 'running' AND n_staged + n_waiting + n_retry + n_approved = 0 AND total > 0`
+	if err := storeFinishedLists(ctx, db, done); err != nil {
 		return 0, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `
+	res, err := db.ExecContext(ctx, `
 		UPDATE email_validation_jobs SET state = 'finished', finished_at = $1, updated_at = NOW()
-		WHERE state = 'running' AND n_staged + n_waiting + n_retry + n_approved = 0 AND total > 0 RETURNING id, kind`, at)
+		WHERE `+done, at)
 	if err != nil {
 		return 0, err
 	}
-	var finished int
-	var lists []string
-	for rows.Next() {
-		var id, kind string
-		if err := rows.Scan(&id, &kind); err != nil {
-			_ = rows.Close()
-			return 0, err
-		}
-		finished++
-		if kind == domain.EmailValidationJobCheck {
-			lists = append(lists, id)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	_ = rows.Close()
-	if len(lists) > 0 {
-		checks, err := checkedListResults(ctx, tx, lists)
-		if err != nil {
-			return 0, err
-		}
-		if err := storeCheckedList(ctx, tx, checks); err != nil {
-			return 0, err
-		}
-	}
-	return finished, tx.Commit()
+	n, _ := res.RowsAffected()
+	return int(n), nil
 }
 
-// checkedListResults are the results of finished "check a list" jobs, one per address (the newest): what
-// setEmailChecksQuery takes an address once for.
-func checkedListResults(ctx context.Context, tx *sql.Tx, jobIDs []string) ([]domain.EmailCheckWrite, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT DISTINCT ON (email) email, stage, state, COALESCE(result, ''), COALESCE(reason_code, ''), checked_at
-		FROM email_validation_rows
-		WHERE job_id = ANY($1) AND stage = 'probe' AND state IN ('passed', 'rejected') AND checked_at IS NOT NULL
-		ORDER BY email, checked_at DESC, id DESC`, pq.Array(jobIDs))
+// storeFinishedLists stores, before a "check a list" job is finished, the results its contacts don't have: the ones that
+// somebody else was writing when their answer came (see storeCheckedList). One job after the other, the oldest first, and
+// each part a statement of its own, so no contact is held longer than its part takes.
+func storeFinishedLists(ctx context.Context, db *sql.DB, done string) error {
+	jobs, err := queryStrings(ctx, db, `SELECT id FROM email_validation_jobs WHERE `+done+` AND kind = $1 ORDER BY created_at, id`, domain.EmailValidationJobCheck)
+	if err != nil {
+		return fmt.Errorf("failed to read the finished lists: %w", err)
+	}
+	for _, id := range jobs {
+		checks, err := missingListResults(ctx, db, id)
+		if err != nil {
+			return err
+		}
+		if err := storeCheckedList(ctx, db, checks); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func queryStrings(ctx context.Context, db *sql.DB, query string, args ...any) ([]string, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		out = append(out, value)
+	}
+	return out, rows.Err()
+}
+
+// missingListResults are the results of a checked list that are newer than what their contact says.
+func missingListResults(ctx context.Context, db *sql.DB, jobID string) ([]domain.EmailCheckWrite, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT r.email, r.stage, r.state, COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.checked_at
+		FROM email_validation_rows r JOIN contacts c ON c.email = r.email
+		WHERE r.job_id = $1 AND r.stage = 'probe' AND r.state IN ('passed', 'rejected') AND r.checked_at IS NOT NULL
+		  AND (c.email_check_at IS NULL OR c.email_check_at < r.checked_at)`, jobID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the results of a checked list: %w", err)
 	}
