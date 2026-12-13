@@ -109,6 +109,11 @@ export interface Sender {
   route?: string
   /** Free text, at most 200 characters: what this sender is for ("Used for"). Absent when empty. */
   purpose?: string
+  /**
+   * Where a reply to a flow's or a broadcast's email from this sender goes, instead of the template's address. A save that leaves
+   * it out keeps the stored one on the server, and "" clears it.
+   */
+  reply_to?: string
 }
 
 /** The receiving providers a destination is grouped into; `other` is every address not listed. */

@@ -2763,6 +2763,8 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		if updatedIntegration.EmailProvider.Platform == nil {
 			updatedIntegration.EmailProvider.Platform = existingIntegration.EmailProvider.Platform
 		}
+		// And for the reply address of each sender, by the sender's id.
+		updatedIntegration.EmailProvider.KeepSenderReplyTo(&existingIntegration.EmailProvider)
 		// The same for the provider's own tracking: absent keeps, "" clears. It is carried over
 		// before the validation, which refuses "off" on a platform that has no header.
 		if updatedIntegration.EmailProvider.ProviderTracking == nil {
