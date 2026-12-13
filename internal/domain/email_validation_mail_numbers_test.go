@@ -431,7 +431,8 @@ func TestMailNumbers_AskAgainHoursIs12To48(t *testing.T) {
 }
 
 // A save that sends 0 (or leaves the field out) keeps the stored number, and without a stored one it is the default: the words of the errors, the
-// Go comments' counterpart in openapi (yaml and json) and the console's types say exactly that, and none says "0 or missing is the default".
+// Go comments' counterpart in openapi (yaml and json, each field's own description) and the console's types say exactly that, and none says
+// "0 or missing is the default".
 func TestMailNumbers_TheWordsAboutZeroSayWhatHolds(t *testing.T) {
 	err := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 49}).ValidateForUpdate()
 	require.Error(t, err)
@@ -457,7 +458,7 @@ func TestMailNumbers_TheWordsAboutZeroSayWhatHolds(t *testing.T) {
 		raw, readErr := os.ReadFile(file)
 		require.NoError(t, readErr, file)
 		text := string(raw)
-		for _, field := range []string{"mail_lane_per_minute", "checks_per_minute", "first_rest_hours", "longest_rest_hours", "second_try_hours", "ask_again_hours", "refusals_in_a_row", "control_every"} {
+		for _, field := range fieldsAboutZero {
 			i := strings.Index(text, field)
 			require.GreaterOrEqual(t, i, 0, "%s names %s", file, field)
 		}
@@ -467,4 +468,38 @@ func TestMailNumbers_TheWordsAboutZeroSayWhatHolds(t *testing.T) {
 		assert.Contains(t, text, "keeps the stored number, and it is 4 where none is stored", file)
 		assert.Contains(t, text, "keeps the stored number, and it is 12 where none is stored", file)
 	}
+
+	// openapi.json says it of each field itself, not only somewhere in the file: one field's description can lack the
+	// sentence while another's has it.
+	raw, readErr := os.ReadFile("../../openapi.json")
+	require.NoError(t, readErr)
+	var doc struct {
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	type schemaOf struct {
+		Description string              `json:"description"`
+		Properties  map[string]schemaOf `json:"properties"`
+	}
+	var settings struct {
+		Properties map[string]schemaOf `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(doc.Components.Schemas["EmailValidationSettings"], &settings), "openapi.json has no EmailValidationSettings")
+	// Every field but mail_lane_per_minute lives in the microsoft_mail_server object.
+	for _, field := range fieldsAboutZero {
+		schema, named := settings.Properties[field]
+		if !named {
+			schema, named = settings.Properties["microsoft_mail_server"].Properties[field]
+		}
+		if !named {
+			t.Fatalf("openapi.json has no %s", field)
+		}
+		assert.Contains(t, schema.Description, "a save that sends 0, or leaves it out, keeps the stored number",
+			"openapi.json: the description of %s says what 0 and leaving it out do", field)
+	}
 }
+
+// fieldsAboutZero are the numbers whose 0 means "left out" (mail_lane_per_minute and the mail-server way's).
+var fieldsAboutZero = []string{"mail_lane_per_minute", "checks_per_minute", "first_rest_hours", "longest_rest_hours", "second_try_hours", "ask_again_hours", "refusals_in_a_row", "control_every"}
