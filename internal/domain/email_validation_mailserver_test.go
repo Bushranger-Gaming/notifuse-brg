@@ -131,6 +131,23 @@ func TestMailServerSetting_AnOutOfRangeValueThatIsStoredReadsAsTheDefaultNeverAs
 	assert.Equal(t, "belong to multiple regions", (*EmailValidationSettings)(nil).SpecialAnswerText())
 }
 
+// The pace the mail-server way really runs at is its own checks_per_minute never above the port-25 slot's
+// mail_lane_per_minute, whose starts it shares: the smaller of the two.
+func TestMailServerSetting_TheWayNeverGoesFasterThanTheSlotItShares(t *testing.T) {
+	assert.Equal(t, 2, msBrowserSettings(nil).MailSlotPaceOf(), "2 asked, the slot's 4 allowed")
+	assert.Equal(t, 4, msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 4}).MailSlotPaceOf())
+	lane1 := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 4})
+	lane1.MailLanePerMinute = 1
+	assert.Equal(t, 1, lane1.MailSlotPaceOf())
+	lane2 := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 2})
+	lane2.MailLanePerMinute = 2
+	assert.Equal(t, 2, lane2.MailSlotPaceOf())
+	stored := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 1})
+	stored.MailLanePerMinute = 9 // out of range, stored anyway: reads as 4, so the way's own 1 decides
+	assert.Equal(t, 1, stored.MailSlotPaceOf())
+	assert.Equal(t, 2, (*EmailValidationSettings)(nil).MailSlotPaceOf())
+}
+
 func TestMailServerSetting_TheJSONShapeIsTheOneTheConsoleIsBuiltOn(t *testing.T) {
 	raw := `{"hotmail":true,"others":true,"special_answer_exists":true,"special_answer_text":"belong to multiple regions","checks_per_minute":3}`
 	var got EmailValidationMicrosoftMailServer
@@ -158,10 +175,11 @@ func TestMailServerSetting_ASaveThatLeavesTheObjectOutKeepsTheStoredOne(t *testi
 	assert.NotSame(t, stored.MicrosoftMailServer, save.MicrosoftMailServer, "a copy, not the stored object")
 	assert.NoError(t, save.ValidateForUpdate())
 
-	// A value the save names is what is stored, "off" included: an empty object is a choice.
+	// A value the save names is what is stored, "off" included: an empty object is a choice. The pace it leaves out is the stored one, like
+	// every other number (checks_per_minute no longer falls back to 2 when the object is named without it).
 	named := msBrowserSettings(&EmailValidationMicrosoftMailServer{})
 	named.KeepUnnamedFrom(stored)
-	assert.Equal(t, EmailValidationMicrosoftMailServer{}, *named.MicrosoftMailServer)
+	assert.Equal(t, EmailValidationMicrosoftMailServer{ChecksPerMinute: 3}, *named.MicrosoftMailServer)
 
 	// A value stored out of range does not make a save that does not name it fail: it is kept as it reads.
 	bad := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, Others: true, ChecksPerMinute: 99, SpecialAnswerText: "x"})
@@ -229,18 +247,25 @@ func TestMailServerSetting_ADistrustOlderThanTheSwitchIsOver(t *testing.T) {
 	settings.MicrosoftMailServer.SpecialAnswerOnSince = &earlier
 	assert.True(t, distrusted.Distrusted(settings), "switched on before the distrust: still distrusted")
 	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, Since: &t0}.Distrusted(settings))
+	// A state stored under the name of the removed "safe" distrust reads as not good: neither distrusted nor fresh.
+	stored := EmailValidationMailControl{State: "distrusted_safe", Since: &t0, At: &t0}
+	one := 1
+	stored.ChecksSince = &one
+	assert.False(t, stored.Distrusted(settings))
+	assert.False(t, stored.Fresh(settings, t0))
+	assert.Equal(t, 3, EmailValidationHotmailAcceptedInARow, "three made-up addresses at hotmail.com in a row that were taken stop the lane")
 
 	n := 49
 	asked := t0
 	fresh := EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &n, At: &asked}
-	assert.True(t, fresh.Fresh(t0))
-	assert.True(t, fresh.Fresh(t0.Add(EmailValidationMailControlMaxAge-time.Minute)))
-	assert.False(t, fresh.Fresh(t0.Add(EmailValidationMailControlMaxAge)), "after 12 hours it is asked again, whatever the number of checks")
-	assert.False(t, fresh.Fresh(t0.Add(13*time.Hour)))
+	assert.True(t, fresh.Fresh(nil, t0))
+	assert.True(t, fresh.Fresh(nil, t0.Add(EmailValidationMailControlMaxAge-time.Minute)))
+	assert.False(t, fresh.Fresh(nil, t0.Add(EmailValidationMailControlMaxAge)), "after 12 hours it is asked again, whatever the number of checks")
+	assert.False(t, fresh.Fresh(nil, t0.Add(13*time.Hour)))
 	n = 50
-	assert.False(t, fresh.Fresh(t0), "after 50 checks it is asked again")
-	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, At: &asked}.Fresh(t0), "a rest, a pause or a restart by hand made it stale")
-	assert.False(t, EmailValidationMailControl{State: EmailValidationControlDistrusted, ChecksSince: &n, At: &asked}.Fresh(t0))
+	assert.False(t, fresh.Fresh(nil, t0), "after 50 checks it is asked again")
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, At: &asked}.Fresh(nil, t0), "a rest, a pause or a restart by hand made it stale")
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlDistrusted, ChecksSince: &n, At: &asked}.Fresh(nil, t0))
 	n = 3
-	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &n}.Fresh(t0), "a control with no time is not fresh")
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &n}.Fresh(nil, t0), "a control with no time is not fresh")
 }

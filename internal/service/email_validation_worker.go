@@ -726,11 +726,11 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		return false, nil
 	}
 	if gate.Mail.Stopped {
-		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now)
+		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now, settings.MailRestsOf())
 		if err != nil || !resumed {
 			return false, err
 		}
-		logged.WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("rest_hours", gate.Mail.RestHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
+		logRestOver(logged, domain.EmailValidationLaneMicrosoftMail, gate)
 	}
 	return gate.ControlFailedUntil(now) == nil, nil
 }
@@ -742,7 +742,7 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) error {
 	hotmail, special := gate.HotmailControl, gate.MailControl
 	if special.ChecksSince == nil && gate.MailInvalidStreak == 0 && hotmail.ChecksSince == nil && hotmail.Accepted == 0 &&
-		!special.Rested && special.Failed == 0 && special.UnreliableAt == nil && !hotmail.Rested && hotmail.UnreliableAt == nil {
+		!special.Rested && special.Failed == 0 && special.UnreliableAt == nil && !hotmail.Rested && hotmail.Failed == 0 && hotmail.UnreliableAt == nil && !gate.MailProofPending {
 		return nil
 	}
 	if err := w.repo.InvalidateMailControl(ctx, workspaceID, w.now()); err != nil {
@@ -793,10 +793,13 @@ func turnClasses() []turnClass {
 }
 
 // probePhysical works the port-25 slot: the port-25 lane and, sharing the slot, the mail-server lane of
-// Microsoft. As long as no mail-server row is due the port-25 lane works exactly as before. When one is, the
-// slot gives its next start to the one of {gmail, microsoft_mail, apple, every other group together} that has due
-// work, is not at its limit and whose last start (the starts are stored, so this holds over a restart) is longest
-// ago; two that have not started yet go in the file's order. Within one the order is as before.
+// Microsoft. As long as no mail-server row is due the port-25 lane works exactly as before. When one is
+// (asked without the lane's pace: a lane that spent its minute still has people due, it is only not given
+// the turn), the slot gives its next start to one of {gmail, microsoft_mail, apple, every other group
+// together} that has due work and is not at its limit: one that has had no start for 5 minutes first, else
+// the one with the most people still undecided per recent start (see nextTurn; the starts are stored, so
+// this holds over a restart); a tie goes to the one whose last start is longest ago, then to the file's
+// order. Within one the order is as before. With no class to give it to, nothing is asked in that pass.
 func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) error {
 	settings := vc.settings
 	now := w.now()
@@ -830,13 +833,21 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 	if err != nil {
 		return err
 	}
-	mailDue, err := w.repo.HasProbeWork(ctx, workspaceID, now, domain.EmailValidationLaneMicrosoftMail, w.skipGroupsAtLimit(settings, snapshot, domain.EmailValidationLaneMicrosoftMail))
+	// Whether a mail-server person is due is asked without the lane's pace: a lane that spent its minute is
+	// nextTurn's to leave out, as every class at its own limit is, not a reason for the slot to fall back to
+	// the file's order or to ask the confirmation that belongs to the end of an import. A paused or
+	// switched-off Microsoft still counts as nobody.
+	var mailSkip []string
+	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		mailSkip = []string{domain.EmailValidationGroupMicrosoft}
+	}
+	mailDue, err := w.repo.HasProbeWork(ctx, workspaceID, now, domain.EmailValidationLaneMicrosoftMail, mailSkip)
 	if err != nil {
 		return err
 	}
 	if !mailDue {
-		// Nothing of the mail lane to ask: somebody who waits for a confirmation would wait for ever at the end of
-		// an import, so one mailbox that passed before is asked again.
+		// Nobody of the mail lane is due at all (not merely at its limit): somebody who waits for a confirmation
+		// would wait for ever at the end of an import, so one mailbox that passed before is asked again.
 		if err := w.mailConfirmAsk(ctx, workspaceID, vc, gate, logged); err != nil {
 			return err
 		}
@@ -849,13 +860,26 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 	return w.probeLaneOnly(ctx, workspaceID, vc, chosen.lane, chosen.groups, logged)
 }
 
-// nextTurn is the class that gets the slot's next start (see probePhysical), nil when none has work.
+// nextTurn is the class that gets the slot's next start (see probePhysical), nil when none has work. Among the
+// classes that have due work and are not at their own limit (a class at its limit has no work here: it is never
+// chosen, and the slot never waits for it while another class has work):
+//
+//   - a class that has had no start for EmailValidationTurnIdleAfter (5 minutes) goes first, the longest idle of them,
+//     so nobody who waits gets nothing;
+//   - else the class with the highest number of people still undecided in the running jobs per start of the last
+//     EmailValidationTurnShareWindow (10 minutes) plus one, so that the slot is shared by the number of people who wait;
+//     a tie goes to the longest idle, then to the file's order.
+//
+// The starts are the stored ones, so a restart changes nothing. The people are the jobs' counters per provider group
+// (the ones PendingAhead reads), read only when two classes tie on being idle or not; the mail server's own people are
+// the group's counter when it is the only way Microsoft is asked, else a count of the rows in lane ms_mail.
 func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string, vc *validationContext, snapshot domain.EmailValidationPace, now time.Time) (*turnClass, error) {
 	settings := vc.settings
 	type candidate struct {
-		class *turnClass
-		last  time.Time
-		skip  []string
+		class  *turnClass
+		last   time.Time
+		starts int
+		skip   []string
 	}
 	var candidates []candidate
 	classes := turnClasses()
@@ -869,23 +893,57 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 		if !has {
 			continue
 		}
-		var last time.Time
+		c := candidate{class: class, skip: skip}
 		for _, key := range class.keys {
-			if at := snapshot.LastStartAt[key]; at.After(last) {
-				last = at
+			if at := snapshot.LastStartAt[key]; at.After(c.last) {
+				c.last = at
+			}
+			c.starts += snapshot.RecentStarts[key]
+		}
+		candidates = append(candidates, c)
+	}
+	switch len(candidates) {
+	case 0:
+		return nil, nil
+	case 1:
+		return candidates[0].class, nil
+	}
+	// A class that waited long enough goes first; the file's order breaks a tie between two that never started.
+	idle := candidates[:0:0]
+	for _, c := range candidates {
+		if now.Sub(c.last) >= domain.EmailValidationTurnIdleAfter {
+			idle = append(idle, c)
+		}
+	}
+	pool := candidates
+	byPeople := len(idle) == 0
+	var people map[string]int
+	if byPeople {
+		var err error
+		if people, err = w.turnPeople(ctx, workspaceID, vc); err != nil {
+			return nil, err
+		}
+	} else {
+		pool = idle
+	}
+	// before says a goes before b: (by people) the higher people per start of the window, else (always) the longest idle.
+	before := func(a, b candidate) bool {
+		if byPeople {
+			// people_a / (starts_a + 1) against people_b / (starts_b + 1), cross-multiplied.
+			left, right := people[a.class.name]*(b.starts+1), people[b.class.name]*(a.starts+1)
+			if left != right {
+				return left > right
 			}
 		}
-		candidates = append(candidates, candidate{class: class, last: last, skip: skip})
+		return a.last.Before(b.last)
 	}
-	if len(candidates) == 0 {
-		return nil, nil
-	}
-	best := candidates[0]
-	for _, c := range candidates[1:] {
+	best := pool[0]
+	for _, c := range pool[1:] {
 		switch {
-		case c.last.Before(best.last):
+		case before(c, best):
 			best = c
-		case c.last.Equal(best.last):
+		case before(best, c):
+		default:
 			// Nobody started yet (or the very same moment): the file's order decides.
 			a, okA, err := w.repo.NextProbeOrder(ctx, workspaceID, now, best.class.lane, best.skip)
 			if err != nil {
@@ -901,6 +959,51 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 		}
 	}
 	return best.class, nil
+}
+
+// turnPeople is the people of each class who are still undecided in the running jobs, from the jobs' counters per provider
+// group; a group that is switched off or paused is not asked, so its people are nobody's. Microsoft's people are the mail
+// server class's when the mail server is the only way they are asked; when it is one of two ways at once, the mail
+// server's are counted among the rows of its lane (an index finds them: see RunningPendingInLane) and the rest of the
+// group's counter is the other class's only when the group may also be asked through the port-25 lane.
+func (w *EmailValidationWorker) turnPeople(ctx context.Context, workspaceID string, vc *validationContext) (map[string]int, error) {
+	settings := vc.settings
+	pending, err := w.repo.RunningPendingByGroup(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	microsoft := pending[domain.EmailValidationGroupMicrosoft]
+	lanes := settings.MicrosoftLanes()
+	mail := microsoft
+	if len(lanes) > 1 && microsoft > 0 {
+		if mail, err = w.repo.RunningPendingInLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail); err != nil {
+			return nil, err
+		}
+	}
+	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		microsoft, mail = 0, 0
+	}
+	out := map[string]int{}
+	for _, class := range turnClasses() {
+		n := 0
+		switch class.name {
+		case "microsoft_mail":
+			n = mail
+		default:
+			for _, group := range class.groups {
+				switch {
+				case group == domain.EmailValidationGroupMicrosoft:
+					if slices.Contains(lanes, domain.EmailValidationLanePort25) {
+						n += max(microsoft-mail, 0)
+					}
+				case !switchedOff(settings, group):
+					n += pending[group]
+				}
+			}
+		}
+		out[class.name] = n
+	}
+	return out, nil
 }
 
 // skipGroupsAtLimit names the groups a lane must leave aside right now: those whose checks are
@@ -947,7 +1050,7 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 	if gate.BlockedReason != "" {
 		return nil // a fault that stops the worker; the status says why, the rows wait
 	}
-	if stopped, restHours := gate.LaneStopped(lane); stopped {
+	if stopped, _ := gate.LaneStopped(lane); stopped {
 		// A Microsoft lane stopped itself. It rests, and goes on by itself when the rest is over - but
 		// not while Microsoft is paused in the settings: nothing is checked then, and the page must not
 		// say the lane went on. It stays stopped, with its time, and goes on in the pass that finds the
@@ -956,11 +1059,11 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 		if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
 			return nil
 		}
-		resumed, err := w.repo.ResumeLane(ctx, workspaceID, lane, now)
+		resumed, err := w.repo.ResumeLane(ctx, workspaceID, lane, now, settings.StopLimitsOf(lane).Rests)
 		if err != nil || !resumed {
 			return err
 		}
-		logged.WithField("lane", lane).WithField("rest_hours", restHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
+		logRestOver(logged, lane, gate)
 	}
 	// A control check that failed less than five minutes ago: an "invalid" could not be acted on,
 	// so no new address is asked until they are over. The status says why.
@@ -1102,7 +1205,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		paceKey, pace, window = domain.EmailValidationPaceMicrosoftMail, settings.MailPaceOf(), time.Minute
 	}
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: lane, Group: paceKey, GroupPace: pace, GroupWindow: window,
+		Now: now, Lane: lane, LanePace: settings.MailLanePerMinuteOf(), Group: paceKey, GroupPace: pace, GroupWindow: window,
 		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), DailyCap: settings.DailyCap, Token: token,
 	})
 	if err != nil || !slot.Acquired {
@@ -1251,7 +1354,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		if lane == domain.EmailValidationLaneMicrosoftMail && mailRefusalInDisguise(res) {
 			// A role name that Microsoft refused (see mailRefusalInDisguise): handled exactly like "invalid".
 			release(false)
-			return w.mailInvalid(ctx, workspaceID, row, group, at)
+			return w.mailInvalid(ctx, workspaceID, vc.settings, row, group, at)
 		}
 		if hasSubReason(res, reacher.SubFullInbox) {
 			// Also on a server that accepts every address: "full" is said about this mailbox. The
@@ -1275,7 +1378,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// (the makers' issue #1684): the answer cannot show which. Nobody is rejected on it until a later
 			// good answer of the lane shows that the server still answers us.
 			release(false)
-			return w.mailInvalid(ctx, workspaceID, row, group, at)
+			return w.mailInvalid(ctx, workspaceID, settings, row, group, at)
 		}
 		// The guard may need the control inbox, which takes a probe slot of its own: this
 		// probe's slot is given back first (the check itself is done and counted), so the lane is
@@ -1347,8 +1450,10 @@ func emailValidationDoubtWait(doubts int) time.Duration {
 // and on the Microsoft lane at least its own.
 func retryWait(settings *domain.EmailValidationSettings, lane string) time.Duration {
 	wait := time.Duration(settings.EffectiveUnknownRetryMinutes()) * time.Minute
-	if domain.EmailValidationLaneHasStop(lane) && wait < domain.EmailValidationLaneRetryWait {
-		return domain.EmailValidationLaneRetryWait
+	if domain.EmailValidationLaneHasStop(lane) {
+		if own := settings.StopLimitsOf(lane).Rests.SecondTry(); wait < own {
+			return own
+		}
 	}
 	return wait
 }
@@ -1511,6 +1616,29 @@ func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID s
 	return res
 }
 
+// logRestOver logs, once (only the worker whose ResumeLane did it gets here), that a stopped Microsoft lane went on by itself when its rest was over:
+// the reason it had stopped for, and how long it rested. No address.
+func logRestOver(logged logger.Logger, lane string, gate domain.EmailValidationGate) {
+	_, hours := gate.LaneStopped(lane)
+	logged.WithField("lane", lane).WithField("rest_hours", hours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on; it had stopped for this reason: " + laneStopWhy(gate, lane))
+}
+
+// laneStopWhy says in words why the lane stopped: the reason a stop that is no count of checks gives, else the count that made it.
+func laneStopWhy(gate domain.EmailValidationGate, lane string) string {
+	silent, of, window, reason := gate.Mail.StoppedSilent, gate.Mail.StoppedOf, gate.Mail.StoppedWindow, gate.Mail.StopReason
+	if lane == domain.EmailValidationLaneWeb {
+		silent, of, window, reason = gate.WebStoppedSilent, gate.WebStoppedOf, gate.WebStoppedWindow, ""
+	}
+	if reason != "" {
+		return reason
+	}
+	which := "the Microsoft domains besides outlook.com"
+	if window == domain.EmailValidationLaneWindowB {
+		which = "outlook.com"
+	}
+	return fmt.Sprintf("%d of the last %d checks of %s got no answer", silent, of, which)
+}
+
 // logLaneStopped logs, as an error and without an address, that a check recorded for the lane stopped it.
 func (w *EmailValidationWorker) logLaneStopped(workspaceID, lane string, res domain.EmailValidationLaneCheckResult) {
 	if !res.Stopped {
@@ -1633,7 +1761,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: canaryLane, Group: settings.ControlPaceGroup(group), GroupPace: pace,
+		Now: now, Lane: canaryLane, LanePace: settings.MailLanePerMinuteOf(), Group: settings.ControlPaceGroup(group), GroupPace: pace,
 		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {

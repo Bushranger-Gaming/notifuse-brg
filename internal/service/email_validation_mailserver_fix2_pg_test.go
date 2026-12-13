@@ -353,12 +353,12 @@ func TestMailControl_AGoodControlOlderThan12HoursIsAskedAgainBeforeTheSpecialAns
 	b.runRestarting(first.JobID, 100, 20*time.Second, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State, "%s", b.log.text())
 	require.Len(t, madeUpAsks(b), 1)
-	require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
+	require.True(t, b.laneGate().MailControl.Fresh(b.mailSettings(), b.clock.Now()))
 	good := *b.laneGate().MailControl.At
 
 	// 11 hours without a check: still fresh, nothing new is asked.
 	b.clock.t = good.Add(11 * time.Hour)
-	require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
+	require.True(t, b.laneGate().MailControl.Fresh(b.mailSettings(), b.clock.Now()))
 	second := b.upload("second", "mmspecial2@outlook.com")
 	b.runRestarting(second.JobID, 100, 20*time.Second, func() bool { return b.job(second.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(second.JobID).State, "%s", b.log.text())
@@ -367,7 +367,7 @@ func TestMailControl_AGoodControlOlderThan12HoursIsAskedAgainBeforeTheSpecialAns
 
 	// 13 hours: it is not fresh, and the control is asked first.
 	b.clock.t = good.Add(13 * time.Hour)
-	require.False(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
+	require.False(t, b.laneGate().MailControl.Fresh(b.mailSettings(), b.clock.Now()))
 	require.Equal(t, domain.EmailValidationControlGood, b.laneGate().MailControl.State, "good, only old")
 	from := len(b.asked(nil))
 	third := b.upload("third", "mmspecial3@outlook.com")
@@ -391,45 +391,51 @@ func askedWithoutCanary(b *evBed, from int) []string {
 }
 
 // 5. What the made-up address may say. "Invalid" from a mailbox that was really asked is good (TestMailSpecial_WhatMakesTheControlGood...).
-// "Safe": Microsoft accepts everything, so its special answer is distrusted from then on exactly as when the control gets
-// the special answer, with a log line and a status text that say why; an owner switches it off and on again.
-func TestMailControl_ASafeAnswerForTheMadeUpAddressDistrustsTheSpecialAnswer(t *testing.T) {
+// A single "safe" for a mailbox nobody has happens (1 of 79 measured), so "safe" is read as "risky" is: it proves nothing, nothing is
+// distrusted. One "safe", then a refused one: the special answer is read, as it would have been with no "safe" before.
+func TestMailControl_OneSafeAnswerForTheMadeUpAddressThenARefusedOneDistrustsNothing(t *testing.T) {
 	b := specialBed(t)
-	b.setMadeUp("safe")
+	b.probe.mu.Lock()
+	b.probe.madeUpSeq = []string{"safe", "refused"}
+	b.probe.mu.Unlock()
 	people := specialFile("mmspecial", 1, 3)
-	res := b.upload("accepts", people...)
-	b.runRestarting(res.JobID, 60, 31*time.Second, nil)
+	res := b.upload("one safe", people...)
+	b.runRestarting(res.JobID, 100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
 	gate := b.laneGate()
-	assert.Equal(t, domain.EmailValidationControlDistrustedSafe, gate.MailControl.State)
-	assert.True(t, gate.MailControl.Distrusted(b.mailSettings()))
-	assert.False(t, gate.MailControl.Fresh(b.clock.Now()))
-	assert.Len(t, madeUpAsks(b), 1, "not asked again: there is no point")
-	logText := b.log.text()
-	assert.Contains(t, logText, "accepts every address", "the log says why")
-	assert.Contains(t, logText, "special_answer_exists is switched off and on again")
-	assert.NotContains(t, logText, "@outlook.com", "no address in the log")
-	assert.Zero(t, b.job(res.JobID).PassedSafe, "nobody passes by a distrusted answer")
+	assert.Equal(t, domain.EmailValidationControlGood, gate.MailControl.State, "the second one was refused: good")
+	assert.False(t, gate.MailControl.Distrusted(b.mailSettings()), "nothing is distrusted")
+	assert.True(t, gate.MailControl.Fresh(b.mailSettings(), b.clock.Now()))
+	assert.False(t, gate.Mail.Stopped)
+	assert.Len(t, madeUpAsks(b), 2, "the safe one, asked again at the next slot, and the refused one")
+	assert.NotContains(t, b.log.text(), "accepts every address", "no log line says it was distrusted")
 	for _, email := range people {
 		d := b.detail(res.JobID, email)
-		assert.NotEqual(t, domain.EmailValidationReasonMSRegion, d.Reason, email)
-		assert.Equal(t, domain.EmailValidationRowRetry, d.State, "an unknown like any other: %s", email)
+		assert.Equal(t, domain.EmailValidationRowPassed, d.State, "the special answer is read: %s", email)
+		assert.Equal(t, domain.EmailValidationReasonMSRegion, d.Reason, email)
 	}
 	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
 	require.NoError(t, err)
 	require.NotNil(t, status.Validator.SpecialAnswer)
-	assert.Equal(t, domain.EmailValidationSpecialAnswerDistrusted, status.Validator.SpecialAnswer.State)
-	assert.Equal(t, domain.EmailValidationSpecialAnswerTextDistrustedSafe, status.Validator.SpecialAnswer.Text, "the status says why")
-	assert.Contains(t, status.Validator.SpecialAnswer.Text, "accepts every address")
+	assert.Equal(t, domain.EmailValidationSpecialAnswerOK, status.Validator.SpecialAnswer.State)
+	assert.Empty(t, status.Validator.SpecialAnswer.Text)
 	b.countersAddUp(res.JobID)
+}
 
-	// Switched off and on again ends it.
-	b.clock.Advance(time.Minute)
-	stored := *b.mailSettings()
-	storedMail := *stored.MicrosoftMailServer
-	stored.MicrosoftMailServer = &storedMail
-	stored.MicrosoftMailServer.SpecialAnswerExists = false
-	b.mailSettings().NoteSpecialAnswerSwitch(&stored, b.clock.Now())
-	assert.False(t, b.laneGate().MailControl.Distrusted(b.mailSettings()), "ended by the switch")
+// A state stored with the name the first version gave the "safe" distrust ("distrusted_safe", nobody runs it) is a control that is not good:
+// not distrusted (no owner switch is needed), not fresh, so the control is asked again before the special answer is read.
+func TestMailControl_AStateStoredAsDistrustedSafeReadsAsNotGood(t *testing.T) {
+	b := specialBed(t)
+	require.NoError(t, b.repo.RecordMailControl(b.ctx, evWS, "distrusted_safe", b.clock.Now()))
+	gate := b.laneGate().MailControl
+	assert.False(t, gate.Distrusted(b.mailSettings()))
+	assert.False(t, gate.Fresh(b.mailSettings(), b.clock.Now()))
+	res := b.upload("stored", specialFile("mmspecial", 1, 2)...)
+	b.runRestarting(res.JobID, 100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+	assert.Len(t, madeUpAsks(b), 1, "the control was asked, and was refused")
+	assert.Equal(t, domain.EmailValidationControlGood, b.laneGate().MailControl.State)
+	assert.Equal(t, domain.EmailValidationReasonMSRegion, b.detail(res.JobID, "mmspecial1@outlook.com").Reason)
 }
 
 // "Risky" for the made-up address proves nothing (Microsoft accepts every address for a moment now and then): not good, not
@@ -458,7 +464,7 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 	stop := func(t *testing.T, b *evBed, lanes ...string) {
 		t.Helper()
 		for _, lane := range lanes {
-			res, err := b.repo.StopLane(b.ctx, evWS, lane, b.clock.Now(), domain.EmailValidationMailStopRefused)
+			res, err := b.repo.StopLane(b.ctx, evWS, lane, b.clock.Now(), domain.EmailValidationMailStopRefused, domain.EmailValidationLaneRests{})
 			require.NoError(t, err)
 			require.True(t, res.Stopped, lane)
 		}
@@ -541,8 +547,12 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 func TestMailSwitchedOff_IsLikePaused(t *testing.T) {
 	ways := map[string]struct{ off, on func(b *evBed) }{
 		"Microsoft's method is off": {
-			off: func(b *evBed) { b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodOff },
-			on:  func(b *evBed) { b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodBrowser },
+			off: func(b *evBed) {
+				b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodOff
+			},
+			on: func(b *evBed) {
+				b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodBrowser
+			},
 		},
 		"the mail-server way is not in use": {
 			off: func(b *evBed) { b.setMail(false, false, 4) },
@@ -564,13 +574,13 @@ func TestMailSwitchedOff_IsLikePaused(t *testing.T) {
 			for _, email := range refused {
 				require.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, b.detail(res.JobID, email).Reason, "%s\n%s", email, b.log.text())
 			}
-			require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()), "the control was good")
+			require.True(t, b.laneGate().MailControl.Fresh(b.mailSettings(), b.clock.Now()), "the control was good")
 			require.Equal(t, 2, b.laneGate().MailInvalidStreak)
 
 			way.off(b)
 			b.runRestarting(res.JobID, 3, 20*time.Second, nil)
 			gate := b.laneGate()
-			assert.False(t, gate.MailControl.Fresh(b.clock.Now()), "the control is stale")
+			assert.False(t, gate.MailControl.Fresh(b.mailSettings(), b.clock.Now()), "the control is stale")
 			assert.Equal(t, domain.EmailValidationControlGood, gate.MailControl.State, "but not distrusted")
 			assert.Zero(t, gate.MailInvalidStreak)
 			for _, email := range refused {

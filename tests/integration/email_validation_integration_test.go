@@ -90,7 +90,8 @@ func TestEmailValidationIntegration_CRUDAndSecretEncryption(t *testing.T) {
 		require.NotNil(t, integration)
 		require.NotNil(t, integration.EmailValidationSettings)
 		assert.Equal(t, emailValidationQASecret, integration.EmailValidationSettings.AccessClientSecret)
-		assert.Equal(t, 4, integration.EmailValidationSettings.EffectivePacePerMinute())
+		assert.Equal(t, 4, integration.EmailValidationSettings.PacePerMinute, "the older pace_per_minute is still loaded as saved")
+		assert.Equal(t, 4, integration.EmailValidationSettings.MailLanePerMinuteOf())
 		assert.Equal(t, 2000, integration.EmailValidationSettings.DailyCap)
 	})
 

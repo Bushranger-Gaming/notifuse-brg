@@ -281,7 +281,7 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	deadline := time.Now().Add(emailValidationTestWait)
 	for {
 		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
-			Now: s.now(), Lane: domain.EmailValidationLanePort25,
+			Now: s.now(), Lane: domain.EmailValidationLanePort25, LanePace: settings2.MailLanePerMinuteOf(),
 			// A person waits for this answer: a provider asked less than once a minute does not hold it.
 			Group: settings2.ControlPaceGroup(domain.EmailValidationGroupOf(s.testAddress, nil)), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
 			Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), DailyCap: settings2.DailyCap, Token: token,
@@ -881,8 +881,9 @@ func (v *validatorView) paceOf(group string) int {
 		return 0
 	}
 	if lanes := v.vc.settings.MicrosoftLanes(); group == domain.EmailValidationGroupMicrosoft && len(lanes) == 1 && lanes[0] == domain.EmailValidationLaneMicrosoftMail {
-		// Every Microsoft person is asked by the mail server: its own speed, not the browser's.
-		return v.vc.settings.MailPaceOf()
+		// Every Microsoft person is asked by the mail server: its own speed — never above the port-25
+		// slot's mail_lane_per_minute it shares — not the browser's.
+		return v.vc.settings.MailSlotPaceOf()
 	}
 	return v.vc.settings.GroupPaceOf(group)
 }
@@ -916,7 +917,7 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	if v.gate.WebInFlightUntil != nil && v.gate.WebInFlightUntil.After(t) {
 		t = *v.gate.WebInFlightUntil
 	}
-	if v.pace.Port25Starts >= domain.EmailValidationPort25LanePerMinute && v.pace.Port25OldestStart != nil {
+	if v.pace.Port25Starts >= v.vc.settings.MailLanePerMinuteOf() && v.pace.Port25OldestStart != nil {
 		if open := v.pace.Port25OldestStart.Add(time.Minute); open.After(t) {
 			t = open
 		}
@@ -991,7 +992,7 @@ func (v *validatorView) finishTime(ahead, pending map[string]int, byLane map[str
 		}
 	}
 	if usesPort25 {
-		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / domain.EmailValidationPort25LanePerMinute)
+		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / time.Duration(settings.MailLanePerMinuteOf()))
 		if laneFinish.After(finish) {
 			finish = laneFinish
 		}
@@ -1154,12 +1155,13 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	}
 	eta := &domain.EmailValidationETA{
 		RowsAhead:       ahead,
-		SecondsPerProbe: int(time.Minute / domain.EmailValidationPort25LanePerMinute / time.Second),
+		SecondsPerProbe: int(time.Minute / time.Duration(settings.MailLanePerMinuteOf()) / time.Second),
 		PacePerGroup:    map[string]int{},
 
 		SecondsBetweenChecks: map[string]int{},
 		PendingByGroup:       shown,
 		MicrosoftByLane:      byLane,
+		MicrosoftLanes:       v.microsoftLanes(byLane),
 		NoCheck:              noCheck,
 		PausedByGroup:        pausedByGroup,
 		Groups:               map[string]domain.EmailValidationGroupETA{},
@@ -1195,6 +1197,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 			entry.FinishAt = v.groupFinish(group, n, aheadChecked[group], next, byLane)
 			eta.Groups[group] = entry
 		}
+		v.laneFinishes(eta.MicrosoftLanes, byLane, aheadChecked[domain.EmailValidationGroupMicrosoft], next)
 		if pending[domain.EmailValidationGroupMicrosoft] > 0 && v.laneWithPeopleStopped(byLane) {
 			// One of the two ways of Microsoft rests with people of this job in it: a stopped lane promises no time, and
 			// the group's end is the later of its two, so it has none (the other lane's people still start).
@@ -1268,16 +1271,12 @@ func mailLaneStopOf(g domain.EmailValidationGate, settings *domain.EmailValidati
 // distrusted. A distrust that an owner has ended by switching the setting off and on is over.
 func specialAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings, now time.Time) *domain.EmailValidationSpecialAnswer {
 	if g.MailControl.Distrusted(settings) {
-		text := domain.EmailValidationSpecialAnswerTextDistrusted
-		if g.MailControl.State == domain.EmailValidationControlDistrustedSafe {
-			text = domain.EmailValidationSpecialAnswerTextDistrustedSafe
-		}
-		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerDistrusted, Since: g.MailControl.Since, Text: text}
+		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerDistrusted, Since: g.MailControl.Since, Text: domain.EmailValidationSpecialAnswerTextDistrusted}
 	}
 	if !settings.SpecialAnswerOn() {
 		return nil
 	}
-	if g.MailControl.Unreliable(now) {
+	if g.MailControl.Unreliable(settings, now) {
 		// The control did not get good again after the lane's rest: the special answer is read as an unknown, and the status says so.
 		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerUnconfirmed, Since: g.MailControl.UnreliableAt, Text: domain.EmailValidationSpecialAnswerTextUnconfirmed}
 	}
@@ -1291,10 +1290,11 @@ func specialAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidat
 // hotmailAnswerOf says when a "safe" at hotmail.com, hotmail.fr and hotmail.nl is read as at a server that accepts every address
 // because its made-up control stays bad after a rest: nil otherwise.
 func hotmailAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings, now time.Time) *domain.EmailValidationHotmailAnswer {
-	if !settings.MailServerFor("a@"+domain.EmailValidationHotmailDomain) || !g.HotmailControl.Unreliable(now) {
+	if !settings.MailServerFor("a@"+domain.EmailValidationHotmailDomain) || !g.HotmailControl.Unreliable(settings, now) {
 		return nil
 	}
-	return &domain.EmailValidationHotmailAnswer{State: domain.EmailValidationSpecialAnswerUnconfirmed, Since: g.HotmailControl.UnreliableAt, Text: domain.EmailValidationHotmailTextUnconfirmed}
+	return &domain.EmailValidationHotmailAnswer{State: domain.EmailValidationSpecialAnswerUnconfirmed, Since: g.HotmailControl.UnreliableAt,
+		Text: domain.EmailValidationHotmailTextUnconfirmedWith(g.AcceptsAllPassedOn(now.UTC().Format("2006-01-02")))}
 }
 
 // laneStopFrom is the status of one lane's brake: nil while the lane is not in use and never stopped.
@@ -1316,7 +1316,7 @@ func laneStopFrom(st domain.EmailValidationLaneState, inUse bool, limits domain.
 		}
 		stop.ResumesAt = st.RestUntil
 		if stop.RestHours = st.RestHours; stop.RestHours == 0 {
-			stop.RestHours = domain.EmailValidationLaneRestHours
+			stop.RestHours = limits.Rests.Normal().FirstHours // stopped by a version that kept no rest: the first rest in force
 		}
 	}
 	if st.SecondAsked > 0 {
@@ -1396,10 +1396,11 @@ func laneShares(byLane map[string]int, ahead int) map[string]int {
 }
 
 // timeForLane is how long n Microsoft checks take in one of its lanes at that lane's own pace: the mail server's
-// checks_per_minute, or the group's pace (the browser's) for the others.
+// checks_per_minute, never above the port-25 slot's mail_lane_per_minute it shares (MailSlotPaceOf), or the
+// group's pace (the browser's) for the others.
 func (v *validatorView) timeForLane(lane string, n int) time.Duration {
 	if lane == domain.EmailValidationLaneMicrosoftMail {
-		return time.Duration(n) * time.Minute / time.Duration(v.vc.settings.MailPaceOf())
+		return time.Duration(n) * time.Minute / time.Duration(v.vc.settings.MailSlotPaceOf())
 	}
 	return v.timeFor(domain.EmailValidationGroupMicrosoft, n)
 }
@@ -1419,13 +1420,57 @@ func (v *validatorView) microsoftDuration(byLane map[string]int, ahead int) time
 	return longest
 }
 
+// microsoftLanes is the job's Microsoft people per lane with each lane's own pace (no end yet): a key for each lane that
+// has people, also when it is the only one. nil when there are none.
+func (v *validatorView) microsoftLanes(byLane map[string]int) map[string]domain.EmailValidationLaneETA {
+	var out map[string]domain.EmailValidationLaneETA
+	for lane, n := range byLane {
+		if n <= 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string]domain.EmailValidationLaneETA{}
+		}
+		entry := domain.EmailValidationLaneETA{Pending: n}
+		if lane == domain.EmailValidationLaneMicrosoftMail {
+			entry.PacePerMinute = v.vc.settings.MailSlotPaceOf()
+		} else {
+			entry.PacePerMinute = v.paceOf(domain.EmailValidationGroupMicrosoft)
+			if window := v.windowOf(domain.EmailValidationGroupMicrosoft); window > time.Minute {
+				entry.SecondsBetweenChecks = int(window / time.Second)
+			}
+		}
+		out[lane] = entry
+	}
+	return out
+}
+
+// laneFinishes sets the end of each lane of Microsoft: from the group's start, at the lane's own pace, behind its share
+// of the Microsoft people of earlier jobs. A stopped lane has none.
+func (v *validatorView) laneFinishes(lanes map[string]domain.EmailValidationLaneETA, byLane map[string]int, ahead int, start time.Time) {
+	for lane, share := range laneShares(byLane, ahead) {
+		entry, ok := lanes[lane]
+		if !ok || v.laneStopped(lane) || v.paceOf(domain.EmailValidationGroupMicrosoft) <= 0 {
+			continue
+		}
+		finish := start.Add(v.timeForLane(lane, share))
+		entry.FinishAt = &finish
+		lanes[lane] = entry
+	}
+}
+
+// laneStopped says whether the lane is stopped (resting).
+func (v *validatorView) laneStopped(lane string) bool {
+	return (lane == domain.EmailValidationLaneWeb && v.gate.WebStopped) || (lane == domain.EmailValidationLaneMicrosoftMail && v.gate.Mail.Stopped)
+}
+
 // laneWithPeopleStopped says whether a lane that has people of the job in it is stopped (resting).
 func (v *validatorView) laneWithPeopleStopped(byLane map[string]int) bool {
 	for lane, n := range byLane {
 		if n <= 0 {
 			continue
 		}
-		if (lane == domain.EmailValidationLaneWeb && v.gate.WebStopped) || (lane == domain.EmailValidationLaneMicrosoftMail && v.gate.Mail.Stopped) {
+		if v.laneStopped(lane) {
 			return true
 		}
 	}
@@ -1443,7 +1488,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 		summary.Configured = true
 		summary.On = settings.Ready()
 		summary.DailyCapacity = settings.DailyCapacity()
-		summary.PacePerMinute = settings.EffectivePacePerMinute()
+		summary.PacePerMinute = settings.MailLanePerMinuteOf()
 		if settings.DailyCap > 0 {
 			cap := settings.DailyCap
 			summary.DailyCap = &cap
@@ -1667,6 +1712,11 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 	if by == "" {
 		by = user.ID
 	}
+	vc, err := s.validationContext(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	settings := vc.settings // nil when the workspace has no validator: the default rests
 	started := 0
 	for _, each := range lanes {
 		// What the made-up controls of the mail-server lane had learned is forgotten by a start by hand (RestartLane): said once if a
@@ -1677,7 +1727,12 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 				specialBegun, hotmailBegun = gate.MailControl.UnreliableAt != nil, gate.HotmailControl.UnreliableAt != nil
 			}
 		}
-		err := s.repo.RestartLane(ctx, workspaceID, each, by, reason, s.now())
+		// Each lane has its own rests: the mail-server lane's are the settings', the browser's are the zero value.
+		rests := domain.EmailValidationLaneRests{}
+		if each == domain.EmailValidationLaneMicrosoftMail {
+			rests = settings.MailRestsOf()
+		}
+		err := s.repo.RestartLane(ctx, workspaceID, each, by, reason, s.now(), rests)
 		if errors.Is(err, domain.ErrEmailValidationLaneNotStopped) {
 			continue // with no lane named, the ones that run are left as they are
 		}
@@ -1890,7 +1945,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	status.Configured = true
 	status.On = settings.Ready()
 	status.DailyCapacity = settings.DailyCapacity()
-	status.PacePerMinute = settings.EffectivePacePerMinute()
+	status.PacePerMinute = settings.MailLanePerMinuteOf()
 	if settings.DailyCap > 0 {
 		cap := settings.DailyCap
 		status.DailyCap = &cap
