@@ -1387,6 +1387,52 @@ func (r *emailValidationRepository) UploadsWaitingByGroup(ctx context.Context, w
 	return out, rows.Err()
 }
 
+// RunningPendingByGroup: see the interface.
+func (r *emailValidationRepository) RunningPendingByGroup(ctx context.Context, workspaceID string) (map[string]int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT g.key, SUM(g.value::int) FROM email_validation_jobs j, jsonb_each_text(j.pending_groups) g
+		WHERE j.state = 'running' GROUP BY g.key`)
+	if err != nil {
+		return nil, dbCause(fmt.Errorf("failed to sum the waiting people of the running jobs: %w", err))
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var group string
+		var n int
+		if err := rows.Scan(&group, &n); err != nil {
+			return nil, err
+		}
+		out[group] = n
+	}
+	return out, rows.Err()
+}
+
+// RunningPendingInLane: see the interface. The rows of a running job that wait or retry are the partial index
+// idx_email_validation_rows_probe_order (job_id, row_number, id) WHERE state IN ('waiting', 'retry'); the lane is
+// filtered on what that index finds, so it touches the waiting rows of the running jobs and no others.
+func (r *emailValidationRepository) RunningPendingInLane(ctx context.Context, workspaceID, lane string) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, runningPendingInLaneSQL, lane).Scan(&n); err != nil {
+		return 0, dbCause(fmt.Errorf("failed to count the people who wait in a lane: %w", err))
+	}
+	return n, nil
+}
+
+// runningPendingInLaneSQL counts the waiting and retrying rows of the running jobs in one lane ($1).
+const runningPendingInLaneSQL = `
+	SELECT COUNT(*) FROM email_validation_jobs j
+	JOIN email_validation_rows r ON r.job_id = j.id AND r.state IN ('waiting', 'retry')
+	WHERE j.state = 'running' AND r.lane = $1`
+
 // MoveToLane needs no counter: a row keeps its state and its tries. The scope narrows the group's rows by
 // their domain (hotmail.com, or every other domain: the lane depends on the domain), and a marker of a
 // mail-server answer that waits for a good one is dropped, so a row that leaves that lane is an ordinary one.
@@ -2188,7 +2234,7 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 	if err != nil {
 		return domain.EmailValidationPace{}, err
 	}
-	snapshot := domain.EmailValidationPace{GroupStarts: map[string]int{}, OldestStartAt: map[string]time.Time{}, LastStartAt: map[string]time.Time{}}
+	snapshot := domain.EmailValidationPace{GroupStarts: map[string]int{}, RecentStarts: map[string]int{}, OldestStartAt: map[string]time.Time{}, LastStartAt: map[string]time.Time{}}
 	gate, err := readGate(ctx, db, false)
 	if errors.Is(err, sql.ErrNoRows) {
 		return snapshot, nil
@@ -2221,6 +2267,9 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 		}
 		if lane != domain.EmailValidationLaneWeb {
 			snapshot.LastStartAt[group] = started // oldest first, so the last one wins
+			if started.After(now.Add(-domain.EmailValidationTurnShareWindow)) {
+				snapshot.RecentStarts[group]++
+			}
 		}
 		window := windows[group]
 		if window <= 0 {

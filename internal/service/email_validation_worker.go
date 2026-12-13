@@ -781,9 +781,10 @@ func turnClasses() []turnClass {
 
 // probePhysical works the port-25 slot: the port-25 lane and, sharing the slot, the mail-server lane of
 // Microsoft. As long as no mail-server row is due the port-25 lane works exactly as before. When one is, the
-// slot gives its next start to the one of {gmail, microsoft_mail, apple, every other group together} that has due
-// work, is not at its limit and whose last start (the starts are stored, so this holds over a restart) is longest
-// ago; two that have not started yet go in the file's order. Within one the order is as before.
+// slot gives its next start to one of {gmail, microsoft_mail, apple, every other group together} that has due
+// work and is not at its limit: one that has had no start for 5 minutes first, else the one with the most people
+// still undecided per recent start (see nextTurn; the starts are stored, so this holds over a restart); a tie goes to
+// the one whose last start is longest ago, then to the file's order. Within one the order is as before.
 func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) error {
 	settings := vc.settings
 	if !settings.MailServerInUse() {
@@ -826,13 +827,26 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 	return w.probeLaneOnly(ctx, workspaceID, vc, chosen.lane, chosen.groups, logged)
 }
 
-// nextTurn is the class that gets the slot's next start (see probePhysical), nil when none has work.
+// nextTurn is the class that gets the slot's next start (see probePhysical), nil when none has work. Among the
+// classes that have due work and are not at their own limit (a class at its limit has no work here: it is never
+// chosen, and the slot never waits for it while another class has work):
+//
+//   - a class that has had no start for EmailValidationTurnIdleAfter (5 minutes) goes first, the longest idle of them,
+//     so nobody who waits gets nothing;
+//   - else the class with the highest number of people still undecided in the running jobs per start of the last
+//     EmailValidationTurnShareWindow (10 minutes) plus one, so that the slot is shared by the number of people who wait;
+//     a tie goes to the longest idle, then to the file's order.
+//
+// The starts are the stored ones, so a restart changes nothing. The people are the jobs' counters per provider group
+// (the ones PendingAhead reads), read only when two classes tie on being idle or not; the mail server's own people are
+// the group's counter when it is the only way Microsoft is asked, else a count of the rows in lane ms_mail.
 func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string, vc *validationContext, snapshot domain.EmailValidationPace, now time.Time) (*turnClass, error) {
 	settings := vc.settings
 	type candidate struct {
-		class *turnClass
-		last  time.Time
-		skip  []string
+		class  *turnClass
+		last   time.Time
+		starts int
+		skip   []string
 	}
 	var candidates []candidate
 	classes := turnClasses()
@@ -846,23 +860,57 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 		if !has {
 			continue
 		}
-		var last time.Time
+		c := candidate{class: class, skip: skip}
 		for _, key := range class.keys {
-			if at := snapshot.LastStartAt[key]; at.After(last) {
-				last = at
+			if at := snapshot.LastStartAt[key]; at.After(c.last) {
+				c.last = at
+			}
+			c.starts += snapshot.RecentStarts[key]
+		}
+		candidates = append(candidates, c)
+	}
+	switch len(candidates) {
+	case 0:
+		return nil, nil
+	case 1:
+		return candidates[0].class, nil
+	}
+	// A class that waited long enough goes first; the file's order breaks a tie between two that never started.
+	idle := candidates[:0:0]
+	for _, c := range candidates {
+		if now.Sub(c.last) >= domain.EmailValidationTurnIdleAfter {
+			idle = append(idle, c)
+		}
+	}
+	pool := candidates
+	byPeople := len(idle) == 0
+	var people map[string]int
+	if byPeople {
+		var err error
+		if people, err = w.turnPeople(ctx, workspaceID, vc); err != nil {
+			return nil, err
+		}
+	} else {
+		pool = idle
+	}
+	// before says a goes before b: (by people) the higher people per start of the window, else (always) the longest idle.
+	before := func(a, b candidate) bool {
+		if byPeople {
+			// people_a / (starts_a + 1) against people_b / (starts_b + 1), cross-multiplied.
+			left, right := people[a.class.name]*(b.starts+1), people[b.class.name]*(a.starts+1)
+			if left != right {
+				return left > right
 			}
 		}
-		candidates = append(candidates, candidate{class: class, last: last, skip: skip})
+		return a.last.Before(b.last)
 	}
-	if len(candidates) == 0 {
-		return nil, nil
-	}
-	best := candidates[0]
-	for _, c := range candidates[1:] {
+	best := pool[0]
+	for _, c := range pool[1:] {
 		switch {
-		case c.last.Before(best.last):
+		case before(c, best):
 			best = c
-		case c.last.Equal(best.last):
+		case before(best, c):
+		default:
 			// Nobody started yet (or the very same moment): the file's order decides.
 			a, okA, err := w.repo.NextProbeOrder(ctx, workspaceID, now, best.class.lane, best.skip)
 			if err != nil {
@@ -878,6 +926,51 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 		}
 	}
 	return best.class, nil
+}
+
+// turnPeople is the people of each class who are still undecided in the running jobs, from the jobs' counters per provider
+// group; a group that is switched off or paused is not asked, so its people are nobody's. Microsoft's people are the mail
+// server class's when the mail server is the only way they are asked; when it is one of two ways at once, the mail
+// server's are counted among the rows of its lane (an index finds them: see RunningPendingInLane) and the rest of the
+// group's counter is the other class's only when the group may also be asked through the port-25 lane.
+func (w *EmailValidationWorker) turnPeople(ctx context.Context, workspaceID string, vc *validationContext) (map[string]int, error) {
+	settings := vc.settings
+	pending, err := w.repo.RunningPendingByGroup(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	microsoft := pending[domain.EmailValidationGroupMicrosoft]
+	lanes := settings.MicrosoftLanes()
+	mail := microsoft
+	if len(lanes) > 1 && microsoft > 0 {
+		if mail, err = w.repo.RunningPendingInLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail); err != nil {
+			return nil, err
+		}
+	}
+	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		microsoft, mail = 0, 0
+	}
+	out := map[string]int{}
+	for _, class := range turnClasses() {
+		n := 0
+		switch class.name {
+		case "microsoft_mail":
+			n = mail
+		default:
+			for _, group := range class.groups {
+				switch {
+				case group == domain.EmailValidationGroupMicrosoft:
+					if slices.Contains(lanes, domain.EmailValidationLanePort25) {
+						n += max(microsoft-mail, 0)
+					}
+				case !switchedOff(settings, group):
+					n += pending[group]
+				}
+			}
+		}
+		out[class.name] = n
+	}
+	return out, nil
 }
 
 // skipGroupsAtLimit names the groups a lane must leave aside right now: those whose checks are

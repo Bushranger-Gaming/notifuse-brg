@@ -1420,6 +1420,16 @@ type EmailValidationRepository interface {
 	// Uploads only - a check adds nobody.
 	UploadsWaitingByGroup(ctx context.Context, workspaceID string) (map[string]int, error)
 
+	// RunningPendingByGroup is the undecided people (staged, waiting, retry) of every running job, check or upload,
+	// per provider group: one sum over the jobs' pending_groups, no rows read. It is what the fair turns of the
+	// port-25 slot share the slot by (EmailValidationTurnIdleAfter, EmailValidationTurnShareWindow).
+	RunningPendingByGroup(ctx context.Context, workspaceID string) (map[string]int, error)
+
+	// RunningPendingInLane is the people of the running jobs who wait or retry in one lane (the lane of a row is
+	// stored on the row): the mail-server lane's own number while Microsoft is asked two ways at once, where the group's
+	// counter holds both lanes' people.
+	RunningPendingInLane(ctx context.Context, workspaceID, lane string) (int, error)
+
 	// MoveToLane moves up to limit rows of a provider group that wait for a check in another lane
 	// to lane, and answers how many it moved. scope narrows the group's rows by their domain
 	// (EmailValidationScopeAll, Hotmail or Others: the lane depends on the domain). A second check planned
@@ -1650,6 +1660,9 @@ type EmailValidationPace struct {
 	// OldestStartAt is when the oldest start of the window began, per group (when a group is at
 	// its limit, its next slot opens as that start leaves the window).
 	OldestStartAt map[string]time.Time
+	// RecentStarts is the starts of the port-25 slot in the last EmailValidationTurnShareWindow per pace key
+	// (the browser lane's are not in it): the fair turns weigh a class by them.
+	RecentStarts map[string]int
 	// LastStartAt is when the newest start of the port-25 slot began, per pace key, over the last hour
 	// (the starts are stored, so it holds over a restart): the fair turns of the slot read it. The
 	// browser lane's starts are not in it.
@@ -1659,6 +1672,15 @@ type EmailValidationPace struct {
 	Port25FreeAt *time.Time
 	WebFreeAt    *time.Time
 }
+
+// The fair turns of the port-25 slot while a mail-server person is due (13 Dec 2026): a class (Gmail, the mail server,
+// Apple, every other group together) that has had no start for EmailValidationTurnIdleAfter goes first, so nobody who
+// waits gets nothing; else the class with the most people still undecided per start of the last
+// EmailValidationTurnShareWindow (plus one) goes first, so the slot is shared by the number of people who wait.
+const (
+	EmailValidationTurnIdleAfter   = 5 * time.Minute
+	EmailValidationTurnShareWindow = 10 * time.Minute
+)
 
 // EmailValidationControlRetryAfter is how long after a failed control check nothing new is asked.
 const EmailValidationControlRetryAfter = 5 * time.Minute
