@@ -190,6 +190,10 @@ type EmailValidationBrake struct {
 // seventh asking, about 14 hours after the first, is the one that ends it.
 const EmailValidationDoubtLimit = 6
 
+// EmailValidationUnconfirmedReason is what an in_doubt row says when Microsoft's mail server refused it and, over two tries,
+// no good answer showed that the server was not refusing us.
+const EmailValidationUnconfirmedReason = "Microsoft's mail server said this mailbox doesn't exist, but we couldn't confirm it"
+
 // EmailValidationInDoubtReason is what an in_doubt row says in words.
 const EmailValidationInDoubtReason = "The checker said this mailbox doesn't exist, but too many of its answers did, so we couldn't confirm it"
 
@@ -1455,10 +1459,14 @@ type EmailValidationRepository interface {
 	// over. askedAt is when the check with the good answer began: an "invalid" that came in later is not confirmed by
 	// it. It answers how many rows it freed.
 	ConfirmMailInvalid(ctx context.Context, workspaceID string, askedAt time.Time) (int, error)
+	// NewestMailInvalidAt is when the newest "invalid" answer that waits for a good one came in (nil: none waits).
+	NewestMailInvalidAt(ctx context.Context, workspaceID string) (*time.Time, error)
 	// HasMailInvalidWaiting reports whether a row of a running job waits for a good answer of the mail-server lane.
 	HasMailInvalidWaiting(ctx context.Context, workspaceID string) (bool, error)
 	// NewestMailSafe is the address that passed as safe through the mail-server lane most recently, in any job
-	// (false: none): the mailbox that is asked again to show that the lane is answered.
+	// (false: none): the mailbox that is asked again to show that the lane is answered. Only somebody who is still a
+	// contact and is not on the block list: a deleted contact is never sent to the checker, and a mailbox that bounced
+	// since would answer "invalid" and rest the lane.
 	NewestMailSafe(ctx context.Context, workspaceID string) (string, bool, error)
 	// NewestHotmailSafe is NewestMailSafe among the addresses at hotmail.com only: its "safe" is a real answer of
 	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
@@ -1535,9 +1543,6 @@ const (
 	EmailValidationMailInvalidWait = 24 * time.Hour
 	// EmailValidationMailConfirmEvery is the least between two askings of the mailbox that confirms them.
 	EmailValidationMailConfirmEvery = time.Hour
-	// EmailValidationMailProofEvery is the least between two askings of that mailbox before the last "invalid" in a row
-	// that would stop the lane: shorter than five checks take, so that every row of refusals gets its own proof.
-	EmailValidationMailProofEvery = time.Minute
 	// EmailValidationMailStopRefusals is what the status and the log say when six refusals in a row stopped the lane.
 	EmailValidationMailStopRefusals = "6 refusals in a row: Microsoft may be refusing us"
 )

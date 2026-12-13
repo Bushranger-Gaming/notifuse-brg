@@ -94,6 +94,8 @@ type evImporter struct {
 	imported []evImported
 	failures map[string]string
 	err      error
+	// contacts, when set, is the database the imported people become contacts in, as the real import does.
+	contacts *sql.DB
 }
 
 func (i *evImporter) ImportVerified(_ context.Context, _ *sql.Tx, _ string, rows []service.VerifiedRow, listIDs []string, _ bool, _ time.Time) (*service.VerifiedImportOutcome, error) {
@@ -107,6 +109,11 @@ func (i *evImporter) ImportVerified(_ context.Context, _ *sql.Tx, _ string, rows
 		if reason, bad := i.failures[row.Contact.Email]; bad {
 			outcome.Failed[row.Contact.Email] = reason
 			continue
+		}
+		if i.contacts != nil {
+			if _, err := i.contacts.Exec(`INSERT INTO contacts (email) VALUES ($1) ON CONFLICT (email) DO NOTHING`, row.Contact.Email); err != nil {
+				return nil, err
+			}
 		}
 		i.imported = append(i.imported, evImported{row: row, lists: listIDs})
 	}
@@ -590,6 +597,9 @@ func newEvBed(t *testing.T, tz string, settings domain.EmailValidationSettings) 
 	auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), evWS).
 		Return(context.Background(), &domain.User{ID: "u1", Email: "owner@example.test"}, &domain.UserWorkspace{UserID: "u1", WorkspaceID: evWS, Role: "owner"}, nil).AnyTimes()
 
+	if settings.MicrosoftMailServer != nil {
+		bed.importer.contacts = db // only a person who is still a contact is ever asked again to prove the lane
+	}
 	bed.wsRepo = workspaceRepo
 	bed.repo = repository.NewEmailValidationRepository(workspaceRepo)
 	bed.svc = service.NewEmailValidationService(auth, workspaceRepo, bed.repo, nil, bed.log)

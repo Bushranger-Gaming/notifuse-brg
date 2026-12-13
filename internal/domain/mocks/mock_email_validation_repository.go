@@ -395,6 +395,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) ConfirmMailInvalid(arg0, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmMailInvalid", reflect.TypeOf((*MockEmailValidationRepository)(nil).ConfirmMailInvalid), arg0, arg1, arg2)
 }
 
+// NewestMailInvalidAt mocks base method.
+func (m *MockEmailValidationRepository) NewestMailInvalidAt(arg0 context.Context, arg1 string) (*time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NewestMailInvalidAt", arg0, arg1)
+	ret0, _ := ret[0].(*time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NewestMailInvalidAt indicates an expected call of NewestMailInvalidAt.
+func (mr *MockEmailValidationRepositoryMockRecorder) NewestMailInvalidAt(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NewestMailInvalidAt", reflect.TypeOf((*MockEmailValidationRepository)(nil).NewestMailInvalidAt), arg0, arg1)
+}
+
 // HasMailInvalidWaiting mocks base method.
 func (m *MockEmailValidationRepository) HasMailInvalidWaiting(arg0 context.Context, arg1 string) (bool, error) {
 	m.ctrl.T.Helper()

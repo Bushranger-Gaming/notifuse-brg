@@ -67,7 +67,7 @@ func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspa
 // waits undecided, keeping its tries and its place, marked so that nobody claims it, until a good answer of the
 // lane confirms it (mailConfirm) or 24 hours pass (releaseWaiting). The sixth "invalid" in a row without a good
 // answer between them is the last: none of them is ever confirmed, the lane rests as after a stop, with a reason of its
-// own, and when the rest is over each is a second check, behind the first ones (the second time: not checked).
+// own, and when the rest is over each is a second check, behind the first ones (the second time it ends in doubt).
 // Before it comes to that a mailbox that passed before is asked (mailProof).
 func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID string, row domain.EmailValidationClaimedRow, group string, at time.Time) (domain.EmailValidationDecision, error) {
 	result, err := w.repo.NoteMailInvalid(ctx, workspaceID, at, domain.EmailValidationMailInvalidInARow)
@@ -162,9 +162,9 @@ func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID
 }
 
 // releaseWaiting is what 24 hours of waiting for a confirmation that did not come comes to. The first time the row is
-// an ordinary row again with one try used (a second check, behind the first ones); the second time it ends by the
-// group's unknown policy - never as rejected on an "invalid" nobody could confirm: where the policy says reject, the
-// person is added as not checked instead.
+// an ordinary row again with one try used (a second check, behind the first ones); the second time it ends as in_doubt,
+// like an "invalid" the brake never let through: never as invalid, which nobody could confirm, and never added as not
+// checked, because cold emails go to checked people only.
 func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain.EmailValidationClaimedRow) domain.EmailValidationDecision {
 	at := w.now()
 	d := domain.EmailValidationDecision{
@@ -176,8 +176,8 @@ func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain
 		d.Reason = "Microsoft's mail server's refusal could not be confirmed; it will be asked again later"
 		return d
 	}
-	d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
-	d.Reason = "Microsoft's mail server's refusal could not be confirmed twice, so it was added without a check"
+	d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInDoubt, domain.EmailValidationUnconfirmedReason
+	d.ClearReasonCode = false
 	return d
 }
 
@@ -197,6 +197,16 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 	if err != nil || !waiting {
 		return err
 	}
+	if gate.CanaryWanted {
+		// Nobody is due, so no lane asks the control inbox that is owed after a check that was cut or failed: it comes
+		// first here too, or a checker that is down for hours would be counted as a Microsoft that stays silent.
+		if w.askCanary(ctx, workspaceID, vc) != controlSafe {
+			return nil
+		}
+		if err := w.repo.SetCanaryWanted(ctx, workspaceID, false); err != nil {
+			return err
+		}
+	}
 	email, controlFirst, err := w.provenMailbox(ctx, workspaceID, vc, gate)
 	switch {
 	case err != nil:
@@ -213,12 +223,16 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 // mailProof asks a mailbox that passed before when one more "invalid" in a row would stop the lane: a good answer confirms
 // the ones that wait (they are dead mailboxes, and the lane goes on), an "invalid" for a mailbox that exists shows that
 // Microsoft refuses us, and the lane rests now. It says whether it took this turn of the lane. Without such a mailbox, and
-// for a minute after an asking that told nothing, the next person is asked and the sixth in a row stops the lane.
+// when it was asked since the newest "invalid" and told nothing, the next person is asked and the sixth in a row stops the lane.
 func (w *EmailValidationWorker) mailProof(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) (bool, error) {
 	if gate.MailInvalidStreak < domain.EmailValidationMailInvalidInARow-1 {
 		return false, nil
 	}
-	if gate.MailConfirmAskedAt != nil && w.now().Sub(*gate.MailConfirmAskedAt) < domain.EmailValidationMailProofEvery {
+	newest, err := w.repo.NewestMailInvalidAt(ctx, workspaceID)
+	if err != nil || newest == nil {
+		return false, err
+	}
+	if gate.MailConfirmAskedAt != nil && !newest.After(*gate.MailConfirmAskedAt) {
 		return false, nil
 	}
 	email, controlFirst, err := w.provenMailbox(ctx, workspaceID, vc, gate)
@@ -240,7 +254,7 @@ func (w *EmailValidationWorker) mailProof(ctx context.Context, workspaceID strin
 }
 
 // provenMailbox is the mailbox that is asked again to see whether Microsoft's server still answers us: the newest that
-// passed as safe through the lane, in any job ("" when there is none). The special answer of a mailbox at outlook.com is
+// passed as safe through the lane, in any job, and is still a contact nobody blocked ("" when there is none). The special answer of a mailbox at outlook.com is
 // read as "safe" only while the made-up control is good and fresh, so controlFirst says that the control has to be asked
 // before it (the mailbox at the next pass: nobody else may be due who would ask it). While the special answer is
 // distrusted or off nobody reads it, so the mailbox is the newest one at hotmail.com.
@@ -266,7 +280,7 @@ func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceI
 	if err != nil || state == mailNotAsked {
 		return false, err
 	}
-	if err := w.repo.SetMailConfirmAsked(ctx, workspaceID, asked); err != nil {
+	if err := w.repo.SetMailConfirmAsked(ctx, workspaceID, w.now()); err != nil {
 		return false, err
 	}
 	switch {
