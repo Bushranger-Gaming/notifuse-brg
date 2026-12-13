@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [61.2] - unreleased
+
+- **Internal**: `domain.DecideSend`, one function that says why a waiting email may not go (every reason in order, with the time it ends), and the facts of a round it reads (`queue/send_facts.go`). Nothing uses it yet: the worker, the fetch, the pool and the broadcast send exactly as before, and the old checks stay until B1c removes them. The plan is in `docs/send-decision.md`.
+
 ## [61.1] - unreleased
 
 - **Change**: Every email sent through an SMTP integration now has a plain-text part beside the HTML (a `multipart/alternative`: the text first, the HTML last; with attachments and inline images the structure nests as before). Spam filters can count an HTML-only message against its sender. This is hygiene, not a cure for cold mail that Gmail puts into spam. It matters for Maileroo and plain SMTP servers; UniOne makes a text part of its own. **This changes every SMTP email on its own, flows, broadcasts, transactional and test sends alike; nothing has to be set.** The text is made from the final HTML that is sent, after Liquid and link tracking, so both parts say the same: visible text only (no head, style, script, comments, hidden preview text or tracking pixel), a line break for paragraphs, headings, table cells and `<br>` and never more than one empty line in a row, list items with "- ", and links as `text: https://...` with the same address as the HTML (only the address when the text is the address or empty; `mailto:` and `tel:` as the bare address; anchors and empty links as the text). The unsubscribe link is a normal link, so it reads "Unsubscribe: https://...". A message with nothing readable in it, or HTML that cannot be read, is sent as HTML alone, as before; the text never fails a send (30 kB of template take under 1 ms). Other providers (SES, Mailgun, ...) are not changed.
@@ -28,8 +32,6 @@ All notable changes to this project will be documented in this file.
   **What to expect**: the share is hard. A sender with 625 a day sends at most 31 first emails to unchecked people, 39 at 781 and 48 at 976; the rest of its day goes to checked people, and when no checked people wait, the rest of the day stays empty. An unchecked person leaves the share within five minutes of a good result. A sender with no daily limit that has sent nothing in the last 24 hours sends one such email that day: new people for a sender like that (Judge today) go through the checked upload first, or the sender gets a share of its own. The emails of Welcome flows never count; the setting is the sending rule `unchecked_share_skip_categories`.
 
   **The way back to v59**: stop the server, `UPDATE settings SET value='59' WHERE key='db_version'` in the system database, start v59. Both columns may stay; v59 names every column it writes and reads, and ignores them. The share no longer holds anything then.
-
-- **Internal**: `domain.DecideSend`, one function that says why a waiting email may not go (every reason in order, with the time it ends), and the facts of a round it reads (`queue/send_facts.go`). Nothing uses it yet: the worker, the fetch, the pool and the broadcast send exactly as before, and the old checks stay until B1c removes them. The plan is in `docs/send-decision.md`.
 
 ## [59.0] - unreleased
 
