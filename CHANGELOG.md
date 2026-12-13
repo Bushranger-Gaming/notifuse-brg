@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [62.2] - unreleased
+
+- **Feature**: A save of the email checker's settings that leaves a switch out keeps the stored value, as it keeps the numbers: `microsoft_mail_server`'s `hotmail`, `others`, `special_answer_exists` and `special_answer_text` (left out keeps the stored text; `""` stays the standard text), and the settings' own `enabled` on an update (on a create, or where nothing is stored, left out is off, as before). `null` counts as left out and `false` is a value that switches off, so a settings page that was open while somebody switched hotmail.com on elsewhere no longer switches it off again by saving only a number. `others` without `special_answer_exists` is judged on the values after the keeping: a save that sends only `special_answer_exists: false` while `others` is stored on is refused with "Reading Microsoft's special answer has to be on for this", and one that names `others` while the stored `special_answer_exists` is on (and the body leaves it out) goes through. Such a refusal judged after the keeping reaches the person as a 400 with its sentence (before, it was a 500 "Failed to update integration"); a `first_rest_hours` above the stored `longest_rest_hours` is refused the same way. No migration.
+
 ## [62.1] - unreleased
 
 - **Feature**: A sender can have a reply address of its own (`reply_to` of an entry of `email_provider.senders`). It wins over the template's for the emails of flows and broadcasts, also for those already waiting; transactional emails keep theirs, and so does a flow that stops when the contact replies. A save that leaves it out keeps the stored one, `""` clears it. Nothing changes until somebody sets it.
