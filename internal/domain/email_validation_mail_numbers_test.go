@@ -2,6 +2,8 @@ package domain
 
 import (
 	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,7 +119,7 @@ func TestMailNumbers_MissingZeroAndOutOfRangeReadAsTheDefault(t *testing.T) {
 		{"first_rest_hours", (*EmailValidationMicrosoftMailServer).FirstRestHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.FirstRestHours = n }, 12, 1, 48, []int{1, 2, 12, 47, 48}, 49},
 		{"longest_rest_hours", (*EmailValidationMicrosoftMailServer).LongestRestHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.LongestRestHours = n }, 48, 12, 168, []int{12, 13, 48, 100, 168}, 169},
 		{"second_try_hours", (*EmailValidationMicrosoftMailServer).SecondTryHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.SecondTryHours = n }, 12, 1, 48, []int{1, 2, 12, 47, 48}, 49},
-		{"ask_again_hours", (*EmailValidationMicrosoftMailServer).AskAgainHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.AskAgainHours = n }, 12, 1, 48, []int{1, 2, 12, 47, 48}, 49},
+		{"ask_again_hours", (*EmailValidationMicrosoftMailServer).AskAgainHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.AskAgainHours = n }, 12, 12, 48, []int{12, 13, 24, 47, 48}, 49},
 		{"refusals_in_a_row", (*EmailValidationMicrosoftMailServer).RefusalsInARowOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.RefusalsInARow = n }, 6, 3, 20, []int{3, 4, 6, 19, 20}, 21},
 		{"control_every", (*EmailValidationMicrosoftMailServer).ControlEveryOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.ControlEvery = n }, 50, 10, 200, []int{10, 11, 50, 199, 200}, 201},
 	} {
@@ -166,7 +168,7 @@ func TestMailNumbers_ASaveRefusesWhatIsOutOfRangeAndNamesTheField(t *testing.T) 
 		{"first_rest_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.FirstRestHours = n }, []int{-1, 49, 100}, []int{0, 1, 2, 48}},
 		{"longest_rest_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.LongestRestHours = n }, []int{-1, 11, 169, 1000}, []int{0, 12, 48, 168}},
 		{"second_try_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.SecondTryHours = n }, []int{-1, 49, 100}, []int{0, 1, 12, 48}},
-		{"ask_again_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.AskAgainHours = n }, []int{-1, 49, 100}, []int{0, 1, 12, 48}},
+		{"ask_again_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.AskAgainHours = n }, []int{-1, 1, 5, 11, 49, 100}, []int{0, 12, 13, 48}},
 		{"refusals_in_a_row", func(m *EmailValidationMicrosoftMailServer, n int) { m.RefusalsInARow = n }, []int{-1, 1, 2, 21, 100}, []int{0, 3, 6, 20}},
 		{"control_every", func(m *EmailValidationMicrosoftMailServer, n int) { m.ControlEvery = n }, []int{-1, 1, 9, 201, 1000}, []int{0, 10, 50, 200}},
 	} {
@@ -311,10 +313,10 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	assert.Equal(t, 50, m.ControlEveryOf())
 	assert.Equal(t, "leave_out", m.UnconfirmedOf())
 
-	set := `{"hotmail":true,"first_rest_hours":2,"longest_rest_hours":6,"second_try_hours":3,"ask_again_hours":5,"refusals_in_a_row":4,"control_every":10,"unconfirmed":"add_unchecked","checks_per_minute":2}`
+	set := `{"hotmail":true,"first_rest_hours":2,"longest_rest_hours":6,"second_try_hours":3,"ask_again_hours":24,"refusals_in_a_row":4,"control_every":10,"unconfirmed":"add_unchecked","checks_per_minute":2}`
 	var got EmailValidationMicrosoftMailServer
 	require.NoError(t, json.Unmarshal([]byte(set), &got))
-	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, AskAgainHours: 5, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: "add_unchecked", ChecksPerMinute: 2}, got)
+	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, AskAgainHours: 24, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: "add_unchecked", ChecksPerMinute: 2}, got)
 	again, err := json.Marshal(got)
 	require.NoError(t, err)
 	var a, b map[string]any
@@ -336,7 +338,7 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	assert.Equal(t, 3, save.MicrosoftMailServer.FirstRestHours, "named: what is saved")
 	assert.Equal(t, 6, save.MicrosoftMailServer.LongestRestHours)
 	assert.Equal(t, 3, save.MicrosoftMailServer.SecondTryHours)
-	assert.Equal(t, 5, save.MicrosoftMailServer.AskAgainHours)
+	assert.Equal(t, 24, save.MicrosoftMailServer.AskAgainHours)
 	assert.Equal(t, 4, save.MicrosoftMailServer.RefusalsInARow)
 	assert.Equal(t, 10, save.MicrosoftMailServer.ControlEvery)
 	assert.Equal(t, "add_unchecked", save.MicrosoftMailServer.Unconfirmed)
@@ -400,4 +402,69 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	save.KeepUnnamedFrom(hand)
 	assert.NoError(t, save.ValidateForUpdate())
 	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, SpecialAnswerText: EmailValidationDefaultSpecialAnswerText, ChecksPerMinute: 2}, *save.MicrosoftMailServer, "kept as it reads, as before")
+}
+
+// ask_again_hours is 12 to 48: below 12 both questions could fit inside one spell of refusals. A stored smaller one reads as 12 (and is carried over
+// as 0 by a save that does not name it); a save that names one is refused naming the field and the range.
+func TestMailNumbers_AskAgainHoursIs12To48(t *testing.T) {
+	assert.Equal(t, 12, EmailValidationMinMailAskAgainHours)
+	assert.Equal(t, 48, EmailValidationMaxMailAskAgainHours)
+	for _, stored := range []int{1, 2, 11} {
+		m := &EmailValidationMicrosoftMailServer{AskAgainHours: stored}
+		assert.Equal(t, 12, m.AskAgainHoursOf(), "%d stored reads as 12", stored)
+		settings := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, AskAgainHours: stored})
+		assert.Equal(t, 12*time.Hour, settings.MailAskAgainAfter(), "%d", stored)
+		save := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+		save.KeepUnnamedFrom(settings)
+		assert.Zero(t, save.MicrosoftMailServer.AskAgainHours, "a save that does not name it carries a stored %d as 0, which does not refuse it", stored)
+		assert.NoError(t, save.ValidateForUpdate())
+
+		err := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, AskAgainHours: stored}).ValidateForUpdate()
+		require.Error(t, err, "a save that names %d is refused", stored)
+		assert.Contains(t, err.Error(), "microsoft_mail_server.ask_again_hours")
+		assert.Contains(t, err.Error(), "between 12 and 48")
+	}
+	for _, ok := range []int{12, 13, 48} {
+		assert.NoError(t, msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, AskAgainHours: ok}).ValidateForUpdate(), "%d", ok)
+		assert.Equal(t, ok, (&EmailValidationMicrosoftMailServer{AskAgainHours: ok}).AskAgainHoursOf())
+	}
+}
+
+// A save that sends 0 (or leaves the field out) keeps the stored number, and without a stored one it is the default: the words of the errors, the
+// Go comments' counterpart in openapi (yaml and json) and the console's types say exactly that, and none says "0 or missing is the default".
+func TestMailNumbers_TheWordsAboutZeroSayWhatHolds(t *testing.T) {
+	err := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 49}).ValidateForUpdate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "0 or missing keeps the stored number, and is 12 where none is stored")
+	assert.NotContains(t, err.Error(), "for the default")
+	err = msBrowserSettings(nil).ValidateForUpdate()
+	require.NoError(t, err)
+	lane := msBrowserSettings(nil)
+	lane.MailLanePerMinute = 6
+	err = lane.ValidateForUpdate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "mail_lane_per_minute")
+	assert.Contains(t, err.Error(), "0 or missing keeps the stored number, and is 4 where none is stored")
+
+	// The behaviour the words describe: kept when stored, the default when none is.
+	stored := &EmailValidationSettings{MailLanePerMinute: 3}
+	save := &EmailValidationSettings{}
+	save.KeepUnnamedFrom(stored)
+	assert.Equal(t, 3, save.MailLanePerMinute)
+	assert.Equal(t, 4, (&EmailValidationSettings{}).MailLanePerMinuteOf())
+
+	for _, file := range []string{"../../openapi.json", "../../openapi/paths/email-validation.yaml", "../../console/src/services/api/workspace.ts"} {
+		raw, readErr := os.ReadFile(file)
+		require.NoError(t, readErr, file)
+		text := string(raw)
+		for _, field := range []string{"mail_lane_per_minute", "checks_per_minute", "first_rest_hours", "longest_rest_hours", "second_try_hours", "ask_again_hours", "refusals_in_a_row", "control_every"} {
+			i := strings.Index(text, field)
+			require.GreaterOrEqual(t, i, 0, "%s names %s", file, field)
+		}
+		for _, old := range []string{"missing or 0 is 4", "0 or missing is 2", "0 or missing is 12", "0 or missing is 48", "0 or missing is 6", "0 or missing is 50"} {
+			assert.NotContains(t, text, old, "%s still says %q", file, old)
+		}
+		assert.Contains(t, text, "keeps the stored number, and it is 4 where none is stored", file)
+		assert.Contains(t, text, "keeps the stored number, and it is 12 where none is stored", file)
+	}
 }
