@@ -129,7 +129,9 @@ func decisionCases() []decisionCase {
 		{name: "microsoft backlog", code: SendCodeMicrosoftBacklog, scope: ScopeEmail,
 			ask: func(q *SendQuestion) { q.Holds.MicrosoftBacklog = true }},
 		{name: "integration off", code: SendCodeIntegrationOff, scope: ScopeSender,
-			facts: func(f *SendFacts) { f.Integrations = map[string]IntegrationFacts{decisionIntegration: {Enabled: false}} }},
+			facts: func(f *SendFacts) {
+				f.Integrations = map[string]IntegrationFacts{decisionIntegration: {Enabled: false}}
+			}},
 		{name: "domain held by a person", code: SendCodeDomainHeld, scope: ScopeSender, detail: "by a person",
 			facts: func(f *SendFacts) { setRecord(f, func(r *SenderDomain) { r.State = SenderDomainStateHeldManual }) }},
 		{name: "domain held by a block list", code: SendCodeDomainHeld, scope: ScopeSender, detail: "block list",
