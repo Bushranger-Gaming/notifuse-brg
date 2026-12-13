@@ -566,3 +566,63 @@ func TestMailRestart_AnOwnerStartsTheLanesByHand(t *testing.T) {
 		assert.True(t, gate.Mail.Stopped)
 	})
 }
+
+// 7. Switched off is like paused. When Microsoft's method is off, or the mail-server way is not in use any more, the "invalid"
+// answers that wait for a good one are released (they are from before it) and the made-up control is stale, exactly as for a
+// pause: method off and on again within an hour, and the earlier refusals are not confirmed by the next good answer.
+func TestMailSwitchedOff_IsLikePaused(t *testing.T) {
+	ways := map[string]struct{ off, on func(b *evBed) }{
+		"Microsoft's method is off": {
+			off: func(b *evBed) { b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodOff },
+			on:  func(b *evBed) { b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodBrowser },
+		},
+		"the mail-server way is not in use": {
+			off: func(b *evBed) { b.setMail(false, false, 4) },
+			on:  func(b *evBed) { b.setMail(true, true, 4) },
+		},
+		"Microsoft is paused (as before)": {
+			off: func(b *evBed) { b.pauseMicrosoft(true) },
+			on:  func(b *evBed) { b.pauseMicrosoft(false) },
+		},
+	}
+	for name, way := range ways {
+		t.Run(name, func(t *testing.T) {
+			b := specialBed(t)
+			refused := mailFile("mmrefused", "outlook.com", 1, 2)
+			res := b.upload("off", append([]string{"mmspecial1@outlook.com"}, refused...)...)
+			b.runRestarting(res.JobID, 200, 20*time.Second, func() bool {
+				return b.detail(res.JobID, refused[1]).Reason == domain.EmailValidationReasonMSInvalidWaiting
+			})
+			for _, email := range refused {
+				require.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, b.detail(res.JobID, email).Reason, "%s\n%s", email, b.log.text())
+			}
+			require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()), "the control was good")
+			require.Equal(t, 2, b.laneGate().MailInvalidStreak)
+
+			way.off(b)
+			b.runRestarting(res.JobID, 3, 20*time.Second, nil)
+			gate := b.laneGate()
+			assert.False(t, gate.MailControl.Fresh(b.clock.Now()), "the control is stale")
+			assert.Equal(t, domain.EmailValidationControlGood, gate.MailControl.State, "but not distrusted")
+			assert.Zero(t, gate.MailInvalidStreak)
+			for _, email := range refused {
+				d := b.detail(res.JobID, email)
+				assert.Empty(t, d.Reason, "released: an ordinary row again: %s", email)
+				assert.Nil(t, d.RetryAt, email)
+				assert.Zero(t, d.Attempts, email)
+			}
+
+			// On again within the hour: a good answer now confirms none of them.
+			way.on(b)
+			b.clock.Advance(10 * time.Minute)
+			n, err := b.repo.ConfirmMailInvalid(b.ctx, evWS, b.clock.Now())
+			require.NoError(t, err)
+			assert.Zero(t, n, "the refusals from before are not confirmed by the next good answer")
+			for _, email := range refused {
+				assert.NotEqual(t, domain.EmailValidationReasonMSInvalidConfirmed, b.detail(res.JobID, email).Reason, email)
+			}
+			assert.Zero(t, b.job(res.JobID).Rejected)
+			b.countersAddUp(res.JobID)
+		})
+	}
+}

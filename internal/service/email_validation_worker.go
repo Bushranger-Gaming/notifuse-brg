@@ -721,14 +721,7 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		return false, nil
 	}
 	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
-		// A pause makes the made-up control stale: the special answer is not read again before it is asked. The "invalid"
-		// answers that wait for a good one are from before the pause: they are asked again, never confirmed after it.
-		if gate.MailControl.ChecksSince != nil || gate.MailInvalidStreak > 0 {
-			if err := w.repo.InvalidateMailControl(ctx, workspaceID); err != nil {
-				return false, err
-			}
-		}
-		return false, nil
+		return false, w.mailLaneSwitchedOff(ctx, workspaceID, gate)
 	}
 	if gate.Mail.Stopped {
 		resumed, err := w.repo.ResumeLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, now)
@@ -738,6 +731,17 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		logged.WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("rest_hours", gate.Mail.RestHours).Info("Email validation: the rest of the Microsoft lane is over, its checks go on")
 	}
 	return gate.ControlFailedUntil(now) == nil, nil
+}
+
+// mailLaneSwitchedOff is what the mail-server lane does while it is switched off (Microsoft is paused, its method is off, or the
+// mail-server way is not in use): a pause makes the made-up control stale, so the special answer is not read again before it
+// is asked, and the "invalid" answers that wait for a good one are from before the pause: they are asked again, never
+// confirmed after it. It does nothing while there is nothing to forget.
+func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspaceID string, gate domain.EmailValidationGate) error {
+	if gate.MailControl.ChecksSince == nil && gate.MailInvalidStreak == 0 {
+		return nil
+	}
+	return w.repo.InvalidateMailControl(ctx, workspaceID)
 }
 
 // withoutGroups is the groups of skip plus every group that is not one of only: the groups left aside to
@@ -786,10 +790,20 @@ func turnClasses() []turnClass {
 // ago; two that have not started yet go in the file's order. Within one the order is as before.
 func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) error {
 	settings := vc.settings
+	now := w.now()
 	if !settings.MailServerInUse() {
+		// Switched off is like paused: the mail-server way is not in use any more, or Microsoft's method is off. What the
+		// lane learned is from before it: the "invalid" answers that wait are released and the made-up control is stale
+		// (see mailLaneSwitchedOff), so a refusal of an hour ago is never confirmed by a good answer after the way is on again.
+		gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
+		if err != nil {
+			return err
+		}
+		if err := w.mailLaneSwitchedOff(ctx, workspaceID, gate); err != nil {
+			return err
+		}
 		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
 	}
-	now := w.now()
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
 	if err != nil {
 		return err
