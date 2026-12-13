@@ -52,7 +52,9 @@ type emailValidationRepository struct {
 //
 // Order of locks, for every transaction that takes both: the state rows first (in the order of their id), then email rows with FOR UPDATE SKIP LOCKED,
 // never the other way round. A transaction that holds email rows (the claim of a check) takes no state row lock that waits for another transaction that
-// wants email rows: every statement that wants email rows after a state row skips locked ones and never waits for them.
+// wants email rows: every statement that wants email rows after a state row skips locked ones and never waits for them. The one exception is the refusal
+// that rides with its row (noteMailInvalidWithRow, inside the claiming transaction): it locks its OWN server's state row while holding the claimed email
+// row, which cannot wait for a transaction that wants email rows (those skip locked ones), so the deadlock this order exists to prevent cannot form.
 
 // NewEmailValidationRepository creates the PostgreSQL email validation repository.
 func NewEmailValidationRepository(workspaceRepo domain.WorkspaceRepository) domain.EmailValidationRepository {
