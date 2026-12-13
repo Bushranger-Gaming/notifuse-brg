@@ -458,8 +458,9 @@ components:
           Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser (the browser way stays as it is, and is what every
           domain left out here keeps). Missing or empty: everything as before. A save that leaves the object out keeps the stored one. A value out of range is
           refused and the error names the field (`microsoft_mail_server.first_rest_hours` and so on); a value stored anyway reads as its default, never as "no limit". A save that
-          names the object but leaves one of the numbers below out keeps the stored number, and a number never stored is its default (send a default to go back to it; one stored out of range fails the save, named like a sent one). While Microsoft's method is off or the group
-          is paused nobody is asked either way. `others` without `special_answer_exists` is refused with "Reading Microsoft's special answer has to be on for
+          names the object but leaves one of the numbers below out keeps the stored number, and a number never stored is its default (send a default to go
+          back to it; a number stored out of range that a save leaves out is carried over as its default and the save goes through). While Microsoft's method is off
+          or the group is paused nobody is asked either way. `others` without `special_answer_exists` is refused with "Reading Microsoft's special answer has to be on for
           this".
         properties:
           hotmail: {type: boolean, default: false, description: 'hotmail.com is asked by its mail server'}
