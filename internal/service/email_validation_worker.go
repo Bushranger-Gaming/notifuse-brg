@@ -95,10 +95,25 @@ type EmailValidationWorker struct {
 	// probeTimeout bounds one probe call over port 25.
 	probeTimeout time.Duration
 
+	// server is the checker server this worker works for: 0 is the worker as it was built, which works for the first server when only one is
+	// configured and owns the state the servers share (below); a worker made by forServer works for one server of the list, with that
+	// server's repository, settings, client and logger, and is the same code. root is the worker that owns the shared state (nil in the root).
+	server int
+	root   *EmailValidationWorker
+
 	mu         sync.Mutex
 	purgedDays map[string]string
 	// routed is, per workspace, the provider methods the waiting rows were last matched with.
 	routed map[string]routedAs
+	// flights is the single flight per workspace and server inside the process (the state row's lease stays the guard between processes).
+	flights map[string]*sync.Mutex
+	// askingSince is, per workspace, server and provider, since when that server could ask that provider (R12): kept in the process, a restart
+	// begins every count anew, which holds nobody back.
+	askingSince map[string]time.Time
+	// failingSince is, per workspace and server, when this process first saw a server that has only failures and no success on record.
+	failingSince map[string]time.Time
+	// latest is, per workspace, the workspace as the list of workspaces last saw it (the loops of the servers read their settings from it).
+	latest map[string]*domain.Workspace
 }
 
 // routedAs is how a workspace's provider groups were asked when its waiting rows were last matched
@@ -185,6 +200,10 @@ func NewEmailValidationWorker(service *EmailValidationService, checker rulesChec
 		probeTimeout: reacher.DefaultTimeout,
 		purgedDays:   map[string]string{},
 		routed:       map[string]routedAs{},
+		flights:      map[string]*sync.Mutex{},
+		askingSince:  map[string]time.Time{},
+		failingSince: map[string]time.Time{},
+		latest:       map[string]*domain.Workspace{},
 	}
 }
 
@@ -205,10 +224,21 @@ func (w *EmailValidationWorker) SetProbeTimeout(d time.Duration) { w.probeTimeou
 // should not do.
 const workspaceListTTL = 10 * time.Second
 
-// Start runs passes until ctx is done. Call it in a goroutine.
+// Start runs passes until ctx is done. Call it in a goroutine. One loop works the stages and the first server's lanes, as it always did; beside
+// it there is one loop for every other server that is switched on, so a slow check of one server never holds another back, and the other way round.
+// The loops follow the settings within the time the list of workspaces is kept (workspaceListTTL): a server that is added starts asking, and one
+// that is switched off or taken out stops, without a restart. They end with ctx, and Start returns when every one of them has.
 func (w *EmailValidationWorker) Start(ctx context.Context) {
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
+	var wg sync.WaitGroup
+	loops := map[loopKey]context.CancelFunc{}
+	defer func() {
+		for _, stop := range loops {
+			stop()
+		}
+		wg.Wait()
+	}()
 	var cached []*domain.Workspace
 	var fetched time.Time
 	for {
@@ -218,12 +248,13 @@ func (w *EmailValidationWorker) Start(ctx context.Context) {
 		case <-ticker.C:
 			if cached == nil || time.Since(fetched) >= workspaceListTTL {
 				cached, fetched = w.workspacesWithValidation(ctx), time.Now()
+				w.reconcileLoops(ctx, &wg, loops, cached)
 			}
 			for _, workspace := range cached {
 				if ctx.Err() != nil {
 					return
 				}
-				w.ProcessWorkspace(ctx, workspace)
+				w.processWorkspace(ctx, workspace, false)
 			}
 		}
 	}
@@ -256,8 +287,15 @@ func (w *EmailValidationWorker) RunOnce(ctx context.Context) {
 	}
 }
 
-// ProcessWorkspace is one pass over one workspace.
+// ProcessWorkspace is one pass over one workspace: the stages once, then every switched-on server's lanes once, side by side, returning when all
+// are done.
 func (w *EmailValidationWorker) ProcessWorkspace(ctx context.Context, workspace *domain.Workspace) {
+	w.processWorkspace(ctx, workspace, true)
+}
+
+// processWorkspace is a pass over one workspace. With allServers false the probe part is the first server's alone: the loop of every other server
+// runs beside it (Start).
+func (w *EmailValidationWorker) processWorkspace(ctx context.Context, workspace *domain.Workspace, allServers bool) {
 	vc := newValidationContext(workspace)
 	settings := vc.settings
 	if !settings.Ready() {
@@ -291,7 +329,7 @@ func (w *EmailValidationWorker) ProcessWorkspace(ctx context.Context, workspace 
 			break
 		}
 	}
-	w.probeLanes(ctx, workspace.ID, vc, logged)
+	w.probeServers(ctx, workspace.ID, vc, logged, allServers)
 	if n, err := w.repo.FinishDoneJobs(ctx, workspace.ID, w.now()); err != nil {
 		logged.WithField("error", err.Error()).Error("Email validation could not finish the jobs that are done")
 	} else if n > 0 {
@@ -853,11 +891,22 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 		}
 		return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLanePort25, logged)
 	}
-	chosen, err := w.nextTurn(ctx, workspaceID, vc, snapshot, now)
+	chosen, rest, err := w.nextTurns(ctx, workspaceID, vc, snapshot, now)
 	if err != nil || chosen == nil {
 		return err
 	}
-	return w.probeLaneOnly(ctx, workspaceID, vc, chosen.lane, chosen.groups, logged)
+	missed, err := w.probeLaneOnlyClaimed(ctx, workspaceID, vc, chosen.lane, chosen.groups, logged)
+	if err != nil || !missed || w.server == 0 {
+		return err
+	}
+	// The chosen class claimed nobody: another server holds its only row. The next class is tried in this pass, so that a slow check of one server
+	// does not idle the other. With one server this can not happen (w.server is 0 there) and the path is the one it always was.
+	for _, class := range rest {
+		if missed, err = w.probeLaneOnlyClaimed(ctx, workspaceID, vc, class.lane, class.groups, logged); err != nil || !missed {
+			return err
+		}
+	}
+	return nil
 }
 
 // nextTurn is the class that gets the slot's next start (see probePhysical), nil when none has work. Among the
@@ -874,7 +923,13 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 // (the ones PendingAhead reads), read only when two classes tie on being idle or not; the mail server's own people are
 // the group's counter when it is the only way Microsoft is asked, else a count of the rows in lane ms_mail.
 func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string, vc *validationContext, snapshot domain.EmailValidationPace, now time.Time) (*turnClass, error) {
-	settings := vc.settings
+	chosen, _, err := w.nextTurns(ctx, workspaceID, vc, snapshot, now)
+	return chosen, err
+}
+
+// nextTurns is nextTurn and the other classes that have due work, in the order of the file: where the chosen class turns out to claim nobody
+// (another server holds its only row) the pass tries the next, so a slow check of one server does not idle another.
+func (w *EmailValidationWorker) nextTurns(ctx context.Context, workspaceID string, vc *validationContext, snapshot domain.EmailValidationPace, now time.Time) (*turnClass, []*turnClass, error) {
 	type candidate struct {
 		class  *turnClass
 		last   time.Time
@@ -885,10 +940,10 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 	classes := turnClasses()
 	for i := range classes {
 		class := &classes[i]
-		skip := withoutGroups(w.skipGroupsAtLimit(settings, snapshot, class.lane), class.groups)
+		skip := withoutGroups(w.skipGroupsAtLimit(vc, snapshot, class.lane), class.groups)
 		has, err := w.repo.HasProbeWork(ctx, workspaceID, now, class.lane, skip)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !has {
 			continue
@@ -904,9 +959,9 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 	}
 	switch len(candidates) {
 	case 0:
-		return nil, nil
+		return nil, nil, nil
 	case 1:
-		return candidates[0].class, nil
+		return candidates[0].class, nil, nil
 	}
 	// A class that waited long enough goes first; the file's order breaks a tie between two that never started.
 	idle := candidates[:0:0]
@@ -921,7 +976,7 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 	if byPeople {
 		var err error
 		if people, err = w.turnPeople(ctx, workspaceID, vc); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else {
 		pool = idle
@@ -947,18 +1002,24 @@ func (w *EmailValidationWorker) nextTurn(ctx context.Context, workspaceID string
 			// Nobody started yet (or the very same moment): the file's order decides.
 			a, okA, err := w.repo.NextProbeOrder(ctx, workspaceID, now, best.class.lane, best.skip)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			b, okB, err := w.repo.NextProbeOrder(ctx, workspaceID, now, c.class.lane, c.skip)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if okA && okB && b.Before(a) {
 				best = c
 			}
 		}
 	}
-	return best.class, nil
+	var rest []*turnClass
+	for _, c := range candidates {
+		if c.class != best.class {
+			rest = append(rest, c.class)
+		}
+	}
+	return best.class, rest, nil
 }
 
 // turnPeople is the people of each class who are still undecided in the running jobs, from the jobs' counters per provider
@@ -1010,15 +1071,17 @@ func (w *EmailValidationWorker) turnPeople(ctx context.Context, workspaceID stri
 // stopped by the pause setting, those switched off (a pace of zero, or a method that reads as off),
 // and those that spent their rolling window. The control inbox is asked whatever its provider's
 // pause says (see askCanary).
-func (w *EmailValidationWorker) skipGroupsAtLimit(settings *domain.EmailValidationSettings, snapshot domain.EmailValidationPace, lane string) []string {
+func (w *EmailValidationWorker) skipGroupsAtLimit(vc *validationContext, snapshot domain.EmailValidationPace, lane string) []string {
+	settings := vc.settings
 	var skip []string
 	for _, group := range domain.EmailValidationGroupsInOrder {
-		starts, pace := snapshot.GroupStarts[group], settings.GroupPaceOf(group)
+		starts, pace, key := snapshot.GroupStarts[group], settings.GroupPaceOf(group), group
 		if lane == domain.EmailValidationLaneMicrosoftMail && group == domain.EmailValidationGroupMicrosoft {
 			// The mail-server way has its own pace, kept apart from the browser's under its own key.
-			starts, pace = snapshot.GroupStarts[domain.EmailValidationPaceMicrosoftMail], settings.MailPaceOf()
+			starts, pace, key = snapshot.GroupStarts[domain.EmailValidationPaceMicrosoftMail], settings.MailPaceOf(), domain.EmailValidationPaceMicrosoftMail
 		}
-		if switchedOff(settings, group) || starts >= pace {
+		// A provider this server is ahead on, by 3 starts or more, of a server that can ask it, is left aside for this turn (R12).
+		if switchedOff(settings, group) || starts >= pace || vc.held[key] {
 			skip = append(skip, group)
 		}
 	}
@@ -1041,14 +1104,20 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 // probeLaneOnly is probeLane for the groups named (nil: every group): the fair turns of the port-25 slot
 // hand it to one of them.
 func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID string, vc *validationContext, lane string, only []string, logged logger.Logger) error {
+	_, err := w.probeLaneOnlyClaimed(ctx, workspaceID, vc, lane, only, logged)
+	return err
+}
+
+// probeLaneOnlyClaimed is probeLaneOnly and says whether the lane had due work that nobody could be claimed for (another server holds the rows): missed.
+func (w *EmailValidationWorker) probeLaneOnlyClaimed(ctx context.Context, workspaceID string, vc *validationContext, lane string, only []string, logged logger.Logger) (missed bool, err error) {
 	settings := vc.settings
 	now := w.now()
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if gate.BlockedReason != "" {
-		return nil // a fault that stops the worker; the status says why, the rows wait
+		return false, nil // a fault that stops the worker; the status says why, the rows wait
 	}
 	if stopped, _ := gate.LaneStopped(lane); stopped {
 		// A Microsoft lane stopped itself. It rests, and goes on by itself when the rest is over - but
@@ -1057,35 +1126,35 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 		// pause gone and the rest over. The second checks are moved behind that moment by the resume.
 		// Port 25 and the other lanes go on meanwhile: this lane's stop is its own.
 		if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
-			return nil
+			return false, nil
 		}
 		resumed, err := w.repo.ResumeLane(ctx, workspaceID, lane, now, settings.StopLimitsOf(lane).Rests)
 		if err != nil || !resumed {
-			return err
+			return false, err
 		}
 		logRestOver(logged, lane, gate)
 	}
 	// A control check that failed less than five minutes ago: an "invalid" could not be acted on,
 	// so no new address is asked until they are over. The status says why.
 	if gate.ControlFailedUntil(now) != nil {
-		return nil
+		return false, nil
 	}
 	snapshot, err := w.repo.PaceSnapshot(ctx, workspaceID, now, settings.GroupWindows())
 	if err != nil {
-		return err
+		return false, err
 	}
-	skip := w.skipGroupsAtLimit(settings, snapshot, lane)
+	skip := w.skipGroupsAtLimit(vc, snapshot, lane)
 	if only != nil {
 		skip = withoutGroups(skip, only)
 	}
 	has, err := w.repo.HasProbeWork(ctx, workspaceID, now, lane, skip)
 	if err != nil || !has {
-		return err
+		return false, err
 	}
 	// While zen.spamhaus.org lists the probe's IP nothing new is asked: an "invalid" could not be
 	// acted on, and a listed IP should be quiet.
 	if w.probeIPListed(ctx, workspaceID, vc, gate, now) {
-		return nil
+		return false, nil
 	}
 	// After five checks in a row without an answer, the control inbox is asked before anything
 	// else is (Build B's STREAK rule), unless it answered safe within its fresh minutes: if it
@@ -1104,15 +1173,15 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 		switch proof {
 		case controlNotSafe:
 			if err := w.repo.RecordProbeResult(ctx, workspaceID, now, "the probe cannot reach a known-good mailbox"); err != nil {
-				return err
+				return false, err
 			}
-			return nil
+			return false, nil
 		case controlNotAsked:
-			return nil
+			return false, nil
 		default:
 			if gate.CanaryWanted {
 				if err := w.repo.SetCanaryWanted(ctx, workspaceID, false); err != nil {
-					return err
+					return false, err
 				}
 			}
 		}
@@ -1122,37 +1191,38 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 		// slot of its own pass (like the control inbox that is owed). Nobody is asked about while it is not.
 		if !settings.SpecialAnswerOn() || gate.MailControl.Distrusted(settings) {
 			if err := w.repo.SetMailControlWanted(ctx, workspaceID, false); err != nil {
-				return err
+				return false, err
 			}
 		} else {
-			return w.askMailControl(ctx, workspaceID, vc)
+			return false, w.askMailControl(ctx, workspaceID, vc)
 		}
 	}
 	if lane == domain.EmailValidationLaneMicrosoftMail && gate.HotmailControl.Wanted {
 		// A "safe" at hotmail.com, hotmail.fr or hotmail.nl came while the made-up control at hotmail.com was not good and fresh
 		// (or the last one was not refused and another is owed): asked before any address, in the slot of its own pass.
-		return w.askHotmailControl(ctx, workspaceID, vc)
+		return false, w.askHotmailControl(ctx, workspaceID, vc)
 	}
 	if lane == domain.EmailValidationLaneMicrosoftMail {
 		if asked, err := w.mailProof(ctx, workspaceID, vc, gate); err != nil || asked {
-			return err
+			return false, err
 		}
 	}
-	_, err = w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
-		return w.probeRow(ctx, workspaceID, vc, lane, row)
+	found, err := w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		d, err := w.probeRow(ctx, workspaceID, vc, lane, row)
+		if d.State != "" {
+			// The decision comes from a check of this server: it is the server that gave the row's last answer.
+			d.Server = w.serverID()
+		}
+		return d, err
 	})
-	return err
+	return !found, err
 }
 
 // probeIPListed reports whether zen.spamhaus.org lists the probe's IP, and keeps what it saw in
 // the gate so the status of every job can say so. An answer that cannot tell leaves what was
 // known before as it was.
 func (w *EmailValidationWorker) probeIPListed(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, now time.Time) bool {
-	ip := vc.settings.ProbeIP
-	if ip == "" {
-		ip = DefaultProbeIP
-	}
-	verdict := w.service.zenVerdict(ctx, ip)
+	verdict := w.service.zenVerdict(ctx, probeIPOf(vc.settings))
 	switch {
 	case verdict.Listed != nil && *verdict.Listed:
 		if err := w.repo.SetIPListed(ctx, workspaceID, &now); err != nil {
@@ -1285,6 +1355,8 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
 		}
 		w.service.noteReachability(workspaceID, settings, false, text)
+		// The server is down (no connection, a refused token): with several servers it waits before its next question (R13), its own lease held.
+		w.holdDown(ctx, workspaceID, vc)
 		return domain.EmailValidationDecision{LastError: text}, nil
 	}
 	if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), ""); recordErr != nil {
@@ -1687,11 +1759,7 @@ const (
 // says which of them did not, and why in words ("" when the invalid may be acted on).
 func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, vc *validationContext, group string) (doubtVerdict, string, error) {
 	settings := vc.settings
-	ip := settings.ProbeIP
-	if ip == "" {
-		ip = DefaultProbeIP
-	}
-	verdict := w.service.zenVerdict(ctx, ip)
+	verdict := w.service.zenVerdict(ctx, probeIPOf(settings))
 	switch {
 	case verdict.Listed != nil && *verdict.Listed:
 		return doubtListed, "the probe's IP is listed on zen.spamhaus.org", nil
@@ -1792,7 +1860,12 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	if err != nil {
 		// The checker gave no answer at all (it is down, refuses us, or failed): that says nothing
 		// about the control inbox, so no failed control check is recorded - the caller treats the
-		// checker as down, which holds nothing back for five minutes and asks again at the pace.
+		// checker as down, which holds nothing back for five minutes and asks again at the pace. The server that failed, which was the one asked
+		// (R13: the control inbox is asked through the server that failed), is found down: with several servers it waits 60 seconds, its own
+		// lease held, and the person whose check it was loses no try.
+		_ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false)
+		held = true
+		w.holdDown(ctx, workspaceID, vc)
 		return controlNotSafe
 	}
 	ok := res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
@@ -1808,4 +1881,16 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 		return controlSafe
 	}
 	return controlNotSafe
+}
+
+// probeIPOf is the address of the server the settings are for, asked about on the block lists. Only the first server has a default (the dedicated box
+// the fork was set up with): a server of the list never silently uses another's address, and with none (it can not be saved so) nothing can be told.
+func probeIPOf(settings *domain.EmailValidationSettings) string {
+	if ip := strings.TrimSpace(settings.ProbeIP); ip != "" {
+		return ip
+	}
+	if settings.ServerID() == domain.EmailValidationFirstServerID {
+		return DefaultProbeIP
+	}
+	return ""
 }

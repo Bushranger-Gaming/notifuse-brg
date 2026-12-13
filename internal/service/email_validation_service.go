@@ -153,6 +153,8 @@ type validationContext struct {
 	workspace *domain.Workspace
 	settings  *domain.EmailValidationSettings // nil when the workspace has no such integration
 	loc       *time.Location
+	// held are the providers a server of several leaves aside for this turn so that every provider is split equally (R12); nil: none.
+	held map[string]bool
 }
 
 func (s *EmailValidationService) validationContext(ctx context.Context, workspaceID string) (*validationContext, error) {
