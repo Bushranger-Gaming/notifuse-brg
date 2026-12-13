@@ -1469,6 +1469,68 @@ msgstr "各メールがどうなったか、および CRM と送信サービス�
 msgid "The names could not be loaded. Try again later."
 msgstr "名前を読み込めませんでした。後でもう一度お試しください。"
 
+#: src/components/import_validation/job/WaitingProviders.tsx:34
+msgid "1 every {seconds} seconds"
+msgstr "{seconds}秒に1回"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:50
+msgid "About {at}"
+msgstr "{at}ごろ"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:102
+msgid "By mail provider"
+msgstr "メールプロバイダー別"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:133
+msgid "Ends"
+msgstr "終了"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:44
+msgid "Goes on about {at}"
+msgstr "{at}ごろに再開"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:36
+msgid "Not asked"
+msgstr "問い合わせなし"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:132
+msgid "Pace"
+msgstr "ペース"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:46
+msgid "Waits for an owner"
+msgstr "オーナーの操作待ち"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:47
+msgid "Waits until you resume"
+msgstr "再開するまで待機"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:70
+msgid "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
+msgstr "{0, plural, other {{name}を待っています：{left}人、{at}ごろまで。}}"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:67
+msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
+msgstr "{0, plural, other {{name}を待っています：{left}人。}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:38
+msgid "{each} a minute"
+msgstr "1分あたり{each}件"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:59
+msgid "{everyone, plural, one {Paused: {all} person waits.} other {Paused: {all} people wait.}}"
+msgstr "{everyone, plural, other {一時停止中：{all}人が待機しています。}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:117
+msgid "{left} still to check"
+msgstr "{left}人が未検証"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:33
+msgid "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
+msgstr "{minutes, plural, other {#分に1回}}"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

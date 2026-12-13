@@ -1,9 +1,11 @@
 import type { EmailValidationJob } from '../../../services/api/emailValidation'
+import type { EmailValidationLaneStop } from '../../../services/api/emailValidationJob'
+import { laneStopped } from './jobPage'
 
 /** The groups the console has a name for. Any other group the server sends is counted with `other`. */
 const KNOWN_GROUPS: ReadonlySet<string> = new Set(['gmail', 'apple', 'microsoft', 'yahoo', 'other'])
 
-/** paused: an owner paused the provider. stopped: its checks stopped themselves. Neither has an end time. */
+/** paused: an owner paused the provider. stopped: its checks stopped themselves. Neither has an end time of its checks. */
 export type Held = 'paused' | 'stopped'
 
 export interface WaitingRow {
@@ -11,6 +13,8 @@ export interface WaitingRow {
   /** People of this job who still have to be checked at this provider. */
   people: number
   held?: Held
+  /** For stopped checks that go on by themselves: when. */
+  resumesAt?: string
   /** When the server expects the last of them to be asked. */
   at?: string
   /** Seconds between two checks, for a provider asked less than once a minute. */
@@ -30,7 +34,7 @@ const groupOf = (group: string) => (KNOWN_GROUPS.has(group) ? group : 'other')
  * The providers that still have people of the job to check, from what the server answers today: paused ones on top,
  * then the one that ends last. Empty when the server did not say who waits (no pending_by_group) or nobody does.
  */
-export function waitingRows(job: Pick<EmailValidationJob, 'eta'>, microsoftStopped: boolean): WaitingRow[] {
+export function waitingRows(job: Pick<EmailValidationJob, 'eta'>, microsoftLane?: EmailValidationLaneStop): WaitingRow[] {
   const eta = job.eta
   if (!eta?.pending_by_group) return []
 
@@ -63,7 +67,11 @@ export function waitingRows(job: Pick<EmailValidationJob, 'eta'>, microsoftStopp
     row.held = 'paused'
   }
   const microsoft = rows.get('microsoft')
-  if (microsoft && !microsoft.held && microsoftStopped) microsoft.held = 'stopped'
+  if (microsoft && !microsoft.held && laneStopped(microsoftLane)) {
+    microsoft.held = 'stopped'
+    // An owner's pause of Microsoft does not end by itself, so only the stop carries a time.
+    if (time(microsoftLane?.resumes_at) !== null) microsoft.resumesAt = microsoftLane?.resumes_at
+  }
 
   const rank = (row: WaitingRow) => (row.held ? 0 : 1)
   return [...rows.values()]

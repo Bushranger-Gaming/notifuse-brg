@@ -6,7 +6,6 @@ import { useIsNarrow } from '../../../hooks/useIsNarrow'
 import { NO_DATA, formatCount } from '../../../lib/format'
 import { formatClock, formatDayAndClock, isSameDay } from '../time'
 import { useProviderName } from './labels'
-import { laneStopped } from './jobPage'
 import { waitingRows, type WaitingRow } from './waitingRows'
 
 type Waiting = Pick<EmailValidationJob, 'state' | 'eta'>
@@ -40,6 +39,10 @@ function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
   }
 
   const end = (row: WaitingRow): string => {
+    if (row.held === 'stopped' && row.resumesAt) {
+      const at = moment(row.resumesAt)
+      return t`Goes on about ${at}`
+    }
     if (row.held) return t`Waits for an owner`
     if (state === 'paused') return t`Waits until you resume`
     if (!row.at) return NO_DATA
@@ -47,33 +50,19 @@ function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
     return t`About ${at}`
   }
 
-  const sentence = (rows: WaitingRow[]): string => {
-    const first = rows[0]
-    const name = nameOf(first.group)
-    // The count is written with its thousands separator, which a plural's # does not do.
-    const left = formatCount(first.people)
+  // The lines above the summary already say that a provider is paused or stopped, so the sentence speaks of the
+  // provider that ends last among those being checked, and of none when every waiting provider is held.
+  const sentence = (rows: WaitingRow[]): string | null => {
     if (state === 'paused') {
       const everyone = rows.reduce((sum, row) => sum + row.people, 0)
       const all = formatCount(everyone)
       return t`${plural(everyone, { one: `Paused: ${all} person waits.`, other: `Paused: ${all} people wait.` })}`
     }
-    if (first.held === 'paused') {
-      return first.group === 'microsoft'
-        ? t`${plural(first.people, {
-            one: `${name} is paused: ${left} person waits until a workspace owner sets it back to Check.`,
-            other: `${name} is paused: ${left} people wait until a workspace owner sets it back to Check.`
-          })}`
-        : t`${plural(first.people, {
-            one: `${name} is paused: ${left} person waits until a workspace owner chooses Off.`,
-            other: `${name} is paused: ${left} people wait until a workspace owner chooses Off.`
-          })}`
-    }
-    if (first.held === 'stopped') {
-      return t`${plural(first.people, {
-        one: `The ${name} checks stopped themselves: ${left} person waits until a workspace owner starts them again.`,
-        other: `The ${name} checks stopped themselves: ${left} people wait until a workspace owner starts them again.`
-      })}`
-    }
+    const first = rows.find((row) => !row.held)
+    if (!first) return null
+    const name = nameOf(first.group)
+    // The count is written with its thousands separator, which a plural's # does not do.
+    const left = formatCount(first.people)
     if (!first.at) {
       return t`${plural(first.people, { one: `Waiting for ${name}: ${left} person.`, other: `Waiting for ${name}: ${left} people.` })}`
     }
@@ -103,16 +92,19 @@ export function WaitingProviders({ job, validator, timezone }: WaitingProvidersP
   const narrow = useIsNarrow()
   const words = useWaitingWords(job.state, timezone)
   if (job.state !== 'running' && job.state !== 'paused') return null
-  const rows = waitingRows(job, laneStopped(validator?.microsoft_lane))
+  const rows = waitingRows(job, validator?.microsoft_lane)
   if (rows.length === 0) return null
+  const sentence = words.sentence(rows)
 
   return (
     <section aria-labelledby="providers-title" className={CARD} data-testid="job-providers">
       <div className="flex flex-col gap-0.5">
         <h2 id="providers-title" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">{t`By mail provider`}</h2>
-        <p className="!m-0 text-sm font-medium leading-[22px] text-[#1e1e1e]" data-testid="providers-sentence">
-          {words.sentence(rows)}
-        </p>
+        {sentence && (
+          <p className="!m-0 text-sm font-medium leading-[22px] text-[#1e1e1e]" data-testid="providers-sentence">
+            {sentence}
+          </p>
+        )}
       </div>
       {narrow ? (
         <ul className="!m-0 flex list-none flex-col p-0" data-testid="providers-list">

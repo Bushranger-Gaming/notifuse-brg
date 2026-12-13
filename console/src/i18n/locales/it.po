@@ -1469,6 +1469,68 @@ msgstr "Che cosa è successo a ogni email, e i messaggi tra il CRM e i servizi d
 msgid "The names could not be loaded. Try again later."
 msgstr "Non è stato possibile caricare i nomi. Riprova più tardi."
 
+#: src/components/import_validation/job/WaitingProviders.tsx:34
+msgid "1 every {seconds} seconds"
+msgstr "1 ogni {seconds} secondi"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:50
+msgid "About {at}"
+msgstr "Circa {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:102
+msgid "By mail provider"
+msgstr "Per provider di posta"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:133
+msgid "Ends"
+msgstr "Fine"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:44
+msgid "Goes on about {at}"
+msgstr "Riprende verso {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:36
+msgid "Not asked"
+msgstr "Non interrogato"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:132
+msgid "Pace"
+msgstr "Ritmo"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:46
+msgid "Waits for an owner"
+msgstr "Attende un proprietario"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:47
+msgid "Waits until you resume"
+msgstr "Attende che tu riprenda"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:70
+msgid "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
+msgstr "{0, plural, one {In attesa di {name}: {left} persona, fino a circa {at}.} other {In attesa di {name}: {left} persone, fino a circa {at}.}}"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:67
+msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
+msgstr "{0, plural, one {In attesa di {name}: {left} persona.} other {In attesa di {name}: {left} persone.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:38
+msgid "{each} a minute"
+msgstr "{each} al minuto"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:59
+msgid "{everyone, plural, one {Paused: {all} person waits.} other {Paused: {all} people wait.}}"
+msgstr "{everyone, plural, one {In pausa: {all} persona è in attesa.} other {In pausa: {all} persone sono in attesa.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:117
+msgid "{left} still to check"
+msgstr "{left} ancora da controllare"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:33
+msgid "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
+msgstr "{minutes, plural, one {1 al minuto} other {1 ogni # minuti}}"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

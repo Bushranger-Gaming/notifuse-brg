@@ -181,36 +181,57 @@ describe('the By mail provider card of a running import', () => {
 describe('a provider an owner paused, in the card', () => {
   const PAUSED = { ...ETA, paused_by_group: { yahoo: 800 } }
 
-  it('comes first, says who it waits for and is red', async () => {
+  it('comes first and is red, and the sentence is about the one that is checked', async () => {
     renderPage(poll({ eta: PAUSED }))
 
     await screen.findByTestId('job-providers')
     expect(rowIds()).toEqual(['provider-yahoo', 'provider-microsoft', 'provider-gmail'])
-    expect(sentence()).toHaveTextContent('Yahoo is paused: 800 people wait until a workspace owner chooses Off.')
     const yahoo = screen.getByTestId('provider-yahoo')
     expect(yahoo).toHaveTextContent('Waits for an owner')
     expect(within(yahoo).getByText('Paused').className).toContain('text-[#cf1322]')
     expect(within(screen.getByTestId('provider-gmail')).queryByText('Paused')).not.toBeInTheDocument()
+    // The line above the summary says it is paused; the card does not say it again.
+    expect(sentence()).toHaveTextContent('Waiting for Microsoft: 1,204 people, until about Tue 15 Dec, 14:10.')
+    expect(sentence()).not.toHaveTextContent(/paused/i)
   })
 
-  it('says Microsoft waits until an owner sets it back to Check', async () => {
+  it('leaves a paused Microsoft out of the sentence too', async () => {
     renderPage(poll({ eta: { ...PAUSED, pending_by_group: { gmail: 300 }, paused_by_group: { microsoft: 1 } } }))
 
     await screen.findByTestId('job-providers')
-    expect(sentence()).toHaveTextContent('Microsoft is paused: 1 person waits until a workspace owner sets it back to Check.')
+    expect(rowIds()).toEqual(['provider-microsoft', 'provider-gmail'])
+    expect(sentence()).toHaveTextContent('Waiting for Gmail: 300 people, until about today 14:10.')
+  })
+
+  it('has no sentence when every provider that waits is paused', async () => {
+    renderPage(poll({ eta: { ...ETA, pending_by_group: {}, paused_by_group: { yahoo: 800, microsoft: 3 } } }))
+
+    await screen.findByTestId('job-providers')
+    expect(rowIds()).toEqual(['provider-yahoo', 'provider-microsoft'])
+    expect(screen.queryByTestId('providers-sentence')).not.toBeInTheDocument()
   })
 })
 
 describe('the card while the Microsoft checks are stopped', () => {
-  it('says Stopped for Microsoft, keeps the stop notice and still names the others', async () => {
+  it('says Stopped for Microsoft, keeps the stop notice and speaks of the others in the sentence', async () => {
     renderPage(poll({ eta: ETA }, { microsoft_lane: stoppedLane() }))
 
     await screen.findByTestId('notice-microsoft-stopped')
     const microsoft = screen.getByTestId('provider-microsoft')
     expect(within(microsoft).getByText('Stopped')).toBeInTheDocument()
     expect(microsoft).not.toHaveTextContent('About')
+    expect(microsoft).toHaveTextContent('Waits for an owner')
     expect(rowIds()).toEqual(['provider-microsoft', 'provider-gmail'])
     expect(screen.getByTestId('provider-gmail')).toHaveTextContent('About today 14:10')
+    expect(sentence()).toHaveTextContent('Waiting for Gmail: 300 people, until about today 14:10.')
+  })
+
+  it('has no sentence when only Microsoft waits', async () => {
+    renderPage(poll({ eta: { ...ETA, pending_by_group: { microsoft: 1204 } } }, { microsoft_lane: stoppedLane() }))
+
+    await screen.findByTestId('notice-microsoft-stopped')
+    expect(rowIds()).toEqual(['provider-microsoft'])
+    expect(screen.queryByTestId('providers-sentence')).not.toBeInTheDocument()
   })
 
   it('does not stop a Microsoft nobody waits at', async () => {
@@ -219,6 +240,44 @@ describe('the card while the Microsoft checks are stopped', () => {
     await screen.findByTestId('job-providers')
     expect(rowIds()).toEqual(['provider-gmail'])
     expect(sentence()).toHaveTextContent('Waiting for Gmail: 300 people, until about today 14:10.')
+  })
+
+  describe('that go on by themselves', () => {
+    const RESUMES = { resumes_at: '2026-12-16T11:25:00Z', rest_hours: 6 }
+
+    it('says when in the last cell, on the workspace clock', async () => {
+      renderPage(poll({ eta: ETA }, { microsoft_lane: stoppedLane(RESUMES) }))
+
+      await screen.findByTestId('notice-microsoft-stopped')
+      const microsoft = screen.getByTestId('provider-microsoft')
+      expect(within(microsoft).getByText('Stopped')).toBeInTheDocument()
+      expect(microsoft).toHaveTextContent('Goes on about Wed 16 Dec, 21:25')
+      expect(microsoft).not.toHaveTextContent('Waits for an owner')
+    })
+
+    it('keeps "Waits for an owner" when the server sends no time', async () => {
+      renderPage(poll({ eta: ETA }, { microsoft_lane: stoppedLane({ rest_hours: 6 }) }))
+
+      await screen.findByTestId('notice-microsoft-stopped')
+      const microsoft = screen.getByTestId('provider-microsoft')
+      expect(microsoft).toHaveTextContent('Waits for an owner')
+      expect(microsoft).not.toHaveTextContent('Goes on')
+    })
+
+    it('keeps "Waits for an owner" when an owner paused Microsoft too', async () => {
+      renderPage(
+        poll(
+          { eta: { ...ETA, pending_by_group: { gmail: 300 }, paused_by_group: { microsoft: 1204 } } },
+          { microsoft_lane: stoppedLane(RESUMES) }
+        )
+      )
+
+      await screen.findByTestId('job-providers')
+      const microsoft = screen.getByTestId('provider-microsoft')
+      expect(within(microsoft).getByText('Paused')).toBeInTheDocument()
+      expect(microsoft).toHaveTextContent('Waits for an owner')
+      expect(microsoft).not.toHaveTextContent('Goes on')
+    })
   })
 })
 
