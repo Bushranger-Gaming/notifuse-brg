@@ -23,16 +23,39 @@ describe('ExistingContactsChoice', () => {
     expect(screen.getByRole('radio', { name: /Skip them/ })).not.toBeChecked()
     expect(screen.getByRole('radio', { name: /Update them/ })).not.toBeChecked()
     expect(screen.queryByText(/recommended/)).not.toBeInTheDocument()
-    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are imported.')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
   })
 
   it('says the result of skipping in the singular, and when nobody is left', () => {
     const { rerender } = render(<ExistingContactsChoice value={null} onChange={() => {}} asked={{ count: 1, total: 2, left: 1 }} />)
     expect(screen.getByRole('heading', { name: '1 of 2 people is already in the CRM. Update or skip that person?' })).toBeInTheDocument()
-    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('1 person is imported.')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('1 person is left to import.')
 
     rerender(<ExistingContactsChoice value={null} onChange={() => {}} asked={{ count: 3, total: 3, left: 0 }} />)
     expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('Nobody is left to import.')
+  })
+
+  it('reads "1 of 1 person" when the file is one person, in the question and in the quiet line', () => {
+    const { rerender } = render(<ExistingContactsChoice value={null} onChange={() => {}} asked={{ count: 1, total: 1, left: 0 }} />)
+    expect(screen.getByRole('heading', { name: '1 of 1 person is already in the CRM. Update or skip that person?' })).toBeInTheDocument()
+
+    rerender(<ExistingContactsChoice value="skip" onChange={() => {}} skipped={{ count: 1, total: 1, listName: 'VIP' }} />)
+    expect(screen.getByTestId('existing-skipped-quiet')).toHaveTextContent("1 of 1 person is already in the CRM. That person is skipped and won't get into VIP.")
+  })
+
+  it('announces the question politely while it is unanswered, and nothing once it is answered', () => {
+    const { rerender } = render(<ExistingContactsChoice value="skip" onChange={() => {}} />)
+    const region = screen.getByRole('status')
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    expect(region).toBeEmptyDOMElement()
+
+    // The same element, so that a reader announces the text coming into it.
+    rerender(<ExistingContactsChoice value={null} onChange={() => {}} asked={ASKED} />)
+    expect(screen.getByRole('status')).toBe(region)
+    expect(region).toHaveTextContent('1,240 of 1,500 people are already in the CRM. Update them or skip them?')
+
+    rerender(<ExistingContactsChoice value="update" onChange={() => {}} asked={ASKED} />)
+    expect(region).toBeEmptyDOMElement()
   })
 
   it('reports the answer pressed, with the keyboard too', async () => {

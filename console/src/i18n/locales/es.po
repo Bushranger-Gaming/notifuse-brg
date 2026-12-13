@@ -1477,25 +1477,38 @@ msgstr "{count} de {total} personas ya están en el CRM. ¿Las actualizas o las 
 msgid "{count} of {total} people is already in the CRM. Update or skip that person?"
 msgstr "{count} de {total} personas ya está en el CRM. ¿Actualizas o omites a esa persona?"
 
-#: src/components/import_validation/ExistingContactsChoice.tsx:59
-msgid "{count} people are imported."
-msgstr "Se importan {count} personas."
-
-#: src/components/import_validation/ExistingContactsChoice.tsx:59
-msgid "{count} person is imported."
-msgstr "Se importa {count} persona."
-
-#: src/components/import_validation/NewImportPage.tsx:524
+#: src/components/import_validation/NewImportPage.tsx:523
 msgid "Say above whether the {count} people already in the CRM are updated or skipped."
 msgstr "Indica arriba si las {count} personas que ya están en el CRM se actualizan o se omiten."
 
-#: src/components/import_validation/NewImportPage.tsx:523
+#: src/components/import_validation/NewImportPage.tsx:522
 msgid "Say above whether the person already in the CRM is updated or skipped."
 msgstr "Indica arriba si la persona que ya está en el CRM se actualiza o se omite."
 
-#: src/components/import_validation/ExistingContactsChoice.tsx:89
+#: src/components/import_validation/ExistingContactsChoice.tsx:94
 msgid "Skip them"
 msgstr "Omitirlas"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "{count} of {total} person is already in the CRM. Update or skip that person?"
+msgstr "{count} de {total} persona ya está en el CRM. ¿Actualizas o omites a esa persona?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:126
+msgid "{count} of {total} person is already in the CRM."
+msgstr "{count} de {total} persona ya está en el CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} people are left to import."
+msgstr "Quedan {count} personas por importar."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} person is left to import."
+msgstr "Queda {count} persona por importar."
+
+#. placeholder {0}: split.already_in_crm ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:205
+msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
+msgstr "{0, plural, one {# persona ya está en el CRM.} other {# personas ya están en el CRM.}}"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

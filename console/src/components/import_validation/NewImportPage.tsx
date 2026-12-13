@@ -214,14 +214,13 @@ export function NewImportPage() {
   // The answer belongs to this file and this email column; other lists and fixed values leave it be.
   const askKey = file && emailColumn ? `${file.id}:${emailColumn}` : null
   if (askKey !== askedFor) {
-    // Adjusted while rendering, so no dry run is sent for the new file with the old answer. A choice made before any file
-    // was there is kept; after that, the next file starts from Skip, which is what its question is counted with.
+    // Adjusted while rendering, so no dry run is sent for the new file with the old answer. Every file starts from Skip and
+    // unanswered, also the first one: a click on "Update them" before any file was there must not decide what its dry run
+    // counts, or the question would never be asked.
     setAskedFor(askKey)
-    if (askedFor !== null) {
-      setExisting('skip')
-      setAsked(null)
-      setAnswered(false)
-    }
+    setExisting('skip')
+    setAsked(null)
+    setAnswered(false)
   }
   const dryRun = useQuery({
     queryKey: ['import-dry-run', workspaceId, file?.id, emailColumn, existing],
@@ -727,6 +726,7 @@ export function NewImportPage() {
           split={counted}
           allAnyway={importAll}
           existing={existing}
+          existingAsked={Boolean(asked) && !answered}
           toStage={toStage}
           rowsAhead={rowsAhead(jobs ?? [])}
           testing={testing}

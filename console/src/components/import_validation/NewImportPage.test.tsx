@@ -1252,11 +1252,15 @@ describe('NewImportPage: people already in the CRM', () => {
   it('shows the people already in the CRM and the suppressed ones in the split, when the server counts them', async () => {
     answerStage(split({ already_in_crm: 7, suppressed: 2 }))
     renderPage()
-    await chooseFile()
+    const user = await chooseFile()
 
     const panel = await screen.findByTestId('this-import')
-    await waitFor(() => expect(panel).toHaveTextContent('7 people are already in the CRM and are skipped.'))
+    // 7 of 3 rows is most of the file: the question is open, so nothing is said about skipping yet.
+    await waitFor(() => expect(panel).toHaveTextContent('7 people are already in the CRM.'))
+    expect(panel).not.toHaveTextContent('and are skipped')
     expect(panel).toHaveTextContent('2 people are suppressed and are refused before any check.')
+    await user.click(screen.getByRole('radio', { name: /Skip them/ }))
+    await waitFor(() => expect(panel).toHaveTextContent('7 people are already in the CRM and are skipped.'))
   })
 
   it('words the count as updated when they are updated, and says nothing when the server counts none', async () => {
@@ -2058,7 +2062,7 @@ describe('NewImportPage: most of the file is already in the CRM, so it asks: upd
     expect(skipRadio()).not.toBeChecked()
     expect(updateRadio()).not.toBeChecked()
     expect(question()).not.toHaveTextContent('(recommended)')
-    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are imported.')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
     // The two choices keep their explanations.
     expect(question()).toHaveTextContent('They are left alone: not checked, not changed and not added to the list. Only new people go through the checks.')
     expect(question()).toHaveTextContent('They go through the same steps as new people, are updated from the file and added to the list.')
@@ -2145,7 +2149,7 @@ describe('NewImportPage: most of the file is already in the CRM, so it asks: upd
     await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
     expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
     expect(updateRadio()).toBeChecked()
-    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are imported.')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
     expect(screen.queryByTestId('existing-skipped')).not.toBeInTheDocument()
 
     await user.click(screen.getByTestId('start-import'))
@@ -2264,7 +2268,7 @@ describe('NewImportPage: most of the file is already in the CRM, so it asks: upd
     const two = renderPage()
     await chooseFile()
     expect(await screen.findByRole('heading', { name: '1 of 2 people is already in the CRM. Update or skip that person?' })).toBeInTheDocument()
-    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('1 person is imported.')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('1 person is left to import.')
     await waitFor(() => expect(hint()).toHaveTextContent('Say above'))
     two.unmount()
 
@@ -2274,6 +2278,63 @@ describe('NewImportPage: most of the file is already in the CRM, so it asks: upd
     await chooseFile()
     await waitFor(() => expect(hint()).toHaveTextContent('Say above whether the person already in the CRM is updated or skipped.'))
     expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('Nobody is left to import.')
+  })
+
+  it('asks the question of a file even when Update them was clicked before the file was there, counted with Skip', async () => {
+    answerByChoice(MOSTLY_KNOWN, ALL_NEW)
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(updateRadio())
+    expect(updateRadio()).toBeChecked()
+
+    await chooseFile()
+
+    expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument()
+    expect(skipRadio()).not.toBeChecked()
+    expect(updateRadio()).not.toBeChecked()
+    await waitFor(() => expect(hint()).toHaveTextContent('Say above whether'))
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+    // The first dry run of the file was asked with Skip, so it could count the people already in the CRM.
+    expect(dryRuns()[0].existing_contacts).toBe('skip')
+    expect(dryRuns().every((request) => request.existing_contacts === 'skip')).toBe(true)
+  })
+
+  it('says it is announced once: the question is read out when it appears, and not again after the answer', async () => {
+    answerStage(MOSTLY_KNOWN)
+    renderPage()
+    const user = await chooseFile()
+    const announcement = () => within(question()).getByRole('status')
+
+    await waitFor(() => expect(announcement()).toHaveTextContent(TITLE))
+    expect(announcement()).toHaveAttribute('aria-live', 'polite')
+    await user.click(skipRadio())
+    await waitFor(() => expect(announcement()).toBeEmptyDOMElement())
+    // The question stays on the page, answered; the region stays quiet.
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    await user.click(updateRadio())
+    expect(announcement()).toBeEmptyDOMElement()
+  })
+
+  it('does not say the people already in the CRM are skipped until the question is answered', async () => {
+    answerByChoice(MOSTLY_KNOWN, ALL_NEW)
+    renderPage()
+    const user = await chooseFile()
+
+    const inCrm = await screen.findByTestId('split-in-crm')
+    expect(inCrm).toHaveTextContent(/^1,?240 people are already in the CRM\.$/)
+    expect(inCrm).not.toHaveTextContent('skipped')
+    await user.click(skipRadio())
+    expect(await screen.findByTestId('split-in-crm')).toHaveTextContent(/^1,?240 people are already in the CRM and are skipped\.$/)
+  })
+
+  it('says it in the singular, for one person of one, in the question and in the panel', async () => {
+    answerStage(split({ total_rows: 1, new_rows: 0, already_in_crm: 1 }))
+    renderPage()
+    await chooseFile()
+
+    expect(await screen.findByRole('heading', { name: '1 of 1 person is already in the CRM. Update or skip that person?' })).toBeInTheDocument()
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('Nobody is left to import.')
+    expect(screen.getByTestId('split-in-crm')).toHaveTextContent(/^1 person is already in the CRM\.$/)
   })
 
   it('asks nothing while the numbers load', async () => {
@@ -2338,7 +2399,7 @@ describe('NewImportPage: most of the file is already in the CRM, so it asks: upd
     renderPage()
     const user = await chooseFile()
     await screen.findByRole('heading', { name: TITLE })
-    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are imported.')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
 
     // Asked of the server and not there yet: nothing is said, and the question itself stays as it was.
     await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
@@ -2349,12 +2410,12 @@ describe('NewImportPage: most of the file is already in the CRM, so it asks: upd
 
     // Its answer, asked with Skip, is the count: more than without it.
     await act(async () => release(skipAll))
-    expect(await screen.findByTestId('existing-skip-result')).toHaveTextContent('410 people are imported.')
+    expect(await screen.findByTestId('existing-skip-result')).toHaveTextContent('410 people are left to import.')
     expect(dryRuns().filter((request) => request.import_all_anyway).every((request) => request.existing_contacts === 'skip')).toBe(true)
 
     // Back to the first choice: the first count again, without a new question.
     await user.click(screen.getByRole('radio', { name: /Import only the 260 new/ }))
-    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are imported.')
+    expect(screen.getByTestId('existing-skip-result')).toHaveTextContent('260 people are left to import.')
     expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
   })
 

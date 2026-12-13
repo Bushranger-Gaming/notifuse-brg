@@ -48,15 +48,15 @@ export function ExistingContactsChoice({ value, onChange, several = false, noLis
   if (asked) {
     const count = formatCount(asked.count)
     const total = formatCount(asked.total)
-    question =
-      asked.count === 1
-        ? t`${count} of ${total} people is already in the CRM. Update or skip that person?`
-        : t`${count} of ${total} people are already in the CRM. Update them or skip them?`
+    // A file of one person reads "1 of 1 person", not "1 of 1 people".
+    if (asked.total === 1) question = t`${count} of ${total} person is already in the CRM. Update or skip that person?`
+    else if (asked.count === 1) question = t`${count} of ${total} people is already in the CRM. Update or skip that person?`
+    else question = t`${count} of ${total} people are already in the CRM. Update them or skip them?`
   }
   if (asked && asked.left !== null) {
     const count = formatCount(asked.left)
     if (asked.left === 0) imported = t`Nobody is left to import.`
-    else imported = asked.left === 1 ? t`${count} person is imported.` : t`${count} people are imported.`
+    else imported = asked.left === 1 ? t`${count} person is left to import.` : t`${count} people are left to import.`
   }
   const option = (mode: ExistingContactsMode, title: string, text: string, result?: string) => (
     <label className="flex cursor-pointer items-start gap-2.5" data-testid={`existing-${mode}`}>
@@ -83,6 +83,11 @@ export function ExistingContactsChoice({ value, onChange, several = false, noLis
       <h2 id="import-existing-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
         {asked ? question : t`People already in the CRM`}
       </h2>
+      {/* The question shows up after the file is read, away from where the eyes are: a screen reader is told once, while it
+          is unanswered. The region is always there, so that it is the text coming into it that is announced. */}
+      <div role="status" aria-live="polite" className="sr-only" data-testid="existing-announce">
+        {asked && value === null ? question : ''}
+      </div>
       <div role="radiogroup" aria-labelledby="import-existing-heading" aria-required={asked ? true : undefined} className="flex flex-col gap-2.5">
         {option(
           'skip',
@@ -116,7 +121,12 @@ function SkippedNotice({ skipped, several, onUpdate }: { skipped: SkippedPeople;
   const total = formatCount(skipped.total)
   const listName = skipped.listName
   const one = skipped.count === 1
-  const title = one ? t`${count} of ${total} people is already in the CRM.` : t`${count} of ${total} people are already in the CRM.`
+  const title =
+    skipped.total === 1
+      ? t`${count} of ${total} person is already in the CRM.`
+      : one
+        ? t`${count} of ${total} people is already in the CRM.`
+        : t`${count} of ${total} people are already in the CRM.`
   let body: string
   if (several) {
     body = one
