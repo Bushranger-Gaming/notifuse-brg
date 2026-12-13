@@ -7,12 +7,14 @@ M	97	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 5.5.0 Requ
 M	97	unknown	true	unknown	hardbounce unione skip_dup_unreachable
 M	84	recipient_side	true	full	hardbounce unione err_mailbox_full: 452 4.2.2 The recipient's inbox is out of storage space. Please direct the recipient to https://x.test ID - gsmtp
 M	70	content_rejected	false	spam	hardbounce unione err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy. Please visit https://x.test Txn ID ID
-M	63	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit https://x.test
+M	60	sender_blocklisted	false	ours	hardbounce unione err_user_unknown: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit https://postmaster.mail.com/en/case?c=r1102&i=ip&v=ID&r=ID
+M	2	sender_blocklisted	false	ours	hardbounce unione err_user_unknown: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit https://postmaster.gmx.net/en/case?c=r1102&i=ip&v=ID&r=ID
+M	1	sender_blocklisted	false	ours	hardbounce unione err_user_unknown: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit https://postmaster.web.de/en/case?c=r1102&i=ip&v=ID&r=ID
 M	61	recipient_side	true	dead	hardbounce unione err_user_inactive: 554 30 Sorry, your message to a@example.test cannot be delivered. This mailbox is disabled (554.30).
 M	35	recipient_side	true	dead	hardbounce unione err_unknown: 550 5.2.1 The email account that you tried to reach is inactive. For more information, go to https://x.test ID - gsmtp
 M	27	content_rejected	false	spam	hardbounce unione err_spam_rejected: 550 5.7.1 [192.0.2.1 12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked. For more information, go to https://x.test
 M	20	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 5.1.1 <a@example.test>: Recipient address rejected: Address does not exist
-M	20	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 Requested action not taken: mailbox unavailable For explanation visit https://x.test
+M	20	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 Requested action not taken: mailbox unavailable For explanation visit https://postmaster.mail.com/en/case?c=r1601&i=ip&v=ID&r=ID
 M	17	content_rejected	false	spam	hardbounce unione err_delivery_failed: 554 5.7.1 rejected by rspamd filter
 M	17	recipient_side	true	dead	hardbounce unione err_domain_inactive: 5.1.2 (bad destination system: no such domain)
 M	16	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 5.1.1 <a@example.test>: Recipient address rejected: Address is not configured to receive emails
@@ -46,7 +48,7 @@ M	1	recipient_side	true	full	hardbounce unione err_mailbox_full: 552 5.2.2 This 
 M	1	sender_blocklisted	false	ours	hardbounce unione err_blacklisted: 554 ID listed in Spamhaus DBL See: <https://x.test
 M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 cuda_nsu 5.4.1 Recipient address rejected: Access denied. For more information see https://x.test [ID TIME ID]
 M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 No Such User Here"
-M	1	content_rejected	false	spam	hardbounce unione err_spam_rejected: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit https://x.test
+M	1	sender_blocklisted	false	ours	hardbounce unione err_spam_rejected: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit https://postmaster.mail.com/en/case?c=r1102&i=ip&v=ID&r=ID
 M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 5.1.1 User Unknown
 M	1	recipient_side	true	dead	hardbounce unione err_delivery_failed: 550 5.1.6 user no longer on system:a@example.test
 M	1	recipient_side	true	dead	hardbounce unione err_delivery_failed: 5.1.10 (Recipient address has null MX)

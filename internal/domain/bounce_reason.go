@@ -200,6 +200,14 @@ var (
 // around it say the message was refused for it.
 var authFooterPattern = regexp.MustCompile(`(?i)\b(?:dmarc|spf|dkim|arc|policy|compauth)\s*[=:]\s*(?:pass|none|neutral)\b|\b(?:p|sp|dis)\s*=\s*\w+`)
 
+// ourDomainListedCasePattern is the case link of mail.com, GMX and web.de (one company, 1&1 Mail & Media)
+// for "your MailFrom domain was listed on a Spamhaus.org blocklist": their refusal of US, worded
+// "Requested action not taken: mailbox unavailable / Reject due to policy restrictions", which UniOne
+// files under err_user_unknown. The words are theirs for other refusals too, so the case code decides:
+// https://postmaster.mail.com/en/case?c=r1102 is this one, c=r1601 says that the recipient does not exist
+// and stays recipient-side, and any other code, or none, is read by its words as before.
+var ourDomainListedCasePattern = regexp.MustCompile(`(?i)\bpostmaster\.(?:mail\.com|gmx\.[a-z]{2,3}|web\.de)/\S*[?&]c=r1102\b`)
+
 // deferralOnlyPattern names the deferral carrier: the sync's err_will_retry
 // lines, which say the provider will try again and never set bounced_at. Such a
 // reason sorts as deferral_only, a class with no effect — the delay node judges
@@ -322,7 +330,8 @@ var senderRejectionPatterns = []senderRejectionPattern{
 }
 
 // classifyBounceReason sorts a bounce reason into exactly one class, in this
-// order: a recipient-side code, phrase or UniOne prefix wins outright
+// order: the one case link that says our domain was blocklisted ("sender_blocklisted",
+// ourDomainListedCasePattern); then a recipient-side code, phrase or UniOne prefix wins outright
 // ("recipient_side") — except the one late-ruled case, an err_spam_rejected line
 // whose only recipient signal is "mailbox unavailable" next to the word policy;
 // then the first sender-side signature that matches (its name), so a blocklist
@@ -335,6 +344,10 @@ var senderRejectionPatterns = []senderRejectionPattern{
 func classifyBounceReason(reason string) string {
 	if reason == "" {
 		return "unknown"
+	}
+	// The provider names the case itself: before the words, which say "mailbox unavailable".
+	if ourDomainListedCasePattern.MatchString(reason) {
+		return "sender_blocklisted"
 	}
 	uniOneSpam := uniOneContentPattern.MatchString(reason)
 	// Recipient evidence that names the recipient outright — a recipient code, or
