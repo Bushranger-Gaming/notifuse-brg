@@ -867,6 +867,50 @@ describe('CheckView: what holds a check, in the import page\'s own notices', () 
   })
 })
 
+describe('CheckView: a row waiting to be asked again', () => {
+  // 08:30 UTC on 13 Dec 2099 is 18:30 in Brisbane: far enough ahead to be in the future whenever the test runs.
+  const waiting = (overrides: Partial<EmailValidationRow> = {}) =>
+    row({ id: 8, row: 8, email: 'qa+retry0008@example.test', state: 'retry', outcome: 'pending', result: undefined, attempts: 1, ...overrides })
+
+  // While a check runs its addresses are read when the person asks for them.
+  const showResults = async () => userEvent.click(await screen.findByTestId('show-results'))
+
+  it('says when, in the workspace clock, under the reason of a running check', async () => {
+    renderView(jobPoll({}, runningCheck()), [...sampleRows(), waiting({ asked_again_at: '2099-12-13T08:30:00Z' })])
+
+    await showResults()
+    await screen.findByTestId('rows-table')
+    expect(await screen.findByTestId('row-asked-again')).toHaveTextContent('Asked again about Sun 13 Dec, 18:30')
+    expect(screen.getAllByTestId('row-asked-again')).toHaveLength(1)
+  })
+
+  it('says it on a narrow screen as one more part of the card', async () => {
+    narrow = true
+    renderView(jobPoll({}, runningCheck()), [waiting({ asked_again_at: '2099-12-13T08:30:00Z' })])
+
+    await showResults()
+    const card = await screen.findByTestId('check-row-card')
+    expect(card).toHaveTextContent('Asked again about Sun 13 Dec, 18:30')
+  })
+
+  it('says nothing without a time, when the time has passed, or when the check is paused, cancelled or finished', async () => {
+    const cases: Array<[EmailValidationJobStatus, Partial<EmailValidationRow>]> = [
+      [jobPoll({}, runningCheck()), {}],
+      [jobPoll({}, runningCheck()), { asked_again_at: '2020-12-13T08:30:00Z' }],
+      [jobPoll({}, runningCheck({ state: 'paused' })), { asked_again_at: '2099-12-13T08:30:00Z' }],
+      [jobPoll({ state: 'cancelled' }, checkJob()), { asked_again_at: '2099-12-13T08:30:00Z' }],
+      [jobPoll({}, checkJob()), { asked_again_at: '2099-12-13T08:30:00Z' }]
+    ]
+    for (const [poll, overrides] of cases) {
+      const { unmount } = renderView(poll, [waiting(overrides)])
+      if (poll.job.state === 'running' || poll.job.state === 'paused') await showResults()
+      await screen.findByTestId('rows-table')
+      expect(screen.queryByTestId('row-asked-again')).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+})
+
 describe('CheckView: a cancelled check', () => {
   it('says it was cancelled, keeps the results and the report, and offers the Cancelled group', async () => {
     renderView(

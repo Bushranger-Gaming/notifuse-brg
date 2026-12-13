@@ -274,6 +274,7 @@ function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string 
               failed={feedFailed}
               onRetry={() => void feed.refetch()}
               timezone={timezone}
+              job={job}
             />
           </div>
           <div className="flex w-full shrink-0 flex-col gap-8 lg:w-[360px]">

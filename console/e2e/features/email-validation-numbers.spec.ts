@@ -116,6 +116,7 @@ test.describe('Email validation: the checker numbers', () => {
         'First rest, in hours',
         'Longest rest, in hours',
         'Second try after, in hours',
+        'Ask a person again after a "no such mailbox", in hours',
         'Rest after this many refusals in a row',
         'Checks between two tests with an invented address'
       ]

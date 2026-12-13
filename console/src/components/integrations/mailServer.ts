@@ -1,4 +1,4 @@
-import type { MicrosoftMailServerSettings } from '../../services/api/workspace'
+import type { EmailValidationMicrosoftMailServer } from '../../services/api/workspace'
 
 /** The checks a minute by the mail server when nothing is stored (the server's own default, and the standard). */
 export const DEFAULT_MAIL_SERVER_CHECKS_PER_MINUTE = 2
@@ -15,27 +15,29 @@ export const MIN_SPECIAL_TEXT_LENGTH = 10
 /** What an empty text stands for on the server. Shown as the placeholder only: it is Microsoft's own wording, never translated. */
 export const STANDARD_SPECIAL_TEXT = 'belong to multiple regions'
 
-/** The five whole numbers of "When Microsoft stops answering", in the order they are shown. */
-export type RestField = 'firstRest' | 'longestRest' | 'secondTry' | 'refusals' | 'controlEvery'
-export const REST_FIELDS: readonly RestField[] = ['firstRest', 'longestRest', 'secondTry', 'refusals', 'controlEvery']
+/** The six whole numbers of "When Microsoft stops answering", in the order they are shown. */
+export type RestField = 'firstRest' | 'longestRest' | 'secondTry' | 'askAgain' | 'refusals' | 'controlEvery'
+export const REST_FIELDS: readonly RestField[] = ['firstRest', 'longestRest', 'secondTry', 'askAgain', 'refusals', 'controlEvery']
 
 /** What happens to a person refused twice while nothing showed that Microsoft answered honestly. */
 export type Unconfirmed = 'leave_out' | 'add_unchecked'
 
-/** What each of the five goes by on the wire. */
+/** What each of the six goes by on the wire. */
 const REST_WIRE = {
   firstRest: 'first_rest_hours',
   longestRest: 'longest_rest_hours',
   secondTry: 'second_try_hours',
+  askAgain: 'ask_again_hours',
   refusals: 'refusals_in_a_row',
   controlEvery: 'control_every'
-} as const satisfies Record<RestField, keyof MicrosoftMailServerSettings>
+} as const satisfies Record<RestField, keyof EmailValidationMicrosoftMailServer>
 
 /** What a stored number that is missing, 0 or out of range counts as: the server's own defaults. */
 export const REST_DEFAULTS: Record<RestField, number> = {
   firstRest: 12,
   longestRest: 48,
   secondTry: 12,
+  askAgain: 12,
   refusals: 6,
   controlEvery: 50
 }
@@ -46,6 +48,7 @@ const REST_LIMITS: Record<RestField, { min: number; max: number }> = {
   firstRest: { min: 1, max: 48 },
   longestRest: { min: 1, max: 168 },
   secondTry: { min: 1, max: 48 },
+  askAgain: { min: 1, max: 48 },
   refusals: { min: 3, max: 20 },
   controlEvery: { min: 10, max: 200 }
 }
@@ -65,6 +68,7 @@ export interface MailServerForm {
   firstRest: number | null
   longestRest: number | null
   secondTry: number | null
+  askAgain: number | null
   refusals: number | null
   controlEvery: number | null
   unconfirmed: Unconfirmed
@@ -82,13 +86,13 @@ export const checksInRange = (value: number): boolean =>
   Number.isInteger(value) && value >= MIN_MAIL_SERVER_CHECKS_PER_MINUTE && value <= MAX_MAIL_SERVER_CHECKS_PER_MINUTE
 
 /** The number of a stored object that counts: a whole number from 1 to 4. Anything else is as good as missing. */
-const storedChecks = (stored: MicrosoftMailServerSettings | undefined): number | null => {
+const storedChecks = (stored: EmailValidationMicrosoftMailServer | undefined): number | null => {
   const value = stored?.checks_per_minute
   return typeof value === 'number' && checksInRange(value) ? value : null
 }
 
 /** The checks a minute that apply with nothing typed: the stored number, else 2. */
-export const baseChecksPerMinute = (stored: MicrosoftMailServerSettings | undefined): number =>
+export const baseChecksPerMinute = (stored: EmailValidationMicrosoftMailServer | undefined): number =>
   storedChecks(stored) ?? DEFAULT_MAIL_SERVER_CHECKS_PER_MINUTE
 
 const whole = (value: number, min: number, max: number): boolean => Number.isInteger(value) && value >= min && value <= max
@@ -113,7 +117,7 @@ const storedRest = (field: RestField, value: number | undefined, firstRest: numb
  * `others` without `special_answer_exists` shows as off. A stored number that is missing, 0 or out of range shows as its
  * default; the longest rest is judged against the first rest as it reads.
  */
-export const readMailServer = (stored: MicrosoftMailServerSettings | undefined): MailServerRead => {
+export const readMailServer = (stored: EmailValidationMicrosoftMailServer | undefined): MailServerRead => {
   const firstRest = storedRest('firstRest', stored?.first_rest_hours, 0)
   return {
     hotmail: stored?.hotmail === true,
@@ -123,6 +127,7 @@ export const readMailServer = (stored: MicrosoftMailServerSettings | undefined):
     firstRest,
     longestRest: storedRest('longestRest', stored?.longest_rest_hours, firstRest),
     secondTry: storedRest('secondTry', stored?.second_try_hours, 0),
+    askAgain: storedRest('askAgain', stored?.ask_again_hours, 0),
     refusals: storedRest('refusals', stored?.refusals_in_a_row, 0),
     controlEvery: storedRest('controlEvery', stored?.control_every, 0),
     unconfirmed: stored?.unconfirmed === 'add_unchecked' ? 'add_unchecked' : DEFAULT_UNCONFIRMED
@@ -145,13 +150,13 @@ export const firstRestInForce = (typed: number | null, base: MailServerRead): nu
   typed !== null && restInRange('firstRest', typed, 0) ? typed : base.firstRest
 
 /** The range a number's error names: the form's own numbers, the longest rest from the first rest in the form. */
-export const rangeOf = (field: NumberField, form: MailServerForm, stored: MicrosoftMailServerSettings | undefined): { min: number; max: number } =>
+export const rangeOf = (field: NumberField, form: MailServerForm, stored: EmailValidationMicrosoftMailServer | undefined): { min: number; max: number } =>
   field === 'checksPerMinute'
     ? { min: MIN_MAIL_SERVER_CHECKS_PER_MINUTE, max: MAX_MAIL_SERVER_CHECKS_PER_MINUTE }
     : restBounds(field, firstRestInForce(form.firstRest, readMailServer(stored)))
 
 /**
- * Which of the fields the form refuses, in the order they are shown: the checks a minute and the five numbers of the rest
+ * Which of the fields the form refuses, in the order they are shown: the checks a minute and the six numbers of the rest
  * group while at least one switch is on, the text while the special switch is on.
  */
 export type MailServerFieldError = 'checks' | 'text' | RestField
@@ -176,7 +181,7 @@ export const specialTextOutsideBounds = (text: string): boolean => {
  * the part would send the text, and the server refuses a set text outside the bounds, so the change is stopped here.
  * Fields that are not shown are saved as they are stored, so they never stop anything.
  */
-export function mailServerErrors(form: MailServerForm, stored?: MicrosoftMailServerSettings): MailServerFieldError[] {
+export function mailServerErrors(form: MailServerForm, stored?: EmailValidationMicrosoftMailServer): MailServerFieldError[] {
   const anyOn = form.hotmail || form.others
   const errors: MailServerFieldError[] = []
   if (anyOn && form.checksPerMinute !== null && !checksInRange(form.checksPerMinute)) errors.push('checks')
@@ -192,13 +197,13 @@ export function mailServerErrors(form: MailServerForm, stored?: MicrosoftMailSer
 }
 
 /** The first of them: the field a refused save opens and puts in focus. */
-export const mailServerError = (form: MailServerForm, stored?: MicrosoftMailServerSettings): MailServerFieldError | null =>
+export const mailServerError = (form: MailServerForm, stored?: EmailValidationMicrosoftMailServer): MailServerFieldError | null =>
   mailServerErrors(form, stored)[0] ?? null
 
 /**
  * What the closed Advanced line names of what is not the standard: the number when it is not the standard 2 a minute (an
  * emptied field counts as the number that applies, the stored one or 2), the text when it says something (empty stands for
- * the standard text), and the rest and test settings when any of the six differs from its default (an emptied one counts
+ * the standard text), and the rest and test settings when any of the seven differs from its default (an emptied one counts
  * as the number that applies).
  */
 export function advancedNonStandard(
@@ -216,7 +221,7 @@ export function advancedNonStandard(
 
 /** The five fields every save of the part sends whole. */
 type MailServerCore = Required<
-  Pick<MicrosoftMailServerSettings, 'hotmail' | 'others' | 'special_answer_exists' | 'special_answer_text' | 'checks_per_minute'>
+  Pick<EmailValidationMicrosoftMailServer, 'hotmail' | 'others' | 'special_answer_exists' | 'special_answer_text' | 'checks_per_minute'>
 >
 
 /** The five as they go on the wire. The text is trimmed and kept to 200 characters. A save that gets here was
@@ -232,16 +237,17 @@ const wire = (form: Pick<MailServerRead, 'hotmail' | 'others' | 'checksPerMinute
 /**
  * What a save puts in `microsoft_mail_server`, and only when something in it changed compared with what is stored. Nothing
  * changed: undefined, and the key is left out, so the server keeps what it holds.
- * The five fields (the switches, the text, the checks a minute) go whole, as ever. Each of the six of "When Microsoft stops
+ * The five fields (the switches, the text, the checks a minute) go whole, as ever. Each of the seven of "When Microsoft stops
  * answering" goes only when it differs from what the stored object reads as, so a form that was opened and saved sends none
  * of them, and one that changed one of them sends the five plus that one.
  * What the form does not show is kept as it is stored: the number and the text while both switches are off, the text
- * while the special switch is off, the six while both switches are off. An emptied number counts as the stored one.
+ * while the special switch is off, the seven while both switches are off. An emptied number counts as the stored one.
+ * `special_answer_on_since` is the server's own: it is never read into the form nor sent, so a difference in it is no change.
  */
 export function mailServerToSave(
-  stored: MicrosoftMailServerSettings | undefined,
+  stored: EmailValidationMicrosoftMailServer | undefined,
   form: MailServerForm
-): MicrosoftMailServerSettings | undefined {
+): EmailValidationMicrosoftMailServer | undefined {
   const base = readMailServer(stored)
   const anyOn = form.hotmail || form.others
   const sent = wire({
@@ -253,7 +259,7 @@ export function mailServerToSave(
   const before = wire(base)
   const coreChanged = (Object.keys(sent) as (keyof MailServerCore)[]).some((key) => sent[key] !== before[key])
 
-  const changed: MicrosoftMailServerSettings = {}
+  const changed: EmailValidationMicrosoftMailServer = {}
   if (anyOn) {
     const firstRest = firstRestInForce(form.firstRest, base)
     for (const field of REST_FIELDS) {

@@ -21074,6 +21074,10 @@ msgstr "Not added to any list"
 msgid "Not answered yet; it is asked once more later"
 msgstr "Not answered yet; it is asked once more later"
 
+#: src/components/import_validation/job/reasons.ts:83
+msgid "Asked again about {when}"
+msgstr "Asked again about {when}"
+
 #: src/components/import_validation/job/JobSummary.tsx:138
 msgid "Not to be mailed"
 msgstr "Not to be mailed"
@@ -23070,6 +23074,30 @@ msgstr "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at t
 msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
 msgstr "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
 
+#: src/components/integrations/MicrosoftMailServer.tsx:171
+msgid "Microsoft's special reply doesn't count for now"
+msgstr "Microsoft's special reply doesn't count for now"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Since {since} ({timezone}) our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+msgstr "Since {since} ({timezone}) our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:175
+msgid "Our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+msgstr "Our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:191
+msgid "A yes from hotmail.com is not certain for now"
+msgstr "A yes from hotmail.com is not certain for now"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:194
+msgid "Since {since} ({timezone}) our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+msgstr "Since {since} ({timezone}) our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:195
+msgid "Our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+msgstr "Our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+
 #: src/components/integrations/MicrosoftMailServer.tsx:476
 msgid "Add them without a check"
 msgstr "Add them without a check"
@@ -23111,6 +23139,14 @@ msgstr "First rest, in hours"
 #: src/components/integrations/MicrosoftMailServer.tsx:430
 msgid "For a person whose first check got no answer."
 msgstr "For a person whose first check got no answer."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:493
+msgid "Ask a person again after a \"no such mailbox\", in hours"
+msgstr "Ask a person again after a \"no such mailbox\", in hours"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:494
+msgid "Nobody is left out after one such answer. They are asked once more after this time."
+msgstr "Nobody is left out after one such answer. They are asked once more after this time."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:474
 msgid "Leave them out"

@@ -1,6 +1,9 @@
 import { useLingui } from '@lingui/react/macro'
 import { useEmailCheckReasonLabel } from '../../contacts/emailCheckLabels'
+import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import type { EmailValidationRow } from '../../../services/api/emailValidationJob'
+import dayjs from '../../../lib/dayjs'
+import { formatDayAndClock } from '../time'
 import { feedTone } from './jobPage'
 
 /**
@@ -55,6 +58,29 @@ export function useReasonLabel() {
       default:
         return code.replace(/_/g, ' ')
     }
+  }
+}
+
+/**
+ * When a row that waits is asked again, as a line of its own: "Asked again about Sun 13 Dec, 18:00" on the workspace's clock.
+ * Empty when the server sent no time (only a row in state retry has one), when the time is over (the row waits for its turn,
+ * and a time in the past would be a promise nobody keeps), and unless the job is running: a paused job asks nobody, and a
+ * cancelled or finished one never asks again.
+ */
+export function useAskedAgain() {
+  const { t } = useLingui()
+  return (
+    row: Pick<EmailValidationRow, 'state' | 'asked_again_at'>,
+    job: Pick<EmailValidationJob, 'state' | 'waiting_reason'>,
+    timezone: string,
+    now: Date = new Date()
+  ): string => {
+    if (row.state !== 'retry' || !row.asked_again_at) return ''
+    if (job.state !== 'running' || job.waiting_reason === 'paused') return ''
+    const at = dayjs(row.asked_again_at)
+    if (!at.isValid() || !at.isAfter(now)) return ''
+    const when = formatDayAndClock(row.asked_again_at, timezone)
+    return t`Asked again about ${when}`
   }
 }
 

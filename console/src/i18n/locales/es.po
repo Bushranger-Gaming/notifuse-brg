@@ -21074,6 +21074,10 @@ msgstr "No se añadieron a ninguna lista"
 msgid "Not answered yet; it is asked once more later"
 msgstr "Aún sin respuesta; se volverá a consultar más tarde"
 
+#: src/components/import_validation/job/reasons.ts:83
+msgid "Asked again about {when}"
+msgstr "Se vuelve a consultar hacia el {when}"
+
 #: src/components/import_validation/job/JobSummary.tsx:138
 msgid "Not to be mailed"
 msgstr "No se les debe escribir"
@@ -23070,6 +23074,30 @@ msgstr "Activado: outlook.com, Live, MSN, hotmail.com.au y las demás se comprue
 msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
 msgstr "Para volver a fiarse de ella, desactiva «Comprobar todas las demás direcciones de Microsoft en su servidor de correo» y guarda, luego actívalo de nuevo y guarda."
 
+#: src/components/integrations/MicrosoftMailServer.tsx:171
+msgid "Microsoft's special reply doesn't count for now"
+msgstr "La respuesta especial de Microsoft no cuenta por ahora"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:174
+msgid "Since {since} ({timezone}) our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+msgstr "Desde el {since} ({timezone}) nuestra prueba con una dirección inventada no recibe una respuesta clara. Mientras siga así, la respuesta especial no cuenta como \"este buzón existe\". Las comprobaciones continúan, y esto termina solo."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:175
+msgid "Our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as \"this mailbox exists\". The checks go on, and this ends by itself."
+msgstr "Nuestra prueba con una dirección inventada no recibe una respuesta clara. Mientras siga así, la respuesta especial no cuenta como \"este buzón existe\". Las comprobaciones continúan, y esto termina solo."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:191
+msgid "A yes from hotmail.com is not certain for now"
+msgstr "Un sí de hotmail.com no es seguro por ahora"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:194
+msgid "Since {since} ({timezone}) our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+msgstr "Desde el {since} ({timezone}) nuestra prueba con una dirección inventada en hotmail.com no recibe un \"el buzón no existe\" claro, así que Microsoft podría aceptar todas las direcciones allí. Las personas que reciben un sí en hotmail.com, hotmail.fr y hotmail.nl pasan como \"{label}\". Las comprobaciones continúan, y esto termina solo."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:195
+msgid "Our test with an invented address at hotmail.com does not get a clear \"no such mailbox\", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as \"{label}\". The checks go on, and this ends by itself."
+msgstr "Nuestra prueba con una dirección inventada en hotmail.com no recibe un \"el buzón no existe\" claro, así que Microsoft podría aceptar todas las direcciones allí. Las personas que reciben un sí en hotmail.com, hotmail.fr y hotmail.nl pasan como \"{label}\". Las comprobaciones continúan, y esto termina solo."
+
 #: src/components/integrations/MicrosoftMailServer.tsx:476
 msgid "Add them without a check"
 msgstr "Añadirlas sin comprobación"
@@ -23111,6 +23139,14 @@ msgstr "Primera pausa, en horas"
 #: src/components/integrations/MicrosoftMailServer.tsx:430
 msgid "For a person whose first check got no answer."
 msgstr "Para una persona cuya primera comprobación no obtuvo respuesta."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:493
+msgid "Ask a person again after a \"no such mailbox\", in hours"
+msgstr "Volver a consultar a una persona tras un \"el buzón no existe\", en horas"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:494
+msgid "Nobody is left out after one such answer. They are asked once more after this time."
+msgstr "Nadie se deja fuera tras una sola respuesta así. Se les vuelve a consultar una vez más pasado este tiempo."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:474
 msgid "Leave them out"

@@ -6,8 +6,9 @@ import { plural } from '@lingui/core/macro'
 import { Notice } from '../import_validation/Notice'
 import { formatDayAndClock } from '../import_validation/time'
 import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
-import type { EmailValidationSpecialAnswer } from '../../services/api/emailValidation'
-import type { MicrosoftMailServerSettings } from '../../services/api/workspace'
+import { useReasonLabel } from '../import_validation/job/reasons'
+import type { EmailValidationHotmailAnswer, EmailValidationSpecialAnswer } from '../../services/api/emailValidation'
+import type { EmailValidationMicrosoftMailServer } from '../../services/api/workspace'
 import {
   advancedNonStandard,
   checksInRange,
@@ -36,13 +37,15 @@ export interface MicrosoftMailServerProps {
   /** The checks a minute in all, as the field of the form holds it (4 while it is empty or wrong): the number the Advanced line says. */
   laneChecks: number
   /** What the server holds of this part: a stored switch decides what the notices under the switches say, and what a save leaves out. */
-  stored?: MicrosoftMailServerSettings
+  stored?: EmailValidationMicrosoftMailServer
   /** What a refused save of this part has to show: the field it was refused for, and a number that grows with every refusal. */
   refusal?: { n: number; field: MailServerFieldError } | null
   /** The stop of the checks at Microsoft's mail server, from the validator's status; absent while it never stopped. */
   mailLane?: EmailValidationLaneStop
   /** Whether Microsoft's special reply is still trusted, from the validator's status. */
   specialAnswer?: EmailValidationSpecialAnswer
+  /** How a yes from hotmail.com is read, from the validator's status; absent while it is believed. */
+  hotmailAnswer?: EmailValidationHotmailAnswer
   /** The workspace's clock, the one the times of the notices are said in. */
   timezone: string
 }
@@ -161,6 +164,40 @@ function SpecialAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
   )
 }
 
+/** The server's own warning that the special reply is read as no answer for now, because the test with an invented address was not good. */
+function SpecialAnswerUnconfirmedNotice({ since, timezone }: SpecialAnswerNoticeProps) {
+  const { t } = useLingui()
+  return (
+    <Notice tone="warn" title={t`Microsoft's special reply doesn't count for now`} data-testid="mail-server-special-unconfirmed">
+      <p className="!m-0">
+        {since
+          ? t`Since ${since} (${timezone}) our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as "this mailbox exists". The checks go on, and this ends by itself.`
+          : t`Our test with an invented address gets no clear answer. Until it does, the special reply doesn't count as "this mailbox exists". The checks go on, and this ends by itself.`}
+      </p>
+    </Notice>
+  )
+}
+
+/**
+ * The server's own warning that a yes from hotmail.com, hotmail.fr and hotmail.nl passes as "accepts all". The server reads it so
+ * when the test with an invented address at hotmail.com was taken three times in a row, or got no answer as often as stopped the
+ * lane: so the text says "may accept", not that Microsoft does.
+ */
+function HotmailAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
+  const { t } = useLingui()
+  const reasonLabel = useReasonLabel()
+  const label = reasonLabel('accepts_all')
+  return (
+    <Notice tone="warn" title={t`A yes from hotmail.com is not certain for now`} data-testid="mail-server-hotmail-unconfirmed">
+      <p className="!m-0">
+        {since
+          ? t`Since ${since} (${timezone}) our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "${label}". The checks go on, and this ends by itself.`
+          : t`Our test with an invented address at hotmail.com does not get a clear "no such mailbox", so Microsoft may accept every address there. People who get a yes at hotmail.com, hotmail.fr and hotmail.nl pass as "${label}". The checks go on, and this ends by itself.`}
+      </p>
+    </Notice>
+  )
+}
+
 interface MailLaneStoppedProps {
   since: string
   /** When the checks go on again by themselves, already on the workspace's clock; empty when they stay stopped. */
@@ -186,12 +223,13 @@ function MailLaneStoppedNotice({ since, time, timezone }: MailLaneStoppedProps) 
 /**
  * Under Microsoft's pace, while its choice is Check: whether Microsoft is asked by its mail server, for hotmail.com and
  * for every other Microsoft address, and (under Advanced, with at least one switch on) how often and which special reply it
- * reads as a yes, and what happens when Microsoft stops answering (rests, second try, refusals, the test with an invented
+ * reads as a yes, and what happens when Microsoft stops answering (rests, second try, asking again, refusals, the test with an invented
  * address, the people refused twice). Everything counts from Save; the form holds it. A number outside its range, or a
  * text outside 10 to 200 characters (empty allowed), is said under its field and stops Save: nothing is corrected
  * silently. A stopped save opens Advanced on the field that was refused, even when it was closed. Under the switches,
- * two warnings of the server's own, read from its status: the special reply not trusted any more, and the checks at the
- * mail server stopped. Both follow the switches as they are stored, not as they sit in the form: they say what the
+ * four warnings of the server's own, read from its status: the special reply not trusted any more, the special reply that
+ * does not count for now, a yes from hotmail.com that is not certain, and the checks at the mail server stopped. All
+ * follow the switches as they are stored, not as they sit in the form: they say what the
  * server does now, and nothing here changes it.
  */
 export function MicrosoftMailServer({
@@ -205,6 +243,7 @@ export function MicrosoftMailServer({
   refusal,
   mailLane,
   specialAnswer,
+  hotmailAnswer,
   timezone
 }: MicrosoftMailServerProps) {
   const { t } = useLingui()
@@ -301,6 +340,20 @@ export function MicrosoftMailServer({
       {storedOn.others && specialAnswer?.state === 'distrusted' ? (
         <SpecialAnswerNotice
           since={specialAnswer.since ? formatDayAndClock(specialAnswer.since, timezone) : ''}
+          timezone={timezone}
+        />
+      ) : null}
+
+      {storedOn.others && specialAnswer?.state === 'unconfirmed' ? (
+        <SpecialAnswerUnconfirmedNotice
+          since={specialAnswer.since ? formatDayAndClock(specialAnswer.since, timezone) : ''}
+          timezone={timezone}
+        />
+      ) : null}
+
+      {storedOn.hotmail && hotmailAnswer?.state === 'unconfirmed' ? (
+        <HotmailAnswerNotice
+          since={hotmailAnswer.since ? formatDayAndClock(hotmailAnswer.since, timezone) : ''}
           timezone={timezone}
         />
       ) : null}
@@ -434,6 +487,17 @@ export function MicrosoftMailServer({
                     onChange={(secondTry) => onChange({ secondTry })}
                     onBlur={() => onSettle('secondTry')}
                     inputRef={restRef('secondTry')}
+                  />
+                  <RestNumber
+                    field="askAgain"
+                    label={t`Ask a person again after a "no such mailbox", in hours`}
+                    help={t`Nobody is left out after one such answer. They are asked once more after this time.`}
+                    value={value.askAgain}
+                    invalid={invalidRange('askAgain')}
+                    disabled={!isOwner}
+                    onChange={(askAgain) => onChange({ askAgain })}
+                    onBlur={() => onSettle('askAgain')}
+                    inputRef={restRef('askAgain')}
                   />
                   <RestNumber
                     field="refusals"

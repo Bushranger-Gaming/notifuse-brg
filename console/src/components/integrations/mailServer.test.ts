@@ -33,6 +33,7 @@ const off: MailServerRead = {
   firstRest: 12,
   longestRest: 48,
   secondTry: 12,
+  askAgain: 12,
   refusals: 6,
   controlEvery: 50,
   unconfirmed: 'leave_out'
@@ -168,7 +169,7 @@ describe('what the closed Advanced line names', () => {
     expect(advancedNonStandard({ ...off, others: true, text: '   ' }, off)).toEqual({ checks: null, ownText: false, ownRest: false })
   })
 
-  it('names the rest and test settings when any one of the six differs from its default', () => {
+  it('names the rest and test settings when any one of the seven differs from its default', () => {
     for (const field of REST_FIELDS) {
       const changed = { ...off, hotmail: true, [field]: REST_DEFAULTS[field] + 1 }
       expect(advancedNonStandard(changed, off).ownRest).toBe(true)
@@ -253,11 +254,12 @@ describe('what a save sends', () => {
   })
 })
 
-/** The six of "When Microsoft stops answering", by the name they have on the wire. */
+/** The six numbers of "When Microsoft stops answering", by the name they have on the wire. */
 const WIRE = {
   firstRest: 'first_rest_hours',
   longestRest: 'longest_rest_hours',
   secondTry: 'second_try_hours',
+  askAgain: 'ask_again_hours',
   refusals: 'refusals_in_a_row',
   controlEvery: 'control_every'
 } as const
@@ -271,6 +273,7 @@ describe('the rest group: what a stored object stands for', () => {
         firstRest: 12,
         longestRest: 48,
         secondTry: 12,
+        askAgain: 12,
         refusals: 6,
         controlEvery: 50,
         unconfirmed: 'leave_out'
@@ -284,11 +287,12 @@ describe('the rest group: what a stored object stands for', () => {
         first_rest_hours: 24,
         longest_rest_hours: 100,
         second_try_hours: 3,
+        ask_again_hours: 48,
         refusals_in_a_row: 20,
         control_every: 10,
         unconfirmed: 'add_unchecked'
       })
-    ).toMatchObject({ firstRest: 24, longestRest: 100, secondTry: 3, refusals: 20, controlEvery: 10, unconfirmed: 'add_unchecked' })
+    ).toMatchObject({ firstRest: 24, longestRest: 100, secondTry: 3, askAgain: 48, refusals: 20, controlEvery: 10, unconfirmed: 'add_unchecked' })
   })
 
   it('reads a stored number that is 0, out of range, not whole or missing as its default', () => {
@@ -318,6 +322,7 @@ describe('the rest group: each number\'s bounds', () => {
     firstRest: [1, 48],
     longestRest: [12, 168],
     secondTry: [1, 48],
+    askAgain: [1, 48],
     refusals: [3, 20],
     controlEvery: [10, 200]
   }
@@ -376,8 +381,45 @@ describe('the rest group: each number\'s bounds', () => {
   })
 })
 
+describe('the time before a person is asked again', () => {
+  it('stands right after the second try, between 1 and 48 hours, 12 without a number', () => {
+    expect(REST_FIELDS.indexOf('askAgain')).toBe(REST_FIELDS.indexOf('secondTry') + 1)
+    expect(readMailServer({ hotmail: true }).askAgain).toBe(12)
+    expect(readMailServer({ ask_again_hours: 30 }).askAgain).toBe(30)
+    expect(readMailServer({ ask_again_hours: 49 }).askAgain).toBe(12)
+    expect(mailServerError({ ...on, askAgain: 49 })).toBe('askAgain')
+    expect(mailServerError({ ...on, askAgain: 0 })).toBe('askAgain')
+    expect(mailServerError({ ...on, askAgain: 48 })).toBeNull()
+  })
+
+  it('goes with the five when it is the one that changed, by its own name', () => {
+    expect(mailServerToSave({ hotmail: true }, { ...readMailServer({ hotmail: true }), askAgain: 6 })).toEqual({
+      hotmail: true,
+      others: false,
+      special_answer_exists: false,
+      special_answer_text: '',
+      checks_per_minute: 2,
+      ask_again_hours: 6
+    })
+  })
+
+  it('counts as an own rest setting on the closed Advanced line', () => {
+    expect(advancedNonStandard({ ...off, hotmail: true, askAgain: 6 }, off).ownRest).toBe(true)
+  })
+})
+
+describe('what the server owns of the object', () => {
+  const stored = { hotmail: true, special_answer_on_since: '2026-12-13T10:00:00Z' }
+
+  it('is no change when it is the only difference, and is never sent', () => {
+    expect(mailServerToSave(stored, readMailServer(stored))).toBeUndefined()
+    expect(mailServerToSave(stored, { ...readMailServer(stored), secondTry: 5 })).not.toHaveProperty('special_answer_on_since')
+    expect(mailServerToSave(stored, { ...readMailServer(stored), hotmail: false })).not.toHaveProperty('special_answer_on_since')
+  })
+})
+
 describe('the rest group: what a save sends', () => {
-  it('sends none of the six when the form is opened and saved, whatever is stored', () => {
+  it('sends none of the seven when the form is opened and saved, whatever is stored', () => {
     for (const stored of [
       undefined,
       { hotmail: true },
@@ -386,7 +428,7 @@ describe('the rest group: what a save sends', () => {
     ]) {
       expect(mailServerToSave(stored, { ...readMailServer(stored) })).toBeUndefined()
     }
-    // A switch changed: the five go, none of the six.
+    // A switch changed: the five go, none of the seven.
     const sent = mailServerToSave({ first_rest_hours: 24 }, { ...readMailServer({ first_rest_hours: 24 }), hotmail: true })
     expect(sent).toEqual({ hotmail: true, others: false, special_answer_exists: false, special_answer_text: '', checks_per_minute: 2 })
   })
@@ -439,7 +481,7 @@ describe('the rest group: what a save sends', () => {
     expect(mailServerToSave(stored, { ...readMailServer(stored), firstRest: null, secondTry: null })).toBeUndefined()
   })
 
-  it('sends none of the six with both switches off, and never a number outside its range', () => {
+  it('sends none of the seven with both switches off, and never a number outside its range', () => {
     const stored = { hotmail: true, first_rest_hours: 24 }
     const typed = { ...readMailServer(stored), firstRest: 30, unconfirmed: 'add_unchecked' as const }
     expect(mailServerToSave(stored, { ...typed, hotmail: false })).toEqual({

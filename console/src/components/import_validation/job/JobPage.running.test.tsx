@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { message } from 'antd'
 import { feedRow, feedRows, poll, runningJob } from './jobFixtures'
@@ -241,6 +241,53 @@ describe('the live feed', () => {
     expect(row).toHaveTextContent('05:40:05')
     expect(row).toHaveTextContent('Not answered yet; it is asked once more later')
     expect(row).not.toHaveTextContent('Rejected')
+  })
+
+  describe('a row waiting to be asked again', () => {
+    // 08:30 UTC on 13 Dec 2099 is 18:30 in Brisbane: far enough ahead to be in the future whenever the test runs.
+    const waiting = (overrides = {}) =>
+      feedRow({ id: 11, email: 'qa+retry1@example.test', state: 'retry', outcome: 'pending', result: undefined, attempts: 1, ...overrides })
+    const retryRow = () =>
+      within(screen.getByTestId('feed-table')).getAllByRole('row').find((item) => item.textContent?.includes('qa+retry1@example.test'))!
+
+    it('says when it is asked again, on the workspace clock, in the reason', async () => {
+      renderPage(poll(), [...feedRows(), waiting({ asked_again_at: '2099-12-13T08:30:00Z' })])
+
+      await screen.findByTestId('feed-table')
+      expect(retryRow()).toHaveTextContent('Not answered yet; it is asked once more later')
+      expect(within(retryRow()).getByTestId('feed-asked-again')).toHaveTextContent('Asked again about Sun 13 Dec, 18:30')
+    })
+
+    it('says it on a narrow screen too, as one more part under the address', async () => {
+      env.narrow = true
+      renderPage(poll(), [...feedRows(), waiting({ asked_again_at: '2099-12-13T08:30:00Z' })])
+
+      const list = await screen.findByTestId('feed-list')
+      const item = within(list).getAllByRole('listitem').find((li) => li.textContent?.includes('qa+retry1@example.test'))!
+      expect(item).toHaveTextContent('Not answered yet; it is asked once more later · Asked again about Sun 13 Dec, 18:30')
+    })
+
+    it('says nothing without the time, when the time has passed, and while the import is paused', async () => {
+      renderPage(poll(), [...feedRows(), waiting()])
+      await screen.findByTestId('feed-table')
+      expect(screen.queryByTestId('feed-asked-again')).not.toBeInTheDocument()
+      cleanup()
+
+      renderPage(poll(), [...feedRows(), waiting({ asked_again_at: '2020-12-13T08:30:00Z' })])
+      await screen.findByTestId('feed-table')
+      expect(screen.queryByTestId('feed-asked-again')).not.toBeInTheDocument()
+      cleanup()
+
+      renderPage(poll({ state: 'paused' }), [...feedRows(), waiting({ asked_again_at: '2099-12-13T08:30:00Z' })])
+      await screen.findByTestId('feed-table')
+      expect(screen.queryByTestId('feed-asked-again')).not.toBeInTheDocument()
+    })
+
+    it('says nothing for a row that is not waiting', async () => {
+      renderPage(poll(), [...feedRows(), feedRow({ id: 12, email: 'qa+done@example.test', asked_again_at: '2099-12-13T08:30:00Z' })])
+      await screen.findByTestId('feed-table')
+      expect(screen.queryByTestId('feed-asked-again')).not.toBeInTheDocument()
+    })
   })
 
   it('says when nothing has been checked yet', async () => {
