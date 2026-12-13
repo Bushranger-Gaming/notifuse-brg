@@ -106,7 +106,9 @@ func TestLaneRest_TheLaneGoesOnByItselfAfter12Hours(t *testing.T) {
 	assert.Nil(t, status.Validator.MicrosoftLane.ResumesAt)
 	assert.Zero(t, status.Validator.MicrosoftLane.RestHours)
 
-	// Then the second checks, and only a second missing answer ends somebody, as the settings say.
+	// Then the second checks, and only a second missing answer ends somebody, as the settings say. Six of
+	// them without an answer stop the lane again (13 Dec 2026), with the next rest, twice as long: only 9
+	// checks were made since it went on.
 	b.run(60, 31*time.Second, func() bool { return b.rowState(res.JobID, next[2]).State == domain.EmailValidationRowPassed })
 	for _, email := range silent {
 		assert.Equal(t, 1, b.probe.askedFor(email), "the new people come first")
@@ -116,7 +118,8 @@ func TestLaneRest_TheLaneGoesOnByItselfAfter12Hours(t *testing.T) {
 	b.run(200, 31*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
 	gate = b.laneGate()
-	assert.False(t, gate.WebStopped, "six second checks without an answer stop nothing")
+	assert.True(t, gate.WebStopped, "six second checks without an answer stop the lane")
+	assert.Equal(t, 24, gate.WebRestHours)
 	assert.Equal(t, 6, gate.WebSecondAsked)
 	assert.Equal(t, 0, gate.WebSecondAnswered)
 	whole, err := b.svc.Status(b.ctx, evWS)
@@ -176,5 +179,5 @@ func TestLaneRest_TheSecondCheckComes12HoursLater(t *testing.T) {
 	gate := b.laneGate()
 	assert.Equal(t, 2, gate.WebSecondAsked)
 	assert.Equal(t, 1, gate.WebSecondAnswered)
-	assert.Equal(t, 1, gate.WebAOf, "no part of the windows")
+	assert.Equal(t, 1, gate.WebAOf, "the counter alone writes no check")
 }

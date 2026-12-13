@@ -1183,21 +1183,23 @@ func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID str
 // the last 30 checks of every Microsoft domain except outlook.com, or more than
 // web_stop_outlook_max (15) of the last 30 of outlook.com. A check without an answer is a page the
 // checker doesn't know (or a crashed browser), a timeout or no connection; a 429 and a checker that
-// is down are never recorded here: they say nothing about the lane's mailboxes. Neither does a second
-// check: some mailboxes never answer, and they would stop the lane after every rest. A stopped lane
-// stays stopped, also after a restart of the server, until its rest is over or a workspace owner starts
-// it by hand; port 25 goes on and nothing about the Microsoft rows is decided.
+// is down are never recorded here: they say nothing about the lane's mailboxes. A second check (the
+// address was asked before) is recorded and counted like a first one (the owner's decision of 13
+// December: stop them too when Microsoft stays silent), and can stop the lane with the same rest; it is
+// stored as a second check, so it is no proof for the second checks that wait for first checks. A
+// stopped lane stays stopped, also after a restart of the server, until its rest is over or a workspace
+// owner starts it by hand; port 25 goes on and nothing about the Microsoft rows is decided.
 func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID string, vc *validationContext, lane string, row domain.EmailValidationClaimedRow, answered bool) domain.EmailValidationLaneCheckResult {
 	if lane != domain.EmailValidationLaneWeb {
 		return domain.EmailValidationLaneCheckResult{}
 	}
-	if row.Attempts > 0 {
+	second := row.Attempts > 0
+	if second {
 		if err := w.repo.RecordLaneSecondTry(ctx, workspaceID, answered); err != nil {
 			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not count a second check of the Microsoft lane")
 		}
-		return domain.EmailValidationLaneCheckResult{}
 	}
-	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowOf(row.Email), w.now(), answered, vc.settings.WebStopLimits())
+	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowOf(row.Email), w.now(), answered, second, vc.settings.WebStopLimits())
 	if err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a check of the Microsoft lane")
 		return domain.EmailValidationLaneCheckResult{}

@@ -1679,15 +1679,15 @@ const emailValidationProbeRow = `((r.state = 'waiting' AND (r.retry_at IS NULL O
 
 // emailValidationWebProbeRow is the same for the Microsoft (web) lane, where a retry is a second check
 // and waits for proof (domain.EmailValidationLaneRetryProofChecks): at least that many first checks of
-// the lane were made since $3, or no first check of the lane is due in any running job (a group left
-// aside does not count). $4 is the number of checks. The proof is two uncorrelated subqueries inside
+// the lane were made since $3 (stored checks with second = false: a second check is no proof), or no
+// first check of the lane is due in any running job (a group left aside does not count). $4 is the number of checks. The proof is two uncorrelated subqueries inside
 // the retry branch only: a pass of a lane that has no due retry row never runs them, and every other
 // lane keeps emailValidationProbeRow. HasProbeWork and ProcessNextProbe both use it, so what one
 // reports is what the other claims.
 func emailValidationWebProbeRow(skipGroups []string) string {
 	return `((r.state = 'waiting' AND (r.retry_at IS NULL OR r.retry_at <= $1))
 		OR (r.state = 'retry' AND r.retry_at <= $1 AND (
-			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = $2 AND c.at > $3) >= $4
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = $2 AND c.at > $3 AND NOT c.second) >= $4
 			OR NOT EXISTS (SELECT 1 FROM email_validation_rows f JOIN email_validation_jobs fj ON fj.id = f.job_id
 				WHERE fj.state = 'running' AND fj.n_waiting > 0 AND f.state = 'waiting' AND (f.retry_at IS NULL OR f.retry_at <= $1)
 				AND f.lane = $2` + emailValidationGroupClauseOf("f", skipGroups) + `))))
@@ -2229,10 +2229,11 @@ func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID,
 // RecordLaneCheck records one check of the Microsoft lane in the window of its address and stops
 // the lane when more than the window's limit of its last 30 checks since the lane's last restart
 // got no answer: window a (every Microsoft domain except outlook.com) at its limit, window b
-// (outlook.com) at its own, either one stopping the whole lane. The gate's row is locked for it,
-// so two workers never both stop it or miscount, the count is read back from the stored checks,
-// and both windows' counts are kept on the gate's row for the status.
-func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspaceID, lane, window string, at time.Time, answered bool, limits domain.EmailValidationLaneLimits) (domain.EmailValidationLaneCheckResult, error) {
+// (outlook.com) at its own, either one stopping the whole lane. A second check (second) is stored
+// and counted like a first one. The gate's row is locked for it, so two workers never both stop it
+// or miscount, the count is read back from the stored checks, and both windows' counts are kept on
+// the gate's row for the status.
+func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspaceID, lane, window string, at time.Time, answered, second bool, limits domain.EmailValidationLaneLimits) (domain.EmailValidationLaneCheckResult, error) {
 	var result domain.EmailValidationLaneCheckResult
 	if window != domain.EmailValidationLaneWindowB {
 		window = domain.EmailValidationLaneWindowA
@@ -2255,7 +2256,7 @@ func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspa
 	if err := tx.QueryRowContext(ctx, `SELECT web_stopped, web_since_check_id, web_rest_hours FROM email_validation_state WHERE id = 1 FOR UPDATE`).Scan(&already, &since, &lastRest); err != nil {
 		return result, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered) VALUES ($1, $2, $3, $4)`, lane, window, at.UTC(), answered); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered, second) VALUES ($1, $2, $3, $4, $5)`, lane, window, at.UTC(), answered, second); err != nil {
 		return result, err
 	}
 	var of, silent int

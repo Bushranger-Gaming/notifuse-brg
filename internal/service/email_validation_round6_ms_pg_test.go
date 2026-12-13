@@ -43,7 +43,7 @@ func laneChecks(t *testing.T, b *evBed, window, pattern string) (stoppedAt, sile
 	t.Helper()
 	limits := (&domain.EmailValidationSettings{}).WebStopLimits()
 	for i, c := range pattern {
-		res, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, window, b.clock.Now(), c == 'a', limits)
+		res, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, window, b.clock.Now(), c == 'a', false, limits)
 		require.NoError(t, err)
 		if res.Stopped && stoppedAt == 0 {
 			count := res.A
@@ -155,11 +155,11 @@ func TestEmailValidationD7_TheLaneStopsWhenAWindowPassesItsLimitOfTheLast30(t *t
 		b := newEvBed(t, "UTC", evBrowserSettings())
 		limits := domain.EmailValidationLaneLimits{A: 2, B: 3}
 		for i := 0; i < 2; i++ {
-			res, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, b.clock.Now(), false, limits)
+			res, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, b.clock.Now(), false, false, limits)
 			require.NoError(t, err)
 			assert.False(t, res.Stopped)
 		}
-		res, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, b.clock.Now(), false, limits)
+		res, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, b.clock.Now(), false, false, limits)
 		require.NoError(t, err)
 		assert.True(t, res.Stopped)
 		assert.Equal(t, 2, res.A.Max)
@@ -275,14 +275,16 @@ func workerStopsTheLaneAndAnOwnerStartsItAgain(t *testing.T, w evWindow) {
 	require.NotNil(t, lane.RestartedAt)
 
 	// The same addresses are asked their second time 12 hours later. None of them answers again, and that
-	// does not stop the lane: a mailbox that never answers says nothing about Microsoft.
+	// stops the lane like a first check would (13 Dec 2026): the one over the limit, since the start.
 	b.clock.Advance(domain.EmailValidationLaneRetryWait)
-	b.run(6*n+20, 31*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
-	assert.False(t, stopped(), "second checks are no part of the windows")
+	b.run(6*n+20, 31*time.Second, stopped)
+	require.True(t, stopped(), "second checks without an answer stop the lane too: %s", b.log.text())
 	for i := 1; i <= n; i++ {
 		assert.Equal(t, 2, b.probe.askedFor(silentAddress(i)), "one second check each")
 	}
+	b.run(3, 31*time.Second, nil)
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "everybody's second check is used: nobody is left")
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again, a second time"))
 
 	// Only the checks after the start count: the ones before are forgotten.
 	fresh := make([]string, n)

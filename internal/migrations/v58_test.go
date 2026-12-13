@@ -41,7 +41,7 @@ func TestV58Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
 	statements := schema.EmailValidationLaneRestDefinitions()
 	require.NotEmpty(t, statements)
 	for _, statement := range statements {
-		assert.Regexp(t, `^ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS `, statement, "safe to run twice, and it writes no row")
+		assert.Regexp(t, `^ALTER TABLE email_validation_(state|lane_checks) ADD COLUMN IF NOT EXISTS `, statement, "safe to run twice, and it writes no row")
 		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
 	}
 	require.NoError(t, (&V58Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))

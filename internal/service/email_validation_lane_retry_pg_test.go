@@ -200,6 +200,9 @@ func TestLaneRest_APauseByHandOutlastsTheRest(t *testing.T) {
 func TestLaneRest_SecondChecksWaitForFirstChecks(t *testing.T) {
 	scenario := func(t *testing.T, fresh []string) (*evBed, []string) {
 		b := microsoftRestBed(t)
+		// This test is about the order of the checks, not about the stop: the 5 first and the 5 second
+		// checks without an answer would stop the lane at the default limit (second checks count for it).
+		b.ws.Integrations[0].EmailValidationSettings.WebStopMax = domain.EmailValidationMaxWebStop
 		silent := msSilent(1, 5)
 		first := b.upload("asked before", silent...)
 		b.untilAllRetry(first.JobID, silent)
@@ -262,7 +265,7 @@ func TestLaneRest_SecondChecksWaitForFirstChecks(t *testing.T) {
 		// Five first checks in the last two hours let the second ones in; four do not.
 		limits := (&domain.EmailValidationSettings{}).WebStopLimits()
 		record := func() {
-			_, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, b.clock.Now().Add(-90*time.Minute), true, limits)
+			_, err := b.repo.RecordLaneCheck(b.ctx, evWS, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, b.clock.Now().Add(-90*time.Minute), true, false, limits)
 			require.NoError(t, err)
 		}
 		b.exec(`DELETE FROM email_validation_lane_checks`)

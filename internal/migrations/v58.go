@@ -13,7 +13,10 @@ import (
 // when it rests, how long, and the count of second checks. Until 58 only a workspace owner could
 // start the lane again.
 //
-// Four columns on email_validation_state, each with a default or empty; no row is written. A lane that
+// Four columns on email_validation_state and one on email_validation_lane_checks (second: whether the
+// stored check was a second one, so second checks count for the stop but are no proof of an answering
+// Microsoft), each with a default or empty; no row is written. The version before (57) never names the
+// column, and its inserts into the table still work through the default. A lane that
 // is stopped when the migration runs has no rest stored: it is read as 12 hours from its stop, so it
 // goes on by itself like any other.
 type V58Migration struct{}
