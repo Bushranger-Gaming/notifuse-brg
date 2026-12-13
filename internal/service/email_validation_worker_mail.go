@@ -301,7 +301,7 @@ func (w *EmailValidationWorker) provenMailbox(ctx context.Context, workspaceID s
 	if err != nil {
 		return "", false, err
 	}
-	return email, special && specialAnswerDomain(email) && !gate.MailControl.Fresh(), nil
+	return email, special && specialAnswerDomain(email) && !gate.MailControl.Fresh(w.now()), nil
 }
 
 // askProvenMailbox asks that mailbox and does what any answer of the lane does: a good one confirms the "invalid" answers
@@ -374,7 +374,7 @@ func mailRefusalInDisguise(res reacher.Result) bool {
 // "others" (not hotmail.com), the setting is on, and the made-up control is good and fresh.
 func (w *EmailValidationWorker) specialAnswerReads(settings *domain.EmailValidationSettings, gate domain.EmailValidationGate, email string, res reacher.Result) bool {
 	return res.Outcome == reacher.OutcomeUnknown && settings.SpecialAnswerOn() && specialAnswerDomain(email) &&
-		settings.SpecialAnswerShaped(res.ErrorText) && gate.MailControl.Fresh() && !gate.MailControl.Distrusted(settings)
+		settings.SpecialAnswerShaped(res.ErrorText) && gate.MailControl.Fresh(w.now()) && !gate.MailControl.Distrusted(settings)
 }
 
 // specialAnswerDomain says whether the address is one of "others": a Microsoft domain except hotmail.com.

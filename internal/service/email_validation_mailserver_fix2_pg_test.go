@@ -376,3 +376,48 @@ func TestMailAskAgain_TheSecondRefusalWaitsAtMost24Hours(t *testing.T) {
 	assert.Zero(t, b.job(res.JobID).Rejected)
 	b.countersAddUp(res.JobID)
 }
+
+// 4. The made-up control has an age. A good control that made no check for 13 hours is not fresh: a special answer is not read
+// before it is asked again (at 11 hours it still is).
+func TestMailControl_AGoodControlOlderThan12HoursIsAskedAgainBeforeTheSpecialAnswerIsRead(t *testing.T) {
+	b := specialBed(t)
+	first := b.upload("first", "mmspecial1@outlook.com")
+	b.runRestarting(first.JobID, 100, 20*time.Second, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State, "%s", b.log.text())
+	require.Len(t, madeUpAsks(b), 1)
+	require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
+	good := *b.laneGate().MailControl.At
+
+	// 11 hours without a check: still fresh, nothing new is asked.
+	b.clock.t = good.Add(11 * time.Hour)
+	require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
+	second := b.upload("second", "mmspecial2@outlook.com")
+	b.runRestarting(second.JobID, 100, 20*time.Second, func() bool { return b.job(second.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(second.JobID).State, "%s", b.log.text())
+	assert.Len(t, madeUpAsks(b), 1, "the control is 11 hours old: still good")
+	assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(second.JobID, "mmspecial2@outlook.com").State)
+
+	// 13 hours: it is not fresh, and the control is asked first.
+	b.clock.t = good.Add(13 * time.Hour)
+	require.False(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
+	require.Equal(t, domain.EmailValidationControlGood, b.laneGate().MailControl.State, "good, only old")
+	from := len(b.asked(nil))
+	third := b.upload("third", "mmspecial3@outlook.com")
+	b.runRestarting(third.JobID, 100, 20*time.Second, func() bool { return b.job(third.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(third.JobID).State, "%s", b.log.text())
+	assert.Equal(t, []string{"mmspecial3@outlook.com", "control", "mmspecial3@outlook.com"}, askedWithoutCanary(b, from),
+		"the special answer came, was not read, the control was asked, then the person again")
+	assert.Len(t, madeUpAsks(b), 2)
+	assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(third.JobID, "mmspecial3@outlook.com").State)
+	assert.Equal(t, domain.EmailValidationReasonMSRegion, b.rowState(third.JobID, "mmspecial3@outlook.com").ReasonCode)
+}
+
+func askedWithoutCanary(b *evBed, from int) []string {
+	var out []string
+	for _, e := range b.askedSince(from) {
+		if e != "canary" {
+			out = append(out, e)
+		}
+	}
+	return out
+}

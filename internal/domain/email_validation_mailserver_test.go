@@ -231,10 +231,16 @@ func TestMailServerSetting_ADistrustOlderThanTheSwitchIsOver(t *testing.T) {
 	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, Since: &t0}.Distrusted(settings))
 
 	n := 49
-	fresh := EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &n}
-	assert.True(t, fresh.Fresh())
+	asked := t0
+	fresh := EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &n, At: &asked}
+	assert.True(t, fresh.Fresh(t0))
+	assert.True(t, fresh.Fresh(t0.Add(EmailValidationMailControlMaxAge-time.Minute)))
+	assert.False(t, fresh.Fresh(t0.Add(EmailValidationMailControlMaxAge)), "after 12 hours it is asked again, whatever the number of checks")
+	assert.False(t, fresh.Fresh(t0.Add(13*time.Hour)))
 	n = 50
-	assert.False(t, fresh.Fresh(), "after 50 checks it is asked again")
-	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood}.Fresh(), "a rest, a pause or a restart by hand made it stale")
-	assert.False(t, EmailValidationMailControl{State: EmailValidationControlDistrusted, ChecksSince: &n}.Fresh())
+	assert.False(t, fresh.Fresh(t0), "after 50 checks it is asked again")
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, At: &asked}.Fresh(t0), "a rest, a pause or a restart by hand made it stale")
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlDistrusted, ChecksSince: &n, At: &asked}.Fresh(t0))
+	n = 3
+	assert.False(t, EmailValidationMailControl{State: EmailValidationControlGood, ChecksSince: &n}.Fresh(t0), "a control with no time is not fresh")
 }

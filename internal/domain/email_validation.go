@@ -1252,6 +1252,9 @@ const (
 	EmailValidationControlDistrusted = "distrusted"
 	// EmailValidationMailControlEvery is how many checks of the mail lane a good control stays fresh for.
 	EmailValidationMailControlEvery = 50
+	// EmailValidationMailControlMaxAge is how long a good control stays fresh whatever the number of checks: a lane that
+	// made few checks for a long time still asks it again before the special answer is read.
+	EmailValidationMailControlMaxAge = 12 * time.Hour
 )
 
 // EmailValidationMailControl is the state of the made-up control: when it was asked, its verdict ("",
@@ -1265,9 +1268,11 @@ type EmailValidationMailControl struct {
 	Wanted      bool
 }
 
-// Fresh says the control is good and was asked less than EmailValidationMailControlEvery checks ago.
-func (c EmailValidationMailControl) Fresh() bool {
-	return c.State == EmailValidationControlGood && c.ChecksSince != nil && *c.ChecksSince < EmailValidationMailControlEvery
+// Fresh says the control is good, was asked less than EmailValidationMailControlEvery checks ago AND is younger than
+// EmailValidationMailControlMaxAge at now (a control with no time is not fresh).
+func (c EmailValidationMailControl) Fresh(now time.Time) bool {
+	return c.State == EmailValidationControlGood && c.ChecksSince != nil && *c.ChecksSince < EmailValidationMailControlEvery &&
+		c.At != nil && now.Sub(*c.At) < EmailValidationMailControlMaxAge
 }
 
 // Distrusted says the special answer is not to be read: the control got it and an owner has not switched
