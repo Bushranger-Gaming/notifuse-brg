@@ -1,9 +1,12 @@
 package domain
 
 import (
+	"context"
 	"strings"
 	"time"
 )
+
+//go:generate mockgen -destination mocks/mock_unchecked_first_store.go -package mocks github.com/Notifuse/notifuse/internal/domain UncheckedFirstStore
 
 // UncheckedFirstSharePctDefault is the share of a sender domain's day that may be first emails
 // to people without a good mailbox check, when the domain names none of its own
@@ -112,4 +115,22 @@ func (r SendingRules) UncheckedShareLeavesOut(category string) bool {
 		}
 	}
 	return false
+}
+
+// UncheckedFirstStore is what the queue worker reads and writes of the mark of the unchecked
+// share besides the queue's own fetches; the email queue repository implements it. It is a
+// worker dependency of its own (SetUncheckedFirstStore), so that a worker without it sends as
+// it always did.
+type UncheckedFirstStore interface {
+	// RefreshUncheckedFirst turns the mark of the waiting emails that are no longer first emails
+	// to somebody without a good check (a good check or a delivery came in since they were
+	// queued) from true to false, in one UPDATE, and answers how many. It never turns a mark on.
+	RefreshUncheckedFirst(ctx context.Context, workspaceID string) (int64, error)
+
+	// ClearUncheckedFirst turns one row's mark off: the last look found it no longer true.
+	ClearUncheckedFirst(ctx context.Context, workspaceID string, id string) error
+
+	// UncheckedFirstFacts reads, right now, what IsUncheckedFirst needs of an address: its
+	// check on the contact (the zero check when it has no contact) and its message_history rows.
+	UncheckedFirstFacts(ctx context.Context, workspaceID string, email string) (EmailCheck, []PriorSend, error)
 }

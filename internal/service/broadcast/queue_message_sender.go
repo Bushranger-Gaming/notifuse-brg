@@ -535,9 +535,12 @@ func (s *queueMessageSender) buildQueueEntry(
 			// worker's last look at the list leaves it alone.
 			IgnoresOptOut: !broadcast.Audience.ExcludeUnsubscribed,
 		},
-		MaxAttempts: 3,
-		CreatedAt:   time.Now().UTC(),
-		UpdatedAt:   time.Now().UTC(),
+		// The queue writes the mark of the unchecked share when it takes the batch: a broadcast has
+		// no category, so none is left out.
+		AskUncheckedFirst: true,
+		MaxAttempts:       3,
+		CreatedAt:         time.Now().UTC(),
+		UpdatedAt:         time.Now().UTC(),
 	}
 
 	entry.Payload.OpensTracked, entry.Payload.ClicksTracked = decision.TrackedFlags()

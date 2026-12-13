@@ -154,12 +154,17 @@ func (r *EmailQueueRepository) EnqueueTx(ctx context.Context, tx *sql.Tx, entrie
 
 	now := time.Now().UTC()
 
+	// The mark of the unchecked share, for every entry that asks for it, in one query.
+	if err := markUncheckedFirst(ctx, tx, entries, now); err != nil {
+		return err
+	}
+
 	insertBuilder := emailQueuePsql.
 		Insert("email_queue").
 		Columns(
 			"id", "status", "priority", "source_type", "source_id",
 			"integration_id", "provider_kind", "contact_email", "message_id",
-			"template_id", "payload", "attempts", "max_attempts",
+			"template_id", "payload", "unchecked_first", "attempts", "max_attempts",
 			"created_at", "updated_at",
 		)
 
@@ -191,7 +196,7 @@ func (r *EmailQueueRepository) EnqueueTx(ctx context.Context, tx *sql.Tx, entrie
 		insertBuilder = insertBuilder.Values(
 			entry.ID, entry.Status, entry.Priority, entry.SourceType, entry.SourceID,
 			entry.IntegrationID, entry.ProviderKind, entry.ContactEmail, entry.MessageID,
-			entry.TemplateID, payloadJSON, entry.Attempts, entry.MaxAttempts,
+			entry.TemplateID, payloadJSON, entry.UncheckedFirst, entry.Attempts, entry.MaxAttempts,
 			entry.CreatedAt, entry.UpdatedAt,
 		)
 	}
@@ -235,12 +240,12 @@ var (
 	emailQueueDue = `((` + strings.Join(emailQueueDueKinds, `) OR (`) + `))`
 )
 
-// emailQueueEntryColumns is every column the due branches read of a row, sender_domain
-// included: the branches' WHERE filters on it, and the outer WHERE of dueRowsSQL repeats
+// emailQueueEntryColumns is every column the due branches read of a row, sender_domain and
+// the unchecked_first mark included: the branches' WHERE filters on it, and the outer WHERE of dueRowsSQL repeats
 // the filter against the union the branches feed, which can only name a column its rows
 // carry.
 const emailQueueEntryColumns = `id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, sender_domain, attempts, max_attempts,
+		       contact_email, message_id, template_id, payload, sender_domain, unchecked_first, attempts, max_attempts,
 		       last_error, next_retry_at, created_at, updated_at, processed_at`
 
 // emailQueueDueBranchNames are the names of the candidate scans of dueRowsSQL, one
@@ -1519,7 +1524,7 @@ func scanEmailQueueEntry(rows *sql.Rows) (*domain.EmailQueueEntry, error) {
 	err := rows.Scan(
 		&entry.ID, &entry.Status, &entry.Priority, &entry.SourceType, &entry.SourceID,
 		&entry.IntegrationID, &entry.ProviderKind, &entry.ContactEmail, &entry.MessageID,
-		&entry.TemplateID, &payloadJSON, &entry.SenderDomain, &entry.Attempts, &entry.MaxAttempts,
+		&entry.TemplateID, &payloadJSON, &entry.SenderDomain, &entry.UncheckedFirst, &entry.Attempts, &entry.MaxAttempts,
 		&lastError, &nextRetryAt, &entry.CreatedAt, &entry.UpdatedAt, &processedAt,
 	)
 	if err != nil {

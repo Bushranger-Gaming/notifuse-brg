@@ -1477,6 +1477,11 @@ func (a *App) InitServices() error {
 	// in message_history just before the provider call, dated at that send; a row whose history
 	// cannot be written is put back in the queue instead of holding its integration.
 	a.emailQueueWorker.SetHistoryResender(a.messageHistoryRepo)
+	// The mark of the unchecked share on waiting emails is refreshed every five minutes and asked
+	// one last look right before the provider call.
+	if store, ok := a.emailQueueRepo.(domain.UncheckedFirstStore); ok {
+		a.emailQueueWorker.SetUncheckedFirstStore(store)
+	}
 
 	// An open circuit means the provider is refusing everything, so stop the
 	// campaigns riding on it and tell their owners. Without this the breaker only

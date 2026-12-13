@@ -296,6 +296,15 @@ type EmailQueueWorker struct {
 	orphanMu        sync.Mutex
 	lastOrphanCheck map[string]time.Time
 
+	// uncheckedStore is optional; when set, the worker refreshes the mark of the unchecked
+	// share on the waiting emails every uncheckedRefreshInterval and asks the mark one last look
+	// right before the provider call (see checkUncheckedFirst). Injected via
+	// SetUncheckedFirstStore; the app always wires it.
+	uncheckedStore domain.UncheckedFirstStore
+	// lastUncheckedRefresh is when each workspace's marks were last refreshed.
+	uncheckedMu          sync.Mutex
+	lastUncheckedRefresh map[string]time.Time
+
 	// reboundLogged is when each (workspace, From, integration) triple last had its move of
 	// queued rows to the integration that owns the From logged at Info: one line an hour says
 	// it, and the rest of the rows of that From go at Debug. Moving the sender out and back in
@@ -379,20 +388,21 @@ func NewEmailQueueWorker(
 		// Seeded so the first sweep happens one interval from now. Left at the zero
 		// time it would DELETE across every workspace database on the first poll tick,
 		// during startup, for no reason — nothing has aged out in the meantime.
-		lastCleanupTime: time.Now(),
-		lastOrphanCheck: make(map[string]time.Time),
-		recordsSnapshot: make(map[string]recordsSnapshot),
-		nightSnapshot:   make(map[string]nightSnapshot),
-		nightLogged:     make(map[string]time.Time),
-		reboundLogged:   make(map[string]time.Time),
-		refusalLogged:   make(map[string]time.Time),
-		now:             time.Now,
-		rateLimiter:     NewIntegrationRateLimiter(),
-		destThrottle:    NewDestinationThrottle(),
-		circuitBreaker:  NewIntegrationCircuitBreaker(cbConfig),
-		errorClassifier: emailerror.NewClassifier(),
-		config:          config,
-		logger:          log,
+		lastCleanupTime:      time.Now(),
+		lastOrphanCheck:      make(map[string]time.Time),
+		lastUncheckedRefresh: make(map[string]time.Time),
+		recordsSnapshot:      make(map[string]recordsSnapshot),
+		nightSnapshot:        make(map[string]nightSnapshot),
+		nightLogged:          make(map[string]time.Time),
+		reboundLogged:        make(map[string]time.Time),
+		refusalLogged:        make(map[string]time.Time),
+		now:                  time.Now,
+		rateLimiter:          NewIntegrationRateLimiter(),
+		destThrottle:         NewDestinationThrottle(),
+		circuitBreaker:       NewIntegrationCircuitBreaker(cbConfig),
+		errorClassifier:      emailerror.NewClassifier(),
+		config:               config,
+		logger:               log,
 	}
 }
 
@@ -578,6 +588,9 @@ func (w *EmailQueueWorker) processAllWorkspaces() {
 // plus the orphan pass when it is due, and returns when they are all done.
 func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	integrations := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
+
+	// The marks of the unchecked share that are no longer true are turned off, every five minutes.
+	w.refreshUncheckedMarks(workspace)
 
 	// The records themselves — the state each domain is in, and its warm-up — read once a
 	// round, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState),
@@ -1472,6 +1485,45 @@ func (w *EmailQueueWorker) SetHistoryResender(resender HistoryResender) {
 // throttle holds each domain to. Optional; when unset a domain sends as it always did.
 func (w *EmailQueueWorker) SetSenderDomainRepo(repo domain.SenderDomainRepository) {
 	w.senderDomainRepo = repo
+}
+
+// uncheckedRefreshInterval is how often a workspace's marks of the unchecked share are refreshed.
+const uncheckedRefreshInterval = 5 * time.Minute
+
+// SetUncheckedFirstStore injects what the worker refreshes and reads the mark of the unchecked
+// share through. Optional; when unset the worker sends as it always did.
+func (w *EmailQueueWorker) SetUncheckedFirstStore(store domain.UncheckedFirstStore) {
+	w.uncheckedStore = store
+}
+
+// refreshUncheckedMarks turns off, with one UPDATE every uncheckedRefreshInterval for the
+// workspace, the marks of the waiting emails whose address got a good check or a delivery since
+// the email was queued. It never turns a mark on. A refresh that fails is tried again next round.
+func (w *EmailQueueWorker) refreshUncheckedMarks(workspace *domain.Workspace) {
+	if w.uncheckedStore == nil {
+		return
+	}
+	now := w.clock()
+	w.uncheckedMu.Lock()
+	last, ok := w.lastUncheckedRefresh[workspace.ID]
+	if ok && now.Sub(last) < uncheckedRefreshInterval {
+		w.uncheckedMu.Unlock()
+		return
+	}
+	w.lastUncheckedRefresh[workspace.ID] = now
+	w.uncheckedMu.Unlock()
+
+	if _, err := w.uncheckedStore.RefreshUncheckedFirst(w.ctx, workspace.ID); err != nil {
+		if w.ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
+				"workspace_id": workspace.ID,
+				"error":        err.Error(),
+			}).Warn("Failed to refresh the marks of the first emails to people without a good check; tried again in a minute")
+		}
+		w.uncheckedMu.Lock()
+		w.lastUncheckedRefresh[workspace.ID] = now.Add(time.Minute - uncheckedRefreshInterval)
+		w.uncheckedMu.Unlock()
+	}
 }
 
 // SetEmailSuppressionRepo injects the repository the worker reads email_suppressions through.

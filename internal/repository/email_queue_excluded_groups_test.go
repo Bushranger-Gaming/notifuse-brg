@@ -164,7 +164,7 @@ func TestEmailQueueRepository_FetchPendingForIntegrationExcludingGroups(t *testi
 			WithArgs("integ-1", 7, gmail).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, "", 0, 3,
+				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3,
 				nil, nil, now, now, nil,
 			))
 
@@ -259,7 +259,7 @@ func TestEmailQueueRepository_FetchPendingForIntegrationExcludingSenderDomains(t
 			WithArgs("integ-1", 7, pq.Array([]string{"spent.example.com"})).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
-				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, "", 0, 3,
+				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, "", false, 0, 3,
 				nil, nil, now, now, nil,
 			))
 
