@@ -1896,6 +1896,109 @@ msgstr "Não antes de o marketing ser retomado"
 msgid "All marketing is paused. The emails wait until somebody resumes it."
 msgstr "Todo o marketing está pausado. Os e-mails esperam até que alguém o retome."
 
+#: src/components/import_validation/job/WaitingProviders.tsx:37
+msgid "1 every {seconds} seconds"
+msgstr "1 a cada {seconds} segundos"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:52
+msgid "About {at}"
+msgstr "Cerca de {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:110
+msgid "By mail provider"
+msgstr "Por provedor de e-mail"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:141
+msgid "Ends"
+msgstr "Termina"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:47
+msgid "Goes on about {at}"
+msgstr "Continua por volta de {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:39
+msgid "Not asked"
+msgstr "Não consultado"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:140
+msgid "Pace"
+msgstr "Ritmo"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:49
+msgid "Waits for an owner"
+msgstr "Aguarda um proprietário"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:67
+msgid "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
+msgstr "{0, plural, one {Aguardando {name}: {left} pessoa, até cerca de {at}.} other {Aguardando {name}: {left} pessoas, até cerca de {at}.}}"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:64
+msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
+msgstr "{0, plural, one {Aguardando {name}: {left} pessoa.} other {Aguardando {name}: {left} pessoas.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:41
+msgid "{each} a minute"
+msgstr "{each} por minuto"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:125
+msgid "{left} still to check"
+msgstr "{left} ainda a verificar"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:36
+msgid "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
+msgstr "{minutes, plural, one {1 por minuto} other {1 a cada # minutos}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:98
+msgid "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
+msgstr "{noCheck, plural, one {Mais {people} pessoa não precisa de verificação da caixa de correio: as verificações do provedor dela estão desativadas.} other {Mais {people} pessoas não precisam de verificação da caixa de correio: as verificações do provedor delas estão desativadas.}}"
+
+#: src/components/night_pause/NightPausePanel.tsx
+msgid "Nothing has changed. The pause that was set still applies."
+msgstr "Nada mudou. A pausa que foi definida continua valendo."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:54
+msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
+msgstr "{count} de {total} pessoas já estão no CRM. Atualizá-las ou ignorá-las?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:53
+msgid "{count} of {total} people is already in the CRM. Update or skip that person?"
+msgstr "{count} de {total} pessoas já está no CRM. Atualizar ou ignorar essa pessoa?"
+
+#: src/components/import_validation/NewImportPage.tsx:523
+msgid "Say above whether the {count} people already in the CRM are updated or skipped."
+msgstr "Indique acima se as {count} pessoas que já estão no CRM são atualizadas ou ignoradas."
+
+#: src/components/import_validation/NewImportPage.tsx:522
+msgid "Say above whether the person already in the CRM is updated or skipped."
+msgstr "Indique acima se a pessoa que já está no CRM é atualizada ou ignorada."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:94
+msgid "Skip them"
+msgstr "Ignorá-las"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "{count} of {total} person is already in the CRM. Update or skip that person?"
+msgstr "{count} de {total} pessoa já está no CRM. Atualizar ou ignorar essa pessoa?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:126
+msgid "{count} of {total} person is already in the CRM."
+msgstr "{count} de {total} pessoa já está no CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} people are left to import."
+msgstr "Restam {count} pessoas para importar."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} person is left to import."
+msgstr "Resta {count} pessoa para importar."
+
+#. placeholder {0}: split.already_in_crm ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:205
+msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
+msgstr "{0, plural, one {# pessoa já está no CRM.} other {# pessoas já estão no CRM.}}"
+
 #~ msgid "—"
 #~ msgstr ""
 

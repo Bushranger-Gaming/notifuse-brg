@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { message } from 'antd'
-import { feedRow, feedRows, poll, runningJob, stoppedLane } from './jobFixtures'
+import { feedRow, feedRows, poll, runningJob } from './jobFixtures'
 import { calls, env, filterOption, renderPage, resetKit, stat } from './jobPageKit'
 
 vi.mock('@tanstack/react-router', async () => {
@@ -497,103 +497,6 @@ describe('why an import waits', () => {
     expect(screen.queryByTestId('notice-validator-off')).not.toBeInTheDocument()
     expect(screen.queryByTestId('notice-queued')).not.toBeInTheDocument()
     expect(screen.queryByTestId('notice-paused')).not.toBeInTheDocument()
-  })
-})
-
-/** The eta of an import with 7,451 people at Microsoft, asked once in 3 minutes, and 120 at Gmail, asked as usual. */
-const SLOW = {
-  rows_ahead: 0,
-  seconds_per_probe: 15,
-  pending_by_group: { microsoft: 7451, gmail: 120 },
-  pace_per_group: { microsoft: 1, gmail: 4 },
-  seconds_between_checks: { microsoft: 180 }
-}
-
-describe('a provider that is asked slowly', () => {
-  it('says so in one line: how slowly, and how many people wait for it', async () => {
-    renderPage(poll({ eta: SLOW }))
-
-    const line = await screen.findByTestId('slow-microsoft')
-    expect(line).toHaveTextContent('Microsoft is asked slowly: 1 check every 3 minutes. 7451 people are waiting for it.')
-    // Gmail is asked as usual: no line for it.
-    expect(screen.queryByTestId('slow-gmail')).not.toBeInTheDocument()
-  })
-
-  it.each([
-    [60, 'Microsoft is asked slowly: 1 check every minute.'],
-    [90, 'Microsoft is asked slowly: 1 check every 90 seconds.'],
-    [3600, 'Microsoft is asked slowly: 1 check every 60 minutes.']
-  ])('words %s seconds between checks as the minutes or the seconds it is', async (seconds, words) => {
-    renderPage(poll({ eta: { ...SLOW, seconds_between_checks: { microsoft: seconds } } }))
-
-    expect(await screen.findByTestId('slow-microsoft')).toHaveTextContent(words)
-  })
-
-  it('says one person in the singular', async () => {
-    renderPage(poll({ eta: { ...SLOW, pending_by_group: { microsoft: 1 } } }))
-
-    expect(await screen.findByTestId('slow-microsoft')).toHaveTextContent('1 person is waiting for it.')
-  })
-
-  it('names every slow provider with people waiting, and leaves out one nobody waits for', async () => {
-    renderPage(
-      poll({
-        eta: {
-          ...SLOW,
-          pending_by_group: { microsoft: 7451, yahoo: 0, gmail: 120 },
-          seconds_between_checks: { microsoft: 180, yahoo: 600, gmail: 120 }
-        }
-      })
-    )
-
-    expect(await screen.findByTestId('slow-microsoft')).toHaveTextContent('Microsoft is asked slowly: 1 check every 3 minutes.')
-    expect(screen.getByTestId('slow-gmail')).toHaveTextContent('Gmail is asked slowly: 1 check every 2 minutes. 120 people are waiting for it.')
-    expect(screen.queryByTestId('slow-yahoo')).not.toBeInTheDocument()
-  })
-
-  it('says nothing when no provider is slow, or the server gives no slow pace', async () => {
-    const view = renderPage(poll({ eta: { ...SLOW, seconds_between_checks: {} } }))
-    await screen.findByTestId('job-page')
-    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
-    view.unmount()
-
-    calls.getJob.mockReset()
-    renderPage(poll({ eta: { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 7451 } } }))
-    await screen.findByTestId('job-page')
-    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
-  })
-
-  it('says nothing while the import is paused', async () => {
-    renderPage(poll({ state: 'paused', waiting_reason: 'paused', eta: SLOW }))
-
-    await screen.findByTestId('notice-paused')
-    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
-  })
-
-  it('says nothing while the validator is off', async () => {
-    const view = renderPage(poll({ waiting_reason: 'validator_off', eta: SLOW }, { on: false }))
-    await screen.findByTestId('notice-validator-off')
-    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
-    view.unmount()
-
-    calls.getJob.mockReset()
-    renderPage(poll({ eta: SLOW }, { on: false }))
-    await screen.findByTestId('job-page')
-    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
-  })
-
-  it('says nothing about Microsoft while its checks are stopped: the stop has its own notice', async () => {
-    renderPage(poll({ eta: SLOW }, { microsoft_lane: stoppedLane() }))
-
-    await screen.findByTestId('notice-microsoft-stopped')
-    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
-  })
-
-  it('says nothing for an import that is over', async () => {
-    renderPage(poll({ state: 'finished', waiting_reason: undefined, eta: SLOW }))
-
-    await screen.findByTestId('job-page')
-    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
   })
 })
 
