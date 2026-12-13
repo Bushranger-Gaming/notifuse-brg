@@ -216,7 +216,8 @@ type evProbe struct {
 	kind func(email string) string
 	// madeUp is how Microsoft's mail server answers the made-up control address (20 random letters and digits
 	// at outlook.com): "refused" (the default: invalid, no text), "special", "safe", "risky", "unknown" (no
-	// text), "timeout" (cut by Cloudflare) or "fault" (HTTP 500).
+	// text), "blocked" (unknown, a 5.7.1 refusal text), "421" (unknown, a plain 421), "timeout" (cut by Cloudflare) or
+	// "fault" (HTTP 500).
 	madeUp string
 	// mailError is the error text of an address named mmerr*: what Microsoft's server said in its temporary error.
 	mailError func(local string) string
@@ -351,6 +352,15 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			_, _ = w.Write(msRisky)
 		case madeUp == "unknown":
 			_, _ = w.Write(unknown)
+		case madeUp == "blocked", madeUp == "421":
+			// Microsoft's temporary error with another text: a refusal of our server (5.7.1 ... blocked), or a plain 421.
+			text := "transient: 550 5.7.1 Service unavailable, client host blocked"
+			if madeUp == "421" {
+				text = "transient: 421 4.4.1 Connection timed out"
+			}
+			w.Write(msAnswer(t, "special", func(v map[string]any) {
+				v["smtp"].(map[string]any)["error"].(map[string]any)["message"] = text
+			}))
 		case madeUp == "timeout":
 			w.WriteHeader(524)
 		case madeUp == "fault":

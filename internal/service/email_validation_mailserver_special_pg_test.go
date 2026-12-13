@@ -111,9 +111,10 @@ func TestMailSpecial_TheControlIsFreshFor50ChecksAndAskedAgainAfterThem(t *testi
 	b.countersAddUp(res.JobID)
 }
 
-// Refused, or any other answer, is a good control; no answer at all is not, and it is asked again at the next slot.
+// A real answer about a mailbox (refused, risky, safe) is a good control; any other answer, and no answer at all, is
+// not, and it is asked again at the next slot.
 func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
-	for _, mode := range []string{"refused", "risky", "safe", "unknown"} {
+	for _, mode := range []string{"refused", "risky", "safe"} {
 		t.Run("good: "+mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
@@ -124,7 +125,7 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			assert.Len(t, madeUpAsks(b), 1)
 		})
 	}
-	for _, mode := range []string{"timeout", "fault"} {
+	for _, mode := range []string{"timeout", "fault", "unknown", "421"} {
 		t.Run("no answer at all: "+mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
@@ -148,6 +149,47 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			b.countersAddUp(res.JobID)
 		})
 	}
+}
+
+// The made-up control is answered with a refusal text ("5.7.1 ... blocked"): that is no answer about a mailbox. The lane
+// rests at once as for a person, the control is not good, and the special answer of nobody is read. A plain 421 is
+// no good control either, but it rests nobody: it is still owed.
+func TestMailSpecial_AControlAnsweredWithARefusalRestsTheLaneAndIsNotGood(t *testing.T) {
+	b := specialBed(t)
+	b.setMadeUp("blocked")
+	res := b.upload("blocked", "mmspecial1@outlook.com", "mmspecial2@outlook.com")
+	b.run(40, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+	gate := b.laneGate()
+	require.True(t, gate.Mail.Stopped, "%s", b.log.text())
+	assert.Equal(t, domain.EmailValidationMailStopRefused, gate.Mail.StopReason)
+	assert.Equal(t, 12, gate.Mail.RestHours)
+	assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State)
+	assert.False(t, gate.MailControl.Fresh())
+	assert.Len(t, madeUpAsks(b), 1, "asked once, then the lane rests")
+	assert.Contains(t, b.log.text(), "refused a check")
+	assert.NotContains(t, b.log.text(), strings.Split(madeUpAsks(b)[0].email, "@")[0], "no address in the log")
+	b.run(10, 20*time.Second, nil)
+	assert.Len(t, madeUpAsks(b), 1, "nothing is asked during the rest")
+	for _, email := range []string{"mmspecial1@outlook.com", "mmspecial2@outlook.com"} {
+		d := b.detail(res.JobID, email)
+		assert.Equal(t, domain.EmailValidationRowWaiting, d.State, "nobody's special answer is read: %s", email)
+		assert.Zero(t, d.Attempts, "no try is lost: %s", email)
+	}
+	assert.Zero(t, b.job(res.JobID).PassedSafe+b.job(res.JobID).Rejected+b.job(res.JobID).NotChecked)
+	b.countersAddUp(res.JobID)
+}
+
+func TestMailSpecial_AControlAnsweredWith421IsStillOwed(t *testing.T) {
+	b := specialBed(t)
+	b.setMadeUp("421")
+	res := b.upload("421", "mmspecial1@outlook.com")
+	b.run(5, 20*time.Second, nil)
+	gate := b.laneGate()
+	assert.False(t, gate.Mail.Stopped, "a 421 is no refusal text")
+	assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State)
+	assert.True(t, gate.MailControl.Wanted, "still owed")
+	assert.Greater(t, len(madeUpAsks(b)), 1, "asked again at the next slot")
+	assert.Equal(t, domain.EmailValidationRowWaiting, b.detail(res.JobID, "mmspecial1@outlook.com").State)
 }
 
 // A control that gets the special answer: from then on nobody passes by it. It is logged as an error without the

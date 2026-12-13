@@ -41,16 +41,26 @@ func (w *EmailValidationWorker) mailErrorText(ctx context.Context, workspaceID s
 		return domain.EmailValidationDecision{}, false, nil
 	}
 	release(false)
+	if err := w.stopMailLaneRefused(ctx, workspaceID, marker); err != nil {
+		return domain.EmailValidationDecision{}, true, err
+	}
+	return domain.EmailValidationDecision{LastError: "Microsoft's mail server refused this check; it is asked again after the lane's rest"}, true, nil
+}
+
+// stopMailLaneRefused rests the mail-server lane at once because its server refused a check in words that are not about a
+// mailbox (marker is the refusal text's marker, which is all that is logged): the same rests as after any stop, and the
+// "invalid" answers that wait are ordinary again. The text itself is never logged or stored.
+func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspaceID, marker string) error {
 	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefused)
 	if err != nil {
-		return domain.EmailValidationDecision{}, true, err
+		return err
 	}
 	if stop.Stopped {
 		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("marker", marker).Error(
 			"Email validation stopped the Microsoft mail-server lane: its mail server refused a check in words that are not about the mailbox; it rests " +
 				strconv.Itoa(stop.RestHours) + " hours and goes on by itself at " + stop.RestUntil.UTC().Format(time.RFC3339))
 	}
-	return domain.EmailValidationDecision{LastError: "Microsoft's mail server refused this check; it is asked again after the lane's rest"}, true, nil
+	return nil
 }
 
 // mailInvalid is what an "invalid" answer of the mail-server lane comes to: no reject and no try used. The row
@@ -294,11 +304,12 @@ func mailControlAddress() string {
 
 // askMailControl asks Microsoft's mail server about a made-up address at outlook.com, to see that the special answer
 // still means something. It takes a slot like any check (the lane's pace key), is no row, and counts in no window and
-// no figure; it confirms nothing for the people who wait. Refused ("invalid") or any other answer (risky, safe, an
-// unknown without the special answer): the control is good, and fresh for the next 50 checks of the lane. No
-// answer at all (a timeout, the checker down) or no slot: not fresh, asked again at the next slot. The special answer:
-// from then on that answer is read as unknown for everybody, until an owner switches special_answer_exists off and
-// on again; it is logged as an error without the address, and the status says so.
+// no figure; it confirms nothing for the people who wait. The control is good, and fresh for the next 50 checks of the
+// lane, only on a real answer of the server about a mailbox: invalid, risky or safe. The special answer: from then on
+// that answer is read as unknown for everybody, until an owner switches special_answer_exists off and on again; it is
+// logged as an error without the address, and the status says so. An unknown with a refusal text (5.7., blocked, S3140,
+// S3150, RP-00, rate limit) rests the lane at once, as for a person, and is no good control. Every other unknown, a
+// timeout and a checker that is down: not good, still owed, asked again at the next slot. No slot: nothing was asked.
 func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
 	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress())
 	if err != nil || state != mailAnswered {
@@ -310,10 +321,17 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
 			"Email validation: Microsoft's special answer came back for a made-up address, so it says nothing about a mailbox: it is read as unknown for everybody until special_answer_exists is switched off and on again")
 		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrusted, at)
-	case res.ProberTrouble != "" && res.ErrorText == "":
+	case res.Outcome == reacher.OutcomeUnknown:
+		if marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText); marker != "" {
+			return w.stopMailLaneRefused(ctx, workspaceID, marker)
+		}
+		return nil // an unknown that says nothing about the made-up address: still owed
+	case res.ProberTrouble != "":
 		return nil // the probe could not reach the server: no answer at all
+	case res.Outcome == reacher.OutcomeInvalid || res.Outcome == reacher.OutcomeRisky || res.Outcome == reacher.OutcomeSafe:
+		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at)
 	}
-	return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at)
+	return nil
 }
 
 // mailSpecial is Microsoft's special answer on an address (an unknown whose text has its shape). It is read as
