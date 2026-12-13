@@ -26,6 +26,12 @@ interface PaceFieldProps {
   inForce: number
   /** The checks a minute in all, as typed: a number above it is allowed, but only this many start. */
   laneChecks: number
+  /**
+   * What the number counts for where the checker servers are answered: for each server while the
+   * list holds more than one, for all checks together with one. The line is left out on the older
+   * form (the fields of today), which always counts for all checks together.
+   */
+  perServer: boolean | undefined
   /** The server's sentence for a save it refused over this group's pace. */
   sentence: string | undefined
   onChange: (group: string, value: number | null) => void
@@ -38,15 +44,18 @@ interface PaceFieldProps {
  * stops Save; it is never corrected here. A number above the checks a minute in all is allowed,
  * with the quiet line under the field that says how many really start.
  */
-function PaceField({ group, label, disabled, typed, inForce, laneChecks, sentence, onChange, onSettle, inputRef }: PaceFieldProps) {
+function PaceField({ group, label, disabled, typed, inForce, laneChecks, perServer, sentence, onChange, onSettle, inputRef }: PaceFieldProps) {
   const { t } = useLingui()
   const id = useId()
   const quietId = useId()
+  const helpId = useId()
   const errorId = useId()
   const shown = typed ?? inForce
   const invalid = typed != null && !groupPaceInRange(typed)
   const quiet = groupPaceInRange(shown) && shown > laneChecks
-  const describedBy = [quiet ? quietId : '', invalid || sentence ? errorId : ''].filter(Boolean).join(' ')
+  const describedBy = [quiet ? quietId : '', perServer !== undefined ? helpId : '', invalid || sentence ? errorId : '']
+    .filter(Boolean)
+    .join(' ')
   return (
     <div className="flex flex-col gap-1" data-testid={`pace-${group}`}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -73,10 +82,22 @@ function PaceField({ group, label, disabled, typed, inForce, laneChecks, sentenc
       ) : null}
       {quiet ? (
         <p id={quietId} className={LINE} data-testid={`pace-${group}-lane`}>
-          {t`Only ${plural(laneChecks, {
-            one: '# a minute can start: the checks a minute in all.',
-            other: '# a minute can start: the checks a minute in all.'
-          })}`}
+          {/* With a list of servers the number counts for each server, and the bound is the largest
+              of their own numbers, so the line names the servers and not the field of today. */}
+          {perServer === undefined
+            ? t`Only ${plural(laneChecks, {
+                one: '# a minute can start: the checks a minute in all.',
+                other: '# a minute can start: the checks a minute in all.'
+              })}`
+            : t`Only ${plural(laneChecks, {
+                one: '# a minute can start on each server.',
+                other: '# a minute can start on each server.'
+              })}`}
+        </p>
+      ) : null}
+      {perServer !== undefined ? (
+        <p id={helpId} className={LINE}>
+          {perServer ? t`For each checker server.` : t`For all checks together.`}
         </p>
       ) : null}
     </div>
@@ -95,6 +116,8 @@ export interface ProviderPaceProps {
   onSettle: (group: string) => void
   /** The checks a minute in all, as typed: a group above it is told how many really start. */
   laneChecks: number
+  /** What each group's number counts for (see PaceFieldProps); undefined on the older form. */
+  perServer: boolean | undefined
   /** The group whose pace the server refused, with its sentence; typing in its field clears it. */
   refusal: PaceRefusal | null
   /** A number outside 1 to 60 stopped Save: its field is put in focus. `n` grows with every stop. */
@@ -115,6 +138,7 @@ export function ProviderPace({
   onChange,
   onSettle,
   laneChecks,
+  perServer,
   refusal,
   stop
 }: ProviderPaceProps) {
@@ -163,6 +187,7 @@ export function ProviderPace({
             typed={row.group in value ? value[row.group] : undefined}
             inForce={readGroupPace(stored?.[row.group])}
             laneChecks={laneChecks}
+            perServer={perServer}
             sentence={refusal?.group === row.group ? refusal.sentence : undefined}
             onChange={onChange}
             onSettle={onSettle}
