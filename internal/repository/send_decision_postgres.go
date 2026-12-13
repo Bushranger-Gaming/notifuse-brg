@@ -117,6 +117,13 @@ func (r *SendDecisionRepository) Flush(ctx context.Context, workspaceID string, 
 	if err != nil {
 		return fmt.Errorf("failed to get database connection: %w", err)
 	}
+	// A list that is empty is "[]" and not "null": jsonb_to_recordset reads no rows from the one and fails on the other.
+	if batch.Differences == nil {
+		batch.Differences = []domain.SendDecisionDifference{}
+	}
+	if batch.Questions == nil {
+		batch.Questions = []domain.SendDecisionQuestions{}
+	}
 	payload, err := json.Marshal(batch)
 	if err != nil {
 		return fmt.Errorf("failed to encode the counts: %w", err)

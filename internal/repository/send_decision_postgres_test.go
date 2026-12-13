@@ -116,12 +116,19 @@ func TestSendDecisionRepository_Flush_AddsToTheHoursRowsAndKeepsTheNewestExample
 	batch.Differences[1].Count, batch.Differences[1].LastAt = 4, at.Add(-time.Minute)
 	require.NoError(t, repo.Flush(ctx, "ws-1", batch))
 
+	// Only questions, or only differences: the other list is empty, and the statement still works.
+	require.NoError(t, repo.Flush(ctx, "ws-1", domain.SendDecisionBatch{Questions: []domain.SendDecisionQuestions{{Hour: hour, Moment: 3, Asked: 14}}}))
+	require.NoError(t, repo.Flush(ctx, "ws-1", domain.SendDecisionBatch{Differences: []domain.SendDecisionDifference{
+		{Hour: hour, Moment: 3, OldCode: "a", NewCode: "b", Name: domain.SendDiffTwoSeconds, Count: 1, LastAt: at}}}))
+
 	differences, err := repo.Differences(ctx, "ws-1", hour)
 	require.NoError(t, err)
-	require.Len(t, differences, 2)
+	require.Len(t, differences, 3, "the two of the first flushes and the one of the differences-only flush")
 	byName := map[string]domain.SendDecisionDifference{}
 	for _, d := range differences {
-		byName[d.Name] = d
+		if d.Moment == 2 {
+			byName[d.Name] = d
+		}
 	}
 	unexplained := byName[domain.SendDiffUnexplained]
 	assert.Equal(t, int64(5), unexplained.Count)
@@ -135,9 +142,10 @@ func TestSendDecisionRepository_Flush_AddsToTheHoursRowsAndKeepsTheNewestExample
 
 	questions, err := repo.Questions(ctx, "ws-1", hour)
 	require.NoError(t, err)
-	require.Len(t, questions, 2)
+	require.Len(t, questions, 3)
 	assert.Equal(t, domain.SendDecisionQuestions{Hour: questions[0].Hour, Moment: 1, Asked: 20, EmailsSent: 20}, questions[0])
 	assert.Equal(t, int64(8), questions[1].Asked)
+	assert.Equal(t, int64(14), questions[2].Asked)
 
 	// Nothing to write is no statement at all.
 	require.NoError(t, repo.Flush(ctx, "ws-1", domain.SendDecisionBatch{}))

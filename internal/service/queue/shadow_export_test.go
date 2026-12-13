@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/emailerror"
 )
 
 // What the tests outside the package (the weeks on a real PostgreSQL, which need the real repositories and import this package) may
@@ -106,3 +107,11 @@ func (w *EmailQueueWorker) ShadowKinds(workspaceID string) []string {
 
 // ShadowClockNow is the worker's clock, for the tests that put the comparison's hours beside it.
 func (w *EmailQueueWorker) ShadowClockNow() time.Time { return w.clock() }
+
+// OpenBreaker records provider failures until the integration's circuit opens.
+func (w *EmailQueueWorker) OpenBreaker(integrationID string) {
+	for i := 0; i < 10; i++ {
+		ticket, _ := w.circuitBreaker.Allow(integrationID)
+		w.circuitBreaker.RecordFailure(integrationID, ticket, &emailerror.ClassifiedError{Type: emailerror.ErrorTypeProvider, Retryable: true})
+	}
+}
