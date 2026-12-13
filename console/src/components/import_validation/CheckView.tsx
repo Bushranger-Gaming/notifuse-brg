@@ -20,7 +20,7 @@ import { useReportDownload } from './useReportDownload'
 import { RejectsByReason } from './job/RejectsByReason'
 import { JobHolds, WaitingNotice } from './job/JobNotices'
 import { useJobAction, useJobStatus } from './job/jobHooks'
-import { jobControls, jobEstimate, jobFigures, microsoftHeld, onlyMicrosoftLeft, rejectLines } from './job/jobPage'
+import { jobControls, jobEstimate, jobFigures, rejectLines, timesLeaveOut } from './job/jobPage'
 import { isActive, jobProgressPercent, jobStatus, startedByName, type JobStatusKind } from './jobDisplay'
 import { formatDayAndClock } from './time'
 
@@ -229,8 +229,8 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
   // The notices of a daily limit and of a wait for the next try name their time themselves.
   const nextStart =
     status.kind === 'waiting' && status.reason !== 'daily_cap' && status.reason !== 'waiting_for_retry' ? expected.nextCheckAt : undefined
-  // While the Microsoft checks are stopped and other providers go on, the server's times cover those only.
-  const otherProvidersOnly = microsoftHeld(job, data?.validator) && !onlyMicrosoftLeft(job)
+  // While a Microsoft way is stopped and holds people back, the server's times leave those out.
+  const leaveOut = timesLeaveOut(job, data?.validator)
   const nextCheck = nextStart ? formatDayAndClock(nextStart, timezone) : ''
   const estimate = active && expected.finishAt ? formatDayAndClock(expected.finishAt, timezone) : ''
   const name = job.name
@@ -267,13 +267,25 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
       {nextStart ? (
         <span className="flex items-center gap-1.5" data-testid="check-next">
           <Clock aria-hidden size={14} strokeWidth={2} className="shrink-0 text-[#6b7280]" />
-          {otherProvidersOnly ? t`Next check for the other providers ${nextCheck}` : t`Next check ${nextCheck}`}
+          {leaveOut === 'microsoft'
+            ? t`Next check for the other providers ${nextCheck}`
+            : leaveOut === 'web'
+              ? t`Next check, not counting the Microsoft checks through the web page ${nextCheck}`
+              : leaveOut === 'mail'
+                ? t`Next check, not counting the checks at Microsoft's mail server ${nextCheck}`
+                : t`Next check ${nextCheck}`}
         </span>
       ) : null}
       {estimate ? (
         <span className="flex items-center gap-1.5" data-testid="check-estimate">
           <Clock aria-hidden size={14} strokeWidth={2} className="shrink-0 text-[#6b7280]" />
-          {otherProvidersOnly ? t`Estimated finish for the other providers ${estimate}` : t`Estimated finish ${estimate}`}
+          {leaveOut === 'microsoft'
+            ? t`Estimated finish for the other providers ${estimate}`
+            : leaveOut === 'web'
+              ? t`Estimated finish, not counting the Microsoft checks through the web page ${estimate}`
+              : leaveOut === 'mail'
+                ? t`Estimated finish, not counting the checks at Microsoft's mail server ${estimate}`
+                : t`Estimated finish ${estimate}`}
         </span>
       ) : null}
       {estimate && figures.retrying > 0 ? (
