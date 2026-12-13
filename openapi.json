@@ -9120,7 +9120,7 @@
     "/api/emailValidation.restartMicrosoftLane": {
       "post": {
         "summary": "Start the Microsoft lane again",
-        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). The lane stays stopped, also after a restart of the\nserver, until a workspace owner starts it again here: port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. A successful Test connection does not start it.\n",
+        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). A stopped lane rests and then goes on by itself:\n12 hours, 24 and then 48 when it stops again before 30 checks were made since the last rest, 12 again after those 30 or a start here\n(`resumes_at`, `rest_hours`; also after a restart of the server). A workspace owner can start it here before that. Port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. First and second checks count alike: the second one after a missing answer comes 12 hours later, is counted in its\nwindow and can stop the lane, so a Microsoft that stays silent stops the lane on second checks too, with the same rest; the people not asked yet keep their second\ncheck, moved behind the rest. `second_tries` also counts them. When the lane goes on (or an owner starts it) no second check comes before 2 hours have passed,\nwhoever left it earlier, and a second check is asked only when at least 5 first checks of the lane (second checks are no proof) got an answer in the last 2 hours\nor no first check is due. A pause of the group in the settings is\napart from all this: while it lasts the lane does not go on, it stays stopped with its time, and goes on in the pass after the pause ends and the rest is over.\nA successful Test connection does not start it.\n",
         "operationId": "restartEmailValidationMicrosoftLane",
         "tags": [
           "Email validation"
@@ -18217,6 +18217,27 @@
           "stopped": {
             "type": "boolean"
           },
+          "resumes_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the stopped lane goes on by itself; set while it is stopped. While Microsoft is paused in the settings the lane does not go on, also after this time"
+          },
+          "rest_hours": {
+            "type": "integer",
+            "description": "The length of this rest: 12, 24 or 48; set while it is stopped"
+          },
+          "second_tries": {
+            "type": "object",
+            "description": "People asked a second time after a check without an answer, and how many got one then; absent while there was none",
+            "properties": {
+              "asked": {
+                "type": "integer"
+              },
+              "answered": {
+                "type": "integer"
+              }
+            }
+          },
           "since": {
             "type": "string",
             "format": "date-time"
@@ -18254,7 +18275,8 @@
             "format": "date-time"
           },
           "restarted_by": {
-            "type": "string"
+            "type": "string",
+            "description": "The owner who started it, or \"automatic\" after its rest"
           },
           "restart_reason": {
             "type": "string"

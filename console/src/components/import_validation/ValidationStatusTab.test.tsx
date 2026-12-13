@@ -202,6 +202,17 @@ describe('ValidationStatusTab: block lists', () => {
 })
 
 describe('ValidationStatusTab: what holds the validator back', () => {
+  it('says when the stopped Microsoft checks go on by themselves, unless Microsoft is paused too', async () => {
+    const lane = { ...stoppedByOutlook(), resumes_at: '2026-12-13T22:40:00Z', rest_hours: 24 }
+    const first = renderStatus(status({ microsoft_lane: lane }))
+    expect(await screen.findByTestId('status-microsoft-stopped')).toHaveTextContent(
+      'The checks go on by themselves on Mon 14 Dec, 08:40 (Australia/Brisbane).'
+    )
+    first.unmount()
+    renderStatus(status({ microsoft_lane: lane, paused_groups: ['microsoft'] }))
+    expect(await screen.findByTestId('status-microsoft-stopped')).toHaveTextContent('Microsoft is also paused in the settings')
+  })
+
   it('tells the Microsoft checks stopped, with the window that stopped them and since when, in the workspace zone', async () => {
     renderStatus(status({ microsoft_lane: stoppedByOutlook() }))
 

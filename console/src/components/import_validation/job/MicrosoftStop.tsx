@@ -12,7 +12,7 @@ import { Notice } from '../Notice'
 import { formatDayAndClock } from '../time'
 import { jobQueryKeys } from './jobHooks'
 import { RESTART_REASON_MIN, reasonLength, restartedByName } from './jobPage'
-import { useLaneWhy } from './microsoftLane'
+import { useLaneResumes, useLaneWhy } from './microsoftLane'
 import { useIsWorkspaceOwner } from './useIsWorkspaceOwner'
 
 interface RestartPanelProps {
@@ -162,6 +162,8 @@ interface MicrosoftStopNoticeProps {
   waiting: number
   /** An import or a check: the words say which. */
   kind?: 'upload' | 'check'
+  /** An owner also paused Microsoft in the settings: that outlasts the rest of the stopped checks. */
+  pausedByHand?: boolean
   /** Everything left is Microsoft's: nothing else is checked while they are stopped. */
   onlyMicrosoft: boolean
   /**
@@ -178,7 +180,7 @@ interface MicrosoftStopNoticeProps {
 /**
  * The Microsoft checks stopped themselves because too many got no answer. Says since when and how
  * many, how many of this import wait, what goes on and that nobody is lost. The workspace owner gets
- * the button; everybody else reads that an owner can start them again.
+ * the button to start them before their rest is over.
  */
 export function MicrosoftStopNotice({
   workspaceId,
@@ -186,6 +188,7 @@ export function MicrosoftStopNotice({
   lane,
   waiting,
   kind = 'upload',
+  pausedByHand = false,
   onlyMicrosoft,
   otherProvidersGo = true,
   timezone,
@@ -197,6 +200,7 @@ export function MicrosoftStopNotice({
   const trigger = useRef<HTMLButtonElement>(null)
 
   const why = useLaneWhy()(lane, timezone)
+  const resumes = useLaneResumes()(lane, timezone, pausedByHand)
 
   const close = () => {
     setAsking(false)
@@ -249,8 +253,7 @@ export function MicrosoftStopNotice({
               : ''}
         </p>
         <p className="!m-0 mt-1">
-          {t`Nobody is lost or rejected because of this.`}{' '}
-          {t`The checks stay stopped until a workspace owner starts them again.`}
+          {t`Nobody is lost or rejected because of this.`} {resumes}
         </p>
       </Notice>
       {owner && asking ? (
@@ -274,13 +277,15 @@ interface RestartedLineProps {
   lineRef: RefObject<HTMLParagraphElement>
 }
 
-/** One quiet line after the owner started the Microsoft checks again: by whom, when and why. */
+/** One quiet line after the Microsoft checks started again: by themselves, or by whom, when and why. */
 export function MicrosoftRestartedLine({ lane, timezone, lineRef }: RestartedLineProps) {
   const { t } = useLingui()
   const by = restartedByName(lane.restarted_by)
   const when = lane.restarted_at ? formatDayAndClock(lane.restarted_at, timezone) : ''
   const reason = (lane.restart_reason ?? '').trim()
-  const said = by
+  const said = lane.restarted_by === 'automatic'
+    ? t`The Microsoft checks went on by themselves on ${when} (${timezone}).`
+    : by
     ? t`The Microsoft checks were started again by ${by} on ${when} (${timezone}).`
     : t`The Microsoft checks were started again on ${when} (${timezone}).`
   return (

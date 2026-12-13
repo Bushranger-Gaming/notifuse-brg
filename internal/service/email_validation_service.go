@@ -1217,6 +1217,13 @@ func laneStopOf(g domain.EmailValidationGate, settings *domain.EmailValidationSe
 	}
 	if g.WebStopped {
 		stop.StoppedBy = "window_" + g.WebStoppedWindow
+		stop.ResumesAt = g.WebRestUntil
+		if stop.RestHours = g.WebRestHours; stop.RestHours == 0 {
+			stop.RestHours = domain.EmailValidationLaneRestHours
+		}
+	}
+	if g.WebSecondAsked > 0 {
+		stop.SecondTries = &domain.EmailValidationLaneSecondTries{Asked: g.WebSecondAsked, Answered: g.WebSecondAnswered}
 	}
 	if g.WebStoppedOf > 0 {
 		stop.Text = fmt.Sprintf("%d of the last %d checks got no answer", g.WebStoppedSilent, g.WebStoppedOf)
@@ -1429,7 +1436,7 @@ func (s *EmailValidationService) CancelJob(ctx context.Context, workspaceID, job
 	return s.repo.CancelJob(ctx, workspaceID, jobID, s.now())
 }
 
-// RestartMicrosoftLane starts the Microsoft lane again after it stopped itself. Only a workspace
+// RestartMicrosoftLane starts the Microsoft lane before its rest is over. Only a workspace
 // owner may: an API key may not, whatever its permissions, and neither does a successful Test
 // connection. The reason (at least ten characters), who and when are kept on the stop's own
 // record, and only the lane's checks after this moment count.
