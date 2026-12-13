@@ -14,6 +14,7 @@ import (
 
 	"github.com/Notifuse/notifuse/config"
 	"github.com/Notifuse/notifuse/internal/app"
+	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/reacher"
 	"github.com/Notifuse/notifuse/tests/testutil"
 	"github.com/stretchr/testify/assert"
@@ -142,6 +143,42 @@ func TestEmailValidationIntegration_CRUDAndSecretEncryption(t *testing.T) {
 		status, _ := e.call("/api/emailValidation.testConnection", map[string]interface{}{"integration_id": "does-not-exist"})
 		assert.GreaterOrEqual(t, status, 400)
 	})
+}
+
+// A save that names `others` while the stored `special_answer_exists` is off is refused only
+// after the keeping has filled the unnamed switch in from what is stored: the refusal must reach
+// the person as a 400 with its sentence (not the 500 a plain error from the later Validate
+// became), and the stored settings are untouched.
+func TestEmailValidationIntegration_OthersAloneAgainstAStoredSpecialAnswerOffIsA400(t *testing.T) {
+	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface { return app.NewApp(cfg) })
+
+	status, created := e.call("/api/workspaces.createIntegration", map[string]interface{}{
+		"name": "Email validation", "type": "email_validation",
+		"email_validation_settings": emailValidationSettingsBody("https://validator-api.example.test",
+			map[string]interface{}{"microsoft_mail_server": map[string]interface{}{
+				"hotmail": true, "others": false, "special_answer_exists": false,
+			}}),
+	})
+	require.Equal(t, http.StatusCreated, status, "%v", created)
+	integrationID, _ := created["integration_id"].(string)
+	require.NotEmpty(t, integrationID)
+
+	status, body := e.call("/api/workspaces.updateIntegration", map[string]interface{}{
+		"integration_id": integrationID,
+		"name":           "Email validation",
+		"email_validation_settings": emailValidationSettingsBody("https://validator-api.example.test",
+			map[string]interface{}{"microsoft_mail_server": map[string]interface{}{"others": true}}),
+	})
+	require.Equal(t, http.StatusBadRequest, status, "%v", body)
+	assert.Equal(t, domain.EmailValidationOthersNeedSpecialMessage, body["error"])
+
+	ws, err := e.suite.ServerManager.GetApp().GetWorkspaceRepository().GetByID(context.Background(), e.ws.ID)
+	require.NoError(t, err)
+	got := ws.GetIntegrationByID(integrationID)
+	require.NotNil(t, got)
+	require.NotNil(t, got.EmailValidationSettings.MicrosoftMailServer)
+	assert.False(t, got.EmailValidationSettings.MicrosoftMailServer.Others, "nothing was written")
+	assert.False(t, got.EmailValidationSettings.MicrosoftMailServer.SpecialAnswerExists)
 }
 
 // Test connection against the stock Reacher of the test bed, with the address pointed at a
