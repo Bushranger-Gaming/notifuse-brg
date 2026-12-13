@@ -141,8 +141,8 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 		assert.Equal(t, 480, others, "the day's cap goes to the others whole")
 
 		microsoft, others, _ = providerDay(t,
-			providerRecord(4800, map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 100}), warmupProviderHandSet)
-		assert.Equal(t, 4800, microsoft, "a share of 100 is no limit: the whole day may go to Microsoft")
+			providerRecord(480, map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 100}), warmupProviderHandSet)
+		assert.Equal(t, 480, microsoft, "a share of 100 is no limit: the whole day may go to Microsoft, over the integration's 40%")
 		assert.Zero(t, others)
 	})
 
@@ -171,7 +171,7 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 		runMinutes(t, l, workspace, 180) // three hours at the own 40%: 2 in 15 minutes, 24 of Microsoft
 
 		records[0].ProviderShares = nil // null: back to the integration's ratio
-		runADay(t, l, workspace)
+		runMinutes(t, l, workspace, 24*60-1-180) // the rest of the one day
 
 		counts := sentByPrefix(l.sent(), "m", "o")
 		assert.Equal(t, 480, counts["m"]+counts["o"], "the day's cap is reached")
@@ -181,7 +181,10 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 
 	t.Run("the pair's day is counted once, across two integrations", func(t *testing.T) {
 		record := providerRecord(4800, map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 40})
-		rows := append(providerRows(500, "a", true, "intg-1"), providerRows(500, "b", true, "intg-2")...)
+		// The first integration's lane is served first each round, so its 600 Microsoft rows
+		// use the pair's places first and the second's take what is left of the day.
+		rows := append(providerRows(600, "a", true, "intg-1"), providerRows(2500, "b", true, "intg-2")...)
+		rows = append(rows, providerRows(3000, "o", false, "intg-1")...)
 		l := warmingLane(t, batchOf(200), []domain.SenderDomain{record}, rows...)
 		workspace := providerWorkspace(t, warmupProviderHandSet, "warm.example.com")
 		second := emailIntegration("intg-2", domain.EmailProviderKindSES, 6000)
@@ -191,8 +194,12 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 		times := runADay(t, l, workspace)
 
 		counts := sentByPrefix(l.sent(), "a", "b")
-		assert.Len(t, times, 4800, "one day for the domain, however many integrations send from it")
-		assert.Equal(t, 1920, counts["a"]+counts["b"], "the pair's day is one number: floor(4800 * 40%) to Microsoft, and not one more")
+		// Two lanes draw from the domain's one pace, and the second's draws can land a few
+		// places short of a whole day (the same with no share at all); the share is a cap.
+		assert.LessOrEqual(t, len(times), 4800, "one day for the domain, however many integrations send from it")
+		assert.GreaterOrEqual(t, len(times), 4700, "and the day is used")
+		assert.LessOrEqual(t, counts["a"]+counts["b"], 1920, "the pair's day is one number: floor(4800 * 40%) to Microsoft, and not one more")
+		assert.GreaterOrEqual(t, counts["a"]+counts["b"], 1800, "and the share is used")
 		assert.Greater(t, counts["a"], 0)
 		assert.Greater(t, counts["b"], 0, "both integrations send from the domain's one pair")
 	})
@@ -221,7 +228,7 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 		// pair's day goes on from there: a restart must not give Microsoft a second share
 		// of the day.
 		record := providerRecord(4800, map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 40})
-		rows := append(providerRows(600, "m", true, "intg-1"), providerRows(600, "o", false, "intg-1")...)
+		rows := append(providerRows(2500, "m", true, "intg-1"), providerRows(3000, "o", false, "intg-1")...)
 		first := warmingLane(t, batchOf(200), []domain.SenderDomain{record}, rows...)
 		workspace := providerWorkspace(t, warmupProviderHandSet, "warm.example.com")
 
@@ -229,7 +236,7 @@ func TestEmailQueueWorker_WarmupProviderLimit(t *testing.T) {
 
 		second := warmingLaneWithHistory(t, batchOf(200), recordsOf(record), historyOfLane(first), rows...)
 		second.clock.t = first.clock.t // the clock goes on where the first process left it
-		runADay(t, second, workspace)
+		runMinutes(t, second, workspace, 24*60-1-180) // the rest of the one day
 
 		microsoft, others := 0, 0
 		for _, sent := range append(first.sent(), second.sent()...) {

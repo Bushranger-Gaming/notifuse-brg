@@ -706,6 +706,15 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 	return times, rows.Err()
 }
 
+// SendCountsSince returns how many messages each of the domains given sent from the given moment
+// on: SendTimesSince's reading (the queue's messages, by the domain of the From address their
+// channel options carry, across every integration) as one COUNT for each domain instead of one row
+// for each message, which is all the pool pick asks. A domain that sent nothing is absent from the
+// answer. The sent_at index carries the range, and the database counts what it filters, so what
+// comes back is as many numbers as there are domains asked about, never as many rows as the caps
+// let through in a day. The OFFSET 0 keeps the From domain, a regular expression over the stored
+// address, to one evaluation per message of the window: without it the planner folds the inner
+// select into the outer one and evaluates the expression again for the filter and the grouping.
 func (r *SenderDomainRepository) SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error) {
 	counts := make(map[string]int, len(domains))
 	if len(domains) == 0 {

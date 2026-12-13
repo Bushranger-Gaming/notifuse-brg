@@ -146,7 +146,7 @@ func TestSenderDomainReadsOfMessageHistoryAgreeOnTheDomainOfAQuotedAddress(t *te
 
 	times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"quoted.example.com"}, now.Add(-24*time.Hour))
 	require.NoError(t, err)
-	assert.Len(t, times["quoted.example.com"], 2, "the restart counts what the page counts, and what the worker charged")
+	assert.Len(t, times["quoted.example.com"][domain.DestinationGroupOther], 2, "the restart counts what the page counts, and what the worker charged")
 }
 
 // What the day's seed counts after a restart: the places the throttle held, which are the

@@ -578,7 +578,7 @@ func pairsExclusion(pairs []domain.FullProviderPair, filter string, args []inter
 // domain, destination group) pair whose provider share of a warming domain's day is
 // spent, leave their rows out the same way, as pairs.
 func (r *EmailQueueRepository) FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []domain.DestinationGroup, excludedSenderDomains []string, fullPairs []domain.FullProviderPair, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
-	if night.Empty() || len(fullPairs) == 0 {
+	if night.Empty() && len(fullPairs) == 0 {
 		return r.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspaceID, integrationID, limit, excludedGroups, excludedSenderDomains)
 	}
 	filter, args := excludedFilter(excludedGroups, excludedSenderDomains)

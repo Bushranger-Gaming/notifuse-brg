@@ -458,15 +458,16 @@ func TestSenderDomainRepository_SendTimesSince(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectQuery(`(?s)FROM message_history\s+WHERE sent_at >= \$1.+= ANY\(\$2\)\s+ORDER BY sent_at`).
 			WithArgs(since, pq.Array([]string{"a.example.com", "b.example.com"})).
-			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "sent_at"}).
-				AddRow("a.example.com", first).AddRow("b.example.com", first).AddRow("a.example.com", second))
+			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "contact_email", "sent_at"}).
+				AddRow("a.example.com", "x@outlook.com", first).AddRow("b.example.com", "y@example.org", first).
+				AddRow("a.example.com", "z@outlook.com", second))
 
 		times, err := repo.SendTimesSince(ctx, "ws-1", []string{"a.example.com", "b.example.com"}, since)
 
 		require.NoError(t, err)
-		assert.Equal(t, map[string][]time.Time{
-			"a.example.com": {first, second},
-			"b.example.com": {first},
+		assert.Equal(t, map[string]map[domain.DestinationGroup][]time.Time{
+			"a.example.com": {domain.DestinationGroupMicrosoft: {first, second}},
+			"b.example.com": {domain.DestinationGroupOther: {first}},
 		}, times)
 	})
 
@@ -477,7 +478,7 @@ func TestSenderDomainRepository_SendTimesSince(t *testing.T) {
 		mock.ExpectQuery(`(?s)AND \(broadcast_id IS NOT NULL OR automation_id IS NOT NULL\)\s+AND `+
 			regexp.QuoteMeta(senderDomainOfSQL("channel_options->>'from_address'"))+` = ANY\(\$2\)`).
 			WithArgs(since, pq.Array([]string{"a.example.com"})).
-			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "sent_at"}))
+			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "contact_email", "sent_at"}))
 
 		_, err := repo.SendTimesSince(ctx, "ws-1", []string{" A.Example.com "}, since)
 
