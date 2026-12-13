@@ -167,7 +167,7 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 //
 // Nobody is rejected on one refusal: a spell of refusals shorter than five checks can't be seen (it never makes five in a
 // row), so the FIRST time a good answer confirms a row it is not rejected but becomes a second check, due
-// EmailValidationMailAskAgainAfter later, with its tries kept and the fact remembered on the row (ms_invalid_once).
+// the setting ask_again_hours (12 hours without one) later, with its tries kept and the fact remembered on the row (ms_invalid_once).
 // What the second check says is decided by probeRow: "invalid" again is the second round of the wait (mailInvalid:
 // ms_invalid_waiting_again), anything else decides the row on that answer and the memory is gone. The SECOND time a good
 // answer confirms it (ms_invalid_confirmed_again) it is rejected, through the whole trust guard as any "invalid" is - rejected
@@ -185,7 +185,7 @@ func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID
 	at := w.now()
 	group := domain.EmailValidationGroupMicrosoft
 	if row.ReasonCode != domain.EmailValidationReasonMSInvalidConfirmedAgain {
-		retryAt := at.Add(domain.EmailValidationMailAskAgainAfter)
+		retryAt := at.Add(vc.settings.MailAskAgainAfter())
 		return domain.EmailValidationDecision{
 			State: domain.EmailValidationRowRetry, Attempts: row.Attempts, Doubts: row.Doubts, RetryAt: &retryAt,
 			ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail, ReasonCode: domain.EmailValidationReasonMSInvalidOnce,

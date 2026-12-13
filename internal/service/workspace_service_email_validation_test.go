@@ -386,6 +386,7 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationNumbersOfTheChecks(t *
 			"microsoft_mail_server.first_rest_hours":   mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.FirstRestHours = 49 }),
 			"microsoft_mail_server.longest_rest_hours": mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.FirstRestHours, m.LongestRestHours = 24, 12 }),
 			"microsoft_mail_server.second_try_hours":   mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.SecondTryHours = -1 }),
+			"microsoft_mail_server.ask_again_hours":    mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours = 49 }),
 			"microsoft_mail_server.refusals_in_a_row":  mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.RefusalsInARow = 2 }),
 			"microsoft_mail_server.control_every":      mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.ControlEvery = 201 }),
 			"microsoft_mail_server.unconfirmed":        mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.Unconfirmed = "reject" }),
@@ -398,9 +399,10 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationNumbersOfTheChecks(t *
 	})
 	t.Run("what is set is stored", func(t *testing.T) {
 		got, err := save(t, &domain.EmailValidationSettings{}, &domain.EmailValidationSettings{MailLanePerMinute: 2, MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{
-			Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: domain.EmailValidationUnconfirmedAddUnchecked}})
+			Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, AskAgainHours: 5, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: domain.EmailValidationUnconfirmedAddUnchecked}})
 		require.NoError(t, err)
 		assert.Equal(t, 2, got.MailLanePerMinute)
+		assert.Equal(t, 5*time.Hour, got.MailAskAgainAfter())
 		assert.Equal(t, domain.EmailValidationLaneRests{FirstHours: 2, LongestHours: 6, SecondTryHours: 3}, got.MailRestsOf())
 		assert.Equal(t, 4, got.MailRefusalsInARowOf())
 		assert.Equal(t, 10, got.MailControlEveryOf())
@@ -409,7 +411,7 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationNumbersOfTheChecks(t *
 	t.Run("a save that leaves them out keeps the stored ones, whole object or numbers only", func(t *testing.T) {
 		stored := func() *domain.EmailValidationSettings {
 			return &domain.EmailValidationSettings{MailLanePerMinute: 3, MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{
-				Hotmail: true, ChecksPerMinute: 2, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: domain.EmailValidationUnconfirmedAddUnchecked}}
+				Hotmail: true, ChecksPerMinute: 2, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, AskAgainHours: 5, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: domain.EmailValidationUnconfirmedAddUnchecked}}
 		}
 		got, err := save(t, stored(), &domain.EmailValidationSettings{DailyCap: 10})
 		require.NoError(t, err)

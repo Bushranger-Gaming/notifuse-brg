@@ -18487,6 +18487,13 @@
                 "default": 12,
                 "description": "How long a person whose first check got no answer waits for the second, in hours; 0 or missing is 12 (the integration's `unknown_retry_minutes` still counts when it is longer)"
               },
+              "ask_again_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 48,
+                "default": 12,
+                "description": "How long after a confirmed first refusal of Microsoft's mail server a person is asked once more, in hours; 0 or missing is 12. A change acts on the next confirmation: the people who already wait keep their time"
+              },
               "refusals_in_a_row": {
                 "type": "integer",
                 "minimum": 3,

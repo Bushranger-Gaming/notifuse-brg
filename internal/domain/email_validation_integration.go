@@ -238,6 +238,10 @@ const (
 	EmailValidationDefaultMailSecondTryHours = int(EmailValidationLaneRetryWait / time.Hour)
 	EmailValidationMinMailSecondTryHours     = 1
 	EmailValidationMaxMailSecondTryHours     = 48
+	// ask_again_hours: how long after a confirmed first refusal a person is asked once more.
+	EmailValidationDefaultMailAskAgainHours = int(EmailValidationMailAskAgainAfter / time.Hour)
+	EmailValidationMinMailAskAgainHours     = 1
+	EmailValidationMaxMailAskAgainHours     = 48
 	// refusals_in_a_row: this many "invalid" answers in a row without a good answer between them rest the lane; the
 	// proof by a mailbox that passed before comes one before.
 	EmailValidationDefaultMailRefusalsInARow = EmailValidationMailInvalidInARow
@@ -285,6 +289,10 @@ type EmailValidationMicrosoftMailServer struct {
 	// SecondTryHours is how long a person whose first check got no answer waits for the second, 1 to 48; 0 or
 	// missing is 12.
 	SecondTryHours int `json:"second_try_hours,omitempty"`
+	// AskAgainHours is how long after a confirmed first refusal of Microsoft's mail server a person is asked once more
+	// (the second check nobody is rejected without), 1 to 48; 0 or missing is 12. A change acts on the next confirmation:
+	// the people who wait already keep their time.
+	AskAgainHours int `json:"ask_again_hours,omitempty"`
 	// RefusalsInARow is how many "invalid" answers in a row, without a good answer between them, count for nobody and
 	// rest the lane, 3 to 20; 0 or missing is 6. The mailbox that passed before is asked one before.
 	RefusalsInARow int `json:"refusals_in_a_row,omitempty"`
@@ -334,6 +342,15 @@ func (m *EmailValidationMicrosoftMailServer) SecondTryHoursOf() int {
 		return EmailValidationDefaultMailSecondTryHours
 	}
 	return m.SecondTryHours
+}
+
+// AskAgainHoursOf is the wait before a person refused once is asked again, in force: 1 to 48 as set, else 12. A value out
+// of range that is stored anyway reads as the default.
+func (m *EmailValidationMicrosoftMailServer) AskAgainHoursOf() int {
+	if m == nil || m.AskAgainHours < EmailValidationMinMailAskAgainHours || m.AskAgainHours > EmailValidationMaxMailAskAgainHours {
+		return EmailValidationDefaultMailAskAgainHours
+	}
+	return m.AskAgainHours
 }
 
 // RefusalsInARowOf is how many refusals in a row rest the lane, in force: 3 to 20 as set, else 6.
@@ -393,6 +410,10 @@ func (m *EmailValidationMicrosoftMailServer) validate() error {
 	if m.SecondTryHours != 0 && (m.SecondTryHours < EmailValidationMinMailSecondTryHours || m.SecondTryHours > EmailValidationMaxMailSecondTryHours) {
 		return fmt.Errorf("microsoft_mail_server.second_try_hours must be between %d and %d, or 0 for the default (%d)",
 			EmailValidationMinMailSecondTryHours, EmailValidationMaxMailSecondTryHours, EmailValidationDefaultMailSecondTryHours)
+	}
+	if m.AskAgainHours != 0 && (m.AskAgainHours < EmailValidationMinMailAskAgainHours || m.AskAgainHours > EmailValidationMaxMailAskAgainHours) {
+		return fmt.Errorf("microsoft_mail_server.ask_again_hours must be between %d and %d, or 0 for the default (%d)",
+			EmailValidationMinMailAskAgainHours, EmailValidationMaxMailAskAgainHours, EmailValidationDefaultMailAskAgainHours)
 	}
 	if m.RefusalsInARow != 0 && (m.RefusalsInARow < EmailValidationMinMailRefusalsInARow || m.RefusalsInARow > EmailValidationMaxMailRefusalsInARow) {
 		return fmt.Errorf("microsoft_mail_server.refusals_in_a_row must be between %d and %d, or 0 for the default (%d)",
@@ -483,6 +504,14 @@ func (s *EmailValidationSettings) MailControlEveryOf() int {
 		return EmailValidationDefaultMailControlEvery
 	}
 	return s.MicrosoftMailServer.ControlEveryOf()
+}
+
+// MailAskAgainAfter is how long after a confirmed first refusal a person is asked once more, in force (ask_again_hours).
+func (s *EmailValidationSettings) MailAskAgainAfter() time.Duration {
+	if s == nil {
+		return EmailValidationMailAskAgainAfter
+	}
+	return time.Duration(s.MicrosoftMailServer.AskAgainHoursOf()) * time.Hour
 }
 
 // MailUnconfirmedOf is what becomes of a person the mail server refused twice while nothing confirmed that it still
@@ -848,6 +877,9 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		}
 		if now.SecondTryHours == 0 {
 			now.SecondTryHours = kept.SecondTryHours
+		}
+		if now.AskAgainHours == 0 {
+			now.AskAgainHours = kept.AskAgainHours
 		}
 		if now.RefusalsInARow == 0 {
 			now.RefusalsInARow = kept.RefusalsInARow

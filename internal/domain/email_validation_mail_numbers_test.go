@@ -111,6 +111,7 @@ func TestMailNumbers_MissingZeroAndOutOfRangeReadAsTheDefault(t *testing.T) {
 		{"first_rest_hours", (*EmailValidationMicrosoftMailServer).FirstRestHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.FirstRestHours = n }, 12, 1, 48, []int{1, 2, 12, 47, 48}, 49},
 		{"longest_rest_hours", (*EmailValidationMicrosoftMailServer).LongestRestHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.LongestRestHours = n }, 48, 12, 168, []int{12, 13, 48, 100, 168}, 169},
 		{"second_try_hours", (*EmailValidationMicrosoftMailServer).SecondTryHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.SecondTryHours = n }, 12, 1, 48, []int{1, 2, 12, 47, 48}, 49},
+		{"ask_again_hours", (*EmailValidationMicrosoftMailServer).AskAgainHoursOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.AskAgainHours = n }, 12, 1, 48, []int{1, 2, 12, 47, 48}, 49},
 		{"refusals_in_a_row", (*EmailValidationMicrosoftMailServer).RefusalsInARowOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.RefusalsInARow = n }, 6, 3, 20, []int{3, 4, 6, 19, 20}, 21},
 		{"control_every", (*EmailValidationMicrosoftMailServer).ControlEveryOf, func(m *EmailValidationMicrosoftMailServer, n int) { m.ControlEvery = n }, 50, 10, 200, []int{10, 11, 50, 199, 200}, 201},
 	} {
@@ -141,6 +142,8 @@ func TestMailNumbers_MissingZeroAndOutOfRangeReadAsTheDefault(t *testing.T) {
 	assert.Equal(t, 12, EmailValidationDefaultMailFirstRestHours)
 	assert.Equal(t, 48, EmailValidationDefaultMailLongestRestHours)
 	assert.Equal(t, 12, EmailValidationDefaultMailSecondTryHours)
+	assert.Equal(t, 12, EmailValidationDefaultMailAskAgainHours)
+	assert.Equal(t, EmailValidationMailAskAgainAfter, 12*time.Hour)
 	assert.Equal(t, 6, EmailValidationDefaultMailRefusalsInARow)
 	assert.Equal(t, 50, EmailValidationDefaultMailControlEvery)
 }
@@ -157,6 +160,7 @@ func TestMailNumbers_ASaveRefusesWhatIsOutOfRangeAndNamesTheField(t *testing.T) 
 		{"first_rest_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.FirstRestHours = n }, []int{-1, 49, 100}, []int{0, 1, 2, 48}},
 		{"longest_rest_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.LongestRestHours = n }, []int{-1, 11, 169, 1000}, []int{0, 12, 48, 168}},
 		{"second_try_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.SecondTryHours = n }, []int{-1, 49, 100}, []int{0, 1, 12, 48}},
+		{"ask_again_hours", func(m *EmailValidationMicrosoftMailServer, n int) { m.AskAgainHours = n }, []int{-1, 49, 100}, []int{0, 1, 12, 48}},
 		{"refusals_in_a_row", func(m *EmailValidationMicrosoftMailServer, n int) { m.RefusalsInARow = n }, []int{-1, 1, 2, 21, 100}, []int{0, 3, 6, 20}},
 		{"control_every", func(m *EmailValidationMicrosoftMailServer, n int) { m.ControlEvery = n }, []int{-1, 1, 9, 201, 1000}, []int{0, 10, 50, 200}},
 	} {
@@ -296,14 +300,15 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	assert.Equal(t, 12, m.FirstRestHoursOf())
 	assert.Equal(t, 48, m.LongestRestHoursOf())
 	assert.Equal(t, 12, m.SecondTryHoursOf())
+	assert.Equal(t, 12, m.AskAgainHoursOf())
 	assert.Equal(t, 6, m.RefusalsInARowOf())
 	assert.Equal(t, 50, m.ControlEveryOf())
 	assert.Equal(t, "leave_out", m.UnconfirmedOf())
 
-	set := `{"hotmail":true,"first_rest_hours":2,"longest_rest_hours":6,"second_try_hours":3,"refusals_in_a_row":4,"control_every":10,"unconfirmed":"add_unchecked","checks_per_minute":2}`
+	set := `{"hotmail":true,"first_rest_hours":2,"longest_rest_hours":6,"second_try_hours":3,"ask_again_hours":5,"refusals_in_a_row":4,"control_every":10,"unconfirmed":"add_unchecked","checks_per_minute":2}`
 	var got EmailValidationMicrosoftMailServer
 	require.NoError(t, json.Unmarshal([]byte(set), &got))
-	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: "add_unchecked", ChecksPerMinute: 2}, got)
+	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, AskAgainHours: 5, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: "add_unchecked", ChecksPerMinute: 2}, got)
 	again, err := json.Marshal(got)
 	require.NoError(t, err)
 	var a, b map[string]any
@@ -325,6 +330,7 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	assert.Equal(t, 3, save.MicrosoftMailServer.FirstRestHours, "named: what is saved")
 	assert.Equal(t, 6, save.MicrosoftMailServer.LongestRestHours)
 	assert.Equal(t, 3, save.MicrosoftMailServer.SecondTryHours)
+	assert.Equal(t, 5, save.MicrosoftMailServer.AskAgainHours)
 	assert.Equal(t, 4, save.MicrosoftMailServer.RefusalsInARow)
 	assert.Equal(t, 10, save.MicrosoftMailServer.ControlEvery)
 	assert.Equal(t, "add_unchecked", save.MicrosoftMailServer.Unconfirmed)

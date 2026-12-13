@@ -257,7 +257,7 @@ const (
 	EmailValidationReasonMSInvalidConfirmed = "ms_invalid_confirmed"
 	// EmailValidationReasonMSInvalidOnce marks a row of the mail-server lane whose "invalid" answer was confirmed ONCE:
 	// a spell of refusals shorter than five checks can't be seen, so nobody is rejected on one refusal. The row is a
-	// second check (state retry) due EmailValidationMailAskAgainAfter later, with its tries kept, and the fact that it
+	// second check (state retry) due ask_again_hours later (EmailValidationMailAskAgainAfter, 12 hours, without the setting), with its tries kept, and the fact that it
 	// was refused once is this code. EmailValidationReasonMSInvalidWaitingAgain and ...ConfirmedAgain are the
 	// waiting and the confirmed marker of that second round: a row with them is the second time "invalid" (and the
 	// confirmed one is the only one that is rejected). A first refusal that was confirmed stays true whatever happens
@@ -1751,8 +1751,8 @@ const (
 	// count for nobody: Microsoft's server may be refusing us, and a refusal of OUR server comes back exactly
 	// like a dead mailbox.
 	EmailValidationMailInvalidInARow = 6
-	// EmailValidationMailAskAgainAfter is how long after a first confirmation of an "invalid" answer the person is asked once
-	// more (the second check that nobody is rejected without). Our choice, agreed with the day-1 script (one rule, one
+	// EmailValidationMailAskAgainAfter is the default of the setting ask_again_hours: how long after a first confirmation of an
+	// "invalid" answer the person is asked once more (the second check that nobody is rejected without). Our choice, agreed with the day-1 script (one rule, one
 	// number): nobody has seen how long a spell of refusals lasts; our lanes rest 12 hours for the same reason; a person
 	// who waits half a day costs nothing, a real person rejected does.
 	EmailValidationMailAskAgainAfter = 12 * time.Hour

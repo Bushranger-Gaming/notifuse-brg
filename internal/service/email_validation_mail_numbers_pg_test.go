@@ -604,6 +604,62 @@ func TestMailControl_TheProofAtTheEndOfAnImportAsksTheControlFirstWhenItIsStaleB
 	}
 }
 
+// ask_again_hours: a person whose first refusal was confirmed is asked once more that long after (default 12). A change acts on
+// the next confirmation: the people who already wait keep their time.
+func TestMailAskAgain_TheSecondAskComesAfterTheHoursThatAreSet(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		set   int
+		hours int
+	}{{"nothing set", 0, 12}, {"2", 2, 2}, {"1", 1, 1}, {"30", 30, 30}, {"stored 100 reads as 12", 100, 12}, {"stored -1 reads as 12", -1, 12}} {
+		t.Run(c.name, func(t *testing.T) {
+			b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours = c.set })
+			dead, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 6)
+			res := b.upload("dead", append(append([]string{}, dead...), good...)...)
+			b.run(400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
+			b.run(2, 20*time.Second, nil)
+			for _, email := range dead {
+				d := b.detail(res.JobID, email)
+				require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, d.Reason, "%s\n%s", email, b.log.text())
+				require.NotNil(t, d.RetryAt, email)
+				assert.WithinDuration(t, b.clock.Now().Add(time.Duration(c.hours)*time.Hour), *d.RetryAt, 10*time.Minute, "asked again after %d hours: %s", c.hours, email)
+			}
+		})
+	}
+}
+
+func TestMailAskAgain_AChangeActsOnTheNextConfirmationAndThoseWhoWaitKeepTheirTime(t *testing.T) {
+	b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.AskAgainHours = 3 })
+	first, good := refusedFile(1, 2), mailFile("mmsafe", "hotmail.com", 1, 6)
+	res := b.upload("first", append(append([]string{}, first...), good...)...)
+	b.run(400, 20*time.Second, func() bool { return b.probe.askedFor(good[0]) >= 1 })
+	b.run(2, 20*time.Second, nil)
+	var kept [2]time.Time
+	for i, email := range first {
+		d := b.detail(res.JobID, email)
+		require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, d.Reason, "%s\n%s", email, b.log.text())
+		require.NotNil(t, d.RetryAt)
+		kept[i] = *d.RetryAt
+		assert.WithinDuration(t, b.clock.Now().Add(3*time.Hour), *d.RetryAt, 10*time.Minute)
+	}
+
+	b.mailSettings().MicrosoftMailServer.AskAgainHours = 30
+	b.run(5, 20*time.Second, nil)
+	for i, email := range first {
+		assert.True(t, kept[i].Equal(*b.detail(res.JobID, email).RetryAt), "the people who already wait keep their time: %s", email)
+	}
+
+	second := refusedFile(11, 2)
+	res2 := b.upload("second", append(append([]string{}, second...), mailFile("mmsafe", "hotmail.com", 11, 6)...)...)
+	b.run(400, 20*time.Second, func() bool { return b.probe.askedFor(mailFile("mmsafe", "hotmail.com", 11, 1)[0]) >= 1 })
+	b.run(2, 20*time.Second, nil)
+	for _, email := range second {
+		d := b.detail(res2.JobID, email)
+		require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, d.Reason, "%s\n%s", email, b.log.text())
+		assert.WithinDuration(t, b.clock.Now().Add(30*time.Hour), *d.RetryAt, 10*time.Minute, "the next confirmation takes the new number: %s", email)
+	}
+}
+
 // The control at hotmail.com is fresh for control_every checks too (10 here, not 50), and the lane that two made-up addresses
 // there stopped rests first_rest_hours (2 here, not 12): every stop takes the rests in force, the control at hotmail.com included.
 func TestHotmailControl_FollowsControlEveryAndTheRestsOfTheSettings(t *testing.T) {
