@@ -114,20 +114,15 @@ func TestMailAskAgain_TheSecondAskComesAfter12Hours(t *testing.T) {
 	}
 }
 
-// 2. A first refusal that WAS confirmed is true whatever happens afterwards: a stop (by silence, by a refusal text), a pause and
-// a start by hand between the first confirmation and the second ask do not forget it. After each the row is asked again, and
-// one more refusal (and its confirmation) rejects it: asked twice in all, never a third time.
+// 2. A first refusal that WAS confirmed is true through a stop by silence (and any stop that is no sign of a spell of refusals), a
+// pause and a start by hand between the first confirmation and the second ask: they do not forget it. After each the row is asked
+// again, and one more refusal (and its confirmation) rejects it: asked twice in all, never a third time. A stop that proves a spell
+// of refusals takes it back while the second check is not due yet: see email_validation_mailserver_spell_pg_test.go.
 func TestMailAskAgain_AFirstConfirmedRefusalSurvivesWhateverHappensBeforeTheSecondAsk(t *testing.T) {
 	events := map[string]func(b *evBed, jobID string){
 		"a stop by silence": func(b *evBed, jobID string) {
 			b.upload("silent", msSilent(1, 6)...)
 			b.untilMailStopped()
-		},
-		"a stop by a refusal text": func(b *evBed, jobID string) {
-			b.say("transient: 550 5.7.1 Service unavailable, client host blocked")
-			b.upload("blocked", "mmerr1@hotmail.com")
-			b.untilMailStopped()
-			require.Equal(b.t, domain.EmailValidationMailStopRefused, b.laneGate().Mail.StopReason)
 		},
 		"a pause": func(b *evBed, jobID string) {
 			// Somebody else is refused and waits (so the lane has something to forget), then Microsoft is paused.
@@ -140,7 +135,7 @@ func TestMailAskAgain_AFirstConfirmedRefusalSurvivesWhateverHappensBeforeTheSeco
 			assert.Zero(b.t, b.laneGate().MailInvalidStreak, "the pause was seen by the lane")
 		},
 		"a start by hand": func(b *evBed, jobID string) {
-			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopHotmailAccepts, b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 			require.True(b.t, stop.Stopped)
 			b.requireStillOnce(jobID, refusedFile(1, 2), "a stop")
@@ -159,28 +154,16 @@ func TestMailAskAgain_AFirstConfirmedRefusalSurvivesWhateverHappensBeforeTheSeco
 	}
 }
 
-// The end of a rest (the lane started by itself) and a stop by six refusals in a row do not forget it either.
-func TestMailAskAgain_TheEndOfARestAndSixRefusalsInARowKeepTheFirstRefusalToo(t *testing.T) {
-	t.Run("the end of a rest", func(t *testing.T) {
-		b, jobID, dead := onceBed(t)
-		stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
-		require.NoError(t, err)
-		b.clock.t = stop.RestUntil.Add(time.Minute)
-		b.runRestarting(jobID, 2, 0, nil)
-		require.False(t, b.laneGate().Mail.Stopped, "it started by itself")
-		b.requireStillOnce(jobID, dead, "the end of a rest")
-		b.secondRefusalThenReject(jobID, dead, 2)
-	})
-	t.Run("six refusals in a row", func(t *testing.T) {
-		b, jobID, dead := onceBed(t)
-		b.upload("six", refusedFile(11, 6)...)
-		b.run(400, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
-		require.True(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
-		require.Equal(t, domain.EmailValidationMailStopRefusals, b.laneGate().Mail.StopReason)
-		b.cancelOthers(jobID)
-		b.requireStillOnce(jobID, dead, "six refusals in a row")
-		b.secondRefusalThenReject(jobID, dead, 2)
-	})
+// The end of a rest (the lane started by itself) does not forget it either.
+func TestMailAskAgain_TheEndOfARestKeepsTheFirstRefusalToo(t *testing.T) {
+	b, jobID, dead := onceBed(t)
+	stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopHotmailAccepts, b.mailSettings().MailRestsOf())
+	require.NoError(t, err)
+	b.clock.t = stop.RestUntil.Add(time.Minute)
+	b.runRestarting(jobID, 2, 0, nil)
+	require.False(t, b.laneGate().Mail.Stopped, "it started by itself")
+	b.requireStillOnce(jobID, dead, "the end of a rest")
+	b.secondRefusalThenReject(jobID, dead, 2)
 }
 
 // A stop by six refusals in a row while the SECOND refusals wait: they are not confirmed, they end with the rest as a wait of
@@ -192,7 +175,7 @@ func TestMailAskAgain_TheEndOfARestAfterRefusalsInARowKeepsTheMemoryOfTheSecondR
 		return b.detail(jobID, dead[0]).Reason == domain.EmailValidationReasonMSInvalidWaitingAgain && b.detail(jobID, dead[1]).Reason == domain.EmailValidationReasonMSInvalidWaitingAgain
 	})
 	require.Equal(t, domain.EmailValidationReasonMSInvalidWaitingAgain, b.detail(jobID, dead[1]).Reason, "%s", b.log.text())
-	stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefusals)
+	stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefusals, b.mailSettings().MailRestsOf())
 	require.NoError(t, err)
 	for _, email := range dead {
 		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaitingAgain, b.detail(jobID, email).Reason, "kept as they are until the rest is over: %s", email)
@@ -216,7 +199,7 @@ func TestMailAskAgain_TheEndOfARestAfterRefusalsInARowKeepsTheMemoryOfTheSecondR
 func TestMailAskAgain_AStopWhileTheSecondRefusalWaitsMakesASecondCheckAgain(t *testing.T) {
 	stops := map[string]func(b *evBed, jobID string){
 		"a stop": func(b *evBed, jobID string) {
-			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 			require.True(b.t, stop.Stopped)
 			require.True(b.t, stop.RestUntil.After(b.clock.Now().Add(11*time.Hour)))
@@ -275,7 +258,7 @@ func TestMailAskAgain_ASecondCheckThatIsRefusedWhileTheLaneStartsToRestIsASecond
 			seen++
 			if seen == 1 {
 				// The lane stops while this check is on its way: its answer comes in after the stop.
-				stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+				stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 				assert.NoError(t, err)
 				rest = stop.RestUntil
 			}

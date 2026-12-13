@@ -72,8 +72,8 @@ func (b *evBed) intoHotmailReading(restart bool) string {
 	res := b.upload("first", "mmsafe1@hotmail.com")
 	b.untilRested(restart, res.JobID)
 	require.True(b.t, b.hotmailGate().Rested)
-	b.each(restart, res.JobID, 100, 20*time.Second, func() bool { return b.hotmailGate().Unreliable(b.clock.Now()) })
-	require.True(b.t, b.hotmailGate().Unreliable(b.clock.Now()), "%s", b.log.text())
+	b.each(restart, res.JobID, 100, 20*time.Second, func() bool { return b.hotmailGate().Unreliable(b.mailSettings(), b.clock.Now()) })
+	require.True(b.t, b.hotmailGate().Unreliable(b.mailSettings(), b.clock.Now()), "%s", b.log.text())
 	return res.JobID
 }
 
@@ -84,19 +84,22 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := hotmailBed(t)
 		b.acceptsEverything()
-		real, dead := mailFile("mmsafe", "hotmail.com", 1, 6), refusedFile(1, 60)
-		behind := append(specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 4)...)
+		// 46 at hotmail.com, under the 50 a day that the reading passes; 16 of them come after 34 at outlook.com, so the reading has run out
+		// (50 checks of the lane) when they come, and begins again.
+		real, dead := mailFile("mmsafe", "hotmail.com", 1, 6), refusedFile(1, 40)
+		behind := append(specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 30)...)
 		hotmail := append(append([]string{}, real...), dead...)
-		res := b.upload("accepts everything", append(append([]string{}, hotmail...), behind...)...)
+		file := append(append(append([]string{}, hotmail[:30]...), behind...), hotmail[30:]...)
+		res := b.upload("accepts everything", file...)
 
-		// The first person's "safe" waits for the control, which takes two made-up addresses in a row: the lane rests, 12 hours.
+		// The first person's "safe" waits for the control, which takes three made-up addresses in a row: the lane rests, 12 hours.
 		b.untilRested(restart, res.JobID)
 		gate := b.laneGate()
 		assert.Equal(t, domain.EmailValidationMailStopHotmailAccepts, gate.Mail.StopReason)
 		assert.Equal(t, 12, gate.Mail.RestHours)
 		assert.True(t, b.hotmailGate().Rested, "the lane rested for this control")
-		assert.False(t, b.hotmailGate().Unreliable(b.clock.Now()), "nothing is read for what it is worth before the rest")
-		assert.Len(t, hotmailControls(b), 2)
+		assert.False(t, b.hotmailGate().Unreliable(b.mailSettings(), b.clock.Now()), "nothing is read for what it is worth before the rest")
+		assert.Len(t, hotmailControls(b), 3, "three taken")
 		assert.Equal(t, 1, b.mailStops())
 		for _, email := range hotmail {
 			d := b.detail(res.JobID, email)
@@ -104,16 +107,17 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 			assert.Zero(t, d.Attempts, email)
 		}
 
-		// After the rest: the control is asked again, takes two made-up addresses again, and the lane does not stop again.
+		// After the rest: the control is asked again, takes three made-up addresses again, and the lane does not stop again.
 		checked := false
 		b.each(restart, res.JobID, 1500, 20*time.Second, func() bool {
-			if g := b.hotmailGate(); !checked && g.Unreliable(b.clock.Now()) {
+			if g := b.hotmailGate(); !checked && g.Unreliable(b.mailSettings(), b.clock.Now()) {
 				checked = true
 				status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
 				require.NoError(t, err)
 				require.NotNil(t, status.Validator.HotmailAnswer, "the status says so")
 				assert.Equal(t, domain.EmailValidationSpecialAnswerUnconfirmed, status.Validator.HotmailAnswer.State)
-				assert.Equal(t, domain.EmailValidationHotmailTextUnconfirmed, status.Validator.HotmailAnswer.Text)
+				assert.Contains(t, status.Validator.HotmailAnswer.Text, domain.EmailValidationHotmailTextUnconfirmed)
+				assert.Contains(t, status.Validator.HotmailAnswer.Text, "of the 50 people a day that this reading passes have been passed today", "the status says the number")
 				assert.Contains(t, status.Validator.HotmailAnswer.Text, "accepts every address")
 				assert.NotNil(t, status.Validator.HotmailAnswer.Since)
 				assert.Contains(t, b.log.text(), "is read as at any server that accepts every address", "the log says it began")
@@ -127,7 +131,8 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 		gate = b.laneGate()
 		assert.False(t, gate.Mail.Stopped)
 		assert.Equal(t, 12, gate.Mail.RestHours, "the rest was the first, 12 hours: not 24")
-		assert.Equal(t, 1, strings.Count(b.log.text(), "the lane is not stopped again"), "one line when it began, not at each renewal")
+		assert.GreaterOrEqual(t, strings.Count(b.log.text(), "the lane is not stopped again"), 2, "one line each time the reading begins or begins again: when it began and when it was renewed")
+		assert.Equal(t, strings.Count(b.log.text(), "the lane is not stopped again"), strings.Count(b.log.text(), " people a day are passed so, "), "each says how many were passed today")
 
 		for _, email := range hotmail {
 			d := b.detail(res.JobID, email)
@@ -146,7 +151,7 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 		assert.Equal(t, len(behind), job.PassedSafe)
 		assert.Equal(t, len(hotmail), job.PassedRisky)
 		assert.Zero(t, job.Rejected)
-		assert.GreaterOrEqual(t, len(hotmailControls(b)), 6, "the two before the rest, two after it, and two more when the reading ran out (50 checks of the lane): renewed, no stop")
+		assert.GreaterOrEqual(t, len(hotmailControls(b)), 9, "three before the rest, three after it, and three more when the reading ran out (50 checks of the lane): renewed, no stop")
 		assert.True(t, b.hotmailGate().Rested, "no control was good in between")
 	})
 }
@@ -171,11 +176,11 @@ func TestMailHotmailAcceptsAll_HonestAgainAfterTheFirstRestEverybodyPassesAsSafe
 			assert.Equal(t, 1, d.Attempts, email)
 		}
 		gate := b.hotmailGate()
-		assert.True(t, gate.Fresh(b.clock.Now()))
+		assert.True(t, gate.Fresh(b.mailSettings(), b.clock.Now()))
 		assert.False(t, gate.Rested, "a good control forgets the rest: the next time it goes bad one rest comes first again")
 		assert.Nil(t, gate.UnreliableAt)
 		assert.Equal(t, 1, b.mailStops())
-		assert.Len(t, hotmailControls(b), 3, "two that were taken, one that was refused")
+		assert.Len(t, hotmailControls(b), 4, "three that were taken, one that was refused")
 		assert.Equal(t, 4, b.job(res.JobID).PassedSafe)
 	})
 }
@@ -202,7 +207,7 @@ func TestMailHotmailAcceptsAll_HonestAgainLaterTheNextControlAfterItRanOutEndsIt
 
 		// It has run out (13 hours): the next "safe" waits for the control, which is refused: good, it ends the state at once.
 		b.clock.Advance(13 * time.Hour)
-		require.False(t, b.hotmailGate().Unreliable(b.clock.Now()))
+		require.False(t, b.hotmailGate().Unreliable(b.mailSettings(), b.clock.Now()))
 		third := b.upload("third", "mmsafe3@hotmail.com")
 		b.each(restart, third.JobID, 100, 20*time.Second, func() bool { return b.job(third.JobID).State == domain.EmailValidationJobFinished })
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(third.JobID).State, "%s", b.log.text())
@@ -210,7 +215,7 @@ func TestMailHotmailAcceptsAll_HonestAgainLaterTheNextControlAfterItRanOutEndsIt
 		assert.Equal(t, domain.EmailValidationResultSafe, d.Result, "believed again")
 		assert.Len(t, hotmailControls(b), asks+1)
 		gate := b.hotmailGate()
-		assert.True(t, gate.Fresh(b.clock.Now()))
+		assert.True(t, gate.Fresh(b.mailSettings(), b.clock.Now()))
 		assert.False(t, gate.Rested)
 		assert.Nil(t, gate.UnreliableAt)
 		assert.Contains(t, b.log.text(), "is no longer read as at a server that accepts every address", "the log says it is over")
@@ -284,7 +289,7 @@ func TestMailHotmailAcceptsAll_TheMailboxThatPassedBeforeDoesNotAskForTheControl
 	b.each(false, res.JobID, 10, 20*time.Second, nil)
 	assert.Equal(t, 0, b.probe.askedFor("mmsafe0@hotmail.com")-1, "the mailbox that passed before is not asked again: its \"safe\" would prove nothing")
 	assert.Len(t, hotmailControls(b), asks, "and the control is not asked for it")
-	assert.True(t, b.hotmailGate().Unreliable(b.clock.Now()))
+	assert.True(t, b.hotmailGate().Unreliable(b.mailSettings(), b.clock.Now()))
 }
 
 // A pause and a start by hand forget what the lane learned of the controls: one rest comes first again. The log says once that the reading
@@ -321,7 +326,7 @@ func TestMailHotmailAcceptsAll_APauseAndAStartByHandBeginFromTheStart(t *testing
 	t.Run("a start by hand", func(t *testing.T) {
 		b := hotmailBed(t)
 		b.intoHotmailReading(false)
-		_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+		_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 		require.NoError(t, err)
 		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
 		check(t, b, "a start by hand")
@@ -330,14 +335,14 @@ func TestMailHotmailAcceptsAll_APauseAndAStartByHandBeginFromTheStart(t *testing
 	t.Run("the end of a rest does not", func(t *testing.T) {
 		b := hotmailBed(t)
 		b.intoHotmailReading(false)
-		stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+		stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 		require.NoError(t, err)
-		resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, stop.RestUntil.Add(time.Minute))
+		resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, stop.RestUntil.Add(time.Minute), b.mailSettings().MailRestsOf())
 		require.NoError(t, err)
 		require.True(t, resumed)
 		gate := b.hotmailGate()
 		assert.True(t, gate.Rested, "it is remembered through a rest")
-		assert.False(t, gate.Unreliable(b.clock.Now()), "but the reading ran out: the control is asked again at the next answer that needs it")
+		assert.False(t, gate.Unreliable(b.mailSettings(), b.clock.Now()), "but the reading ran out: the control is asked again at the next answer that needs it")
 	})
 }
 
@@ -360,9 +365,16 @@ func outlookBed(t *testing.T) *evBed { return specialBed(t) }
 // before), and after the rest the same number of them do not stop it again: the special answer is read as an unknown like any other, so
 // the person's try is used and the group's unknown policy ends it. The control's answers are not counted in the stop windows then.
 func TestMailControlFails_RiskyForEverRestsOnceAndTheSpecialAnswerIsReadAsUnknown(t *testing.T) {
+	// "safe" for ever is the same as "risky" for ever.
+	for _, answer := range []string{"risky", "safe"} {
+		t.Run(answer, func(t *testing.T) { riskyForEver(t, answer) })
+	}
+}
+
+func riskyForEver(t *testing.T, answer string) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := outlookBed(t)
-		b.setMadeUp("risky")
+		b.setMadeUp(answer)
 		special, plain := specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 3)
 		res := b.upload("risky for ever", append(append([]string{}, special...), plain...)...)
 
@@ -372,7 +384,7 @@ func TestMailControlFails_RiskyForEverRestsOnceAndTheSpecialAnswerIsReadAsUnknow
 		assert.Equal(t, domain.EmailValidationLaneWindowB, gate.Mail.StoppedWindow)
 		assert.Equal(t, 12, gate.Mail.RestHours)
 		assert.True(t, gate.MailControl.Rested, "the lane rested for this control")
-		assert.False(t, gate.MailControl.Unreliable(b.clock.Now()))
+		assert.False(t, gate.MailControl.Unreliable(b.mailSettings(), b.clock.Now()))
 		assert.Equal(t, 1, b.mailStops())
 		for _, email := range special {
 			assert.Equal(t, domain.EmailValidationRowWaiting, b.detail(res.JobID, email).State, email)
@@ -384,7 +396,7 @@ func TestMailControlFails_RiskyForEverRestsOnceAndTheSpecialAnswerIsReadAsUnknow
 		checked := false
 		b.each(restart, res.JobID, 200, 20*time.Second, func() bool {
 			g := b.laneGate()
-			if !checked && g.MailControl.Unreliable(b.clock.Now()) {
+			if !checked && g.MailControl.Unreliable(b.mailSettings(), b.clock.Now()) {
 				checked = true
 				assert.Len(t, madeUpAsks(b), asked+16, "as many as made it stop before")
 				assert.False(t, g.Mail.Stopped, "and it does not stop again")
@@ -441,8 +453,8 @@ func TestMailControlFails_TheMailboxThatPassedBeforeDoesNotAskForTheControl(t *t
 	b.setMadeUp("risky")
 	special := b.upload("special", specialFile("mmspecial", 1, 2)...)
 	b.untilRested(false, special.JobID)
-	b.each(false, special.JobID, 100, 20*time.Second, func() bool { return b.laneGate().MailControl.Unreliable(b.clock.Now()) })
-	require.True(t, b.laneGate().MailControl.Unreliable(b.clock.Now()), "%s", b.log.text())
+	b.each(false, special.JobID, 100, 20*time.Second, func() bool { return b.laneGate().MailControl.Unreliable(b.mailSettings(), b.clock.Now()) })
+	require.True(t, b.laneGate().MailControl.Unreliable(b.mailSettings(), b.clock.Now()), "%s", b.log.text())
 	asks := len(madeUpAsks(b))
 
 	refused := refusedFile(1, 2)
@@ -475,7 +487,7 @@ func TestMailControlFails_HonestAgainAfterTheFirstRestTheSpecialAnswerIsRead(t *
 			assert.Equal(t, domain.EmailValidationReasonMSRegion, d.Reason, email)
 		}
 		gate := b.laneGate().MailControl
-		assert.True(t, gate.Fresh(b.clock.Now()))
+		assert.True(t, gate.Fresh(b.mailSettings(), b.clock.Now()))
 		assert.False(t, gate.Rested)
 		assert.Zero(t, gate.Failed)
 		assert.Equal(t, 1, b.mailStops())
@@ -490,8 +502,8 @@ func TestMailControlFails_AGoodControlAndAPauseEndTheStateAndTheLogSaysSo(t *tes
 		b.setMadeUp("risky")
 		res := b.upload("state", specialFile("mmspecial", 1, 2)...)
 		b.untilRested(false, res.JobID)
-		b.each(false, res.JobID, 100, 20*time.Second, func() bool { return b.laneGate().MailControl.Unreliable(b.clock.Now()) })
-		require.True(t, b.laneGate().MailControl.Unreliable(b.clock.Now()), "%s", b.log.text())
+		b.each(false, res.JobID, 100, 20*time.Second, func() bool { return b.laneGate().MailControl.Unreliable(b.mailSettings(), b.clock.Now()) })
+		require.True(t, b.laneGate().MailControl.Unreliable(b.mailSettings(), b.clock.Now()), "%s", b.log.text())
 		return b, res.JobID
 	}
 	t.Run("a pause", func(t *testing.T) {
@@ -514,7 +526,7 @@ func TestMailControlFails_AGoodControlAndAPauseEndTheStateAndTheLogSaysSo(t *tes
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
 		assert.Equal(t, domain.EmailValidationReasonMSRegion, b.detail(res.JobID, "mmspecial9@outlook.com").Reason)
 		gate := b.laneGate().MailControl
-		assert.True(t, gate.Fresh(b.clock.Now()))
+		assert.True(t, gate.Fresh(b.mailSettings(), b.clock.Now()))
 		assert.False(t, gate.Rested)
 		assert.Nil(t, gate.UnreliableAt)
 		assert.Contains(t, b.log.text(), "special answer is no longer read as an unknown")
@@ -530,14 +542,14 @@ func TestMailControl_UnreliableHoldsAsLongAsAGoodControlWould(t *testing.T) {
 	at := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
 	checks := func(n int) *int { return &n }
 	c := domain.EmailValidationMailControl{UnreliableAt: &at, UnreliableChecks: checks(0)}
-	assert.True(t, c.Unreliable(at.Add(time.Hour)))
-	assert.True(t, c.Unreliable(at.Add(domain.EmailValidationMailControlMaxAge-time.Second)))
-	assert.False(t, c.Unreliable(at.Add(domain.EmailValidationMailControlMaxAge)), "12 hours")
+	assert.True(t, c.Unreliable(nil, at.Add(time.Hour)))
+	assert.True(t, c.Unreliable(nil, at.Add(domain.EmailValidationMailControlMaxAge-time.Second)))
+	assert.False(t, c.Unreliable(nil, at.Add(domain.EmailValidationMailControlMaxAge)), "12 hours")
 	c.UnreliableChecks = checks(domain.EmailValidationMailControlEvery - 1)
-	assert.True(t, c.Unreliable(at.Add(time.Hour)))
+	assert.True(t, c.Unreliable(nil, at.Add(time.Hour)))
 	c.UnreliableChecks = checks(domain.EmailValidationMailControlEvery)
-	assert.False(t, c.Unreliable(at.Add(time.Hour)), "50 checks")
+	assert.False(t, c.Unreliable(nil, at.Add(time.Hour)), "50 checks")
 	c.UnreliableChecks = nil
-	assert.False(t, c.Unreliable(at.Add(time.Hour)), "a stop or a rest made it run out")
-	assert.False(t, domain.EmailValidationMailControl{}.Unreliable(at), "never begun")
+	assert.False(t, c.Unreliable(nil, at.Add(time.Hour)), "a stop or a rest made it run out")
+	assert.False(t, domain.EmailValidationMailControl{}.Unreliable(nil, at), "never begun")
 }

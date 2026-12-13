@@ -2,10 +2,11 @@ package migrations
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,8 @@ import (
 	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 )
+
+var v62Columns = []string{"mail_hotmail_control_failed", "mail_accepts_all_day", "mail_accepts_all_passed", "mail_proof_refused", "mail_proof_refused_at", "mail_proof_pending", "mail_rejected_before"}
 
 func TestV62Migration_Metadata(t *testing.T) {
 	m := &V62Migration{}
@@ -28,7 +31,7 @@ func TestV62Migration_Metadata(t *testing.T) {
 	assert.IsType(t, &V62Migration{}, migration)
 }
 
-// The code version is the migration's: a code version below it would never run it.
+// A minor bump above 62.0 changes no schema and must not fail this, so it pins a floor.
 func TestV62Migration_IsReachableFromTheCodeVersion(t *testing.T) {
 	codeVersion, err := GetCurrentCodeVersion()
 	require.NoError(t, err)
@@ -39,10 +42,11 @@ func TestV62Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
-	statements := schema.SendDecisionTableDefinitions()
-	require.Len(t, statements, 2)
+	statements := v62WorkspaceStatements()
+	require.Len(t, statements, len(schema.EmailValidationMailLimitsDefinitions())+2)
+	assert.Equal(t, `SET LOCAL lock_timeout = '20s'`, statements[0], "every worker locks the one-row table: the migration gives up after 20 seconds")
+	assert.Equal(t, `SET LOCAL lock_timeout TO DEFAULT`, statements[len(statements)-1])
 	for _, statement := range statements {
-		assert.Regexp(t, `^CREATE TABLE IF NOT EXISTS send_decision_`, statement, "safe to run twice, and it writes no row")
 		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
 	}
 	require.NoError(t, (&V62Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))
@@ -56,73 +60,115 @@ func TestV62Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
 	assert.ErrorContains(t, err, "ws1")
 }
 
-// migrationBeforeV62Database is a workspace database as v61 left it: the two tables are not there.
-func migrationBeforeV62Database(t *testing.T) *sql.DB {
-	t.Helper()
-	db := migrationDatabase(t, false)
-	_, err := db.Exec(`DROP TABLE send_decision_differences, send_decision_questions`)
-	require.NoError(t, err)
-	return db
-}
-
-func tablesOfV62(t *testing.T, db *sql.DB) int {
-	t.Helper()
-	var n int
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_name IN ('send_decision_differences', 'send_decision_questions')`).Scan(&n))
-	return n
-}
-
-// On a database as v61 left it, with emails waiting and rows in the tables that matter: the migration makes the two tables, runs twice, and touches
-// nothing else; a fresh workspace gets the same two tables from init.go.
-func TestV62Migration_OnADatabaseWithRows(t *testing.T) {
-	db := migrationBeforeV62Database(t)
-	ctx := context.Background()
-	require.Zero(t, tablesOfV62(t, db))
-	v60QueueRow(t, db, "waiting-1", "broadcast", "b1", "a@example.test", "pending")
-	v60QueueRow(t, db, "waiting-2", "automation", "f1", "b@example.test", "pending")
-	_, err := db.Exec(`INSERT INTO sender_domains (domain, daily_cap, state) VALUES ('mail.example.com', 480, 'active')`)
-	require.NoError(t, err)
-	var queueBefore, domainsBefore string
-	snapshot := func(table string) string {
-		var text string
-		require.NoError(t, db.QueryRow(`SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY 1)::text, '') FROM `+table+` t`).Scan(&text))
-		return text
-	}
-	queueBefore, domainsBefore = snapshot("email_queue"), snapshot("sender_domains")
-
-	workspace := &domain.Workspace{ID: "ws"}
-	require.NoError(t, (&V62Migration{}).UpdateWorkspace(ctx, &config.Config{}, workspace, db))
-	assert.Equal(t, 2, tablesOfV62(t, db))
-	_, err = db.Exec(`INSERT INTO send_decision_questions (hour, moment, asked) VALUES ('2026-12-14 03:00+00', 1, 5)`)
-	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO send_decision_differences (hour, moment, old_code, new_code, name, count) VALUES ('2026-12-14 03:00+00', 3, 'a', 'b', 'unexplained', 2)`)
-	require.NoError(t, err)
-
-	// twice: nothing is lost, nothing is written
-	require.NoError(t, (&V62Migration{}).UpdateWorkspace(ctx, &config.Config{}, workspace, db))
-	assert.Equal(t, 2, tablesOfV62(t, db))
-	var asked, count int
-	require.NoError(t, db.QueryRow(`SELECT asked FROM send_decision_questions`).Scan(&asked))
-	require.NoError(t, db.QueryRow(`SELECT count FROM send_decision_differences`).Scan(&count))
-	assert.Equal(t, 5, asked)
-	assert.Equal(t, 2, count)
-	assert.Equal(t, queueBefore, snapshot("email_queue"), "the queue is not touched")
-	assert.Equal(t, domainsBefore, snapshot("sender_domains"))
-
-	// the key is the kind and the hour: the same kind in the same hour is one row
-	_, err = db.Exec(`INSERT INTO send_decision_differences (hour, moment, old_code, new_code, name, count) VALUES ('2026-12-14 03:00+00', 3, 'a', 'b', 'unexplained', 1)`)
-	require.Error(t, err)
-
-	// a fresh workspace gets the same two tables, to the letter
-	fresh := migrationDatabase(t, false)
-	assert.Equal(t, 2, tablesOfV62(t, fresh))
-	for _, table := range []string{"send_decision_differences", "send_decision_questions"} {
-		columns := func(db *sql.DB) string {
-			var text string
-			require.NoError(t, db.QueryRow(`SELECT string_agg(column_name || ' ' || data_type || ' ' || is_nullable || ' ' || COALESCE(column_default, ''), ', ' ORDER BY ordinal_position)
-				FROM information_schema.columns WHERE table_name = $1`, table).Scan(&text))
-			return text
+func TestV62Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
+	text := ""
+	for _, statement := range v62WorkspaceStatements() {
+		if strings.HasPrefix(statement, "SET LOCAL lock_timeout") {
+			continue
 		}
-		assert.Equal(t, columns(fresh), columns(db), table)
+		text += statement + "\n"
+		assert.Regexp(t, `^ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS `, statement, "safe to run twice")
 	}
+	for _, column := range v62Columns {
+		assert.Contains(t, text, "ADD COLUMN IF NOT EXISTS "+column+" ", column)
+	}
+	assert.NotContains(t, text, "CREATE TABLE")
+	assert.NotContains(t, text, "DROP")
+	assert.NotContains(t, text, "UPDATE")
+	assert.NotContains(t, text, "INSERT")
+}
+
+// v61's columns stay v61's: the limits' columns are not among them (a v61 database lacks them), and v62 adds nothing else.
+func TestV62Migration_LeavesV61WithItsOwnColumns(t *testing.T) {
+	text := ""
+	for _, statement := range schema.EmailValidationMailServerDefinitions() {
+		text += statement + "\n"
+	}
+	for _, column := range v62Columns {
+		assert.NotContains(t, text, column, column)
+	}
+}
+
+// A database as v61 left it gets the seven columns, empty or at their defaults, in a transaction, twice; a fresh workspace has the same
+// columns to the letter; and a row that was there keeps what it had.
+func TestV62Migration_OnADatabaseAsV61LeftIt(t *testing.T) {
+	db := migrationDatabase(t, false)
+	for _, column := range v62Columns {
+		_, err := db.Exec(`ALTER TABLE email_validation_state DROP COLUMN ` + column)
+		require.NoError(t, err)
+	}
+	_, err := db.Exec(`INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_validation_state SET mail_stopped = TRUE, mail_rest_hours = 24 WHERE id = 1`)
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	run := func() {
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		require.NoError(t, (&V62Migration{}).UpdateWorkspace(ctx, &config.Config{}, &domain.Workspace{ID: "ws1"}, tx))
+		require.NoError(t, tx.Commit())
+	}
+	run()
+	run()
+
+	fresh := migrationDatabase(t, false)
+	for _, column := range v62Columns {
+		assert.Equal(t, columnShape(t, fresh, "email_validation_state", column), columnShape(t, db, "email_validation_state", column), column)
+	}
+	var stopped bool
+	var hours, failed, passed, rejectedBefore int
+	var day, refused *string
+	var pending bool
+	require.NoError(t, db.QueryRow(`SELECT mail_stopped, mail_rest_hours, mail_hotmail_control_failed, mail_accepts_all_passed, mail_accepts_all_day::text, mail_proof_refused, mail_proof_pending, mail_rejected_before FROM email_validation_state WHERE id = 1`).
+		Scan(&stopped, &hours, &failed, &passed, &day, &refused, &pending, &rejectedBefore))
+	assert.True(t, stopped)
+	assert.Equal(t, 24, hours)
+	assert.Zero(t, failed)
+	assert.Zero(t, passed)
+	assert.Nil(t, day)
+	assert.Nil(t, refused)
+	assert.False(t, pending)
+	assert.Zero(t, rejectedBefore)
+	var rows int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_state`).Scan(&rows))
+	assert.Equal(t, 1, rows, "no row is written")
+}
+
+// Somebody's open transaction on the table does not hang the server's start: the migration gives up after its lock timeout, says what to do,
+// and has changed nothing; once the transaction ends it runs. The lock timeout does not stay on the connection after it.
+func TestV62Migration_AnOpenTransactionOnTheGate(t *testing.T) {
+	db := migrationDatabase(t, false)
+	_, err := db.Exec(`ALTER TABLE email_validation_state DROP COLUMN mail_proof_pending`)
+	require.NoError(t, err)
+	ctx := context.Background()
+	blocker, err := db.Begin()
+	require.NoError(t, err)
+	_, err = blocker.Exec(`LOCK TABLE email_validation_state IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+
+	run := func() error {
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		if err := (&V62Migration{}).UpdateWorkspace(ctx, &config.Config{}, &domain.Workspace{ID: "ws-busy"}, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	started := time.Now()
+	err = run()
+	require.ErrorContains(t, err, "ws-busy")
+	require.ErrorContains(t, err, "start the server again")
+	assert.Less(t, time.Since(started), 40*time.Second)
+
+	require.NoError(t, blocker.Rollback())
+	has := func() int {
+		var n int
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'email_validation_state' AND column_name = 'mail_proof_pending'`).Scan(&n))
+		return n
+	}
+	assert.Zero(t, has(), "nothing was changed")
+	require.NoError(t, run())
+	assert.Equal(t, 1, has())
 }

@@ -271,11 +271,11 @@ func TestMailInvalid_OnlySomebodyWhoIsStillAContactIsAskedAgain(t *testing.T) {
 	require.Equal(t, 6, b.job(res.JobID).PassedSafe, "%s", b.log.text())
 	expect := func(any, hotmail string) {
 		t.Helper()
-		got, ok, err := b.repo.NewestMailSafe(b.ctx, evWS)
+		got, ok, err := b.repo.NewestMailSafe(b.ctx, evWS, "")
 		require.NoError(t, err)
 		assert.Equal(t, any, got)
 		assert.Equal(t, any != "", ok)
-		got, ok, err = b.repo.NewestHotmailSafe(b.ctx, evWS)
+		got, ok, err = b.repo.NewestHotmailSafe(b.ctx, evWS, "")
 		require.NoError(t, err)
 		assert.Equal(t, hotmail, got)
 		assert.Equal(t, hotmail != "", ok)

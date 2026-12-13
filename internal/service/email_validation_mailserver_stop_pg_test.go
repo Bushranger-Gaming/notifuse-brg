@@ -222,7 +222,7 @@ func TestMailLaneStop_RestsOf12And24And48Hours(t *testing.T) {
 	b.upload("seven", msSilent(700, 6)...)
 	b.untilMailStopped()
 	assert.Equal(t, 48, b.laneGate().Mail.RestHours)
-	require.NoError(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "Microsoft answers again", b.clock.Now()))
+	require.NoError(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "Microsoft answers again", b.clock.Now(), domain.EmailValidationLaneRests{}))
 	gate := b.laneGate()
 	assert.Zero(t, gate.Mail.RestHours, "a start by hand brings back the first rest")
 	assert.Equal(t, "owner", gate.Mail.RestartedBy)

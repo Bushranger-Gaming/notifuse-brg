@@ -302,7 +302,10 @@ SenderDomainView:
           description: "The cap the domain is held to today: the exact warm-up limit rounded to the whole email while the warm-up is on, `daily_cap` otherwise."
         tomorrows_cap_if_clean:
           type: integer
-          description: "The limit tomorrow would have if today is judged clean and used: the day's limit grown by the next day's step. The same as today's while the warm-up is off."
+          description: "The limit tomorrow would have if today is judged clean and used: the day's limit grown by the next day's step. The same as today's while the warm-up is off, and while it is held by hand (`warmup_hold`)."
+        tomorrows_cap_without_hold:
+          type: integer
+          description: "Only while the warm-up is held by hand (`warmup_hold`): the limit a clean, used day would have brought without the hold."
         tomorrows_cap_if_bad:
           type: integer
           description: "The limit a bad day would leave: cut by `warmup_bad_day_cut_pct`, never below the start limit. The same as today's while the warm-up is off."

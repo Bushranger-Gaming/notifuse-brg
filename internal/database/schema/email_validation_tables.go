@@ -292,3 +292,27 @@ func EmailValidationMailServerDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_control_unreliable_check_id BIGINT`,
 	)
 }
+
+// EmailValidationMailLimitsDefinitions are the columns v62 added to the mail-server lane's part of the gate's one row, each empty or with
+// a default, and no row is written:
+//
+//   - mail_hotmail_control_failed: the silent or unknown answers of the made-up control at hotmail.com since the lane rested for it
+//     (the counterpart of mail_control_failed for the control at outlook.com).
+//   - mail_accepts_all_day and mail_accepts_all_passed: how many people the reading "Microsoft accepts every address at hotmail.com"
+//     passed on that day (the day of the gate), so that a whole import can not pass like that.
+//   - mail_proof_refused, mail_proof_refused_at and mail_proof_pending: the mailbox that passed before and was refused when it was asked
+//     as proof (not asked again as proof for 30 days if another exists), and whether it was the first refusal, which waits for the next
+//     mailbox's answer before the lane is stopped.
+//   - mail_rejected_before: how many people housekeeping had rejected as invalid (every one of them on a second confirmation) in the 12
+//     hours before the last spell of refusals was proven, 0 when the last stop was of another kind. The status shows it with the stop.
+func EmailValidationMailLimitsDefinitions() []string {
+	return []string{
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_failed INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_accepts_all_day DATE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_accepts_all_passed INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_refused TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_refused_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_pending BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_rejected_before INTEGER NOT NULL DEFAULT 0`,
+	}
+}

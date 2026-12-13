@@ -933,7 +933,9 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		{failure: "failed to add the rest of the Microsoft checks", statements: schema.EmailValidationLaneRestDefinitions()},
 		// The mail-server way of Microsoft's checks (shared DDL with the v61 migration).
 		{failure: "failed to add the Microsoft mail server's columns", statements: schema.EmailValidationMailServerDefinitions()},
-		// The comparison of the send decision's two tables (shared DDL with the v62 migration).
+		// The limits of the mail-server way (shared DDL with the v62 migration).
+		{failure: "failed to add the Microsoft mail server's limits", statements: schema.EmailValidationMailLimitsDefinitions()},
+		// The comparison of the send decision's two tables (shared DDL with the v63 migration).
 		{failure: "failed to create the send decision tables", statements: schema.SendDecisionTableDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},
