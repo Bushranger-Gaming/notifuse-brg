@@ -264,7 +264,11 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 			totals = &shadowHourTotals{}
 			space.hours[q.Hour] = totals
 		}
-		totals.asked += q.Asked
+		// Every email that leaves is one question of the first moment. The others go on when that one has stopped (the groups are asked
+		// every minute), so they say nothing about it.
+		if q.Moment == domain.SendMomentLeaves {
+			totals.asked += q.Asked
+		}
 		totals.sent += q.EmailsSent
 	}
 	// Every hour that has ended since the last look, which the comparison was on for the whole of.
@@ -286,7 +290,7 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 				"workspace_id": workspaceID,
 				"hour":         h.Format(time.RFC3339),
 				"emails_sent":  totals.sent,
-			}).Error("The comparison of the send decision is on, emails were sent in a full hour and no question was asked: its zero differences prove nothing")
+			}).Error("The comparison of the send decision is on, emails were sent in a full hour and no question was asked about one that left: its zero differences prove nothing")
 		case alerts.silentActive && totals != nil && totals.asked > 0:
 			alerts.silentActive = false
 			s.w.logger.WithFields(map[string]interface{}{

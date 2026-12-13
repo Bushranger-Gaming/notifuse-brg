@@ -32,7 +32,7 @@ func TestBuildSendDecisionReport(t *testing.T) {
 		}
 		questions := []SendDecisionQuestions{
 			{Hour: hour, Moment: 1, Asked: 5, EmailsSent: 5},
-			{Hour: later, Moment: 1, Asked: 0, EmailsSent: 9}, // sent, but the groups were asked: not silent
+			{Hour: later, Moment: 1, Asked: 0, EmailsSent: 9}, // sent, and only the groups were asked: silent
 			{Hour: later, Moment: 3, Asked: 14},
 			{Hour: later.Add(time.Hour), Moment: 1, Asked: 0, EmailsSent: 3}, // silent too
 		}
@@ -46,7 +46,7 @@ func TestBuildSendDecisionReport(t *testing.T) {
 		require.Len(t, report.UnexplainedKinds, 2, "one example for each kind of unexplained difference, the newest")
 		assert.Equal(t, "e-new", report.UnexplainedKinds[0].ExampleEntryID)
 		assert.Equal(t, "e-held", report.UnexplainedKinds[1].ExampleEntryID)
-		assert.Equal(t, []time.Time{later.Add(time.Hour)}, report.SilentHours, "emails sent and no question: zero differences there is not a pass")
+		assert.Equal(t, []time.Time{later, later.Add(time.Hour)}, report.SilentHours, "emails sent and no question: zero differences there is not a pass")
 		assert.Equal(t, []SendDecisionOneClockHour{{Hour: hour, Sender: "a.example.com", More: 12, Fewer: 3}}, report.OneClock)
 	})
 }

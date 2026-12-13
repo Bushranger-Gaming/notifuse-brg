@@ -38,6 +38,22 @@ type shadowHooks struct {
 	drop          domain.SendCode
 	panicInDecide bool
 	askAfterPlace bool
+	// loseHandles makes the lanes forget their emails: a comparison that has silently stopped.
+	loseHandles bool
+	// spent, when set, adds up the time the comparison takes inside the round.
+	spent *atomic.Int64
+}
+
+func noTimer() {}
+
+// timed is deferred at the top of what the round calls; it measures only for the test of the cost.
+func (s *sendShadow) timed() func() {
+	hooks := s.hooks.Load()
+	if hooks == nil || hooks.spent == nil {
+		return noTimer
+	}
+	began := time.Now()
+	return func() { hooks.spent.Add(int64(time.Since(began))) }
 }
 
 type diffKey struct {
@@ -183,6 +199,7 @@ func (sp *shadowSpace) askedOnce(hour time.Time, moment int) {
 // had not written: nothing is written while it is off.
 func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads roundReads) *roundShadow {
 	s := w.shadow
+	defer s.timed()()
 	on := workspace.Settings.EffectiveSendingRules().DecisionShadowOn()
 	s.mu.Lock()
 	if s.store == nil || !on {

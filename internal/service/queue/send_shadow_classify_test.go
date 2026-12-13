@@ -264,6 +264,32 @@ func TestShadowClassify_Pool(t *testing.T) {
 		name, _ := ask(newTableWorld(t), func(a *domain.PoolSenderAsk) { a.CountsRead = false })
 		assert.Equal(t, domain.SendDiffPoolReadFailed, name)
 	})
+	t.Run("the flow's pool counted the day half a minute ago: pool_count_older, both ways", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.sent("plain.example.com", domain.DestinationGroupOther, 100, false, time.Hour) // the day of 100 is spent
+		name, words := ask(world, func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown = 97, true })
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name)
+		assert.Equal(t, "flow:free -> domain_day_spent", words)
+		name, _ = ask(world, func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown = 100, true })
+		assert.Equal(t, domain.SendDiffUnexplained, name, "with the same count nothing explains it")
+
+		world = newTableWorld(t)
+		world.sent("plain.example.com", domain.DestinationGroupOther, 98, false, time.Hour)
+		spent := func(counted int) func(a *domain.PoolSenderAsk) {
+			return func(a *domain.PoolSenderAsk) {
+				a.Free, a.OldCode, a.Counted, a.CountKnown = false, domain.SendCodeDomainDaySpent, counted, true
+			}
+		}
+		name, words = ask(world, spent(100))
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name)
+		assert.Equal(t, "flow:domain_day_spent -> may_go", words)
+		name, _ = ask(world, spent(98))
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+
+		world.setRecord("plain.example.com", func(r *domain.SenderDomain) { r.State = domain.SenderDomainStateHeldManual })
+		name, _ = ask(world, func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown = 97, true })
+		assert.Equal(t, domain.SendDiffUnexplained, name, "an older count never explains a hold")
+	})
 	t.Run("the broadcast's pool never looks at the day: only its checks are compared", func(t *testing.T) {
 		world := newTableWorld(t)
 		world.sent("plain.example.com", domain.DestinationGroupOther, 100, false, time.Hour) // the day is spent

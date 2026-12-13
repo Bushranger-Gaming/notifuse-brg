@@ -96,6 +96,7 @@ Three moments, all with the facts the worker's own round has just read. The comp
 **Known differences, counted under their own names** (they are expected, and B1c ends or keeps them knowingly):
 - `two_seconds`: the last look and the limit two seconds apart (#157);
 - `pool_read_failed`: the pool goes on when its read fails (#158);
+- `pool_count_older`: a flow's pool keeps its count of the day for half a minute, so near the limit it is a few emails behind;
 - `not_read`: a limit of 0 that is really a failed read (#159);
 - `last_look_only`: unsubscribed, on the block list, a check or delivery that came in since, the one test email after a pause for provider errors: only the last look knows these, and it stays;
 - `began_meanwhile`: a pause or a new day that began between the round's reads and the send.

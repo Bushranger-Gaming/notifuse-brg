@@ -2250,7 +2250,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	}
 
 	settled = true
-	w.shadow.sentOK(entry)
+	w.shadow.sentOK(workspace.ID)
 	w.circuitBreaker.RecordSuccess(integration.ID, ticket)
 	w.rateLimiter.RecordAccepted(integration.ID, generation)
 	if w.health != nil {

@@ -37,6 +37,9 @@ const (
 	SendDiffTwoSeconds = "two_seconds"
 	// SendDiffPoolReadFailed is the pool going on when its own read failed, where the function says it cannot know.
 	SendDiffPoolReadFailed = "pool_read_failed"
+	// SendDiffPoolCountOlder is the flow's pool answering from its own count of the day, which it keeps for half a minute: near the
+	// limit it is a few emails behind the limit's own.
+	SendDiffPoolCountOlder = "pool_count_older"
 	// SendDiffNotRead is a limit of 0 that is really a failed read of the sends already made.
 	SendDiffNotRead = "not_read"
 	// SendDiffLastLookOnly is what only the last look knows: an unsubscribe, the block list, a check or a delivery that came in since,
@@ -146,6 +149,9 @@ type PoolSenderAsk struct {
 	// difference with the function's answer is counted as pool_read_failed.
 	RecordsRead bool
 	CountsRead  bool
+	// Counted is how many emails of the sender domain's day the pool counted, when it asked that (CountKnown).
+	Counted    int
+	CountKnown bool
 }
 
 // SendDecisionHour is one hour of the route's answer.
@@ -185,8 +191,8 @@ type SendDecisionService interface {
 // SendDecisionKeepDays is how long the hours are kept: older rows are deleted by the flush, once an hour.
 const SendDecisionKeepDays = 14
 
-// BuildSendDecisionReport makes the route's answer from the two tables' rows, by hour. A hour with emails sent and no
-// question at any moment is silent. The fifth number's rows are read out of the differences and never counted with them.
+// BuildSendDecisionReport makes the route's answer from the two tables' rows, by hour. An hour with emails sent and no
+// question about one that left is silent. The fifth number's rows are read out of the differences and never counted with them.
 func BuildSendDecisionReport(since, until time.Time, differences []SendDecisionDifference, questions []SendDecisionQuestions) SendDecisionReport {
 	report := SendDecisionReport{Since: since, Until: until, Hours: []SendDecisionHour{}, TotalsByName: map[string]int64{},
 		UnexplainedKinds: []SendDecisionDifference{}, SilentHours: []time.Time{}, OneClock: []SendDecisionOneClockHour{}}
@@ -245,11 +251,8 @@ func BuildSendDecisionReport(since, until time.Time, differences []SendDecisionD
 	}
 	sortHours(report.Hours)
 	for _, h := range report.Hours {
-		var asked int64
-		for _, n := range h.Asked {
-			asked += n
-		}
-		if h.EmailsSent > 0 && asked == 0 {
+		// Judged by the emails that leave alone: the groups are asked every minute whatever else has stopped.
+		if h.EmailsSent > 0 && h.Asked[momentName(SendMomentLeaves)] == 0 {
 			report.SilentHours = append(report.SilentHours, h.Hour)
 		}
 	}

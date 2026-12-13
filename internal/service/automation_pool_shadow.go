@@ -33,6 +33,9 @@ func (e *EmailNodeExecutor) poolShadow(workspaceID string, emailProvider *domain
 		}
 		ask := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: route.IntegrationID, SenderDomain: domain.SenderDomainOfEmail(route.Sender.Email),
 			Free: true, Checked: flowPoolChecks, RecordsRead: reads.records, CountsRead: reads.counts}
+		if answer, known := eligibility[senderID]; known && reads.counts {
+			ask.Counted, ask.CountKnown = answer.SentToday, true
+		}
 		if !route.SendingEnabled {
 			ask.Free, ask.OldCode = false, domain.SendCodeIntegrationOff
 		} else if answer, known := eligibility[senderID]; known && !answer.Eligible {

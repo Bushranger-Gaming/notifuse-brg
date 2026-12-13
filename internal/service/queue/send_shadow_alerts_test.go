@@ -126,7 +126,7 @@ func TestShadowAlerts_Silent(t *testing.T) {
 	space.onSince = hour(2).Add(30 * time.Minute) // on since 02:30: the hour 03 is its first full one
 
 	// hour 03: sent and no question
-	s.alertOn(space, "ws-1", domain.SendDecisionBatch{Questions: []domain.SendDecisionQuestions{{Hour: hour(3), Moment: 1, EmailsSent: 7}}}, time.Date(2026, 12, 14, 3, 30, 0, 0, time.UTC))
+	s.alertOn(space, "ws-1", domain.SendDecisionBatch{Questions: []domain.SendDecisionQuestions{{Hour: hour(3), Moment: 1, EmailsSent: 7}, {Hour: hour(3), Moment: 3, Asked: 600}}}, time.Date(2026, 12, 14, 3, 30, 0, 0, time.UTC))
 	assert.Empty(t, log.events("send_decision_silent"), "the hour is not over")
 	*now = time.Date(2026, 12, 14, 4, 1, 0, 0, time.UTC)
 	s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, *now)
@@ -210,4 +210,35 @@ func TestShadow_OneClockIsCountedFromTheBuckets(t *testing.T) {
 
 	_, ok = builder.oneClockOf("free.example.com")
 	assert.False(t, ok, "a domain with no limit has no day to count")
+}
+
+// A comparison that has lost its emails asks nothing about them. The emails sent are counted apart from it, so the hour is told as
+// silent, and not as an hour in which nothing happened.
+func TestShadowAlerts_SilentWhenTheComparisonForgetsItsEmails(t *testing.T) {
+	for _, lost := range []bool{true, false} {
+		l := newThrottleLane(t, batchOf(10), 0)
+		log := newFieldLog()
+		l.w.logger, l.w.now = log, l.clock.Now
+		l.w.SetSendDecisionStore(newMemoryStore())
+		l.w.SetShadowLoseHandles(lost)
+		workspace := capsWorkspace("news.example.com")
+		workspace.Settings.SendingRules.DecisionShadow = domain.DecisionShadowOn
+
+		l.round(t, workspace)
+		l.clock.Advance(time.Hour)
+		l.queue.rows = append(l.queue.rows, capsRow("a@example.net", "news.example.com"), capsRow("b@example.net", "news.example.com"))
+		l.round(t, workspace)
+		require.Len(t, l.sent(), 2, "the sending is not touched")
+		for i := 0; i < 2; i++ {
+			l.clock.Advance(time.Hour)
+			l.round(t, workspace)
+			l.w.ShadowWait()
+		}
+
+		want := []string(nil)
+		if lost {
+			want = []string{"error"}
+		}
+		assert.Equal(t, want, log.events("send_decision_silent"), "lost: %v", lost)
+	}
 }

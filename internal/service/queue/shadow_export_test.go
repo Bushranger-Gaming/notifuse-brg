@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -32,6 +33,24 @@ func (w *EmailQueueWorker) SetShadowAskAfterPlace(on bool) {
 	hooks := w.shadowHooksCopy()
 	hooks.askAfterPlace = on
 	w.shadow.hooks.Store(hooks)
+}
+
+// SetShadowLoseHandles makes the lanes forget their emails: the comparison asks nothing about a send any more, and nothing says so.
+func (w *EmailQueueWorker) SetShadowLoseHandles(on bool) {
+	hooks := w.shadowHooksCopy()
+	hooks.loseHandles = on
+	w.shadow.hooks.Store(hooks)
+}
+
+// ShadowSpent answers how long the comparison took inside the rounds since it was last asked, added up over the goroutines of the
+// round, and measures from now on.
+func (w *EmailQueueWorker) ShadowSpent() time.Duration {
+	hooks := w.shadowHooksCopy()
+	if hooks.spent == nil {
+		hooks.spent = &atomic.Int64{}
+		w.shadow.hooks.Store(hooks)
+	}
+	return time.Duration(hooks.spent.Swap(0))
 }
 
 func (w *EmailQueueWorker) shadowHooksCopy() *shadowHooks {

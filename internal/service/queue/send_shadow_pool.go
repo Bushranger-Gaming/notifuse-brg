@@ -64,7 +64,8 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	if !ask.Free {
 		oldWord = string(ask.OldCode)
 	}
-	name, differs := classifyPool(ask, facts, q, waits)
+	spent, counted := poolFacts.sentInDay(ask.SenderDomain)
+	name, differs := classifyPool(ask, facts, q, waits, counted && ask.CountKnown && spent != ask.Counted)
 	if !differs {
 		return
 	}
@@ -90,8 +91,9 @@ func poolChecked(waits []domain.Wait, checked []domain.SendCode) []domain.Wait {
 	return kept
 }
 
-// classifyPool says whether the pool's answer and the function's differ, and under which name.
-func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.SendQuestion, waits []domain.Wait) (string, bool) {
+// classifyPool says whether the pool's answer and the function's differ, and under which name. otherCount says the pool answered from
+// another count of the day than the limit's: it keeps its count for half a minute.
+func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.SendQuestion, waits []domain.Wait, otherCount bool) (string, bool) {
 	switch {
 	case ask.Free && len(waits) == 0:
 		return "", false
@@ -105,6 +107,12 @@ func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.Sen
 		if known, ok := facts.Domains.Value[q.SenderDomain]; facts.Domains.OK && ok && known.Day.OK && known.Day.Value.FreeInWindow {
 			return domain.SendDiffTwoSeconds, true
 		}
+		// Not free by its own count, and nothing else against it: only an older count explains that.
+		if otherCount && len(waits) == 0 {
+			return domain.SendDiffPoolCountOlder, true
+		}
+	case ask.Free && otherCount && onlyCode(waits, domain.SendCodeDomainDaySpent):
+		return domain.SendDiffPoolCountOlder, true
 	}
 	return domain.SendDiffUnexplained, true
 }

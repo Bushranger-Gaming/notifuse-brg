@@ -16,7 +16,7 @@ SendDecisionDifferencesResponse:
     totals_by_name:
       type: object
       description: |
-        Differences over all the hours, by name: `two_seconds`, `pool_read_failed`, `not_read`, `last_look_only`, `began_meanwhile` (the known ones),
+        Differences over all the hours, by name: `two_seconds`, `pool_read_failed`, `pool_count_older`, `not_read`, `last_look_only`, `began_meanwhile` (the known ones),
         `unexplained`, and `shadow_failed` (the comparison itself failing: a panic, a read of the groups over two seconds, a write that failed). The fifth number is not here.
       additionalProperties:
         type: integer
@@ -28,7 +28,7 @@ SendDecisionDifferencesResponse:
         $ref: '#/SendDecisionExample'
     silent_hours:
       type: array
-      description: Hours in which emails were sent and no question was asked at any moment.
+      description: Hours in which emails were sent and no question was asked about one that left (moment 1).
       items:
         type: string
         format: date-time

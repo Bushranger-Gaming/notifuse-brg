@@ -72,6 +72,12 @@ func (f *shadowFacts) oneClockOf(name string) (oneClockCount, bool) {
 	return f.builder.oneClockOf(name)
 }
 
+// sentInDay is how many emails the domain's daily limit counts in the copy, and whether it counts any day for it.
+func (f *shadowFacts) sentInDay(name string) (int, bool) {
+	count, ok := f.oneClockOf(domain.NormalizeSenderDomain(name))
+	return count.in24h, ok
+}
+
 // at is the facts as they were read, with the clock of another moment: what the function says at the moment of a last look
 // when the pause or the day it asks about changed since the round's reads. The warming domains whose day is not judged yet
 // are counted again for that moment, as the last look counts them.
@@ -251,6 +257,7 @@ func (l *laneShadow) leftOut(groups []domain.DestinationGroup, spent, held, unju
 	if l == nil {
 		return
 	}
+	defer l.r.s.timed()()
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "left out")
 	for _, group := range groups {
 		l.rec.groups[group] = true
@@ -308,6 +315,7 @@ func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
 	if l == nil {
 		return
 	}
+	defer l.r.s.timed()()
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentLeaves, "pass")
 	provider := &l.integration.EmailProvider
 	var asked []askedLane
@@ -337,6 +345,7 @@ func (l *laneShadow) publish() {
 	if l == nil || l.published {
 		return
 	}
+	defer l.r.s.timed()()
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "publish")
 	l.published = true
 	if l.rec.facts == nil && !l.rec.notAsked {
@@ -358,6 +367,9 @@ type shadowSend struct {
 // goroutine, and the goroutine calls detach when the email is done.
 func (l *laneShadow) attach(entry *domain.EmailQueueEntry, probe bool) {
 	if l == nil || l.facts == nil {
+		return
+	}
+	if hooks := l.r.s.hooks.Load(); hooks != nil && hooks.loseHandles {
 		return
 	}
 	l.r.s.sends.Store(entry.ID, &shadowSend{lane: l, probe: probe})

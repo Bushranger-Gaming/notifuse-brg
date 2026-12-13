@@ -53,6 +53,14 @@ func medianOf(values []time.Duration) time.Duration {
 	return sorted[len(sorted)/2]
 }
 
+func slowestOf(values []time.Duration) time.Duration {
+	var slowest time.Duration
+	for _, value := range values {
+		slowest = max(slowest, value)
+	}
+	return slowest
+}
+
 func meanOf(values []time.Duration) time.Duration {
 	var total time.Duration
 	for _, value := range values {
@@ -94,22 +102,34 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 				}
 				s.workspace.Settings.SendingRules = &rules
 			}
+			// What the comparison takes inside a round, measured by itself: two rounds differ by more than the whole comparison costs, so the
+			// difference of their times cannot judge a gate of 2%. Added up over the round's goroutines, so it is never less than what the
+			// round waited for it.
+			var spent []time.Duration
 			// round makes one round after the clock has gone on by step: the minute's step of the comparison is due when it is a minute or more.
 			round := func(on bool, step time.Duration) time.Duration {
 				setRule(on)
 				s.worker.ShadowWait()
 				s.setClock(s.clock().Add(step))
 				began := time.Now()
+				s.worker.ShadowSpent()
 				s.worker.RunRound(s.workspace)
-				return time.Since(began)
+				took := time.Since(began)
+				if inside := s.worker.ShadowSpent(); on {
+					spent = append(spent, inside)
+				} else {
+					assert.Less(t, inside, time.Millisecond, "with the rule off the comparison reads the rule and no more")
+				}
+				return took
 			}
-			const second, minute, cycles = 5 * time.Second, 2 * time.Minute, 8
+			const second, minute, cycles = 5 * time.Second, 2 * time.Minute, 25
 			// Rounds that count for nothing: the caches, the connections, the first copies, and the comparison's first step.
 			round(false, minute)
 			round(false, second)
 			round(true, minute)
 			round(true, second)
 			sentBefore := len(s.sent)
+			spent = nil
 			// Cycles of four rounds, so that what drifts (the database's caches, the queue that gets shorter) is spread over all three kinds: two rounds with
 			// the rule off; then the rule goes on and the comparison starts, which has its minute's step due at once, beside that round; and the round after
 			// it, five seconds on, which has none (the step is not due) and is the round alone.
@@ -130,6 +150,8 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 			line := fmt.Sprintf("%6d waiting of %d bytes, %d rounds of the rule off and %d of each way on: off %v (median %v); comparison on, the round alone %v (median %v) %+.2f%%; with the minute's step beside it %v (median %v) %+.2f%%; one round in sixty has the step: %+.2f%% of a round; %d emails sent in the rounds",
 				waiting, size, len(off), cycles, meanOf(off).Round(time.Millisecond), medianOf(off).Round(time.Millisecond), meanOf(noStep).Round(time.Millisecond), medianOf(noStep).Round(time.Millisecond), pct(noStep),
 				meanOf(withStep).Round(time.Millisecond), medianOf(withStep).Round(time.Millisecond), pct(withStep), production, sent)
+			inside := float64(meanOf(spent)) / float64(meanOf(off)) * 100
+			line += fmt.Sprintf("; the comparison's own time inside a round: %v (longest %v), %.2f%% of a round", meanOf(spent).Round(time.Microsecond), slowestOf(spent).Round(time.Microsecond), inside)
 			t.Log(line)
 			t.Logf("off rounds %v", off)
 			t.Logf("on, round alone %v", noStep)
@@ -140,7 +162,7 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 			s.worker.ShadowFlushNow("ws-1")
 			assert.Empty(t, s.differences(domain.SendDiffUnexplained), describe(s.differences(domain.SendDiffUnexplained)))
 			assert.Empty(t, s.differences(domain.SendDiffShadowFailed), describe(s.differences(domain.SendDiffShadowFailed)))
-			assert.Less(t, production, 5.0, "over 5%% of a round (the brief's gate is 2%%): %s", line)
+			assert.Less(t, inside, 2.0, "the gate of the brief: %s", line)
 		})
 	}
 	t.Logf("cost:\n%s", strings.Join(report, "\n"))

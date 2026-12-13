@@ -32,6 +32,7 @@ func (s *sendShadow) leaving(entry *domain.EmailQueueEntry) {
 	}
 	lane := send.lane
 	workspaceID := lane.r.workspace.ID
+	defer s.timed()()
 	defer s.recoverIn(workspaceID, domain.SendMomentLeaves, "leaving")
 
 	now := s.w.clock()
@@ -56,14 +57,16 @@ func (s *sendShadow) leaving(entry *domain.EmailQueueEntry) {
 	lane.r.space.record(hour, domain.SendMomentLeaves, "sent", joinCodes(waits), name, entry.ID, factsJSON(facts, q, waits, nil), now)
 }
 
-// sentOK counts an email the provider took, in the hour it was sent: the number a silent hour is told by.
-func (s *sendShadow) sentOK(entry *domain.EmailQueueEntry) {
-	send := s.sendOf(entry)
-	if send == nil {
+// sentOK counts an email the provider took, in the hour it was sent: the number a silent hour is told by. It does not go
+// through the comparison's handle on the email (sendOf): a comparison that has lost its handles asks nothing, and emails
+// counted the same way would be zero with it, which looks like a quiet hour.
+func (s *sendShadow) sentOK(workspaceID string) {
+	space := s.spaceOf(workspaceID)
+	if space == nil {
 		return
 	}
-	defer s.recoverIn(send.lane.r.workspace.ID, domain.SendMomentLeaves, "sent")
-	space := send.lane.r.space
+	defer s.timed()()
+	defer s.recoverIn(workspaceID, domain.SendMomentLeaves, "sent")
 	space.mu.Lock()
 	space.sent[hourOf(s.w.clock())]++
 	space.mu.Unlock()
@@ -78,6 +81,7 @@ func (s *sendShadow) putBack(entry *domain.EmailQueueEntry, reason string) {
 		return
 	}
 	lane := send.lane
+	defer s.timed()()
 	defer s.recoverIn(lane.r.workspace.ID, domain.SendMomentPutBack, "put back")
 
 	kind, known := putBackKindOf(reason)
