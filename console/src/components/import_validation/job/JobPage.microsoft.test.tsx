@@ -109,6 +109,37 @@ describe('the Microsoft checks stopped, while the other providers go on', () => 
     expect(notice).not.toHaveTextContent('4 of the last 22 checks got no answer')
   })
 
+  it('says when the checks go on by themselves, and not while an owner has paused Microsoft too', async () => {
+    const resting = () => {
+      const poll = stopped()
+      poll.validator.microsoft_lane = { ...poll.validator.microsoft_lane!, resumes_at: '2026-12-13T22:40:00Z', rest_hours: 12 }
+      return poll
+    }
+    const first = renderPage(resting())
+    const notice = await screen.findByTestId('notice-microsoft-stopped')
+    expect(notice).toHaveTextContent('The checks go on by themselves on Mon 14 Dec, 08:40 (Australia/Brisbane).')
+    expect(notice).not.toHaveTextContent('until a workspace owner starts them again')
+    first.unmount()
+
+    const paused = resting()
+    paused.job.eta = { ...paused.job.eta!, paused_by_group: { microsoft: 840 } }
+    renderPage(paused)
+    expect(await screen.findByTestId('notice-microsoft-stopped')).toHaveTextContent(
+      'Microsoft is also paused in the settings, so the checks go on only after a workspace owner ends that pause.'
+    )
+    expect(screen.getByTestId('notice-microsoft-stopped')).not.toHaveTextContent('by themselves')
+  })
+
+  it('says that they went on by themselves after the rest', async () => {
+    const poll = stopped()
+    poll.validator.microsoft_lane = { stopped: false, restarted_at: '2026-12-13T22:40:00Z', restarted_by: 'automatic' }
+    renderPage(poll)
+    expect(await screen.findByTestId('microsoft-restarted')).toHaveTextContent(
+      'The Microsoft checks went on by themselves on Mon 14 Dec, 08:40 (Australia/Brisbane).'
+    )
+    expect(screen.queryByTestId('notice-microsoft-stopped')).not.toBeInTheDocument()
+  })
+
   it('says the other providers go on only while they do: not when the job waits for another reason', async () => {
     const { unmount } = renderPage(stopped())
     expect(await screen.findByTestId('notice-microsoft-stopped')).toHaveTextContent('The other providers go on.')

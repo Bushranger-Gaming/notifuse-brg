@@ -775,6 +775,50 @@ const (
 	EmailValidationRestartReasonMin = 10
 )
 
+// A stopped Microsoft lane rests and then goes on by itself (Adrian, 13 Dec 2026). Nobody has
+// measured which rest is enough: about six hours were not, so the first is 12 hours, and a lane that
+// stops again before EmailValidationLaneProofChecks checks were made since its rest takes twice as
+// long the next time, up to 48. A lane that made them, or that a workspace owner started by hand,
+// begins at 12 again.
+const (
+	EmailValidationLaneRestHours    = 12
+	EmailValidationLaneRestHoursMax = 48
+	EmailValidationLaneProofChecks  = 30
+	// EmailValidationLaneRetryWait is how long somebody of the Microsoft lane whose first check got no
+	// answer waits for the second: long enough not to fall into the same bad spell.
+	EmailValidationLaneRetryWait = 12 * time.Hour
+	// EmailValidationLaneRetryAfterRest is how long after a rest the second checks begin: the first
+	// checks after it are of people never asked before, and they show whether Microsoft answers again.
+	// The lane's resume (and a start by hand) moves every second check that would come earlier to this
+	// time, whoever left it where it is: a stop of the version before, a server that was down, a pause.
+	EmailValidationLaneRetryAfterRest = 2 * time.Hour
+	// EmailValidationLaneRetryProofChecks: a second check of the Microsoft lane is asked only when at
+	// least this many first checks got an answer in EmailValidationLaneRetryProofWindow, or when no first
+	// check is due at all. Time alone is no proof: after a pause or a long outage the second checks are
+	// due while Microsoft may still be silent, and each would spend a person's last chance on it. First
+	// checks that get an answer show that it answers: one without an answer proves nothing, however many
+	// the stop's limit allows (15 of 30 at outlook.com). Second checks do not count as proof,
+	// though they count for the stop (a silent Microsoft stops the lane on second checks too).
+	EmailValidationLaneRetryProofChecks = 5
+	// EmailValidationLaneRetryProofWindow is how far back those answers are counted.
+	EmailValidationLaneRetryProofWindow = 2 * time.Hour
+	// EmailValidationLaneRestartedBySelf is who started the lane when its rest was over.
+	EmailValidationLaneRestartedBySelf = "automatic"
+)
+
+// EmailValidationNextRestHours is how long a lane that stops now rests. last is the rest before this
+// stop, 0 when there was none or an owner started the lane by hand since; checks is how many were made
+// since the lane was last started, the one that stopped it included.
+func EmailValidationNextRestHours(last, checks int) int {
+	if last <= 0 || checks > EmailValidationLaneProofChecks {
+		return EmailValidationLaneRestHours
+	}
+	if last*2 > EmailValidationLaneRestHoursMax {
+		return EmailValidationLaneRestHoursMax
+	}
+	return last * 2
+}
+
 // EmailValidationLaneWindowOf is the window an address's check of the Microsoft lane counts in.
 func EmailValidationLaneWindowOf(email string) string {
 	at := strings.LastIndex(email, "@")
@@ -802,6 +846,9 @@ type EmailValidationLaneCheckResult struct {
 	// Stopped: this check stopped the lane; StoppedBy is the window that did (a or b).
 	Stopped   bool
 	StoppedBy string
+	// RestUntil and RestHours are the rest a stop begins: the lane goes on by itself after it.
+	RestUntil time.Time
+	RestHours int
 	A, B      EmailValidationLaneWindowCount
 }
 
@@ -843,8 +890,12 @@ func EmailValidationLaneStopAt(checks []EmailValidationLaneCheck, limits EmailVa
 
 // EmailValidationLaneStop is the status of the Microsoft lane's brake.
 type EmailValidationLaneStop struct {
-	// Stopped: the lane is stopped and stays so until a workspace owner starts it again.
-	Stopped bool `json:"stopped"`
+	// Stopped: the lane is stopped and rests. It goes on by itself at ResumesAt, after RestHours, or
+	// when a workspace owner starts it before that. Both are set only while it is stopped. A pause of
+	// the group in the settings is apart from this and stays until a person ends it.
+	Stopped   bool       `json:"stopped"`
+	ResumesAt *time.Time `json:"resumes_at,omitempty"`
+	RestHours int        `json:"rest_hours,omitempty"`
 	// Since is when it stopped; Silent of Of the count it stopped with ("6 of the last 25").
 	Since  *time.Time `json:"since,omitempty"`
 	Silent int        `json:"silent,omitempty"`
@@ -857,10 +908,20 @@ type EmailValidationLaneStop struct {
 	WindowA   *EmailValidationLaneWindowCount `json:"window_a,omitempty"`
 	WindowB   *EmailValidationLaneWindowCount `json:"window_b,omitempty"`
 	StoppedBy string                          `json:"stopped_by,omitempty"`
-	// RestartedAt, RestartedBy and RestartReason are the last time a workspace owner started it again.
+	// SecondTries is how many people were asked a second time after a check without an answer, and how
+	// many of them got one then. They are not part of the windows.
+	SecondTries *EmailValidationLaneSecondTries `json:"second_tries,omitempty"`
+	// RestartedAt, RestartedBy and RestartReason are the last time it was started again: by a workspace
+	// owner, or by itself after its rest ("automatic").
 	RestartedAt   *time.Time `json:"restarted_at,omitempty"`
 	RestartedBy   string     `json:"restarted_by,omitempty"`
 	RestartReason string     `json:"restart_reason,omitempty"`
+}
+
+// EmailValidationLaneSecondTries counts the second checks of the Microsoft lane.
+type EmailValidationLaneSecondTries struct {
+	Asked    int `json:"asked"`
+	Answered int `json:"answered"`
 }
 
 // ErrEmailValidationJobState is returned when a job is not in a state the action applies to.
@@ -1030,13 +1091,19 @@ type EmailValidationGate struct {
 	CanaryAt *time.Time
 	CanaryOK *bool
 	// WebStopped: the Microsoft (web) lane stopped itself and stays stopped, also after a restart
-	// of the server, until a workspace owner starts it again; the other fields are that stop's
-	// own record: when, with how many checks without an answer of how many, and who started the
-	// lane again last, when and why.
-	WebStopped       bool
-	WebStoppedAt     *time.Time
-	WebStoppedSilent int
-	WebStoppedOf     int
+	// of the server, until its rest is over (WebRestUntil) or a workspace owner starts it again; the
+	// other fields are that stop's own record: when, with how many checks without an answer of how
+	// many, and who started the lane again last, when and why. WebRestHours is the length of the last
+	// rest, 0 after a start by hand.
+	WebStopped   bool
+	WebRestUntil *time.Time
+	WebRestHours int
+	// WebSecondAsked and WebSecondAnswered count the lane's second checks.
+	WebSecondAsked    int
+	WebSecondAnswered int
+	WebStoppedAt      *time.Time
+	WebStoppedSilent  int
+	WebStoppedOf      int
 	// WebStoppedWindow is the window (a or b) whose count stopped the lane; WebASilent/WebAOf and
 	// WebBSilent/WebBOf are the two windows' counts since the lane was last started.
 	WebStoppedWindow string
@@ -1157,8 +1224,10 @@ type EmailValidationRepository interface {
 	UploadsWaitingByGroup(ctx context.Context, workspaceID string) (map[string]int, error)
 
 	// MoveToLane moves up to limit rows of a provider group that wait for a check in another lane
-	// to lane, and answers how many it moved. Everything else about a row stays as it is.
-	MoveToLane(ctx context.Context, workspaceID, group, lane string, limit int) (int, error)
+	// to lane, and answers how many it moved. A second check planned for later than retryBy comes then
+	// (the Microsoft lane's wait and its rests are not the other lane's). Everything else about a row
+	// stays as it is.
+	MoveToLane(ctx context.Context, workspaceID, group, lane string, retryBy time.Time, limit int) (int, error)
 	// ProcessApproved claims up to limit approved rows of one upload job (file order) and hands them
 	// to insert INSIDE the claiming transaction: insert writes the contacts and ALL the job's list
 	// memberships on that transaction, and returns what became of the rows that did not simply
@@ -1170,11 +1239,13 @@ type EmailValidationRepository interface {
 	// its -1 from the day it passed (the day of its checked_at), not from the insert's day.
 	ProcessApproved(ctx context.Context, workspaceID string, limit int, mix EmailValidationMix, at time.Time, day string, dayOf func(time.Time) string, insert func(tx *sql.Tx, rows []EmailValidationClaimedRow) (map[int64]EmailValidationInsertOutcome, error)) (int, error)
 	// ProcessNextProbe claims the next due row of one lane (first job first, the order staged
-	// holding within a group, a retry only when due, groups at their pace limit skipped), hands it
+	// holding within a group, a retry only when due - on the web lane also only when the second checks
+	// are allowed (EmailValidationLaneRetryProofChecks) - groups at their pace limit skipped), hands it
 	// to probe and applies the decision, in one transaction. It returns false when there was no
 	// row to claim.
 	ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string, probe func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
-	// HasProbeWork reports whether a row of one lane waits for a probe (a retry only when due).
+	// HasProbeWork reports whether a row of one lane waits for a probe (a retry only when due, and on the
+	// web lane only when the second checks are allowed: see EmailValidationLaneRetryProofChecks).
 	HasProbeWork(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (bool, error)
 
 	// PaceSnapshot is the starts of the rolling minute, per group and per lane, and when each
@@ -1209,11 +1280,24 @@ type EmailValidationRepository interface {
 	// of its address (EmailValidationLaneWindowOf) as answered or not, and stops the lane when more
 	// than the window's limit of its last EmailValidationLaneWindow checks since the lane's last
 	// restart got no answer. It answers whether this check stopped it and which window did, and
-	// both windows' counts.
-	RecordLaneCheck(ctx context.Context, workspaceID, lane, window string, at time.Time, answered bool, limits EmailValidationLaneLimits) (EmailValidationLaneCheckResult, error)
+	// both windows' counts. A stop sets the lane's rest (EmailValidationNextRestHours) and moves the
+	// second checks still to come behind it (the resume does the same, whoever stopped the lane).
+	// second says the check was a second one (the address was asked before): it counts in the window
+	// like a first check (13 Dec 2026), but is stored as such and is no proof that Microsoft answers
+	// again (EmailValidationLaneRetryProofChecks counts first checks only).
+	RecordLaneCheck(ctx context.Context, workspaceID, lane, window string, at time.Time, answered, second bool, limits EmailValidationLaneLimits) (EmailValidationLaneCheckResult, error)
 	// RestartLane starts a stopped lane again: who, when and why are kept on the stop's record and
-	// only the lane's checks after this one count. ErrEmailValidationLaneNotStopped when it is not.
+	// only the lane's checks after this one count. The second checks come between 2 and 12 hours from
+	// now: later ones are brought forward, earlier ones moved back. ErrEmailValidationLaneNotStopped when
+	// it is not.
 	RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time) error
+	// RecordLaneSecondTry counts a second check of the lane, answered or not, for the status. It only
+	// counts: the check itself goes into the windows through RecordLaneCheck.
+	RecordLaneSecondTry(ctx context.Context, workspaceID string, answered bool) error
+	// ResumeLane starts a stopped lane whose rest is over: only its checks after this one count. In the
+	// same transaction every second check of the lane due before at + EmailValidationLaneRetryAfterRest is
+	// moved to that time. It answers whether this call did it, so two workers start it once.
+	ResumeLane(ctx context.Context, workspaceID, lane string, at time.Time) (bool, error)
 	// SetCanaryWanted records that a control check is owed (or no longer).
 	SetCanaryWanted(ctx context.Context, workspaceID string, wanted bool) error
 	// ProbeTimes says whether a row of the job is due for a probe now (a waiting row with no time

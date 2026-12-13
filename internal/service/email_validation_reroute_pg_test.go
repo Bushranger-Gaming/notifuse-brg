@@ -32,7 +32,8 @@ func evCountsAreTheRowsOwn(b *evBed, jobID string) {
 }
 
 // Browser to SMTP: the waiting rows were stamped with the web lane, which nobody works any more.
-// They move to port 25 and are asked there; a row waiting for its retry keeps its try and its time.
+// They move to port 25 and are asked there; a row waiting for its retry keeps its try, and waits the port's
+// 30 minutes for it, not the browser lane's 12 hours.
 func TestEmailValidationReroute_MicrosoftFromBrowserToSMTPIsAskedOverPort25(t *testing.T) {
 	b := newEvBed(t, "UTC", evBrowserSettings())
 	b.run(1, 30*time.Second, nil) // a pass before the upload: the settings are known
@@ -57,6 +58,9 @@ func TestEmailValidationReroute_MicrosoftFromBrowserToSMTPIsAskedOverPort25(t *t
 	moved := b.rowState(res.JobID, "mspage1@hotmail.com")
 	assert.Equal(t, domain.EmailValidationRowRetry, moved.State)
 	assert.Equal(t, before.Attempts, moved.Attempts, "its try is kept")
+	_, _, _, retryAt, _ := b.rowRaw(res.JobID, "mspage1@hotmail.com")
+	require.NotNil(t, retryAt)
+	assert.LessOrEqual(t, retryAt.Sub(b.clock.Now()), 30*time.Minute)
 
 	b.run(120, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "the job ends: %s", b.log.text())

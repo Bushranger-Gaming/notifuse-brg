@@ -235,6 +235,7 @@ export function JobHolds({ workspaceId, job, validator, timezone, slowLines = tr
           lane={lane ?? { stopped: true }}
           waiting={microsoftWaiting(job)}
           kind={job.kind}
+          pausedByHand={(job.eta?.paused_by_group?.microsoft ?? 0) > 0}
           onlyMicrosoft={onlyMicrosoftLeft(job)}
           otherProvidersGo={jobStatus(job).kind === 'running'}
           timezone={timezone}

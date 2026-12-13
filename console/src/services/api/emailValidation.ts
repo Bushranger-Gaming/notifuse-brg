@@ -220,6 +220,8 @@ export interface EmailValidationStatusBlock {
   last_test?: EmailValidationLastTest
   /** The Microsoft checks' brake; absent while they never stopped. */
   microsoft_lane?: EmailValidationLaneStop
+  /** The providers an owner paused in the settings. */
+  paused_groups?: string[]
   /** The provider groups whose answers are not trusted for now; empty when none. */
   brakes?: EmailValidationBrake[] | null
   /**

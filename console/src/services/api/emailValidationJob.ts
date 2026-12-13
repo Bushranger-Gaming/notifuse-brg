@@ -68,12 +68,17 @@ export interface EmailValidationLaneWindow {
 
 /**
  * The Microsoft checks' brake, in the status and in a job's `validator`. Two windows are counted apart and either
- * one stops the whole lane, which stays stopped until a workspace owner starts it again: window A is every
+ * one stops the whole lane, which rests and goes on by itself, or when a workspace owner starts it before that: window A is every
  * Microsoft domain except outlook.com, window B is outlook.com alone. Absent while the lane never stopped.
  */
 export interface EmailValidationLaneStop {
   stopped: boolean
   since?: string
+  /** When the stopped checks go on by themselves, and the length of that rest; set while they are stopped. */
+  resumes_at?: string
+  rest_hours?: number
+  /** People asked a second time after a check without an answer, and how many got one then. */
+  second_tries?: { asked: number; answered: number }
   /** The count of the window that stopped it ("6 of the last 25"), the same as that window's own. */
   silent?: number
   of?: number
@@ -83,11 +88,8 @@ export interface EmailValidationLaneStop {
   window_b?: EmailValidationLaneWindow
   /** The window that stopped the lane, set while it is stopped. A name the page does not know reads as no window. */
   stopped_by?: 'window_a' | 'window_b' | (string & {})
-  /** When the stopped checks go on by themselves, and the length of that rest; set while they are stopped. */
-  resumes_at?: string
-  rest_hours?: number
   restarted_at?: string
-  /** The owner's email, or the user id of an account with none. */
+  /** The owner's email, the user id of an account with none, or "automatic": by itself after its rest. */
   restarted_by?: string
   restart_reason?: string
 }

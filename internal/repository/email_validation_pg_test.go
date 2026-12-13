@@ -883,7 +883,7 @@ func TestEmailValidationRepo_ThePreviousBuildsStatementsStillWorkOnTheNewSchema(
 	answers, invalid, err := repo.GroupAnswerWindow(ctx, evWorkspace, domain.EmailValidationGroupOther, 50)
 	require.NoError(t, err)
 	assert.Equal(t, [2]int{1, 1}, [2]int{answers, invalid}, "the new window reads the invalid the old build wrote")
-	result, err := repo.RecordLaneCheck(ctx, evWorkspace, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, now, true, domain.EmailValidationLaneLimits{A: 5, B: 15})
+	result, err := repo.RecordLaneCheck(ctx, evWorkspace, domain.EmailValidationLaneWeb, domain.EmailValidationLaneWindowA, now, true, false, domain.EmailValidationLaneLimits{A: 5, B: 15})
 	require.NoError(t, err)
 	assert.Equal(t, 5, result.A.Of, "the old checks are counted in window a")
 }
