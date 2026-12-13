@@ -196,6 +196,28 @@ func TestMarkUncheckedFirst_AnEntryThatDoesNotAskIsNotMarked(t *testing.T) {
 	assert.False(t, stored)
 }
 
+// Two emails to the one address in a batch, one of a flow whose category is left out and one of a broadcast:
+// the first is not marked and the second is.
+func TestMarkUncheckedFirst_TheSameAddressInTwoKindsOfEmail(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	entry := func(id string, ask bool) *domain.EmailQueueEntry {
+		return &domain.EmailQueueEntry{ID: id, SourceType: domain.EmailQueueSourceBroadcast, SourceID: "b", IntegrationID: "intg-1",
+			ProviderKind: domain.EmailProviderKindSMTP, ContactEmail: "same@example.test", MessageID: "m-" + id, TemplateID: "tpl", AskUncheckedFirst: ask}
+	}
+	require.NoError(t, repo.Enqueue(context.Background(), "ws", []*domain.EmailQueueEntry{entry("left-out", false), entry("counted", true)}))
+	marks := map[string]bool{}
+	rows, err := db.Query(`SELECT id, unchecked_first FROM email_queue`)
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var mark bool
+		require.NoError(t, rows.Scan(&id, &mark))
+		marks[id] = mark
+	}
+	assert.Equal(t, map[string]bool{"left-out": false, "counted": true}, marks)
+}
+
 // The refresh turns a mark that is no longer true off, in one UPDATE, and never turns one on: a good
 // check that comes in after the queueing, or a delivery, frees the row; a check gone bad does not mark it.
 func TestRefreshUncheckedFirst_OnlyTurnsTrueIntoFalse(t *testing.T) {
