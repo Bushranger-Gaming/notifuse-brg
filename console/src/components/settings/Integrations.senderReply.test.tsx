@@ -174,16 +174,16 @@ describe('Sender form: the reply address', () => {
     // Right after the name.
     expect(labels.indexOf('Replies go to')).toBe(labels.indexOf('Name') + 1)
     expect(replyField()).toHaveValue(SUPPORT)
-    expect(replyField()).toHaveAttribute('placeholder', 'support@example.com')
+    expect(replyField()).toHaveAttribute('placeholder', 'name@example.com')
     expect(replyField()).toHaveAttribute('type', 'text')
     expect(
       modal.getByText(
-        'For flows and broadcasts, also for emails already waiting. Empty means the reply address of the template.'
+        'Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox.'
       )
     ).toBeInTheDocument()
     expect(
       modal.getByText(
-        "Transactional emails and flows that stop when someone replies keep the template's."
+        'Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one.'
       )
     ).toBeInTheDocument()
   })
@@ -285,7 +285,7 @@ describe('Sender form: the reply address', () => {
       await user.type(replyField(), wrong)
       await saveSender(user)
       expect(
-        await within(senderModal()).findByText('Enter one email address, like support@example.com')
+        await within(senderModal()).findByText('Enter one email address, like name@example.com')
       ).toBeInTheDocument()
       // The form stays open, and the table is as it was.
       expect(screen.getByText('Edit Sender')).toBeInTheDocument()
@@ -371,7 +371,7 @@ describe('Sender form: the reply address', () => {
     await user.click(screen.getByRole('button', { name: 'Add Sender' }))
     await user.type(await screen.findByPlaceholderText('sender@example.com'), 'hello@example.com')
     await user.type(screen.getByPlaceholderText('Sender Name'), 'Acme')
-    await user.type(screen.getByPlaceholderText('support@example.com'), SUPPORT)
+    await user.type(screen.getByPlaceholderText('name@example.com'), SUPPORT)
     await saveSender(user)
     await closedSender()
     await saveDrawer(user)

@@ -2976,21 +2976,21 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
                 validator: (_, value) =>
                   isValidReplyTo(value)
                     ? Promise.resolve()
-                    : Promise.reject(new Error(t`Enter one email address, like support@example.com`))
+                    : Promise.reject(new Error(t`Enter one email address, like name@example.com`))
               }
             ]}
             extra={
               <>
                 <div>
-                  {t`For flows and broadcasts, also for emails already waiting. Empty means the reply address of the template.`}
+                  {t`Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox.`}
                 </div>
                 <div>
-                  {t`Transactional emails and flows that stop when someone replies keep the template's.`}
+                  {t`Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one.`}
                 </div>
               </>
             }
           >
-            <Input placeholder="support@example.com" disabled={!isOwner} />
+            <Input placeholder="name@example.com" disabled={!isOwner} />
           </Form.Item>
           <Form.Item
             name="route"

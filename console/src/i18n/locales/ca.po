@@ -1009,8 +1009,8 @@ msgid "For example: running a one-off test with a clean list."
 msgstr "Per exemple: una prova puntual amb una llista neta."
 
 #: src/components/settings/Integrations.tsx:2983
-msgid "For flows and broadcasts, also for emails already waiting. Empty means the reply address of the template."
-msgstr "Per a fluxos i difusions, també per als correus que ja estan en espera. Buit vol dir l'adreça de resposta de la plantilla."
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Les respostes als fluxos i a les difusions arriben a aquesta adreça, també per als correus que ja estan en espera. Algú ha de llegir aquesta bústia."
 
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
@@ -8279,8 +8279,8 @@ msgid "Enter number..."
 msgstr "Introduïu número..."
 
 #: src/components/settings/Integrations.tsx:2977
-msgid "Enter one email address, like support@example.com"
-msgstr "Introduïu una sola adreça de correu, com support@example.com"
+msgid "Enter one email address, like name@example.com"
+msgstr "Introduïu una sola adreça de correu, com name@example.com"
 
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
@@ -18388,8 +18388,8 @@ msgid "Transactional Emails"
 msgstr "Correus transaccionals"
 
 #: src/components/settings/Integrations.tsx:2986
-msgid "Transactional emails and flows that stop when someone replies keep the template's."
-msgstr "Els correus transaccionals i els fluxos que s'aturen quan algú respon mantenen la de la plantilla."
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Buit vol dir l'adreça de resposta de la plantilla. Els correus transaccionals i els fluxos que s'aturen quan algú respon sempre fan servir aquesta última."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"

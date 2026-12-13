@@ -1009,8 +1009,8 @@ msgid "For example: running a one-off test with a clean list."
 msgstr "Por ejemplo: una prueba puntual con una lista limpia."
 
 #: src/components/settings/Integrations.tsx:2983
-msgid "For flows and broadcasts, also for emails already waiting. Empty means the reply address of the template."
-msgstr "Para flujos y envíos masivos, también para los correos que ya están en espera. Vacío significa la dirección de respuesta de la plantilla."
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Las respuestas a los flujos y envíos masivos llegan a esta dirección, también para los correos que ya están en espera. Alguien tiene que leer ese buzón."
 
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
@@ -8279,8 +8279,8 @@ msgid "Enter number..."
 msgstr "Introduce número..."
 
 #: src/components/settings/Integrations.tsx:2977
-msgid "Enter one email address, like support@example.com"
-msgstr "Introduce una sola dirección de correo, como support@example.com"
+msgid "Enter one email address, like name@example.com"
+msgstr "Introduce una sola dirección de correo, como name@example.com"
 
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
@@ -18388,8 +18388,8 @@ msgid "Transactional Emails"
 msgstr "Correos transaccionales"
 
 #: src/components/settings/Integrations.tsx:2986
-msgid "Transactional emails and flows that stop when someone replies keep the template's."
-msgstr "Los correos transaccionales y los flujos que se detienen cuando alguien responde mantienen la de la plantilla."
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Vacío significa la dirección de respuesta de la plantilla. Los correos transaccionales y los flujos que se detienen cuando alguien responde usan siempre la de la plantilla."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"

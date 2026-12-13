@@ -1009,8 +1009,8 @@ msgid "For example: running a one-off test with a clean list."
 msgstr "Zum Beispiel: ein einmaliger Test mit einer sauberen Liste."
 
 #: src/components/settings/Integrations.tsx:2983
-msgid "For flows and broadcasts, also for emails already waiting. Empty means the reply address of the template."
-msgstr "Für Flows und Kampagnen, auch für E-Mails, die schon warten. Leer bedeutet die Antwortadresse der Vorlage."
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Antworten auf Flows und Kampagnen gehen an diese Adresse, auch bei E-Mails, die schon warten. Jemand muss dieses Postfach lesen."
 
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
@@ -8279,8 +8279,8 @@ msgid "Enter number..."
 msgstr "Zahl eingeben..."
 
 #: src/components/settings/Integrations.tsx:2977
-msgid "Enter one email address, like support@example.com"
-msgstr "Geben Sie genau eine E-Mail-Adresse ein, zum Beispiel support@example.com"
+msgid "Enter one email address, like name@example.com"
+msgstr "Geben Sie genau eine E-Mail-Adresse ein, zum Beispiel name@example.com"
 
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
@@ -18388,8 +18388,8 @@ msgid "Transactional Emails"
 msgstr "Transaktionale E-Mails"
 
 #: src/components/settings/Integrations.tsx:2986
-msgid "Transactional emails and flows that stop when someone replies keep the template's."
-msgstr "Transaktionale E-Mails und Flows, die bei einer Antwort enden, behalten die Adresse der Vorlage."
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Leer bedeutet die Antwortadresse der Vorlage. Transaktionale E-Mails und Flows, die bei einer Antwort enden, verwenden immer die der Vorlage."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"

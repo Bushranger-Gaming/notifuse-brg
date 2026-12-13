@@ -103,7 +103,7 @@ for (const width of [1440, 390]) {
     // Set: typed with spaces around, stored trimmed.
     await openFirstSender(page)
     await modal(page).getByLabel('Replies go to', { exact: true }).fill(` ${ADDRESS} `)
-    await expect(modal(page).getByPlaceholder('support@example.com')).toBeVisible()
+    await expect(modal(page).getByPlaceholder('name@example.com')).toBeVisible()
     await page.waitForTimeout(400)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -152,7 +152,7 @@ test('a wrong address is stopped in the form, before the server is asked', async
   await openFirstSender(page)
   await modal(page).getByLabel('Replies go to', { exact: true }).fill('Support <support@example.com>')
   await modal(page).getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(modal(page)).toContainText('Enter one email address, like support@example.com')
+  await expect(modal(page)).toContainText('Enter one email address, like name@example.com')
   expect(asked).toBe(0)
   expect((await firstSender(request)).reply_to ?? '').toBe('')
 })
