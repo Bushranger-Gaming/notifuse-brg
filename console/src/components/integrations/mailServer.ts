@@ -2,12 +2,12 @@ import type { EmailValidationMicrosoftMailServer } from '../../services/api/work
 
 /** The checks a minute by the mail server when nothing is stored (the server's own default, and the standard). */
 export const DEFAULT_MAIL_SERVER_CHECKS_PER_MINUTE = 2
-/** The bounds of the checks a minute by the mail server: all mail servers together get at most 4, Gmail included. */
+/** The bounds of the checks a minute by the mail server: all mail servers together get at most 16, Gmail included (4 for each checker server). */
 export const MIN_MAIL_SERVER_CHECKS_PER_MINUTE = 1
-export const MAX_MAIL_SERVER_CHECKS_PER_MINUTE = 4
+export const MAX_MAIL_SERVER_CHECKS_PER_MINUTE = 16
 /** The checks a minute over all providers together, Microsoft's web page apart: the bounds and what nothing stored means. */
 export const MIN_MAIL_LANE_PER_MINUTE = 1
-export const MAX_MAIL_LANE_PER_MINUTE = 4
+export const MAX_MAIL_LANE_PER_MINUTE = 16
 export const DEFAULT_MAIL_LANE_PER_MINUTE = 4
 export const MAX_SPECIAL_TEXT_LENGTH = 200
 /** The lower bound of the special reply's text, the same bound the server sets a text with. */
@@ -82,11 +82,11 @@ export type MailServerRead = Omit<MailServerForm, NumberField> & Record<NumberFi
 export const mailServersOn = (form: Pick<MailServerForm, 'hotmail' | 'others'>): 0 | 1 | 2 =>
   form.hotmail && form.others ? 2 : form.hotmail || form.others ? 1 : 0
 
-/** A whole number from 1 to 4, the bounds included: anything else is refused, never silently corrected. */
+/** A whole number from 1 to 16, the bounds included: anything else is refused, never silently corrected. */
 export const checksInRange = (value: number): boolean =>
   Number.isInteger(value) && value >= MIN_MAIL_SERVER_CHECKS_PER_MINUTE && value <= MAX_MAIL_SERVER_CHECKS_PER_MINUTE
 
-/** The number of a stored object that counts: a whole number from 1 to 4. Anything else is as good as missing. */
+/** The number of a stored object that counts: a whole number from 1 to 16. Anything else is as good as missing. */
 const storedChecks = (stored: EmailValidationMicrosoftMailServer | undefined): number | null => {
   const value = stored?.checks_per_minute
   return typeof value === 'number' && checksInRange(value) ? value : null
@@ -178,7 +178,7 @@ export const specialTextOutsideBounds = (text: string): boolean => {
 const textChanged = (form: MailServerForm, base: MailServerRead): boolean => form.text.trim() !== base.text.trim()
 
 /**
- * Everything that stops a save, in the order the fields are shown: a number that is not a whole number from 1 to 4, a text
+ * Everything that stops a save, in the order the fields are shown: a number that is not a whole number from 1 to 16, a text
  * outside 10 to 200 characters (empty allowed), and each number of the rest group outside its own range (the longest rest
  * against the first rest in the form). The numbers count only while a switch is on, the text only while the special switch is on.
  * A stored text outside the bounds stops nothing while it stays as it is: it is not sent then. It stops a save when the text
@@ -266,7 +266,7 @@ export function mailServerToSave(
   return Object.keys(changed).length > 0 ? changed : undefined
 }
 
-/** A whole number from 1 to 4: the checks a minute in all, the bounds included. */
+/** A whole number from 1 to 16: the checks a minute in all, the bounds included. */
 export const laneInRange = (value: number | null | undefined): value is number =>
   typeof value === 'number' && whole(value, MIN_MAIL_LANE_PER_MINUTE, MAX_MAIL_LANE_PER_MINUTE)
 
@@ -275,7 +275,7 @@ export const readLane = (stored: number | undefined): number =>
   laneInRange(stored) ? stored : DEFAULT_MAIL_LANE_PER_MINUTE
 
 /**
- * The number the texts say for the checks a minute in all: the field while it holds a whole number from 1 to 4, else the
+ * The number the texts say for the checks a minute in all: the field while it holds a whole number from 1 to 16, else the
  * fallback, which is the number in force (what the stored one reads as, 4 for a new integration).
  */
 export const laneShown = (typed: number | null | undefined, fallback: number = DEFAULT_MAIL_LANE_PER_MINUTE): number =>

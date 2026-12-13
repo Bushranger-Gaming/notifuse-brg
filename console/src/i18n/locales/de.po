@@ -770,6 +770,10 @@ msgstr "Nicht {names}"
 msgid "Not Microsoft"
 msgstr "Nicht Microsoft"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Only {laneChecks, plural, one {# a minute can start: the checks a minute in all.} other {# a minute can start: the checks a minute in all.}}"
+msgstr "Nur {laneChecks, plural, one {# pro Minute kann beginnen: die Prüfungen pro Minute insgesamt.} other {# pro Minute können beginnen: die Prüfungen pro Minute insgesamt.}}"
+
 #: src/components/senders/SenderControl.tsx:127
 msgid "Only {names}"
 msgstr "Nur {names}"
@@ -9006,10 +9010,6 @@ msgstr "Speichern des Kontakts fehlgeschlagen"
 #: src/components/contacts/ContactUpsertDrawer.tsx:412
 msgid "Failed to save contact. Please try again."
 msgstr "Speichern des Kontakts fehlgeschlagen. Bitte versuchen Sie es erneut."
-
-#: src/components/settings/Integrations.tsx:1157
-msgid "Failed to save email validation integration"
-msgstr "Die Integration zur E-Mail-Validierung konnte nicht gespeichert werden"
 
 #: src/components/contacts/InlineEditableField.tsx:121
 msgid "Failed to save field"
@@ -23003,10 +23003,27 @@ msgstr "Hotmail.com-Adressen an ihrem Mailserver prüfen"
 msgid "Checks a minute by the mail server"
 msgstr "Prüfungen pro Minute über den Mailserver"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Checks a minute for each provider"
+msgstr "Prüfungen pro Minute für jeden Anbieter"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "2 for each checker server; with more than one, 2 times their number. All together never more than the checks a minute in all."
+msgstr "2 für jeden Prüfserver; bei mehr als einem das 2-Fache ihrer Anzahl. Alle zusammen niemals mehr als die Prüfungen pro Minute insgesamt."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:254
 #: src/components/integrations/MicrosoftMailServer.tsx:144
-msgid "Enter a whole number from 1 to 4"
-msgstr "Geben Sie eine ganze Zahl von 1 bis 4 ein"
+msgid "Enter a whole number from 1 to 16"
+msgstr "Geben Sie eine ganze Zahl von 1 bis 16 ein"
+
+#: src/components/integrations/ProviderPace.tsx
+#: src/components/integrations/EmailValidationIntegration.tsx
+msgid "Enter a whole number from 1 to 60"
+msgstr "Geben Sie eine ganze Zahl von 1 bis 60 ein"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "Microsoft has its own pace, above under Providers."
+msgstr "Microsoft hat sein eigenes Tempo, oben unter Anbieter."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:84
 msgid "How Microsoft is asked"
@@ -23123,8 +23140,8 @@ msgid "All mail servers together get at most {laneChecks, plural, one {# check a
 msgstr "Alle Mailserver zusammen erhalten höchstens {laneChecks, plural, one {# Prüfung pro Minute, Gmail eingeschlossen.} other {# Prüfungen pro Minute, Gmail eingeschlossen.}}"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:590
-msgid "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
-msgstr "Alle Anbieter zusammen, Gmail eingeschlossen. Die Webseite von Microsoft hat ein eigenes Tempo. 1 bis 4"
+msgid "All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16"
+msgstr "Alle Anbieter zusammen, Gmail eingeschlossen. 4 für jeden Prüfserver; bei mehr als einem das 4-Fache ihrer Anzahl. Die Webseite von Microsoft hat ein eigenes Tempo. 1 bis 16"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:588
 msgid "Checks a minute in all"

@@ -1883,7 +1883,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	}()
 	client := w.service.reacherClient(settings)
 	client.Timeout = timeout
-	res, err := client.Check(ctx, address, reacher.SMTPMethods())
+	res, err := client.CheckAs(ctx, address, reacher.SMTPMethods(), reacher.CheckKindKnownGood)
 	var statusErr *reacher.StatusError
 	if errors.As(err, &statusErr) && statusErr.RateLimited() {
 		// The checker's own gate is full: the inbox was not asked about, so there is no answer

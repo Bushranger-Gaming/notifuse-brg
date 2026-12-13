@@ -57,7 +57,7 @@ func TestMailLanePerMinute_ASavedValueActsOnTheSlot(t *testing.T) {
 			most   int
 		}{
 			{"missing is 4", 0, 4}, {"1", 1, 1}, {"2", 2, 2}, {"3", 3, 3}, {"4", 4, 4},
-			{"stored 5 reads as 4", 5, 4}, {"stored 60 reads as 4, not as no limit", 60, 4}, {"stored -3 reads as 4", -3, 4},
+			{"stored 17 reads as 4", 17, 4}, {"stored 60 reads as 4, not as no limit", 60, 4}, {"stored -3 reads as 4", -3, 4},
 		} {
 			t.Run(fmt.Sprintf("mail server %v, %s", mailOn, c.name), func(t *testing.T) {
 				settings := fastProviders(evBrowserSettings())
@@ -113,7 +113,7 @@ func TestMailLanePerMinute_TheEstimateUsesTheSetting(t *testing.T) {
 		lane    int
 		took    time.Duration
 		seconds int
-	}{{0, 10 * time.Minute, 15}, {4, 10 * time.Minute, 15}, {2, 20 * time.Minute, 30}, {1, 40 * time.Minute, 60}, {9, 10 * time.Minute, 15}} {
+	}{{0, 10 * time.Minute, 15}, {4, 10 * time.Minute, 15}, {2, 20 * time.Minute, 30}, {1, 40 * time.Minute, 60}, {17, 10 * time.Minute, 15}} {
 		eta := etaOf(t, c.lane)
 		assert.Equal(t, c.took, eta.FinishAt.Sub(*eta.NextStartAt), "40 people with the slot at %d", c.lane)
 		assert.Equal(t, c.seconds, eta.SecondsPerProbe, "seconds per probe with the slot at %d", c.lane)
@@ -725,4 +725,53 @@ func TestMailRests_AStartByHandThroughTheServiceGivesEachLaneItsOwnRests(t *test
 			assert.Equal(t, now.Add(12*time.Hour).Unix(), at.Unix(), "the browser's second try is 12 hours, whatever the mail server's setting")
 		}
 	})
+}
+
+// With several checker servers the slot's number goes up to 16: the estimate, the seconds per probe (a whole number of
+// seconds, never 0) and the slot itself follow the number, and the mail server's pace is capped by it.
+func TestMailLanePerMinute_UpToSixteenTheEstimateAndTheSlotFollow(t *testing.T) {
+	for _, c := range []struct {
+		lane, mailChecks int
+		took             time.Duration
+		seconds          int
+	}{
+		{16, 16, 150 * time.Second, 3}, // 60/16 = 3.75: 3 whole seconds
+		{7, 16, 40 * time.Minute / 7, 8},
+		{16, 4, 10 * time.Minute, 3}, // the way's own 4 is its pace, the slot's 16 only the room; the seconds are the slot's
+		{8, 16, 5 * time.Minute, 7},
+	} {
+		t.Run(fmt.Sprintf("slot %d, mail server %d", c.lane, c.mailChecks), func(t *testing.T) {
+			settings := evMailSettings(true, true, c.mailChecks)
+			settings.MailLanePerMinute = c.lane
+			b := newEvBed(t, "UTC", settings)
+			res := b.upload("eta", mailFile("mmsafe", "hotmail.com", 1, 40)...)
+			status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+			require.NoError(t, err)
+			require.NotNil(t, status.Job.ETA)
+			require.NotNil(t, status.Job.ETA.FinishAt)
+			assert.Equal(t, c.took, status.Job.ETA.FinishAt.Sub(*status.Job.ETA.NextStartAt))
+			assert.Equal(t, c.seconds, status.Job.ETA.SecondsPerProbe)
+			assert.Positive(t, status.Job.ETA.SecondsPerProbe, "never 0")
+			assert.Equal(t, min(c.lane, c.mailChecks), status.Job.ETA.PacePerGroup[domain.EmailValidationGroupMicrosoft])
+		})
+	}
+}
+
+// The slot really gives 8 starts in a minute and not 9 to the checks of everybody together, and 16 to the mail server's way.
+func TestMailLanePerMinute_UpToSixteenTheSlotActs(t *testing.T) {
+	for _, c := range []struct{ lane, most int }{{8, 8}, {16, 16}} {
+		t.Run(fmt.Sprintf("%d", c.lane), func(t *testing.T) {
+			settings := fastProviders(evMailSettings(true, false, 16))
+			for _, g := range []string{domain.EmailValidationGroupGmail, domain.EmailValidationGroupApple, domain.EmailValidationGroupOther} {
+				settings.Groups[g].PacePerMinute = 16
+			}
+			settings.MailLanePerMinute = c.lane
+			b := newEvBed(t, "UTC", settings)
+			b.upload("slot", append(threeProviders(40), mailFile("mmsafe", "hotmail.com", 1, 40)...)...)
+			b.run(400, time.Second, nil)
+			starts := slotStarts(b)
+			require.NotEmpty(t, starts)
+			assert.Equal(t, c.most, mostInAMinute(starts), "starts in the busiest minute")
+		})
+	}
 }

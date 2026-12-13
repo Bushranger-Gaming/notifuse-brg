@@ -13,6 +13,7 @@ import { ApiError } from '../../services/api/errors'
 import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { ProviderChoices } from './ProviderChoices'
 import { ProviderOffQuestion } from './ProviderOffQuestion'
+import { ProviderPace } from './ProviderPace'
 import {
   fallbackPerMinute,
   groupsToSave,
@@ -25,6 +26,13 @@ import {
   type Choices,
   type Provider
 } from './providerChoices'
+import {
+  firstWrongPace,
+  paceRefusalOf,
+  paceRows,
+  pacesToSave,
+  type PaceRefusal
+} from './providerPace'
 import {
   laneInRange,
   laneShown,
@@ -136,7 +144,16 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   // What a refused save of the mail server part has to show: every refusal opens its Advanced on
   // the field it was refused for. `n` only grows, so a repeated press with the same error counts too.
   const [mailServerRefusal, setMailServerRefusal] = useState<{ n: number; field: MailServerFieldError } | null>(null)
+  // The checks a minute typed for each provider group (the rows are not Form fields); a group not in
+  // it shows the number in force. What the server refused over one group's pace, to show under its field.
+  const [paces, setPaces] = useState<Record<string, number | null>>({})
+  const [paceRefusal, setPaceRefusal] = useState<PaceRefusal | null>(null)
+  // A number outside 1 to 60 stopped Save: its field is put in focus, again on every later press.
+  const [paceStop, setPaceStop] = useState<{ n: number; group: string } | null>(null)
   const { waiting, read } = useWaitingPeople(workspace.id, Boolean(integration))
+  // The rows of the groups' own paces: every group the validator's status or the stored settings
+  // names, joined with anything already typed. Read here so Save judges the same rows the form shows.
+  const paceRowsList = paceRows(waiting, integration?.email_validation_settings?.groups, paces)
   // The question Save asks when Off is newly chosen. `attempt` numbers every Save, so that an answer to the question
   // (or a number that comes back after Cancel) counts once and only for the attempt it belongs to.
   const [asking, setAsking] = useState<{ values: FormValues; id: number } | null>(null)
@@ -187,6 +204,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     setChoices(readChoices(settings?.groups))
     setPaceMinutes(storedPaceMinutes(settings?.groups?.microsoft))
     setMailServer(readMailServer(settings?.microsoft_mail_server))
+    setPaces({})
+    setPaceRefusal(null)
   }, [integration, form])
 
   const storedClientId = integration?.email_validation_settings?.access_client_id?.trim() ?? ''
@@ -210,7 +229,10 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const clientId = filled(values.access_client_id)
       const secret = filled(values.access_client_secret)
       // With both mail server switches on the pace of the web page is not shown, so what was typed there is not sent.
-      const groups = groupsToSave(stored?.groups, picked, mailServersOn(mailServer) === 2 ? null : paceMinutes)
+      const choiceGroups = groupsToSave(stored?.groups, picked, mailServersOn(mailServer) === 2 ? null : paceMinutes)
+      // Only the groups whose own pace was changed; joined with the choices over the same or other groups.
+      const paceGroups = pacesToSave(stored?.groups, paces)
+      const groups = choiceGroups || paceGroups ? { ...paceGroups, ...choiceGroups } : undefined
       // The mail server part is shown only while Microsoft is on Check; with Pause or Off what was changed is not sent.
       const microsoftMailServer = picked.microsoft === 'check' ? mailServerToSave(stored?.microsoft_mail_server, mailServer) : undefined
       // Only when it differs from the number in force: opening and saving a form sends nothing of it.
@@ -251,6 +273,12 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
 
       await onSave(integrationData)
     } catch (error) {
+      // A refused group pace is said under its own field, not as a toast on top of it.
+      const refused = paceRefusalOf(error)
+      if (refused && paceRowsList.some((row) => row.field && row.group === refused.group)) {
+        setPaceRefusal(refused)
+        return
+      }
       console.error('Failed to save email validation integration:', error)
       message.error(
         error instanceof ApiError && error.status === 403
@@ -273,7 +301,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     if (choices.microsoft === 'check') {
       const error = mailServerError(mailServer, storedMailServer)
       if (error !== null) {
-        if (error === 'checks') message.error(t`Enter a whole number from 1 to 4`)
+        if (error === 'checks') message.error(t`Enter a whole number from 1 to 16`)
         else if (error === 'text') message.error(t`Enter 10 to 200 characters, or leave it empty`)
         else {
           const { min, max } = rangeOf(error, mailServer, storedMailServer)
@@ -283,9 +311,19 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         return
       }
     }
+    // A group's own pace outside 1 to 60 stops the save the same way: said under its field, which
+    // is put in focus, and never corrected silently.
+    const wrongPace = firstWrongPace(paceRowsList, paces)
+    if (wrongPace !== null) {
+      message.error(t`Enter a whole number from 1 to 60`)
+      setPaceStop((current) => ({ n: (current?.n ?? 0) + 1, group: wrongPace }))
+      return
+    }
     // A second press while the first is still deciding or saving does nothing.
     if (busy.current) return
     busy.current = true
+    // What the server refused last time is over: this save gets an answer of its own.
+    setPaceRefusal(null)
 
     const off = newlyOff(storedChoices, choices)
     if (off.length === 0) {
@@ -332,6 +370,23 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     if (typed === null || typed === undefined || typed === '') {
       form.setFieldValue('mail_lane_per_minute', readLane(integration?.email_validation_settings?.mail_lane_per_minute))
     }
+  }
+
+  // What was typed for a group's own pace. Typing in a field clears what the server refused for it.
+  const changeGroupPace = (group: string, value: number | null) => {
+    setPaces((current) => ({ ...current, [group]: value }))
+    if (paceRefusal?.group === group) setPaceRefusal(null)
+  }
+
+  // An emptied field of a group's own pace goes back to the number in force when it is left, like
+  // the others: the untouched state, which sends nothing.
+  const settleGroupPace = (group: string) => {
+    setPaces((current) => {
+      if (!(group in current) || current[group] !== null) return current
+      const next = { ...current }
+      delete next[group]
+      return next
+    })
   }
 
   // The providers the question names: Off newly chosen, and somebody waits or how many is not known.
@@ -601,7 +656,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       <Form.Item
         label={t`Checks a minute in all`}
         name="mail_lane_per_minute"
-        extra={t`All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4`}
+        extra={t`All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16`}
         rules={[
           { required: true, message: t`Please enter a number` },
           {
@@ -609,7 +664,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
             validator: (_rule, value?: number | null) =>
               value == null || laneInRange(value)
                 ? Promise.resolve()
-                : Promise.reject(new Error(t`Enter a whole number from 1 to 4`))
+                : Promise.reject(new Error(t`Enter a whole number from 1 to 16`))
           }
         ]}
       >
@@ -621,6 +676,18 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
           onBlur={settleLane}
         />
       </Form.Item>
+
+      <ProviderPace
+        isOwner={isOwner}
+        rows={paceRowsList}
+        stored={integration?.email_validation_settings?.groups}
+        value={paces}
+        onChange={changeGroupPace}
+        onSettle={settleGroupPace}
+        laneChecks={laneShown(mailLaneTyped, readLane(integration?.email_validation_settings?.mail_lane_per_minute))}
+        refusal={paceRefusal}
+        stop={paceStop}
+      />
 
       <Form.Item
         label={t`Daily cap`}

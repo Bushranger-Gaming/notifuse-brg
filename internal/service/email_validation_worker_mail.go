@@ -468,7 +468,7 @@ func (w *EmailValidationWorker) provenMailbox(ctx context.Context, workspaceID s
 // and with none pending it counts nowhere. refused says that the server called it "invalid". No slot: nothing was asked and no time is kept.
 func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, email string) (refused bool, err error) {
 	asked := w.now()
-	res, state, err := w.askMail(ctx, workspaceID, vc, email)
+	res, state, err := w.askMail(ctx, workspaceID, vc, email, reacher.CheckKindKnownGood)
 	if err != nil || state == mailNotAsked {
 		return false, err
 	}
@@ -564,8 +564,9 @@ func specialAnswerDomain(email string) bool {
 }
 
 // askMail asks the checker about one address through the mail-server lane's slot, which is no row's: it takes the
-// port-25 slot under the lane's pace key, is not counted against the day, and gives the slot back.
-func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string, vc *validationContext, email string) (reacher.Result, mailAsk, error) {
+// port-25 slot under the lane's pace key, is not counted against the day, and gives the slot back. kind is the X-Check-Kind
+// of a control question (the caller knows what it asks: a known-good mailbox or a made-up address); a person is never asked here.
+func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string, vc *validationContext, email, kind string) (reacher.Result, mailAsk, error) {
 	settings := vc.settings
 	now := w.now()
 	token := w.service.newToken()
@@ -584,7 +585,7 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 	}()
 	client := w.service.reacherClient(settings)
 	client.Timeout = w.probeTimeout
-	res, err := client.Check(ctx, email, reacher.SMTPMethods())
+	res, err := client.CheckAs(ctx, email, reacher.SMTPMethods(), kind)
 	var statusErr *reacher.StatusError
 	if errors.As(err, &statusErr) && statusErr.RateLimited() {
 		wait := emailValidationRateLimitWait
@@ -650,7 +651,7 @@ func mailControlAddress(host string) string {
 //     person, and is no good control. Every other unknown, a timeout and a 5xx: not good, still owed, asked again at the
 //     next slot, and counted as one silent check. No slot, or a checker that is down: nothing was asked and nothing is counted.
 func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
-	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress(domain.EmailValidationOutlookDomain))
+	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress(domain.EmailValidationOutlookDomain), reacher.CheckKindMadeUp)
 	if err != nil {
 		return err
 	}
@@ -709,7 +710,7 @@ const mailHotmailControlAddress = "a@" + domain.EmailValidationHotmailMadeUpDoma
 //     same reading instead of a stop (mailHotmailControlSilent, which shares its code with the control at outlook.com). An unknown whose
 //     text is a refusal (5.7., blocked, S3140, S3150, RP-00, rate limit) rests the lane at once, as for a person.
 func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
-	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress(domain.EmailValidationHotmailMadeUpDomain))
+	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress(domain.EmailValidationHotmailMadeUpDomain), reacher.CheckKindMadeUp)
 	if err != nil {
 		return err
 	}

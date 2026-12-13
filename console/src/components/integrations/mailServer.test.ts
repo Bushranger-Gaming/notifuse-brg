@@ -58,9 +58,9 @@ describe('what a stored mail server object stands for', () => {
     expect(readMailServer({ others: false, special_answer_exists: true }).others).toBe(false)
   })
 
-  it('takes a stored number only when it is a whole number from 1 to 4, else 2', () => {
-    for (const ok of [1, 2, 3, 4]) expect(baseChecksPerMinute({ checks_per_minute: ok })).toBe(ok)
-    for (const bad of [0, 5, 2.5, -1, Number.NaN]) expect(baseChecksPerMinute({ checks_per_minute: bad })).toBe(2)
+  it('takes a stored number only when it is a whole number from 1 to 16, else 2', () => {
+    for (const ok of [1, 2, 3, 4, 9, 16]) expect(baseChecksPerMinute({ checks_per_minute: ok })).toBe(ok)
+    for (const bad of [0, 17, 2.5, -1, Number.NaN]) expect(baseChecksPerMinute({ checks_per_minute: bad })).toBe(2)
     expect(baseChecksPerMinute(undefined)).toBe(2)
   })
 })
@@ -78,7 +78,7 @@ describe('a number when its field is left', () => {
   it('goes back to what the stored object reads as when emptied: its number, else the default', () => {
     expect(settleNumber(null, readMailServer({ checks_per_minute: 3 }).checksPerMinute)).toBe(3)
     expect(settleNumber(null, readMailServer(undefined).checksPerMinute)).toBe(2)
-    expect(settleNumber(null, readMailServer({ checks_per_minute: 9 }).checksPerMinute)).toBe(2)
+    expect(settleNumber(null, readMailServer({ checks_per_minute: 17 }).checksPerMinute)).toBe(2)
     expect(settleNumber(null, readMailServer({ first_rest_hours: 24 }).firstRest)).toBe(24)
     expect(settleNumber(null, readMailServer({ first_rest_hours: 99 }).firstRest)).toBe(12)
     expect(settleNumber(Number.NaN, 7)).toBe(7)
@@ -90,19 +90,19 @@ describe('a number when its field is left', () => {
 })
 
 describe('what a save refuses', () => {
-  it('takes a whole number from 1 to 4, the bounds included, and nothing else', () => {
-    for (const ok of [1, 2, 3, 4]) expect(checksInRange(ok)).toBe(true)
-    for (const bad of [0, 5, 2.5, -1, Number.NaN]) expect(checksInRange(bad)).toBe(false)
+  it('takes a whole number from 1 to 16, the bounds included, and nothing else', () => {
+    for (const ok of [1, 2, 3, 4, 16]) expect(checksInRange(ok)).toBe(true)
+    for (const bad of [0, 17, 2.5, -1, Number.NaN]) expect(checksInRange(bad)).toBe(false)
   })
 
-  it('refuses a number outside 1 to 4 only while a switch is on and the field holds one', () => {
-    expect(mailServerError({ ...off, hotmail: true, checksPerMinute: 9 })).toBe('checks')
+  it('refuses a number outside 1 to 16 only while a switch is on and the field holds one', () => {
+    expect(mailServerError({ ...off, hotmail: true, checksPerMinute: 17 })).toBe('checks')
     expect(mailServerError({ ...off, others: true, checksPerMinute: 0.5 })).toBe('checks')
     // Both switches off: the number is not shown and never stops anything.
-    expect(mailServerError({ ...off, checksPerMinute: 9 })).toBeNull()
+    expect(mailServerError({ ...off, checksPerMinute: 17 })).toBeNull()
     // An emptied field goes back on leaving; while it is empty there is nothing to refuse.
     expect(mailServerError({ ...off, hotmail: true, checksPerMinute: null })).toBeNull()
-    // A whole number from 1 to 4 never stops anything.
+    // A whole number from 1 to 16 never stops anything.
     expect(mailServerError({ ...off, hotmail: true, checksPerMinute: 4 })).toBeNull()
   })
 
@@ -364,7 +364,7 @@ describe('the rest group: each number\'s bounds', () => {
     expect(restInRange('longestRest', 29, 30)).toBe(false)
     expect(restInRange('longestRest', 30, 30)).toBe(true)
     expect(rangeOf('longestRest', { ...on, firstRest: 30 }, undefined)).toEqual({ min: 30, max: 168 })
-    expect(rangeOf('checksPerMinute', on, undefined)).toEqual({ min: 1, max: 4 })
+    expect(rangeOf('checksPerMinute', on, undefined)).toEqual({ min: 1, max: 16 })
   })
 
   it('holds the longest rest against the stored first rest while the first rest is empty or wrong', () => {
@@ -385,7 +385,7 @@ describe('the rest group: each number\'s bounds', () => {
       // Not shown with both switches off: it never stops anything.
       expect(mailServerError({ ...off, [field]: max + 1 })).toBeNull()
     }
-    expect(mailServerErrors({ ...on, controlEvery: 5, firstRest: 99, checksPerMinute: 9 })).toEqual(['checks', 'firstRest', 'controlEvery'])
+    expect(mailServerErrors({ ...on, controlEvery: 5, firstRest: 99, checksPerMinute: 17 })).toEqual(['checks', 'firstRest', 'controlEvery'])
   })
 
   it('puts the longest rest in error at once when the first rest is typed above it', () => {
@@ -500,22 +500,22 @@ describe('the rest group: what a save sends', () => {
 })
 
 describe('the checks a minute in all', () => {
-  it('takes a whole number from 1 to 4 and nothing else', () => {
-    for (const ok of [1, 2, 3, 4]) expect(laneInRange(ok)).toBe(true)
-    for (const bad of [0, 5, 2.5, -1, Number.NaN, null, undefined]) expect(laneInRange(bad)).toBe(false)
+  it('takes a whole number from 1 to 16 and nothing else', () => {
+    for (const ok of [1, 2, 3, 4, 16]) expect(laneInRange(ok)).toBe(true)
+    for (const bad of [0, 17, 2.5, -1, Number.NaN, null, undefined]) expect(laneInRange(bad)).toBe(false)
   })
 
   it('reads a stored number that is missing, 0 or out of range as the default 4', () => {
-    for (const ok of [1, 2, 3, 4]) expect(readLane(ok)).toBe(ok)
-    for (const bad of [undefined, 0, 5, 2.5, -1, Number.NaN]) expect(readLane(bad)).toBe(4)
+    for (const ok of [1, 2, 3, 4, 16]) expect(readLane(ok)).toBe(ok)
+    for (const bad of [undefined, 0, 17, 2.5, -1, Number.NaN]) expect(readLane(bad)).toBe(4)
   })
 
   it('shows the default in the texts while the field is empty or wrong', () => {
     expect(laneShown(2)).toBe(2)
-    for (const bad of [null, undefined, 0, 9, 1.5]) expect(laneShown(bad)).toBe(4)
+    for (const bad of [null, undefined, 0, 17, 1.5]) expect(laneShown(bad)).toBe(4)
     // With the stored number as the fallback, it is the one in force that is said.
     expect(laneShown(3, 2)).toBe(3)
-    for (const bad of [null, undefined, 0, 9, 1.5]) expect(laneShown(bad, 2)).toBe(2)
+    for (const bad of [null, undefined, 0, 17, 1.5]) expect(laneShown(bad, 2)).toBe(2)
   })
 
   it('is sent only when it differs from what the stored one reads as', () => {
@@ -528,6 +528,6 @@ describe('the checks a minute in all', () => {
     expect(laneToSave(undefined, 1)).toBe(1)
     // Never a number that is wrong or empty.
     expect(laneToSave(3, null)).toBeUndefined()
-    expect(laneToSave(3, 9)).toBeUndefined()
+    expect(laneToSave(3, 17)).toBeUndefined()
   })
 })

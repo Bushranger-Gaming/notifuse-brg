@@ -770,6 +770,10 @@ msgstr "Excepte {names}"
 msgid "Not Microsoft"
 msgstr "Excepte Microsoft"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Only {laneChecks, plural, one {# a minute can start: the checks a minute in all.} other {# a minute can start: the checks a minute in all.}}"
+msgstr "Només {laneChecks, plural, one {# per minut pot començar: les comprovacions per minut en total.} other {# per minut poden començar: les comprovacions per minut en total.}}"
+
 #: src/components/senders/SenderControl.tsx:127
 msgid "Only {names}"
 msgstr "Només {names}"
@@ -9006,10 +9010,6 @@ msgstr "No s'ha pogut desar el contacte"
 #: src/components/contacts/ContactUpsertDrawer.tsx:412
 msgid "Failed to save contact. Please try again."
 msgstr "No s'ha pogut desar el contacte. Si us plau, torneu-ho a provar."
-
-#: src/components/settings/Integrations.tsx:1157
-msgid "Failed to save email validation integration"
-msgstr "No s'ha pogut desar la integració de validació de correu electrònic"
 
 #: src/components/contacts/InlineEditableField.tsx:121
 msgid "Failed to save field"
@@ -23003,10 +23003,27 @@ msgstr "Comprova les adreces hotmail.com al seu servidor de correu"
 msgid "Checks a minute by the mail server"
 msgstr "Comprovacions per minut al servidor de correu"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Checks a minute for each provider"
+msgstr "Comprovacions per minut de cada proveïdor"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "2 for each checker server; with more than one, 2 times their number. All together never more than the checks a minute in all."
+msgstr "2 per cada servidor de comprovació; amb més d'un, 2 vegades el seu nombre. Tots junts mai més que les comprovacions per minut en total."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:254
 #: src/components/integrations/MicrosoftMailServer.tsx:144
-msgid "Enter a whole number from 1 to 4"
-msgstr "Introduïu un nombre enter d'1 a 4"
+msgid "Enter a whole number from 1 to 16"
+msgstr "Introduïu un nombre enter d'1 a 16"
+
+#: src/components/integrations/ProviderPace.tsx
+#: src/components/integrations/EmailValidationIntegration.tsx
+msgid "Enter a whole number from 1 to 60"
+msgstr "Introduïu un nombre enter d'1 a 60"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "Microsoft has its own pace, above under Providers."
+msgstr "Microsoft té el seu propi ritme, a dalt a Proveïdors."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:84
 msgid "How Microsoft is asked"
@@ -23123,8 +23140,8 @@ msgid "All mail servers together get at most {laneChecks, plural, one {# check a
 msgstr "Tots els servidors de correu junts tenen com a màxim {laneChecks, plural, one {# comprovació per minut, Gmail inclòs.} other {# comprovacions per minut, Gmail inclòs.}}"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:590
-msgid "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
-msgstr "Tots els proveïdors junts, Gmail inclòs. La pàgina web de Microsoft té el seu propi ritme. D'1 a 4"
+msgid "All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16"
+msgstr "Tots els proveïdors junts, Gmail inclòs. 4 per cada servidor de comprovació; amb més d'un, 4 vegades el seu nombre. La pàgina web de Microsoft té el seu propi ritme. D'1 a 16"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:588
 msgid "Checks a minute in all"

@@ -2376,8 +2376,8 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if lane == "" {
 		lane = domain.EmailValidationLanePort25
 	}
-	// The mail-server lane is not a slot of its own: it takes the port-25 lane's (its 4 a minute, one at
-	// a time), under its own pace key. Only its stop is its own.
+	// The mail-server lane is not a slot of its own: it takes the port-25 lane's (its starts a minute, one
+	// at a time), under its own pace key. Only its stop is its own.
 	stopLane := lane
 	if lane == domain.EmailValidationLaneMicrosoftMail {
 		lane = domain.EmailValidationLanePort25
