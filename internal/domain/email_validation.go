@@ -195,6 +195,10 @@ const EmailValidationDoubtLimit = 6
 // no good answer showed that the server was not refusing us.
 const EmailValidationUnconfirmedReason = "Microsoft's mail server said this mailbox doesn't exist, but we couldn't confirm it"
 
+// EmailValidationUnconfirmedAddedReason is what a row says when the same refusal, twice and never confirmed, was added
+// without a check because the setting microsoft_mail_server.unconfirmed is add_unchecked.
+const EmailValidationUnconfirmedAddedReason = "Microsoft's mail server said this mailbox doesn't exist, but we couldn't confirm it, so it was added without a check"
+
 // EmailValidationInDoubtReason is what an in_doubt row says in words.
 const EmailValidationInDoubtReason = "The checker said this mailbox doesn't exist, but too many of its answers did, so we couldn't confirm it"
 

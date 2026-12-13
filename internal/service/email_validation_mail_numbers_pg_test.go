@@ -5,6 +5,7 @@ package service_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -450,4 +451,126 @@ func TestMailRests_AResumeOfAStopThatKeptNoRestStartsFromTheFirstRestInForce(t *
 	require.NoError(t, err)
 	require.True(t, resumed)
 	assert.Equal(t, 2, b.laneGate().Mail.RestHours)
+}
+
+// ---- unconfirmed: what becomes of a person the mail server refused twice while nothing confirmed that it answers us honestly ----
+
+// neverConfirmed runs a file of ten refused people (and no mailbox that passed before) until the import is over: the lane
+// rests after every six, and each person is asked twice at most.
+func neverConfirmed(t *testing.T, unconfirmed string) (*evBed, *domain.EmailValidationStageResult, []string) {
+	t.Helper()
+	b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) { m.Unconfirmed = unconfirmed })
+	refused := refusedFile(1, 10)
+	res := b.upload("ten", refused...)
+	done := func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished }
+	for cycle := 0; cycle < 8 && !done(); cycle++ {
+		b.runRestarting(res.JobID, 5000, time.Minute, func() bool { return done() || b.laneGate().Mail.Stopped })
+		if gate := b.laneGate(); gate.Mail.Stopped {
+			b.clock.t = *gate.Mail.RestUntil
+		}
+	}
+	require.True(t, done(), "the import ends: %+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	return b, res, refused
+}
+
+func TestMailUnconfirmed_LeaveOutIsWhatItWasAndTheDefault(t *testing.T) {
+	for _, set := range []string{"", "leave_out", "nonsense"} { // nonsense is stored anyway: it reads as leave_out
+		t.Run("set "+set, func(t *testing.T) {
+			b, res, refused := neverConfirmed(t, set)
+			job := b.job(res.JobID)
+			assert.Equal(t, map[string]int{domain.EmailValidationReasonInDoubt: 10}, job.RejectReasons)
+			assert.Zero(t, job.NotChecked+job.PassedSafe+job.PassedRisky)
+			assert.Empty(t, b.importer.emails(), "nobody joins a list")
+			for _, email := range refused {
+				assert.LessOrEqual(t, b.probe.askedFor(email), 2, email)
+			}
+			b.countersAddUp(res.JobID)
+		})
+	}
+}
+
+// add_unchecked: the same people pass with result not_checked and its reason, in the job's counters of people without a
+// check, and join the lists as any person added without a check; nobody is rejected as in_doubt or as invalid.
+func TestMailUnconfirmed_AddUncheckedPassesThemWithoutACheck(t *testing.T) {
+	b, res, refused := neverConfirmed(t, domain.EmailValidationUnconfirmedAddUnchecked)
+	job := b.job(res.JobID)
+	assert.Equal(t, 10, job.NotChecked, "added without a check")
+	assert.Empty(t, job.RejectReasons, "nobody is rejected: not in doubt, not invalid")
+	assert.Zero(t, job.Rejected)
+	assert.Zero(t, job.PassedSafe+job.PassedRisky, "and none of them is called checked")
+	for _, email := range refused {
+		d := b.detail(res.JobID, email)
+		assert.Equal(t, domain.EmailValidationResultNotChecked, d.Result, email)
+		assert.Equal(t, domain.EmailValidationReasonNotChecked, d.Reason, email)
+		assert.LessOrEqual(t, b.probe.askedFor(email), 2, "asked twice at most: %s", email)
+		assert.Equal(t, 2, d.Attempts, email)
+		row := b.rowState(res.JobID, email)
+		assert.Contains(t, row.Reason, "added without a check", email)
+	}
+	assert.ElementsMatch(t, refused, b.importer.emails(), "they join the lists, as any person added without a check")
+	b.countersAddUp(res.JobID)
+}
+
+// A person who gets no answer at all is not touched by the setting: the group's unknown policy decides, as before.
+func TestMailUnconfirmed_APersonWithNoAnswerIsLeftToTheUnknownPolicy(t *testing.T) {
+	for _, policy := range []string{domain.EmailValidationUnknownRejectAfterRetry, domain.EmailValidationUnknownNotChecked} {
+		t.Run(policy, func(t *testing.T) {
+			b := mailNumbersBed(t, func(m *domain.EmailValidationMicrosoftMailServer) {
+				m.Unconfirmed = domain.EmailValidationUnconfirmedAddUnchecked
+			})
+			b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].UnknownPolicy = policy
+			res := b.upload("no answer", "msnoanswer1@hotmail.com", "mmsafe1@hotmail.com")
+			b.run(60, time.Hour, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+			require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+			job := b.job(res.JobID)
+			if policy == domain.EmailValidationUnknownNotChecked {
+				assert.Equal(t, 1, job.NotChecked)
+				assert.Zero(t, job.Rejected)
+			} else {
+				assert.Equal(t, map[string]int{domain.EmailValidationReasonNoAnswer: 1}, job.RejectReasons, "rejected as no answer, not added")
+				assert.Zero(t, job.NotChecked)
+			}
+			b.countersAddUp(res.JobID)
+		})
+	}
+}
+
+// People added without a check this way are mixed in like any other: while people who need a check wait, they join at the
+// pace of the checked ones and show as "ready" until then (the job's ready_unchecked), never all at once.
+func TestMailUnconfirmed_AddedPeopleAreMixedInWithTheCheckedOnes(t *testing.T) {
+	settings := evMailSettings(true, true, 4)
+	settings.MicrosoftMailServer.Unconfirmed = domain.EmailValidationUnconfirmedAddUnchecked
+	hour := 3600
+	settings.Groups[domain.EmailValidationGroupGmail] = &domain.EmailValidationGroupSettings{SecondsBetweenChecks: &hour} // one an hour
+	b := newEvBed(t, "UTC", settings)
+	require.NoError(t, b.repo.RecordCanary(b.ctx, evWS, b.clock.Now(), true))
+	refused, gmail := refusedFile(1, 10), mailFile("safe", "gmail.com", 1, 200)
+	res := b.upload("mixed", append(append([]string{}, refused...), gmail...)...)
+	seen := false
+	for i := 0; i < 20000 && b.job(res.JobID).State != domain.EmailValidationJobFinished; i++ {
+		b.worker.ProcessWorkspace(b.ctx, b.ws)
+		if gate := b.laneGate(); gate.Mail.Stopped {
+			b.clock.t = *gate.Mail.RestUntil
+		}
+		job := b.job(res.JobID)
+		if job.NotChecked == 10 && job.Waiting+job.Retry > 0 && !seen {
+			seen = true
+			joined := 0
+			for _, email := range b.importer.emails() {
+				if slices.Contains(refused, email) {
+					joined++
+				}
+			}
+			assert.Equal(t, 10, joined+job.ReadyUnchecked, "every unconfirmed person is either in a list or ready: %+v", job.Counts())
+			assert.Less(t, joined, 10, "the checked people who still wait hold back the rest, as for any person without a check")
+			assert.Positive(t, job.ReadyUnchecked)
+		}
+		b.clock.Advance(15 * time.Minute)
+	}
+	require.True(t, seen, "the unconfirmed people were added while Gmail was still being checked")
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	for _, email := range refused {
+		assert.Contains(t, b.importer.emails(), email)
+	}
+	b.countersAddUp(res.JobID)
 }

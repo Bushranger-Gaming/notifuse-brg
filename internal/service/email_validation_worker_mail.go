@@ -164,8 +164,9 @@ func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID
 
 // releaseWaiting is what 24 hours of waiting for a confirmation that did not come comes to. The first time the row is
 // an ordinary row again with one try used (a second check, behind the first ones); the second time it ends as in_doubt,
-// like an "invalid" the brake never let through: never as invalid, which nobody could confirm, and never added as not
-// checked, because cold emails go to checked people only.
+// like an "invalid" the brake never let through: never as invalid, which nobody could confirm. By default it is never
+// added as not checked either, because cold emails go to checked people only; an owner who set
+// microsoft_mail_server.unconfirmed to add_unchecked has chosen that, and the person is added without a check.
 func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain.EmailValidationClaimedRow) domain.EmailValidationDecision {
 	at := w.now()
 	d := domain.EmailValidationDecision{
@@ -175,6 +176,13 @@ func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain
 	if row.Attempts == 0 {
 		d.State, d.RetryAt = domain.EmailValidationRowRetry, &at
 		d.Reason = "Microsoft's mail server's refusal could not be confirmed; it will be asked again later"
+		return d
+	}
+	if vc.settings.MailUnconfirmedOf() == domain.EmailValidationUnconfirmedAddUnchecked {
+		// The owner chose to add them: a person added without a check, as any other (unconfirmed: add_unchecked).
+		d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
+		d.Reason = domain.EmailValidationUnconfirmedAddedReason
+		d.ClearReasonCode = false
 		return d
 	}
 	d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInDoubt, domain.EmailValidationUnconfirmedReason
