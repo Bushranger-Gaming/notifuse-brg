@@ -1,0 +1,88 @@
+<mjml>
+<mj-head>
+  <mj-title>Let&#x27;s get to know each other. $50 on us.</mj-title>
+  <mj-preview>No deposit. Withdraw up to $100.</mj-preview>
+  <mj-font name="Poppins" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800" />
+  <mj-font name="JetBrains Mono" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700" />
+  <mj-attributes>
+    <mj-all font-family="Poppins, Arial, sans-serif" />
+    <mj-text color="#F4F1EC" font-size="15px" line-height="1.6" padding="0 0 20px 0" align="center" />
+    <mj-column padding="0" />
+  </mj-attributes>
+  <mj-raw>
+    <meta name="color-scheme" content="dark" />
+    <meta name="supported-color-schemes" content="dark" />
+  </mj-raw>
+  <mj-style>
+    :root { color-scheme: dark; supported-color-schemes: dark; }
+    body, .kp-body { background-color: #0C0B0B !important; }
+    a { color: #F4F1EC; }
+  </mj-style>
+  <mj-style>
+    @media only screen and (max-width: 480px) {
+      .kp-wrap > table > tbody > tr > td { padding: 15px !important; }
+      .kp-card > table > tbody > tr > td { padding: 20px !important; }
+      .kp-h1 div { font-size: 22px !important; font-weight: 700 !important; letter-spacing: -0.4px !important; line-height: 1.2 !important; }
+      .kp-gap { padding-bottom: 15px !important; }
+      .kp-btn-full table { width: 100% !important; }
+      .kp-btn-full a { display: block !important; }
+      .kp-banner, .kp-banner > table { background-image: url('https://eu2.contabostorage.com/74665d9cd88b4c2285961557fb15a84e:kanga-email/email/banner-bg-360@2x.jpg') !important; background-size: cover !important; background-position: center !important; }
+      .kp-bancol > table > tbody > tr > td { padding: 45px 20px !important; }
+      .kp-spacer div { height: 15px !important; line-height: 15px !important; }
+    }
+  </mj-style>
+</mj-head>
+<mj-body background-color="#0C0B0B" width="600px" css-class="kp-body">
+  <mj-section background-color="#0C0B0B" padding="25px" border-bottom="1px solid #332F2C">
+    <mj-column>
+      <mj-image src="https://eu2.contabostorage.com/74665d9cd88b4c2285961557fb15a84e:kanga-email/email/kanga-logo@2x.png" alt="Kanga Pokies" width="208px" height="40px" href="https://kanga-pokies.com" padding="0" align="center" />
+    </mj-column>
+  </mj-section>
+  <mj-section css-class="kp-banner" background-url="https://eu2.contabostorage.com/74665d9cd88b4c2285961557fb15a84e:kanga-email/email/banner-bg-600@2x.jpg" background-size="cover" background-repeat="no-repeat" background-position="center center" background-color="#0C0B0B" padding="0">
+    <mj-column width="400px" css-class="kp-bancol" padding="31px 0 31px 30px">
+      <mj-text align="left" padding="0 0 8px 0" font-size="11px" font-weight="600" line-height="1.4" letter-spacing="1.5px" color="#FFC300" text-transform="uppercase">NO DEPOSIT BONUS</mj-text>
+      <mj-text align="left" css-class="kp-h1" padding="0 0 8px 0" font-size="30px" font-weight="800" line-height="1.15" letter-spacing="-0.75px" color="#F4F1EC"><span style="color:#FFC300;">$50</span> free. No deposit.</mj-text>
+      <mj-text align="left" padding="0 0 12px 0" font-size="13px" line-height="1.55" color="#9C9691">Withdraw up to $100.</mj-text>
+      <mj-button align="left" href="https://kanga-pokies.com/register" background-color="#DA0011" color="#FFFFFF" font-size="13px" font-weight="600" line-height="1.4" inner-padding="13px 25px" border-radius="3px" padding="0">Claim my $50</mj-button>
+    </mj-column>
+    <mj-column width="200px"></mj-column>
+  </mj-section>
+  <mj-wrapper css-class="kp-wrap" background-color="#0C0B0B" padding="25px">
+    <mj-section css-class="kp-card" background-color="#171615" border="1px solid #332F2C" padding="30px">
+      <mj-column>
+        <mj-text css-class="kp-h1 kp-gap" font-size="30px" font-weight="800" line-height="1.15" letter-spacing="-0.75px">We&#x27;re new. Here&#x27;s $50 to get to know us.</mj-text>
+        <mj-text css-class="kp-gap">G’day{% assign kp_fn = contact.first_name | strip %}{% if kp_fn != blank %} {{ kp_fn | escape }}{% endif %},</mj-text>
+        <mj-text css-class="kp-gap" color="#9C9691">We&#39;re new, so we&#39;re going first: your first $50 is on us.<br /><br />1. Sign up in 2 minutes and get $50 free<br />2. Wager it on the world&#39;s best providers: Pragmatic Play, Penguin King and Playson<br />3. Withdraw up to $100</mj-text>
+        <mj-table css-class="kp-gap" padding="0 0 20px 0" cellpadding="0" cellspacing="0" width="100%"><tr><td bgcolor="#332F2C" style="background-color:#332F2C;padding:12px 0 12px 16px;text-align:left;font-family:Poppins, Arial, sans-serif;font-size:13px;line-height:1.55;color:#9C9691;">Signup bonus</td><td bgcolor="#332F2C" style="background-color:#332F2C;padding:12px 16px 12px 0;text-align:right;white-space:nowrap;font-family:'JetBrains Mono', Consolas, 'Courier New', monospace;font-size:15px;font-weight:700;line-height:1.4;color:#FFC300;">50.00 AUD</td></tr><tr><td bgcolor="#262422" style="background-color:#262422;padding:12px 0 12px 16px;text-align:left;font-family:Poppins, Arial, sans-serif;font-size:13px;line-height:1.55;color:#9C9691;">Deposit needed</td><td bgcolor="#262422" style="background-color:#262422;padding:12px 16px 12px 0;text-align:right;white-space:nowrap;font-family:'JetBrains Mono', Consolas, 'Courier New', monospace;font-size:15px;font-weight:700;line-height:1.4;color:#F4F1EC;">None</td></tr></mj-table>
+        <mj-text css-class="kp-gap" color="#9C9691">No other casino is giving $50 just for registering, and you can actually cash it out.</mj-text>
+        <mj-button css-class="kp-btn-full kp-gap" href="https://kanga-pokies.com/register" background-color="#DA0011" color="#FFFFFF" font-size="17px" font-weight="600" line-height="1.3" letter-spacing="-0.2px" inner-padding="15px 30px" border-radius="3px" padding="0 0 20px 0">Claim my $50</mj-button>
+        <mj-text padding="0" font-size="13px" line-height="1.55" color="#9C9691">40× wagering. <a href="https://kanga-pokies.com/legal/bonus-terms-and-conditions" style="color:#9C9691;text-decoration:underline;">Full bonus terms</a> apply.</mj-text>
+      </mj-column>
+    </mj-section>
+<mj-section padding="0"><mj-column><mj-spacer css-class="kp-spacer" height="20px" /></mj-column></mj-section>
+<mj-section css-class="kp-card" background-color="#171615" border="1px solid #332F2C" padding="30px">
+      <mj-column>
+        <mj-text css-class="kp-gap" font-size="11px" font-weight="600" line-height="1.4" letter-spacing="1.5px" color="#FFC300" text-transform="uppercase">15,000+ GAMES</mj-text>
+        <mj-text css-class="kp-gap" font-size="22px" font-weight="700" line-height="1.2" letter-spacing="-0.4px">Find your next favourite pokie</mj-text>
+        <mj-text css-class="kp-gap" color="#9C9691">Pragmatic Play, Penguin King, Playson and more. Pick a game and play your $50.</mj-text>
+        <mj-button css-class="kp-btn-full kp-gap" href="https://kanga-pokies.com/pokies" background-color="#171615" color="#F4F1EC" border="1px solid #332F2C" font-size="13px" font-weight="600" line-height="1.4" inner-padding="12px 25px" border-radius="3px" padding="0 0 20px 0">Browse the games</mj-button>
+        <mj-text padding="0">Cheers,<br />The Kanga Pokies crew</mj-text>
+      </mj-column>
+    </mj-section>
+<mj-section padding="0"><mj-column><mj-spacer css-class="kp-spacer" height="20px" /></mj-column></mj-section>
+<mj-section background-color="#262422" border="1px solid #332F2C" padding="15px 20px">
+      <mj-column>
+        <mj-text padding="0"><div style="font-size:11px;font-weight:600;line-height:1.4;letter-spacing:1.5px;text-transform:uppercase;color:#FFC300;">HIGH ROLLER?</div><div style="padding-top:4px;font-size:13px;font-weight:600;line-height:1.4;"><a href="https://kanga-pokies.com/vip" style="color:#F4F1EC;text-decoration:underline;">Ask about our VIP Exclusive Welcome Offer.</a></div></mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-wrapper>
+  <mj-section background-color="#0C0B0B" padding="25px">
+    <mj-column>
+      <mj-text padding="0 0 10px 0" font-size="13px" line-height="1.4"><a href="https://kanga-pokies.com/legal/contact" style="display:inline-block;padding:12px 7px;font-size:13px;font-weight:600;line-height:1.4;color:#F4F1EC;text-decoration:underline;">Help centre</a> <a href="https://kanga-pokies.com/legal/terms-and-conditions" style="display:inline-block;padding:12px 7px;font-size:13px;font-weight:600;line-height:1.4;color:#F4F1EC;text-decoration:underline;">Terms &amp; Conditions</a> <a href="https://kanga-pokies.com/legal/privacy-policy" style="display:inline-block;padding:12px 7px;font-size:13px;font-weight:600;line-height:1.4;color:#F4F1EC;text-decoration:underline;">Privacy</a></mj-text>
+      <mj-text padding="0 0 10px 0" font-size="13px" line-height="1.55" color="#9C9691">18+ only. Gamble responsibly. Free, confidential support: Gambling Help Online, 1800 858 858.</mj-text>
+      <mj-text padding="0 0 10px 0" font-size="13px" line-height="1.55" color="#928A83">You're getting this because you agreed to hear about offers from Kanga Pokies. <a href="{{ unsubscribe_url }}" style="color:#928A83;text-decoration:underline;">Unsubscribe</a> any time.</mj-text>
+      <mj-text padding="0" font-size="13px" line-height="1.55" color="#928A83">Kanga Pokies is operated by Bushranger Gaming Limited, PO Box 11, Southpac Chambers, Rarotonga, Cook Islands.</mj-text>
+    </mj-column>
+  </mj-section>
+</mj-body>
+</mjml>
