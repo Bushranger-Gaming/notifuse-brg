@@ -12,9 +12,15 @@ import {
   isCheckingRules,
   jobPollInterval,
   laneStopped,
+  mailWayGoesOn,
   microsoftHeld,
+  microsoftMailHeld,
+  microsoftMailWaiting,
   microsoftWaiting,
+  onlyMailWayStopped,
   onlyMicrosoftLeft,
+  showWebStop,
+  timesLeaveOut,
   reasonLength,
   rejectLines,
   restartedByName
@@ -296,6 +302,88 @@ describe('the Microsoft stop', () => {
     expect(microsoftHeld(runningJob({ eta: eta(5) }), undefined)).toBe(false)
     expect(onlyMicrosoftLeft(runningJob({ waiting_reason: 'microsoft_stopped' }))).toBe(true)
     expect(onlyMicrosoftLeft(runningJob())).toBe(false)
+  })
+
+  describe('where the server tells the ways', () => {
+    const told = (by?: { ms_mail?: number; web?: number }, lanes?: { ms_mail?: number; web?: number }, reason?: string) =>
+      runningJob({
+        waiting_reason: reason as never,
+        eta: {
+          rows_ahead: 0,
+          seconds_per_probe: 15,
+          pending_by_group: { microsoft: 200, gmail: 10 },
+          microsoft_by_lane: by,
+          microsoft_lanes: lanes && {
+            ...(lanes.ms_mail !== undefined ? { ms_mail: { pending: lanes.ms_mail, pace_per_minute: 1 } } : {}),
+            ...(lanes.web !== undefined ? { web: { pending: lanes.web, pace_per_minute: 1 } } : {})
+          }
+        }
+      })
+    const web = { microsoft_lane: stoppedLane() }
+    const mail = { microsoft_mail_lane: stoppedLane() }
+    const both = { ...web, ...mail }
+
+    it('counts the people of the web way: lanes first, then the by-lane counts, else the group', () => {
+      expect(microsoftWaiting(told({ ms_mail: 80, web: 120 }, { ms_mail: 80, web: 120 }))).toBe(120)
+      expect(microsoftWaiting(told({ ms_mail: 80, web: 120 }))).toBe(120)
+      expect(microsoftWaiting(told({ ms_mail: 200 }))).toBe(0)
+      expect(microsoftWaiting(told(undefined, { ms_mail: 200 }))).toBe(0)
+      expect(microsoftWaiting(told({ ms_mail: 80, web: 120 }, { ms_mail: 200 }))).toBe(0)
+      expect(microsoftWaiting(told(undefined, undefined))).toBe(200)
+      expect(microsoftMailWaiting(told({ ms_mail: 80, web: 120 }))).toBe(80)
+      expect(microsoftMailWaiting(told({ web: 200 }))).toBe(0)
+      expect(microsoftMailWaiting(told())).toBe(0)
+    })
+
+    it('holds with the web way only when it is stopped and has people, whatever the reason says', () => {
+      expect(microsoftHeld(told({ ms_mail: 80, web: 120 }), web)).toBe(true)
+      expect(microsoftHeld(told({ ms_mail: 200 }), web)).toBe(false)
+      expect(microsoftHeld(told({ ms_mail: 200 }, undefined, 'microsoft_stopped'), web)).toBe(false)
+      expect(microsoftHeld(told({ ms_mail: 200, web: 0 }, undefined, 'microsoft_stopped'), web)).toBe(false)
+      expect(showWebStop(told({ ms_mail: 200 }, undefined, 'microsoft_stopped'), both)).toBe(false)
+      expect(showWebStop(told({ ms_mail: 80, web: 120 }, undefined, 'microsoft_stopped'), both)).toBe(true)
+      // A server of today: the reason alone shows it, as it did.
+      expect(showWebStop(told(undefined, undefined, 'microsoft_stopped'), {})).toBe(true)
+      expect(showWebStop(told(undefined, undefined), {})).toBe(false)
+    })
+
+    it('holds with the mail server way only when it is stopped and has people', () => {
+      expect(microsoftMailHeld(told({ ms_mail: 80, web: 120 }), mail)).toBe(true)
+      expect(microsoftMailHeld(told({ web: 200 }), mail)).toBe(false)
+      expect(microsoftMailHeld(told(), mail)).toBe(false)
+      expect(microsoftMailHeld(told({ ms_mail: 80 }), { microsoft_mail_lane: stoppedLane({ stopped: false }) })).toBe(false)
+      expect(mailWayGoesOn(told({ ms_mail: 80, web: 120 }), {})).toBe(true)
+      expect(mailWayGoesOn(told({ ms_mail: 80, web: 120 }), both)).toBe(false)
+    })
+
+    it('knows the job waits for the mail server way alone', () => {
+      expect(onlyMailWayStopped(told({ ms_mail: 80 }, undefined, 'microsoft_stopped'), mail)).toBe(true)
+      expect(onlyMailWayStopped(told({ ms_mail: 80, web: 0 }, undefined, 'microsoft_stopped'), both)).toBe(true)
+      expect(onlyMailWayStopped(told({ ms_mail: 80, web: 120 }, undefined, 'microsoft_stopped'), both)).toBe(false)
+      expect(onlyMailWayStopped(told({ ms_mail: 80 }), mail)).toBe(false)
+      expect(onlyMailWayStopped(told({ web: 80 }, undefined, 'microsoft_stopped'), mail)).toBe(false)
+      expect(onlyMailWayStopped(told(undefined, undefined, 'microsoft_stopped'), mail)).toBe(false)
+    })
+
+    it('says what the times leave out', () => {
+      const ways = told({ ms_mail: 80, web: 120 })
+      expect(timesLeaveOut(ways, web)).toBe('web')
+      expect(timesLeaveOut(ways, mail)).toBe('mail')
+      expect(timesLeaveOut(ways, both)).toBe('microsoft')
+      expect(timesLeaveOut(ways, {})).toBe('nothing')
+      expect(timesLeaveOut(told({ ms_mail: 200 }), mail)).toBe('microsoft')
+      expect(timesLeaveOut(told({ ms_mail: 200 }), web)).toBe('nothing')
+      expect(timesLeaveOut(told({ ms_mail: 80, web: 120 }, undefined, 'microsoft_stopped'), both)).toBe('nothing')
+    })
+
+    it('changes nothing for a server of today', () => {
+      const today = runningJob({ eta: eta(5) })
+      expect(timesLeaveOut(today, web)).toBe('microsoft')
+      expect(timesLeaveOut(today, mail)).toBe('nothing')
+      expect(timesLeaveOut(today, {})).toBe('nothing')
+      expect(microsoftMailWaiting(today)).toBe(0)
+      expect(microsoftMailHeld(today, mail)).toBe(false)
+    })
   })
 
   it('counts a reason in characters, not counting the spaces around it', () => {

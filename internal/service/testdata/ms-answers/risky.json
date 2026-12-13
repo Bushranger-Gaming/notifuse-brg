@@ -1,0 +1,56 @@
+{
+  "input": "masked@msn.com",
+  "is_reachable": "risky",
+  "misc": {
+    "is_disposable": false,
+    "is_role_account": false,
+    "is_b2c": true,
+    "gravatar_url": null,
+    "haveibeenpwned": null
+  },
+  "mx": {
+    "accepts_mail": true,
+    "records": [
+      "msn-com.olc.protection.outlook.com."
+    ]
+  },
+  "smtp": {
+    "can_connect_smtp": true,
+    "has_full_inbox": false,
+    "is_catch_all": true,
+    "is_deliverable": true,
+    "is_disabled": false
+  },
+  "syntax": {
+    "address": "masked@msn.com",
+    "domain": "msn.com",
+    "is_valid_syntax": true,
+    "username": "masked",
+    "normalized_email": "masked@msn.com",
+    "suggestion": null
+  },
+  "debug": {
+    "backend_name": "backend-dev",
+    "reacher_version": "0.11.12",
+    "start_time": "2026-12-13T02:34:30.513975678Z",
+    "end_time": "2026-12-13T02:34:31.176099897Z",
+    "duration": {
+      "secs": 0,
+      "nanos": 662124219
+    },
+    "smtp": {
+      "verif_method": {
+        "type": "Smtp",
+        "host": "msn-com.olc.protection.outlook.com.",
+        "verif_method": {
+          "from_email": "masked@msn.com",
+          "hello_name": "probe.thereservepool.com",
+          "proxy": null,
+          "smtp_port": 25,
+          "smtp_timeout": null,
+          "retries": 1
+        }
+      }
+    }
+  }
+}

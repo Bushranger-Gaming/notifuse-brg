@@ -155,17 +155,17 @@ func (mr *MockEmailValidationServiceMockRecorder) Report(arg0, arg1, arg2, arg3 
 }
 
 // RestartMicrosoftLane mocks base method.
-func (m *MockEmailValidationService) RestartMicrosoftLane(arg0 context.Context, arg1, arg2 string) error {
+func (m *MockEmailValidationService) RestartMicrosoftLane(arg0 context.Context, arg1, arg2, arg3 string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RestartMicrosoftLane", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "RestartMicrosoftLane", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // RestartMicrosoftLane indicates an expected call of RestartMicrosoftLane.
-func (mr *MockEmailValidationServiceMockRecorder) RestartMicrosoftLane(arg0, arg1, arg2 interface{}) *gomock.Call {
+func (mr *MockEmailValidationServiceMockRecorder) RestartMicrosoftLane(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartMicrosoftLane", reflect.TypeOf((*MockEmailValidationService)(nil).RestartMicrosoftLane), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartMicrosoftLane", reflect.TypeOf((*MockEmailValidationService)(nil).RestartMicrosoftLane), arg0, arg1, arg2, arg3)
 }
 
 // ReportOnly mocks base method.

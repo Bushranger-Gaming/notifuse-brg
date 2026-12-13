@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import { SlowProviders } from './SlowProviders'
 import { stoppedLane, validator } from './jobFixtures'
@@ -56,6 +56,19 @@ describe('a provider that is asked slowly', () => {
 
     expect(screen.getByTestId('slow-gmail')).toHaveTextContent('Gmail is asked slowly: 1 check every 2 minutes. 120 people are waiting for it.')
     expect(screen.queryByTestId('slow-yahoo')).not.toBeInTheDocument()
+  })
+
+  it('counts the people of the web page where the ways are told, and says nothing when they are all at the mail server', () => {
+    show(running({ ...SLOW, microsoft_by_lane: { ms_mail: 7000, web: 451 } }))
+    expect(screen.getByTestId('slow-microsoft')).toHaveTextContent('1 check every 3 minutes. 451 people are waiting for it.')
+    cleanup()
+
+    show(running({ ...SLOW, microsoft_by_lane: { ms_mail: 7451 } }))
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+    cleanup()
+
+    show(running({ ...SLOW, microsoft_lanes: { ms_mail: { pending: 7451, pace_per_minute: 2 } } }))
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
   })
 
   it('says nothing when no provider is slow, the job is not running, the validator is off or Microsoft is stopped', () => {

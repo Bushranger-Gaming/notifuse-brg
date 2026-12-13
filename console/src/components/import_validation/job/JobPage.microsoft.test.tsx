@@ -515,7 +515,7 @@ describe('starting the Microsoft checks again', () => {
     await user.click(confirm)
 
     expect(calls.restart).toHaveBeenCalledTimes(1)
-    expect(calls.restart).toHaveBeenCalledWith('ws1', REASON)
+    expect(calls.restart).toHaveBeenCalledWith('ws1', 'web', REASON)
     // The job is read again once the server said yes; the answer now carries who and when.
     calls.getJob.mockResolvedValue(restarted())
     release({ success: true })
