@@ -24,7 +24,7 @@ func specialBed(t *testing.T) *evBed {
 	return b
 }
 
-func madeUpAsks(b *evBed) []evAsk { return b.asked(controlAsks) }
+func madeUpAsks(b *evBed) []evAsk { return b.asked(specialControlAsks) }
 
 func specialFile(prefix string, from, n int) []string {
 	return mailFile(prefix, "outlook.com", from, n)
@@ -114,7 +114,9 @@ func TestMailSpecial_TheControlIsFreshFor50ChecksAndAskedAgainAfterThem(t *testi
 // A real answer about a mailbox (refused, risky, safe) is a good control; any other answer, and no answer at all, is
 // not, and it is asked again at the next slot.
 func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
-	for _, mode := range []string{"refused", "risky", "safe"} {
+	// Only "invalid" from a mailbox that was really asked is good: "safe" distrusts the special answer and "risky" proves
+	// nothing (see TestMailControl_*).
+	for _, mode := range []string{"refused"} {
 		t.Run("good: "+mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
@@ -125,7 +127,7 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			assert.Len(t, madeUpAsks(b), 1)
 		})
 	}
-	for _, mode := range []string{"timeout", "fault", "unknown", "421", "skipped"} {
+	for _, mode := range []string{"timeout", "fault", "unknown", "421", "skipped", "risky"} {
 		t.Run("no answer at all: "+mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
@@ -165,7 +167,7 @@ func TestMailSpecial_AControlAnsweredWithARefusalRestsTheLaneAndIsNotGood(t *tes
 	assert.Equal(t, domain.EmailValidationMailStopRefused, gate.Mail.StopReason)
 	assert.Equal(t, 12, gate.Mail.RestHours)
 	assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State)
-	assert.False(t, gate.MailControl.Fresh())
+	assert.False(t, gate.MailControl.Fresh(b.clock.Now()))
 	assert.Len(t, madeUpAsks(b), 1, "asked once, then the lane rests")
 	assert.Contains(t, b.log.text(), "refused a check")
 	assert.NotContains(t, b.log.text(), strings.Split(madeUpAsks(b)[0].email, "@")[0], "no address in the log")
@@ -198,7 +200,7 @@ func TestMailSpecial_AControlAnsweredWith421IsStillOwed(t *testing.T) {
 // without an answer counts as one silent check in the lane's window b: after 16 of them the lane stops and rests 12 hours
 // like any silent lane. Nobody loses a try or the place, and after the rest the control is owed again.
 func TestMailSpecial_AControlThatNeverAnswersStopsTheLaneAndRestsIt(t *testing.T) {
-	for _, mode := range []string{"timeout", "fault", "unknown", "421"} {
+	for _, mode := range []string{"timeout", "fault", "unknown", "421", "risky"} {
 		t.Run(mode, func(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
@@ -338,13 +340,13 @@ func TestMailSpecial_ARestAPauseAndAStartByHandMakeTheControlStale(t *testing.T)
 		res := b.upload("stale", specialFile("mmspecial", 1, 2)...)
 		b.run(100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
-		require.True(t, b.laneGate().MailControl.Fresh())
+		require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
 		require.Len(t, madeUpAsks(b), 1)
 		return b, res
 	}
 	then := func(t *testing.T, b *evBed) {
 		t.Helper()
-		assert.False(t, b.laneGate().MailControl.Fresh(), "stale")
+		assert.False(t, b.laneGate().MailControl.Fresh(b.clock.Now()), "stale")
 		assert.Equal(t, domain.EmailValidationControlGood, b.laneGate().MailControl.State, "but not distrusted")
 		again := b.upload("again", "mmspecial9@outlook.com")
 		b.run(100, 20*time.Second, func() bool { return b.job(again.JobID).State == domain.EmailValidationJobFinished })
@@ -356,7 +358,7 @@ func TestMailSpecial_ARestAPauseAndAStartByHandMakeTheControlStale(t *testing.T)
 		b, _ := prepare(t)
 		b.upload("silent", msSilent(1, 6)...)
 		b.untilMailStopped()
-		assert.False(t, b.laneGate().MailControl.Fresh(), "the stop made it stale")
+		assert.False(t, b.laneGate().MailControl.Fresh(b.clock.Now()), "the stop made it stale")
 		b.clock.t = *b.laneGate().Mail.RestUntil
 		b.worker.ProcessWorkspace(b.ctx, b.ws)
 		then(t, b)
@@ -442,13 +444,18 @@ func TestMailSpecial_ConfirmsTheWaitingInvalidAnswersOnlyWhileTheControlIsGood(t
 					assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, d.Reason, "still waiting for a good answer, not confirmed: %s", email)
 				}
 			}
-			return b.job(res.JobID).State == domain.EmailValidationJobFinished
+			return b.detail(res.JobID, "mmrefused3@outlook.com").Reason == domain.EmailValidationReasonMSInvalidOnce
 		})
-		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
-		assert.Equal(t, 3, b.job(res.JobID).Rejected, "the special answer, read, confirmed them")
+		// The special answer, read, confirmed them: once, so nobody is rejected on it.
+		b.requireOnce(res.JobID, []string{"mmrefused1@outlook.com", "mmrefused2@outlook.com", "mmrefused3@outlook.com"})
+		assert.Zero(t, b.job(res.JobID).Rejected)
 		assert.Equal(t, 2, b.probe.askedFor("mmspecial1@outlook.com"), "by the special answer itself, not by a mailbox asked again at the end")
-		assert.Equal(t, 1, b.job(res.JobID).PassedSafe)
 		assert.Equal(t, 1, stages, "the moment between the control and the answer was seen")
+		// Asked once more and refused again, they are confirmed the second time by the mailbox asked again at the end.
+		b.untilJobFinished(res.JobID)
+		assert.Equal(t, 3, b.job(res.JobID).Rejected)
+		assert.Equal(t, 3, b.probe.askedFor("mmspecial1@outlook.com"), "the mailbox asked again at the end")
+		assert.Equal(t, 1, b.job(res.JobID).PassedSafe)
 	})
 	t.Run("distrusted", func(t *testing.T) {
 		b := specialBed(t)

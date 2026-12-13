@@ -68,6 +68,9 @@ func (d *realDay) startWorker(batch int) {
 	d.worker = queue.NewEmailQueueWorker(d.queue, d.workspaceRepo, d.email, repository.NewMessageHistoryRepository(d.workspaceRepo), cfg, d.log)
 	d.worker.SetSenderDomainRepo(d.domains)
 	d.worker.SetNightPauseRepo(d.night)
+	if store, ok := d.queue.(domain.UncheckedFirstStore); ok {
+		d.worker.SetUncheckedFirstStore(store)
+	}
 	d.worker.RunOnClock(d.now, d.pass)
 }
 

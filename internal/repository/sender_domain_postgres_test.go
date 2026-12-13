@@ -38,7 +38,7 @@ var senderDomainTestColumns = []string{
 	"warmup_start_date", "last_reason", "blocklist_status", "blocklist_since", "blocklist_checked_at",
 	"vendor_info", "state", "state_reason", "state_since", "state_by",
 	"warmup_enabled", "warmup_start_cap", "warmup_steps", "warmup_bad_day_cut_pct", "warmup_min_use_pct",
-	"warmup_cap", "feedback_source", "provider_shares",
+	"warmup_cap", "feedback_source", "provider_shares", "unchecked_share_pct",
 	"bounce_stop_enabled", "bounce_stop_threshold_pct", "bounce_stop_today_rate", "bounce_stop_at",
 	"bounce_stop_reason", "bounce_stop_changed_by", "bounce_stop_changed_at",
 	"updated_at", "updated_by",
@@ -49,7 +49,7 @@ var senderDomainTestColumns = []string{
 // feedback source, no provider shares of the domain's own.
 var senderDomainWarmupDefaults = []driver.Value{false, 500,
 	[]byte(`[{"until_day":5,"growth_pct":25},{"until_day":10,"growth_pct":15},{"until_day":14,"growth_pct":10},{"until_day":null,"growth_pct":3}]`),
-	25.0, 50.0, nil, nil, nil, nil, 5.0, nil, nil, nil, nil, nil}
+	25.0, 50.0, nil, nil, nil, nil, nil, 5.0, nil, nil, nil, nil, nil}
 
 func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 	ctx := context.Background()
@@ -85,7 +85,7 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows(senderDomainTestColumns).
 				AddRow("mail.example.com", 976, 5, "warming", true, false, now, "clean day", "listed", now, now,
 					[]byte(`{"daily_limit":2000}`), "held_manual", "Bird refusing logins, 11 Dec", earlier, "user-7",
-					false, 500, []byte(`[{"until_day":5,"growth_pct":25}]`), 25.0, 50.0, 1220.7, nil, nil, true, 5.0, nil, nil, nil, nil, nil, now, "apikey-1"))
+					false, 500, []byte(`[{"until_day":5,"growth_pct":25}]`), 25.0, 50.0, 1220.7, nil, nil, nil, true, 5.0, nil, nil, nil, nil, nil, now, "apikey-1"))
 
 		record, err := repo.Get(ctx, "ws-1", "mail.example.com")
 
@@ -458,16 +458,16 @@ func TestSenderDomainRepository_SendTimesSince(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectQuery(`(?s)FROM message_history\s+WHERE sent_at >= \$1.+= ANY\(\$2\)\s+ORDER BY sent_at`).
 			WithArgs(since, pq.Array([]string{"a.example.com", "b.example.com"})).
-			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "contact_email", "sent_at"}).
-				AddRow("a.example.com", "x@outlook.com", first).AddRow("b.example.com", "y@example.org", first).
-				AddRow("a.example.com", "z@outlook.com", second))
+			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "contact_email", "sent_at", "unchecked"}).
+				AddRow("a.example.com", "x@outlook.com", first, false).AddRow("b.example.com", "y@example.org", first, false).
+				AddRow("a.example.com", "z@outlook.com", second, false))
 
 		times, err := repo.SendTimesSince(ctx, "ws-1", []string{"a.example.com", "b.example.com"}, since)
 
 		require.NoError(t, err)
-		assert.Equal(t, map[string]map[domain.DestinationGroup][]time.Time{
-			"a.example.com": {domain.DestinationGroupMicrosoft: {first, second}},
-			"b.example.com": {domain.DestinationGroupOther: {first}},
+		assert.Equal(t, map[string]domain.DomainSends{
+			"a.example.com": {ByGroup: map[domain.DestinationGroup][]time.Time{domain.DestinationGroupMicrosoft: {first, second}}},
+			"b.example.com": {ByGroup: map[domain.DestinationGroup][]time.Time{domain.DestinationGroupOther: {first}}},
 		}, times)
 	})
 

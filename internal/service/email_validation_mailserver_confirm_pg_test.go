@@ -45,6 +45,8 @@ func (b *evBed) askedSince(from int) []string {
 		switch {
 		case evMadeUp(a.email):
 			out = append(out, "control")
+		case evMadeUpHotmail(a.email):
+			out = append(out, "hotmail control")
 		case a.email == domain.EmailValidationTestAddress:
 			out = append(out, "canary")
 		default:
@@ -57,19 +59,19 @@ func (b *evBed) askedSince(from int) []string {
 func (b *evBed) makeControlStale() {
 	b.t.Helper()
 	b.exec(`UPDATE email_validation_state SET mail_control_check_id = NULL`)
-	require.False(b.t, b.laneGate().MailControl.Fresh())
+	require.False(b.t, b.laneGate().MailControl.Fresh(b.clock.Now()))
 }
 
 func TestMailConfirmAsk_TheMailboxAtOutlookNeedsAFreshControlFirst(t *testing.T) {
 	special := "mmspecial1@outlook.com"
 	b, job, refused := confirmBed(t, []string{special})
 	require.Equal(t, domain.EmailValidationReasonMSRegion, b.rowState(job.id, special).ReasonCode, "its safe was the special answer")
-	require.True(t, b.laneGate().MailControl.Fresh())
+	require.True(t, b.laneGate().MailControl.Fresh(b.clock.Now()))
 	b.makeControlStale() // a pause, or over 50 checks
 	from, began := len(b.asked(nil)), b.clock.Now()
 
-	b.runRestarting(job.id, 600, 20*time.Second, func() bool { return b.job(job.id).State == domain.EmailValidationJobFinished })
-	require.Equal(t, domain.EmailValidationJobFinished, b.job(job.id).State, "%+v\n%s", b.job(job.id).Counts(), b.log.text())
+	// The first confirmation: nobody is rejected on one refusal, the three are second checks due in 12 hours.
+	b.untilOnce(job.id, refused, 600, 20*time.Second)
 	var order []string
 	for _, e := range b.askedSince(from) {
 		if e != "canary" {
@@ -77,12 +79,15 @@ func TestMailConfirmAsk_TheMailboxAtOutlookNeedsAFreshControlFirst(t *testing.T)
 		}
 	}
 	assert.Equal(t, []string{"control", special}, order, "the control, then the mailbox, and nobody else is asked")
+	assert.Less(t, b.clock.Now().Sub(began), 2*time.Hour, "nobody hung for 24 hours")
+	// Then they are asked once more, refused again, and confirmed by the mailbox asked again: rejected after the second.
+	b.untilJobFinished(job.id)
 	for _, email := range refused {
 		assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(job.id, email).State, "rejected, not after 24 hours: %s", email)
-		assert.Equal(t, 1, b.probe.askedFor(email), "decided without being asked again: %s", email)
+		assert.Equal(t, 2, b.probe.askedFor(email), "asked once more before it was rejected: %s", email)
 	}
 	assert.Equal(t, 3, b.job(job.id).Rejected)
-	assert.Less(t, b.clock.Now().Sub(began), 2*time.Hour, "nobody hung for 24 hours")
+	assert.Less(t, b.clock.Now().Sub(began), 14*time.Hour, "nobody hung for 24 hours: the second check comes after 12 hours, the rest within two more")
 	assert.Equal(t, 1, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email = $2`, job.id, special), "the mailbox asked again is no row")
 	b.countersAddUp(job.id)
 }
@@ -96,8 +101,7 @@ func TestMailConfirmAsk_WhileTheSpecialAnswerIsDistrustedAMailboxAtHotmailIsAske
 	require.True(t, b.laneGate().MailControl.Distrusted(b.mailSettings()))
 	from := len(b.asked(nil))
 
-	b.runRestarting(job.id, 600, 20*time.Second, func() bool { return b.job(job.id).State == domain.EmailValidationJobFinished })
-	require.Equal(t, domain.EmailValidationJobFinished, b.job(job.id).State, "%+v\n%s", b.job(job.id).Counts(), b.log.text())
+	b.untilOnce(job.id, refused, 600, 20*time.Second)
 	var order []string
 	for _, e := range b.askedSince(from) {
 		if e != "canary" {
@@ -105,6 +109,7 @@ func TestMailConfirmAsk_WhileTheSpecialAnswerIsDistrustedAMailboxAtHotmailIsAske
 		}
 	}
 	assert.Equal(t, []string{hot}, order, "the hotmail.com mailbox, never the one at outlook.com, and no control")
+	b.untilJobFinished(job.id)
 	for _, email := range refused {
 		assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(job.id, email).State, email)
 	}
@@ -118,8 +123,7 @@ func TestMailConfirmAsk_WithTheSpecialAnswerOffOnlyAMailboxAtHotmailIsAsked(t *t
 	b.setMail(true, false, 4)
 	require.False(t, b.mailSettings().SpecialAnswerOn())
 	from := len(b.asked(nil))
-	b.runRestarting(job.id, 600, 20*time.Second, func() bool { return b.job(job.id).State == domain.EmailValidationJobFinished })
-	require.Equal(t, domain.EmailValidationJobFinished, b.job(job.id).State, "%+v\n%s", b.job(job.id).Counts(), b.log.text())
+	b.untilOnce(job.id, refused, 600, 20*time.Second)
 	var order []string
 	for _, e := range b.askedSince(from) {
 		if e != "canary" {
@@ -127,6 +131,7 @@ func TestMailConfirmAsk_WithTheSpecialAnswerOffOnlyAMailboxAtHotmailIsAsked(t *t
 		}
 	}
 	assert.Equal(t, []string{hot}, order, "the mailbox at hotmail.com, though the one at outlook.com is newer, and no control")
+	b.untilJobFinished(job.id)
 	for _, email := range refused {
 		assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(job.id, email).State, email)
 	}

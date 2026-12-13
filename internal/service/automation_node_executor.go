@@ -1531,9 +1531,12 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 			// purpose; the worker's last look at the list leaves it alone.
 			IgnoresOptOut: !isSubscriptionSensitiveCategory(template.Category),
 		},
-		MaxAttempts: 3,
-		CreatedAt:   time.Now().UTC(),
-		UpdatedAt:   time.Now().UTC(),
+		// The queue writes the mark of the unchecked share when it takes the entry, unless the
+		// flow's category is one the workspace leaves out of it (read now, as the email is queued).
+		AskUncheckedFirst: !workspace.Settings.EffectiveSendingRules().UncheckedShareLeavesOut(params.Automation.Category),
+		MaxAttempts:       3,
+		CreatedAt:         time.Now().UTC(),
+		UpdatedAt:         time.Now().UTC(),
 	}
 	entry.Payload.OpensTracked, entry.Payload.ClicksTracked = trackingDecision.TrackedFlags()
 

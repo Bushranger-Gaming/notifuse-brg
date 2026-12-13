@@ -154,12 +154,17 @@ func (r *EmailQueueRepository) EnqueueTx(ctx context.Context, tx *sql.Tx, entrie
 
 	now := time.Now().UTC()
 
+	// The mark of the unchecked share, for every entry that asks for it, in one query.
+	if err := markUncheckedFirst(ctx, tx, entries, now); err != nil {
+		return err
+	}
+
 	insertBuilder := emailQueuePsql.
 		Insert("email_queue").
 		Columns(
 			"id", "status", "priority", "source_type", "source_id",
 			"integration_id", "provider_kind", "contact_email", "message_id",
-			"template_id", "payload", "attempts", "max_attempts",
+			"template_id", "payload", "unchecked_first", "attempts", "max_attempts",
 			"created_at", "updated_at",
 		)
 
@@ -191,7 +196,7 @@ func (r *EmailQueueRepository) EnqueueTx(ctx context.Context, tx *sql.Tx, entrie
 		insertBuilder = insertBuilder.Values(
 			entry.ID, entry.Status, entry.Priority, entry.SourceType, entry.SourceID,
 			entry.IntegrationID, entry.ProviderKind, entry.ContactEmail, entry.MessageID,
-			entry.TemplateID, payloadJSON, entry.Attempts, entry.MaxAttempts,
+			entry.TemplateID, payloadJSON, entry.UncheckedFirst, entry.Attempts, entry.MaxAttempts,
 			entry.CreatedAt, entry.UpdatedAt,
 		)
 	}
@@ -235,12 +240,12 @@ var (
 	emailQueueDue = `((` + strings.Join(emailQueueDueKinds, `) OR (`) + `))`
 )
 
-// emailQueueEntryColumns is every column the due branches read of a row, sender_domain
-// included: the branches' WHERE filters on it, and the outer WHERE of dueRowsSQL repeats
+// emailQueueEntryColumns is every column the due branches read of a row, sender_domain and
+// the unchecked_first mark included: the branches' WHERE filters on it, and the outer WHERE of dueRowsSQL repeats
 // the filter against the union the branches feed, which can only name a column its rows
 // carry.
 const emailQueueEntryColumns = `id, status, priority, source_type, source_id, integration_id, provider_kind,
-		       contact_email, message_id, template_id, payload, sender_domain, attempts, max_attempts,
+		       contact_email, message_id, template_id, payload, sender_domain, unchecked_first, attempts, max_attempts,
 		       last_error, next_retry_at, created_at, updated_at, processed_at`
 
 // emailQueueDueBranchNames are the names of the candidate scans of dueRowsSQL, one
@@ -529,8 +534,9 @@ func nightPauseExclusion(night *domain.NightPauseFetchFilter, filter string, arg
 // class is today a destination group, read as the pattern domain.DestinationDomainPattern
 // matches, the same patterns as the groups' exclusion, so the worker and the SQL cannot
 // disagree about which group a row belongs to - "other" is what no known pattern claims.
-// A class of another kind adds its own condition in classCondition. Every value is bound,
-// never interpolated.
+// The unchecked class (domain.ShareClassUncheckedFirst) is the mark on the row,
+// unchecked_first: "sender_domain = $x AND unchecked_first". A class of another kind adds its
+// own condition in classCondition. Every value is bound, never interpolated.
 func classPairsExclusion(pairs []domain.FullClassPair, filter string, args []interface{}) (string, []interface{}) {
 	if len(pairs) == 0 {
 		return filter, args
@@ -548,6 +554,11 @@ func classPairsExclusion(pairs []domain.FullClassPair, filter string, args []int
 	}
 	// classCondition is the SQL that says a row is in the class, "" for a class it does not know.
 	classCondition := func(class domain.ShareClass) string {
+		if class == domain.ShareClassUncheckedFirst {
+			// The mark on the row: the first emails to people without a good check, which the
+			// worker wrote when they were queued. The domain's checked mail is not marked.
+			return "unchecked_first"
+		}
 		group := domain.DestinationGroup(class)
 		if !group.IsValid() {
 			return ""
@@ -1519,7 +1530,7 @@ func scanEmailQueueEntry(rows *sql.Rows) (*domain.EmailQueueEntry, error) {
 	err := rows.Scan(
 		&entry.ID, &entry.Status, &entry.Priority, &entry.SourceType, &entry.SourceID,
 		&entry.IntegrationID, &entry.ProviderKind, &entry.ContactEmail, &entry.MessageID,
-		&entry.TemplateID, &payloadJSON, &entry.SenderDomain, &entry.Attempts, &entry.MaxAttempts,
+		&entry.TemplateID, &payloadJSON, &entry.SenderDomain, &entry.UncheckedFirst, &entry.Attempts, &entry.MaxAttempts,
 		&lastError, &nextRetryAt, &entry.CreatedAt, &entry.UpdatedAt, &processedAt,
 	)
 	if err != nil {

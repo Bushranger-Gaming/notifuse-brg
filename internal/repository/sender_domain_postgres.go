@@ -30,7 +30,7 @@ const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmu
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
 	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
 	warmup_enabled, warmup_start_cap, warmup_steps, warmup_bad_day_cut_pct, warmup_min_use_pct,
-	warmup_cap, feedback_source, provider_shares,
+	warmup_cap, feedback_source, provider_shares, unchecked_share_pct,
 	bounce_stop_enabled, bounce_stop_threshold_pct, bounce_stop_today_rate, bounce_stop_at,
 	bounce_stop_reason, bounce_stop_changed_by, bounce_stop_changed_at,
 	updated_at, updated_by`
@@ -83,6 +83,7 @@ func scanSenderDomainExtra(scanner interface {
 		&record.WarmupCap,
 		&record.FeedbackSource,
 		&providerShares,
+		&record.UncheckedSharePct,
 		&record.BounceStopEnabled,
 		&record.BounceStopThresholdPct,
 		&record.BounceStopTodayRate,
@@ -293,6 +294,14 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 	if req.ProviderShares.Named && req.ProviderShares.Shares == nil {
 		// null: back to the integration's own ratio for every group.
 		set("provider_shares", nil)
+	}
+	if req.UncheckedSharePct.Named {
+		// The number named, or null for the default share.
+		if req.UncheckedSharePct.Pct != nil {
+			set("unchecked_share_pct", *req.UncheckedSharePct.Pct)
+		} else {
+			set("unchecked_share_pct", nil)
+		}
 	}
 	if req.BounceStopEnabled != nil {
 		// The word, and who, when and why it changed, are the candidate's: a request that
@@ -663,8 +672,8 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 // that fails makes the domain wait.
 // The sent_at index carries the range, and only the rows of the named domains come back, at most
 // what their caps let through in a day.
-func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
-	times := make(map[string]map[domain.DestinationGroup][]time.Time, len(domains))
+func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]domain.DomainSends, error) {
+	times := make(map[string]domain.DomainSends, len(domains))
 	if len(domains) == 0 {
 		return times, nil
 	}
@@ -678,7 +687,8 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 	}
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, contact_email, sent_at
+		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, contact_email, sent_at,
+			COALESCE((channel_options->>'unchecked_first')::boolean, false)
 		FROM message_history
 		WHERE sent_at >= $1
 			AND channel = 'email'
@@ -694,16 +704,74 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 	for rows.Next() {
 		var name, contact string
 		var sentAt time.Time
-		if err := rows.Scan(&name, &contact, &sentAt); err != nil {
+		var unchecked bool
+		if err := rows.Scan(&name, &contact, &sentAt, &unchecked); err != nil {
 			return nil, fmt.Errorf("failed to read a sender domain send: %w", err)
 		}
 		group := domain.DestinationGroupOf(contact)
-		if times[name] == nil {
-			times[name] = map[domain.DestinationGroup][]time.Time{}
+		sends := times[name]
+		if sends.ByGroup == nil {
+			sends.ByGroup = map[domain.DestinationGroup][]time.Time{}
 		}
-		times[name][group] = append(times[name][group], sentAt)
+		sends.ByGroup[group] = append(sends.ByGroup[group], sentAt)
+		if unchecked {
+			sends.UncheckedFirst = append(sends.UncheckedFirst, sentAt)
+		}
+		times[name] = sends
 	}
 	return times, rows.Err()
+}
+
+// UncheckedShareCounts reads, in one query for every sender domain, the numbers the page's
+// unchecked share shows: what the domain sent from the given moment on (the same messages
+// SendCountsSince counts), how many of those were first emails to people without a good check
+// (channel_options.unchecked_first, written at the send), and how many waiting emails carry the
+// mark (a row waiting as CountWaitingForIntegration counts it).
+func (r *SenderDomainRepository) UncheckedShareCounts(ctx context.Context, workspaceID string, since time.Time) (map[string]domain.UncheckedShareCounts, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	rows, err := db.QueryContext(ctx, `
+		WITH sent AS (
+			SELECT sender_domain, COUNT(*) AS sent, COUNT(*) FILTER (WHERE unchecked) AS unchecked
+			FROM (
+				SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain,
+					COALESCE((channel_options->>'unchecked_first')::boolean, false) AS unchecked
+				FROM message_history
+				WHERE sent_at >= $1
+					AND channel = 'email'
+					AND (broadcast_id IS NOT NULL OR automation_id IS NOT NULL)
+				OFFSET 0
+			) sends
+			GROUP BY sender_domain
+		), waiting AS (
+			SELECT sender_domain, COUNT(*) AS waiting
+			FROM email_queue
+			WHERE unchecked_first
+				AND ((status = 'pending' AND attempts < max_attempts)
+					OR (status = 'failed' AND next_retry_at IS NOT NULL))
+			GROUP BY sender_domain
+		)
+		SELECT COALESCE(sent.sender_domain, waiting.sender_domain), COALESCE(sent.sent, 0),
+			COALESCE(sent.unchecked, 0), COALESCE(waiting.waiting, 0)
+		FROM sent FULL JOIN waiting ON waiting.sender_domain = sent.sender_domain
+	`, since)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the unchecked share counts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	counts := make(map[string]domain.UncheckedShareCounts)
+	for rows.Next() {
+		var name string
+		var one domain.UncheckedShareCounts
+		if err := rows.Scan(&name, &one.Sent24h, &one.Unchecked24h, &one.Waiting); err != nil {
+			return nil, fmt.Errorf("failed to read a domain's unchecked share counts: %w", err)
+		}
+		counts[name] = one
+	}
+	return counts, rows.Err()
 }
 
 // SendCountsSince returns how many messages each of the domains given sent from the given moment

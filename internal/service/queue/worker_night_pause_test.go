@@ -327,7 +327,7 @@ func TestEmailQueueWorker_NightPause_AnUnjudgedWarmingDomainIsHeldAlone(t *testi
 		"other.example.com": 500,
 	}, nil).AnyTimes()
 	senderRepo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
-		Return(map[string]map[domain.DestinationGroup][]time.Time{}, nil).AnyTimes()
+		Return(map[string]domain.DomainSends{}, nil).AnyTimes()
 
 	warmRow := nightRow("intg-1", "warm")
 	warmRow.Payload.FromAddress = "news@warm.example.com"
@@ -399,7 +399,7 @@ func warmingDomainFillsItsDayInTheOpenHours(t *testing.T, day, cap int) {
 		Return([]domain.SenderDomain{record}, nil).AnyTimes()
 	senderRepo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"warm.example.com": cap}, nil).AnyTimes()
 	senderRepo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
-		Return(map[string]map[domain.DestinationGroup][]time.Time{}, nil).AnyTimes()
+		Return(map[string]domain.DomainSends{}, nil).AnyTimes()
 	l.w.SetSenderDomainRepo(senderRepo)
 	night := mocks.NewMockNightPauseRepository(ctrl)
 	night.EXPECT().List(gomock.Any(), "ws-1").Return(nil, nil).AnyTimes()
@@ -503,7 +503,7 @@ func TestEmailQueueWorker_NightPause_RecordsFromBeforeTheResetCountAsNotJudged(t
 		}).AnyTimes()
 	senderRepo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"warm.example.com": 500}, nil).AnyTimes()
 	senderRepo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
-		Return(map[string]map[domain.DestinationGroup][]time.Time{}, nil).AnyTimes()
+		Return(map[string]domain.DomainSends{}, nil).AnyTimes()
 
 	entry := nightRow("intg-1", "warm")
 	entry.Payload.FromAddress = "news@warm.example.com"
@@ -581,7 +581,7 @@ func TestEmailQueueWorker_NightPause_OnlyAWarmingDomainWaitsForItsJudgement(t *t
 	senderRepo := mocks.NewMockSenderDomainRepository(ctrl)
 	senderRepo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	senderRepo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"plain.example.com": 500, "new.example.com": 500, "warm.example.com": 500}, nil).AnyTimes()
-	senderRepo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).Return(map[string]map[domain.DestinationGroup][]time.Time{}, nil).AnyTimes()
+	senderRepo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).Return(map[string]domain.DomainSends{}, nil).AnyTimes()
 
 	workspace := nightWorkspace()
 	workspace.Integrations[0].EmailProvider.Senders = nil
@@ -636,7 +636,7 @@ func judgedRecords(t *testing.T, judged func() bool) *mocks.MockSenderDomainRepo
 		}, nil
 	}).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"warm.example.com": 500, "plain.example.com": 500}, nil).AnyTimes()
-	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).Return(map[string]map[domain.DestinationGroup][]time.Time{}, nil).AnyTimes()
+	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).Return(map[string]domain.DomainSends{}, nil).AnyTimes()
 	return repo
 }
 

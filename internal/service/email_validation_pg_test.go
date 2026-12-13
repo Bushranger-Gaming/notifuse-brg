@@ -226,6 +226,12 @@ type evProbe struct {
 	// text), "blocked" (unknown, a 5.7.1 refusal text), "421" (unknown, a plain 421), "timeout" (cut by Cloudflare) or
 	// "fault" (HTTP 500).
 	madeUp string
+	// madeUpHotmail is the same for the made-up control at hotmail.com (20 random letters and digits at hotmail.com): "refused" by
+	// default; "safe" and "risky" are the answers of a Microsoft that accepts every address.
+	madeUpHotmail string
+	// madeUpHotmailSeq, while it is not empty, is the answers of the next made-up controls at hotmail.com, one each, before
+	// madeUpHotmail holds again.
+	madeUpHotmailSeq []string
 	// allFault: the checker is down, every check answers HTTP 500 (the control inbox's too).
 	allFault bool
 	// allCut: the checker hangs, every check is cut by Cloudflare (the control inbox's too).
@@ -253,9 +259,14 @@ func msAnswer(t *testing.T, name string, mutate func(map[string]any)) []byte {
 
 // evMadeUp says whether the address is a made-up control of Microsoft's special answer: 20 random letters and
 // digits, starting with a letter, at outlook.com.
-func evMadeUp(email string) bool {
+func evMadeUp(email string) bool { return evMadeUpAt(email, "outlook.com") }
+
+// evMadeUpHotmail says whether the address is the made-up control of the "safe" answers at hotmail.com: the same maker of names.
+func evMadeUpHotmail(email string) bool { return evMadeUpAt(email, "hotmail.com") }
+
+func evMadeUpAt(email, domainName string) bool {
 	local, host, ok := strings.Cut(email, "@")
-	if !ok || host != "outlook.com" || len(local) != 20 || local[0] < 'a' || local[0] > 'z' {
+	if !ok || host != domainName || len(local) != 20 || local[0] < 'a' || local[0] > 'z' {
 		return false
 	}
 	for _, c := range local {
@@ -362,6 +373,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 				madeUp = "refused"
 			}
 			p.mu.Unlock()
+		} else if evMadeUpHotmail(body.To) {
+			p.mu.Lock()
+			if len(p.madeUpHotmailSeq) > 0 {
+				madeUp, p.madeUpHotmailSeq = p.madeUpHotmailSeq[0], p.madeUpHotmailSeq[1:]
+			} else if madeUp = p.madeUpHotmail; madeUp == "" {
+				madeUp = "refused"
+			}
+			p.mu.Unlock()
 		}
 		switch {
 		case madeUp == "special":
@@ -395,6 +414,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			_, _ = w.Write(msRisky)
 		case strings.HasPrefix(local, "mmrefused"):
 			_, _ = w.Write(msRefused)
+		case strings.HasPrefix(local, "mmrole"):
+			// A role name (info@, support@) that the server refused: Reacher calls it risky before it looks at
+			// is_deliverable, which is false; no catch-all, no full inbox.
+			_, _ = w.Write(msAnswer(t, "risky", func(v map[string]any) {
+				v["misc"].(map[string]any)["is_role_account"] = true
+				v["smtp"].(map[string]any)["is_catch_all"] = false
+				v["smtp"].(map[string]any)["is_deliverable"] = false
+			}))
 		case strings.HasPrefix(local, "mmspecial"):
 			_, _ = w.Write(msSpecial)
 		case strings.HasPrefix(local, "mmerr"):
@@ -560,6 +587,30 @@ type evBed struct {
 }
 
 func newEvBed(t *testing.T, tz string, settings domain.EmailValidationSettings) *evBed {
+	t.Helper()
+	bed := newEvBedBare(t, tz, settings)
+	if settings.MicrosoftMailServer != nil {
+		// A "safe" at hotmail.com, hotmail.fr or hotmail.nl is believed only while the made-up control at hotmail.com is good and
+		// fresh. The tests of the mail-server lane that are not about that control start with it good (as mailInvalidBed starts
+		// with the control inbox answered), so each keeps its own assertions; the tests of the control itself use newEvBedBare.
+		bed.hotmailControlGood()
+	}
+	return bed
+}
+
+// hotmailControlGood makes the made-up control at hotmail.com good and fresh now, as if it had just been asked and refused.
+func (b *evBed) hotmailControlGood() {
+	b.t.Helper()
+	b.exec(`
+		INSERT INTO email_validation_state (id, mail_hotmail_control_at, mail_hotmail_control_state, mail_hotmail_control_check_id)
+		VALUES (1, $1, 'good', COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = 'ms_mail'), 0))
+		ON CONFLICT (id) DO UPDATE SET mail_hotmail_control_at = EXCLUDED.mail_hotmail_control_at,
+			mail_hotmail_control_state = EXCLUDED.mail_hotmail_control_state, mail_hotmail_control_check_id = EXCLUDED.mail_hotmail_control_check_id,
+			mail_hotmail_control_wanted = FALSE, mail_hotmail_control_accepted = 0`, b.clock.Now())
+}
+
+// newEvBedBare is newEvBed with nothing known about the made-up control at hotmail.com.
+func newEvBedBare(t *testing.T, tz string, settings domain.EmailValidationSettings) *evBed {
 	t.Helper()
 	dsn := os.Getenv("NOTIFUSE_TEST_PG_DSN")
 	if dsn == "" {

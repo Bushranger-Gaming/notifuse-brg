@@ -21,8 +21,8 @@ import (
 )
 
 // seedPairQueueRow inserts one due pending broadcast row of the campaign, to the recipient, from
-// fromAddress ("" for none).
-func seedPairQueueRow(t *testing.T, db *sql.DB, id, campaign, fromAddress, to string) {
+// fromAddress ("" for none), with the mark of the unchecked share when marked.
+func seedPairQueueRow(t *testing.T, db *sql.DB, id, campaign, fromAddress, to string, marked bool) {
 	t.Helper()
 	payload := "{}"
 	if fromAddress != "" {
@@ -31,10 +31,10 @@ func seedPairQueueRow(t *testing.T, db *sql.DB, id, campaign, fromAddress, to st
 	_, err := db.Exec(`
 		INSERT INTO email_queue
 		(id, status, priority, source_type, source_id, integration_id, provider_kind,
-		 contact_email, message_id, template_id, payload, attempts, max_attempts, created_at, updated_at)
+		 contact_email, message_id, template_id, payload, unchecked_first, attempts, max_attempts, created_at, updated_at)
 		VALUES ($1, 'pending', $2, 'broadcast', $3, 'intg-1', 'smtp',
-		        $4, $1, 'template-1', $5::jsonb, 0, 3, NOW(), NOW())
-	`, id, domain.EmailQueuePriorityMarketing, campaign, to, payload)
+		        $4, $1, 'template-1', $5::jsonb, $6, 0, 3, NOW(), NOW())
+	`, id, domain.EmailQueuePriorityMarketing, campaign, to, payload, marked)
 	require.NoError(t, err)
 }
 
@@ -43,10 +43,12 @@ type pairMail struct {
 	from    string // the sender's domain as the row carries it, lower case; "" for no From
 	address string // the recipient
 	group   domain.DestinationGroup
+	marked  bool // the mark of the unchecked share
 }
 
-// The pairs fetch says what the Go function says, for every combination of: which of three pairs
-// are full (a's Microsoft and "other", b's Gmail), which of the two sender domains are excluded, which
+// The pairs fetch says what the Go function says, for every combination of: which of five pairs
+// are full (a's Microsoft and "other", b's Gmail, and the unchecked class of each domain, which holds
+// the marked rows of the domain whatever group they go to), which of the two sender domains are excluded, which
 // of three groups are excluded (Microsoft, other, Gmail), and the night pause: none, the workspace's,
 // a sender's own rule that never pauses, and a sender's own rule that holds. The rows have a From of
 // each of two domains (one in capitals) or none, and a recipient of each group, Microsoft with two
@@ -60,9 +62,11 @@ func TestEmailQueueFetch_FullPairs_SayWhatTheFunctionSays(t *testing.T) {
 	var mails []pairMail
 	for _, from := range []string{"a.example.com", "b.example.com", ""} {
 		for _, to := range recipients {
-			id := fmt.Sprintf("row-%02d", len(mails))
-			mails = append(mails, pairMail{id: id, from: from, address: to, group: domain.DestinationGroupOf(to)})
-			seedPairQueueRow(t, db, id, "bc-1", froms[from], to)
+			for _, marked := range []bool{false, true} {
+				id := fmt.Sprintf("row-%02d", len(mails))
+				mails = append(mails, pairMail{id: id, from: from, address: to, group: domain.DestinationGroupOf(to), marked: marked})
+				seedPairQueueRow(t, db, id, "bc-1", froms[from], to, marked)
+			}
 		}
 	}
 	// The recipients cover every group, so that no combination below is empty by luck.
@@ -76,6 +80,9 @@ func TestEmailQueueFetch_FullPairs_SayWhatTheFunctionSays(t *testing.T) {
 		{Domain: " A.Example.COM ", Class: domain.ShareClassOf(domain.DestinationGroupMicrosoft)},
 		{Domain: "a.example.com", Class: domain.ShareClassOf(domain.DestinationGroupOther)},
 		{Domain: "b.example.com", Class: domain.ShareClassOf(domain.DestinationGroupGmail)},
+		// The unchecked class is a pair of its own: a domain's marked rows, to every group.
+		{Domain: " A.Example.COM ", Class: domain.ShareClassUncheckedFirst},
+		{Domain: "b.example.com", Class: domain.ShareClassUncheckedFirst},
 	}
 	domainChoices := []string{"a.example.com", " B.example.com"}
 	groupChoices := []domain.DestinationGroup{domain.DestinationGroupMicrosoft, domain.DestinationGroupOther, domain.DestinationGroupGmail}
@@ -176,7 +183,13 @@ func mayBeFetched(mail pairMail, pairs []domain.FullClassPair, excludedDomains [
 		}
 	}
 	for _, pair := range pairs {
-		if mail.from != "" && domain.NormalizeSenderDomain(pair.Domain) == mail.from && pair.Class == domain.ShareClassOf(mail.group) {
+		if mail.from == "" || domain.NormalizeSenderDomain(pair.Domain) != mail.from {
+			continue
+		}
+		if pair.Class == domain.ShareClassUncheckedFirst && mail.marked {
+			return false
+		}
+		if pair.Class == domain.ShareClassOf(mail.group) {
 			return false
 		}
 	}

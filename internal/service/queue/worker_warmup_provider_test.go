@@ -285,14 +285,14 @@ func recordsOf(records ...domain.SenderDomain) []domain.SenderDomain {
 
 // fortyMicrosoftBefore answers, as a restart's read of message_history would, 40 sends of
 // the day behind now, all of them to Microsoft's people.
-func fortyMicrosoftBefore(t *testing.T) func(l *throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error) {
-	return func(l *throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error) {
+func fortyMicrosoftBefore(t *testing.T) func(l *throttleLane) (map[string]domain.DomainSends, error) {
+	return func(l *throttleLane) (map[string]domain.DomainSends, error) {
 		sends := make([]time.Time, 40)
 		for i := range sends {
 			sends[i] = l.clock.Now().Add(-time.Hour)
 		}
-		return map[string]map[domain.DestinationGroup][]time.Time{
-			"warm.example.com": {domain.DestinationGroupMicrosoft: sends},
+		return map[string]domain.DomainSends{
+			"warm.example.com": {ByGroup: map[domain.DestinationGroup][]time.Time{domain.DestinationGroupMicrosoft: sends}},
 		}, nil
 	}
 }
@@ -300,17 +300,19 @@ func fortyMicrosoftBefore(t *testing.T) func(l *throttleLane) (map[string]map[do
 // historyOfLane answers what a process that restarts mid-day is told by message_history,
 // read off a lane's own sends: for each domain, when its messages were sent, by the
 // destination group each went to.
-func historyOfLane(l *throttleLane) func(*throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error) {
-	return func(*throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error) {
+func historyOfLane(l *throttleLane) func(*throttleLane) (map[string]domain.DomainSends, error) {
+	return func(*throttleLane) (map[string]domain.DomainSends, error) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		history := map[string]map[domain.DestinationGroup][]time.Time{}
+		history := map[string]domain.DomainSends{}
 		for to, at := range l.sentAt {
 			group := domain.DestinationGroupOf(to)
-			if history["warm.example.com"] == nil {
-				history["warm.example.com"] = map[domain.DestinationGroup][]time.Time{}
+			sends := history["warm.example.com"]
+			if sends.ByGroup == nil {
+				sends.ByGroup = map[domain.DestinationGroup][]time.Time{}
 			}
-			history["warm.example.com"][group] = append(history["warm.example.com"][group], at)
+			sends.ByGroup[group] = append(sends.ByGroup[group], at)
+			history["warm.example.com"] = sends
 		}
 		return history, nil
 	}
@@ -343,7 +345,7 @@ func sortTimesProvider(times []time.Time) {
 // history: what a process that restarts mid-day is told by message_history, by domain
 // and by the destination group each send went to.
 func warmingLaneWithHistory(t *testing.T, cfg *EmailQueueWorkerConfig, records []domain.SenderDomain,
-	history func(l *throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error), rows ...*domain.EmailQueueEntry) *throttleLane {
+	history func(l *throttleLane) (map[string]domain.DomainSends, error), rows ...*domain.EmailQueueEntry) *throttleLane {
 	t.Helper()
 	l := newThrottleLane(t, cfg, 0, rows...)
 	ctrl := gomock.NewController(t)
@@ -355,9 +357,9 @@ func warmingLaneWithHistory(t *testing.T, cfg *EmailQueueWorkerConfig, records [
 	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, _ []string, _ time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
+		DoAndReturn(func(_ context.Context, _ string, _ []string, _ time.Time) (map[string]domain.DomainSends, error) {
 			if history == nil {
-				return map[string]map[domain.DestinationGroup][]time.Time{}, nil
+				return map[string]domain.DomainSends{}, nil
 			}
 			return history(l)
 		}).AnyTimes()

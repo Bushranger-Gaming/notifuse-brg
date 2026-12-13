@@ -223,6 +223,7 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 	s.describeNightPause(ctx, workspace, views, now)
 	s.describe(ctx, workspaceID, workspace, views, now)
 	s.describeProviderLimits(ctx, workspaceID, workspace, views, now)
+	s.describeUncheckedShare(ctx, workspaceID, views, now)
 	return views, nil
 }
 
@@ -247,7 +248,7 @@ func (s *SenderDomainService) describeProviderLimits(ctx context.Context, worksp
 	if len(warming) == 0 {
 		return
 	}
-	var sends map[string]map[domain.DestinationGroup][]time.Time
+	var sends map[string]domain.DomainSends
 	if read, err := s.repo.SendTimesSince(ctx, workspaceID, warming, now.Add(-domain.SenderDomainCapWindow)); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the sends per destination group: the page shows no counts of them")
 	} else {
@@ -270,10 +271,44 @@ func (s *SenderDomainService) describeProviderLimits(ctx context.Context, worksp
 				DayLimit: domain.ShareDayLimit(view.TodaysCap, pct),
 			}
 			if sends != nil {
-				sent := len(sends[view.Domain][group])
+				sent := len(sends[view.Domain].ByGroup[group])
 				limit.Sent24h = &sent
 			}
 			view.ProviderLimits = append(view.ProviderLimits, limit)
+		}
+	}
+}
+
+// describeUncheckedShare writes, for every domain, warming or not, its share of first emails to
+// people without a good check: the percent and whose it is, what it comes to today, what was
+// sent of it in the last 24 hours and how many waiting emails carry the mark. One query for all
+// the domains; a read that fails leaves the field absent rather than the page blank.
+func (s *SenderDomainService) describeUncheckedShare(ctx context.Context, workspaceID string, views []domain.SenderDomainView, now time.Time) {
+	counts, err := s.repo.UncheckedShareCounts(ctx, workspaceID, now.Add(-domain.SenderDomainCapWindow))
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the unchecked share counts: the page shows none")
+		return
+	}
+	for i := range views {
+		view := &views[i]
+		var record *domain.SenderDomain
+		if view.HasRecord {
+			record = &view.SenderDomain
+		}
+		pct, source := record.UncheckedShare()
+		one := counts[domain.NormalizeSenderDomain(view.Domain)]
+		// The day of a domain with a daily limit is its cap of today; the day of one without is
+		// what it sent in the last 24 hours.
+		day := one.Sent24h
+		if view.HasRecord {
+			day = view.TodaysCap
+		}
+		view.UncheckedShare = &domain.SenderUncheckedShare{
+			SharePct: pct,
+			Source:   source,
+			DayLimit: domain.ShareDayLimit(day, float64(pct)),
+			Sent24h:  one.Unchecked24h,
+			Waiting:  one.Waiting,
 		}
 	}
 }
@@ -742,6 +777,7 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		"warmup_cap":                record.WarmupCap,
 		"feedback_source":           record.FeedbackSource,
 		"provider_shares":           record.ProviderShares,
+		"unchecked_share_pct":       record.UncheckedSharePct,
 		"bounce_stop_enabled":       record.BounceStopEnabled,
 		"bounce_stop_reason":        record.BounceStopReason,
 		"bounce_stop_changed_by":    record.BounceStopChangedBy,
