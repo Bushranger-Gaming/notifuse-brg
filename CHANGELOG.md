@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [61.0] - unreleased
+## [60.0] - unreleased
 
 - **Feature**: Of a sender domain's day, at most 5% may be first emails to people without a good mailbox check; a full share waits, everything else goes on. A first email is one to an address nothing of ours was ever delivered to (an email through an integration that reports no results, such as Postal, counts as delivered when it is more than 3 days old and neither failed nor bounced); no good check means the contact's `email_check_status` is not `valid`, or is `valid` with a reason that says the server accepts every address, and an address with no contact has none. The limit holds every sender domain, warming or not, and is counted once across its integrations: floor(5% of the domain's day), at least 1 (the day of a domain with no daily limit is what it sent in the last 24 hours), and, for a domain in warm-up, ceil(5% of its 15-minute window). It comes on top of the limit per mail provider: an email draws from both. The share is per domain: `senderDomains.update` takes `unchecked_share_pct` (0 to 100; left out, nothing changes; `null`, the default 5), and `senderDomains.list` answers `unchecked_share` (`share_pct`, `source`, `day_limit`, `sent_24h`, `waiting`). Flows of a category the workspace leaves out are never counted: the sending rule `unchecked_share_skip_categories` is a list of category names, compared without capitals and spaces around them, `["Welcome"]` until changed, and an empty list stays empty; the flow's category is read when its email is queued. The queue marks such an email when it is queued (`email_queue.unchecked_first`, written for a whole batch in one query), turns the mark off every 5 minutes when a good check or a delivery has come in, and looks once more right before the provider call: if the mark no longer holds, the email goes without using the share. What was sent of it is kept in `message_history` (`channel_options.unchecked_first`), so a restart does not give the share a second day. Looking for the next emails leaves a full share's marked emails out as a pair with their domain, and takes 17 to 22 ms with 60,000 emails waiting, 40,000 of them marked.
 
@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 
   **What to expect**: the share is hard. A sender with 625 a day sends at most 31 first emails to unchecked people, 39 at 781 and 48 at 976; the rest of its day goes to checked people, and when no checked people wait, the rest of the day stays empty. An unchecked person leaves the share within five minutes of a good result. A sender with no daily limit that has sent nothing in the last 24 hours sends one such email that day: new people for a sender like that (Judge today) go through the checked upload first, or the sender gets a share of its own. The emails of Welcome flows never count; the setting is the sending rule `unchecked_share_skip_categories`.
 
-  **The way back to v60**: stop the server, `UPDATE settings SET value='60' WHERE key='db_version'` in the system database, start v60. Both columns may stay; v60 names every column it writes and reads, and ignores them. The share no longer holds anything then.
+  **The way back to v59**: stop the server, `UPDATE settings SET value='59' WHERE key='db_version'` in the system database, start v59. Both columns may stay; v59 names every column it writes and reads, and ignores them. The share no longer holds anything then.
 
 ## [59.0] - unreleased
 
