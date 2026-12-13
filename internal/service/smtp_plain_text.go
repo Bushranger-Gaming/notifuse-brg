@@ -108,7 +108,7 @@ func walkForText(root *html.Node, w *textWriter) {
 				continue
 			}
 			if n.DataAtom == atom.A {
-				if line, ok := linkText(n); ok {
+				if line, ok := linkText(n, w.empty()); ok {
 					w.write(line)
 					continue
 				}
@@ -183,7 +183,12 @@ func attr(n *html.Node, key string) string {
 // linkText writes an anchor as "text: address". ok is false for an anchor that is read as plain
 // content: an anchor to a place in the same email, one with no address, and one whose address
 // is not one a reader can use (javascript:, data:).
-func linkText(a *html.Node) (string, bool) {
+//
+// A link that is only a picture says the picture's alt text. Without one it says nothing: a reader sees
+// no more than a long address, and the same place is nearly always linked in words further down. At the
+// top of the email (atTop, nothing read before it) it is the letterhead, so its name stands there alone:
+// the text opens with a name or a sentence, never with an address.
+func linkText(a *html.Node, atTop bool) (string, bool) {
 	// As a browser reads it: a tab or a line break inside an address is not part of it.
 	href := strings.TrimSpace(strings.NewReplacer("\t", "", "\r", "", "\n", "").Replace(attr(a, "href")))
 	lower := strings.ToLower(href)
@@ -196,6 +201,9 @@ func linkText(a *html.Node) (string, bool) {
 	label := collapseSpaces(innerText(a))
 	if label == "" {
 		label = collapseSpaces(innerAlt(a))
+		if label == "" || atTop {
+			return label, true
+		}
 	}
 
 	// A mail or phone link is read as the bare address: the scheme says nothing to a reader.
@@ -216,8 +224,11 @@ func linkText(a *html.Node) (string, bool) {
 	if shown == "" {
 		return "", false
 	}
-	if label == "" || linkTextIsAddress(label, shown) {
+	if linkTextIsAddress(label, shown) {
 		return shown, true
+	}
+	if strings.ContainsAny(label[len(label)-1:], ".:!?") {
+		return label + " " + shown, true // "Ask us. https://…", not "Ask us.: https://…"
 	}
 	return label + ": " + shown, true
 }
@@ -365,6 +376,9 @@ func (w *textWriter) write(s string) {
 	w.line.WriteString(collapsed)
 	w.space = endsWithSpace
 }
+
+// empty says that nothing has been read yet.
+func (w *textWriter) empty() bool { return len(w.lines) == 0 && w.line.Len() == 0 }
 
 // breakBefore asks for a break of the given strength before the next text.
 func (w *textWriter) breakBefore(strength int) {
