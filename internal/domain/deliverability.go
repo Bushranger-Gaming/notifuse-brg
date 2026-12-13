@@ -51,11 +51,32 @@ type SuppressedContact struct {
 	RestoreStatus string `json:"restore_status,omitempty"`
 }
 
-// DeliverabilityStatsParams is a date range, inclusive, in UTC dates.
+// DeliverabilityStatsParams is a date range, inclusive. From and To carry calendar dates
+// (their clock is midnight UTC); Timezone says on whose calendar, and is UTC when empty.
 type DeliverabilityStatsParams struct {
 	WorkspaceID string
 	From        time.Time
 	To          time.Time
+	Timezone    string
+}
+
+// Zone is the IANA name of the calendar the dates are read on.
+func (p DeliverabilityStatsParams) Zone() string {
+	if p.Timezone == "" {
+		return "UTC"
+	}
+	return p.Timezone
+}
+
+// Bounds are the first instant of From and the first instant after To, on the calendar of the
+// zone. A zone that cannot be loaded reads as UTC.
+func (p DeliverabilityStatsParams) Bounds() (time.Time, time.Time) {
+	loc, err := time.LoadLocation(p.Zone())
+	if err != nil {
+		loc = time.UTC
+	}
+	return time.Date(p.From.Year(), p.From.Month(), p.From.Day(), 0, 0, 0, 0, loc),
+		time.Date(p.To.Year(), p.To.Month(), p.To.Day()+1, 0, 0, 0, 0, loc)
 }
 
 // SuppressedListParams filters and pages the suppressed table.
