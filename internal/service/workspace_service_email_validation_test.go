@@ -424,38 +424,50 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationNumbersOfTheChecks(t *
 	})
 }
 
-// A number out of range is refused on an update too, wherever it came from: named -1 by the request, or
-// stored (a hand-edited row) and carried because the save leaves it out — the whole object or the number
-// only. Only exactly 0 (or missing) means "left out"; every other value goes on to the validation as sent.
-// A refused save names the field and writes nothing, so the stored settings stay.
+// A number out of range is refused on an update too when the save itself sends it (-1): it goes on to the validation as
+// sent. A number only STORED out of range (a hand-edited row) that the save does not name, the whole object left out or the
+// number only, is carried over as it reads, 0 (its default), and does not make the save of something else fail. A refused
+// save names the field and writes nothing, so the stored settings stay.
 func TestWorkspaceService_UpdateEmailValidationIntegrationRefusesAnOutOfRangeNumberOnAnUpdateToo(t *testing.T) {
 	fields := map[string]struct {
 		setStored func(*domain.EmailValidationSettings)
 		setReq    func(*domain.EmailValidationSettings)
+		read      func(*domain.EmailValidationSettings) int
 	}{
 		"mail_lane_per_minute": {
 			func(s *domain.EmailValidationSettings) { s.MailLanePerMinute = -1 },
 			func(s *domain.EmailValidationSettings) { s.MailLanePerMinute = -1 },
+			func(s *domain.EmailValidationSettings) int { return s.MailLanePerMinute },
 		},
 		"microsoft_mail_server.first_rest_hours": {
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.FirstRestHours = -1 },
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.FirstRestHours = -1 },
+			func(s *domain.EmailValidationSettings) int { return s.MicrosoftMailServer.FirstRestHours },
 		},
 		"microsoft_mail_server.longest_rest_hours": {
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.LongestRestHours = -1 },
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.LongestRestHours = -1 },
+			func(s *domain.EmailValidationSettings) int { return s.MicrosoftMailServer.LongestRestHours },
 		},
 		"microsoft_mail_server.second_try_hours": {
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.SecondTryHours = -1 },
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.SecondTryHours = -1 },
+			func(s *domain.EmailValidationSettings) int { return s.MicrosoftMailServer.SecondTryHours },
+		},
+		"microsoft_mail_server.ask_again_hours": {
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.AskAgainHours = -1 },
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.AskAgainHours = -1 },
+			func(s *domain.EmailValidationSettings) int { return s.MicrosoftMailServer.AskAgainHours },
 		},
 		"microsoft_mail_server.refusals_in_a_row": {
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.RefusalsInARow = -1 },
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.RefusalsInARow = -1 },
+			func(s *domain.EmailValidationSettings) int { return s.MicrosoftMailServer.RefusalsInARow },
 		},
 		"microsoft_mail_server.control_every": {
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.ControlEvery = -1 },
 			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.ControlEvery = -1 },
+			func(s *domain.EmailValidationSettings) int { return s.MicrosoftMailServer.ControlEvery },
 		},
 	}
 	save := func(t *testing.T, stored, req *domain.EmailValidationSettings) (*domain.EmailValidationSettings, error) {
@@ -491,18 +503,21 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationRefusesAnOutOfRangeNum
 			assert.Contains(t, err.Error(), field)
 			assert.Nil(t, got, "nothing was written: the stored settings stay")
 
+			// Stored out of range and not named by the save: carried over as it reads (0), the save of something else goes through.
 			carried := &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}}
 			f.setStored(carried)
 			wholeObject := &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}}
 			f.setStored(wholeObject)
 			got, err = save(t, carried, &domain.EmailValidationSettings{DailyCap: 10})
-			require.Error(t, err, "the save leaves the whole object out and carries the stored number")
-			assert.Contains(t, err.Error(), field)
-			assert.Nil(t, got, "nothing was written: the stored settings stay")
-			got, err = save(t, wholeObject, &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}})
-			require.Error(t, err, "the save names the object but not the number")
-			assert.Contains(t, err.Error(), field)
-			assert.Nil(t, got, "nothing was written: the stored settings stay")
+			require.NoError(t, err, "the save leaves the whole object out: the stored number does not make it fail")
+			require.NotNil(t, got)
+			assert.Equal(t, 0, f.read(got), "carried as it reads, 0, its default")
+			assert.Equal(t, 10, got.DailyCap, "and the other thing was saved")
+			got, err = save(t, wholeObject, &domain.EmailValidationSettings{DailyCap: 10, MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}})
+			require.NoError(t, err, "the save names the object but not the number: the same")
+			require.NotNil(t, got)
+			assert.Equal(t, 0, f.read(got))
+			assert.Equal(t, 10, got.DailyCap)
 		})
 	}
 }

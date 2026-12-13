@@ -47,16 +47,22 @@ func TestMailLanePerMinute_ASaveThatLeavesItOutKeepsTheStoredOneAndAnOldRowLoads
 	save.KeepUnnamedFrom(stored)
 	assert.Equal(t, 2, save.MailLanePerMinute)
 
-	// A value stored out of range is carried as it is stored and refuses the save naming the field (only
-	// exactly 0 means "left out"); it reads as 4 at runtime whatever the row says.
+	// A value only STORED out of range (a row edited by hand) that the save does not name is carried over as it reads, 0, its
+	// default, and does not make the save of something else fail; it reads as 4 at runtime whatever the row says. What the save
+	// itself sends goes to the validation as sent: -1 is refused naming the field.
 	hand := msBrowserSettings(nil)
 	hand.MailLanePerMinute = 9
 	save = msBrowserSettings(nil)
 	save.KeepUnnamedFrom(hand)
-	err := save.ValidateForUpdate()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "mail_lane_per_minute")
+	assert.Equal(t, 0, save.MailLanePerMinute, "carried as it reads")
+	assert.NoError(t, save.ValidateForUpdate())
 	assert.Equal(t, 4, (&EmailValidationSettings{MailLanePerMinute: 9}).MailLanePerMinuteOf(), "it still reads as 4")
+	save = msBrowserSettings(nil)
+	save.MailLanePerMinute = -1
+	save.KeepUnnamedFrom(hand)
+	err := save.ValidateForUpdate()
+	require.Error(t, err, "what the save sends is validated as sent")
+	assert.Contains(t, err.Error(), "mail_lane_per_minute")
 
 	// A settings JSON from before has none of the new fields: it loads, saves and reads back as it was.
 	raw := `{"endpoint_url":"https://v.test","enabled":true,"pace_per_minute":3,"daily_cap":100,"unknown_retry_minutes":60,
@@ -344,28 +350,49 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "longest_rest_hours")
 
-	// A hand-stored number out of range is carried as it is stored and refuses the save naming its field, named
-	// by the save or not (only exactly 0 means "left out").
-	for field, set := range map[string]func(m *EmailValidationMicrosoftMailServer){
-		"first_rest_hours":   func(m *EmailValidationMicrosoftMailServer) { m.FirstRestHours = -1 },
-		"longest_rest_hours": func(m *EmailValidationMicrosoftMailServer) { m.LongestRestHours = -1 },
-		"second_try_hours":   func(m *EmailValidationMicrosoftMailServer) { m.SecondTryHours = -2 },
-		"refusals_in_a_row":  func(m *EmailValidationMicrosoftMailServer) { m.RefusalsInARow = 1 },
-		"control_every":      func(m *EmailValidationMicrosoftMailServer) { m.ControlEvery = 3 },
+	// A number only stored out of range (a row edited by hand) that the save does not name is carried over as it reads, 0, its
+	// default, and the save of something else does not fail on it; the one the save itself sends (-1 here) goes to the
+	// validation as sent and is refused naming its field.
+	for field, set := range map[string]func(m *EmailValidationMicrosoftMailServer, n int){
+		"first_rest_hours":   func(m *EmailValidationMicrosoftMailServer, n int) { m.FirstRestHours = n },
+		"longest_rest_hours": func(m *EmailValidationMicrosoftMailServer, n int) { m.LongestRestHours = n },
+		"second_try_hours":   func(m *EmailValidationMicrosoftMailServer, n int) { m.SecondTryHours = n },
+		"ask_again_hours":    func(m *EmailValidationMicrosoftMailServer, n int) { m.AskAgainHours = n },
+		"refusals_in_a_row":  func(m *EmailValidationMicrosoftMailServer, n int) { m.RefusalsInARow = n },
+		"control_every":      func(m *EmailValidationMicrosoftMailServer, n int) { m.ControlEvery = n },
 	} {
 		hand := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
-		set(hand.MicrosoftMailServer)
+		set(hand.MicrosoftMailServer, 999)
+		// The save leaves the whole object out: the number is carried as it reads and the save goes through.
 		save = msBrowserSettings(nil)
 		save.KeepUnnamedFrom(hand)
-		err = save.ValidateForUpdate()
-		require.Error(t, err, field)
-		assert.Contains(t, err.Error(), field, field)
+		require.NoError(t, save.ValidateForUpdate(), field)
+		zero := EmailValidationMicrosoftMailServer{Hotmail: true}
+		assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}, *save.MicrosoftMailServer, "%s: carried as it reads (0; the pace as it always read, 2)", field)
+		// The save names the object and not the number: the same.
 		save = msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+		save.KeepUnnamedFrom(hand)
+		require.NoError(t, save.ValidateForUpdate(), field)
+		assert.Equal(t, zero, *save.MicrosoftMailServer, "%s: carried as it reads (0)", field)
+		// The save sends one out of range itself: validated as sent, refused naming the field.
+		save = msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+		set(save.MicrosoftMailServer, -1)
 		save.KeepUnnamedFrom(hand)
 		err = save.ValidateForUpdate()
 		require.Error(t, err, field)
 		assert.Contains(t, err.Error(), field, field)
 	}
+	// A stored number that is in range is carried as it is stored, next to one that is not.
+	mixed := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, SecondTryHours: 5, AskAgainHours: 99, ControlEvery: 20})
+	save = msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+	save.KeepUnnamedFrom(mixed)
+	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, SecondTryHours: 5, ControlEvery: 20}, *save.MicrosoftMailServer)
+	// A stored longest rest below the stored first rest (a row edited by hand) reads as the default, so it is carried as 0.
+	below := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 24, LongestRestHours: 10})
+	save = msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+	save.KeepUnnamedFrom(below)
+	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 24}, *save.MicrosoftMailServer)
+	assert.NoError(t, save.ValidateForUpdate())
 	// checks_per_minute, the text, "others" and the unconfirmed setting still read as they read: a save that
 	// does not name them does not fail on them.
 	hand := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, Others: true, ChecksPerMinute: 99, SpecialAnswerText: "x", Unconfirmed: "nonsense"})
