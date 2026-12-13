@@ -26,14 +26,13 @@ type roundReads struct {
 	nightOK       bool
 }
 
-// askedLane is a group the caller is going to ask about: the lane, the mark and how many emails.
-// Only the places of asked lanes are counted, because counting them takes a pass over the buckets.
+// askedLane is a group the caller is going to ask about: an integration, a sender domain, a destination
+// group and the mark. Only the lanes asked about get their limits read.
 type askedLane struct {
 	integrationID string
 	senderDomain  string
 	group         domain.DestinationGroup
 	unchecked     bool
-	count         int
 }
 
 // view copies the throttle's buckets, so that what is asked of the copy takes no place in the real
@@ -85,41 +84,6 @@ func (t *DestinationThrottle) blockOf(integrationID, domainScope string, chain [
 		block.Until = &until
 	}
 	return block
-}
-
-// placesOf counts how many more sends the chain takes by deadline, by taking them one after
-// another in a copy of the chain's buckets, with the throttle's own Reserve. It stops at limit
-// places: more than the emails asked about is as good as no limit.
-func (t *DestinationThrottle) placesOf(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, unchecked bool, deadline time.Time, limit int) domain.Room {
-	chain := policy.chainFor(group, senderDomain, unchecked)
-	if len(chain) == 0 || limit <= 0 {
-		return domain.Room{}
-	}
-	scratch := &DestinationThrottle{
-		buckets: map[destBucketID]*destBucket{},
-		seeded:  map[destBucketID]struct{}{},
-		seq:     t.seq,
-		now:     t.now,
-		jitter:  t.jitter,
-		sleep:   t.sleep,
-	}
-	t.mu.Lock()
-	for _, ref := range chain {
-		id := scopedID(integrationID, domainScope, ref)
-		if bucket, ok := t.buckets[id]; ok {
-			scratch.buckets[id] = &destBucket{slots: append([]destSlot(nil), bucket.slots...)}
-		}
-	}
-	t.mu.Unlock()
-
-	places := 0
-	for places < limit {
-		if _, ok := scratch.ReserveFor(integrationID, domainScope, policy, group, senderDomain, unchecked, deadline); !ok {
-			return domain.Room{Limited: true, Places: places}
-		}
-		places++
-	}
-	return domain.Room{}
 }
 
 // factsPolicy is the destination policy a lane builds in a round (processLane), from the
@@ -225,6 +189,8 @@ func (w *EmailQueueWorker) buildSendFacts(workspace *domain.Workspace, reads rou
 	domainNames := factsDomainNames(integrations, reads, asked)
 
 	view := w.destThrottle.view()
+	// A place that falls due inside the round's window counts as a place, as the throttle's reservation
+	// counts it: the worker waits for it (the token's delay) before its last look.
 	deadline := now.Add(w.config.RoundWindow)
 	policies := make(map[string]*destinationPolicy, len(integrations))
 	for _, integration := range integrations {
@@ -251,35 +217,16 @@ func (w *EmailQueueWorker) buildSendFacts(workspace *domain.Workspace, reads rou
 	}
 	facts.Domains = domain.Got(domains)
 
-	counts := map[domain.LaneKey]*laneAsk{}
+	lanes := map[domain.LaneKey]struct{}{}
 	for _, lane := range asked {
-		key := domain.LaneKey{Integration: lane.integrationID, Domain: lane.senderDomain, Group: lane.group}
-		ask := counts[key]
-		if ask == nil {
-			ask = &laneAsk{}
-			counts[key] = ask
-		}
-		ask.count = max(ask.count, lane.count)
-		if lane.unchecked {
-			ask.unchecked = true
-		} else {
-			ask.plain = true
-		}
+		lanes[domain.LaneKey{Integration: lane.integrationID, Domain: lane.senderDomain, Group: lane.group}] = struct{}{}
 	}
-	for key, ask := range counts {
-		policy, ok := policies[key.Integration]
-		if !ok {
-			continue
+	for key := range lanes {
+		if policy, ok := policies[key.Integration]; ok {
+			facts.Lanes[key] = w.laneFactsOf(workspace.ID, view, policy, key, seeded[key.Domain] || key.Domain == "", deadline)
 		}
-		facts.Lanes[key] = w.laneFactsOf(workspace.ID, view, policy, reads, key, ask, seeded[key.Domain] || key.Domain == "", deadline)
 	}
 	return facts
-}
-
-// laneAsk is how a lane is asked about: with the mark, without it, and the most emails of either.
-type laneAsk struct {
-	plain, unchecked bool
-	count            int
 }
 
 // domainFactsOf is what the buckets of one sender domain say, and whether they could be counted at all.
@@ -324,8 +271,8 @@ func (w *EmailQueueWorker) domainFactsOf(workspaceID string, view *DestinationTh
 }
 
 // laneFactsOf is what the limits of one lane say: the integration's slowdown and its own limits,
-// the domain's share for the group, the places the whole chain has in this round and the pace.
-func (w *EmailQueueWorker) laneFactsOf(workspaceID string, view *DestinationThrottle, policy *destinationPolicy, reads roundReads, key domain.LaneKey, ask *laneAsk, seeded bool, deadline time.Time) domain.LaneFacts {
+// the domain's share for the group and the pace of the domain.
+func (w *EmailQueueWorker) laneFactsOf(workspaceID string, view *DestinationThrottle, policy *destinationPolicy, key domain.LaneKey, seeded bool, deadline time.Time) domain.LaneFacts {
 	var lane domain.LaneFacts
 	// The integration's buckets are named by the workspace and the integration, as processLane names them.
 	throttleKey := workspaceID + "/" + key.Integration
@@ -368,14 +315,6 @@ func (w *EmailQueueWorker) laneFactsOf(workspaceID string, view *DestinationThro
 		}
 	}
 
-	if seeded {
-		if ask.plain {
-			lane.Places = view.placesOf(throttleKey, workspaceID, policy, key.Group, key.Domain, false, deadline, ask.count)
-		}
-		if ask.unchecked {
-			lane.PlacesUnchecked = view.placesOf(throttleKey, workspaceID, policy, key.Group, key.Domain, true, deadline, ask.count)
-		}
-	}
 	if window, ok := policy.warming[key.Domain]; ok && key.Domain != "" {
 		lane.PerHour = window.limit * int(time.Hour/domain.SenderWarmupWindow)
 	} else if spec, ok := policy.domains[key.Domain]; ok && key.Domain != "" && spec.limit > 0 {
@@ -384,8 +323,8 @@ func (w *EmailQueueWorker) laneFactsOf(workspaceID string, view *DestinationThro
 	return lane
 }
 
-// sendQuestionOf is the question about one waiting email of an integration's lane. ahead is how
-// many emails of the same sender domain that may go stand before it; the caller knows the order.
+// sendQuestionOf is the question about one waiting email of an integration's lane. ahead is what the
+// walk of the queue found (see decideRound), 0 when its places do not run out.
 func sendQuestionOf(integration *domain.Integration, entry *domain.EmailQueueEntry, ahead int) domain.SendQuestion {
 	q := domain.SendQuestion{
 		Scope:          domain.ScopeEmail,
@@ -401,6 +340,116 @@ func sendQuestionOf(integration *domain.Integration, entry *domain.EmailQueueEnt
 		q.DueAt = *entry.NextRetryAt
 	}
 	return q
+}
+
+// roundDecision is what one round knows of its waiting emails: the reads it made, the facts built from
+// them, the destination policy of each integration, and the answer of DecideSend for every email.
+type roundDecision struct {
+	reads    roundReads
+	facts    domain.SendFacts
+	policies map[string]*destinationPolicy
+	waits    [][]domain.Wait
+}
+
+// decideRound reads what processWorkspace reads, builds the facts, and asks DecideSend about every
+// waiting email in the queue's order (the order of the fetch). An email that nothing holds is then
+// walked through a copy of the throttle as the round walks it, with the throttle's own reservation: when
+// its places run out it is asked again with the emails before it that took places of the limits it draws
+// from, and its answer has others_ahead. Nothing it does touches the real throttle.
+func (w *EmailQueueWorker) decideRound(workspace *domain.Workspace, waiting []*domain.EmailQueueEntry) roundDecision {
+	var reads roundReads
+	reads.records, reads.recordsReadAt, reads.recordsOK = w.senderDomainRecords(workspace)
+	reads.night, reads.nightOK = w.nightPauseRound(workspace, reads.records, reads.recordsReadAt)
+	reads.caps, reads.capsOK = w.senderDomainCaps(workspace)
+
+	integrations := map[string]*domain.Integration{}
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		integrations[integration.ID] = integration
+	}
+
+	// The lane reads what a sender domain with no cap sent in the last 24 hours before it asks the
+	// unchecked share about it, when the domain has marked emails in hand (processLane).
+	if reads.capsOK {
+		var uncapped []string
+		seen := map[string]bool{}
+		pcts := map[string]int{}
+		for _, entry := range waiting {
+			integration := integrations[entry.IntegrationID]
+			if integration == nil || !entry.UncheckedFirst {
+				continue
+			}
+			name := entrySenderDomain(&integration.EmailProvider, entry)
+			if _, capped := reads.caps[name]; capped || name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			uncapped = append(uncapped, name)
+			pct := domain.UncheckedFirstSharePctDefault
+			if record, ok := reads.records[name]; ok {
+				pct, _ = record.UncheckedShare()
+			}
+			pcts[name] = pct
+		}
+		sort.Strings(uncapped)
+		w.readyUncheckedDomains(workspace, emptyDestinationPolicy(), uncapped, pcts)
+	}
+
+	questions := make([]domain.SendQuestion, len(waiting))
+	lanes := map[askedLane]struct{}{}
+	var asked []askedLane
+	for i, entry := range waiting {
+		integration := integrations[entry.IntegrationID]
+		if integration == nil {
+			continue
+		}
+		questions[i] = sendQuestionOf(integration, entry, 0)
+		lane := askedLane{integrationID: questions[i].Integration, senderDomain: questions[i].SenderDomain, group: questions[i].Group, unchecked: questions[i].UncheckedFirst}
+		if _, done := lanes[lane]; !done {
+			lanes[lane] = struct{}{}
+			asked = append(asked, lane)
+		}
+	}
+	round := roundDecision{reads: reads, facts: w.buildSendFacts(workspace, reads, asked), waits: make([][]domain.Wait, len(waiting))}
+	if reads.capsOK {
+		round.policies = map[string]*destinationPolicy{}
+		names := factsDomainNames(workspace.GetIntegrationsByType(domain.IntegrationTypeEmail), reads, asked)
+		for id, integration := range integrations {
+			round.policies[id] = w.factsPolicy(workspace, integration, reads, names, w.clock())
+		}
+	}
+
+	// The walk: the places the emails before one have taken are in the copy, as the round reserves them.
+	view := w.destThrottle.view()
+	deadline := w.clock().Add(w.config.RoundWindow)
+	took := map[destBucketID][]int{}
+	for i := range waiting {
+		if questions[i].Integration == "" {
+			continue
+		}
+		q := questions[i]
+		round.waits[i] = domain.DecideSend(round.facts, q)
+		policy := round.policies[q.Integration]
+		if len(round.waits[i]) > 0 || policy == nil {
+			continue
+		}
+		slot, ok := view.ReserveFor(workspace.ID+"/"+q.Integration, workspace.ID, policy, q.Group, q.SenderDomain, q.UncheckedFirst, deadline)
+		if ok {
+			for _, id := range slot.ids {
+				took[id] = append(took[id], i)
+			}
+			continue
+		}
+		// Refused: those that took a place of a limit it draws from stand ahead of it.
+		ahead := map[int]struct{}{}
+		for _, ref := range policy.chainFor(q.Group, q.SenderDomain, q.UncheckedFirst) {
+			for _, other := range took[scopedID(workspace.ID+"/"+q.Integration, workspace.ID, ref)] {
+				ahead[other] = struct{}{}
+			}
+		}
+		q.Ahead = max(1, len(ahead))
+		round.waits[i] = domain.DecideSend(round.facts, q)
+	}
+	return round
 }
 
 // factsDomainNames are the sender domains the facts speak of: the ones with a limit or a record, the

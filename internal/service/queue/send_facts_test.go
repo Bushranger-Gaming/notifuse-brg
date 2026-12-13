@@ -349,6 +349,7 @@ func scenarioName(knobs []int) string {
 
 // The kinds of reason the old functions and the new one are compared by.
 const (
+	kindNotDue    = "not_due"
 	kindUnknown   = "unknown"
 	kindOff       = "integration_off"
 	kindHeld      = "domain_held"
@@ -370,6 +371,8 @@ func newKinds(waits []domain.Wait) map[string]bool {
 		switch wait.Code {
 		case domain.SendCodeUnknown:
 			kinds[kindUnknown] = true
+		case domain.SendCodeNotDue:
+			kinds[kindNotDue] = true
 		case domain.SendCodeIntegrationOff:
 			kinds[kindOff] = true
 		case domain.SendCodeDomainHeld:
@@ -404,16 +407,21 @@ func newKinds(waits []domain.Wait) map[string]bool {
 // oldKinds are the reasons the functions of today give for one lane: what the worker asks of its
 // round (the reads that can fail, the integration's switch, the breaker), of the records through the
 // sender eligibility, of the night pause, and of the throttle through the last look's RefusedByFor.
-func oldKinds(w *tableWorld, worker *EmailQueueWorker, reads roundReads, policy *destinationPolicy, name string, group domain.DestinationGroup, unchecked bool, campaign domain.CampaignRef) map[string]bool {
-	kinds := map[string]bool{}
+//
+// The sender eligibility looks at the instant (the sends of the last 24 hours as they stand), the throttle
+// at the round's window ahead (a place that falls due inside it is a place, and the send waits for it
+// before its last look). Where the first says "day spent" and the second has a place due inside the
+// window, the worker's own answer is the second's: edge says so, and kindDay is not counted.
+func oldKinds(integration *domain.Integration, worker *EmailQueueWorker, reads roundReads, policy *destinationPolicy, name string, group domain.DestinationGroup, unchecked bool, campaign domain.CampaignRef) (kinds map[string]bool, edge bool) {
+	kinds = map[string]bool{}
 	if !reads.recordsOK || !reads.nightOK || !reads.capsOK {
 		kinds[kindUnknown] = true
-		return kinds
+		return kinds, false
 	}
-	if !w.integration.SendingEnabled() {
+	if !integration.SendingEnabled() {
 		kinds[kindOff] = true
 	}
-	if _, allowed := worker.circuitBreaker.Allow(tableIntegration); !allowed {
+	if _, allowed := worker.circuitBreaker.Allow(integration.ID); !allowed {
 		kinds[kindErrors] = true
 	}
 	if record, ok := reads.records[name]; ok {
@@ -437,7 +445,7 @@ func oldKinds(w *tableWorld, worker *EmailQueueWorker, reads roundReads, policy 
 			kinds[kindWarmup] = true
 		}
 	}
-	groupFull, domainFull, classFull, uncheckedFull := worker.destThrottle.RefusedByFor(tableWorkspace+"/"+tableIntegration, tableWorkspace, policy,
+	groupFull, domainFull, classFull, uncheckedFull := worker.destThrottle.RefusedByFor(tableWorkspace+"/"+integration.ID, tableWorkspace, policy,
 		group, name, unchecked, worker.destThrottle.now().Add(worker.config.RoundWindow))
 	if groupFull {
 		kinds[kindProvider] = true
@@ -451,7 +459,11 @@ func oldKinds(w *tableWorld, worker *EmailQueueWorker, reads roundReads, policy 
 	if uncheckedFull {
 		kinds[kindUnchecked] = true
 	}
-	return kinds
+	if kinds[kindDay] && !kinds[kindHeld] && !domainFull {
+		delete(kinds, kindDay)
+		edge = true
+	}
+	return kinds, edge
 }
 
 // fetchLeavesOut says whether the lane's fetch leaves the rows of a lane out by what it asks of the
@@ -519,7 +531,7 @@ func TestDecideSend_SaysWhatTheFunctionsOfTodayAnswer(t *testing.T) {
 		worker, reads := w.reads()
 		var askedLanes []askedLane
 		w.lanes(func(name string, group domain.DestinationGroup, unchecked bool, campaign domain.CampaignRef) {
-			askedLanes = append(askedLanes, askedLane{integrationID: tableIntegration, senderDomain: name, group: group, unchecked: unchecked, count: 3})
+			askedLanes = append(askedLanes, askedLane{integrationID: tableIntegration, senderDomain: name, group: group, unchecked: unchecked})
 		})
 		facts := worker.buildSendFacts(w.workspace, reads, askedLanes)
 		var policy *destinationPolicy
@@ -537,7 +549,7 @@ func TestDecideSend_SaysWhatTheFunctionsOfTodayAnswer(t *testing.T) {
 			require.Equal(t, group, domain.DestinationGroupOf(entry.ContactEmail))
 			question := sendQuestionOf(w.integration, entry, 0)
 			got := newKinds(domain.DecideSend(facts, question))
-			want := oldKinds(w, worker, reads, policy, name, group, unchecked, campaign)
+			want, _ := oldKinds(w.integration, worker, reads, policy, name, group, unchecked, campaign)
 			asked++
 
 			// Compared as sets, apart from two reasons the old functions cannot say for a lane
@@ -593,15 +605,16 @@ func TestDecideSend_SaysWhatTheFunctionsOfTodayAnswer(t *testing.T) {
 	}
 }
 
-// groupAddress is a domain of the destination group.
+// groupAddress is a domain of the destination group. The classifier knows Gmail and Apple by their own
+// domains only; the other two are brands under any suffix, so they are .test here.
 func groupAddress(group domain.DestinationGroup) string {
 	switch group {
 	case domain.DestinationGroupGmail:
 		return "gmail.com"
 	case domain.DestinationGroupMicrosoft:
-		return "outlook.com"
+		return "outlook.test"
 	case domain.DestinationGroupYahoo:
-		return "yahoo.com"
+		return "yahoo.test"
 	case domain.DestinationGroupApple:
 		return "icloud.com"
 	}
@@ -711,7 +724,7 @@ func TestBuildSendFacts_EachKnobAlone(t *testing.T) {
 			worker, reads := w.reads()
 			var asked []askedLane
 			for l := range c.want {
-				asked = append(asked, askedLane{integrationID: tableIntegration, senderDomain: l.name, group: l.group, unchecked: l.unchecked, count: 3})
+				asked = append(asked, askedLane{integrationID: tableIntegration, senderDomain: l.name, group: l.group, unchecked: l.unchecked})
 			}
 			facts := worker.buildSendFacts(w.workspace, reads, asked)
 			for l, want := range c.want {
@@ -743,8 +756,8 @@ func TestBuildSendFacts_ADomainWhoseSendsCannotBeReadIsUnknown(t *testing.T) {
 	worker, reads := w.reads()
 	require.True(t, reads.capsOK)
 	facts := worker.buildSendFacts(w.workspace, reads, []askedLane{
-		{integrationID: tableIntegration, senderDomain: "plain.example.com", group: domain.DestinationGroupGmail, count: 1},
-		{integrationID: tableIntegration, senderDomain: "free.example.com", group: domain.DestinationGroupGmail, count: 1},
+		{integrationID: tableIntegration, senderDomain: "plain.example.com", group: domain.DestinationGroupGmail},
+		{integrationID: tableIntegration, senderDomain: "free.example.com", group: domain.DestinationGroupGmail},
 	})
 	cross := tableCampaigns[1]
 	assert.Equal(t, []domain.SendCode{domain.SendCodeUnknown}, codesOf(domain.DecideSend(facts, tableEmail(w.integration, "plain.example.com", domain.DestinationGroupGmail, false, cross))))
@@ -762,8 +775,8 @@ func TestBuildSendFacts_TheUncheckedBaseNobodyHasReadIsUnknown(t *testing.T) {
 	worker, reads := w.reads()
 	delete(worker.uncheckedBase[tableWorkspace], "free.example.com")
 	facts := worker.buildSendFacts(w.workspace, reads, []askedLane{
-		{integrationID: tableIntegration, senderDomain: "free.example.com", group: domain.DestinationGroupGmail, unchecked: true, count: 1},
-		{integrationID: tableIntegration, senderDomain: "free.example.com", group: domain.DestinationGroupGmail, unchecked: false, count: 1},
+		{integrationID: tableIntegration, senderDomain: "free.example.com", group: domain.DestinationGroupGmail, unchecked: true},
+		{integrationID: tableIntegration, senderDomain: "free.example.com", group: domain.DestinationGroupGmail, unchecked: false},
 	})
 	cross := tableCampaigns[1]
 	assert.Equal(t, []domain.SendCode{domain.SendCodeUnknown}, codesOf(domain.DecideSend(facts, tableEmail(w.integration, "free.example.com", domain.DestinationGroupGmail, true, cross))))
@@ -785,7 +798,7 @@ func TestDecideSend_ASenderIsAsEligibleAsItWasBefore(t *testing.T) {
 		}
 		var lanes []askedLane
 		for _, name := range tableDomains {
-			lanes = append(lanes, askedLane{integrationID: tableIntegration, senderDomain: name, group: domain.DestinationGroupGmail, count: 1})
+			lanes = append(lanes, askedLane{integrationID: tableIntegration, senderDomain: name, group: domain.DestinationGroupGmail})
 		}
 		facts := worker.buildSendFacts(w.workspace, reads, lanes)
 		for _, name := range tableDomains {
@@ -815,7 +828,7 @@ func TestBuildSendFacts_TakesNoPlaceAndChangesNothing(t *testing.T) {
 	worker, reads := w.reads()
 	var asked []askedLane
 	w.lanes(func(name string, group domain.DestinationGroup, unchecked bool, _ domain.CampaignRef) {
-		asked = append(asked, askedLane{integrationID: tableIntegration, senderDomain: name, group: group, unchecked: unchecked, count: 50})
+		asked = append(asked, askedLane{integrationID: tableIntegration, senderDomain: name, group: group, unchecked: unchecked})
 	})
 	// Two minutes on, the oldest sends are older than a day: a read that trims would drop them.
 	w.now = w.now.Add(2 * time.Minute)
