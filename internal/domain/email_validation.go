@@ -793,13 +793,14 @@ const (
 	// time, whoever left it where it is: a stop of the version before, a server that was down, a pause.
 	EmailValidationLaneRetryAfterRest = 2 * time.Hour
 	// EmailValidationLaneRetryProofChecks: a second check of the Microsoft lane is asked only when at
-	// least this many first checks were made in EmailValidationLaneRetryProofWindow, or when no first
+	// least this many first checks got an answer in EmailValidationLaneRetryProofWindow, or when no first
 	// check is due at all. Time alone is no proof: after a pause or a long outage the second checks are
 	// due while Microsoft may still be silent, and each would spend a person's last chance on it. First
-	// checks of people never asked before show that it answers; second checks do not count as proof,
+	// checks that get an answer show that it answers: one without an answer proves nothing, however many
+	// the stop's limit allows (15 of 30 at outlook.com). Second checks do not count as proof,
 	// though they count for the stop (a silent Microsoft stops the lane on second checks too).
 	EmailValidationLaneRetryProofChecks = 5
-	// EmailValidationLaneRetryProofWindow is how far back those first checks are counted.
+	// EmailValidationLaneRetryProofWindow is how far back those answers are counted.
 	EmailValidationLaneRetryProofWindow = 2 * time.Hour
 	// EmailValidationLaneRestartedBySelf is who started the lane when its rest was over.
 	EmailValidationLaneRestartedBySelf = "automatic"
