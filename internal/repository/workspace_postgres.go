@@ -555,6 +555,13 @@ func keepStoredSwitches(workspace *domain.Workspace, stored []byte) (bool, error
 	return changed, nil
 }
 
+// settingsKeepingMarketingPause is the settings document $2 with the stored pause of all marketing, or
+// without one when the row has none.
+const settingsKeepingMarketingPause = `CASE WHEN settings #> '{sending_rules,marketing_pause}' IS NULL
+			THEN $2::jsonb #- '{sending_rules,marketing_pause}'
+			ELSE jsonb_set($2::jsonb, '{sending_rules}', COALESCE(NULLIF($2::jsonb -> 'sending_rules', 'null'::jsonb), '{}'::jsonb)
+				|| jsonb_build_object('marketing_pause', settings #> '{sending_rules,marketing_pause}')) END`
+
 // SetMarketingPause: see the interface.
 func (r *workspaceRepository) SetMarketingPause(ctx context.Context, workspaceID string, pause domain.MarketingPause) (domain.MarketingPause, bool, error) {
 	tx, err := r.systemDB.BeginTx(ctx, nil)
@@ -753,7 +760,8 @@ func keepStoredDestinationSlowdowns(workspace *domain.Workspace, stored []byte, 
 // Update writes the workspace's name, settings and integrations. It never writes destination
 // slowdowns: those belong to UpdateIntegrationDestinationSlowdowns, and the ones stored are
 // kept, whatever the workspace carries. The same goes for the on/off switch of an email
-// integration, which belongs to SetIntegrationSwitch.
+// integration, which belongs to SetIntegrationSwitch, and for the pause of all marketing in the settings,
+// which belongs to SetMarketingPause.
 //
 // A caller holds the workspace as it read it, and a slowdown set by the slowdown API since
 // would be written over with the stale ones if they were written back with the rest. The
@@ -800,9 +808,12 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 		}
 	}
 
+	// The pause of all marketing belongs to SetMarketingPause: the stored one stays, whatever the
+	// workspace carries. A save made from a workspace read a moment before somebody paused must not let
+	// the mail go again.
 	query := `
 		UPDATE workspaces
-		SET name = $1, settings = $2, integrations = $3, updated_at = $4
+		SET name = $1, settings = ` + settingsKeepingMarketingPause + `, integrations = $3, updated_at = $4
 		WHERE id = $5
 	`
 	result, err := tx.ExecContext(ctx, query,

@@ -1881,6 +1881,10 @@ func (w *EmailQueueWorker) checkNightPause(workspace *domain.Workspace, integrat
 		resumes := now
 		if state.ResumesAt != nil {
 			resumes = *state.ResumesAt
+		} else if state.Source == domain.NightPauseSourceAll {
+			// The pause of all marketing has no end of its own: never due at once, or it would come round
+			// at every round.
+			resumes = now.Add(nightPauseReleaseRetry)
 		}
 		// The fetch leaves out a row whose From is on a paused domain, and one whose
 		// campaign is paused by its own rule whatever its From; either is due at once.

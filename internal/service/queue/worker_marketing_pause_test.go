@@ -35,11 +35,14 @@ func TestEmailQueueWorker_MarketingPause_HoldsEverythingAndResumes(t *testing.T)
 		assert.Equal(t, domain.EmailQueueStatusPending, queued.Status)
 		assert.Zero(t, queued.Attempts)
 	}
-	// The queue of these tests hands over a row with no From address, which the real fetch does not while
-	// the workspace answers for every sender (TestEmailQueueFetch_MarketingPause): the worker lets it go.
 	assert.Zero(t, l.queue.claims[broadcast.ID]+l.queue.claims[welcome.ID], "the fetch hands nothing over")
+	// The queue of these tests hands over a row with no From address, which the real fetch does not while
+	// the workspace answers for every sender (TestEmailQueueFetch_MarketingPause). The worker lets it go for
+	// five minutes, not for the next round.
+	assert.Equal(t, 1, l.queue.claims[bare.ID])
 
 	rules.MarketingPause.On = false
+	l.clock.t = l.clock.t.Add(nightPauseReleaseRetry)
 	l.round(t, workspace)
 	assert.ElementsMatch(t, []string{"broadcast@example.com", "welcome@example.com", "bare@example.com"}, l.sent(), "each once")
 }

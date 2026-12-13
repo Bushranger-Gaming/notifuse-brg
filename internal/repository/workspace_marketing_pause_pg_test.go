@@ -87,6 +87,43 @@ func TestSetMarketingPause_OnPostgres(t *testing.T) {
 	assert.Equal(t, 1, changes, "pressed six times at once, switched once")
 }
 
+// A save of the workspace made from what was read before somebody paused, or resumed, keeps what stands.
+func TestWorkspaceUpdate_KeepsTheStoredMarketingPause_OnPostgres(t *testing.T) {
+	ctx := context.Background()
+	for name, rules := range map[string]*domain.SendingRules{"rules saved before": func() *domain.SendingRules { r := domain.DefaultSendingRules(); return &r }(), "never saved": nil} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t, rules)
+			_, err := f.db.Exec(`UPDATE workspaces SET integrations = '[]' WHERE id = $1`, f.id) // their secrets open with no key here
+			require.NoError(t, err)
+			pausedOf := func() any {
+				rules, _ := f.read(t).Settings["sending_rules"].(map[string]any)
+				pause, _ := rules["marketing_pause"].(map[string]any)
+				return pause["on"]
+			}
+			stale, err := f.repo.GetByID(ctx, f.id)
+			require.NoError(t, err)
+			stale.Settings.SecretKey = "a-made-up-key"
+			require.NoError(t, f.repo.Update(ctx, stale))
+			assert.Nil(t, pausedOf(), "a save makes no pause of its own")
+
+			_, _, err = f.repo.SetMarketingPause(ctx, f.id, domain.MarketingPause{On: true, By: "tony"})
+			require.NoError(t, err)
+			stale.Name = "Renamed"
+			require.NoError(t, f.repo.Update(ctx, stale))
+			assert.Equal(t, true, pausedOf(), "still paused")
+			assert.Equal(t, "Renamed", f.read(t).Name)
+
+			fresh, err := f.repo.GetByID(ctx, f.id)
+			require.NoError(t, err)
+			require.True(t, fresh.Settings.EffectiveSendingRules().MarketingPaused())
+			_, _, err = f.repo.SetMarketingPause(ctx, f.id, domain.MarketingPause{On: false, By: "adrian"})
+			require.NoError(t, err)
+			require.NoError(t, f.repo.Update(ctx, fresh))
+			assert.Equal(t, false, pausedOf(), "and not paused again by an old page")
+		})
+	}
+}
+
 // CountDue counts what would go now: not a row that waits for its time, not one that gave up.
 func TestEmailQueue_CountDue_OnPostgres(t *testing.T) {
 	repo, db := newEmailQueueFetchPG(t)
