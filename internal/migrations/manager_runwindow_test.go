@@ -97,14 +97,15 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 		sentinel := errors.New("cannot set local")
 		expectWorkspaceHoldsTables(wsMock, true)
 		wsMock.ExpectBegin()
-		wsMock.ExpectExec("ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS sender_domain").WillReturnError(sentinel)
+		wsMock.ExpectExec("SET LOCAL lock_timeout = '20s'").WillReturnResult(sqlmock.NewResult(0, 0))
+		wsMock.ExpectExec("ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS unchecked_first").WillReturnError(sentinel)
 		wsMock.ExpectRollback()
 		mock.ExpectRollback() // the migration lock
 
 		err = manager.RunMigrations(ctx, cfg, db)
 		require.ErrorContains(t, err, fmt.Sprintf("migration failed for version %.0f:", codeVersion))
 		require.ErrorContains(t, err, "workspace migration failed for workspace ws-1:")
-		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to add the provider limit's columns to workspace ws-1:", codeVersion))
+		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to add the unchecked share's columns to workspace ws-1:", codeVersion))
 		assert.ErrorIs(t, err, sentinel)
 		require.NoError(t, mock.ExpectationsWereMet())
 		require.NoError(t, wsMock.ExpectationsWereMet())
