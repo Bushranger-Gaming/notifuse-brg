@@ -1,0 +1,89 @@
+/api/marketingPause.set:
+  post:
+    summary: Pause or resume all marketing
+    description: |
+      The switch that holds every marketing email of the workspace: while it is on no email of a flow or a broadcast leaves, a Welcome flow's
+      included, whatever the night pause of any level says. Transactional mail and test sends go on. The emails stay queued, the flows keep
+      their people, and after the resume the usual limits pace what leaves.
+
+      Owners only, like the sending rules. Switching on what is on already keeps the first time, person and reason, and is no error; the same for
+      off. Saving the sending rules never changes it. What a round of the queue (about 2 seconds) already holds may still leave. The answer
+      carries `waiting`, the number of emails that are due.
+    operationId: setMarketingPause
+    tags: [Sending rules]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/marketing-pause.yaml#/SetMarketingPauseRequest'
+    responses:
+      '200':
+        description: The switch as it now stands
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/marketing-pause.yaml#/MarketingPauseResponse'
+      '400':
+        description: Bad request - `on` is missing or the reason is too long
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller is not an owner of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/marketingPause.get:
+  get:
+    summary: Read the pause of all marketing
+    description: |
+      Answers the switch to every member of the workspace. Cheap enough to ask once a minute; `count=1` adds `waiting`, one count over the
+      queue.
+    operationId: getMarketingPause
+    tags: [Sending rules]
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+      - name: count
+        in: query
+        schema:
+          type: integer
+          enum: [1]
+        description: 1 adds the number of emails that are due and wait
+    responses:
+      '200':
+        description: The switch
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/marketing-pause.yaml#/MarketingPauseResponse'
+      '400':
+        description: workspace_id is missing
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'

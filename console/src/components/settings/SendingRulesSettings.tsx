@@ -4,6 +4,7 @@ import type { FormInstance } from 'antd'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
+import { PauseAllCard } from '../marketing_pause/PauseAllCard'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { NightPauseRuleCard } from '../night_pause/NightPauseRuleCard'
 import { nightPausesQueryKey } from '../../hooks/useNightPauses'
@@ -180,6 +181,8 @@ export function SendingRulesSettings({
           title={t`Only workspace owners can change the sending rules. You can see what is in force.`}
         />
       )}
+
+      <PauseAllCard key={workspace.id} workspaceId={workspace.id} />
 
       {isError && (
         <Alert

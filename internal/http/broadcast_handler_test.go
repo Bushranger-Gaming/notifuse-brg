@@ -1856,6 +1856,28 @@ func TestHandleSendToIndividual(t *testing.T) {
 	})
 }
 
+// While all marketing is paused the send to one address answers 409 and says why in the words the console
+// shows; it is no validation error (400) and no failure (500).
+func TestHandleSendToIndividual_AllMarketingPausedIs409(t *testing.T) {
+	handler, mockService, _, _, ctrl := setupBroadcastHandler(t)
+	defer ctrl.Finish()
+
+	req := domain.SendToIndividualRequest{WorkspaceID: "workspace123", BroadcastID: "broadcast123", RecipientEmail: "user@example.com"}
+	mockService.EXPECT().SendToIndividual(gomock.Any(), &req).Return(domain.NewMarketingPausedError())
+
+	jsonData, _ := json.Marshal(req)
+	httpReq := httptest.NewRequest(http.MethodPost, "/api/broadcasts.sendToIndividual", bytes.NewBuffer(jsonData))
+	httpReq.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler.HandleSendToIndividual(w, httpReq)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	var response map[string]interface{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "All marketing is paused. Resume it to send this broadcast.", response["error"])
+}
+
 // TestRegisterRoutes tests the RegisterRoutes function
 func TestRegisterRoutes(t *testing.T) {
 	handler, _, _, _, ctrl := setupBroadcastHandler(t)

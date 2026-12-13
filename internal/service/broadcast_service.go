@@ -1430,6 +1430,13 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		return err
 	}
 
+	// This sends straight through the provider as marketing, past the queue the pause of all marketing
+	// holds, so it is refused here, before anything is read, written or sent. (The night pause does not
+	// hold this send: a person asked for it.)
+	if workspace.Settings.EffectiveSendingRules().MarketingPaused() {
+		return domain.NewMarketingPausedError()
+	}
+
 	// Check if workspace has a marketing email provider configured
 	emailProvider, integrationID, err := workspace.GetEmailProviderWithIntegrationID(true) // true for marketing emails
 	if err != nil {

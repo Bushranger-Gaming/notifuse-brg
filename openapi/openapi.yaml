@@ -192,6 +192,10 @@ paths:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.list'
   /api/senderDomains.update:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.update'
+  /api/marketingPause.set:
+    $ref: './paths/marketing-pause.yaml#/~1api~1marketingPause.set'
+  /api/marketingPause.get:
+    $ref: './paths/marketing-pause.yaml#/~1api~1marketingPause.get'
   /api/nightPause.set:
     $ref: './paths/night-pause.yaml#/~1api~1nightPause.set'
   /api/nightPause.list:
