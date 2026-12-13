@@ -1,0 +1,55 @@
+{
+  "input": "masked@outlook.com",
+  "is_reachable": "unknown",
+  "misc": {
+    "is_disposable": false,
+    "is_role_account": false,
+    "is_b2c": true,
+    "gravatar_url": null,
+    "haveibeenpwned": null
+  },
+  "mx": {
+    "accepts_mail": true,
+    "records": [
+      "outlook-com.olc.protection.outlook.com."
+    ]
+  },
+  "smtp": {
+    "error": {
+      "type": "AsyncSmtpError",
+      "message": "transient: 4.5.3 Recipients belong to multiple regions ATTR38 [CY8PEPF0000005A.namprd21.prod.outlook.com 2026-12-13T02:33:59.368Z 08DF55C77AC77552]"
+    }
+  },
+  "syntax": {
+    "address": "masked@outlook.com",
+    "domain": "outlook.com",
+    "is_valid_syntax": true,
+    "username": "masked",
+    "normalized_email": "masked@outlook.com",
+    "suggestion": "masked@outlook.com"
+  },
+  "debug": {
+    "backend_name": "backend-dev",
+    "reacher_version": "0.11.12",
+    "start_time": "2026-12-13T02:33:58.518575464Z",
+    "end_time": "2026-12-13T02:33:59.428275339Z",
+    "duration": {
+      "secs": 0,
+      "nanos": 909699875
+    },
+    "smtp": {
+      "verif_method": {
+        "type": "Smtp",
+        "host": "outlook-com.olc.protection.outlook.com.",
+        "verif_method": {
+          "from_email": "masked@outlook.com",
+          "hello_name": "probe.thereservepool.com",
+          "proxy": null,
+          "smtp_port": 25,
+          "smtp_timeout": null,
+          "retries": 1
+        }
+      }
+    }
+  }
+}

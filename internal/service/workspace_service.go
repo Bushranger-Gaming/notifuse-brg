@@ -2317,6 +2317,9 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		integration.FirecrawlSettings = req.FirecrawlSettings
 	case domain.IntegrationTypeEmailValidation:
 		integration.EmailValidationSettings = req.EmailValidationSettings
+		// The special answer's switch time belongs to the server: a new integration has no distrust
+		// older than itself, and what the request carries is not kept.
+		integration.EmailValidationSettings.NoteSpecialAnswerSwitch(nil, time.Now())
 	}
 
 	if err := s.addIntegration(ctx, req.WorkspaceID, integration); err != nil {
@@ -2882,6 +2885,9 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 			// What the save does not name (the settings per provider, the Microsoft limits, the
 			// control inbox) is kept as it is stored.
 			updatedIntegration.EmailValidationSettings.KeepUnnamedFrom(existingIntegration.EmailValidationSettings)
+			// A save that turns Microsoft's special answer from off to on stamps the moment: a distrust
+			// of that answer older than it is over (the server owns the stamp, the request's is ignored).
+			updatedIntegration.EmailValidationSettings.NoteSpecialAnswerSwitch(existingIntegration.EmailValidationSettings, time.Now())
 			if g := updatedIntegration.EmailValidationSettings.Groups[domain.EmailValidationGroupYahoo]; g != nil &&
 				(g.Method == domain.EmailValidationMethodSMTP || g.Method == domain.EmailValidationMethodBrowser) {
 				// The kept old value of v55: Yahoo reads as off everywhere now.
