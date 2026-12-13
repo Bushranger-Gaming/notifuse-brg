@@ -1,0 +1,116 @@
+-- The way back from several checker servers to one (a workspace database of 64.x going to 62.x).
+-- Run it with psql while the app is stopped, on the WORKSPACE database (see CHANGELOG.md under [64.0]
+-- for what the version before does on this database, and for the safe order: switch every server but
+-- server 1 off in the settings and wait for the pass that lets its people go first; this file is for
+-- when there is no time for it, and for ops' rollback, which runs the CHECK and refuses to go back on red).
+--
+--   CHECK (the default): lists what still belongs to a server other than 1, naming the missing step,
+--        and fails (exit code not 0 with ON_ERROR_STOP). Decided rows do not count: their server is
+--        only history. After GIVE BACK the CHECK passes.
+--     psql -v ON_ERROR_STOP=1 -f email_validation_servers_way_back.sql "$WORKSPACE_DB"
+--
+--   GIVE BACK: does, for every server but 1 at once, what the pass of a server that can ask does when
+--        a server is switched off (R10): the first waits are ordinary waiting rows again, the second
+--        waits and the second confirmations not decided yet are second checks again with their note
+--        (due now), the job counters move with them in the same statement, the notes that stay are
+--        server 1's (first_server = 1), the undecided rows are server 1's to ask, and what the other
+--        servers' pace starts and lane checks said is deleted. No note is moved earlier and no try is
+--        changed. Prints counts only, never an address.
+--     psql -v ON_ERROR_STOP=1 -v give_back=1 -f email_validation_servers_way_back.sql "$WORKSPACE_DB"
+--
+-- One transaction, idempotent: running it twice is the same as once (the CHECK is read-only; the GIVE
+-- BACK finds nothing the second time and prints zeroes). lock_timeout 20s, as the migration: another
+-- connection holding one of the tables for 20 seconds fails it with an error and nothing has changed.
+
+\set ON_ERROR_STOP on
+\if :{?give_back}
+\else
+\set give_back 0
+\endif
+
+BEGIN;
+SET LOCAL lock_timeout = '20s';
+
+\if :give_back
+-- The counts of what this does, for the notice at the end (dropped with the transaction).
+CREATE TEMP TABLE way_back_counts (what TEXT NOT NULL, n INT NOT NULL DEFAULT 0) ON COMMIT DROP;
+
+-- The first waits of other servers and their first confirmations not decided yet: ordinary waiting
+-- rows again (waiting stays waiting, so the job's counters do not move).
+WITH moved AS (
+	UPDATE email_validation_rows SET reason_code = NULL, retry_at = NULL, server = 1
+	 WHERE state = 'waiting' AND reason_code IN ('ms_invalid_waiting', 'ms_invalid_confirmed') AND server <> 1
+	RETURNING 1
+)
+INSERT INTO way_back_counts SELECT 'first waits made ordinary waiting rows again', COUNT(*) FROM moved;
+-- The second waits and the second confirmations not decided yet: second checks again with their
+-- note, due now. The row changes from waiting to retry, so the job's counters move with it, by the
+-- same number per job, in the same statement.
+WITH moved AS (
+	UPDATE email_validation_rows SET state = 'retry', reason_code = 'ms_invalid_once', retry_at = NOW(), server = 1, first_server = 1
+	 WHERE state = 'waiting' AND reason_code IN ('ms_invalid_waiting_again', 'ms_invalid_confirmed_again') AND server <> 1
+	RETURNING job_id
+), per_job AS (
+	SELECT job_id, COUNT(*) AS n FROM moved GROUP BY job_id
+), counted AS (
+	UPDATE email_validation_jobs j SET n_waiting = j.n_waiting - p.n, n_retry = j.n_retry + p.n, updated_at = NOW()
+	FROM per_job p WHERE j.id = p.job_id
+	RETURNING p.n
+)
+INSERT INTO way_back_counts SELECT 'second waits and second confirmations made second checks again', COALESCE((SELECT SUM(n) FROM per_job), 0);
+-- The notes that stay are server 1's: the version before knows no other server, and its stop takes
+-- back every note (not only its own), so a note of another server must not be left for it.
+WITH moved AS (
+	UPDATE email_validation_rows SET first_server = 1
+	 WHERE first_server IS NOT NULL AND first_server <> 1
+	RETURNING 1
+)
+INSERT INTO way_back_counts SELECT 'notes that are server 1''s now', COUNT(*) FROM moved;
+-- Every other undecided row (an ordinary wait or retry whose last answer came from another server)
+-- is server 1's to ask; its server was only who would have asked next.
+WITH moved AS (
+	UPDATE email_validation_rows SET server = 1
+	 WHERE state IN ('waiting', 'retry') AND server <> 1
+	RETURNING 1
+)
+INSERT INTO way_back_counts SELECT 'undecided rows that are server 1''s to ask now', COUNT(*) FROM moved;
+-- What the other servers asked, and how their lanes were read, is not server 1's: gone.
+WITH gone AS (
+	DELETE FROM email_validation_pace_starts WHERE server <> 1 RETURNING 1
+)
+INSERT INTO way_back_counts SELECT 'pace starts of other servers deleted', COUNT(*) FROM gone;
+WITH gone AS (
+	DELETE FROM email_validation_lane_checks WHERE server <> 1 RETURNING 1
+)
+INSERT INTO way_back_counts SELECT 'lane checks of other servers deleted', COUNT(*) FROM gone;
+-- Counts only, never an address.
+DO $$
+DECLARE r RECORD;
+BEGIN
+	FOR r IN SELECT what, n FROM way_back_counts ORDER BY what LOOP
+		RAISE NOTICE 'give back: % - %', r.n, r.what;
+	END LOOP;
+	RAISE NOTICE 'give back: done; run the CHECK to see that it is safe to go back';
+END $$;
+\else
+DO $$
+DECLARE
+	waiting_or_retry INT;
+	pace_starts INT;
+	lane_checks INT;
+BEGIN
+	SELECT COUNT(*) INTO waiting_or_retry FROM email_validation_rows
+	 WHERE state IN ('waiting', 'retry') AND (server <> 1 OR (first_server IS NOT NULL AND first_server <> 1));
+	SELECT COUNT(*) INTO pace_starts FROM email_validation_pace_starts WHERE server <> 1;
+	SELECT COUNT(*) INTO lane_checks FROM email_validation_lane_checks WHERE server <> 1;
+	IF waiting_or_retry > 0 OR pace_starts > 0 OR lane_checks > 0 THEN
+		RAISE EXCEPTION
+		  'not safe to go back yet: % waiting or retry row(s) and % pace start(s) and % lane check(s) still belong to a server other than 1. Run this file with -v give_back=1 (or switch every server but server 1 off in the settings and wait for the pass that lets its people go), then run the CHECK again',
+		  waiting_or_retry, pace_starts, lane_checks
+		  USING ERRCODE = 'check_violation';
+	END IF;
+	RAISE NOTICE 'safe to go back: nothing belongs to a server other than 1';
+END $$;
+\endif
+
+COMMIT;
