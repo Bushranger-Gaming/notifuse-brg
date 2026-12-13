@@ -41,7 +41,7 @@ func (w *EmailValidationWorker) mailErrorText(ctx context.Context, workspaceID s
 		return domain.EmailValidationDecision{}, false, nil
 	}
 	release(false)
-	if err := w.stopMailLaneRefused(ctx, workspaceID, marker); err != nil {
+	if err := w.stopMailLaneRefused(ctx, workspaceID, vc.settings, marker); err != nil {
 		return domain.EmailValidationDecision{}, true, err
 	}
 	return domain.EmailValidationDecision{LastError: "Microsoft's mail server refused this check; it is asked again after the lane's rest"}, true, nil
@@ -50,15 +50,15 @@ func (w *EmailValidationWorker) mailErrorText(ctx context.Context, workspaceID s
 // stopMailLaneRefused rests the mail-server lane at once because its server refused a check in words that are not about a
 // mailbox (marker is the refusal text's marker, which is all that is logged): the same rests as after any stop, and the
 // "invalid" answers that wait are ordinary again. The text itself is never logged or stored.
-func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspaceID, marker string) error {
-	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefused)
+func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings, marker string) error {
+	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefused, settings.MailRestsOf())
 	if err != nil {
 		return err
 	}
 	if stop.Stopped {
 		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("marker", marker).Error(
 			"Email validation stopped the Microsoft mail-server lane: its mail server refused a check in words that are not about the mailbox; it rests " +
-				strconv.Itoa(stop.RestHours) + " hours and goes on by itself at " + stop.RestUntil.UTC().Format(time.RFC3339))
+				strconv.Itoa(stop.RestHours) + " hours and goes on by itself at " + stop.RestUntil.UTC().Format(time.RFC3339) + rejectedBeforeSaid(stop.RejectedBefore))
 	}
 	return nil
 }
@@ -69,8 +69,9 @@ func (w *EmailValidationWorker) stopMailLaneRefused(ctx context.Context, workspa
 // answer between them is the last: none of them is ever confirmed, the lane rests as after a stop, with a reason of its
 // own, and when the rest is over each is a second check, behind the first ones (the second time it ends in doubt).
 // Before it comes to that a mailbox that passed before is asked (mailProof).
-func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID string, row domain.EmailValidationClaimedRow, group string, at time.Time) (domain.EmailValidationDecision, error) {
-	result, err := w.repo.NoteMailInvalid(ctx, workspaceID, at, domain.EmailValidationMailInvalidInARow)
+func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings, row domain.EmailValidationClaimedRow, group string, at time.Time) (domain.EmailValidationDecision, error) {
+	limit := settings.MailRefusalsInARowOf()
+	result, err := w.repo.NoteMailInvalid(ctx, workspaceID, at, limit, settings.MailRestsOf())
 	if err != nil {
 		return domain.EmailValidationDecision{}, err
 	}
@@ -95,7 +96,7 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 	}
 	until := at.Add(domain.EmailValidationMailInvalidWait)
 	if result.Stopped {
-		w.logMailRefusals(workspaceID, result.RestHours, result.RestUntil)
+		w.logMailRefusals(workspaceID, limit, result.RestHours, result.RestUntil, result.RejectedBefore)
 		until = result.RestUntil
 	}
 	d.ReasonCode, d.RetryAt = domain.EmailValidationReasonMSInvalidWaiting, &until
@@ -107,10 +108,20 @@ func (w *EmailValidationWorker) mailInvalid(ctx context.Context, workspaceID str
 }
 
 // logMailRefusals logs that refusals in a row stopped the mail-server lane.
-func (w *EmailValidationWorker) logMailRefusals(workspaceID string, hours int, until time.Time) {
+func (w *EmailValidationWorker) logMailRefusals(workspaceID string, refusals, hours int, until time.Time, rejectedBefore int) {
 	w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
-		"Email validation stopped the Microsoft mail-server lane: " + domain.EmailValidationMailStopRefusals +
-			"; none of them counts, nobody is rejected, it rests " + strconv.Itoa(hours) + " hours and goes on by itself at " + until.UTC().Format(time.RFC3339))
+		"Email validation stopped the Microsoft mail-server lane: " + domain.EmailValidationMailStopRefusalsText(refusals) +
+			"; none of them counts, nobody is rejected, it rests " + strconv.Itoa(hours) + " hours and goes on by itself at " + until.UTC().Format(time.RFC3339) +
+			rejectedBeforeSaid(rejectedBefore))
+}
+
+// rejectedBeforeSaid is the end of a log line of a proven spell of refusals that says how many people were rejected on a second confirmation in
+// the 12 hours before it ("" when none were). No address is in it.
+func rejectedBeforeSaid(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return "; " + strconv.Itoa(n) + " people were rejected on a second confirmation in the 12 hours before; look at them"
 }
 
 // mailConfirm is what a good answer of the mail-server lane does: every "invalid" answer that waits for one is
@@ -166,7 +177,7 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 //
 // Nobody is rejected on one refusal: a spell of refusals shorter than five checks can't be seen (it never makes five in a
 // row), so the FIRST time a good answer confirms a row it is not rejected but becomes a second check, due
-// EmailValidationMailAskAgainAfter later, with its tries kept and the fact remembered on the row (ms_invalid_once).
+// the setting ask_again_hours (12 hours without one) later, with its tries kept and the fact remembered on the row (ms_invalid_once).
 // What the second check says is decided by probeRow: "invalid" again is the second round of the wait (mailInvalid:
 // ms_invalid_waiting_again), anything else decides the row on that answer and the memory is gone. The SECOND time a good
 // answer confirms it (ms_invalid_confirmed_again) it is rejected, through the whole trust guard as any "invalid" is - rejected
@@ -175,16 +186,25 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 //
 // Why a row cannot go round for ever: the second round has no third. It ends in a reject when a good answer confirms it;
 // when none does it ends after 24 hours (releaseWaiting: one try used, the second time in doubt); any answer that is not
-// "invalid" decides the row. A first refusal that WAS confirmed is true whatever happens afterwards: a stop, a pause, a
-// start by hand, the end of a rest do not forget it (only a move to another lane does: the browser decides there by its
-// own answer alone, and when the row comes back it is an ordinary row). Only the answers that still wait for their
+// "invalid" decides the row. A first refusal that WAS confirmed is true through a stop by silence, a stop by the made-up
+// control at hotmail.com, a pause, a start by hand and the end of a rest: they do not forget it (only a move to another lane does:
+// the browser decides there by its own answer alone, and when the row comes back it is an ordinary row). The exception is a stop
+// that proves a spell of refusals (refusals in a row, a refusal text) or the first refusal of the mailbox that proves the lane (which does it at
+// that moment, not only at the stop): the confirmations made less than ask_again_hours before it, whose second check is not due yet, may have
+// been made inside that spell, so the note is taken back (takeBackYoungNotes: the row stays a second check with its tries, and a refusal it
+// gets is the first again); a first confirmation that is no note yet (a paused job, a held worker) is an ordinary waiting row again; a note
+// that was due already is from before the spell and stays. A second confirmation that is not decided yet (ms_invalid_confirmed_again, a paused
+// job or a held worker) is a second check again at that moment, with the first refusal remembered and due behind the rest (EmailValidationLaneRetryAfterRest
+// after the moment when no rest follows): its first refusal is from before, but the second one and the good answer that confirmed it
+// are from the spell, so nobody is rejected on them without another question. Only the answers that still wait for their
 // confirmation are released: a first one is an ordinary waiting row, a second one is a second check again with the first
-// refusal remembered. The tries are never forgotten.
+// refusal remembered. The tries are never forgotten. The people housekeeping had rejected as invalid in the 12 hours before a proven spell are
+// counted and said (the log line of the stop, the status's rejected_before): they were rejected on a second confirmation that may have been the spell's.
 func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 	at := w.now()
 	group := domain.EmailValidationGroupMicrosoft
 	if row.ReasonCode != domain.EmailValidationReasonMSInvalidConfirmedAgain {
-		retryAt := at.Add(domain.EmailValidationMailAskAgainAfter)
+		retryAt := at.Add(vc.settings.MailAskAgainAfter())
 		return domain.EmailValidationDecision{
 			State: domain.EmailValidationRowRetry, Attempts: row.Attempts, Doubts: row.Doubts, RetryAt: &retryAt,
 			ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail, ReasonCode: domain.EmailValidationReasonMSInvalidOnce,
@@ -199,9 +219,11 @@ func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID
 
 // releaseWaiting is what 24 hours of waiting for a confirmation that did not come comes to. The first time the row is
 // an ordinary row again with one try used (a second check, behind the first ones); the second time it ends as in_doubt,
-// like an "invalid" the brake never let through: never as invalid, which nobody could confirm, and never added as not
-// checked, because cold emails go to checked people only. A row of the second round (ms_invalid_waiting_again) keeps the
-// memory of its first refusal through the release: it is a second check again, with that refusal remembered.
+// like an "invalid" the brake never let through: never as invalid, which nobody could confirm. By default it is never
+// added as not checked either, because cold emails go to checked people only; an owner who set
+// microsoft_mail_server.unconfirmed to add_unchecked has chosen that, and the person is added without a check. A row of
+// the second round (ms_invalid_waiting_again) keeps the memory of its first refusal through the release: it is a second
+// check again, with that refusal remembered.
 func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain.EmailValidationClaimedRow) domain.EmailValidationDecision {
 	at := w.now()
 	d := domain.EmailValidationDecision{
@@ -217,6 +239,13 @@ func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain
 		d.Reason = "Microsoft's mail server's refusal could not be confirmed; it will be asked again later"
 		return d
 	}
+	if vc.settings.MailUnconfirmedOf() == domain.EmailValidationUnconfirmedAddUnchecked {
+		// The owner chose to add them: a person added without a check, as any other (unconfirmed: add_unchecked).
+		d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
+		d.Reason = domain.EmailValidationUnconfirmedAddedReason
+		d.ClearReasonCode = false
+		return d
+	}
 	d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInDoubt, domain.EmailValidationUnconfirmedReason
 	d.ClearReasonCode = false
 	return d
@@ -228,14 +257,15 @@ func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain
 // ordinary waiting rows again; when that mailbox is refused, Microsoft refuses us and the lane rests (stopMailLaneRefusals). It takes a slot like any check, is no row and its answers count in no window and no figure.
 func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) error {
 	now := w.now()
-	if gate.MailConfirmAskedAt != nil && now.Sub(*gate.MailConfirmAskedAt) < domain.EmailValidationMailConfirmEvery {
+	// A first refusal of the mailbox that proves the lane waits for the next one's answer (MailProofPending): it is asked at once, whoever waits.
+	if !gate.MailProofPending && gate.MailConfirmAskedAt != nil && now.Sub(*gate.MailConfirmAskedAt) < domain.EmailValidationMailConfirmEvery {
 		return nil
 	}
 	if w.probeIPListed(ctx, workspaceID, vc, gate, now) {
 		return nil // a listed IP should be quiet: nothing new is asked
 	}
 	waiting, err := w.repo.HasMailInvalidWaiting(ctx, workspaceID)
-	if err != nil || !waiting {
+	if err != nil || (!waiting && !gate.MailProofPending) {
 		return err
 	}
 	if gate.CanaryWanted {
@@ -252,17 +282,14 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 	switch {
 	case err != nil:
 		return err
+	case email == "" && gate.MailProofPending:
+		return w.stopMailLaneRefusals(ctx, workspaceID, vc.settings) // the first one was refused and no other exists
 	case email == "":
 		return w.repo.SetMailConfirmAsked(ctx, workspaceID, now)
 	case need != controlNone:
 		return w.askControl(ctx, workspaceID, vc, need) // the hour's mark is left as it is
 	}
-	refused, err := w.askProvenMailbox(ctx, workspaceID, vc, gate, email)
-	if err != nil || !refused {
-		return err
-	}
-	// The mailbox that passed before is refused: Microsoft refuses us, and the people who wait are no dead mailboxes.
-	return w.stopMailLaneRefusals(ctx, workspaceID)
+	return w.askProof(ctx, workspaceID, vc, gate, email)
 }
 
 // mailProof asks a mailbox that passed before when one more "invalid" in a row would stop the lane: a good answer confirms
@@ -270,37 +297,96 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 // Microsoft refuses us, and the lane rests now. It says whether it took this turn of the lane. Without such a mailbox, and
 // when it was asked since the newest "invalid" and told nothing, the next person is asked and the sixth in a row stops the lane.
 func (w *EmailValidationWorker) mailProof(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) (bool, error) {
-	if gate.MailInvalidStreak < domain.EmailValidationMailInvalidInARow-1 {
-		return false, nil
-	}
-	newest, err := w.repo.NewestMailInvalidAt(ctx, workspaceID)
-	if err != nil || newest == nil {
-		return false, err
-	}
-	if gate.MailConfirmAskedAt != nil && !newest.After(*gate.MailConfirmAskedAt) {
-		return false, nil
+	if !gate.MailProofPending {
+		// With a first refusal pending the next mailbox is asked at once, whoever waits and whatever was asked since.
+		if gate.MailInvalidStreak < vc.settings.MailRefusalsInARowOf()-1 {
+			return false, nil
+		}
+		newest, err := w.repo.NewestMailInvalidAt(ctx, workspaceID)
+		if err != nil || newest == nil {
+			return false, err
+		}
+		if gate.MailConfirmAskedAt != nil && !newest.After(*gate.MailConfirmAskedAt) {
+			return false, nil
+		}
 	}
 	email, need, err := w.provenMailbox(ctx, workspaceID, vc, gate)
-	if err != nil || email == "" {
+	if err != nil {
 		return false, err
+	}
+	if email == "" {
+		if gate.MailProofPending {
+			return true, w.stopMailLaneRefusals(ctx, workspaceID, vc.settings) // the first one was refused and no other exists
+		}
+		return false, nil
 	}
 	if need != controlNone {
 		return true, w.askControl(ctx, workspaceID, vc, need)
 	}
+	return true, w.askProof(ctx, workspaceID, vc, gate, email)
+}
+
+// askProof asks the mailbox that proves the lane, and when it is refused asks the next newest one that passed (another address) before the lane
+// is stopped: a mailbox that really died is no Microsoft that refuses us. The first refused one is remembered on the gate's row (not asked again
+// as proof for 30 days if another exists) until a proof is good or the lane stops; NoteMailProofRefused takes the young notes back at that
+// moment. The second refused too, or no second one to ask: the stop (stopMailLaneRefusals). A good answer of the second confirms nobody, for the first refusal may be the first sign of a spell: see
+// releaseAfterProof. The next mailbox is asked in the same pass, unless it needs a made-up control first, which is asked now and the mailbox
+// at the next pass (the first refusal stays pending).
+func (w *EmailValidationWorker) askProof(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, email string) error {
 	refused, err := w.askProvenMailbox(ctx, workspaceID, vc, gate, email)
 	if err != nil || !refused {
-		return true, err
+		return err
 	}
-	return true, w.stopMailLaneRefusals(ctx, workspaceID)
+	if gate.MailProofPending {
+		// The second mailbox is refused too: Microsoft refuses us, and the people who wait are no dead mailboxes.
+		return w.stopMailLaneRefusals(ctx, workspaceID, vc.settings)
+	}
+	if err := w.repo.NoteMailProofRefused(ctx, workspaceID, email, w.now()); err != nil {
+		return err
+	}
+	now := w.now()
+	gate.MailProofPending, gate.MailProofRefused, gate.MailProofRefusedAt = true, email, &now
+	next, need, err := w.provenMailbox(ctx, workspaceID, vc, gate)
+	switch {
+	case err != nil:
+		return err
+	case next == "":
+		return w.stopMailLaneRefusals(ctx, workspaceID, vc.settings) // no second one to ask
+	case need != controlNone:
+		return w.askControl(ctx, workspaceID, vc, need)
+	}
+	refused, err = w.askProvenMailbox(ctx, workspaceID, vc, gate, next)
+	if err != nil || !refused {
+		return err
+	}
+	return w.stopMailLaneRefusals(ctx, workspaceID, vc.settings)
+}
+
+// releaseAfterProof is what a good answer of the mailbox asked after the first one was refused comes to: the lane goes on, but nobody who waits
+// is confirmed by it, for that first refusal may be the first sign of a spell of refusals (the day-1 script has the same rule). They are
+// released as at a stop (a first refusal that waits is an ordinary waiting row, a second one a second check that keeps its note), the notes
+// younger than ask_again_hours are taken back as at a stop for refusals (takeBackYoungNotes), and the next proof is a normal one: the refused
+// mailbox is not asked again, so a mailbox that really died costs one extra round, once.
+func (w *EmailValidationWorker) releaseAfterProof(ctx context.Context, workspaceID string) error {
+	released, rejectedBefore, err := w.repo.ReleaseMailInvalidAfterProof(ctx, workspaceID, w.now())
+	if err != nil {
+		return err
+	}
+	w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("released", released).Warn(
+		"Email validation: the mailbox that passed before was refused as proof and the next one was answered; the lane goes on, but nobody who waits is confirmed by that answer: they are released as at a stop" +
+			rejectedBeforeSaid(rejectedBefore))
+	return nil
 }
 
 // stopMailLaneRefusals is what a mailbox that passed before and is refused now comes to: Microsoft refuses us, so the lane
-// rests as after refusals in a row (the waiting ones are second checks after the rest). The one place for both askings of that
+// rests as after refusals in a row (the waiting ones are second checks after the rest): as many as the setting
+// refusals_in_a_row says, and with the rests in force. The one place for both askings of that
 // mailbox (mailProof, mailConfirmAsk): a refusal of it is an answer wherever it is asked.
-func (w *EmailValidationWorker) stopMailLaneRefusals(ctx context.Context, workspaceID string) error {
-	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefusals)
+func (w *EmailValidationWorker) stopMailLaneRefusals(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings) error {
+	refusals := settings.MailRefusalsInARowOf()
+	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefusalsText(refusals), settings.MailRestsOf())
 	if err == nil && stop.Stopped {
-		w.logMailRefusals(workspaceID, stop.RestHours, stop.RestUntil)
+		w.logMailRefusals(workspaceID, refusals, stop.RestHours, stop.RestUntil, stop.RejectedBefore)
 	}
 	return err
 }
@@ -331,31 +417,42 @@ func (w *EmailValidationWorker) askControl(ctx context.Context, workspaceID stri
 // at hotmail.com is, so need says which control has to be asked before it (the mailbox at the next pass: nobody else may be due who would
 // ask it). While the special answer is distrusted or off nobody reads it, so the mailbox is the newest one at hotmail.com.
 func (w *EmailValidationWorker) provenMailbox(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) (email string, need controlKind, err error) {
-	special := vc.settings.SpecialAnswerOn() && !gate.MailControl.Distrusted(vc.settings) && !gate.MailControl.Unreliable(w.now())
+	special := vc.settings.SpecialAnswerOn() && !gate.MailControl.Distrusted(vc.settings) && !gate.MailControl.Unreliable(vc.settings, w.now())
+	newest := w.repo.NewestHotmailSafe
 	if special {
-		email, _, err = w.repo.NewestMailSafe(ctx, workspaceID)
-	} else {
-		email, _, err = w.repo.NewestHotmailSafe(ctx, workspaceID)
+		newest = w.repo.NewestMailSafe
+	}
+	// The mailbox that was refused as proof is not asked again as proof for 30 days if another exists; while its refusal is the first and the next
+	// answer is pending, another one is asked in any case (and none: the stop).
+	skip := ""
+	if gate.MailProofRefused != "" && (gate.MailProofPending ||
+		(gate.MailProofRefusedAt != nil && w.now().Sub(*gate.MailProofRefusedAt) < domain.EmailValidationMailProofRefusedFor)) {
+		skip = gate.MailProofRefused
+	}
+	email, _, err = newest(ctx, workspaceID, skip)
+	if err == nil && email == "" && skip != "" && !gate.MailProofPending {
+		email, _, err = newest(ctx, workspaceID, "")
 	}
 	if err != nil {
 		return "", controlNone, err
 	}
 	switch {
 	case email == "":
-	case domain.EmailValidationHotmailControlDomain(email) && gate.HotmailControl.Unreliable(w.now()):
+	case domain.EmailValidationHotmailControlDomain(email) && gate.HotmailControl.Unreliable(vc.settings, w.now()):
 		// Its control stays bad after a rest and a "safe" of it proves nothing: nobody is asked, and the control is not asked for it.
 		return "", controlNone, nil
-	case special && specialAnswerDomain(email) && !gate.MailControl.Fresh(w.now()):
+	case special && specialAnswerDomain(email) && !gate.MailControl.Fresh(vc.settings, w.now()):
 		need = controlSpecial
-	case domain.EmailValidationHotmailControlDomain(email) && !gate.HotmailControl.Fresh(w.now()):
+	case domain.EmailValidationHotmailControlDomain(email) && !gate.HotmailControl.Fresh(vc.settings, w.now()):
 		need = controlHotmail
 	}
 	return email, need, nil
 }
 
 // askProvenMailbox asks that mailbox and does what any answer of the lane does: a good one confirms the "invalid" answers
-// that wait, a refusal text rests the lane, and no answer counts as one silent check. refused says that the server called
-// it "invalid". No slot: nothing was asked and no time is kept.
+// that wait, a refusal text rests the lane, and no answer counts as one silent check; so does an answer that can't be read (the special
+// answer's shape for a mailbox that is no reading of it, a "safe" at hotmail.com while its control is not good) while a first refusal is pending,
+// and with none pending it counts nowhere. refused says that the server called it "invalid". No slot: nothing was asked and no time is kept.
 func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, email string) (refused bool, err error) {
 	asked := w.now()
 	res, state, err := w.askMail(ctx, workspaceID, vc, email)
@@ -369,21 +466,39 @@ func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceI
 	case state == mailNoAnswer:
 		return false, w.mailNoAnswerSilent(ctx, workspaceID, vc, email)
 	case w.mailGoodAnswer(vc.settings, gate, email, res):
+		if gate.MailProofPending {
+			// The mailbox before it was refused: the lane goes on, but this answer confirms nobody (see releaseAfterProof).
+			return false, w.releaseAfterProof(ctx, workspaceID)
+		}
 		w.mailConfirm(ctx, workspaceID, asked)
 		return false, nil
 	case res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == "" && domain.EmailValidationHotmailControlDomain(email):
-		return false, nil // an answer, only not one that may be believed: the control at hotmail.com is not good and fresh
+		// An answer, only not one that may be believed: the control at hotmail.com is not good and fresh. With a first refusal pending it counts as
+		// one silent check, or the proof would take every turn of the lane for ever; with none pending it counts nowhere.
+		return false, w.mailSilentWhilePending(ctx, workspaceID, vc, gate, email)
 	case res.Outcome == reacher.OutcomeInvalid && res.ProberTrouble == "" && !res.Skipped(), mailRefusalInDisguise(res):
 		return true, nil
 	case res.Outcome == reacher.OutcomeUnknown:
 		if vc.settings.SpecialAnswerShaped(res.ErrorText) {
-			return false, nil // an answer, only not one that may be read
+			// An answer, only not one that may be read: as above, one silent check while a first refusal is pending, nothing otherwise.
+			return false, w.mailSilentWhilePending(ctx, workspaceID, vc, gate, email)
 		}
 		if marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText); marker != "" {
-			return false, w.stopMailLaneRefused(ctx, workspaceID, marker)
+			return false, w.stopMailLaneRefused(ctx, workspaceID, vc.settings, marker)
 		}
 	}
 	return false, w.mailSilent(ctx, workspaceID, vc, email)
+}
+
+// mailSilentWhilePending is what an answer of the mailbox that proves the lane that cannot be read does when it is no refusal and no good answer
+// (an unknown with the special answer's shape for a mailbox that is no reading of it, a "safe" at hotmail.com while its control is not good): while
+// a first refusal is pending it is one silent check like any answer that says nothing, so the pending proof ends in a stop for silence after the
+// usual number instead of taking every turn of the lane for ever. With none pending it counts nowhere.
+func (w *EmailValidationWorker) mailSilentWhilePending(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, email string) error {
+	if !gate.MailProofPending {
+		return nil
+	}
+	return w.mailSilent(ctx, workspaceID, vc, email)
 }
 
 // mailAsk is how asking the checker through the mail lane's own slot ended.
@@ -405,7 +520,7 @@ const (
 // or a dead address (it accepts everything for a moment now and then: catch-all), and for a role name it refused.
 func (w *EmailValidationWorker) mailGoodAnswer(settings *domain.EmailValidationSettings, gate domain.EmailValidationGate, email string, res reacher.Result) bool {
 	if res.Outcome == reacher.OutcomeSafe {
-		return res.ProberTrouble == "" && (!domain.EmailValidationHotmailControlDomain(email) || gate.HotmailControl.Fresh(w.now()))
+		return res.ProberTrouble == "" && (!domain.EmailValidationHotmailControlDomain(email) || gate.HotmailControl.Fresh(settings, w.now()))
 	}
 	return w.specialAnswerReads(settings, gate, email, res)
 }
@@ -426,7 +541,7 @@ func mailRefusalInDisguise(res reacher.Result) bool {
 // "others" (not hotmail.com), the setting is on, and the made-up control is good and fresh.
 func (w *EmailValidationWorker) specialAnswerReads(settings *domain.EmailValidationSettings, gate domain.EmailValidationGate, email string, res reacher.Result) bool {
 	return res.Outcome == reacher.OutcomeUnknown && settings.SpecialAnswerOn() && specialAnswerDomain(email) &&
-		settings.SpecialAnswerShaped(res.ErrorText) && gate.MailControl.Fresh(w.now()) && !gate.MailControl.Distrusted(settings)
+		settings.SpecialAnswerShaped(res.ErrorText) && gate.MailControl.Fresh(settings, w.now()) && !gate.MailControl.Distrusted(settings)
 }
 
 // specialAnswerDomain says whether the address is one of "others": a Microsoft domain except hotmail.com.
@@ -442,7 +557,7 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: domain.EmailValidationLaneMicrosoftMail, Group: domain.EmailValidationPaceMicrosoftMail, GroupPace: settings.MailPaceOf(), GroupWindow: time.Minute,
+		Now: now, Lane: domain.EmailValidationLaneMicrosoftMail, LanePace: settings.MailLanePerMinuteOf(), Group: domain.EmailValidationPaceMicrosoftMail, GroupPace: settings.MailPaceOf(), GroupWindow: time.Minute,
 		Lease: w.probeTimeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {
@@ -509,10 +624,9 @@ func mailControlAddress(host string) string {
 //     12 hours. Microsoft says what it says of an address nobody has.
 //   - the special answer: from then on that answer is read as unknown for everybody, until an owner switches
 //     special_answer_exists off and on again; it is logged as an error without the address, and the status says so.
-//   - "safe": Microsoft accepts everything, so its special answer says nothing about a mailbox either: distrusted in the
-//     same way, with its own log line and status text.
-//   - "risky" proves nothing (Microsoft accepts every address for a moment now and then): not good, not distrusted, still
-//     owed, asked again at the next slot, and counted as one silent check of the lane's window b (mailSilent) like an
+//   - "safe" and "risky" prove nothing (Microsoft accepts every address for a moment now and then, and a single "safe" for a
+//     mailbox nobody has happens: 1 of 79 measured, so a control every 50 checks would meet one by chance in a larger import):
+//     not good, not distrusted, still owed, asked again at the next slot, and counted as one silent check of the lane's window b (mailSilent) like an
 //     answer that says nothing, so that it cannot go on for ever: the lane rests, and is marked as rested for this control. After
 //     that rest, while no control was good in between, the same number of them do not stop the lane again but begin the state in
 //     which the special answer is read as an unknown (mailControlSilent), for as long as a good control would be fresh.
@@ -538,7 +652,7 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrusted, at)
 	case res.Outcome == reacher.OutcomeUnknown:
 		if marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText); marker != "" {
-			return w.stopMailLaneRefused(ctx, workspaceID, marker)
+			return w.stopMailLaneRefused(ctx, workspaceID, vc.settings, marker)
 		}
 		return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress) // an unknown that says nothing about the made-up address
 	case res.ProberTrouble != "", res.Skipped():
@@ -550,10 +664,6 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		}
 		w.logReadingOver(workspaceID, special, false, "the control was refused, as it should be")
 		return nil
-	case res.Outcome == reacher.OutcomeSafe:
-		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
-			"Email validation: Microsoft's mail server said a made-up address is safe, so it accepts every address and its special answer says nothing about a mailbox: it is read as unknown for everybody until special_answer_exists is switched off and on again")
-		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrustedSafe, at)
 	}
 	// Risky, and anything else that proves nothing: asked again at the next slot, one silent check.
 	return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress)
@@ -572,13 +682,15 @@ const mailHotmailControlAddress = "a@" + domain.EmailValidationHotmailMadeUpDoma
 // count in no window and no figure. What the made-up address may say:
 //
 //   - "invalid" from a mailbox that was really asked (not Skipped): good, fresh for the next 50 checks of the lane and 12 hours.
-//   - "safe" or "risky": Microsoft takes it, so it is not good, and another made-up address is asked at the next slot; two of them in
+//   - "safe" or "risky": Microsoft takes it, so it is not good, and another made-up address is asked at the next slot; three of them in
 //     a row stop the lane with a reason of its own (EmailValidationMailStopHotmailAccepts), which rests as after any stop. Nobody
-//     was decided on it. Two in a row again after that rest, without a good control in between, do not stop the lane again: a "safe"
+//     was decided on it. Three in a row again after that rest, without a good control in between, do not stop the lane again: a "safe"
 //     at the three domains is read as at any server that accepts every address (mailHotmailSafe) for as long as a good control would
-//     be fresh, and the control is asked again at the next answer that needs it.
+//     be fresh, at most EmailValidationAcceptsAllPerDay people a day, and the control is asked again at the next answer that needs it.
 //   - No answer (a timeout, a 5xx), an unknown that says nothing, a probe that could not reach the server or asked no mailbox: not
-//     good, still owed, one silent check in the window of its domain (the control inbox first after a cut check). An unknown whose
+//     good, still owed, one silent check in the window of its domain (the control inbox first after a cut check). The first time such
+//     silence stops the lane the lane is marked as rested for this control; after that rest as many of them as made it stop begin the
+//     same reading instead of a stop (mailHotmailControlSilent, which shares its code with the control at outlook.com). An unknown whose
 //     text is a refusal (5.7., blocked, S3140, S3150, RP-00, rate limit) rests the lane at once, as for a person.
 func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
 	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress(domain.EmailValidationHotmailMadeUpDomain))
@@ -595,7 +707,7 @@ func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspace
 	case res.Outcome == reacher.OutcomeUnknown:
 		if !vc.settings.SpecialAnswerShaped(res.ErrorText) {
 			if marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText); marker != "" {
-				return w.stopMailLaneRefused(ctx, workspaceID, marker)
+				return w.stopMailLaneRefused(ctx, workspaceID, vc.settings, marker)
 			}
 		}
 		return w.mailSilent(ctx, workspaceID, vc, mailHotmailControlAddress)
@@ -609,13 +721,12 @@ func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspace
 		w.logReadingOver(workspaceID, false, hotmail, "the control was refused, as it should be")
 		return nil
 	case res.Outcome == reacher.OutcomeSafe, res.Outcome == reacher.OutcomeRisky:
-		accepted, err := w.repo.NoteHotmailControlAccepted(ctx, workspaceID, w.now(), domain.EmailValidationHotmailAcceptedInARow)
+		accepted, err := w.repo.NoteHotmailControlAccepted(ctx, workspaceID, w.now(), domain.EmailValidationHotmailAcceptedInARow, vc.settings.MailRestsOf())
 		if err != nil {
 			return err
 		}
 		if accepted.Began {
-			w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Warn(
-				"Email validation: Microsoft took made-up addresses at hotmail.com again after the lane's rest, so it accepts every address there: a safe at hotmail.com, hotmail.fr and hotmail.nl is read as at any server that accepts every address (risky, accepts_all) until a control is refused; the lane is not stopped again")
+			w.logHotmailReadingBegun(ctx, workspaceID, vc, "Microsoft took made-up addresses at hotmail.com again after the lane's rest")
 		}
 		if accepted.Stopped {
 			w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
@@ -636,16 +747,34 @@ func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspace
 // The exception is a control that stays bad after the lane rested for it (NoteHotmailControlAccepted): the people would wait for ever,
 // the lane would rest again and again. While that holds (acceptsAll) nobody waits: the answer is handled false and read as a "safe"
 // at any server that accepts every address is (passed as risky, accepts_all), and it confirms nobody, starts no count over and
-// proves nothing (probeRow).
+// proves nothing (probeRow). That reading passes at most EmailValidationAcceptsAllPerDay people a day (the day of the gate), or a whole
+// import could pass like that: the person beyond it is not decided (handled, no try used, her place kept) and the lane rests as the first
+// time, with the reason of the first stop.
 func (w *EmailValidationWorker) mailHotmailSafe(ctx context.Context, workspaceID string, vc *validationContext) (d domain.EmailValidationDecision, handled, acceptsAll bool, err error) {
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
 	if err != nil {
 		return domain.EmailValidationDecision{}, true, false, err
 	}
-	if gate.HotmailControl.Fresh(w.now()) {
+	if gate.HotmailControl.Fresh(vc.settings, w.now()) {
 		return domain.EmailValidationDecision{}, false, false, nil
 	}
-	if gate.HotmailControl.Unreliable(w.now()) {
+	if gate.HotmailControl.Unreliable(vc.settings, w.now()) {
+		// Read as at a server that accepts every address, which passes the person as risky: at most EmailValidationAcceptsAllPerDay a day.
+		// Beyond that she is not decided and keeps her try and her place, and the lane rests as the first time.
+		pass, err := w.repo.PassAcceptsAll(ctx, workspaceID, w.now(), vc.day(w.now()), domain.EmailValidationAcceptsAllPerDay, vc.settings.MailRestsOf())
+		if err != nil {
+			return domain.EmailValidationDecision{}, true, false, err
+		}
+		if pass.Stopped {
+			w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("passed_today", pass.Passed).Error(
+				"Email validation stopped the Microsoft mail-server lane: " + domain.EmailValidationMailStopHotmailAccepts +
+					"; " + strconv.Itoa(pass.Passed) + " people were passed today by the reading that accepts every address, which is all it passes in a day; nobody was decided on it, it rests " +
+					strconv.Itoa(pass.RestHours) + " hours at least, not before the day's count starts anew at 00:00 UTC, and goes on by itself at " + pass.RestUntil.UTC().Format(time.RFC3339))
+		}
+		if !pass.Allowed {
+			return domain.EmailValidationDecision{LastError: "waiting for the next day: the people passed because Microsoft accepts every address at hotmail.com are limited to " +
+				strconv.Itoa(domain.EmailValidationAcceptsAllPerDay) + " a day"}, true, false, nil
+		}
 		return domain.EmailValidationDecision{}, false, true, nil
 	}
 	if err := w.repo.SetHotmailControlWanted(ctx, workspaceID, true); err != nil {
@@ -681,8 +810,11 @@ func (w *EmailValidationWorker) mailNoAnswerSilent(ctx context.Context, workspac
 // at every slot for ever while nobody else is. Its answers count nowhere: only this one, which is no answer, does.
 func (w *EmailValidationWorker) mailSilent(ctx context.Context, workspaceID string, vc *validationContext, email string) error {
 	lane := domain.EmailValidationLaneMicrosoftMail
-	if email == mailControlDomainAddress {
+	switch email {
+	case mailControlDomainAddress:
 		return w.mailControlSilent(ctx, workspaceID, vc)
+	case mailHotmailControlAddress:
+		return w.mailHotmailControlSilent(ctx, workspaceID, vc)
 	}
 	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowOf(email), w.now(), false, false, vc.settings.StopLimitsOf(lane))
 	if err != nil {
@@ -692,36 +824,84 @@ func (w *EmailValidationWorker) mailSilent(ctx context.Context, workspaceID stri
 	return nil
 }
 
-// mailControlSilent is a silent or "risky" answer of the made-up control at outlook.com. The first time it counts in the lane's
-// window b like any silent check, and when that stops the lane the lane is marked as rested for the control. After that rest, while
-// the control was not good in between, it does not stop the lane again: the same number of them as made it stop before (more than
-// the window's limit) begin the state in which the special answer is read as an unknown, for as long as a good control would be fresh
-// (the checks and the age of EmailValidationMailControlEvery and EmailValidationMailControlMaxAge); they count there and not in the
-// window.
-func (w *EmailValidationWorker) mailControlSilent(ctx context.Context, workspaceID string, vc *validationContext) error {
+// controlSilence is what differs between the two made-up controls when one of them gets no good answer (a silence, an unknown, a "risky"
+// at outlook.com): the window the answer counts in, the repository's three calls for it, and what is logged when the reading begins. The
+// code of mailControlSilence is one for both; their texts stay apart.
+type controlSilence struct {
+	window string
+	// note counts it once the lane rested for the control; rested marks the lane as rested for it.
+	note   func(ctx context.Context, workspaceID string, at time.Time, limit int) (domain.EmailValidationControlFailed, error)
+	rested func(ctx context.Context, workspaceID string) error
+	// began says in a log line that the reading began.
+	began func(ctx context.Context, workspaceID string, vc *validationContext)
+}
+
+// mailControlSilence counts a silent, unknown or "risky" answer of a made-up control. The first time it counts in the lane's window like any
+// silent check, and when that stops the lane the lane is marked as rested for the control. After that rest, while the control was not good in
+// between, it does not stop the lane again: the same number of them as made it stop before (more than the window's limit) begin the state in
+// which the answers that need the control are read for what they are worth, for as long as a good control would be fresh (the checks and the
+// age of EmailValidationMailControlEvery and EmailValidationMailControlMaxAge); they count there and not in the window.
+func (w *EmailValidationWorker) mailControlSilence(ctx context.Context, workspaceID string, vc *validationContext, c controlSilence) error {
 	lane := domain.EmailValidationLaneMicrosoftMail
 	limits := vc.settings.StopLimitsOf(lane)
-	failed, err := w.repo.NoteMailControlFailed(ctx, workspaceID, w.now(), limits.B+1)
+	limit := limits.A + 1
+	if c.window == domain.EmailValidationLaneWindowB {
+		limit = limits.B + 1
+	}
+	failed, err := c.note(ctx, workspaceID, w.now(), limit)
 	if err != nil {
 		return err
 	}
 	if failed.Counted {
 		if failed.Began {
-			w.logger.WithField("workspace_id", workspaceID).WithField("lane", lane).Warn(
-				"Email validation: the made-up control at outlook.com got no good answer again after the lane's rest, so Microsoft's special answer is read as an unknown, as when the setting is off, until a control is good; the lane is not stopped again")
+			c.began(ctx, workspaceID, vc)
 		}
 		return nil
 	}
-	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowB, w.now(), false, false, limits)
+	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, c.window, w.now(), false, false, limits)
 	if err != nil {
 		return err
 	}
 	w.logLaneStopped(workspaceID, lane, res)
 	if res.Stopped {
 		// The control's own answers stopped the lane: it is not stopped for them a second time before a good one was seen.
-		return w.repo.SetMailControlRested(ctx, workspaceID)
+		return c.rested(ctx, workspaceID)
 	}
 	return nil
+}
+
+// mailControlSilent is a silent or "risky" answer of the made-up control at outlook.com (see mailControlSilence); in the window b, like its domain.
+func (w *EmailValidationWorker) mailControlSilent(ctx context.Context, workspaceID string, vc *validationContext) error {
+	return w.mailControlSilence(ctx, workspaceID, vc, controlSilence{
+		window: domain.EmailValidationLaneWindowB, note: w.repo.NoteMailControlFailed, rested: w.repo.SetMailControlRested,
+		began: func(_ context.Context, workspaceID string, _ *validationContext) {
+			w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Warn(
+				"Email validation: the made-up control at outlook.com got no good answer again after the lane's rest, so Microsoft's special answer is read as an unknown, as when the setting is off, until a control is good; the lane is not stopped again")
+		},
+	})
+}
+
+// mailHotmailControlSilent is a silent or unknown answer of the made-up control at hotmail.com (see mailControlSilence); in the window a, like its
+// domain. The accepted ones (safe, risky) are counted apart in a row (NoteHotmailControlAccepted), and either begins the same reading.
+func (w *EmailValidationWorker) mailHotmailControlSilent(ctx context.Context, workspaceID string, vc *validationContext) error {
+	return w.mailControlSilence(ctx, workspaceID, vc, controlSilence{
+		window: domain.EmailValidationLaneWindowA, note: w.repo.NoteHotmailControlFailed, rested: w.repo.SetHotmailControlRested,
+		began: func(ctx context.Context, workspaceID string, vc *validationContext) {
+			w.logHotmailReadingBegun(ctx, workspaceID, vc, "the made-up control at hotmail.com got no answer, or none that is good, again after the lane's rest")
+		},
+	})
+}
+
+// logHotmailReadingBegun says, every time the reading "Microsoft accepts every address at hotmail.com" begins or begins again, how many people
+// were passed by it today (at most EmailValidationAcceptsAllPerDay a day are). why says what made it begin.
+func (w *EmailValidationWorker) logHotmailReadingBegun(ctx context.Context, workspaceID string, vc *validationContext, why string) {
+	passed := 0
+	if gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now())); err == nil {
+		passed = gate.AcceptsAllPassedOn(vc.day(w.now()))
+	}
+	w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("passed_today", passed).Warn(
+		"Email validation: " + why + ", so Microsoft accepts every address at hotmail.com: a safe at hotmail.com, hotmail.fr and hotmail.nl is read as at any server that accepts every address (risky, accepts_all) until a control is refused, and the lane is not stopped again; at most " +
+			strconv.Itoa(domain.EmailValidationAcceptsAllPerDay) + " people a day are passed so, " + strconv.Itoa(passed) + " today")
 }
 
 // logReadingOver says once that the answers that need a made-up control are no longer read for what they are worth because it stays
@@ -754,7 +934,7 @@ func (w *EmailValidationWorker) mailSpecial(ctx context.Context, workspaceID str
 	if err != nil {
 		return domain.EmailValidationDecision{}, true, err
 	}
-	if gate.MailControl.Distrusted(settings) || gate.MailControl.Unreliable(w.now()) {
+	if gate.MailControl.Distrusted(settings) || gate.MailControl.Unreliable(settings, w.now()) {
 		// Distrusted, or its control stays bad after the lane rested for it (NoteMailControlFailed): an unknown like any other, so the
 		// person's try is used and the group's unknown policy ends it, and nobody waits for ever.
 		return domain.EmailValidationDecision{}, false, nil

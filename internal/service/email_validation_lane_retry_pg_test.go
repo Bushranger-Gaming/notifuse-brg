@@ -297,7 +297,7 @@ func TestLaneRest_TwoWorkersStartTheLaneOnce(t *testing.T) {
 	b.untilStopped()
 	until := *b.laneGate().WebRestUntil
 	before := retryTimes(b, res.JobID, silent)
-	resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneWeb, until.Add(-time.Second))
+	resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneWeb, until.Add(-time.Second), domain.EmailValidationLaneRests{})
 	require.NoError(t, err)
 	assert.False(t, resumed, "not a second early")
 	assert.Equal(t, before, retryTimes(b, res.JobID, silent), "and nothing moved")
@@ -311,7 +311,7 @@ func TestLaneRest_TwoWorkersStartTheLaneOnce(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			results[i], errs[i] = b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneWeb, at)
+			results[i], errs[i] = b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneWeb, at, domain.EmailValidationLaneRests{})
 		}(i)
 	}
 	wg.Wait()
