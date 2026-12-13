@@ -439,3 +439,52 @@ func TestShadowPG_TheStoredExamplesHoldNoAddressAndNoName(t *testing.T) {
 		assert.True(t, moments[moment], "no difference of moment %d was made: %v", moment, moments)
 	}
 }
+
+// slowGroups is the comparison's store on a database that answers the groups' read slowly: it waits until the limit of the read.
+type slowGroups struct {
+	*repository.SendDecisionRepository
+}
+
+func (slowGroups) WaitingGroups(ctx context.Context, _ string) ([]domain.WaitingGroup, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// The fourth honesty point of the brief, on a real PostgreSQL: a database that answers slowly, a write of the counts that fails and a panic in the
+// function. The same emails go in the same steps as in a world where nothing fails, and the failure is counted where it can be.
+func TestShadowPG_SlowDatabaseFailingFlushAndPanicTheEmailsStillGo(t *testing.T) {
+	setup := func(s *shadowPG) {
+		s.limit("plain.example.com", 6)
+		s.emails("plain.example.com", "gmail.com", 10, false)
+		s.emails("free.example.com", "gmail.com", 10, false)
+	}
+	run := func(t *testing.T, change func(s *shadowPG)) *shadowPG {
+		s := newShadowPG(t, shadowDay, nil)
+		change(s)
+		setup(s)
+		s.rounds(2)
+		return s
+	}
+	healthy := run(t, func(*shadowPG) {})
+	require.NotEmpty(t, healthy.sent)
+
+	t.Run("a database that answers slowly", func(t *testing.T) {
+		defer queue.ShadowGroupsTimeoutForTests(queue.ShadowGroupsTimeoutForTests(300 * time.Millisecond))
+		s := run(t, func(s *shadowPG) { s.worker.SetSendDecisionStore(slowGroups{s.store}) })
+		assert.Equal(t, healthy.sent, s.sent, "the same emails")
+	})
+	t.Run("a write that fails", func(t *testing.T) {
+		s := run(t, func(s *shadowPG) {
+			_, err := s.db.Exec(`ALTER TABLE send_decision_differences RENAME TO send_decision_differences_away`)
+			require.NoError(t, err)
+		})
+		assert.Equal(t, healthy.sent, s.sent, "the same emails")
+		assert.Positive(t, s.worker.ShadowCounts("ws-1")[domain.SendDiffShadowFailed], "and the failure is counted, and kept for the next minute")
+	})
+	t.Run("a panic in the function", func(t *testing.T) {
+		s := run(t, func(s *shadowPG) { s.worker.SetShadowPanic(true) })
+		assert.Equal(t, healthy.sent, s.sent, "the same emails")
+		s.worker.ShadowFlushNow("ws-1")
+		assert.NotEmpty(t, s.differences(domain.SendDiffShadowFailed), "each panic is counted")
+	})
+}

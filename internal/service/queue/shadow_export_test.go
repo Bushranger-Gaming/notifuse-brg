@@ -134,3 +134,10 @@ func (w *EmailQueueWorker) ShadowSyntheticPutBack(workspace *domain.Workspace, e
 	w.shadow.putBack(entry, reason)
 	lane.detach(entry)
 }
+
+// ShadowGroupsTimeoutForTests sets how long the groups' read may take, and answers what it was.
+func ShadowGroupsTimeoutForTests(to time.Duration) time.Duration {
+	old := shadowGroupsTimeout
+	shadowGroupsTimeout = to
+	return old
+}

@@ -163,3 +163,51 @@ func TestShadowAlerts_TheLineHoldsNoAddress(t *testing.T) {
 		}
 	}
 }
+
+// The fifth number: one clock is the limit counted from the last reset of the sending day instead of the last 24 hours, at the same pace.
+func TestShadow_OneClock(t *testing.T) {
+	cases := []struct {
+		name        string
+		count       oneClockCount
+		more, fewer int
+	}{
+		{"a slower day before: the 24 hours hold the limit, the reset's day has room", oneClockCount{limit: 100, in24h: 100, sinceReset: 10, perHour: 8}, 8, 0},
+		{"both clocks agree", oneClockCount{limit: 100, in24h: 40, sinceReset: 40, perHour: 8}, 0, 0},
+		{"the day's sends were all after the reset and some before count in the 24 hours: the reset's clock is the stricter", oneClockCount{limit: 100, in24h: 100, sinceReset: 100, perHour: 8}, 0, 0},
+		{"the reset clock has less room than the sliding one", oneClockCount{limit: 100, in24h: 20, sinceReset: 97, perHour: 8}, 0, 5},
+		{"a pace that is not known does not cap the hour", oneClockCount{limit: 100, in24h: 100, sinceReset: 10}, 90, 0},
+		{"a limit of 0 has no room in either", oneClockCount{limit: 0, in24h: 0, sinceReset: 0, perHour: 1}, 0, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			more, fewer := c.count.difference()
+			assert.Equal(t, c.more, more)
+			assert.Equal(t, c.fewer, fewer)
+		})
+	}
+}
+
+// It is counted from the copy: the sends of the last 24 hours and the sends since the last reset.
+func TestShadow_OneClockIsCountedFromTheBuckets(t *testing.T) {
+	world := newTableWorld(t)
+	// 100 sends of the plain domain, 25 to 5 hours ago (after the reset at 22:00 UTC the evening before the clock) and the others before it.
+	for i := 0; i < 20; i++ {
+		world.sent("plain.example.com", domain.DestinationGroupOther, 1, false, 6*time.Hour+time.Duration(i)*time.Minute)
+	}
+	for i := 0; i < 5; i++ {
+		world.sent("plain.example.com", domain.DestinationGroupOther, 1, false, 2*time.Hour+time.Duration(i)*time.Minute)
+	}
+	worker, reads := world.reads()
+	builder := worker.newFactsBuilder(world.workspace, reads, nil)
+	count, ok := builder.oneClockOf("plain.example.com")
+	require.True(t, ok)
+	assert.Equal(t, 100, count.limit)
+	assert.Equal(t, 25, count.in24h)
+	// the clock of the world is 03:00 UTC: the reset was at 22:00 UTC, 5 hours before, so the 5 sends of the last 3 hours are since it, and the 20 that are
+	// 6 hours back and more are before it
+	assert.Equal(t, 5, count.sinceReset)
+	assert.Equal(t, 4, count.perHour, "the day's limit over 24 hours")
+
+	_, ok = builder.oneClockOf("free.example.com")
+	assert.False(t, ok, "a domain with no limit has no day to count")
+}
