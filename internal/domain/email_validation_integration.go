@@ -217,6 +217,22 @@ type EmailValidationSettings struct {
 	// instead of the browser. Missing or empty: everything as before (see EmailValidationMicrosoftMailServer).
 	MicrosoftMailServer *EmailValidationMicrosoftMailServer `json:"microsoft_mail_server,omitempty"`
 
+	// The checker servers (see email_validation_servers.go). The first server (id 1) is the fields above (endpoint_url, access_client_id and its
+	// secret, probe_ip, mail_lane_per_minute) plus its name and its own switch here; the others are in OtherServers. A save sends Servers (entry
+	// by entry) and RemoveServers, and the API answers Servers with ALL entries; neither is ever stored.
+	// ServerName is the first server's name, ServerOff its own switch (stored as off, so that a missing value is on).
+	ServerName string `json:"server_name,omitempty"`
+	ServerOff  bool   `json:"server_off,omitempty"`
+	// OtherServers are the servers with an id above 1, as stored.
+	OtherServers []EmailValidationServer `json:"other_servers,omitempty"`
+	// LastServerID is the highest id ever given, so that an id is never used again for another server.
+	LastServerID  int                     `json:"last_server_id,omitempty"`
+	Servers       []EmailValidationServer `json:"servers,omitempty"`
+	RemoveServers []int                   `json:"remove_servers,omitempty"`
+
+	// boundServer is the server a copy made by ForServer belongs to; 0 is the first.
+	boundServer int
+
 	// fromJSON notes what the JSON that built the settings named, so a save can tell "left out"
 	// from false (a Go bool cannot). UnmarshalJSON alone writes it and no marshal reads it.
 	fromJSON settingsJSONPresence
@@ -1262,12 +1278,18 @@ func (s *EmailValidationSettings) EncryptAccessClientSecret(passphrase string) e
 
 // EncryptSecretKeys encrypts every secret (the integration compatibility wrapper).
 func (s *EmailValidationSettings) EncryptSecretKeys(passphrase string) error {
-	return s.EncryptAccessClientSecret(passphrase)
+	if err := s.EncryptAccessClientSecret(passphrase); err != nil {
+		return err
+	}
+	return s.encryptServerSecrets(passphrase)
 }
 
 // DecryptSecretKeys decrypts every secret (the integration compatibility wrapper).
 func (s *EmailValidationSettings) DecryptSecretKeys(passphrase string) error {
-	return s.DecryptAccessClientSecret(passphrase)
+	if err := s.DecryptAccessClientSecret(passphrase); err != nil {
+		return err
+	}
+	return s.decryptServerSecrets(passphrase)
 }
 
 // ValidateEmailValidationEndpoint accepts an http(s) URL with a host and nothing else: no credentials in the
@@ -1308,8 +1330,12 @@ func (s *EmailValidationSettings) validateShape() error {
 	if s.Provider != "" && s.Provider != EmailValidationProviderReacher {
 		return fmt.Errorf("unsupported email validation provider: %s", s.Provider)
 	}
-	if err := ValidateEmailValidationEndpoint(s.EndpointURL); err != nil {
-		return err
+	// A save that names servers may leave the first server's address out (the entry names it, or it stays as stored): the merged settings
+	// are judged whole afterwards (ValidateMerged).
+	if strings.TrimSpace(s.EndpointURL) != "" || !s.namesServers() {
+		if err := ValidateEmailValidationEndpoint(s.EndpointURL); err != nil {
+			return err
+		}
 	}
 	s.EndpointURL = strings.TrimRight(strings.TrimSpace(s.EndpointURL), "/")
 	s.AccessClientID = strings.TrimSpace(s.AccessClientID)
@@ -1342,6 +1368,14 @@ func (s *EmailValidationSettings) validateShape() error {
 	}
 	if err := s.MicrosoftMailServer.validate(); err != nil {
 		return err
+	}
+	if err := s.validateRequestedServers(); err != nil {
+		return err
+	}
+	if len(s.OtherServers) > 0 || s.ServerOff {
+		if err := s.validateServerList(); err != nil {
+			return err
+		}
 	}
 	for group, stored := range s.Groups {
 		if stored == nil {
@@ -1431,12 +1465,15 @@ func (s *EmailValidationSettings) Validate(passphrase string) error {
 	if s.AccessClientID == "" && hasSecret {
 		return fmt.Errorf("access client id is required with an access client secret")
 	}
+	if err := s.validateServerSecretPairs(); err != nil {
+		return err
+	}
 	if s.AccessClientSecret != "" {
 		if err := s.EncryptAccessClientSecret(passphrase); err != nil {
 			return err
 		}
 	}
-	return nil
+	return s.encryptServerSecrets(passphrase)
 }
 
 // EmailValidationHotmailControlDomain says whether a "safe" of the address is believed only while the made-up control at
