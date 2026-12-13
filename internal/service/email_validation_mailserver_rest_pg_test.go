@@ -256,7 +256,7 @@ func TestMailLaneRest_TwoWorkersStartTheLaneOnce(t *testing.T) {
 	b.untilMailStopped()
 	until := *b.laneGate().Mail.RestUntil
 	before := retryTimes(b, res.JobID, silent)
-	resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, until.Add(-time.Second))
+	resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, until.Add(-time.Second), domain.EmailValidationLaneRests{})
 	require.NoError(t, err)
 	assert.False(t, resumed, "not a second early")
 	assert.Equal(t, before, retryTimes(b, res.JobID, silent), "and nothing moved")
@@ -270,7 +270,7 @@ func TestMailLaneRest_TwoWorkersStartTheLaneOnce(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			results[i], errs[i] = b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, at)
+			results[i], errs[i] = b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, at, domain.EmailValidationLaneRests{})
 		}(i)
 	}
 	wg.Wait()
@@ -295,16 +295,16 @@ func TestMailLaneRest_AStartByHandMovesTheSecondChecksAndIsRefusedWhenNotStopped
 	silent := msSilent(1, 6)
 	res := b.upload("microsoft", silent...)
 	b.untilMailStopped()
-	require.Error(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneWeb, "owner", "the browser is not stopped", b.clock.Now()), "the browser lane is not stopped")
+	require.Error(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneWeb, "owner", "the browser is not stopped", b.clock.Now(), domain.EmailValidationLaneRests{}), "the browser lane is not stopped")
 	assert.True(t, b.laneGate().Mail.Stopped, "and asking for it changed nothing of the mail lane")
 	now := b.clock.Now()
 	// One is planned for a week away, one for the next minute.
 	b.exec(`UPDATE email_validation_rows SET retry_at = $2 WHERE job_id = $1 AND email = $3`, res.JobID, now.Add(7*24*time.Hour), silent[0])
 	b.exec(`UPDATE email_validation_rows SET retry_at = $2 WHERE job_id = $1 AND email = $3`, res.JobID, now.Add(time.Minute), silent[1])
-	require.NoError(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "Microsoft answers again", now))
+	require.NoError(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "Microsoft answers again", now, domain.EmailValidationLaneRests{}))
 	_, _, _, far, _ := b.rowRaw(res.JobID, silent[0])
 	_, _, _, near, _ := b.rowRaw(res.JobID, silent[1])
 	assert.Equal(t, now.Add(12*time.Hour).Unix(), far.Unix(), "the late one comes forward to 12 hours")
 	assert.Equal(t, now.Add(2*time.Hour).Unix(), near.Unix(), "the early one is moved to 2 hours")
-	assert.ErrorIs(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "twice", now), domain.ErrEmailValidationLaneNotStopped)
+	assert.ErrorIs(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "twice", now, domain.EmailValidationLaneRests{}), domain.ErrEmailValidationLaneNotStopped)
 }

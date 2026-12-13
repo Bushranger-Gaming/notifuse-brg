@@ -116,7 +116,7 @@ func TestHotmailControl_TheFirstSafeWaitsForTheControlAndIsThenRead(t *testing.T
 				assert.Equal(t, domain.EmailValidationRowPassed, d.State)
 				assert.Equal(t, domain.EmailValidationResultSafe, d.Result)
 				assert.Equal(t, 1, d.Attempts, "one try, as for any person: the first answer was no try")
-				assert.True(t, b.hotmailGate().Fresh(b.clock.Now()))
+				assert.True(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 				assert.False(t, b.hotmailGate().Wanted, "nothing is owed any more")
 				assert.Zero(t, b.hotmailGate().Accepted)
 
@@ -139,7 +139,7 @@ func TestHotmailControl_TheFirstSafeWaitsForTheControlAndIsThenRead(t *testing.T
 
 // Microsoft accepts everything from some moment on: every dead mailbox comes back "safe". The control, which was good, is stale after
 // 50 checks of the lane; from then on nobody passes on a "safe" at hotmail.com until it is good again, and it is not: it is asked
-// twice, takes the made-up address both times, and the lane rests with a reason of its own. Nobody was decided on those answers.
+// three times, takes the made-up address each time, and the lane rests with a reason of its own. Nobody was decided on those answers.
 func TestHotmailControl_MicrosoftAcceptsEverythingAndTheLaneStopsBeforeMoreThanFiftyChecks(t *testing.T) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := hotmailBed(t)
@@ -147,7 +147,7 @@ func TestHotmailControl_MicrosoftAcceptsEverythingAndTheLaneStopsBeforeMoreThanF
 		first := b.upload("good", good...)
 		b.runPasses(restart, first.JobID, 100, 20*time.Second, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State, "%s", b.log.text())
-		require.True(t, b.hotmailGate().Fresh(b.clock.Now()))
+		require.True(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 		require.Len(t, hotmailControls(b), 1)
 		// The control is fresh for 50 checks of the lane, counted from the moment it was asked: the people read since are part of them.
 		require.NotNil(t, b.hotmailGate().ChecksSince)
@@ -180,8 +180,8 @@ func TestHotmailControl_MicrosoftAcceptsEverythingAndTheLaneStopsBeforeMoreThanF
 		// None passed after the control went stale: every check after the fiftieth since the control waits, undecided and with its tries.
 		waiting := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'waiting' AND attempts = 0`, res.JobID)
 		assert.Equal(t, len(dead)-passed, waiting, "everybody else waits, no try is lost")
-		assert.Equal(t, 3, len(hotmailControls(b)), "the good one, and two that were taken")
-		assert.False(t, b.hotmailGate().Fresh(b.clock.Now()))
+		assert.Equal(t, 4, len(hotmailControls(b)), "the good one, and three that were taken")
+		assert.False(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 		assert.Zero(t, b.hotmailGate().Accepted, "and the count starts over with the rest")
 		assert.Zero(t, b.job(res.JobID).Rejected)
 		b.countersAddUp(res.JobID)
@@ -208,14 +208,14 @@ func TestHotmailControl_OneSafeThenARefusedControlDoesNotStopTheLane(t *testing.
 		b.runPasses(restart, res.JobID, 1, 20*time.Second, nil)
 		assert.Equal(t, 1, b.hotmailGate().Accepted, "one not refused")
 		assert.True(t, b.hotmailGate().Wanted, "another is owed at the next slot")
-		assert.False(t, b.hotmailGate().Fresh(b.clock.Now()))
+		assert.False(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 		assert.Equal(t, domain.EmailValidationRowWaiting, b.detail(res.JobID, person).State)
 
 		b.runPasses(restart, res.JobID, 10, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
 		assert.Equal(t, []string{person, "hotmail control", "hotmail control", person}, b.order(from), "another made-up address at the next slot")
 		assert.False(t, b.laneGate().Mail.Stopped, "no stop")
-		assert.True(t, b.hotmailGate().Fresh(b.clock.Now()))
+		assert.True(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 		assert.Zero(t, b.hotmailGate().Accepted, "the refused one starts the count over")
 		assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, person).State)
 		assert.Equal(t, 1, b.detail(res.JobID, person).Attempts)
@@ -225,19 +225,47 @@ func TestHotmailControl_OneSafeThenARefusedControlDoesNotStopTheLane(t *testing.
 	})
 }
 
-// A "risky" control is not refused either: two in a row stop the lane (a risky and a safe count alike).
-func TestHotmailControl_TwoNotRefusedInARowStopTheLaneWhateverTheirWords(t *testing.T) {
-	for name, seq := range map[string][]string{"safe, risky": {"safe", "risky"}, "risky, risky": {"risky", "risky"}, "risky, safe": {"risky", "safe"}} {
+// Two made-up addresses in a row that were taken, then a refused one: no stop (single accepted ones happen: 1 of 5 asked live on
+// 13 December, 1 of 34 before).
+func TestHotmailControl_TwoNotRefusedInARowThenARefusedOneDoNotStopTheLane(t *testing.T) {
+	for name, seq := range map[string][]string{"safe, safe, refused": {"safe", "safe", "refused"}, "risky, safe, refused": {"risky", "safe", "refused"}} {
+		t.Run(name, func(t *testing.T) {
+			eachWorker(t, func(t *testing.T, restart bool) {
+				b := hotmailBed(t)
+				b.probe.mu.Lock()
+				b.probe.madeUpHotmailSeq = seq
+				b.probe.mu.Unlock()
+				person := "mmsafe1@hotmail.com"
+				res := b.upload("two", person)
+				b.runPasses(restart, res.JobID, 3, 20*time.Second, nil)
+				assert.Equal(t, 2, b.hotmailGate().Accepted, "two not refused: not enough")
+				assert.False(t, b.laneGate().Mail.Stopped, "no stop at two")
+				b.runPasses(restart, res.JobID, 10, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+				require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+				assert.False(t, b.laneGate().Mail.Stopped, "no stop")
+				assert.Zero(t, b.mailStops())
+				assert.True(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
+				assert.Zero(t, b.hotmailGate().Accepted, "the refused one starts the count over")
+				assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, person).State)
+				assert.Len(t, hotmailControls(b), 3)
+			})
+		})
+	}
+}
+
+// A "risky" control is not refused either: three in a row stop the lane (a risky and a safe count alike).
+func TestHotmailControl_ThreeNotRefusedInARowStopTheLaneWhateverTheirWords(t *testing.T) {
+	for name, seq := range map[string][]string{"safe, risky, safe": {"safe", "risky", "safe"}, "risky, risky, risky": {"risky", "risky", "risky"}, "risky, safe, safe": {"risky", "safe", "safe"}} {
 		t.Run(name, func(t *testing.T) {
 			b := hotmailBed(t)
 			b.probe.mu.Lock()
 			b.probe.madeUpHotmailSeq = seq
 			b.probe.mu.Unlock()
-			res := b.upload("two", "mmsafe1@hotmail.com", "mmsafe2@hotmail.com")
-			b.runRestarting(res.JobID, 6, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+			res := b.upload("three", "mmsafe1@hotmail.com", "mmsafe2@hotmail.com")
+			b.runRestarting(res.JobID, 8, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
 			require.True(t, b.laneGate().Mail.Stopped, "%s", b.log.text())
 			assert.Equal(t, domain.EmailValidationMailStopHotmailAccepts, b.laneGate().Mail.StopReason)
-			assert.Len(t, hotmailControls(b), 2)
+			assert.Len(t, hotmailControls(b), 3)
 			for _, email := range []string{"mmsafe1@hotmail.com", "mmsafe2@hotmail.com"} {
 				d := b.detail(res.JobID, email)
 				assert.Equal(t, domain.EmailValidationRowWaiting, d.State, "nobody was decided on it: %s", email)
@@ -269,7 +297,7 @@ func TestHotmailControl_AControlOfThirteenHoursAgoIsAskedAgain(t *testing.T) {
 
 		// 13 hours: it is old, whatever the number of checks, and the control is asked again before the safe is believed.
 		b.clock.t = good.Add(13 * time.Hour)
-		require.False(t, b.hotmailGate().Fresh(b.clock.Now()))
+		require.False(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 		require.Equal(t, domain.EmailValidationControlGood, b.hotmailGate().State, "good, only old")
 		third := b.upload("third", "mmsafe3@hotmail.com")
 		from = len(b.asked(nil))
@@ -348,7 +376,7 @@ func TestHotmailControl_WhatElseTheControlMaySay(t *testing.T) {
 			d := b.detail(res.JobID, person)
 			assert.Equal(t, domain.EmailValidationRowWaiting, d.State, "the person is not decided")
 			assert.Zero(t, d.Attempts, "and loses no try")
-			assert.False(t, b.hotmailGate().Fresh(b.clock.Now()))
+			assert.False(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 			assert.Zero(t, b.hotmailGate().Accepted, "no answer is not a made-up address that was taken")
 			switch {
 			case silent[answer]:
@@ -387,14 +415,14 @@ func TestHotmailControl_ASilentControlStopsTheLaneLikeAnySilence(t *testing.T) {
 func TestHotmailControl_IsStaleAfterAStopARestAPauseAndAStartByHand(t *testing.T) {
 	events := map[string]func(b *evBed){
 		"a stop": func(b *evBed) {
-			_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+			_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 		},
 		"the end of a rest": func(b *evBed) {
-			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 			b.exec(`UPDATE email_validation_state SET mail_hotmail_control_check_id = 0, mail_hotmail_control_accepted = 1`) // as if it had been good before the rest
-			resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, stop.RestUntil.Add(time.Minute))
+			resumed, err := b.repo.ResumeLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, stop.RestUntil.Add(time.Minute), b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 			require.True(b.t, resumed)
 		},
@@ -404,7 +432,7 @@ func TestHotmailControl_IsStaleAfterAStopARestAPauseAndAStartByHand(t *testing.T
 			b.pauseMicrosoft(false)
 		},
 		"a start by hand": func(b *evBed) {
-			_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+			_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 			b.exec(`UPDATE email_validation_state SET mail_hotmail_control_check_id = 0, mail_hotmail_control_accepted = 1`)
 			b.clock.Advance(time.Minute)
@@ -420,10 +448,10 @@ func TestHotmailControl_IsStaleAfterAStopARestAPauseAndAStartByHand(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			b := hotmailBed(t)
 			b.hotmailControlGood()
-			require.True(t, b.hotmailGate().Fresh(b.clock.Now()))
+			require.True(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 			event(b)
 			gate := b.hotmailGate()
-			assert.False(t, gate.Fresh(b.clock.Now()), "stale")
+			assert.False(t, gate.Fresh(b.mailSettings(), b.clock.Now()), "stale")
 			assert.Equal(t, domain.EmailValidationControlGood, gate.State, "but not distrusted")
 			assert.Zero(t, gate.Accepted, "the count of made-up addresses that were taken starts over")
 		})
@@ -436,7 +464,7 @@ func TestHotmailControl_AfterAStopTheNextSafeWaitsForTheControlAgain(t *testing.
 	first := b.upload("first", "mmsafe1@hotmail.com")
 	b.runRestarting(first.JobID, 20, 20*time.Second, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State)
-	stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused)
+	stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopRefused, b.mailSettings().MailRestsOf())
 	require.NoError(t, err)
 	b.clock.t = stop.RestUntil.Add(time.Minute)
 	second := b.upload("second", "mmsafe2@hotmail.com")
@@ -456,7 +484,7 @@ func TestHotmailControl_TheProvingMailboxCountsOnlyWhileTheControlIsGood(t *test
 	b.runRestarting(first.JobID, 20, 20*time.Second, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State, "%s", b.log.text())
 	b.clock.Advance(13 * time.Hour)
-	require.False(t, b.hotmailGate().Fresh(b.clock.Now()))
+	require.False(t, b.hotmailGate().Fresh(b.mailSettings(), b.clock.Now()))
 
 	refused := refusedFile(1, 2)
 	res := b.upload("dead", refused...)
