@@ -15,10 +15,20 @@ import { SettingsLink } from '../SettingsLink'
 import { usePlainProblem } from '../validatorProblem'
 import { formatClock, formatDayAndClock } from '../time'
 import { BrakesNotice } from './Brakes'
-import { MicrosoftRestartedLine, MicrosoftStopNotice } from './MicrosoftStop'
+import { MicrosoftMailStopNotice, MicrosoftRestartedLine, MicrosoftStopNotice } from './MicrosoftStop'
 import { PausedProviderLines, PausedProviderNotices } from './PausedProviders'
 import { SlowProviders } from './SlowProviders'
-import { isCheckingRules, jobEstimate, laneStopped, microsoftHeld, microsoftWaiting, onlyMicrosoftLeft } from './jobPage'
+import {
+  isCheckingRules,
+  jobEstimate,
+  laneStopped,
+  mailWayGoesOn,
+  microsoftMailWaiting,
+  microsoftWaiting,
+  onlyMailWayStopped,
+  onlyMicrosoftLeft,
+  showWebStop
+} from './jobPage'
 import { jobQueryKeys } from './jobHooks'
 
 export interface JobNoticesProps {
@@ -212,7 +222,10 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
  */
 export function JobHolds({ workspaceId, job, validator, timezone, slowLines = true }: JobNoticesProps) {
   const lane = validator?.microsoft_lane
-  const stopHolds = job.waiting_reason === 'microsoft_stopped' || microsoftHeld(job, validator)
+  const stopHolds = showWebStop(job, validator)
+  // The mail server's stop has a notice of its own only where it is all that holds the job; otherwise the card says it.
+  const mailLane = validator?.microsoft_mail_lane
+  const mailStopHolds = Boolean(mailLane) && onlyMailWayStopped(job, validator)
   const showRestarted = Boolean(lane && !laneStopped(lane) && lane.restarted_at) && microsoftWaiting(job) > 0
   const brakes = (validator?.brakes ?? []).filter((brake) => brake.invalid > 0 && brake.of > 0)
 
@@ -238,10 +251,20 @@ export function JobHolds({ workspaceId, job, validator, timezone, slowLines = tr
           pausedByHand={(job.eta?.paused_by_group?.microsoft ?? 0) > 0}
           onlyMicrosoft={onlyMicrosoftLeft(job)}
           otherProvidersGo={jobStatus(job).kind === 'running'}
+          webPage={!onlyMicrosoftLeft(job) && mailWayGoesOn(job, validator)}
           timezone={timezone}
           onSettled={() => {
             focusLine.current = true
           }}
+        />
+      ) : null}
+      {mailStopHolds && mailLane ? (
+        <MicrosoftMailStopNotice
+          lane={mailLane}
+          waiting={microsoftMailWaiting(job)}
+          kind={job.kind}
+          timezone={timezone}
+          testId="notice-microsoft-mail-stopped"
         />
       ) : null}
       {brakes.length > 0 ? <BrakesNotice brakes={brakes} timezone={timezone} /> : null}

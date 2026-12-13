@@ -157,8 +157,6 @@ export interface EmailValidationJobEta {
   cap_resets_at?: string | null
   /** This job's addresses still to ask, per provider group (gmail, apple, microsoft, yahoo, other). */
   pending_by_group?: Record<string, number>
-  /** This job's undecided Microsoft people per lane ({ web, ms_mail }); absent when it has none. The group's end is the later of the two lanes. */
-  microsoft_by_lane?: Record<string, number>
   /** Checks a minute per provider group; 0 means the group is not asked, and a group asked less than once a minute shows 1. */
   pace_per_group?: Record<string, number>
   /** The groups asked less than once a minute, with the seconds between two checks (microsoft: 180). Only slow groups are in it. */

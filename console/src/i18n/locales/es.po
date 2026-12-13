@@ -2021,6 +2021,79 @@ msgstr "{0, plural, one {{left} de las personas de Microsoft espera las comproba
 msgid "They go on about {at}."
 msgstr "Continúan aprox. {at}."
 
+#: src/components/import_validation/CheckView.tsx:285
+msgid "Estimated finish, not counting the Microsoft checks through the web page {estimate}"
+msgstr "Finalización estimada sin las comprobaciones de Microsoft mediante la página web {estimate}"
+
+#: src/components/import_validation/CheckView.tsx:287
+msgid "Estimated finish, not counting the checks at Microsoft's mail server {estimate}"
+msgstr "Finalización estimada sin las comprobaciones en el servidor de correo de Microsoft {estimate}"
+
+#: src/components/import_validation/job/JobSummary.tsx:254
+msgid "Expected to finish by {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "Se prevé que termine el {at} ({timezone}), sin las comprobaciones de Microsoft mediante la página web."
+
+#: src/components/import_validation/job/JobSummary.tsx:256
+msgid "Expected to finish by {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "Se prevé que termine el {at} ({timezone}), sin las comprobaciones en el servidor de correo de Microsoft."
+
+#: src/components/import_validation/CheckView.tsx:273
+msgid "Next check, not counting the Microsoft checks through the web page {nextCheck}"
+msgstr "Próxima comprobación sin las comprobaciones de Microsoft mediante la página web {nextCheck}"
+
+#: src/components/import_validation/CheckView.tsx:275
+msgid "Next check, not counting the checks at Microsoft's mail server {nextCheck}"
+msgstr "Próxima comprobación sin las comprobaciones en el servidor de correo de Microsoft {nextCheck}"
+
+#: src/components/import_validation/job/microsoftLane.ts:85
+msgid "The Microsoft checks through the web page stopped themselves on {since} ({timezone})."
+msgstr "Las comprobaciones de Microsoft mediante la página web se detuvieron solas el {since} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts:88
+msgid "The Microsoft checks through the web page stopped themselves."
+msgstr "Las comprobaciones de Microsoft mediante la página web se detuvieron solas."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:223
+#: src/components/import_validation/ValidationStatusTab.tsx:141
+msgid "The Microsoft checks through the web page stopped"
+msgstr "Las comprobaciones de Microsoft mediante la página web se han detenido"
+
+#: src/components/import_validation/job/JobSummary.tsx:272
+msgid "The next check can start at {at} ({timezone}), not counting the Microsoft checks through the web page."
+msgstr "La próxima comprobación puede empezar el {at} ({timezone}), sin las comprobaciones de Microsoft mediante la página web."
+
+#: src/components/import_validation/job/JobSummary.tsx:274
+msgid "The next check can start at {at} ({timezone}), not counting the checks at Microsoft's mail server."
+msgstr "La próxima comprobación puede empezar el {at} ({timezone}), sin las comprobaciones en el servidor de correo de Microsoft."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:269
+msgid "The other providers and the checks at Microsoft's mail server go on."
+msgstr "Los otros proveedores y las comprobaciones en el servidor de correo de Microsoft continúan."
+
+#: src/components/import_validation/job/microsoftLane.ts:80
+msgid "Too many Microsoft checks through the web page got no answer."
+msgstr "Demasiadas comprobaciones de Microsoft mediante la página web no recibieron respuesta."
+
+#: src/components/import_validation/job/microsoftLane.ts:76
+msgid "{silent} of the last {of} Microsoft checks through the web page got no answer."
+msgstr "{silent} de las últimas {of} comprobaciones de Microsoft mediante la página web no recibieron respuesta."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:245
+msgid "{waiting, plural, one {# person of this check is waiting for the Microsoft checks through the web page.} other {# people of this check are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# persona de esta comprobación espera las comprobaciones de Microsoft mediante la página web.} other {# personas de esta comprobación esperan las comprobaciones de Microsoft mediante la página web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:314
+msgid "{waiting, plural, one {# person of this check is waiting for them.} other {# people of this check are waiting for them.}}"
+msgstr "{waiting, plural, one {# persona de esta comprobación las espera.} other {# personas de esta comprobación las esperan.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "{waiting, plural, one {# person of this import is waiting for the Microsoft checks through the web page.} other {# people of this import are waiting for the Microsoft checks through the web page.}}"
+msgstr "{waiting, plural, one {# persona de esta importación espera las comprobaciones de Microsoft mediante la página web.} other {# personas de esta importación esperan las comprobaciones de Microsoft mediante la página web.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:318
+msgid "{waiting, plural, one {# person of this import is waiting for them.} other {# people of this import are waiting for them.}}"
+msgstr "{waiting, plural, one {# persona de esta importación las espera.} other {# personas de esta importación las esperan.}}"
+
 #~ msgid "—"
 #~ msgstr ""
 
