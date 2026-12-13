@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,4 +191,75 @@ func mayBeFetched(mail pairMail, pairs []domain.FullClassPair, excludedDomains [
 		return true
 	}
 	return false
+}
+
+// The fetch with two full pairs on a backlog the size of a real one: 400,000 due rows of about 1 kB
+// from five sender domains to a mix of groups, the oldest 50,000 of them the very rows of the two
+// full pairs (d1's Microsoft and d2's "other"), which the fetch must skip without reading the
+// queue's pages. Opt-in, as the other plan checks are: NOTIFUSE_TEST_PG_EXPLAIN=1 with
+// NOTIFUSE_TEST_PG_DSN. It prints the plan and the time with -v for the record.
+func TestEmailQueueFetch_FullPairs_ExplainOnARealBacklog(t *testing.T) {
+	if os.Getenv("NOTIFUSE_TEST_PG_EXPLAIN") != "1" {
+		t.Skip("NOTIFUSE_TEST_PG_EXPLAIN=1 is not set; skipping the production-shaped plan check")
+	}
+	repo, db := newEmailQueueFetchPG(t)
+	const integrationID = "integration-pairs"
+	ctx := context.Background()
+
+	_, err := db.Exec(`
+		INSERT INTO email_queue
+		(id, status, priority, source_type, source_id, integration_id, provider_kind,
+		 contact_email, message_id, template_id, payload, attempts, max_attempts, created_at, updated_at)
+		SELECT 'row-' || g, 'pending', $2, 'broadcast', 'source-1', $1, 'smtp',
+		       'contact-' || g || CASE WHEN g % 10 < 4 THEN '@outlook.com' WHEN g % 10 < 6 THEN '@gmail.com' ELSE '@example.net' END,
+		       'msg-' || g, 'template-1',
+		       jsonb_build_object('from_address', 'news@d' || (1 + (g % 5)) || '.example.com', 'html', repeat(md5(g::text), 30)), 0, 3,
+		       NOW() - make_interval(secs => 400000 - g), NOW()
+		FROM generate_series(1, 400000) g
+	`, integrationID, domain.EmailQueuePriorityMarketing)
+	require.NoError(t, err)
+	// The oldest 50,000 rows are the full pairs' rows: d1's to Microsoft and d2's to "other".
+	_, err = db.Exec(`
+		UPDATE email_queue SET
+		  payload = jsonb_set(payload, '{from_address}', to_jsonb(CASE WHEN split_part(id, '-', 2)::int % 2 = 0 THEN 'news@d1.example.com' ELSE 'news@d2.example.com' END)),
+		  contact_email = CASE WHEN split_part(id, '-', 2)::int % 2 = 0 THEN 'x' || id || '@outlook.com' ELSE 'x' || id || '@example.net' END
+		WHERE split_part(id, '-', 2)::int <= 50000`)
+	require.NoError(t, err)
+	_, err = db.Exec(`ANALYZE email_queue`)
+	require.NoError(t, err)
+
+	pairs := []domain.FullClassPair{
+		{Domain: "d1.example.com", Class: domain.ShareClassOf(domain.DestinationGroupMicrosoft)},
+		{Domain: "d2.example.com", Class: domain.ShareClassOf(domain.DestinationGroupOther)},
+	}
+	filter, args := excludedFilter(nil, nil)
+	filter, args = classPairsExclusion(pairs, filter, args)
+	explained, err := db.QueryContext(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+dueRowsSQL(filter), append([]interface{}{integrationID, 200}, args...)...)
+	require.NoError(t, err)
+	var plan []string
+	for explained.Next() {
+		var line string
+		require.NoError(t, explained.Scan(&line))
+		plan = append(plan, line)
+	}
+	require.NoError(t, explained.Err())
+	require.NoError(t, explained.Close())
+	t.Log("the fetch's plan, 400,000 due rows, two full pairs:\n" + strings.Join(plan, "\n"))
+	for _, line := range plan {
+		assert.NotContains(t, line, "Seq Scan on email_queue", "no branch of the fetch may read the queue table sequentially")
+	}
+
+	for i := 0; i < 3; i++ {
+		started := time.Now()
+		entries, err := repo.FetchPendingForIntegrationWithNightPause(ctx, emailQueueFetchPGWorkspace, integrationID, 200, nil, nil, pairs, nil)
+		took := time.Since(started)
+		require.NoError(t, err)
+		require.Len(t, entries, 200)
+		for _, entry := range entries {
+			group := domain.DestinationGroupOf(entry.ContactEmail)
+			require.False(t, entry.SenderDomain == "d1.example.com" && group == domain.DestinationGroupMicrosoft, "%s", entry.ID)
+			require.False(t, entry.SenderDomain == "d2.example.com" && group == domain.DestinationGroupOther, "%s", entry.ID)
+		}
+		t.Logf("fetch %d of 200 rows with the pairs out: %s", i+1, took)
+	}
 }
