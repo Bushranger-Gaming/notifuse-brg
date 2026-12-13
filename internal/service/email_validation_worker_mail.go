@@ -184,7 +184,7 @@ func (w *EmailValidationWorker) releaseWaiting(vc *validationContext, row domain
 // mailConfirmAsk is the end of an import: somebody waits for a confirmation and no other row of the mail-server lane
 // is due, so nobody would ever ask. One mailbox that passed before (provenMailbox) is asked again, and a good answer
 // confirms. At most once an hour; with none to ask, or with no good answer, the people wait their 24 hours and are
-// ordinary waiting rows again. It takes a slot like any check, is no row and its answers count in no window and no figure.
+// ordinary waiting rows again; when that mailbox is refused, Microsoft refuses us and the lane rests (stopMailLaneRefusals). It takes a slot like any check, is no row and its answers count in no window and no figure.
 func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate, logged logger.Logger) error {
 	now := w.now()
 	if gate.MailConfirmAskedAt != nil && now.Sub(*gate.MailConfirmAskedAt) < domain.EmailValidationMailConfirmEvery {
@@ -216,8 +216,12 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 	case controlFirst:
 		return w.askMailControl(ctx, workspaceID, vc) // the hour's mark is left as it is
 	}
-	_, err = w.askProvenMailbox(ctx, workspaceID, vc, gate, email)
-	return err
+	refused, err := w.askProvenMailbox(ctx, workspaceID, vc, gate, email)
+	if err != nil || !refused {
+		return err
+	}
+	// The mailbox that passed before is refused: Microsoft refuses us, and the people who wait are no dead mailboxes.
+	return w.stopMailLaneRefusals(ctx, workspaceID)
 }
 
 // mailProof asks a mailbox that passed before when one more "invalid" in a row would stop the lane: a good answer confirms
@@ -246,11 +250,18 @@ func (w *EmailValidationWorker) mailProof(ctx context.Context, workspaceID strin
 	if err != nil || !refused {
 		return true, err
 	}
+	return true, w.stopMailLaneRefusals(ctx, workspaceID)
+}
+
+// stopMailLaneRefusals is what a mailbox that passed before and is refused now comes to: Microsoft refuses us, so the lane
+// rests as after refusals in a row (the waiting ones are second checks after the rest). The one place for both askings of that
+// mailbox (mailProof, mailConfirmAsk): a refusal of it is an answer wherever it is asked.
+func (w *EmailValidationWorker) stopMailLaneRefusals(ctx context.Context, workspaceID string) error {
 	stop, err := w.repo.StopLane(ctx, workspaceID, domain.EmailValidationLaneMicrosoftMail, w.now(), domain.EmailValidationMailStopRefusals)
 	if err == nil && stop.Stopped {
 		w.logMailRefusals(workspaceID, stop.RestHours, stop.RestUntil)
 	}
-	return true, err
+	return err
 }
 
 // provenMailbox is the mailbox that is asked again to see whether Microsoft's server still answers us: the newest that

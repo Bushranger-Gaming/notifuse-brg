@@ -495,12 +495,12 @@ func TestMailInvalid_WithNobodyToConfirmThemTheyAreOrdinaryAgainAfter24Hours(t *
 	t.Run("the mailbox asked again gives no good answer", func(t *testing.T) {
 		b := mailInvalidBed(t)
 		good, refused := mailFile("mmsafe", "hotmail.com", 1, 8), refusedFile(1, 2)
-		// The checker answers a refusal to the one that is asked a second time.
+		// The checker answers a refusal to the one that is asked a second time, and is good again from the third time on.
 		seen := map[string]int{}
 		b.probe.mu.Lock()
 		b.probe.kind = func(email string) string {
 			seen[email]++
-			if seen[email] > 1 && email[:6] == "mmsafe" {
+			if seen[email] == 2 && email[:6] == "mmsafe" {
 				return "mmrefused"
 			}
 			return ""
@@ -517,6 +517,18 @@ func TestMailInvalid_WithNobodyToConfirmThemTheyAreOrdinaryAgainAfter24Hours(t *
 		}
 		assert.Equal(t, 2, b.probe.askedFor(good[7]), "the newest that passed was asked again, once")
 		assert.Zero(t, b.job(res.JobID).Rejected)
+		assert.True(t, b.laneGate().Mail.Stopped, "its refusal is an answer: the lane rests")
+		b.countersAddUp(res.JobID)
+
+		// It goes on until the later good answer: the mailbox is good again after the rest, and nobody is rejected
+		// without having been asked again.
+		b.clock.t = b.laneGate().Mail.RestUntil.Add(time.Minute)
+		b.runRestarting(res.JobID, 2000, 5*time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+		for _, email := range refused {
+			assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, email).State, email)
+			assert.GreaterOrEqual(t, b.probe.askedFor(email), 2, "asked again before it was rejected: %s", email)
+		}
 		b.countersAddUp(res.JobID)
 	})
 }
