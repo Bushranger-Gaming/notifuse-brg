@@ -17273,6 +17273,16 @@
               "maxLength": 64
             },
             "description": "The flow categories whose emails never count in a sender domain's share of its day for first emails to people without a good\nmailbox check (see `unchecked_share` of `senderDomains.list`). Names are compared trimmed and without capitals, like the night\npause's Welcome rule. The default is `[\"Welcome\"]`; an empty list is allowed and stays empty (every flow then counts). A flow's\ncategory is read when its email is queued. A broadcast has no category and always counts. Left out of an update, the stored list stays.\n"
+          },
+          "decision_shadow": {
+            "type": "string",
+            "enum": [
+              "off",
+              "on"
+            ],
+            "default": "off",
+            "example": "off",
+            "description": "Switches the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,\nbeside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the\nworkspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next\nround after the save, with no restart. Left out of an update, the stored value stays.\n"
           }
         }
       },
