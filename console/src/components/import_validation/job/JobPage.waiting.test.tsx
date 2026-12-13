@@ -1,0 +1,310 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { screen, within } from '@testing-library/react'
+import type { EmailValidationJobEta } from '../../../services/api/emailValidation'
+import { finishedJob, poll, stoppedLane } from './jobFixtures'
+import { calls, env, renderPage, resetKit } from './jobPageKit'
+
+vi.mock('@tanstack/react-router', async () => {
+  const kit = await import('./jobPageMocks')
+  return { useParams: () => ({ workspaceId: 'ws1', jobId: kit.env.jobId }), Link: kit.routerLink }
+})
+vi.mock('../../../contexts/AuthContext', async () => {
+  const kit = await import('./jobPageMocks')
+  return { useAuth: () => ({ workspaces: kit.workspaces }) }
+})
+vi.mock('../../../services/api/auth', async () => (await import('./jobPageMocks')).authApiMock)
+vi.mock('../../../services/api/workspace', async () => (await import('./jobPageMocks')).workspaceApiMock)
+vi.mock('../../../hooks/useIsNarrow', async () => {
+  const kit = await import('./jobPageMocks')
+  return { useIsNarrow: () => kit.env.narrow }
+})
+vi.mock('../../../services/api/emailValidationJob', async () => {
+  const kit = await import('./jobPageMocks')
+  return {
+    getEmailValidationJob: (...args: unknown[]) => kit.calls.getJob(...args),
+    getEmailValidationFeed: (...args: unknown[]) => kit.calls.getFeed(...args),
+    actOnEmailValidationJob: (...args: unknown[]) => kit.calls.act(...args)
+  }
+})
+vi.mock('../../../services/api/emailValidation', async () => {
+  const kit = await import('./jobPageMocks')
+  return {
+    listEmailValidationJobs: vi.fn(),
+    getEmailValidationStatus: vi.fn(),
+    downloadEmailValidationReport: (...args: unknown[]) => kit.calls.downloadReport(...args),
+    testEmailValidationConnection: (...args: unknown[]) => kit.calls.testConnection(...args)
+  }
+})
+vi.mock('../../../services/api/list', async () => {
+  const kit = await import('./jobPageMocks')
+  return { listsApi: { list: async () => ({ lists: kit.lists }) } }
+})
+
+beforeEach(() => resetKit())
+afterEach(() => vi.useRealTimers())
+
+// The clock of these tests is 12 Dec, 05:46 in the workspace (Brisbane, UTC+10).
+const TODAY_1410 = '2026-12-12T04:10:00Z'
+const MON_1410 = '2026-12-14T04:10:00Z'
+const TUE_1410 = '2026-12-15T04:10:00Z'
+
+/** 1,204 people at Microsoft (one check every 3 minutes, until Tuesday), 300 at Gmail (2 a minute, until this afternoon). */
+const ETA: EmailValidationJobEta = {
+  rows_ahead: 0,
+  seconds_per_probe: 15,
+  pending_by_group: { microsoft: 1204, gmail: 300 },
+  pace_per_group: { microsoft: 1, gmail: 2 },
+  seconds_between_checks: { microsoft: 180 },
+  groups: {
+    microsoft: { pending: 1204, pace_per_minute: 1, finish_at: TUE_1410 },
+    gmail: { pending: 300, pace_per_minute: 2, finish_at: TODAY_1410 }
+  }
+}
+
+const rowIds = () => screen.getAllByTestId(/^provider-/).map((row) => row.getAttribute('data-testid'))
+const sentence = () => screen.getByTestId('providers-sentence')
+
+describe('the By mail provider card of a running import', () => {
+  it('says who it waits for last, with the people and the time on the workspace clock', async () => {
+    renderPage(poll({ eta: ETA }))
+
+    const card = await screen.findByTestId('job-providers')
+    expect(within(card).getByRole('heading', { name: 'By mail provider' })).toBeInTheDocument()
+    expect(sentence()).toHaveTextContent('Waiting for Microsoft: 1,204 people, until about Tue 15 Dec, 14:10.')
+  })
+
+  it('puts the provider that ends last first, and leaves out the one nobody waits at', async () => {
+    renderPage(
+      poll({
+        eta: {
+          ...ETA,
+          pending_by_group: { gmail: 300, yahoo: 50, apple: 0, microsoft: 1204 },
+          pace_per_group: { gmail: 2, yahoo: 4, microsoft: 1 },
+          groups: { ...ETA.groups, yahoo: { pending: 50, pace_per_minute: 4, finish_at: MON_1410 } }
+        }
+      })
+    )
+
+    await screen.findByTestId('job-providers')
+    expect(rowIds()).toEqual(['provider-microsoft', 'provider-yahoo', 'provider-gmail'])
+  })
+
+  it('has the four columns and nothing counted as checked', async () => {
+    renderPage(poll({ eta: ETA }))
+
+    const table = await screen.findByTestId('providers-table')
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'Provider',
+      'Still to check',
+      'Pace',
+      'Ends'
+    ])
+    expect(within(screen.getByTestId('job-providers')).queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it("says each provider's pace and end: a slow one in minutes, a fast one a minute, today without the date", async () => {
+    renderPage(poll({ eta: ETA }))
+
+    const microsoft = await screen.findByTestId('provider-microsoft')
+    expect(microsoft).toHaveTextContent('Microsoft')
+    expect(microsoft).toHaveTextContent('1,204')
+    expect(microsoft).toHaveTextContent('1 every 3 minutes')
+    expect(microsoft).toHaveTextContent('About Tue 15 Dec, 14:10')
+    const gmail = screen.getByTestId('provider-gmail')
+    expect(gmail).toHaveTextContent('2 a minute')
+    expect(gmail).toHaveTextContent('About today 14:10')
+  })
+
+  it.each([
+    [60, '1 every minute'],
+    [90, '1 every 90 seconds'],
+    [600, '1 every 10 minutes']
+  ])('words a slow pace of %s seconds between checks', async (seconds, words) => {
+    renderPage(poll({ eta: { ...ETA, seconds_between_checks: { microsoft: seconds } } }))
+
+    expect(await screen.findByTestId('provider-microsoft')).toHaveTextContent(words)
+  })
+
+  it('says one person in the singular, and names a single provider', async () => {
+    renderPage(poll({ eta: { ...ETA, pending_by_group: { microsoft: 1 } } }))
+
+    await screen.findByTestId('job-providers')
+    expect(rowIds()).toEqual(['provider-microsoft'])
+    expect(sentence()).toHaveTextContent('Waiting for Microsoft: 1 person, until about Tue 15 Dec, 14:10.')
+  })
+
+  it('leaves the time out when the server gives none for the provider', async () => {
+    renderPage(poll({ eta: { ...ETA, groups: undefined } }))
+
+    await screen.findByTestId('job-providers')
+    expect(sentence()).toHaveTextContent(/^Waiting for Microsoft: 1,204 people\.$/)
+  })
+
+  it('counts a group the console does not know together with the others', async () => {
+    renderPage(
+      poll({
+        eta: {
+          ...ETA,
+          pending_by_group: { gmail: 300, other: 10, proton: 5 },
+          pace_per_group: { gmail: 2, other: 1, proton: 1 },
+          seconds_between_checks: {},
+          groups: { gmail: { pending: 300, pace_per_minute: 2, finish_at: TODAY_1410 } }
+        }
+      })
+    )
+
+    await screen.findByTestId('job-providers')
+    expect(rowIds()).toEqual(['provider-gmail', 'provider-other'])
+    const other = screen.getByTestId('provider-other')
+    expect(other).toHaveTextContent('Other providers')
+    expect(other).toHaveTextContent('15')
+    expect(screen.queryByTestId('provider-proton')).not.toBeInTheDocument()
+  })
+
+  it('says the slow providers once: in the card, not in a line above it', async () => {
+    renderPage(poll({ eta: ETA }))
+
+    await screen.findByTestId('job-providers')
+    expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
+    expect(screen.queryByText(/is asked slowly/)).not.toBeInTheDocument()
+  })
+
+  it('sits under the summary', async () => {
+    renderPage(poll({ eta: ETA }))
+
+    const card = await screen.findByTestId('job-providers')
+    const summary = screen.getByTestId('job-summary')
+    expect(summary.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe('a provider an owner paused, in the card', () => {
+  const PAUSED = { ...ETA, paused_by_group: { yahoo: 800 } }
+
+  it('comes first, says who it waits for and is red', async () => {
+    renderPage(poll({ eta: PAUSED }))
+
+    await screen.findByTestId('job-providers')
+    expect(rowIds()).toEqual(['provider-yahoo', 'provider-microsoft', 'provider-gmail'])
+    expect(sentence()).toHaveTextContent('Yahoo is paused: 800 people wait until a workspace owner chooses Off.')
+    const yahoo = screen.getByTestId('provider-yahoo')
+    expect(yahoo).toHaveTextContent('Waits for an owner')
+    expect(within(yahoo).getByText('Paused').className).toContain('text-[#cf1322]')
+    expect(within(screen.getByTestId('provider-gmail')).queryByText('Paused')).not.toBeInTheDocument()
+  })
+
+  it('says Microsoft waits until an owner sets it back to Check', async () => {
+    renderPage(poll({ eta: { ...PAUSED, pending_by_group: { gmail: 300 }, paused_by_group: { microsoft: 1 } } }))
+
+    await screen.findByTestId('job-providers')
+    expect(sentence()).toHaveTextContent('Microsoft is paused: 1 person waits until a workspace owner sets it back to Check.')
+  })
+})
+
+describe('the card while the Microsoft checks are stopped', () => {
+  it('says Stopped for Microsoft, keeps the stop notice and still names the others', async () => {
+    renderPage(poll({ eta: ETA }, { microsoft_lane: stoppedLane() }))
+
+    await screen.findByTestId('notice-microsoft-stopped')
+    const microsoft = screen.getByTestId('provider-microsoft')
+    expect(within(microsoft).getByText('Stopped')).toBeInTheDocument()
+    expect(microsoft).not.toHaveTextContent('About')
+    expect(rowIds()).toEqual(['provider-microsoft', 'provider-gmail'])
+    expect(screen.getByTestId('provider-gmail')).toHaveTextContent('About today 14:10')
+  })
+
+  it('does not stop a Microsoft nobody waits at', async () => {
+    renderPage(poll({ eta: { ...ETA, pending_by_group: { gmail: 300 } } }, { microsoft_lane: stoppedLane() }))
+
+    await screen.findByTestId('job-providers')
+    expect(rowIds()).toEqual(['provider-gmail'])
+    expect(sentence()).toHaveTextContent('Waiting for Gmail: 300 people, until about today 14:10.')
+  })
+})
+
+describe('the card of a paused import', () => {
+  it('says how many people wait and that they wait until you resume', async () => {
+    renderPage(poll({ state: 'paused', waiting_reason: 'paused', eta: { ...ETA, pending_by_group: { microsoft: 1204 } } }))
+
+    await screen.findByTestId('job-providers')
+    expect(sentence()).toHaveTextContent('Paused: 1,204 people wait.')
+    expect(screen.getByTestId('provider-microsoft')).toHaveTextContent('Waits until you resume')
+  })
+
+  it('counts every provider in the sentence', async () => {
+    renderPage(poll({ state: 'paused', waiting_reason: 'paused', eta: ETA }))
+
+    await screen.findByTestId('job-providers')
+    expect(sentence()).toHaveTextContent('Paused: 1,504 people wait.')
+  })
+})
+
+describe('no card', () => {
+  /** The same page with people waiting does have the card: a card that never comes would pass every test below. */
+  async function controlHasCard() {
+    const view = renderPage(poll({ eta: ETA }))
+    await screen.findByTestId('job-providers')
+    view.unmount()
+    calls.getJob.mockReset()
+  }
+
+  it('when nobody waits for a check', async () => {
+    await controlHasCard()
+    const view = renderPage(poll({ eta: { ...ETA, pending_by_group: {} } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ eta: { ...ETA, pending_by_group: { microsoft: 0, gmail: 0 } } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+  })
+
+  it('when the job ended', async () => {
+    await controlHasCard()
+    renderPage({ job: finishedJob({ eta: ETA }), validator: poll().validator })
+
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+  })
+
+  it('when the server does not send pending_by_group', async () => {
+    await controlHasCard()
+    const { pending_by_group: _pending, ...without } = ETA
+    void _pending
+    const view = renderPage(poll({ eta: without }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+    view.unmount()
+
+    // Not even for people an owner paused: without the map the page does not know who else waits.
+    calls.getJob.mockReset()
+    renderPage(poll({ eta: { ...without, paused_by_group: { yahoo: 800 } } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+  })
+
+  it('when the server sends no eta at all', async () => {
+    await controlHasCard()
+    renderPage(poll({ eta: undefined }))
+
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+  })
+})
+
+describe('the card on a narrow screen', () => {
+  it('is a list, not a table, with the same words', async () => {
+    env.narrow = true
+    renderPage(poll({ eta: ETA }, { microsoft_lane: stoppedLane() }))
+
+    const list = await screen.findByTestId('providers-list')
+    expect(screen.queryByTestId('providers-table')).not.toBeInTheDocument()
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    const microsoft = within(list).getByTestId('provider-microsoft')
+    expect(microsoft).toHaveTextContent('1,204 still to check')
+    expect(microsoft).toHaveTextContent('Stopped · Waits for an owner')
+    expect(within(list).getByTestId('provider-gmail')).toHaveTextContent('2 a minute · About today 14:10')
+  })
+})

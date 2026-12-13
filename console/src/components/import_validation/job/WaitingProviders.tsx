@@ -1,0 +1,158 @@
+import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
+import type { EmailValidationJob } from '../../../services/api/emailValidation'
+import type { EmailValidationValidatorSummary } from '../../../services/api/emailValidationJob'
+import { useIsNarrow } from '../../../hooks/useIsNarrow'
+import { NO_DATA, formatCount } from '../../../lib/format'
+import { formatClock, formatDayAndClock, isSameDay } from '../time'
+import { useProviderName } from './labels'
+import { laneStopped } from './jobPage'
+import { waitingRows, type WaitingRow } from './waitingRows'
+
+type Waiting = Pick<EmailValidationJob, 'state' | 'eta'>
+
+const CARD = 'flex flex-col gap-3 rounded-md border border-solid border-[#e5e7eb] bg-white p-4'
+const HEAD = 'h-9 border-0 border-b border-solid border-[#e5e7eb] px-2 text-xs font-semibold leading-[18px] text-[#334155]'
+const CELL = 'h-11 border-0 border-b border-solid border-[#f0f0f0] px-2 text-sm leading-[22px]'
+
+/** The words of a provider's pace and end, and of the sentence above the table. */
+function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
+  const { t } = useLingui()
+  const nameOf = useProviderName()
+  const moment = (value: string) => {
+    const clock = formatClock(value, timezone)
+    return isSameDay(value, new Date(), timezone) ? t`today ${clock}` : formatDayAndClock(value, timezone)
+  }
+
+  const pace = (row: WaitingRow): string => {
+    if (row.held === 'paused') return t`Paused`
+    if (row.held === 'stopped') return t`Stopped`
+    const seconds = row.secondsBetween ?? 0
+    if (seconds > 0) {
+      const minutes = seconds / 60
+      return Number.isInteger(minutes)
+        ? t`${plural(minutes, { one: '1 every minute', other: '1 every # minutes' })}`
+        : t`1 every ${seconds} seconds`
+    }
+    if (row.perMinute === 0) return t`Not asked`
+    const each = row.perMinute
+    return each === undefined ? NO_DATA : t`${each} a minute`
+  }
+
+  const end = (row: WaitingRow): string => {
+    if (row.held) return t`Waits for an owner`
+    if (state === 'paused') return t`Waits until you resume`
+    if (!row.at) return NO_DATA
+    const at = moment(row.at)
+    return t`About ${at}`
+  }
+
+  const sentence = (rows: WaitingRow[]): string => {
+    const first = rows[0]
+    const name = nameOf(first.group)
+    // The count is written with its thousands separator, which a plural's # does not do.
+    const left = formatCount(first.people)
+    if (state === 'paused') {
+      const everyone = rows.reduce((sum, row) => sum + row.people, 0)
+      const all = formatCount(everyone)
+      return t`${plural(everyone, { one: `Paused: ${all} person waits.`, other: `Paused: ${all} people wait.` })}`
+    }
+    if (first.held === 'paused') {
+      return first.group === 'microsoft'
+        ? t`${plural(first.people, {
+            one: `${name} is paused: ${left} person waits until a workspace owner sets it back to Check.`,
+            other: `${name} is paused: ${left} people wait until a workspace owner sets it back to Check.`
+          })}`
+        : t`${plural(first.people, {
+            one: `${name} is paused: ${left} person waits until a workspace owner chooses Off.`,
+            other: `${name} is paused: ${left} people wait until a workspace owner chooses Off.`
+          })}`
+    }
+    if (first.held === 'stopped') {
+      return t`${plural(first.people, {
+        one: `The ${name} checks stopped themselves: ${left} person waits until a workspace owner starts them again.`,
+        other: `The ${name} checks stopped themselves: ${left} people wait until a workspace owner starts them again.`
+      })}`
+    }
+    if (!first.at) {
+      return t`${plural(first.people, { one: `Waiting for ${name}: ${left} person.`, other: `Waiting for ${name}: ${left} people.` })}`
+    }
+    const at = moment(first.at)
+    return t`${plural(first.people, {
+      one: `Waiting for ${name}: ${left} person, until about ${at}.`,
+      other: `Waiting for ${name}: ${left} people, until about ${at}.`
+    })}`
+  }
+
+  return { nameOf, pace, end, sentence }
+}
+
+interface WaitingProvidersProps {
+  job: Waiting
+  validator: Pick<EmailValidationValidatorSummary, 'microsoft_lane'> | undefined
+  timezone: string
+}
+
+/**
+ * Who of a running or paused job still has to be checked, by mail provider: how many, how fast and when it ends. Only
+ * what the server sends today is here, so there is no count of people already checked. No card when nobody waits, the
+ * job is over, or the server did not say.
+ */
+export function WaitingProviders({ job, validator, timezone }: WaitingProvidersProps) {
+  const { t } = useLingui()
+  const narrow = useIsNarrow()
+  const words = useWaitingWords(job.state, timezone)
+  if (job.state !== 'running' && job.state !== 'paused') return null
+  const rows = waitingRows(job, laneStopped(validator?.microsoft_lane))
+  if (rows.length === 0) return null
+
+  return (
+    <section aria-labelledby="providers-title" className={CARD} data-testid="job-providers">
+      <div className="flex flex-col gap-0.5">
+        <h2 id="providers-title" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">{t`By mail provider`}</h2>
+        <p className="!m-0 text-sm font-medium leading-[22px] text-[#1e1e1e]" data-testid="providers-sentence">
+          {words.sentence(rows)}
+        </p>
+      </div>
+      {narrow ? (
+        <ul className="!m-0 flex list-none flex-col p-0" data-testid="providers-list">
+          {rows.map((row) => {
+            const left = formatCount(row.people)
+            return (
+              <li key={row.group} className="flex flex-col gap-1 border-0 border-t border-solid border-[#f0f0f0] py-3" data-testid={`provider-${row.group}`}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium leading-[22px] text-[#1e1e1e]">{words.nameOf(row.group)}</span>
+                  <span className="text-xs leading-[18px] text-[#4b5563]">{t`${left} still to check`}</span>
+                </div>
+                <span className={`text-xs leading-[18px] ${row.held ? 'text-[#cf1322]' : 'text-[#5f6775]'}`}>
+                  {[words.pace(row), words.end(row)].filter((part) => part !== NO_DATA).join(' · ')}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <table className="w-full border-separate border-spacing-0 tabular-nums" data-testid="providers-table">
+          <thead>
+            <tr>
+              <th scope="col" className={`${HEAD} text-left`}>{t`Provider`}</th>
+              <th scope="col" className={`${HEAD} whitespace-nowrap text-right`}>{t`Still to check`}</th>
+              <th scope="col" className={`${HEAD} text-left`}>{t`Pace`}</th>
+              <th scope="col" className={`${HEAD} text-left`}>{t`Ends`}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.group} data-testid={`provider-${row.group}`}>
+                <th scope="row" className={`${CELL} whitespace-nowrap text-left font-medium text-[#1e1e1e]`}>{words.nameOf(row.group)}</th>
+                <td className={`${CELL} text-right font-medium text-[#1e1e1e]`}>{formatCount(row.people)}</td>
+                <td className={`${CELL} !text-xs ${row.held ? 'text-[#cf1322]' : 'text-[#4b5563]'}`}>{words.pace(row)}</td>
+                <td className={`${CELL} !text-xs font-medium text-[#1e1e1e]`}>{words.end(row)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}
