@@ -401,6 +401,28 @@ export interface EmailValidationMicrosoftMailServer {
 }
 
 /**
+ * One checker server of the email validation integration: what the API answers in
+ * `servers` (every server, the first one included) and what a save names in an entry of it.
+ * A field an entry leaves out keeps its stored value; an entry without an id adds a server.
+ */
+export interface EmailValidationServer {
+  /** The server there always was is 1; a save adds one without an id and the server gives it the next one. */
+  id?: number
+  /** At most 80 characters; missing shows as the host of the address. */
+  name?: string
+  endpoint_url?: string
+  access_client_id?: string
+  /** Only what was typed: never answered, and blank keeps the stored secret. */
+  access_client_secret?: string
+  /** This server's IPv4 address, asked about on the block lists; required for every server but the first. */
+  probe_ip?: string
+  /** This server's own switch; missing means on. */
+  enabled?: boolean | null
+  /** 1 to 16, and 1 to 4 while the list holds more than one; a new entry left out takes server 1's number. */
+  checks_per_minute?: number
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -411,8 +433,12 @@ export interface EmailValidationMicrosoftMailServer {
 export interface EmailValidationSettings {
   /** The only provider is "reacher", which is also what an empty value means. */
   provider?: 'reacher'
-  /** The probe's base URL, e.g. https://validator-api.brgdesk.com */
-  endpoint_url: string
+  /**
+   * The probe's base URL, e.g. https://validator-api.brgdesk.com. Server 1's address: a save that
+   * names server 1 in `servers` leaves it out here (the entry carries the change), so the field is
+   * optional; a save that names no server at all still sends it.
+   */
+  endpoint_url?: string
   /** Cloudflare Access service token id (not a secret). */
   access_client_id?: string
   /** Cloudflare Access service token secret. Send it only when it was typed. */
@@ -455,6 +481,15 @@ export interface EmailValidationSettings {
   groups?: Record<string, EmailValidationGroupSettings>
   /** Microsoft by its own mail server and the numbers of that way; missing means everything as before. */
   microsoft_mail_server?: EmailValidationMicrosoftMailServer
+  /**
+   * Every checker server, the first one included, as the API answers it: never a secret, and whether
+   * one is set is in Integration.credential_hints (`email_validation.servers.<id>.access_client_secret`,
+   * server 1 under today's key). A save sends only the changed entries and their changed fields; an
+   * older server answers none of this and the form keeps today's fields. Never stored.
+   */
+  servers?: EmailValidationServer[]
+  /** A save only: the ids of the servers to take out. Server 1 cannot be removed. Never stored. */
+  remove_servers?: number[]
 }
 
 /**
