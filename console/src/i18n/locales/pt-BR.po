@@ -1999,6 +1999,28 @@ msgstr "Resta {count} pessoa para importar."
 msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 msgstr "{0, plural, one {# pessoa já está no CRM.} other {# pessoas já estão no CRM.}}"
 
+#: src/components/import_validation/job/WaitingProviders.tsx:27
+msgid "Microsoft, at its mail server"
+msgstr "Microsoft, no servidor de e-mail"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:28
+msgid "Microsoft, through its web page"
+msgstr "Microsoft, pela página web"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:89
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks at the mail server, which stopped.} other {{left} of the Microsoft people wait for the checks at the mail server, which stopped.}}"
+msgstr "{0, plural, one {{left} das pessoas da Microsoft aguarda as verificações no servidor de e-mail, que pararam.} other {{left} das pessoas da Microsoft aguardam as verificações no servidor de e-mail, que pararam.}}"
+
+#. placeholder {0}: stopped.people
+#: src/components/import_validation/job/WaitingProviders.tsx:93
+msgid "{0, plural, one {{left} of the Microsoft people waits for the checks through the web page, which stopped.} other {{left} of the Microsoft people wait for the checks through the web page, which stopped.}}"
+msgstr "{0, plural, one {{left} das pessoas da Microsoft aguarda as verificações pela página web, que pararam.} other {{left} das pessoas da Microsoft aguardam as verificações pela página web, que pararam.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:99
+msgid "They go on about {at}."
+msgstr "Continuam por volta de {at}."
+
 #~ msgid "—"
 #~ msgstr ""
 

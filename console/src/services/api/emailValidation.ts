@@ -133,6 +133,18 @@ export interface EmailValidationJobCounts {
   approved?: number
 }
 
+/** One way Microsoft people are asked, as the server counts it for a job (`microsoft_lanes` of the estimate). */
+export interface EmailValidationEtaLane {
+  /** The job's people still to check this way. */
+  pending: number
+  /** Checks a minute; 0 when this way asks nobody. */
+  pace_per_minute: number
+  /** Only when this way is asked less than once a minute. */
+  seconds_between_checks?: number
+  /** Absent while this way is stopped or asks nobody. */
+  finish_at?: string
+}
+
 export interface EmailValidationJobEta {
   /** The addresses of earlier jobs that are probed first. */
   rows_ahead: number
@@ -155,6 +167,18 @@ export interface EmailValidationJobEta {
   paused_by_group?: Record<string, number>
   /** Each provider group's own part. */
   groups?: Record<string, { pending: number; pace_per_minute: number; finish_at?: string }>
+  /**
+   * Microsoft people still to check, by the way they are asked: `ms_mail` (Microsoft's mail server) and `web`
+   * (Microsoft's web page). Absent from an older server, while Microsoft is paused (its people are then in
+   * `paused_by_group`), when its method is off and when no Microsoft person is left. With both ways in use,
+   * `pace_per_group.microsoft` is the web way's only and the group's end is the later of the two.
+   */
+  microsoft_by_lane?: { ms_mail?: number; web?: number }
+  /**
+   * The same by way, with each way's own pace and end; the newest server only. It has a key for each way that has
+   * undecided people of the job, also when only one way is in use; absent in the same cases as `microsoft_by_lane`.
+   */
+  microsoft_lanes?: { ms_mail?: EmailValidationEtaLane; web?: EmailValidationEtaLane }
 }
 
 export interface EmailValidationJob {
