@@ -22,6 +22,12 @@ func (l *lateSendDecisionShadow) Enabled(workspaceID string) bool {
 	return false
 }
 
+func (l *lateSendDecisionShadow) PoolFailed(workspaceID string) {
+	if target := l.target.Load(); target != nil {
+		(*target).PoolFailed(workspaceID)
+	}
+}
+
 func (l *lateSendDecisionShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAsk) {
 	if target := l.target.Load(); target != nil {
 		(*target).PoolSenderAsked(workspaceID, ask)

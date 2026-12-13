@@ -146,6 +146,18 @@ func (mr *MockSendDecisionPoolShadowMockRecorder) Enabled(arg0 interface{}) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Enabled", reflect.TypeOf((*MockSendDecisionPoolShadow)(nil).Enabled), arg0)
 }
 
+// PoolFailed mocks base method.
+func (m *MockSendDecisionPoolShadow) PoolFailed(arg0 string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "PoolFailed", arg0)
+}
+
+// PoolFailed indicates an expected call of PoolFailed.
+func (mr *MockSendDecisionPoolShadowMockRecorder) PoolFailed(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PoolFailed", reflect.TypeOf((*MockSendDecisionPoolShadow)(nil).PoolFailed), arg0)
+}
+
 // PoolSenderAsked mocks base method.
 func (m *MockSendDecisionPoolShadow) PoolSenderAsked(arg0 string, arg1 domain.PoolSenderAsk) {
 	m.ctrl.T.Helper()

@@ -52,6 +52,7 @@ func (s *sendShadow) runStep(ctx context.Context, space *shadowSpace, workspaceI
 
 	groupsCtx, cancel := context.WithTimeout(ctx, shadowGroupsTimeout)
 	groups, err := s.store.WaitingGroups(groupsCtx, workspaceID)
+	tooSlow := groupsCtx.Err() != nil // before cancel, which sets it as well
 	cancel()
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -59,7 +60,7 @@ func (s *sendShadow) runStep(ctx context.Context, space *shadowSpace, workspaceI
 	case err != nil:
 		// The minute is skipped and counted: a database that answers slowly costs the comparison its minute, never the sending.
 		reason := "groups_read_failed"
-		if groupsCtx.Err() != nil {
+		if tooSlow {
 			reason = "groups_read_over_two_seconds"
 		}
 		space.record(hourOf(now), domain.SendMomentGroups, "-", reason, domain.SendDiffShadowFailed, "", nil, now)
@@ -218,6 +219,13 @@ type shadowAlerts struct {
 // and the same event with _back when it is over (a full hour without an unexplained difference; a full hour with questions).
 func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domain.SendDecisionBatch, now time.Time) {
 	hour := hourOf(now)
+	// The lines are written after the lock is given back: the sends of the lanes take it too, and must not wait for a log.
+	var say []func()
+	defer func() {
+		for _, line := range say {
+			line()
+		}
+	}()
 	space.mu.Lock()
 	defer space.mu.Unlock()
 	alerts := &space.alerts
@@ -232,7 +240,7 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 		kind := [3]string{strconv.Itoa(d.Moment), d.OldCode, d.NewCode}
 		seen, was := alerts.unexplained[kind]
 		if !was || d.Hour.Sub(seen) > time.Hour {
-			s.w.logger.WithFields(map[string]interface{}{
+			line := s.w.logger.WithFields(map[string]interface{}{
 				"event":            "send_decision_unexplained",
 				"workspace_id":     workspaceID,
 				"moment":           d.Moment,
@@ -240,7 +248,10 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 				"new_code":         d.NewCode,
 				"count":            d.Count,
 				"example_entry_id": d.ExampleEntryID,
-			}).Error("The send decision's new function and the sending disagree in a way nobody has explained; sendDecision.differences has the example")
+			})
+			say = append(say, func() {
+				line.Error("The send decision's new function and the sending disagree in a way nobody has explained; sendDecision.differences has the example")
+			})
 		}
 		if d.Hour.After(seen) {
 			alerts.unexplained[kind] = d.Hour
@@ -252,10 +263,11 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 	}
 	if alerts.unexplainedActive && !alerts.lastUnexplained.IsZero() && !hour.Before(alerts.lastUnexplained.Add(2*time.Hour)) {
 		alerts.unexplainedActive = false
-		s.w.logger.WithFields(map[string]interface{}{
+		line := s.w.logger.WithFields(map[string]interface{}{
 			"event":        "send_decision_unexplained_back",
 			"workspace_id": workspaceID,
-		}).Info("The send decision has had a full hour without an unexplained difference")
+		})
+		say = append(say, func() { line.Info("The send decision has had a full hour without an unexplained difference") })
 	}
 
 	for _, q := range batch.Questions {
@@ -285,19 +297,23 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 		switch {
 		case totals != nil && totals.sent > 0 && totals.asked == 0 && !alerts.silentActive:
 			alerts.silentActive = true
-			s.w.logger.WithFields(map[string]interface{}{
+			line := s.w.logger.WithFields(map[string]interface{}{
 				"event":        "send_decision_silent",
 				"workspace_id": workspaceID,
 				"hour":         h.Format(time.RFC3339),
 				"emails_sent":  totals.sent,
-			}).Error("The comparison of the send decision is on, emails were sent in a full hour and no question was asked about one that left: its zero differences prove nothing")
+			})
+			say = append(say, func() {
+				line.Error("The comparison of the send decision is on, emails were sent in a full hour and no question was asked about one that left: its zero differences prove nothing")
+			})
 		case alerts.silentActive && totals != nil && totals.asked > 0:
 			alerts.silentActive = false
-			s.w.logger.WithFields(map[string]interface{}{
+			line := s.w.logger.WithFields(map[string]interface{}{
 				"event":        "send_decision_silent_back",
 				"workspace_id": workspaceID,
 				"hour":         h.Format(time.RFC3339),
-			}).Info("The comparison of the send decision asks its questions again")
+			})
+			say = append(say, func() { line.Info("The comparison of the send decision asks its questions again") })
 		}
 	}
 	for h := range space.hours {

@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ func (s *sendShadow) sendOf(entry *domain.EmailQueueEntry) *shadowSend {
 // any place of the round (laneShadow.pass), so the email is asked as it was before it took its place: that is the
 // copy, and not a copy with its place given back. The test of the limit of 1 asks both ways.
 func (s *sendShadow) leaving(entry *domain.EmailQueueEntry) {
+	defer s.recoverIn("", domain.SendMomentShadow, "handle")
 	send := s.sendOf(entry)
 	if send == nil {
 		return
@@ -76,6 +78,7 @@ func (s *sendShadow) sentOK(workspaceID string) {
 // and the answer for the same email must hold it. What only the last look knows is counted under its own name, and a reason that
 // no row of the table knows is unexplained, with its words.
 func (s *sendShadow) putBack(entry *domain.EmailQueueEntry, reason string) {
+	defer s.recoverIn("", domain.SendMomentShadow, "handle")
 	send := s.sendOf(entry)
 	if send == nil {
 		return
@@ -114,6 +117,7 @@ func (s *sendShadow) putBack(entry *domain.EmailQueueEntry, reason string) {
 // lastLook counts what only the last look knows, for an email that is not put back with a reason of the table: the mark of the
 // unchecked share that was turned off because a check or a delivery came in since. The email then goes on.
 func (s *sendShadow) lastLook(entry *domain.EmailQueueEntry, kind string) {
+	defer s.recoverIn("", domain.SendMomentShadow, "handle")
 	send := s.sendOf(entry)
 	if send == nil {
 		return
@@ -130,7 +134,13 @@ func (s *sendShadow) lastLookOf(send *shadowSend, entry *domain.EmailQueueEntry,
 	q := shadowQuestion(lane.integration, entry)
 	waits := s.decide(facts, q)
 	lane.r.space.askedOnce(hour, domain.SendMomentPutBack)
-	lane.r.space.record(hour, domain.SendMomentPutBack, "last_look:"+kind, newCodeOf(waits), domain.SendDiffLastLookOnly, entry.ID, factsJSON(facts, q, waits, nil), now)
+	// The lane took this email to send it, so the function must say "may go" like for one that leaves: what only the last look knows
+	// is the difference, and a reason of the function's own is a fault that this name must not cover.
+	name := domain.SendDiffLastLookOnly
+	if len(waits) > 0 && !(send.probe && onlyCode(waits, domain.SendCodeProviderErrors)) {
+		name = domain.SendDiffUnexplained
+	}
+	lane.r.space.record(hour, domain.SendMomentPutBack, "last_look:"+kind, newCodeOf(waits), name, entry.ID, factsJSON(facts, q, waits, nil), now)
 }
 
 // classifyPutBack says whether the function's answer disagrees with the old reason, and under which name. The known differences are
@@ -142,7 +152,7 @@ func (s *sendShadow) classifyPutBack(lane *laneShadow, facts domain.SendFacts, q
 	}
 	// A limit of 0 that is really a failed read of the sends already made: the old reasons say the day is spent, the function says
 	// it cannot know.
-	if old == domain.SendCodeDomainDaySpent && answerHas(waits, domain.SendCodeUnknown) {
+	if old == domain.SendCodeDomainDaySpent && answerHas(waits, domain.SendCodeUnknown) && limitNotRead(facts, q) {
 		return domain.SendDiffNotRead, true
 	}
 	switch old {
@@ -154,8 +164,8 @@ func (s *sendShadow) classifyPutBack(lane *laneShadow, facts domain.SendFacts, q
 		}
 	case domain.SendCodeDomainDaySpent:
 		// The round looks two seconds ahead for a place and the last look does not: the limit has no place now and has one inside
-		// the window.
-		if known, ok := facts.Domains.Value[q.SenderDomain]; facts.Domains.OK && ok && known.Day.OK && known.Day.Value.FreeInWindow {
+		// the window, and nothing else is in the way.
+		if known, ok := facts.Domains.Value[q.SenderDomain]; facts.Domains.OK && ok && len(waits) == 0 && known.Day.OK && known.Day.Value.FreeInWindow {
 			return domain.SendDiffTwoSeconds, true
 		}
 	}
@@ -175,13 +185,16 @@ func askedOf(integration *domain.Integration, entry *domain.EmailQueueEntry) ask
 		group: domain.DestinationGroupOf(entry.ContactEmail), unchecked: entry.UncheckedFirst}
 }
 
-func onlyCode(waits []domain.Wait, code domain.SendCode) bool {
+func onlyCode(waits []domain.Wait, code domain.SendCode) bool { return onlyCodes(waits, code) }
+
+// onlyCodes says the answer has the first code, and no code but these.
+func onlyCodes(waits []domain.Wait, codes ...domain.SendCode) bool {
 	for _, wait := range waits {
-		if wait.Code != code {
+		if !slices.Contains(codes, wait.Code) {
 			return false
 		}
 	}
-	return len(waits) > 0
+	return answerHas(waits, codes[0])
 }
 
 // joinCodes is an answer as one word: its codes in order, joined by "+".
@@ -202,13 +215,15 @@ func newCodeOf(waits []domain.Wait) string {
 	return joinCodes(waits)
 }
 
-// scrubbed is a reason's words with every address left out of it: the words may carry one (a database's own error), and the
-// table keeps no address.
+// scrubbed is the beginning of a reason's words, up to the first sign that is no plain word: a database's own error can carry an
+// address or a name after it, and the table keeps neither.
 func scrubbed(reason string) string {
-	const limit = 160
-	words := redactEmailAddresses(reason)
-	if len(words) > limit {
-		words = words[:limit]
+	const limit = 100
+	for i, r := range reason {
+		plain := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == ' ' || r == ',' || r == '\'' || r == '-'
+		if (!plain && !(r == ':' && strings.HasPrefix(reason, "claim released") && i == len("claim released"))) || i >= limit {
+			return strings.TrimSpace(reason[:i])
+		}
 	}
-	return words
+	return reason
 }

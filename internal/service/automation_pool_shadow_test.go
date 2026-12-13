@@ -17,6 +17,8 @@ import (
 
 // recordingPoolShadow is the comparison of the send decision as the flow's pool sees it.
 type recordingPoolShadow struct {
+	failed  int
+	panics  bool
 	mu      sync.Mutex
 	on      bool
 	enabled int
@@ -33,7 +35,16 @@ func (r *recordingPoolShadow) Enabled(string) bool {
 func (r *recordingPoolShadow) PoolSenderAsked(_ string, ask domain.PoolSenderAsk) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.panics {
+		panic("made by the test")
+	}
 	r.asks = append(r.asks, ask)
+}
+
+func (r *recordingPoolShadow) PoolFailed(string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failed++
 }
 
 func (r *recordingPoolShadow) byDomain() map[string]domain.PoolSenderAsk {
@@ -78,6 +89,13 @@ func TestEmailNodeExecutor_TellsTheComparisonWhatThePoolFound(t *testing.T) {
 			assert.Equal(t, []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}, ask.Checked)
 			assert.True(t, ask.RecordsRead && ask.CountsRead)
 		}
+	})
+
+	t.Run("a panic in the comparison is counted, and the pick is what it was", func(t *testing.T) {
+		shadow := &recordingPoolShadow{on: true, panics: true}
+		h, _ := run(t, shadow, []domain.SenderDomain{{Domain: "live.example", DailyCap: 480, State: domain.SenderDomainStateActive}}, nil)
+		assert.Len(t, h.entries, 3)
+		assert.Positive(t, shadow.failed)
 	})
 
 	t.Run("a free sender is told free", func(t *testing.T) {

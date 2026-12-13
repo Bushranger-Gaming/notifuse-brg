@@ -1233,7 +1233,7 @@ func (w *EmailQueueWorker) processLaneCompared(workspace *domain.Workspace, inte
 	// group is full there is nothing to fetch.
 	fullGroups, allFull := w.destThrottle.Blocked(throttleKey, policy, roundEnd)
 	if allFull {
-		lane.leftOut(fullGroups, nil, nil, nil, nil, nil)
+		lane.everyGroupFull(fullGroups)
 		return
 	}
 	// The sender domains that have spent their day are left out of the fetch the same

@@ -16,7 +16,7 @@ SendDecisionDifferencesResponse:
     totals_by_name:
       type: object
       description: |
-        Differences over all the hours, by name: `two_seconds`, `pool_read_failed`, `pool_count_older`, `not_read`, `last_look_only`, `began_meanwhile` (the known ones),
+        Differences over all the hours, by name: `two_seconds`, `pool_read_failed`, `pool_count_older`, `not_compared`, `not_read`, `last_look_only`, `began_meanwhile` (the known ones),
         `unexplained`, and `shadow_failed` (the comparison itself failing: a panic, a read of the groups over two seconds, a write that failed). The fifth number is not here.
       additionalProperties:
         type: integer

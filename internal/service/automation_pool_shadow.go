@@ -25,6 +25,11 @@ func (e *EmailNodeExecutor) poolShadow(workspaceID string, emailProvider *domain
 	if shadow == nil || !reads.asked || !shadow.Enabled(workspaceID) {
 		return
 	}
+	defer func() {
+		if recover() != nil {
+			shadow.PoolFailed(workspaceID) // the pick goes on as if nobody had asked
+		}
+	}()
 	for i := range pool.Senders {
 		senderID := pool.Senders[i].SenderID
 		route, err := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")

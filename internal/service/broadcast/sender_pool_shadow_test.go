@@ -13,6 +13,7 @@ import (
 
 // recordingShadow is the comparison of the send decision as the broadcast's pool sees it: whether it is on, and what it was told.
 type recordingShadow struct {
+	failed  int
 	mu      sync.Mutex
 	on      bool
 	enabled int
@@ -30,6 +31,12 @@ func (r *recordingShadow) PoolSenderAsked(_ string, ask domain.PoolSenderAsk) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.asks = append(r.asks, ask)
+}
+
+func (r *recordingShadow) PoolFailed(string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failed++
 }
 
 func (r *recordingShadow) byDomain() map[string]domain.PoolSenderAsk {

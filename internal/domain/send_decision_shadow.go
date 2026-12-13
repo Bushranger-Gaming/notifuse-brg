@@ -52,6 +52,9 @@ const (
 	// SendDiffShadowFailed counts a question the comparison could not ask or a minute it could not do (a panic, a read that took
 	// over two seconds): it is the comparison failing, never a difference of the two answers.
 	SendDiffShadowFailed = "shadow_failed"
+	// SendDiffNotCompared counts the groups of waiting emails the minute could not compare, by why: it is no difference, but a comparison
+	// that skips most of its groups must say so.
+	SendDiffNotCompared = "not_compared"
 	// SendDiffOneClock names the fifth number's rows.
 	SendDiffOneClock = "one_clock"
 )
@@ -123,6 +126,8 @@ type SendDecisionPoolShadow interface {
 	Enabled(workspaceID string) bool
 	// PoolSenderAsked says what the pool answered for one sender it asked about.
 	PoolSenderAsked(workspaceID string, ask PoolSenderAsk)
+	// PoolFailed counts a panic in what a pool does for the comparison (the pools recover it and go on with their pick).
+	PoolFailed(workspaceID string)
 }
 
 // The pools the second kind of question comes from.

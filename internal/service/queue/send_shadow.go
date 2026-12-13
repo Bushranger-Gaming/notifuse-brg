@@ -37,6 +37,8 @@ var (
 type shadowHooks struct {
 	drop          domain.SendCode
 	panicInDecide bool
+	// add is a reason the function invents: one that is too strict.
+	add domain.SendCode
 	askAfterPlace bool
 	// loseHandles makes the lanes forget their emails: a comparison that has silently stopped.
 	loseHandles bool
@@ -200,6 +202,7 @@ func (sp *shadowSpace) askedOnce(hour time.Time, moment int) {
 func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads roundReads) *roundShadow {
 	s := w.shadow
 	defer s.timed()()
+	defer s.recoverIn(workspace.ID, domain.SendMomentShadow, "begin round")
 	on := workspace.Settings.EffectiveSendingRules().DecisionShadowOn()
 	s.mu.Lock()
 	if s.store == nil || !on {
@@ -233,6 +236,9 @@ func (s *sendShadow) decide(facts domain.SendFacts, q domain.SendQuestion) []dom
 		panic("the function was made to panic by a test")
 	}
 	waits := domain.DecideSend(facts, q)
+	if hooks != nil && hooks.add != "" {
+		waits = append(waits[:len(waits):len(waits)], domain.Wait{Code: hooks.add})
+	}
 	if hooks != nil && hooks.drop != "" {
 		kept := waits[:0:0]
 		for _, wait := range waits {

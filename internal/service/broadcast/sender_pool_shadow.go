@@ -16,6 +16,11 @@ func (s *queueMessageSender) poolShadow(workspaceID string, pool *domain.SenderP
 	if shadow == nil || s.senderDomainRepo == nil || !shadow.Enabled(workspaceID) {
 		return
 	}
+	defer func() {
+		if recover() != nil {
+			shadow.PoolFailed(workspaceID) // the pick goes on as if nobody had asked
+		}
+	}()
 	readFailed := held == nil
 	for _, entry := range pool.Senders {
 		route, err := router.ResolveSenderRoute(provider, integrationID, entry.SenderID, "")

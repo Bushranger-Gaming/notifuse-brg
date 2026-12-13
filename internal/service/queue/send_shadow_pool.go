@@ -22,6 +22,11 @@ func (s *sendShadow) Enabled(workspaceID string) bool {
 	return space.round != nil
 }
 
+// PoolFailed counts a panic in a pool's own part of the comparison.
+func (s *sendShadow) PoolFailed(workspaceID string) {
+	s.failed(workspaceID, domain.SendMomentPool, "pool")
+}
+
 // PoolSenderAsked is one sender a pool asked about.
 func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAsk) {
 	space := s.spaceOf(workspaceID)
@@ -64,8 +69,10 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	if !ask.Free {
 		oldWord = string(ask.OldCode)
 	}
-	spent, counted := poolFacts.sentInDay(ask.SenderDomain)
-	name, differs := classifyPool(ask, facts, q, waits, counted && ask.CountKnown && spent != ask.Counted)
+	// The pool's count and the limit's stand on two sides of the limit: only then can the pool's older count be why they differ.
+	day, counted := poolFacts.oneClockOf(domain.NormalizeSenderDomain(ask.SenderDomain))
+	otherSide := counted && ask.CountKnown && (day.in24h >= day.limit) != (ask.Counted >= day.limit)
+	name, differs := classifyPool(ask, facts, q, waits, otherSide)
 	if !differs {
 		return
 	}
@@ -91,20 +98,21 @@ func poolChecked(waits []domain.Wait, checked []domain.SendCode) []domain.Wait {
 	return kept
 }
 
-// classifyPool says whether the pool's answer and the function's differ, and under which name. otherCount says the pool answered from
-// another count of the day than the limit's: it keeps its count for half a minute.
+// classifyPool says whether the pool's answer and the function's differ, and under which name. otherCount says the pool's
+// count of the day, which it keeps for half a minute, and the limit's own stand on two sides of the limit.
 func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.SendQuestion, waits []domain.Wait, otherCount bool) (string, bool) {
 	switch {
 	case ask.Free && len(waits) == 0:
 		return "", false
 	case !ask.Free && answerHas(waits, ask.OldCode):
 		return "", false
-	case ask.Free && answerHas(waits, domain.SendCodeUnknown) && (!ask.RecordsRead || !ask.CountsRead):
+	case ask.Free && (!ask.RecordsRead && onlyCodes(waits, domain.SendCodeUnknown, domain.SendCodeDomainDaySpent) ||
+		!ask.CountsRead && onlyCodes(waits, domain.SendCodeUnknown)):
 		// The pool went on when its read failed; the function says the sender waits.
 		return domain.SendDiffPoolReadFailed, true
 	case !ask.Free && ask.OldCode == domain.SendCodeDomainDaySpent:
 		// The pool's count and the throttle's place two seconds apart.
-		if known, ok := facts.Domains.Value[q.SenderDomain]; facts.Domains.OK && ok && known.Day.OK && known.Day.Value.FreeInWindow {
+		if known, ok := facts.Domains.Value[q.SenderDomain]; facts.Domains.OK && ok && len(waits) == 0 && known.Day.OK && known.Day.Value.FreeInWindow {
 			return domain.SendDiffTwoSeconds, true
 		}
 		// Not free by its own count, and nothing else against it: only an older count explains that.

@@ -102,16 +102,20 @@ func (s *sendShadow) compareGroups(space *shadowSpace, workspaceID string, group
 		// A row with no From address has no sender domain in the queue's column: the fetch cannot see it either, and the lane's
 		// own check settles it row by row (entrySenderDomain reads the sender's address).
 		if g.SenderDomain == "" {
+			s.notCompared(space, hour, "no_sender_domain", g, now)
 			continue
 		}
 		space.mu.Lock()
 		rec := space.lanes[g.IntegrationID]
 		space.mu.Unlock()
 		if rec == nil || rec.facts == nil || now.Sub(rec.at) > groupRecordFreshness {
+			s.notCompared(space, hour, "no_fresh_round_of_its_integration", g, now)
 			continue
 		}
 		hits, ok := rec.hitsFor(g)
 		if !ok {
+			// Its rows wait behind others: the fetch neither left it out nor got as far as it.
+			s.notCompared(space, hour, "behind_others", g, now)
 			continue
 		}
 		rec.facts.ask([]askedLane{{integrationID: g.IntegrationID, senderDomain: g.SenderDomain, group: g.Group, unchecked: g.UncheckedFirst}})
@@ -121,7 +125,7 @@ func (s *sendShadow) compareGroups(space *shadowSpace, workspaceID string, group
 		waits := s.decide(facts, q)
 		space.askedOnce(hour, domain.SendMomentGroups)
 
-		name, differs := classifyGroup(hits, waits)
+		name, differs := classifyGroup(hits, waits, rec.allOut != "" || rec.partial, limitNotRead(facts, q))
 		if !differs {
 			continue
 		}
@@ -134,18 +138,57 @@ func (s *sendShadow) compareGroups(space *shadowSpace, workspaceID string, group
 	}
 }
 
+// notCompared counts a group the minute could not compare, and why.
+func (s *sendShadow) notCompared(space *shadowSpace, hour time.Time, why string, g domain.WaitingGroup, now time.Time) {
+	space.record(hour, domain.SendMomentGroups, why, "-", domain.SendDiffNotCompared, g.ExampleEntryID, nil, now)
+}
+
+// alwaysSaid are the codes whose old rule the lane writes down whenever it holds, whatever else holds the group: with none of those
+// rules the function has no business naming them. The limits of the integration and the shares are not among them: the fetch
+// does not work those out for a group it already leaves out for another reason.
+var alwaysSaid = map[domain.SendCode][]string{
+	domain.SendCodeDomainHeld:      {ruleDomainHeld},
+	domain.SendCodeWarmupNotJudged: {ruleDomainUnjudged},
+	domain.SendCodeNightPause:      {ruleNightCampaign, ruleNightDomain, ruleNightWorkspace},
+	domain.SendCodeMarketingPaused: {ruleNightCampaign, ruleNightDomain, ruleNightWorkspace},
+	domain.SendCodeDomainDaySpent:  {ruleDomainSpent},
+	domain.SendCodeDomainRoomFull:  {ruleDomainSpent},
+}
+
+// limitNotRead says that a read behind the limits of the question's sender domain failed, by the facts themselves: an answer that only
+// says "unknown" may be about something else.
+func limitNotRead(facts domain.SendFacts, q domain.SendQuestion) bool {
+	if !facts.Domains.OK {
+		return true
+	}
+	known, ok := facts.Domains.Value[q.SenderDomain]
+	if !ok || !known.Day.OK || !known.Window.OK || (q.UncheckedFirst && !known.Unchecked.OK) {
+		return true
+	}
+	lane, ok := facts.Lanes[domain.LaneKey{Integration: q.Integration, Domain: q.SenderDomain, Group: q.Group}]
+	return q.Scope != domain.ScopeSender && ok && !lane.Share.OK
+}
+
 // classifyGroup compares the rules that left the group out with the group's reasons: each rule must have one of its codes in the
-// answer, and a group the fetch did not leave out must have no reason. The sends the fetch cannot know of (a place that is
-// taken, an "others ahead") are not compared.
-func classifyGroup(hits []string, waits []domain.Wait) (string, bool) {
+// answer, no code may stand there whose rule the lane would have written down and did not (alwaysSaid), and a group the fetch did
+// not leave out must have no reason. The sends the fetch cannot know of (a place that is taken, an "others ahead") are not
+// compared. partial says the lane did not write down all its rules (it did not run, or stopped at the first).
+func classifyGroup(hits []string, waits []domain.Wait, partial, notReadable bool) (string, bool) {
 	if len(hits) == 0 {
 		if len(waits) == 0 {
 			return "", false
 		}
 		return domain.SendDiffUnexplained, true
 	}
+	if !partial {
+		for _, wait := range waits {
+			if rules := alwaysSaid[wait.Code]; rules != nil && !containsAny(hits, rules) {
+				return domain.SendDiffUnexplained, true
+			}
+		}
+	}
 	unmet := false
-	notRead := false
+	notRead := notReadable && answerHas(waits, domain.SendCodeUnknown)
 	for _, rule := range hits {
 		met := false
 		for _, code := range ruleCodes[rule] {
@@ -158,9 +201,8 @@ func classifyGroup(hits []string, waits []domain.Wait) (string, bool) {
 			continue
 		}
 		unmet = true
-		if limitRules[rule] && answerHas(waits, domain.SendCodeUnknown) {
-			notRead = true
-		}
+		// A failed read explains a missing limit, and nothing else that is missing.
+		notRead = notRead && limitRules[rule]
 	}
 	switch {
 	case !unmet:
@@ -169,4 +211,13 @@ func classifyGroup(hits []string, waits []domain.Wait) (string, bool) {
 		return domain.SendDiffNotRead, true
 	}
 	return domain.SendDiffUnexplained, true
+}
+
+func containsAny(list, any []string) bool {
+	for _, one := range any {
+		if containsString(list, one) {
+			return true
+		}
+	}
+	return false
 }

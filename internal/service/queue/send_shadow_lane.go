@@ -72,12 +72,6 @@ func (f *shadowFacts) oneClockOf(name string) (oneClockCount, bool) {
 	return f.builder.oneClockOf(name)
 }
 
-// sentInDay is how many emails the domain's daily limit counts in the copy, and whether it counts any day for it.
-func (f *shadowFacts) sentInDay(name string) (int, bool) {
-	count, ok := f.oneClockOf(domain.NormalizeSenderDomain(name))
-	return count.in24h, ok
-}
-
 // at is the facts as they were read, with the clock of another moment: what the function says at the moment of a last look
 // when the pause or the day it asks about changed since the round's reads. The warming domains whose day is not judged yet
 // are counted again for that moment, as the last look counts them.
@@ -218,7 +212,9 @@ type laneRecord struct {
 	allOut string
 	// notAsked says the lane did not get as far as a fetch (its next token was not due): nothing is known of its groups.
 	notAsked bool
-	groups   map[domain.DestinationGroup]bool
+	// partial says the lane wrote down the rules it stopped at and no others: a reason more in the function's answer proves nothing.
+	partial bool
+	groups  map[domain.DestinationGroup]bool
 	// domains are the sender domains left out, each by the rules that name it.
 	domains map[string]map[string]bool
 	pairs   map[domain.FullClassPair]string
@@ -277,6 +273,15 @@ func (l *laneShadow) leftOut(groups []domain.DestinationGroup, spent, held, unju
 	if night != nil && !night.filter.Empty() {
 		l.rec.night = night.filter
 	}
+}
+
+// everyGroupFull is leftOut for a lane that stopped because no group has a place: it never worked out what else holds its emails.
+func (l *laneShadow) everyGroupFull(groups []domain.DestinationGroup) {
+	if l == nil {
+		return
+	}
+	l.rec.partial = true
+	l.leftOut(groups, nil, nil, nil, nil, nil)
 }
 
 func (l *laneShadow) leaveDomain(name, rule string) {
@@ -353,8 +358,14 @@ func (l *laneShadow) publish() {
 		l.rec.facts = l.r.startFacts()
 	}
 	l.r.space.mu.Lock()
+	defer l.r.space.mu.Unlock()
+	// A round whose next token was not due says nothing of the groups. An integration that sends one email a minute has one round in
+	// sixty that does: that one stays until the next, or the groups of a slow sender would never be compared (it gets old by itself,
+	// groupRecordFreshness).
+	if before := l.r.space.lanes[l.integration.ID]; l.rec.notAsked && before != nil {
+		return
+	}
 	l.r.space.lanes[l.integration.ID] = l.rec
-	l.r.space.mu.Unlock()
 }
 
 // shadowSend is a send of the lane being compared, found by the queue id.
@@ -369,6 +380,7 @@ func (l *laneShadow) attach(entry *domain.EmailQueueEntry, probe bool) {
 	if l == nil || l.facts == nil {
 		return
 	}
+	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentLeaves, "attach")
 	if hooks := l.r.s.hooks.Load(); hooks != nil && hooks.loseHandles {
 		return
 	}
@@ -379,5 +391,6 @@ func (l *laneShadow) detach(entry *domain.EmailQueueEntry) {
 	if l == nil {
 		return
 	}
+	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentLeaves, "detach")
 	l.r.s.sends.Delete(entry.ID)
 }

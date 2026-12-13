@@ -99,6 +99,7 @@ Three moments, all with the facts the worker's own round has just read. The comp
 - `pool_count_older`: a flow's pool keeps its count of the day for half a minute, so near the limit it is a few emails behind;
 - `not_read`: a limit of 0 that is really a failed read (#159);
 - `last_look_only`: unsubscribed, on the block list, a check or delivery that came in since, the one test email after a pause for provider errors: only the last look knows these, and it stays;
+- `not_compared`: no difference, but groups of waiting emails the minute could not compare, by why (no sender domain, no fresh round of their integration, behind others);
 - `began_meanwhile`: a pause or a new day that began between the round's reads and the send.
 Everything else is **unexplained** and is an error in the new function until shown otherwise. "Others are ahead" is not compared: it is an estimate for a screen, not a rule.
 

@@ -143,7 +143,10 @@ func TestShadowClassify_Groups(t *testing.T) {
 		{"fetched and the function says wait", nil, wait(domain.SendCodeDomainDaySpent), domain.SendDiffUnexplained},
 		{"left out by the domain's spent day, which is the day", []string{ruleDomainSpent}, wait(domain.SendCodeDomainDaySpent), ""},
 		{"left out by the domain's pace window, which is its room", []string{ruleDomainSpent}, wait(domain.SendCodeDomainRoomFull), ""},
-		{"left out by a group, the function says the room", []string{ruleGroupFull}, wait(domain.SendCodeProviderRoomFull, domain.SendCodeDomainHeld), ""},
+		{"left out by a group, the function says the room", []string{ruleGroupFull}, wait(domain.SendCodeProviderRoomFull, domain.SendCodeProviderShareFull), ""},
+		{"a reason more that the lane would have written down", []string{ruleGroupFull}, wait(domain.SendCodeProviderRoomFull, domain.SendCodeDomainHeld), domain.SendDiffUnexplained},
+		{"a night pause the lane did not see", []string{ruleDomainSpent}, wait(domain.SendCodeNightPause, domain.SendCodeDomainDaySpent), domain.SendDiffUnexplained},
+		{"a failed read does not excuse a missing hold beside it", []string{ruleDomainHeld, ruleDomainSpent}, wait(domain.SendCodeUnknown), domain.SendDiffUnexplained},
 		{"left out by a hold, the function does not know it", []string{ruleDomainHeld}, wait(domain.SendCodeDomainDaySpent), domain.SendDiffUnexplained},
 		{"left out by two rules, one of them missing", []string{ruleDomainHeld, rulePairShare}, wait(domain.SendCodeDomainHeld), domain.SendDiffUnexplained},
 		{"left out by two rules, both there", []string{ruleDomainHeld, rulePairShare}, wait(domain.SendCodeDomainHeld, domain.SendCodeProviderShareFull), ""},
@@ -158,11 +161,59 @@ func TestShadowClassify_Groups(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			name, differs := classifyGroup(c.hits, c.waits)
+			name, differs := classifyGroup(c.hits, c.waits, containsAny([]string{ruleReadFailed, ruleIntegrationOff, ruleBreaker}, c.hits), true)
 			assert.Equal(t, c.want != "", differs)
 			assert.Equal(t, c.want, name)
 		})
 	}
+}
+
+// "Unknown" about something else does not make a missing limit a failed read, and a lane that stopped at its first rule is not held to the
+// others.
+func TestShadowClassify_Groups_WhatIsNoExcuse(t *testing.T) {
+	unknown := []domain.Wait{{Code: domain.SendCodeUnknown}}
+	name, _ := classifyGroup([]string{ruleDomainSpent}, unknown, false, false)
+	assert.Equal(t, domain.SendDiffUnexplained, name)
+	held := []domain.Wait{{Code: domain.SendCodeDomainHeld}, {Code: domain.SendCodeProviderRoomFull}}
+	_, differs := classifyGroup([]string{ruleGroupFull}, held, true, false)
+	assert.False(t, differs)
+}
+
+// A sender that sends one email a minute has nothing due in most of its rounds. Those say nothing of the groups, and leave the last
+// answer where it is; the groups of the integration are compared, and one with no answer at all is counted as not compared.
+func TestShadowGroups_TheIdleRoundsOfASlowSenderKeepItsAnswer(t *testing.T) {
+	world := newTableWorld(t)
+	worker, reads := world.reads()
+	store := newMemoryStore()
+	worker.SetSendDecisionStore(store)
+	world.workspace.Settings.SendingRules.DecisionShadow = domain.DecisionShadowOn
+	group := domain.WaitingGroup{IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Group: domain.DestinationGroupOther,
+		SourceType: domain.EmailQueueSourceBroadcast, SourceID: "friday", Count: 3, ExampleEntryID: "e-1"}
+	idle := func() {
+		lane := worker.shadowBeginRound(world.workspace, reads).lane(world.integration)
+		lane.notFetched()
+		lane.publish()
+	}
+	compare := func() {
+		space := worker.shadow.spaceOf(tableWorkspace)
+		worker.shadow.compareGroups(space, tableWorkspace, []domain.WaitingGroup{group}, worker.clock())
+		worker.ShadowFlushNow(tableWorkspace)
+	}
+
+	idle()
+	compare()
+	assert.Zero(t, store.askedAt(domain.SendMomentGroups))
+	require.Len(t, store.rows(), 1)
+	assert.Equal(t, domain.SendDiffNotCompared, store.rows()[0].Name)
+
+	lane := worker.shadowBeginRound(world.workspace, reads).lane(world.integration)
+	lane.leftOut(nil, []string{"plain.example.com"}, nil, nil, nil, nil)
+	lane.publish()
+	for i := 0; i < 50; i++ {
+		idle()
+	}
+	compare()
+	assert.Equal(t, int64(1), store.askedAt(domain.SendMomentGroups), "the answer of the one round that fetched is still there")
 }
 
 func TestShadowGroups_WhatTheFetchLeftOut(t *testing.T) {
@@ -365,5 +416,60 @@ func TestShadowCodes_EveryReasonTheWorkerWritesHasARow(t *testing.T) {
 		for _, code := range codes {
 			assert.Contains(t, domain.SendCodes, code, rule)
 		}
+	}
+}
+
+// A function that is too strict invents a reason. Every email that leaves shows it, and no known name covers it: not the two seconds,
+// not what only the last look knows.
+func TestShadowClassify_AnInventedReasonIsUnexplained(t *testing.T) {
+	names := func(reason string, seconds bool, add domain.SendCode) []string {
+		world := newTableWorld(t)
+		if seconds { // the day of 100 is spent, and its oldest send leaves the day inside the round's two seconds
+			world.sent("plain.example.com", domain.DestinationGroupOther, 99, false, time.Hour)
+			world.sent("plain.example.com", domain.DestinationGroupOther, 1, false, 24*time.Hour-time.Second)
+		}
+		worker, reads := world.reads()
+		store := newMemoryStore()
+		worker.SetSendDecisionStore(store)
+		worker.shadow.hooks.Store(&shadowHooks{add: add})
+		world.workspace.Settings.SendingRules.DecisionShadow = domain.DecisionShadowOn
+		entry := capsRow("who@example.net", "plain.example.com")
+		entry.IntegrationID = tableIntegration
+		lane := worker.shadowBeginRound(world.workspace, reads).lane(world.integration)
+		lane.pass([]*domain.EmailQueueEntry{entry})
+		lane.attach(entry, false)
+		if reason == "" {
+			worker.shadow.leaving(entry)
+		} else {
+			worker.shadow.putBack(entry, reason)
+		}
+		lane.detach(entry)
+		worker.ShadowFlushNow(tableWorkspace)
+		var out []string
+		for _, row := range store.rows() {
+			out = append(out, row.Name)
+		}
+		return out
+	}
+	const unsubscribed, daySpent = "claim released: the person unsubscribed after this email was queued",
+		"claim released: the sender domain cannot send now: sender domain's day cap spent: 100 sent of 100 today"
+
+	assert.Empty(t, names("", false, ""))
+	assert.Equal(t, []string{domain.SendDiffUnexplained}, names("", false, domain.SendCodeDomainHeld))
+	assert.Equal(t, []string{domain.SendDiffLastLookOnly}, names(unsubscribed, false, ""))
+	assert.Equal(t, []string{domain.SendDiffUnexplained}, names(unsubscribed, false, domain.SendCodeDomainHeld))
+	assert.Equal(t, []string{domain.SendDiffTwoSeconds}, names(daySpent, true, ""))
+	assert.Equal(t, []string{domain.SendDiffUnexplained}, names(daySpent, true, domain.SendCodeDomainHeld))
+}
+
+// What is kept of the words of a reason nobody knows ends before anything that can be an address or a name.
+func TestShadowScrubbed(t *testing.T) {
+	for reason, want := range map[string]string{
+		"claim released: a new reason":                                           "claim released: a new reason",
+		"claim released: pq: duplicate key value (email)=(jane.doe@example.com)": "claim released: pq",
+		"":                          "",
+		strings.Repeat("word ", 60): strings.TrimSpace(strings.Repeat("word ", 20)),
+	} {
+		assert.Equal(t, want, scrubbed(reason))
 	}
 }
