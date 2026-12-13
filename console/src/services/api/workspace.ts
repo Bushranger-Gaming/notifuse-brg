@@ -354,16 +354,20 @@ export type EmailValidationUnconfirmed = 'leave_out' | 'add_unchecked'
  * Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser, and the numbers of
  * that way (lane `ms_mail`; the browser lane keeps its own). Every number is optional: a save that sends 0, or leaves it out,
  * keeps the stored number, and a number never stored is its default. A value out of range is refused by a save with the field's
- * name, and one stored anyway reads as its default.
+ * name, and one stored anyway reads as its default. The switches and the text are the same: a save that leaves one out, or
+ * sends `null`, keeps the stored value; `false` and empty are values that are saved as sent.
  */
 export interface EmailValidationMicrosoftMailServer {
-  /** hotmail.com is asked by its mail server. A save that leaves it out keeps the stored value. */
+  /** hotmail.com is asked by its mail server. A save that leaves it out, or sends `null`, keeps the stored switch; `false` switches it off. */
   hotmail?: boolean
-  /** Every other Microsoft consumer domain too; needs `special_answer_exists`. A save that leaves it out keeps the stored value. */
+  /** Every other Microsoft consumer domain too; needs `special_answer_exists`. A save that leaves it out, or sends `null`, keeps the stored switch; `false` switches it off. */
   others?: boolean
-  /** Microsoft's special answer ("belong to multiple regions") means the mailbox exists. A save that leaves it out keeps the stored value. */
+  /**
+   * Microsoft's special answer ("belong to multiple regions") means the mailbox exists. A save that leaves it out, or
+   * sends `null`, keeps the stored switch; `false` switches it off.
+   */
   special_answer_exists?: boolean
-  /** The words that make an answer the special one, 10 to 200 characters; empty is the default. A save that leaves it out keeps the stored value. */
+  /** The words that make an answer the special one, 10 to 200 characters; empty is the default. A save that leaves it out, or sends `null`, keeps the stored text; empty is the standard text. */
   special_answer_text?: string
   /** Checks of this way started in a minute, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. */
   checks_per_minute?: number
@@ -410,8 +414,8 @@ export interface EmailValidationSettings {
   access_client_secret?: string
   encrypted_access_client_secret?: string
   /**
-   * Off, verified uploads wait and nothing is inserted unchecked. Missing reads as on. Left out on an update, it keeps the
-   * stored value; false switches off.
+   * Off, verified uploads wait and nothing is inserted unchecked. A save that leaves it out, or sends `null`, keeps
+   * the stored switch on an update; on a create, or where nothing is stored, left out is off. The answers always name it.
    */
   enabled?: boolean
   /**
