@@ -68,3 +68,55 @@ func TestRealQueue_WhoLeftTheListWhileTheEmailWaited(t *testing.T) {
 	require.NoError(t, d.db.QueryRow(`SELECT COUNT(*) FROM message_history WHERE status_info LIKE $1`, domain.MessageSkippedPrefix+"%").Scan(&skipped))
 	assert.Equal(t, 6, skipped)
 }
+
+// A person who opted out on a list the bounce had closed is not mailed by an email that was queued
+// before: the opt-out is recorded on the bounced row (the list says unsubscribed, not bounced), and
+// the worker's last look at the list reads it. A bounced list nobody opted out of still goes through
+// on this check (email_suppressions decides there), and a complaint stays a complaint.
+func TestRealQueue_OptOutOnABouncedListIsFoundBeforeTheSend(t *testing.T) {
+	d := newRealDay(t, time.Date(2026, 12, 5, 2, 0, 0, 0, time.UTC))
+	ctx := context.Background()
+	workspaceRepo := mocks.NewMockWorkspaceRepository(gomock.NewController(t))
+	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(d.db, nil).AnyTimes()
+	contactLists := repository.NewContactListRepository(workspaceRepo)
+	d.worker.SetContactListRepo(contactLists)
+	exec := func(query string, args ...interface{}) {
+		_, err := d.db.Exec(query, args...)
+		require.NoError(t, err)
+	}
+	exec(`INSERT INTO lists (id, name, is_double_optin, is_public, created_at, updated_at) VALUES ('news', 'News', false, true, NOW(), NOW())`)
+
+	want := map[string]bool{}
+	for _, who := range []string{"bounced and opted out", "bounced only", "complained and opted out"} {
+		to := fmt.Sprintf("%d@example.net", len(want))
+		status := "bounced"
+		if who == "complained and opted out" {
+			status = "complained"
+		}
+		exec(`INSERT INTO contacts (email) VALUES ($1)`, to)
+		exec(`INSERT INTO contact_lists (email, list_id, status) VALUES ($1, 'news', $2)`, to, status)
+		email := d.entry("friday", "news@plain.example.com", to)
+		email.Payload.ListID = "news"
+		email.Payload.EmailOptions.ListUnsubscribeURL = "https://example.com/unsubscribe-oneclick"
+		require.NoError(t, d.queue.Enqueue(ctx, "ws-1", []*domain.EmailQueueEntry{email}))
+		if who != "bounced only" {
+			recorded, err := contactLists.MarkContactListUnsubscribed(ctx, "ws-1", to, "news")
+			require.NoError(t, err)
+			assert.Equal(t, who == "bounced and opted out", recorded, who)
+		}
+		want[to] = who == "bounced only"
+	}
+
+	for round := 0; round < 4; round++ {
+		d.worker.RunRound(d.workspace)
+	}
+	for to, gets := range want {
+		_, got := d.sent[to]
+		assert.Equal(t, gets, got, to)
+	}
+	var status string
+	require.NoError(t, d.db.QueryRow(`SELECT status FROM contact_lists WHERE email = '2@example.net'`).Scan(&status))
+	assert.Equal(t, "complained", status)
+	require.NoError(t, d.db.QueryRow(`SELECT status FROM contact_lists WHERE email = '0@example.net'`).Scan(&status))
+	assert.Equal(t, "unsubscribed", status)
+}
