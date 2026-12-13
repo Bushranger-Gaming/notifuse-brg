@@ -1624,17 +1624,26 @@ func (s *EmailValidationService) CancelJob(ctx context.Context, workspaceID, job
 	return s.repo.CancelJob(ctx, workspaceID, jobID, s.now())
 }
 
-// RestartMicrosoftLane starts the Microsoft lane before its rest is over. Only a workspace
-// owner may: an API key may not, whatever its permissions, and neither does a successful Test
-// connection. The reason (at least ten characters), who and when are kept on the stop's own
-// record, and only the lane's checks after this moment count.
-func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, workspaceID, reason string) error {
+// RestartMicrosoftLane starts a Microsoft lane before its rest is over. lane is "web" (the browser lane), "ms_mail" (the
+// mail-server lane) or "" (every Microsoft lane that is stopped); anything else is refused. "Not stopped" is answered only
+// when the lane named is not stopped, or when none is and none was named. Only a workspace owner may: an API key may not,
+// whatever its permissions, and neither does a successful Test connection. The reason (at least ten characters), who and
+// when are kept on the stop's own record of each lane started, and only that lane's checks after this moment count.
+func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string) error {
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("failed to authenticate user: %w", err)
 	}
 	if user.Type == domain.UserTypeAPIKey || userWorkspace.Role != "owner" {
 		return &domain.ErrUnauthorized{Message: "only a workspace owner can start the Microsoft lane again"}
+	}
+	lanes := []string{domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail}
+	switch lane {
+	case "":
+	case domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail:
+		lanes = []string{lane}
+	default:
+		return domain.NewValidationError(fmt.Sprintf("lane must be %q or %q when it is given", domain.EmailValidationLaneWeb, domain.EmailValidationLaneMicrosoftMail))
 	}
 	reason = strings.TrimSpace(reason)
 	if utf8.RuneCountInString(reason) < domain.EmailValidationRestartReasonMin {
@@ -1644,10 +1653,21 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 	if by == "" {
 		by = user.ID
 	}
-	if err := s.repo.RestartLane(ctx, workspaceID, domain.EmailValidationLaneWeb, by, reason, s.now()); err != nil {
-		return err
+	started := 0
+	for _, each := range lanes {
+		err := s.repo.RestartLane(ctx, workspaceID, each, by, reason, s.now())
+		if errors.Is(err, domain.ErrEmailValidationLaneNotStopped) {
+			continue // with no lane named, the ones that run are left as they are
+		}
+		if err != nil {
+			return err
+		}
+		started++
+		s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).WithField("lane", each).Info("Email validation: the Microsoft lane was started again by a workspace owner")
 	}
-	s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).Info("Email validation: the Microsoft lane was started again by a workspace owner")
+	if started == 0 {
+		return domain.ErrEmailValidationLaneNotStopped
+	}
 	return nil
 }
 

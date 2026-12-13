@@ -43,10 +43,12 @@ type EmailValidationService interface {
 	ReportOnly(ctx context.Context, workspaceID, jobID, only string, w io.Writer) (string, error)
 	// Totals is the roll-up of the last N days.
 	Totals(ctx context.Context, workspaceID string, days int) (*EmailValidationTotals, error)
-	// RestartMicrosoftLane starts the Microsoft lane again after it stopped itself. Only a
-	// workspace owner may (an API key may not), with a reason of at least ten characters; who and
-	// when are kept on the stop's own record, and only checks after it count.
-	RestartMicrosoftLane(ctx context.Context, workspaceID, reason string) error
+	// RestartMicrosoftLane starts a Microsoft lane again after it stopped itself. lane is "web" (the browser), "ms_mail"
+	// (the mail server) or "" (every stopped Microsoft lane); anything else is refused. Only a workspace owner may (an API
+	// key may not), with a reason of at least ten characters; who and when are kept on the stop's own record of each lane
+	// started, and only checks after it count. ErrEmailValidationLaneNotStopped when the lane named is not stopped, or when
+	// none is stopped and none was named.
+	RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string) error
 }
 
 // TestEmailValidationRequest is the body of emailValidation.testConnection. The form may test

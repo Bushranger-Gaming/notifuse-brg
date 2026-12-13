@@ -152,7 +152,7 @@ func TestLaneRest_TwiceAsLongWhenItStopsAgainSoon(t *testing.T) {
 	b.upload("seven", msSilent(700, 6)...)
 	b.untilStopped()
 	assert.Equal(t, 48, b.laneGate().WebRestHours)
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again"))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", ""))
 	assert.Zero(t, b.laneGate().WebRestHours)
 	b.upload("eight", msSilent(800, 6)...)
 	rest(12, "a start by hand brings back the first rest")

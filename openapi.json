@@ -9133,8 +9133,8 @@
     },
     "/api/emailValidation.restartMicrosoftLane": {
       "post": {
-        "summary": "Start the Microsoft lane again",
-        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). A stopped lane rests and then goes on by itself:\n12 hours, 24 and then 48 when it stops again before 30 checks were made since the last rest, 12 again after those 30 or a start here\n(`resumes_at`, `rest_hours`; also after a restart of the server). A workspace owner can start it here before that. Port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. First and second checks count alike: the second one after a missing answer comes 12 hours later, is counted in its\nwindow and can stop the lane, so a Microsoft that stays silent stops the lane on second checks too, with the same rest; the people not asked yet keep their second\ncheck, moved behind the rest. `second_tries` also counts them. When the lane goes on (or an owner starts it) no second check comes before 2 hours have passed,\nwhoever left it earlier, and a second check is asked only when at least 5 first checks of the lane (second checks are no proof) got an answer in the last 2 hours\nor no first check is due. A pause of the group in the settings is\napart from all this: while it lasts the lane does not go on, it stays stopped with its time, and goes on in the pass after the pause ends and the rest is over.\nA successful Test connection does not start it.\n",
+        "summary": "Start a Microsoft lane again",
+        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). A stopped lane rests and then goes on by itself:\n12 hours, 24 and then 48 when it stops again before 30 checks were made since the last rest, 12 again after those 30 or a start here\n(`resumes_at`, `rest_hours`; also after a restart of the server). A workspace owner can start it here before that. Port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. First and second checks count alike: the second one after a missing answer comes 12 hours later, is counted in its\nwindow and can stop the lane, so a Microsoft that stays silent stops the lane on second checks too, with the same rest; the people not asked yet keep their second\ncheck, moved behind the rest. `second_tries` also counts them. When the lane goes on (or an owner starts it) no second check comes before 2 hours have passed,\nwhoever left it earlier, and a second check is asked only when at least 5 first checks of the lane (second checks are no proof) got an answer in the last 2 hours\nor no first check is due. A pause of the group in the settings is\napart from all this: while it lasts the lane does not go on, it stays stopped with its time, and goes on in the pass after the pause ends and the rest is over.\nA successful Test connection does not start it.\n\nTwo lanes can stop and rest this way, each with its own stop, rests, counts and record: the browser lane (`web`) and the mail-server lane (`ms_mail`, Microsoft asked by its\nmail server, see the integration's `microsoft_mail_server`). `lane` names the one to start; without it every Microsoft lane that is stopped is started. It is\nanswered 409 (not stopped) only when the lane named is not stopped, or when none is stopped and none was named. Any other `lane` is refused (400). Who started it, when and why are kept\nper lane (`microsoft_lane` and `microsoft_mail_lane` in the status), and so is the line in the log.\n",
         "operationId": "restartEmailValidationMicrosoftLane",
         "tags": [
           "Email validation"
@@ -9161,6 +9161,14 @@
                   "reason": {
                     "type": "string",
                     "minLength": 10
+                  },
+                  "lane": {
+                    "type": "string",
+                    "enum": [
+                      "web",
+                      "ms_mail"
+                    ],
+                    "description": "The lane to start: the browser lane or the mail-server lane. Without it every stopped Microsoft lane is started"
                   }
                 }
               }
@@ -9172,13 +9180,13 @@
             "description": "Started again"
           },
           "400": {
-            "description": "The reason is shorter than 10 characters"
+            "description": "The reason is shorter than 10 characters, or the lane is none of web and ms_mail"
           },
           "403": {
             "description": "Not a workspace owner, or an API key"
           },
           "409": {
-            "description": "The lane is not stopped"
+            "description": "The lane named is not stopped, or none is stopped and none was named"
           }
         }
       }
@@ -17531,7 +17539,7 @@
           },
           "reason_code": {
             "type": "string",
-            "description": "Among others: invalid (the mailbox does not exist) and full_mailbox, for which an upload also puts the address on the block list as bounced (source mailbox_missing and full_mailbox), unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax, ms_region (Microsoft's mail server gave its special answer for a mailbox of a domain asked by mail server, read as exists while the made-up control is good and fresh; the row passed as safe, and this code lets it be counted), ms_invalid_waiting and ms_invalid_confirmed (only on a waiting row of the mail-server lane whose \"invalid\" answer waits for a good answer, or has one and is decided at once; never on a decided row)"
+            "description": "Among others: invalid (the mailbox does not exist) and full_mailbox, for which an upload also puts the address on the block list as bounced (source mailbox_missing and full_mailbox), unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax, ms_region (Microsoft's mail server gave its special answer for a mailbox of a domain asked by mail server, read as exists while the made-up control is good and fresh; the row passed as safe, and this code lets it be counted), ms_invalid_waiting and ms_invalid_confirmed (only on a waiting row of the mail-server lane whose \"invalid\" answer waits for a good answer, or has one and is decided at once; never on a decided row), ms_invalid_once (only on a second check, state retry, of the mail-server lane: its \"invalid\" answer was confirmed once and it is asked again an hour later before anybody is rejected on one refusal), ms_invalid_waiting_again and ms_invalid_confirmed_again (the same two markers for the second \"invalid\"; only a row confirmed the second time is rejected)"
           },
           "reason": {
             "type": "string"
@@ -18286,6 +18294,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the made-up control last said so"
+          },
+          "text": {
+            "type": "string",
+            "description": "Why it is distrusted (the made-up control got the special answer, or got a safe answer because Microsoft accepts every address) and what an owner does about it; absent while it is trusted"
           }
         }
       },
