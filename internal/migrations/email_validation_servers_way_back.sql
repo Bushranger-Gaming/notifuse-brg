@@ -83,6 +83,17 @@ WITH gone AS (
 	DELETE FROM email_validation_lane_checks WHERE server <> 1 RETURNING 1
 )
 INSERT INTO way_back_counts SELECT 'lane checks of other servers deleted', COUNT(*) FROM gone;
+-- The day counts of v65, when the database has them (going back from 65): the version before never
+-- reads them, but they are not server 1's either.
+DO $$
+DECLARE gone INT;
+BEGIN
+	IF to_regclass('email_validation_server_days') IS NOT NULL THEN
+		DELETE FROM email_validation_server_days WHERE server <> 1;
+		GET DIAGNOSTICS gone = ROW_COUNT;
+		INSERT INTO way_back_counts VALUES ('day counts of other servers deleted', gone);
+	END IF;
+END $$;
 -- Counts only, never an address.
 DO $$
 DECLARE r RECORD;
