@@ -793,7 +793,7 @@ func (s *ListService) UnsubscribeFromLists(ctx context.Context, payload *domain.
 
 	// Update message history with unsubscribe event if MessageID is provided
 	// This enables broadcast statistics to track unsubscribes via notification center.
-	// Only once one of the lists holds the opt-out, or kept a bounce or complaint in its
+	// Only once one of the lists holds the opt-out, or kept a complaint in its
 	// place: a link that recorded nothing, such as one for a deleted list, or for a list the
 	// contact has no row on and the email was not sent for, leaves the email as it was. A
 	// message whose address an erasure redacted is left unmarked by SetStatusesIfNotSet
@@ -865,25 +865,26 @@ func (s *ListService) subscribedListIDs(ctx context.Context, workspaceID, email 
 // unsubscribeFromList records a contact's opt-out from one list and reports whether it
 // recorded anything. messageID is the email the request came from.
 func (s *ListService) unsubscribeFromList(ctx context.Context, workspaceID, email, listID, messageID string) (bool, error) {
-	// A bounced or complained address is never mailed, and its status says more than an
-	// opt-out, so it is kept. People who report spam often unsubscribe too: overwriting
-	// would turn the complaint into a plain "unsubscribed", which a broadcast set to
-	// include unsubscribed contacts mails again. The update keeps it in its own WHERE, so
-	// a complaint saved while this request runs is kept too. A contact removed from the
-	// list stays removed: an unsubscribe link from an email sent before the removal must
-	// not put them back on the list.
+	// A complained row is kept: its status says more than an opt-out. People who report spam
+	// often unsubscribe too, and overwriting would turn the complaint into a plain
+	// "unsubscribed", which a broadcast set to include unsubscribed contacts mails again. A
+	// bounced row takes the opt-out: the bounce says the address did not work, not that the
+	// person wants the mail, and an opt-out that was not kept is one a later lift of the block
+	// would undo. The address stays blocked (email_suppressions is not touched), so nothing is
+	// mailed to it either way. The update keeps a complaint in its own WHERE, so one saved
+	// while this request runs is kept too. A contact removed from the list stays removed: an
+	// unsubscribe link from an email sent before the removal must not put them back on the list.
 	updated, err := s.contactListRepo.MarkContactListUnsubscribed(ctx, workspaceID, email, listID)
 	if err != nil || updated {
 		return updated, err
 	}
 
-	// Nothing updated: either the row is bounced or complained and was kept, or the
-	// contact has no row on the list. A row in any other status was written after the
-	// update ran, by a subscribe or an import or by clearing its bounce, and takes the
-	// opt-out.
+	// Nothing updated: either the row is complained and was kept, or the contact has no row on
+	// the list. A row in any other status was written after the update ran, by a subscribe or
+	// an import, by a bounce or by clearing one, and takes the opt-out.
 	row, err := s.contactListRepo.GetContactListIncludingRemoved(ctx, workspaceID, email, listID)
 	if err == nil {
-		if row.Status == domain.ContactListStatusBounced || row.Status == domain.ContactListStatusComplained {
+		if row.Status == domain.ContactListStatusComplained {
 			return true, nil
 		}
 		return s.contactListRepo.MarkContactListUnsubscribed(ctx, workspaceID, email, listID)
@@ -920,11 +921,19 @@ func (s *ListService) unsubscribeFromList(ctx context.Context, workspaceID, emai
 		return false, nil
 	}
 
-	// AddContactToList never overwrites a bounced or complained row
+	// AddContactToList never overwrites a bounced or complained row, and a bounce can create
+	// that row between the read above and this insert (it adds one for a non-member). So the
+	// opt-out is written once more: it takes a bounced row and leaves a complained one.
 	err = s.contactListRepo.AddContactToList(ctx, workspaceID, &domain.ContactList{
 		Email:  email,
 		ListID: listID,
 		Status: domain.ContactListStatusUnsubscribed,
 	})
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	if _, err := s.contactListRepo.MarkContactListUnsubscribed(ctx, workspaceID, email, listID); err != nil {
+		return false, err
+	}
+	return true, nil
 }

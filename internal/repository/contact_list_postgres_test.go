@@ -498,9 +498,9 @@ func TestContactListRepository_MarkContactListUnsubscribed(t *testing.T) {
 	email := "test@example.com"
 	listID := "list123"
 	// Anchored: one statement that never writes deleted_at, so a removed contact stays
-	// removed, and whose own WHERE keeps a bounce or complaint, so one saved concurrently
-	// is never overwritten by a read-then-write
-	query := `^UPDATE contact_lists SET status = 'unsubscribed', updated_at = \$1 WHERE email = \$2 AND list_id = \$3 AND status NOT IN \('bounced', 'complained'\)$`
+	// removed, and whose own WHERE keeps a complaint, so one saved concurrently is never
+	// overwritten by a read-then-write. A bounced row takes the opt-out.
+	query := `^UPDATE contact_lists SET status = 'unsubscribed', updated_at = \$1 WHERE email = \$2 AND list_id = \$3 AND status <> 'complained'$`
 
 	t.Run("a row takes the opt-out", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
@@ -514,7 +514,7 @@ func TestContactListRepository_MarkContactListUnsubscribed(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("no row updated: a bounced or complained row, or none", func(t *testing.T) {
+	t.Run("no row updated: a complained row, or none", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectExec(query).
 			WithArgs(sqlmock.AnyArg(), email, listID).
