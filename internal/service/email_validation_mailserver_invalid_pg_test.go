@@ -397,3 +397,63 @@ func TestMailInvalid_ARestartChangesNothing(t *testing.T) {
 	}
 	assert.Equal(t, end(false), end(true))
 }
+
+// The repository claims a marked row only its own way: a row that waits for a good answer is asked by nobody, however
+// due its time is; one that has its confirmation is decided without being asked (and without a slot) by its own claim;
+// one that waited 24 hours is released by its own claim; and an ordinary row is asked as before.
+func TestMailInvalid_TheRepositoryClaimsMarkedRowsOnlyTheirOwnWay(t *testing.T) {
+	b := mailInvalidBed(t)
+	b.mailSettings().DailyCap = 1
+	b.exec(`INSERT INTO email_validation_state (id, day, probes_today) VALUES (1, $1, 5) ON CONFLICT (id) DO UPDATE SET day = $1, probes_today = 5`, b.clock.Now().Format("2006-01-02"))
+	emails := mailFile("mmsafe", "hotmail.com", 1, 4)
+	res := b.upload("claims", emails...)
+	b.run(3, time.Second, nil)
+	now := b.clock.Now()
+	b.exec(`UPDATE email_validation_rows SET reason_code = 'ms_invalid_waiting', retry_at = $2 WHERE job_id = $1 AND email = $3`, res.JobID, now.Add(-time.Hour), emails[0])
+	b.exec(`UPDATE email_validation_rows SET reason_code = 'ms_invalid_confirmed', retry_at = NULL WHERE job_id = $1 AND email = $2`, res.JobID, emails[1])
+	b.exec(`UPDATE email_validation_rows SET reason_code = 'ms_invalid_waiting', retry_at = $2 WHERE job_id = $1 AND email = $3`, res.JobID, now.Add(time.Hour), emails[2])
+
+	claim := func(lane string) []string {
+		t.Helper()
+		var got []string
+		for i := 0; i < 6; i++ {
+			var email string
+			found, err := b.repo.ProcessNextProbe(b.ctx, evWS, now, lane, nil, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+				email = row.Email
+				return domain.EmailValidationDecision{LastError: "left as it was"}, nil
+			})
+			require.NoError(t, err)
+			if !found {
+				break
+			}
+			got = append(got, email)
+			if len(got) > 0 && got[len(got)-1] == email && i > 0 && got[0] == email {
+				break // the same row again: it was left as it was
+			}
+		}
+		return got
+	}
+	// Asked: only the ordinary row, though the waiting one's time is long past.
+	assert.Equal(t, []string{emails[3]}, claim(domain.EmailValidationLaneMicrosoftMail)[:1])
+	has, err := b.repo.HasProbeWork(b.ctx, evWS, now, domain.EmailValidationLaneMicrosoftMail, nil)
+	require.NoError(t, err)
+	assert.True(t, has)
+	b.exec(`UPDATE email_validation_rows SET state = 'approved' WHERE job_id = $1 AND email = $2`, res.JobID, emails[3])
+	has, err = b.repo.HasProbeWork(b.ctx, evWS, now, domain.EmailValidationLaneMicrosoftMail, nil)
+	require.NoError(t, err)
+	assert.False(t, has, "nothing is left to ask: the marked rows are asked by nobody")
+	// Confirmed: its own claim, and only that row.
+	assert.Equal(t, emails[1], claim(domain.EmailValidationLaneMailConfirmed)[0])
+	// Released: its own claim, only the one whose time is past.
+	assert.Equal(t, emails[0], claim(domain.EmailValidationLaneMailReleased)[0])
+	has, err = b.repo.HasProbeWork(b.ctx, evWS, now.Add(2*time.Hour), domain.EmailValidationLaneMailReleased, nil)
+	require.NoError(t, err)
+	assert.True(t, has, "an hour on, the other one is due too")
+	has, err = b.repo.HasProbeWork(b.ctx, evWS, now, domain.EmailValidationLaneMailReleased, nil)
+	require.NoError(t, err)
+	assert.True(t, has)
+	// The port-25 lane has none of them.
+	port, err := b.repo.HasProbeWork(b.ctx, evWS, now, domain.EmailValidationLanePort25, nil)
+	require.NoError(t, err)
+	assert.False(t, port)
+}
