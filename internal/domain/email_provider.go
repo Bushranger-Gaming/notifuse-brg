@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -60,7 +61,8 @@ const (
 	// MailPlatformPostal is Postal, the self-hosted mail dispatcher.
 	MailPlatformPostal = "postal"
 	// MailPlatformUniOne is UniOne, which wraps every link again and adds its own pixel unless the
-	// email says not to (ProviderTrackingOff).
+	// email says not to (ProviderTrackingOff), and gives our message id back in its events when the
+	// email carries it (PlatformHeader).
 	MailPlatformUniOne = "unione"
 	// MailPlatformMaileroo is Maileroo, which tracks links and opens like UniOne does.
 	MailPlatformMaileroo = "maileroo"
@@ -73,24 +75,53 @@ var KnownMailPlatforms = []string{MailPlatformPostal, MailPlatformUniOne, MailPl
 // email tells the platform not to track links and opens. "" leaves it as the account is set.
 const ProviderTrackingOff = "off"
 
-// ProviderTrackingHeader returns the header that tells a mail platform not to track, for an SMTP
-// integration whose platform has one and whose provider_tracking is "off". ok is false for every
-// other combination: no header, and never an error, since a send is not refused for a setting.
-func (e *EmailProvider) ProviderTrackingHeader() (name, value string, ok bool) {
-	if e == nil || e.Kind != EmailProviderKindSMTP || e.Platform == nil || e.ProviderTracking == nil ||
-		*e.ProviderTracking != ProviderTrackingOff {
+// UniOneMessageIDKey is the name our message id travels under in UniOne's metadata: the one the jobs
+// that read UniOne's events look for.
+const UniOneMessageIDKey = "notifuse_message_id"
+
+// uniOneOptions is the JSON of the X-UNIONE header, the only place UniOne takes options and metadata
+// from over SMTP (it ignores the X-Metadata header). The tracking fields are left out unless they
+// are asked for: UniOne only accepts 0 after its support has allowed it for the account.
+type uniOneOptions struct {
+	GlobalMetadata map[string]string `json:"global_metadata,omitempty"`
+	TrackLinks     *int              `json:"track_links,omitempty"`
+	TrackRead      *int              `json:"track_read,omitempty"`
+}
+
+// PlatformHeader returns the one header an SMTP email carries for the mail platform of its
+// integration. UniOne: always, with the message's id, which comes back in UniOne's events, and with
+// its tracking switched off when provider_tracking is "off". Maileroo: only when it is "off". ok is
+// false for every other combination: no header, and never an error, since a send is not refused for a
+// setting.
+func (e *EmailProvider) PlatformHeader(messageID string) (name, value string, ok bool) {
+	if e == nil || e.Kind != EmailProviderKindSMTP || e.Platform == nil {
 		return "", "", false
 	}
+	trackingOff := e.ProviderTracking != nil && *e.ProviderTracking == ProviderTrackingOff
 	switch *e.Platform {
 	case MailPlatformUniOne:
-		return "X-UNIONE", `{"track_links":0,"track_read":0}`, true
+		var options uniOneOptions
+		if messageID != "" {
+			options.GlobalMetadata = map[string]string{UniOneMessageIDKey: messageID}
+		}
+		if trackingOff {
+			off := 0
+			options.TrackLinks, options.TrackRead = &off, &off
+		}
+		encoded, err := json.Marshal(options)
+		if err != nil || string(encoded) == "{}" {
+			return "", "", false
+		}
+		return "X-UNIONE", string(encoded), true
 	case MailPlatformMaileroo:
-		return "X-Maileroo-Track", "no", true
+		if trackingOff {
+			return "X-Maileroo-Track", "no", true
+		}
 	}
 	return "", "", false
 }
 
-// platformHasTrackingHeader says whether the platform is one ProviderTrackingHeader knows.
+// platformHasTrackingHeader says whether the platform is one that can be told not to track.
 func platformHasTrackingHeader(platform *string) bool {
 	return platform != nil && (*platform == MailPlatformUniOne || *platform == MailPlatformMaileroo)
 }

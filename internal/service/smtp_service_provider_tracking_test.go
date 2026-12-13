@@ -8,8 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The header that switches the platform's own tracking off.
-func TestSMTPService_SendEmail_ProviderTrackingHeader(t *testing.T) {
+// The header for the mail platform: our message id for UniOne, and its tracking switched off where the
+// integration says so.
+func TestSMTPService_SendEmail_PlatformHeader(t *testing.T) {
 	str := func(s string) *string { return &s }
 	cases := []struct {
 		name       string
@@ -18,15 +19,16 @@ func TestSMTPService_SendEmail_ProviderTrackingHeader(t *testing.T) {
 		wantHeader string
 		wantValue  string
 	}{
-		{"UniOne, not set", str("unione"), nil, "", ""},
-		{"UniOne, cleared", str("unione"), str(""), "", ""},
-		{"UniOne, off", str("unione"), str("off"), "X-UNIONE", `{"track_links":0,"track_read":0}`},
+		{"UniOne, not set", str("unione"), nil, "X-UNIONE", `{"global_metadata":{"notifuse_message_id":"kanga_6f1d8c1e-3a5b-4a39-9a57-0d7a6b3b9c10"}}`},
+		{"UniOne, cleared", str("unione"), str(""), "X-UNIONE", `{"global_metadata":{"notifuse_message_id":"kanga_6f1d8c1e-3a5b-4a39-9a57-0d7a6b3b9c10"}}`},
+		{"UniOne, off", str("unione"), str("off"), "X-UNIONE",
+			`{"global_metadata":{"notifuse_message_id":"kanga_6f1d8c1e-3a5b-4a39-9a57-0d7a6b3b9c10"},"track_links":0,"track_read":0}`},
 		{"Maileroo, not set", str("maileroo"), nil, "", ""},
 		{"Maileroo, cleared", str("maileroo"), str(""), "", ""},
 		{"Maileroo, off", str("maileroo"), str("off"), "X-Maileroo-Track", "no"},
 		{"Postal, off (not a stored state: no header, no failure)", str("postal"), str("off"), "", ""},
 		{"no platform, off (not a stored state)", nil, str("off"), "", ""},
-		{"UniOne, an unknown word (not a stored state)", str("unione"), str("on"), "", ""},
+		{"UniOne, an unknown word (not a stored state)", str("unione"), str("on"), "X-UNIONE", `{"global_metadata":{"notifuse_message_id":"kanga_6f1d8c1e-3a5b-4a39-9a57-0d7a6b3b9c10"}}`},
 		{"nothing set at all", nil, nil, "", ""},
 	}
 	for _, tc := range cases {

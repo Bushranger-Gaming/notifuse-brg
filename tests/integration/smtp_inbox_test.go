@@ -298,10 +298,32 @@ func TestSMTPInbox(t *testing.T) {
 		assert.NotContains(t, stored, "provider_tracking", "nothing was stored")
 	})
 
-	t.Run("the platform alone adds no header", func(t *testing.T) {
+	// uniOneHeader reads the X-UNIONE header of the raw message: there once, under that name, with the
+	// message's own id, and the tracking fields only when they are asked for.
+	uniOneHeader := func(t *testing.T, e rawEmail, trackingOff bool) {
+		t.Helper()
+		values := textproto.MIMEHeader(e.header).Values("X-Unione")
+		require.Len(t, values, 1, "one X-UNIONE")
+		assert.Contains(t, e.raw, "\nX-UNIONE: {", "written as UniOne's documentation writes it, not folded")
+		id := e.header.Get("X-Message-ID")
+		require.NotEmpty(t, id)
+		want := fmt.Sprintf(`{"global_metadata":{"notifuse_message_id":%q}}`, id)
+		if trackingOff {
+			want = fmt.Sprintf(`{"global_metadata":{"notifuse_message_id":%q},"track_links":0,"track_read":0}`, id)
+		}
+		assert.JSONEq(t, want, values[0])
+		assert.Less(t, len("X-UNIONE: ")+len(values[0]), 300, "UniOne's limit for a header line")
+	}
+
+	t.Run("the platform alone: UniOne gets our message id, Maileroo nothing", func(t *testing.T) {
 		require.NoError(t, testutil.ClearMailpitMessages(t))
 		mustSetProvider(t, str("unione"), nil)
-		noTrackingHeader(t, delivered(t, sendTransactional(t)))
+		for name, send := range map[string]func(*testing.T) string{"flow": sendFlow, "broadcast": sendBroadcast, "transactional": sendTransactional} {
+			e := delivered(t, send(t))
+			t.Log(name)
+			uniOneHeader(t, e, false)
+			assert.Empty(t, textproto.MIMEHeader(e.header).Values("X-Maileroo-Track"), name)
+		}
 		mustSetProvider(t, str("maileroo"), str(""))
 		noTrackingHeader(t, delivered(t, sendTransactional(t)))
 	})
@@ -312,7 +334,7 @@ func TestSMTPInbox(t *testing.T) {
 
 		for name, send := range map[string]func(*testing.T) string{"flow": sendFlow, "broadcast": sendBroadcast, "transactional": sendTransactional} {
 			e := delivered(t, send(t))
-			assert.JSONEq(t, `{"track_links":0,"track_read":0}`, e.header.Get("X-Unione"), name)
+			uniOneHeader(t, e, true)
 			assert.Empty(t, textproto.MIMEHeader(e.header).Values("X-Maileroo-Track"), name)
 			assert.Equal(t, "text/plain", e.root.find("multipart/alternative").children[0].contentType, name)
 		}

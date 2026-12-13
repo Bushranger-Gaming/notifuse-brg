@@ -928,10 +928,8 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 	// Add message ID tracking header
 	msg.SetGenHeader("X-Message-ID", request.MessageID)
 
-	// The same id as JSON metadata: UniOne copies X-Metadata into the delivery
-	// events the sync job downloads, so the job can name the exact message
-	// (POST /api/messages.ingestDeliveryEvents) instead of matching by address.
-	// Harmless everywhere else. One line of valid JSON, no newlines to fold.
+	// The same id as JSON metadata, for a relay that copies X-Metadata into its delivery events.
+	// UniOne does not (it has X-UNIONE, below). One line of valid JSON, no newlines to fold.
 	if metadata, err := json.Marshal(map[string]string{"notifuse_message_id": request.MessageID}); err == nil {
 		msg.SetGenHeader("X-Metadata", string(metadata))
 	}
@@ -948,10 +946,10 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 		msg.SetGenHeader(mail.HeaderMessageID, messageID)
 	}
 
-	// UniOne and Maileroo wrap every link again and add their own pixel unless the email says
-	// not to. Only an integration that was told to ("off", on a platform that has the header)
-	// sends it; any other combination sends nothing and is not an error.
-	if name, value, ok := request.Provider.ProviderTrackingHeader(); ok {
+	// What the mail platform of the integration is told in a header of its own: UniOne our message
+	// id, UniOne and Maileroo not to track when the integration says so. Nothing for an integration
+	// that names no platform.
+	if name, value, ok := request.Provider.PlatformHeader(request.MessageID); ok {
 		msg.SetGenHeader(mail.Header(name), value)
 	}
 

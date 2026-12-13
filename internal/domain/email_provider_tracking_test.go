@@ -32,49 +32,64 @@ func TestKnownMailPlatformsHoldUniOneAndMaileroo(t *testing.T) {
 	assert.False(t, KnownMailPlatform(""))
 }
 
-func TestProviderTrackingHeader(t *testing.T) {
+func TestPlatformHeader(t *testing.T) {
+	const id = "kanga_0b0c"
 	cases := []struct {
-		name       string
-		kind       EmailProviderKind
-		platform   *string
-		tracking   *string
-		wantName   string
-		wantValue  string
-		wantHeader bool
+		name      string
+		kind      EmailProviderKind
+		platform  *string
+		tracking  *string
+		wantName  string
+		wantValue string
 	}{
-		{"unione off", EmailProviderKindSMTP, strPtr("unione"), strPtr("off"), "X-UNIONE", `{"track_links":0,"track_read":0}`, true},
-		{"maileroo off", EmailProviderKindSMTP, strPtr("maileroo"), strPtr("off"), "X-Maileroo-Track", "no", true},
-		{"unione, not set", EmailProviderKindSMTP, strPtr("unione"), nil, "", "", false},
-		{"unione, cleared", EmailProviderKindSMTP, strPtr("unione"), strPtr(""), "", "", false},
-		{"maileroo, not set", EmailProviderKindSMTP, strPtr("maileroo"), nil, "", "", false},
-		{"maileroo, cleared", EmailProviderKindSMTP, strPtr("maileroo"), strPtr(""), "", "", false},
-		{"postal has no header", EmailProviderKindSMTP, strPtr("postal"), strPtr("off"), "", "", false},
-		{"no platform", EmailProviderKindSMTP, nil, strPtr("off"), "", "", false},
-		{"cleared platform", EmailProviderKindSMTP, strPtr(""), strPtr("off"), "", "", false},
-		{"an unknown word", EmailProviderKindSMTP, strPtr("unione"), strPtr("on"), "", "", false},
-		{"not SMTP", EmailProviderKindSES, strPtr("unione"), strPtr("off"), "", "", false},
+		{"unione, not set: our id alone", EmailProviderKindSMTP, strPtr("unione"), nil, "X-UNIONE", `{"global_metadata":{"notifuse_message_id":"kanga_0b0c"}}`},
+		{"unione, cleared: our id alone", EmailProviderKindSMTP, strPtr("unione"), strPtr(""), "X-UNIONE", `{"global_metadata":{"notifuse_message_id":"kanga_0b0c"}}`},
+		{"unione, an unknown word: our id alone", EmailProviderKindSMTP, strPtr("unione"), strPtr("on"), "X-UNIONE", `{"global_metadata":{"notifuse_message_id":"kanga_0b0c"}}`},
+		{"unione off: both in one header", EmailProviderKindSMTP, strPtr("unione"), strPtr("off"), "X-UNIONE",
+			`{"global_metadata":{"notifuse_message_id":"kanga_0b0c"},"track_links":0,"track_read":0}`},
+		{"maileroo off", EmailProviderKindSMTP, strPtr("maileroo"), strPtr("off"), "X-Maileroo-Track", "no"},
+		{"maileroo, not set", EmailProviderKindSMTP, strPtr("maileroo"), nil, "", ""},
+		{"maileroo, cleared", EmailProviderKindSMTP, strPtr("maileroo"), strPtr(""), "", ""},
+		{"postal has no header", EmailProviderKindSMTP, strPtr("postal"), strPtr("off"), "", ""},
+		{"no platform", EmailProviderKindSMTP, nil, strPtr("off"), "", ""},
+		{"cleared platform", EmailProviderKindSMTP, strPtr(""), strPtr("off"), "", ""},
+		{"not SMTP", EmailProviderKindSES, strPtr("unione"), strPtr("off"), "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := trackingProvider(tc.kind, tc.platform, tc.tracking)
-			name, value, ok := p.ProviderTrackingHeader()
-			assert.Equal(t, tc.wantHeader, ok)
+			name, value, ok := p.PlatformHeader(id)
+			assert.Equal(t, tc.wantName != "", ok)
 			assert.Equal(t, tc.wantName, name)
 			assert.Equal(t, tc.wantValue, value)
 		})
 	}
 
-	t.Run("the UniOne value is valid JSON", func(t *testing.T) {
-		p := trackingProvider(EmailProviderKindSMTP, strPtr("unione"), strPtr("off"))
-		_, value, _ := p.ProviderTrackingHeader()
-		var decoded map[string]int
+	t.Run("an id with marks of JSON in it stays one value, on one line", func(t *testing.T) {
+		const odd = "a\"b\\c\nd}"
+		p := trackingProvider(EmailProviderKindSMTP, strPtr("unione"), nil)
+		_, value, ok := p.PlatformHeader(odd)
+		require.True(t, ok)
+		assert.NotContains(t, value, "\n")
+		var decoded struct {
+			Metadata map[string]string `json:"global_metadata"`
+		}
 		require.NoError(t, json.Unmarshal([]byte(value), &decoded))
-		assert.Equal(t, map[string]int{"track_links": 0, "track_read": 0}, decoded)
+		assert.Equal(t, map[string]string{UniOneMessageIDKey: odd}, decoded.Metadata)
+	})
+
+	t.Run("without an id UniOne gets the tracking fields or nothing", func(t *testing.T) {
+		p := trackingProvider(EmailProviderKindSMTP, strPtr("unione"), strPtr("off"))
+		_, value, _ := p.PlatformHeader("")
+		assert.Equal(t, `{"track_links":0,"track_read":0}`, value)
+		p.ProviderTracking = nil
+		_, _, ok := p.PlatformHeader("")
+		assert.False(t, ok)
 	})
 
 	t.Run("a nil provider gives nothing", func(t *testing.T) {
 		var p *EmailProvider
-		_, _, ok := p.ProviderTrackingHeader()
+		_, _, ok := p.PlatformHeader(id)
 		assert.False(t, ok)
 	})
 }

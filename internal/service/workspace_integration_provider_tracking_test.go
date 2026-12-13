@@ -131,8 +131,8 @@ func TestWorkspaceService_IntegrationProviderTracking(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, got.ProviderTracking)
 		assert.Equal(t, "", *got.ProviderTracking)
-		_, _, header := got.ProviderTrackingHeader()
-		assert.False(t, header, "cleared: no header is sent")
+		_, value, _ := got.PlatformHeader("m-1")
+		assert.NotContains(t, value, "track_links", "cleared: the email says nothing about tracking")
 	})
 
 	t.Run("off is stored on the platform the integration already has", func(t *testing.T) {
@@ -179,8 +179,8 @@ func TestWorkspaceService_IntegrationProviderTracking(t *testing.T) {
 	t.Run("changing between the two platforms while off is set is fine", func(t *testing.T) {
 		got, err := save(t, stored(str("maileroo"), str("off")), smtpRequest(str("unione"), nil))
 		require.NoError(t, err)
-		_, _, header := got.ProviderTrackingHeader()
-		assert.True(t, header)
+		_, value, _ := got.PlatformHeader("m-1")
+		assert.Contains(t, value, `"track_links":0`)
 	})
 
 	t.Run("changing the kind away from SMTP while off is set is refused", func(t *testing.T) {
