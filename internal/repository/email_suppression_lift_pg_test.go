@@ -190,6 +190,16 @@ func TestEmailSuppressionLift_ALostOptOutKeepsTheListBounced_OnPostgres(t *testi
 		{"an unsubscribe event, the address in capitals in the event", func(p *liftPG, email string, bounce time.Time) {
 			p.inboundEvent("unsubscribe", strings.ToUpper(email), bounce.Add(wait))
 		}, false},
+		{"a message marked unsubscribed after the bounce, a capital in its address", func(p *liftPG, email string, bounce time.Time) {
+			p.unsubscribedMessage("m-"+email, strings.ToUpper(email[:1])+email[1:], "elsewhere", bounce.Add(wait))
+		}, false},
+		// The day of such a message is not compared: the safe side.
+		{"a message marked unsubscribed before the bounce, a capital in its address", func(p *liftPG, email string, bounce time.Time) {
+			p.unsubscribedMessage("m-"+email, strings.ToUpper(email[:1])+email[1:], "a", bounce.Add(-wait))
+		}, false},
+		{"a message of somebody else, a capital in its address", func(p *liftPG, _ string, bounce time.Time) {
+			p.unsubscribedMessage("m-else", "Somebody.Else@example.test", "a", bounce.Add(wait))
+		}, true},
 		// The person opted out, came back, was active when it bounced: the opt-out is older than the bounce.
 		{"a message marked unsubscribed before the bounce", func(p *liftPG, email string, bounce time.Time) {
 			p.unsubscribedMessage("m-"+email, email, "a", bounce.Add(-wait))

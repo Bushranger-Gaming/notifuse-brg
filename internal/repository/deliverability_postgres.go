@@ -210,12 +210,18 @@ const suppressedReasonSQL = `
 // nowhere but on the message (message_history.unsubscribed_at) or in the inbound events. So the row is
 // not put back when a message of the address, on any list, was marked unsubscribed after the bounce's
 // entry, or an inbound event of type unsubscribe for the address came after it. It stays bounced.
-// message_history is read by contact_email (its index) and the events by their type first, which is
-// rare, so the address is compared lower-cased only there.
+// Every comparison is in lower case on both sides. The contact's address is stored that way; a
+// message's is not always (a send that took the address as it was typed). So message_history is read
+// twice: by the address itself, through its index, and once per query, not per row, for the few
+// opted-out messages whose address has capitals. For those the day is not compared: such a person
+// stays bounced whenever the opt-out was, which is the safe side. The events are found by their type,
+// which is rare, and compared lower-cased.
 func statusBeforeBounceSQL(email, list string) string {
 	return `(SELECT CASE WHEN t.kind = 'list.bounced' AND t.prior IN ('active', 'pending')
 	      AND NOT EXISTS (SELECT 1 FROM message_history mh
-	                      WHERE mh.contact_email = ` + email + ` AND mh.unsubscribed_at > t.at)
+	                      WHERE mh.contact_email = lower(` + email + `) AND mh.unsubscribed_at > t.at)
+	      AND lower(` + email + `) NOT IN (SELECT lower(mc.contact_email) FROM message_history mc
+	                      WHERE mc.unsubscribed_at IS NOT NULL AND mc.contact_email <> lower(mc.contact_email))
 	      AND NOT EXISTS (SELECT 1 FROM inbound_webhook_events ev
 	                      WHERE ev.type = 'unsubscribe' AND lower(ev.recipient_email) = lower(` + email + `) AND ev.timestamp > t.at)
 	     THEN t.prior END
