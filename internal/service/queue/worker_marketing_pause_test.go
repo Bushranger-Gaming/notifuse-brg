@@ -39,7 +39,9 @@ func TestEmailQueueWorker_MarketingPause_HoldsEverythingAndResumes(t *testing.T)
 	// The queue of these tests hands over a row with no From address, which the real fetch does not while
 	// the workspace answers for every sender (TestEmailQueueFetch_MarketingPause). The worker lets it go for
 	// five minutes, not for the next round.
-	assert.Equal(t, 1, l.queue.claims[bare.ID])
+	held := l.queue.find(bare.ID)
+	require.NotNil(t, held.NextRetryAt)
+	assert.True(t, held.NextRetryAt.Equal(l.clock.t.Add(nightPauseReleaseRetry)), "due again in five minutes: %v", held.NextRetryAt)
 
 	rules.MarketingPause.On = false
 	l.clock.t = l.clock.t.Add(nightPauseReleaseRetry)
