@@ -281,7 +281,7 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	deadline := time.Now().Add(emailValidationTestWait)
 	for {
 		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
-			Now: s.now(), Lane: domain.EmailValidationLanePort25,
+			Now: s.now(), Lane: domain.EmailValidationLanePort25, LanePace: settings2.MailLanePerMinuteOf(),
 			// A person waits for this answer: a provider asked less than once a minute does not hold it.
 			Group: settings2.ControlPaceGroup(domain.EmailValidationGroupOf(s.testAddress, nil)), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
 			Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), DailyCap: settings2.DailyCap, Token: token,
@@ -916,7 +916,7 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	if v.gate.WebInFlightUntil != nil && v.gate.WebInFlightUntil.After(t) {
 		t = *v.gate.WebInFlightUntil
 	}
-	if v.pace.Port25Starts >= domain.EmailValidationPort25LanePerMinute && v.pace.Port25OldestStart != nil {
+	if v.pace.Port25Starts >= v.vc.settings.MailLanePerMinuteOf() && v.pace.Port25OldestStart != nil {
 		if open := v.pace.Port25OldestStart.Add(time.Minute); open.After(t) {
 			t = open
 		}
@@ -991,7 +991,7 @@ func (v *validatorView) finishTime(ahead, pending map[string]int, byLane map[str
 		}
 	}
 	if usesPort25 {
-		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / domain.EmailValidationPort25LanePerMinute)
+		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / time.Duration(settings.MailLanePerMinuteOf()))
 		if laneFinish.After(finish) {
 			finish = laneFinish
 		}
@@ -1154,7 +1154,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	}
 	eta := &domain.EmailValidationETA{
 		RowsAhead:       ahead,
-		SecondsPerProbe: int(time.Minute / domain.EmailValidationPort25LanePerMinute / time.Second),
+		SecondsPerProbe: int(time.Minute / time.Duration(settings.MailLanePerMinuteOf()) / time.Second),
 		PacePerGroup:    map[string]int{},
 
 		SecondsBetweenChecks: map[string]int{},
@@ -1299,7 +1299,7 @@ func laneStopFrom(st domain.EmailValidationLaneState, inUse bool, limits domain.
 		}
 		stop.ResumesAt = st.RestUntil
 		if stop.RestHours = st.RestHours; stop.RestHours == 0 {
-			stop.RestHours = domain.EmailValidationLaneRestHours
+			stop.RestHours = limits.Rests.Normal().FirstHours // stopped by a version that kept no rest: the first rest in force
 		}
 	}
 	if st.SecondAsked > 0 {
@@ -1640,7 +1640,7 @@ func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, works
 	if by == "" {
 		by = user.ID
 	}
-	if err := s.repo.RestartLane(ctx, workspaceID, domain.EmailValidationLaneWeb, by, reason, s.now()); err != nil {
+	if err := s.repo.RestartLane(ctx, workspaceID, domain.EmailValidationLaneWeb, by, reason, s.now(), domain.EmailValidationLaneRests{}); err != nil {
 		return err
 	}
 	s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).Info("Email validation: the Microsoft lane was started again by a workspace owner")

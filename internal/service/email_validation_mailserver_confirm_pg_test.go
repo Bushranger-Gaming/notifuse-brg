@@ -57,14 +57,14 @@ func (b *evBed) askedSince(from int) []string {
 func (b *evBed) makeControlStale() {
 	b.t.Helper()
 	b.exec(`UPDATE email_validation_state SET mail_control_check_id = NULL`)
-	require.False(b.t, b.laneGate().MailControl.Fresh())
+	require.False(b.t, b.laneGate().MailControl.Fresh(nil))
 }
 
 func TestMailConfirmAsk_TheMailboxAtOutlookNeedsAFreshControlFirst(t *testing.T) {
 	special := "mmspecial1@outlook.com"
 	b, job, refused := confirmBed(t, []string{special})
 	require.Equal(t, domain.EmailValidationReasonMSRegion, b.rowState(job.id, special).ReasonCode, "its safe was the special answer")
-	require.True(t, b.laneGate().MailControl.Fresh())
+	require.True(t, b.laneGate().MailControl.Fresh(nil))
 	b.makeControlStale() // a pause, or over 50 checks
 	from, began := len(b.asked(nil)), b.clock.Now()
 

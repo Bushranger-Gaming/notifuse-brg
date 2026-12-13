@@ -8412,7 +8412,8 @@
                       "type": "integer"
                     },
                     "pace_per_minute": {
-                      "type": "integer"
+                      "type": "integer",
+                      "description": "The older pace of the whole box (`email_validation_settings.pace_per_minute`, default 4): it limits no start, it only sizes `daily_capacity`. What limits the starts is each group's own pace and `mail_lane_per_minute` (1 to 4, default 4) on the port-25 slot"
                     },
                     "daily_cap": {
                       "type": "integer",
@@ -8721,7 +8722,8 @@
                           "type": "integer"
                         },
                         "pace_per_minute": {
-                          "type": "integer"
+                          "type": "integer",
+                          "description": "The older pace of the whole box (`email_validation_settings.pace_per_minute`, default 4): it limits no start, it only sizes `daily_capacity`. What limits the starts is each group's own pace and `mail_lane_per_minute` (1 to 4, default 4) on the port-25 slot"
                         }
                       }
                     }
@@ -18324,9 +18326,16 @@
             "default": 15,
             "description": "Window B: more than this many of the last 30 checks of outlook.com (that domain only) without an answer stops the whole lane"
           },
+          "mail_lane_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 4,
+            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4, missing or 0 is 4. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. The older `pace_per_minute` of the same settings is not a limit on any start: the groups' own paces and this number are; `pace_per_minute` only sizes the daily capacity the dashboard shows (`daily_capacity`, 1,440 minutes of it), and this number does not change it"
+          },
           "microsoft_mail_server": {
             "type": "object",
-            "description": "Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser (the browser way stays as it is, and is what every domain left out here keeps). Missing or empty: everything as before. A save that leaves the object out keeps the stored one. A value out of range is refused and the error names the field; a value stored anyway reads as its default, never as \"no limit\". While Microsoft's method is off or the group is paused nobody is asked either way. `others` without `special_answer_exists` is refused with \"Reading Microsoft's special answer has to be on for this\".",
+            "description": "Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser (the browser way stays as it is, and is what every domain left out here keeps). Missing or empty: everything as before. A save that leaves the object out keeps the stored one. A value out of range is refused and the error names the field (`microsoft_mail_server.first_rest_hours` and so on); a value stored anyway reads as its default, never as \"no limit\". A save that names the object but leaves one of the numbers below out keeps the stored number (send a default to go back to it). While Microsoft's method is off or the group is paused nobody is asked either way. `others` without `special_answer_exists` is refused with \"Reading Microsoft's special answer has to be on for this\".",
             "properties": {
               "hotmail": {
                 "type": "boolean",
@@ -18356,6 +18365,50 @@
                 "maximum": 4,
                 "default": 2,
                 "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; 0 or missing is 2. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
+              },
+              "first_rest_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 48,
+                "default": 12,
+                "description": "The first rest of the mail-server lane after a stop, in hours; 0 or missing is 12. The rests double from it up to `longest_rest_hours` while the lane stops again before 30 checks were made, and 30 checks without a stop, or a start by hand, bring the first rest back. Only the mail-server lane: the browser lane keeps 12, 24, 48. A change while the lane rests does not move the rest that runs"
+              },
+              "longest_rest_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 168,
+                "default": 48,
+                "description": "`first_rest_hours` to 168 (a week); 0 or missing is 48. Below `first_rest_hours` is refused"
+              },
+              "second_try_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 48,
+                "default": 12,
+                "description": "How long a person whose first check got no answer waits for the second, in hours; 0 or missing is 12 (the integration's `unknown_retry_minutes` still counts when it is longer)"
+              },
+              "refusals_in_a_row": {
+                "type": "integer",
+                "minimum": 3,
+                "maximum": 20,
+                "default": 6,
+                "description": "This many \"invalid\" answers in a row, with no good answer between them, count for nobody and rest the lane; 0 or missing is 6. A mailbox that passed before is asked one before (the 5th at 6), and the status and the log say the real number (\"4 refusals in a row: Microsoft may be refusing us\")"
+              },
+              "control_every": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 200,
+                "default": 50,
+                "description": "A good made-up control of Microsoft's special answer is asked again after this many checks of the lane; 0 or missing is 50"
+              },
+              "unconfirmed": {
+                "type": "string",
+                "enum": [
+                  "leave_out",
+                  "add_unchecked"
+                ],
+                "default": "leave_out",
+                "description": "What becomes of a person whom Microsoft's mail server refused twice while nothing confirmed that it still answers us honestly: `leave_out` rejects them as `in_doubt` (today's behaviour), `add_unchecked` adds them without a check (result `not_checked`, counted and mixed in like any person added unchecked). Anything else is refused; one stored anyway reads as `leave_out`. A person who got no answer at all is not touched: the group's unknown policy decides"
               }
             }
           },
