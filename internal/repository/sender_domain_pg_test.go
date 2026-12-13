@@ -174,9 +174,13 @@ func TestSenderDomainSendTimesSinceCountsTheQueuesMessagesOnly(t *testing.T) {
 	times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"mail.example.com", " Other.Example.org "}, since)
 
 	require.NoError(t, err)
-	require.Len(t, times["mail.example.com"], 3, "the three queue messages of the day")
-	assert.True(t, sortedAscending(times["mail.example.com"]), "oldest first")
-	require.Len(t, times["other.example.org"], 1)
+	// Every message went to the same recipient, so one group, the group the day's sends
+	// are grouped by.
+	require.Len(t, times["mail.example.com"], 1, "one group: the messages' own group is the reading DestinationGroupOf makes")
+	day := times["mail.example.com"][domain.DestinationGroupOther]
+	require.Len(t, day, 3, "the three queue messages of the day")
+	assert.True(t, sortedAscending(day), "oldest first")
+	require.Len(t, times["other.example.org"][domain.DestinationGroupOther], 1)
 
 	// The page, by contrast, counts every email of the domain that went out, whatever sent it: the
 	// one that failed is not among them.
@@ -399,7 +403,8 @@ func TestSenderDomainSendTimesSinceCountsAReSentMessageOnItsReSendDay(t *testing
 	counted := func() int {
 		times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"mail.example.com"}, since)
 		require.NoError(t, err)
-		return len(times["mail.example.com"])
+		day := times["mail.example.com"][domain.DestinationGroupOther]
+		return len(day)
 	}
 
 	// Failed three days ago: not on today's day

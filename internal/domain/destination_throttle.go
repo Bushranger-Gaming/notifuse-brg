@@ -118,6 +118,16 @@ func DestinationGroupOf(email string) DestinationGroup {
 // Throttle windows an email integration may use, in seconds.
 var ThrottleWindowSeconds = []int{60, 300, 900, 3600}
 
+// FullProviderPair names one (sender domain, destination group) pair the worker asks about
+// and a fetch leaves out when it is full: the domain's share of its day for the group's
+// provider is spent. The pair is the unit — never the group of every domain, never the
+// whole domain — because the rows of one provider's people at one domain are the ones
+// that cannot go, and the others behind them in the queue still can.
+type FullProviderPair struct {
+	Domain string
+	Group  DestinationGroup
+}
+
 // ThrottleSettings limits how fast an email integration sends, with two caps: at most
 // MaxPerWindow emails in any WindowSeconds across the integration, always, and, when
 // PerDestination is on, at most the group's limit in the window on top of it, in addition

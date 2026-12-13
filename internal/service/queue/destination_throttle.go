@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"math"
 	"math/rand/v2"
 	"sort"
 	"strings"
@@ -27,10 +28,31 @@ const senderDomainBucketPrefix = "sender-domain:"
 // pace is one number for all of them.
 const senderDomainWindowPrefix = "sender-domain-window:"
 
+// senderDomainGroupWindowPrefix and senderDomainGroupPrefix tell the buckets of a warming
+// domain's provider shares apart: the domain's share of its day and of its pacing window
+// for one destination group's provider. Keyed in the domain's own scope (the workspace),
+// because a domain's senders sit on several integrations and its day for one provider is
+// one number for all of them: counted once, whichever integration sends.
+const (
+	senderDomainGroupPrefix       = "sender-domain-group:"
+	senderDomainGroupWindowPrefix = "sender-domain-group-window:"
+)
+
+// providerPairKeys name a (domain, group) pair's day and pacing-window buckets. The group
+// names no "/" and no group name holds one, so no two pairs fold into one key.
+func providerPairDayKey(name string, group domain.DestinationGroup) string {
+	return senderDomainGroupPrefix + name + "/" + string(group)
+}
+
+func providerPairWindowKey(name string, group domain.DestinationGroup) string {
+	return senderDomainGroupWindowPrefix + name + "/" + string(group)
+}
+
 // domainScopedKey reports whether the bucket key is a sender domain's own, counted across
 // every integration the domain sends from, not within one integration.
 func domainScopedKey(key string) bool {
-	return strings.HasPrefix(key, senderDomainBucketPrefix) || strings.HasPrefix(key, senderDomainWindowPrefix)
+	return strings.HasPrefix(key, senderDomainBucketPrefix) || strings.HasPrefix(key, senderDomainWindowPrefix) ||
+		strings.HasPrefix(key, senderDomainGroupPrefix) || strings.HasPrefix(key, senderDomainGroupWindowPrefix)
 }
 
 // retainedHistory is how long the sends of an integration's bucket are kept: the longest
@@ -56,7 +78,8 @@ const retainedDomainHistory = domain.SenderDomainCapWindow
 
 // retentionOf is how long the sends of the bucket are kept.
 func retentionOf(id destBucketID) time.Duration {
-	if strings.HasPrefix(id.key, senderDomainBucketPrefix) {
+	if strings.HasPrefix(id.key, senderDomainBucketPrefix) || strings.HasPrefix(id.key, senderDomainGroupPrefix) {
+		// Both day buckets keep a day: the domain's own and each pair's.
 		return retainedDomainHistory
 	}
 	return retainedHistory
@@ -100,6 +123,17 @@ type destinationPolicy struct {
 	// provider's rate limit per minute (the rate limiter, outside the policy) always binds,
 	// and so does a slowdown (a provider's own request to slow down), which stays in force.
 	warming map[string]bucketSpec
+	// providerShares holds, for each warming domain whose record names its own shares,
+	// the share in percent per destination group (sender_domains.provider_shares): the most
+	// of the domain's day one receiving provider may take. A domain that names none stays
+	// out of it, and every group it does not name takes the integration's own ratio.
+	providerShares map[string]map[domain.DestinationGroup]int
+	// groupRatios is the integration's own ratio per destination group, its
+	// per-destination limit over the window's total (LimitFor(group) / MaxPerWindow),
+	// the share a warming domain's send to the group takes when the domain's record names
+	// none of its own. Present only when the throttle is enabled, valid and per
+	// destination; absent, or a ratio of one or more, no share at all.
+	groupRatios map[domain.DestinationGroup]float64
 	// slowdownGroups is the part of groups a slowdown made, which a warming domain's sends
 	// still draw from.
 	slowdownGroups map[domain.DestinationGroup]bucketSpec
@@ -139,6 +173,7 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 		groups:         map[domain.DestinationGroup]bucketSpec{},
 		domains:        make(map[string]bucketSpec, len(domainCaps)),
 		warming:        map[string]bucketSpec{},
+		providerShares: map[string]map[domain.DestinationGroup]int{},
 		slowdownGroups: map[domain.DestinationGroup]bucketSpec{},
 	}
 	if enabled {
@@ -150,6 +185,15 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 				spec := base
 				spec.limit = throttle.LimitFor(group)
 				policy.groups[group] = spec
+			}
+			// The integration's own ratios: the share a warming domain's send to a group
+			// takes when the domain's record names none of its own. A ratio of one or more
+			// is no share at all, and is left out.
+			policy.groupRatios = make(map[domain.DestinationGroup]float64, len(domain.DestinationGroups))
+			for _, group := range domain.DestinationGroups {
+				if ratio := float64(throttle.LimitFor(group)) / float64(throttle.MaxPerWindow); ratio < 1 {
+					policy.groupRatios[group] = ratio
+				}
 			}
 		}
 		for _, slowdown := range slowdowns {
@@ -185,6 +229,91 @@ func (p *destinationPolicy) warm(name string, dailyCap, windows int) {
 	p.warming[name] = bucketSpec{limit: domain.WarmupWindowLimitIn(dailyCap, windows), window: domain.SenderWarmupWindow}
 }
 
+// providerShare puts a warming domain's own shares in the policy: the percent its record
+// names per destination group (sender_domains.provider_shares). A domain that names none
+// stays unnamed, and every group it names takes that percent; the groups it does not
+// name take the integration's own ratio.
+func (p *destinationPolicy) providerShare(name string, own map[domain.DestinationGroup]int) {
+	if name == "" || len(own) == 0 {
+		return
+	}
+	shares := make(map[domain.DestinationGroup]int, len(own))
+	for group, pct := range own {
+		shares[group] = pct
+	}
+	p.providerShares[name] = shares
+}
+
+// providerSharePct answers the share a send of the domain to the group takes, in percent,
+// and whether it takes one at all. The domain's own percent for the group wins; a group
+// its record does not name takes the integration's own ratio (its per-destination limit
+// over the window total), but only when the throttle is enabled, valid and per
+// destination - otherwise, and for a ratio of one or more, there is no share.
+func (p *destinationPolicy) providerSharePct(name string, group domain.DestinationGroup) (float64, bool) {
+	if own, has := p.providerShares[name]; has {
+		if pct, named := own[group]; named {
+			return float64(pct), true
+		}
+	}
+	ratio, has := p.groupRatios[group]
+	if !has || ratio >= 1 {
+		return 0, false
+	}
+	return ratio * 100, true
+}
+
+// pairSpecs answers the two buckets a send of the domain to the group draws from, beside
+// the domain's own window and day: its provider share of the domain's day and of the
+// domain's pacing window, and whether it draws from any at all. A share of 100 is no
+// limit (no buckets); 0 is nothing at all (two buckets of no place). The day's limit is
+// floor(today's cap * share), at least 1 unless the share is 0; the window's is
+// ceil(window limit * share), the window limit being the domain's own pace, the night
+// pause's open windows included. Both buckets are the domain's, keyed by (domain,
+// group), so the share is one number across every integration the domain sends from.
+func (p *destinationPolicy) pairSpecs(name string, group domain.DestinationGroup) (day, window bucketSpec, ok bool) {
+	pacing, warming := p.warming[name]
+	if !warming || name == "" {
+		return bucketSpec{}, bucketSpec{}, false
+	}
+	dayCap, capped := p.domains[name]
+	if !capped {
+		return bucketSpec{}, bucketSpec{}, false
+	}
+	pct, has := p.providerSharePct(name, group)
+	if !has || pct >= 100 {
+		return bucketSpec{}, bucketSpec{}, false
+	}
+	window = bucketSpec{limit: shareCeil(pacing.limit, pct), window: domain.SenderWarmupWindow}
+	day = bucketSpec{limit: shareFloor(dayCap.limit, pct), window: domain.SenderDomainCapWindow}
+	return day, window, true
+}
+
+// shareFloor is the day's share of the limit: floor(limit * pct/100), the product
+// rounded to nine decimals first so a float just above a whole number (20 * 0.35 =
+// 7.000000000000001) does not lose a place. At least 1 unless the share is 0, which is
+// nothing at all.
+func shareFloor(limit int, pct float64) int {
+	if pct <= 0 {
+		return 0
+	}
+	product := math.Round(float64(limit)*pct/100*1e9) / 1e9
+	day := int(math.Floor(product))
+	if day < 1 {
+		day = 1
+	}
+	return day
+}
+
+// shareCeil is the window's share of the limit: ceil(limit * pct/100), rounded the same
+// way, so 20 at 35% is 7 and not 8.
+func shareCeil(limit int, pct float64) int {
+	if limit <= 0 || pct <= 0 {
+		return 0
+	}
+	product := math.Round(float64(limit)*pct/100*1e9) / 1e9
+	return int(math.Ceil(product))
+}
+
 // fetchChain is the chain the lane asks about a group before it knows whose rows it will
 // fetch: when a warming domain sends from the integration, the integration's total and its
 // per-destination limits are not the limits of that domain's rows, so a full total is not a
@@ -204,13 +333,19 @@ func (p *destinationPolicy) fetchChain(group domain.DestinationGroup) []bucketRe
 func (p *destinationPolicy) chain(group domain.DestinationGroup, senderDomain string) []bucketRef {
 	var refs []bucketRef
 	if window, ok := p.warming[senderDomain]; ok && senderDomain != "" {
-		// A warming domain: its own pace and its day, and a slowdown of the group.
+		// A warming domain: its own pace and its day, its provider share of each for this
+		// group, and a slowdown of the group.
 		if spec, slowed := p.slowdownGroups[group]; slowed {
 			refs = append(refs, bucketRef{key: string(group), spec: spec})
 		}
 		refs = append(refs, bucketRef{key: senderDomainWindowPrefix + senderDomain, spec: window})
 		if spec, ok := p.domains[senderDomain]; ok {
 			refs = append(refs, bucketRef{key: senderDomainBucketPrefix + senderDomain, spec: spec})
+		}
+		if day, pairWindow, ok := p.pairSpecs(senderDomain, group); ok {
+			refs = append(refs,
+				bucketRef{key: providerPairWindowKey(senderDomain, group), spec: pairWindow},
+				bucketRef{key: providerPairDayKey(senderDomain, group), spec: day})
 		}
 		return refs
 	}
@@ -635,6 +770,13 @@ func (t *DestinationThrottle) SeedDomain(domainScope, name string, sentAt []time
 		return
 	}
 	t.seeded[id] = struct{}{}
+	t.seedSlotsLocked(id, sentAt)
+}
+
+// seedSlotsLocked fills a bucket from the sends made before this process began, or leaves
+// it absent when there were none. The times are the sends' own, so the window slides as it
+// would have had the process never stopped. Callers hold the mutex.
+func (t *DestinationThrottle) seedSlotsLocked(id destBucketID, sentAt []time.Time) {
 	if len(sentAt) == 0 {
 		return
 	}
@@ -649,6 +791,36 @@ func (t *DestinationThrottle) SeedDomain(domainScope, name string, sentAt []time
 		bucket.slots = append(bucket.slots, destSlot{seq: t.seq, at: at, sent: true})
 	}
 	sort.SliceStable(bucket.slots, func(i, j int) bool { return bucket.slots[i].at.Before(bucket.slots[j].at) })
+}
+
+// SeedDomainGroups starts a warming domain's pairs' days from the sends the domain already
+// made, per destination group: a pair's share of the day is spent by the sends its group
+// already took, and a restart must not give the group a second share. Once for each pair
+// of the domain, marked even for the groups the domain sent nothing to, so their pair
+// starts empty rather than unread. The times are the sends' own, in the group each went
+// to (domain.DestinationGroupOf, the reading the fetch's patterns make).
+func (t *DestinationThrottle) SeedDomainGroups(domainScope, name string, sends map[domain.DestinationGroup][]time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for _, group := range domain.DestinationGroups {
+		id := destBucketID{domainScope, providerPairDayKey(name, group)}
+		if _, done := t.seeded[id]; done {
+			continue
+		}
+		t.seeded[id] = struct{}{}
+		t.seedSlotsLocked(id, sends[group])
+	}
+}
+
+// PairSeeded reports whether the (domain, group) pair's day was already started from the
+// sends made before this process began.
+func (t *DestinationThrottle) PairSeeded(domainScope, name string, group domain.DestinationGroup) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	_, ok := t.seeded[destBucketID{domainScope, providerPairDayKey(name, group)}]
+	return ok
 }
 
 // BlockedDomains reports the capped sender domains of the workspace that cannot take a
@@ -683,6 +855,44 @@ func (t *DestinationThrottle) BlockedDomains(domainScope string, policy *destina
 	return blocked
 }
 
+// BlockedPairs reports the (sender domain, destination group) pairs of the workspace's
+// warming domains that cannot take a send by deadline: the pair's share of the domain's
+// day, or of its pacing window, is spent. The lane leaves their rows out of its fetch as
+// pairs - never the group of every domain, never the whole domain - because a full
+// pair's rows are the oldest of the queue's for that provider and, left in, they would
+// fill each batch ahead of the rows that may go.
+func (t *DestinationThrottle) BlockedPairs(domainScope string, policy *destinationPolicy, deadline time.Time) []domain.FullProviderPair {
+	if len(policy.warming) == 0 {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	now := t.now()
+	names := make([]string, 0, len(policy.warming))
+	for name := range policy.warming {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var blocked []domain.FullProviderPair
+	for _, name := range names {
+		for _, group := range domain.DestinationGroups {
+			day, window, ok := policy.pairSpecs(name, group)
+			if !ok {
+				continue
+			}
+			chain := []bucketRef{
+				{key: providerPairWindowKey(name, group), spec: window},
+				{key: providerPairDayKey(name, group), spec: day},
+			}
+			if t.earliestOfChainLocked("", domainScope, chain, now).After(deadline) {
+				blocked = append(blocked, domain.FullProviderPair{Domain: name, Group: group})
+			}
+		}
+	}
+	return blocked
+}
+
 // DomainSentToday counts the sends a sender domain's day holds as made: the places in its
 // bucket that reached the provider within the cap window. It is the number the queue
 // worker asks the one eligibility question of (domain.CheckSenderEligibility) — how many
@@ -708,10 +918,11 @@ func (t *DestinationThrottle) DomainSentToday(domainScope, name string) int {
 }
 
 // RefusedBy tells which limit a send that Reserve refused ran into: the group's chain (the
-// integration's total and the group's own) with no place left by the deadline, or the
-// sender domain's day. Both can be, and neither is when the send would be taken. The lane
-// leaves out of its next fetch what the answer names: the group, or the domain.
-func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (groupFull, domainFull bool) {
+// integration's total and the group's own) with no place left by the deadline, the sender
+// domain's day, or the provider pair's share of it. Any of them can be, and none is when
+// the send would be taken. The lane leaves out of its next fetch what the answer names:
+// the group, the domain, or only the pair.
+func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (groupFull, domainFull, pairFull bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -735,7 +946,17 @@ func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, polic
 		id := destBucketID{domainScope, senderDomainWindowPrefix + senderDomain}
 		domainFull = domainFull || t.earliestLocked(id, window, now).After(deadline)
 	}
-	return groupFull, domainFull
+	// The pair: the provider share of this domain's day and window for this group, full
+	// only in its own buckets - the lane then leaves out the pair's rows, never the
+	// group's of every domain and never the whole domain's.
+	if day, pairWindow, ok := policy.pairSpecs(senderDomain, group); ok && senderDomain != "" {
+		chain := []bucketRef{
+			{key: providerPairWindowKey(senderDomain, group), spec: pairWindow},
+			{key: providerPairDayKey(senderDomain, group), spec: day},
+		}
+		pairFull = t.earliestOfChainLocked(integrationID, domainScope, chain, now).After(deadline)
+	}
+	return groupFull, domainFull, pairFull
 }
 
 // Sweep forgets the buckets with nothing left that any window can count. A bucket is emptied

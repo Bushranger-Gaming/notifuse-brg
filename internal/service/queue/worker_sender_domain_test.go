@@ -69,7 +69,7 @@ func (r *sendsReads) all() [][]string {
 // made (by domain, when each left): the worker is told of them by message_history. A nil
 // history is no send yet; a nil error is a read that succeeds.
 func capsLaneWithHistory(t *testing.T, cfg *EmailQueueWorkerConfig, caps map[string]int,
-	history func(l *throttleLane) (map[string][]time.Time, error), rows ...*domain.EmailQueueEntry) (*throttleLane, *sendsReads) {
+	history func(l *throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error), rows ...*domain.EmailQueueEntry) (*throttleLane, *sendsReads) {
 	t.Helper()
 	l := newThrottleLane(t, cfg, 0, rows...)
 	reads := &sendsReads{}
@@ -84,13 +84,13 @@ func capsLaneWithHistory(t *testing.T, cfg *EmailQueueWorkerConfig, caps map[str
 	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, domains []string, since time.Time) (map[string][]time.Time, error) {
+		DoAndReturn(func(_ context.Context, _ string, domains []string, since time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
 			reads.mu.Lock()
 			reads.calls = append(reads.calls, append([]string(nil), domains...))
 			reads.mu.Unlock()
 			assert.Equal(t, l.clock.Now().Add(-domain.SenderDomainCapWindow), since, "the day behind now")
 			if history == nil {
-				return map[string][]time.Time{}, nil
+				return map[string]map[domain.DestinationGroup][]time.Time{}, nil
 			}
 			return history(l)
 		}).AnyTimes()
@@ -281,9 +281,9 @@ func TestEmailQueueWorker_SenderDomainCapsCountTheSendsMadeBeforeTheProcessBegan
 	caps := map[string]int{"capped.example.com": 3, "other.example.com": 3}
 
 	t.Run("the sends of the day behind count against the cap, the others' do not", func(t *testing.T) {
-		l, reads := capsLaneWithHistory(t, batchOf(10), caps, func(l *throttleLane) (map[string][]time.Time, error) {
-			return map[string][]time.Time{
-				"capped.example.com": {l.clock.Now().Add(-5 * time.Hour), l.clock.Now().Add(-time.Hour)},
+		l, reads := capsLaneWithHistory(t, batchOf(10), caps, func(l *throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error) {
+			return map[string]map[domain.DestinationGroup][]time.Time{
+				"capped.example.com": {domain.DestinationGroupOther: {l.clock.Now().Add(-5 * time.Hour), l.clock.Now().Add(-time.Hour)}},
 			}, nil
 		}, rows()...)
 		workspace := capsWorkspace("capped.example.com", "other.example.com")
@@ -307,13 +307,15 @@ func TestEmailQueueWorker_SenderDomainCapsCountTheSendsMadeBeforeTheProcessBegan
 	t.Run("a read that fails holds the domains to no cap this round, and is tried again", func(t *testing.T) {
 		fail := true
 		var failMu sync.Mutex
-		l, reads := capsLaneWithHistory(t, batchOf(10), caps, func(l *throttleLane) (map[string][]time.Time, error) {
+		l, reads := capsLaneWithHistory(t, batchOf(10), caps, func(l *throttleLane) (map[string]map[domain.DestinationGroup][]time.Time, error) {
 			failMu.Lock()
 			defer failMu.Unlock()
 			if fail {
 				return nil, errors.New("database is down")
 			}
-			return map[string][]time.Time{"capped.example.com": {l.clock.Now().Add(-time.Hour), l.clock.Now().Add(-time.Hour), l.clock.Now().Add(-time.Hour)}}, nil
+			return map[string]map[domain.DestinationGroup][]time.Time{
+				"capped.example.com": {domain.DestinationGroupOther: {l.clock.Now().Add(-time.Hour), l.clock.Now().Add(-time.Hour), l.clock.Now().Add(-time.Hour)}},
+			}, nil
 		}, rows()...)
 		workspace := capsWorkspace("capped.example.com", "other.example.com")
 

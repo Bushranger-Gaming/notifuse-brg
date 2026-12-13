@@ -628,16 +628,19 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 	return users, rows.Err()
 }
 
-// SendTimesSince returns, for each of the domains given, when its messages were sent from the
-// given moment on, oldest first: what the destination throttle starts a domain's day from after
-// a restart, because it keeps its places in memory and a day is longer than a process lives.
+// SendTimesSince returns, for each of the domains given, when its messages were sent from
+// the given moment on, oldest first, with the destination group each message's recipient
+// belongs to: what the destination throttle starts a domain's day from after a restart, and
+// its pairs' days too - a provider limit holds a share of the day per group, so the seed needs
+// the group each send went to, not only the time. The group is the reading
+// DestinationGroupOf makes of the recipient, in Go where the reading lives.
 //
 // What it counts, and where that differs from what the throttle charged. The throttle holds one
 // place for every time a queue row was handed to the provider, at that moment. message_history
 // holds one row for each message, dated by its first attempt (the row's sent_at is moved by a
 // retry only when the attempt it records failed and the message is sent again: then it is the
 // send that went out). This reads the messages of the queue (a broadcast's or an automation's, as the
-// throttle only ever sees those; a transactional or any other direct send is not a place it
+// throttle only ever sees those; transactional or any other direct send is not a place it
 // held), one place for each, by the domain of the From address its channel options carry (the
 // same reading the worker makes: senderDomainOfSQL). The two agree for a message sent at its
 // first attempt, which is nearly all of them. They differ in three ways, none of which the
@@ -656,11 +659,12 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 // The bound, then: after a restart a domain can send over its cap by the number of extra tries
 // (and uncounted refusals) it made in the last 24 hours, which for a domain with no retry that
 // day is none; and it can send under its cap by the number of rows the worker settled unsent,
-// which is the safe side. The throttle itself, once running, counts every try exactly.
+// which is the safe side. The throttle itself, once running, counts every try exactly. A read
+// that fails holds the domain as the day's seed does: not held to its caps that round.
 // The sent_at index carries the range, and only the rows of the named domains come back, at most
 // what their caps let through in a day.
-func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error) {
-	times := make(map[string][]time.Time, len(domains))
+func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]map[domain.DestinationGroup][]time.Time, error) {
+	times := make(map[string]map[domain.DestinationGroup][]time.Time, len(domains))
 	if len(domains) == 0 {
 		return times, nil
 	}
@@ -674,7 +678,7 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 	}
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, sent_at
+		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, contact_email, sent_at
 		FROM message_history
 		WHERE sent_at >= $1
 			AND channel = 'email'
@@ -688,25 +692,20 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var name string
+		var name, contact string
 		var sentAt time.Time
-		if err := rows.Scan(&name, &sentAt); err != nil {
+		if err := rows.Scan(&name, &contact, &sentAt); err != nil {
 			return nil, fmt.Errorf("failed to read a sender domain send: %w", err)
 		}
-		times[name] = append(times[name], sentAt)
+		group := domain.DestinationGroupOf(contact)
+		if times[name] == nil {
+			times[name] = map[domain.DestinationGroup][]time.Time{}
+		}
+		times[name][group] = append(times[name][group], sentAt)
 	}
 	return times, rows.Err()
 }
 
-// SendCountsSince returns how many messages each of the domains given sent from the given moment
-// on: SendTimesSince's reading (the queue's messages, by the domain of the From address their
-// channel options carry, across every integration) as one COUNT for each domain instead of one row
-// for each message, which is all the pool pick asks. A domain that sent nothing is absent from the
-// answer. The sent_at index carries the range, and the database counts what it filters, so what
-// comes back is as many numbers as there are domains asked about, never as many rows as the caps
-// let through in a day. The OFFSET 0 keeps the From domain, a regular expression over the stored
-// address, to one evaluation per message of the window: without it the planner folds the inner
-// select into the outer one and evaluates the expression again for the filter and the grouping.
 func (r *SenderDomainRepository) SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error) {
 	counts := make(map[string]int, len(domains))
 	if len(domains) == 0 {

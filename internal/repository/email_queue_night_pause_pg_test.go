@@ -80,7 +80,7 @@ func TestEmailQueueFetch_NightPause_NeverCampaignGoesOutBeforeAPausedThousand(t 
 	never := domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-never", Mode: domain.NightPauseModeNever}
 	filter := nightFilter(now, never)
 
-	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, filter)
+	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nil, filter)
 	require.NoError(t, err)
 	require.Len(t, entries, 2, "the never campaign's two rows, and not one of the paused thousand")
 	for _, entry := range entries {
@@ -117,7 +117,7 @@ func TestEmailQueueFetch_NightPause_TheLevelsDecide(t *testing.T) {
 	}
 	filter := nightFilter(now, rows...)
 
-	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, filter)
+	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nil, filter)
 	require.NoError(t, err)
 	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
@@ -135,12 +135,12 @@ func TestEmailQueueFetch_NightPause_ARowWithNoFromIsLeftToTheWorker(t *testing.T
 	seedNightQueueRow(t, db, "intg-1", "no-from", "bc-follows", "")
 
 	now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC) // 04:00 Brisbane: the workspace holds
-	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nightFilter(now))
+	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nil, nightFilter(now))
 	require.NoError(t, err)
 	require.Empty(t, entries)
 
 	filter := nightFilter(now, domain.NightPauseRow{Kind: domain.NightPauseKindSender, Ref: "never.example.com", Mode: domain.NightPauseModeNever})
-	entries, err = repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, filter)
+	entries, err = repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nil, filter)
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	assert.Equal(t, "no-from", entries[0].ID)
@@ -165,7 +165,7 @@ func TestEmailQueueFetch_NightPause_OutsideTheWindowEverythingIsFetched(t *testi
 	}
 	filter := nightFilter(now, rows...)
 
-	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, filter)
+	entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nil, filter)
 	require.NoError(t, err)
 	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
@@ -235,7 +235,7 @@ func TestEmailQueueFetch_NightPause_SaysWhatTheFunctionSays(t *testing.T) {
 			filter := nightFilter(at.now, chosen...)
 			require.Equal(t, at.held, filter.WorkspacePaused)
 
-			entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 1000, nil, nil, filter)
+			entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 1000, nil, nil, nil, filter)
 			require.NoError(t, err)
 			fetched := map[string]bool{}
 			for _, entry := range entries {
@@ -265,7 +265,7 @@ func TestEmailQueueFetch_NightPause_ByDayWithOnlyTheWelcomeRows(t *testing.T) {
 		with.DomainsOwn, with.DomainsPaused = []string{"other.example.com"}, []string{"other.example.com"}
 		return &with
 	}()} {
-		entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, one)
+		entries, err := repo.FetchPendingForIntegrationWithNightPause(context.Background(), emailQueueFetchPGWorkspace, "intg-1", 100, nil, nil, nil, one)
 		require.NoError(t, err)
 		assert.Len(t, entries, 2, name)
 	}

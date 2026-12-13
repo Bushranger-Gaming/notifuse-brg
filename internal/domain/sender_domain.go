@@ -1021,10 +1021,13 @@ type SenderDomainRepository interface {
 	// that has a sender pool, with the ids of the senders in it.
 	PoolUsers(ctx context.Context, workspaceID string) ([]SenderPoolUser, error)
 	// SendTimesSince returns, for each of the domains given, when its messages were sent
-	// from the given moment on, oldest first, read from message_history by the From address.
-	// It is what the destination throttle starts a domain's day from after a restart: its
-	// history is kept in memory, and a day is longer than a process lives.
-	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error)
+	// from the given moment on, oldest first, read from message_history by the From
+	// address, with the destination group each message's recipient belongs to (the
+	// reading DestinationGroupOf makes, pinned to it): the day's sends are one number for
+	// the domain, and a provider limit holds a share of them per group. It is what the
+	// destination throttle starts a domain's day and its pairs' days from after a
+	// restart: its history is kept in memory, and a day is longer than a process lives.
+	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]map[DestinationGroup][]time.Time, error)
 	// SendCountsSince is SendTimesSince as counts, not rows: how many messages each of the
 	// domains given sent from the given moment on, by the same reading (the queue's messages,
 	// by the domain of the From address), one number for each domain that sent any, a COUNT

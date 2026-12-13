@@ -187,7 +187,7 @@ func TestEmailQueueSenderDomainColumn_AHeldBacklogFetchesFromTheColumn(t *testin
 func timedFetch(t *testing.T, repo *EmailQueueRepository, ctx context.Context, integrationID string, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, time.Duration) {
 	t.Helper()
 	started := time.Now()
-	entries, err := repo.FetchPendingForIntegrationWithNightPause(ctx, emailQueueFetchPGWorkspace, integrationID, 100, nil, nil, night)
+	entries, err := repo.FetchPendingForIntegrationWithNightPause(ctx, emailQueueFetchPGWorkspace, integrationID, 100, nil, nil, nil, night)
 	require.NoError(t, err)
 	return entries, time.Since(started)
 }

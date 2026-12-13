@@ -304,18 +304,18 @@ func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationExclud
 }
 
 // FetchPendingForIntegrationWithNightPause mocks base method.
-func (m *MockEmailQueueRepository) FetchPendingForIntegrationWithNightPause(arg0 context.Context, arg1, arg2 string, arg3 int, arg4 []domain.DestinationGroup, arg5 []string, arg6 *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+func (m *MockEmailQueueRepository) FetchPendingForIntegrationWithNightPause(arg0 context.Context, arg1, arg2 string, arg3 int, arg4 []domain.DestinationGroup, arg5 []string, arg6 []domain.FullProviderPair, arg7 *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FetchPendingForIntegrationWithNightPause", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	ret := m.ctrl.Call(m, "FetchPendingForIntegrationWithNightPause", arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
 	ret0, _ := ret[0].([]*domain.EmailQueueEntry)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // FetchPendingForIntegrationWithNightPause indicates an expected call of FetchPendingForIntegrationWithNightPause.
-func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationWithNightPause(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
+func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationWithNightPause(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegrationWithNightPause", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegrationWithNightPause), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegrationWithNightPause", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegrationWithNightPause), arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
 }
 
 // FetchPendingOrphans mocks base method.

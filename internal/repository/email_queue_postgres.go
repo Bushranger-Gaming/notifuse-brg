@@ -519,18 +519,73 @@ func nightPauseExclusion(night *domain.NightPauseFetchFilter, filter string, arg
 		senderDomainSQL), args
 }
 
+// pairsExclusion is the filter that leaves the rows of full (sender domain, destination
+// group) pairs out of a fetch: a warming domain's share of its day, or of its pacing
+// window, for one receiving provider is spent, so that provider's rows of that domain
+// cannot go until the day slides. They are left out as the pair they are - never the
+// group of every domain, whose rows from other domains may still go, and never the
+// whole domain, whose rows to other groups still can - because the pair's rows are the
+// oldest of the queue's for that provider and, left in, they would fill each batch ahead
+// of the rows that may go. The domain is the column the queue stores (sender_domain, the
+// domain of the payload's From address); the group is the pattern domain.
+// DestinationDomainPattern matches, the same patterns as the groups' exclusion, so the
+// worker and the SQL cannot disagree about which group a row belongs to - "other" is
+// what no known pattern claims. Every value is bound, never interpolated.
+func pairsExclusion(pairs []domain.FullProviderPair, filter string, args []interface{}) (string, []interface{}) {
+	if len(pairs) == 0 {
+		return filter, args
+	}
+	// The patterns of the known groups, bound once for every pair that needs them.
+	patterns := map[domain.DestinationGroup]int{}
+	bindPattern := func(group domain.DestinationGroup) int {
+		if at, ok := patterns[group]; ok {
+			return at
+		}
+		args = append(args, domain.DestinationDomainPattern(group))
+		at := len(args) + 2
+		patterns[group] = at
+		return at
+	}
+	var conditions []string
+	for _, pair := range pairs {
+		args = append(args, domain.NormalizeSenderDomain(pair.Domain))
+		domainAt := len(args) + 2
+		if pair.Group != domain.DestinationGroupOther {
+			at := bindPattern(pair.Group)
+			conditions = append(conditions, fmt.Sprintf("(sender_domain = $%d AND %s ~ $%d)", domainAt, recipientDomainSQL, at))
+			continue
+		}
+		// "other": the row's recipient belongs to no known group, so it is inside the pair
+		// only when none of their patterns claims it.
+		var claimed []string
+		for _, group := range domain.DestinationGroups {
+			if group == domain.DestinationGroupOther {
+				continue
+			}
+			claimed = append(claimed, fmt.Sprintf("%s ~ $%d", recipientDomainSQL, bindPattern(group)))
+		}
+		conditions = append(conditions, fmt.Sprintf("(sender_domain = $%d AND NOT (%s))", domainAt, strings.Join(claimed, " OR ")))
+	}
+	return filter + " AND NOT (" + strings.Join(conditions, " OR ") + ")", args
+}
+
 // FetchPendingForIntegrationWithNightPause is FetchPendingForIntegrationExcludingSenderDomains
 // that also leaves out the rows the night pause holds: the ones of a campaign paused by its
 // own rule, and the ones of a campaign with no rule of its own whose sender domain's answer
 // (that domain's own rule, else the workspace's) is paused. They stay queued as they are,
 // due; leaving them out of the fetch is what keeps a paused campaign's rows from filling
-// every batch ahead of the ones that may go.
-func (r *EmailQueueRepository) FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []domain.DestinationGroup, excludedSenderDomains []string, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
-	if night.Empty() {
+// every batch ahead of the ones that may go. The fullPairs it is given, each a (sender
+// domain, destination group) pair whose provider share of a warming domain's day is
+// spent, leave their rows out the same way, as pairs.
+func (r *EmailQueueRepository) FetchPendingForIntegrationWithNightPause(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []domain.DestinationGroup, excludedSenderDomains []string, fullPairs []domain.FullProviderPair, night *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+	if night.Empty() || len(fullPairs) == 0 {
 		return r.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspaceID, integrationID, limit, excludedGroups, excludedSenderDomains)
 	}
 	filter, args := excludedFilter(excludedGroups, excludedSenderDomains)
-	filter, args = nightPauseExclusion(night, filter, args)
+	filter, args = pairsExclusion(fullPairs, filter, args)
+	if !night.Empty() {
+		filter, args = nightPauseExclusion(night, filter, args)
+	}
 
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
