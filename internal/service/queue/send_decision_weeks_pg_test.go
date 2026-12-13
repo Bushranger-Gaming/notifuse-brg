@@ -64,6 +64,8 @@ type weeks struct {
 	opened    map[string]bool // the integrations whose circuit the round opened
 	// providerDown are the integrations whose provider refuses every send, under mu
 	providerDown map[string]bool
+	// still says the test's clock stands still inside a step (newWeeksWith)
+	still bool
 
 	// what is counted
 	rounds, asked, edges, senderAsks int
@@ -148,6 +150,16 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 		domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
 	require.NoError(t, err)
 
+	if still {
+		// p2 has no record in B1a's weeks, so its unchecked share is a part of what it sent in the last 24 hours, which the lane reads again for its second
+		// fetch while the round's last sends are writing their history: a race in the live sending, with the comparison off as well (two worlds with it off
+		// part ways at day 4). A limit it never reaches takes the number out of the comparison of the two worlds.
+		reach := 1000
+		_, _, _, err := domains.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "p2.example.com", DailyCap: &reach, ByAPIKey: true},
+			domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
+		require.NoError(t, err)
+	}
+
 	night := repository.NewNightPauseRepository(workspaceRepo)
 	hours := func(kind, ref, from, to string) {
 		require.NoError(t, night.Upsert(ctx, "ws-1", domain.NightPauseRow{Kind: kind, Ref: ref, Mode: domain.NightPauseModeHours, From: &from, To: &to}))
@@ -183,6 +195,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	// throttle lent from the next two seconds is at its last look when the place is there. On a clock that
 	// stands still until the next step the worker would find the place not yet free, and the old way would
 	// refuse what it had reserved.
+	wk.still = still
 	if !still {
 		d.worker.RunOnClock(wk.clock, d.pass)
 	}
@@ -198,6 +211,9 @@ func (w *weeks) workspaceStore() *repository.SendDecisionRepository {
 func (w *weeks) clock() time.Time {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.still {
+		return w.at
+	}
 	return w.at.Add(time.Since(w.stepBegan))
 }
 
@@ -539,6 +555,11 @@ func (w *weeks) step(step, days int, round func()) {
 		w.spent["the warm-up engine"] += time.Since(began)
 	}
 	round()
+	if w.still {
+		// What the history says of the day is read for the domains that have no limit, and all have one in this world: the stamp is the third
+		// of the time the weeks take, for nothing the two worlds read.
+		return
+	}
 	began := time.Now()
 	w.stamp(w.roundSent, now)
 	w.spent["history stamp"] += time.Since(began)

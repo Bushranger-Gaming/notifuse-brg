@@ -45,10 +45,18 @@ func (rec *laneRecord) hitsFor(g domain.WaitingGroup) (hits []string, ok bool) {
 	if rule := nightRuleOf(rec.night, domain.CampaignRef{Kind: domain.CampaignKindOfSource(g.SourceType), ID: g.SourceID}, g.SenderDomain); rule != "" {
 		hits = append(hits, rule)
 	}
+	_, reached := rec.reached[reachKey{g.SenderDomain, g.Group, g.SourceType, g.SourceID, g.UncheckedFirst}]
+	if reached {
+		// The limits the fetch could not leave out: each row of the group meets them when it asks for its place.
+		for _, rule := range rec.refused[reachKey{domain: g.SenderDomain, group: g.Group, unchecked: g.UncheckedFirst}] {
+			if !containsString(hits, rule) {
+				hits = append(hits, rule)
+			}
+		}
+	}
 	if len(hits) > 0 {
 		return hits, true
 	}
-	_, reached := rec.reached[reachKey{g.SenderDomain, g.Group, g.SourceType, g.SourceID, g.UncheckedFirst}]
 	return nil, reached
 }
 

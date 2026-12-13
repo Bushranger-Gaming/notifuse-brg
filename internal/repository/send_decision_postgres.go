@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
+	"sort"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -31,17 +31,17 @@ func (r *SendDecisionRepository) getDB(ctx context.Context, workspaceID string) 
 	return r.workspaceRepo.GetConnection(ctx, workspaceID)
 }
 
-// waitingGroupsSQL reads the groups of the emails the fetch would see (the same condition, emailQueueDue): the
-// integration, the sender domain (the column the queue keeps), the destination group of the recipient by the patterns
-// domain.DestinationGroupOf matches with, the campaign and the mark. The payload is never read, so a group costs
-// no more with 10 kB of payload to a row than with none. %s is the CASE of the destination group, bound from $1 on.
+// waitingGroupsSQL reads the groups of the emails the fetch would see (the same condition, emailQueueDue): the integration, the sender
+// domain (the column the queue keeps), the mail domain of the recipient, the campaign and the mark. The payload is never read, so a group
+// costs no more with 10 kB of payload to a row than with none. The destination group is not worked out here: a pattern match for each of
+// 60,000 rows is most of what a read would cost, and the mail domains of the queue are few; Go names the group of each domain with the
+// classifier every other place uses (domain.DestinationGroupOf), and merges the rows that are one group.
 var waitingGroupsSQL = `
-	SELECT integration_id, COALESCE(sender_domain, ''), %s AS destination_group, source_type, source_id, unchecked_first,
+	SELECT integration_id, COALESCE(sender_domain, ''), ` + recipientDomainSQL + ` AS recipient_domain, source_type, source_id, unchecked_first,
 		COUNT(*), MIN(id)
 	FROM email_queue
 	WHERE ` + emailQueueDue + `
 	GROUP BY 1, 2, 3, 4, 5, 6
-	ORDER BY 1, 2, 3, 4, 5, 6
 `
 
 // WaitingGroups: see the interface. The caller gives it the context that holds the limit of two seconds.
@@ -50,35 +50,57 @@ func (r *SendDecisionRepository) WaitingGroups(ctx context.Context, workspaceID 
 	if err != nil {
 		return nil, fmt.Errorf("failed to get database connection: %w", err)
 	}
-
-	var args []interface{}
-	var cases []string
-	for _, group := range domain.DestinationGroups {
-		if group == domain.DestinationGroupOther {
-			continue
-		}
-		args = append(args, domain.DestinationDomainPattern(group))
-		cases = append(cases, fmt.Sprintf("WHEN %s ~ $%d THEN '%s'", recipientDomainSQL, len(args), string(group)))
-	}
-	destination := "CASE " + strings.Join(cases, " ") + " ELSE '" + string(domain.DestinationGroupOther) + "' END"
-
-	rows, err := db.QueryContext(ctx, fmt.Sprintf(waitingGroupsSQL, destination), args...)
+	rows, err := db.QueryContext(ctx, waitingGroupsSQL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the groups of the waiting emails: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var groups []domain.WaitingGroup
+	merged := map[domain.WaitingGroup]*domain.WaitingGroup{}
+	var order []domain.WaitingGroup
 	for rows.Next() {
 		var group domain.WaitingGroup
-		var destinationGroup, sourceType string
-		if err := rows.Scan(&group.IntegrationID, &group.SenderDomain, &destinationGroup, &sourceType, &group.SourceID, &group.UncheckedFirst, &group.Count, &group.ExampleEntryID); err != nil {
+		var recipientDomain, sourceType string
+		if err := rows.Scan(&group.IntegrationID, &group.SenderDomain, &recipientDomain, &sourceType, &group.SourceID, &group.UncheckedFirst, &group.Count, &group.ExampleEntryID); err != nil {
 			return nil, fmt.Errorf("failed to read a group of waiting emails: %w", err)
 		}
-		group.Group, group.SourceType = domain.DestinationGroup(destinationGroup), domain.EmailQueueSourceType(sourceType)
-		groups = append(groups, group)
+		group.Group, group.SourceType = domain.DestinationGroupOf("x@"+recipientDomain), domain.EmailQueueSourceType(sourceType)
+		key := group
+		key.Count, key.ExampleEntryID = 0, ""
+		if known, ok := merged[key]; ok {
+			known.Count += group.Count
+			if group.ExampleEntryID < known.ExampleEntryID {
+				known.ExampleEntryID = group.ExampleEntryID
+			}
+			continue
+		}
+		merged[key] = &group
+		order = append(order, key)
 	}
-	return groups, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	groups := make([]domain.WaitingGroup, 0, len(order))
+	for _, key := range order {
+		groups = append(groups, *merged[key])
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		a, b := groups[i], groups[j]
+		switch {
+		case a.IntegrationID != b.IntegrationID:
+			return a.IntegrationID < b.IntegrationID
+		case a.SenderDomain != b.SenderDomain:
+			return a.SenderDomain < b.SenderDomain
+		case a.Group != b.Group:
+			return a.Group < b.Group
+		case a.SourceType != b.SourceType:
+			return a.SourceType < b.SourceType
+		case a.SourceID != b.SourceID:
+			return a.SourceID < b.SourceID
+		}
+		return !a.UncheckedFirst && b.UncheckedFirst
+	})
+	return groups, nil
 }
 
 // flushSQL adds a minute's counts to the hour's rows, the differences and the questions, in one statement: the

@@ -115,3 +115,22 @@ func (w *EmailQueueWorker) OpenBreaker(integrationID string) {
 		w.circuitBreaker.RecordFailure(integrationID, ticket, &emailerror.ClassifiedError{Type: emailerror.ErrorTypeProvider, Retryable: true})
 	}
 }
+
+// ShadowSyntheticPutBack is the second moment for an email the test made by hand: the round's reads are made and its facts copied, then
+// atLook runs (the test moves the clock to the moment of the last look), and the email is put back with the reason given.
+func (w *EmailQueueWorker) ShadowSyntheticPutBack(workspace *domain.Workspace, entry *domain.EmailQueueEntry, reason string, atLook func()) {
+	var reads roundReads
+	reads.records, reads.recordsReadAt, reads.recordsOK = w.senderDomainRecords(workspace)
+	reads.night, reads.nightOK = w.nightPauseRound(workspace, reads.records, reads.recordsReadAt)
+	reads.caps, reads.capsOK = w.senderDomainCaps(workspace)
+	round := w.shadowBeginRound(workspace, reads)
+	if round == nil {
+		return
+	}
+	lane := round.lane(workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)[0])
+	lane.pass([]*domain.EmailQueueEntry{entry})
+	lane.attach(entry, false)
+	atLook()
+	w.shadow.putBack(entry, reason)
+	lane.detach(entry)
+}

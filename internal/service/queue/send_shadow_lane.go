@@ -35,6 +35,36 @@ func (f *shadowFacts) ask(asked []askedLane) {
 	}
 }
 
+// refusedBy asks the throttle, of the copy the facts are made from, which limit would refuse a place to a row of the lane (the throttle's own
+// RefusedByFor), and writes the rules it names into the lane's record. The sender domain's day and window are one rule, as in the fetch.
+func (f *shadowFacts) refusedBy(rec *laneRecord, lane askedLane) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b := f.builder
+	policy, ok := b.policies[lane.integrationID]
+	if !ok {
+		return
+	}
+	name := domain.NormalizeSenderDomain(lane.senderDomain)
+	groupFull, domainFull, classFull, uncheckedFull := b.view.RefusedByFor(b.workspace.ID+"/"+lane.integrationID, b.workspace.ID, policy, lane.group, name, lane.unchecked, b.deadline)
+	var rules []string
+	if groupFull {
+		rules = append(rules, ruleGroupFull)
+	}
+	if domainFull {
+		rules = append(rules, ruleDomainSpent)
+	}
+	if !domainFull && !groupFull {
+		if classFull {
+			rules = append(rules, rulePairShare)
+		}
+		if uncheckedFull {
+			rules = append(rules, rulePairUnchecked)
+		}
+	}
+	rec.refused[reachKey{domain: name, group: lane.group, unchecked: lane.unchecked}] = rules
+}
+
 // oneClockOf counts a sender domain's day both ways from the copy (see factsBuilder.oneClockOf), under the lock the asks take.
 func (f *shadowFacts) oneClockOf(name string) (oneClockCount, bool) {
 	f.mu.Lock()
@@ -138,7 +168,7 @@ func (r *roundShadow) lane(integration *domain.Integration) *laneShadow {
 	}
 	return &laneShadow{r: r, integration: integration, rec: &laneRecord{
 		at: r.s.w.clock(), domains: map[string]map[string]bool{}, pairs: map[domain.FullClassPair]string{}, groups: map[domain.DestinationGroup]bool{},
-		reached: map[reachKey]struct{}{}}}
+		reached: map[reachKey]struct{}{}, refused: map[reachKey][]string{}}}
 }
 
 // reachKey is a group of rows the lane's fetch brought: the domain, the destination group, the campaign and the mark.
@@ -166,6 +196,11 @@ type laneRecord struct {
 	pairs   map[domain.FullClassPair]string
 	night   *domain.NightPauseFetchFilter
 	reached map[reachKey]struct{}
+	// refused are the rules the throttle's own questions (RefusedByFor) name for each group of rows the fetch brought, asked of the copy
+	// the facts are made from: the limits that the fetch could not leave out before it had the rows (the integration's total and group
+	// limits while a warming domain sends from it) and that each row meets when it asks for its place. Asked at the start of the round, as
+	// the exclusions are, so that the two answers are of one moment.
+	refused map[reachKey][]string
 }
 
 // laneShadow is the lane's own handle, used by its goroutine and by the sends it starts.
@@ -267,9 +302,12 @@ func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
 	if l.facts == nil {
 		l.facts = newShadowFacts(l.r.s.w, l.r.workspace, l.r.reads, asked)
 		l.rec.facts = l.facts
-		return
+	} else {
+		l.facts.ask(asked)
 	}
-	l.facts.ask(asked)
+	for _, lane := range asked {
+		l.facts.refusedBy(l.rec, lane)
+	}
 }
 
 // publish hands the lane's record to the workspace's space: the step of the minute compares the groups with it.

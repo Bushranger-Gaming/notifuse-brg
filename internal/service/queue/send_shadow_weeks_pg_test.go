@@ -151,6 +151,8 @@ func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(
 	sort.Strings(byKind)
 	t.Logf("%d days side by side in %s: %d emails sent by each; questions asked by moment %v; emails counted %d", days, time.Since(started).Round(time.Second), len(on.sent), asked, sentCounted)
 	t.Logf("differences by name: %v", byKind)
+	t.Logf("where the real time went, comparison off: %v", off.spent)
+	t.Logf("where the real time went, comparison on: %v", on.spent)
 	for _, line := range examples {
 		t.Logf("unexplained: %s", line)
 	}

@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -318,5 +319,123 @@ func TestShadowPG_TheSendingIsTheSameWhateverTheFunctionSays(t *testing.T) {
 			taken := sc.run(t, sc.code)
 			assert.Equal(t, whole.sent, taken.sent)
 		})
+	}
+}
+
+// The example of a difference holds limits, counts and states: no address, no name. Every kind of difference the comparison can write is
+// made here on a real PostgreSQL, each in a world of its own, and the JSON that was stored is read back and searched.
+func TestShadowPG_TheStoredExamplesHoldNoAddressAndNoName(t *testing.T) {
+	var worlds []*shadowPG
+	keep := func(s *shadowPG) *shadowPG { worlds = append(worlds, s); return s }
+	synthetic := func(s *shadowPG, name, reason string, moveTo time.Time) {
+		s.emails("plain.example.com", "gmail.com", 1, false)
+		var row *domain.EmailQueueEntry
+		rows, err := s.db.Query(`SELECT id, contact_email FROM email_queue LIMIT 1`)
+		require.NoError(t, err)
+		for rows.Next() {
+			row = &domain.EmailQueueEntry{SourceType: domain.EmailQueueSourceBroadcast, SourceID: "friday", IntegrationID: "intg-1", Payload: domain.EmailQueuePayload{FromAddress: "news@" + name}}
+			require.NoError(t, rows.Scan(&row.ID, &row.ContactEmail))
+		}
+		require.NoError(t, rows.Close())
+		require.NotNil(t, row)
+		s.worker.ShadowSyntheticPutBack(s.workspace, row, reason, func() {
+			if !moveTo.IsZero() {
+				s.setClock(moveTo)
+			}
+		})
+		s.worker.ShadowStepNow("ws-1")
+	}
+
+	// moment 3, unexplained: a function with a check taken out
+	keep(shadowScenarios[5].run(t, shadowScenarios[5].code))
+	keep(shadowScenarios[3].run(t, shadowScenarios[3].code))
+	// moment 1, unexplained: asked after the email took its place, at a limit of 1
+	limitOne := keep(newShadowPG(t, shadowDay, shadowThrottle(false, 1, nil)))
+	limitOne.worker.SetShadowAskAfterPlace(true)
+	limitOne.emails("free.example.com", "gmail.com", 3, false)
+	limitOne.rounds(1)
+	// the comparison failing: a panic in the function
+	failing := keep(newShadowPG(t, shadowDay, nil))
+	failing.worker.SetShadowPanic(true)
+	failing.emails("free.example.com", "gmail.com", 3, false)
+	failing.rounds(1)
+	// moment 2: a pause that began between the reads and the last look
+	began := keep(newShadowPG(t, time.Date(2026, 12, 13, 14, 59, 50, 0, time.UTC), nil))
+	synthetic(began, "plain.example.com", "claim released: the night pause holds the email", time.Date(2026, 12, 13, 15, 0, 5, 0, time.UTC))
+	// moment 2: the last look only: the person is on the block list
+	lastLook := keep(newShadowPG(t, shadowDay, nil))
+	synthetic(lastLook, "plain.example.com", "skipped: address suppressed (hard_bounce)", time.Time{})
+	// moment 2: a reason no row of the table knows
+	unknown := keep(newShadowPG(t, shadowDay, nil))
+	synthetic(unknown, "plain.example.com", "claim released: something new that nobody wrote a row for", time.Time{})
+	// moment 2: a held domain the function does not know is held
+	notHeld := keep(newShadowPG(t, shadowDay, nil))
+	synthetic(notHeld, "plain.example.com", "claim released: the sender domain cannot send now: sender domain held (held_manual): vacation", time.Time{})
+	// moment 2: the day's limit, a place that comes free inside the round's window
+	two := keep(newShadowPG(t, time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC), nil))
+	two.limit("plain.example.com", 3)
+	two.emails("plain.example.com", "gmail.com", 3, false)
+	two.rounds(1)
+	require.Len(t, two.sent, 3)
+	two.setClock(time.Date(2026, 12, 15, 2, 59, 59, 0, time.UTC)) // the day's oldest send leaves the 24 hours a second later
+	synthetic(two, "plain.example.com", "claim released: the sender domain cannot send now: sender domain's day cap spent: 3 sent of 3 today", time.Time{})
+	// moment 2: a limit of 0 that is a failed read of the sends already made
+	notRead := keep(newShadowPG(t, shadowDay, nil))
+	notRead.limit("plain.example.com", 50)
+	_, err := notRead.db.Exec(`ALTER TABLE message_history RENAME TO message_history_away`)
+	require.NoError(t, err)
+	synthetic(notRead, "plain.example.com", "claim released: the sender domain cannot send now: sender domain's day cap is 0: its mail waits until the cap is raised", time.Time{})
+	// the fifth number: sends before the reset still count in the last 24 hours
+	oneClock := keep(newShadowPG(t, time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC), nil))
+	oneClock.limit("plain.example.com", 3)
+	oneClock.emails("plain.example.com", "gmail.com", 3, false)
+	oneClock.rounds(1)
+	oneClock.setClock(time.Date(2026, 12, 14, 23, 0, 0, 0, time.UTC))
+	oneClock.emails("plain.example.com", "gmail.com", 3, false)
+	oneClock.rounds(1)
+	// moment 4: the pools
+	pools := keep(newShadowPG(t, shadowDay, nil))
+	pools.limit("plain.example.com", 50)
+	pools.emails("free.example.com", "gmail.com", 1, false)
+	pools.rounds(1)
+	ask := func(a domain.PoolSenderAsk) {
+		a.IntegrationID, a.Checked = "intg-1", []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}
+		pools.worker.SendDecisionPools().PoolSenderAsked("ws-1", a)
+	}
+	ask(domain.PoolSenderAsk{Pool: domain.SendPoolFlow, SenderDomain: "plain.example.com", Free: true, RecordsRead: false, CountsRead: true})
+	ask(domain.PoolSenderAsk{Pool: domain.SendPoolFlow, SenderDomain: "plain.example.com", Free: false, OldCode: domain.SendCodeDomainHeld, RecordsRead: true, CountsRead: true})
+	ask(domain.PoolSenderAsk{Pool: domain.SendPoolBroadcast, SenderDomain: "free.example.com", Free: false, OldCode: domain.SendCodeIntegrationOff, RecordsRead: true, CountsRead: true})
+	pools.worker.ShadowStepNow("ws-1")
+
+	names := map[string]bool{}
+	moments := map[int]bool{}
+	for _, s := range worlds {
+		s.worker.ShadowFlushNow("ws-1")
+		all, err := s.store.Differences(s.ctx, "ws-1", s.clock().Add(-72*time.Hour))
+		require.NoError(t, err)
+		for _, d := range all {
+			names[d.Name] = true
+			moments[d.Moment] = true
+			stored := string(d.ExampleFacts)
+			if os.Getenv("SEND_DECISION_DEBUG") != "" {
+				t.Logf("m%d %s %s -> %s x%d: %s", d.Moment, d.Name, d.OldCode, d.NewCode, d.Count, stored)
+			}
+			assert.NotContains(t, stored, "@", "m%d %s %s -> %s: %s", d.Moment, d.Name, d.OldCode, d.NewCode, stored)
+			for _, name := range []string{"News", "sim0", "gmail.com", "example.net", "hard_bounce", "suppress"} {
+				assert.NotContains(t, stored, name, "m%d %s: the example holds a name or an address", d.Moment, d.Name)
+			}
+			assert.NotContains(t, d.OldCode+d.NewCode, "@")
+			if len(d.ExampleFacts) > 0 {
+				assert.JSONEq(t, stored, stored, "a document")
+			}
+		}
+	}
+	t.Logf("kinds made and searched: %v, at moments %v", names, moments)
+	for _, name := range []string{domain.SendDiffUnexplained, domain.SendDiffTwoSeconds, domain.SendDiffNotRead, domain.SendDiffLastLookOnly,
+		domain.SendDiffBeganMeanwhile, domain.SendDiffPoolReadFailed, domain.SendDiffShadowFailed, domain.SendDiffOneClock} {
+		assert.True(t, names[name], "no difference named %s was made, so none was searched; made: %v", name, names)
+	}
+	for _, moment := range []int{domain.SendMomentLeaves, domain.SendMomentPutBack, domain.SendMomentGroups, domain.SendMomentPool, domain.SendMomentOneClock} {
+		assert.True(t, moments[moment], "no difference of moment %d was made: %v", moment, moments)
 	}
 }
