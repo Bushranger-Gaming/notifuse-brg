@@ -45,6 +45,17 @@ func (s *marketingPauseService) Set(ctx context.Context, req domain.SetMarketing
 	if pause.On {
 		pause.Reason = req.Reason
 	}
+	// A resume replaces the stored pause, so the pause that ends is read before the write for the audit
+	// record: the repository's interface stays as it is. A read that fails costs the record two keys and
+	// never the resume.
+	var ended *domain.MarketingPause
+	if !pause.On {
+		if workspace, err := s.workspaceRepo.GetByID(ctx, req.WorkspaceID); err != nil {
+			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("error", err.Error()).Warn("Failed to read the pause that a resume ends")
+		} else if stored := workspace.Settings.EffectiveSendingRules().MarketingPause; stored != nil && stored.On {
+			ended = stored
+		}
+	}
 	stands, changed, err := s.workspaceRepo.SetMarketingPause(ctx, req.WorkspaceID, pause)
 	if err != nil {
 		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("error", err.Error()).Error("Failed to write the pause of all marketing")
@@ -58,6 +69,13 @@ func (s *marketingPauseService) Set(ctx context.Context, req domain.SetMarketing
 		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("user_id", user.ID).Info("All marketing of the workspace was " + word)
 		if audit := domain.AuditFromContext(ctx); audit != nil {
 			audit.AddMetadata("on", stands.On)
+			if stands.On && stands.Reason != "" {
+				audit.AddMetadata("reason", stands.Reason)
+			}
+			if !stands.On && ended != nil {
+				audit.AddMetadata("paused_since", ended.Since.UTC())
+				audit.AddMetadata("paused_by", ended.By)
+			}
 		}
 	}
 	return s.answer(ctx, req.WorkspaceID, &stands, true)
