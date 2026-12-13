@@ -6,16 +6,17 @@ import { useIsNarrow } from '../../../hooks/useIsNarrow'
 import { NO_DATA, formatCount } from '../../../lib/format'
 import { formatClock, formatDayAndClock, isSameDay } from '../time'
 import { useProviderName } from './labels'
+import { validatorAsksNothing } from './jobPage'
 import { waitingRows, type WaitingRow } from './waitingRows'
 
-type Waiting = Pick<EmailValidationJob, 'state' | 'eta'>
+type Waiting = Pick<EmailValidationJob, 'state' | 'waiting_reason' | 'eta'>
 
 const CARD = 'flex flex-col gap-3 rounded-md border border-solid border-[#e5e7eb] bg-white p-4'
 const HEAD = 'h-9 border-0 border-b border-solid border-[#e5e7eb] px-2 text-xs font-semibold leading-[18px] text-[#334155]'
 const CELL = 'h-11 border-0 border-b border-solid border-[#f0f0f0] px-2 text-sm leading-[22px]'
 
 /** The words of a provider's pace and end, and of the sentence above the table. */
-function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
+function useWaitingWords(timezone: string, asksNothing: boolean) {
   const { t } = useLingui()
   const nameOf = useProviderName()
   const moment = (value: string) => {
@@ -26,6 +27,8 @@ function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
   const pace = (row: WaitingRow): string => {
     if (row.held === 'paused') return t`Paused`
     if (row.held === 'stopped') return t`Stopped`
+    // The server's paces are what the validator would do; while it can ask nothing, a pace would be a promise.
+    if (asksNothing) return NO_DATA
     const seconds = row.secondsBetween ?? 0
     if (seconds > 0) {
       const minutes = seconds / 60
@@ -44,7 +47,6 @@ function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
       return t`Goes on about ${at}`
     }
     if (row.held) return t`Waits for an owner`
-    if (state === 'paused') return t`Waits until you resume`
     if (!row.at) return NO_DATA
     const at = moment(row.at)
     return t`About ${at}`
@@ -53,11 +55,6 @@ function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
   // The lines above the summary already say that a provider is paused or stopped, so the sentence speaks of the
   // provider that ends last among those being checked, and of none when every waiting provider is held.
   const sentence = (rows: WaitingRow[]): string | null => {
-    if (state === 'paused') {
-      const everyone = rows.reduce((sum, row) => sum + row.people, 0)
-      const all = formatCount(everyone)
-      return t`${plural(everyone, { one: `Paused: ${all} person waits.`, other: `Paused: ${all} people wait.` })}`
-    }
     const first = rows.find((row) => !row.held)
     if (!first) return null
     const name = nameOf(first.group)
@@ -78,22 +75,33 @@ function useWaitingWords(state: EmailValidationJob['state'], timezone: string) {
 
 interface WaitingProvidersProps {
   job: Waiting
-  validator: Pick<EmailValidationValidatorSummary, 'microsoft_lane'> | undefined
+  validator: Pick<EmailValidationValidatorSummary, 'configured' | 'on' | 'microsoft_lane'> | undefined
   timezone: string
 }
 
 /**
- * Who of a running or paused job still has to be checked, by mail provider: how many, how fast and when it ends. Only
- * what the server sends today is here, so there is no count of people already checked. No card when nobody waits, the
- * job is over, or the server did not say.
+ * Who of a running job still has to be checked, by mail provider: how many, how fast and when it ends. Only what the
+ * server sends today is here, so there is no count of people already checked. No card when nobody waits, the job is
+ * paused or over (the server sends no estimate then), or the server did not say.
  */
 export function WaitingProviders({ job, validator, timezone }: WaitingProvidersProps) {
   const { t } = useLingui()
   const narrow = useIsNarrow()
-  const words = useWaitingWords(job.state, timezone)
-  if (job.state !== 'running' && job.state !== 'paused') return null
+  const words = useWaitingWords(timezone, validatorAsksNothing(job, validator))
+  if (job.state !== 'running') return null
   const rows = waitingRows(job, validator?.microsoft_lane)
-  if (rows.length === 0) return null
+  const noCheck = Math.max(0, job.eta?.no_check ?? 0)
+  // Nothing else on the page says who these people are: the summary counts them as waiting for a check they never get.
+  const people = formatCount(noCheck)
+  const noCheckLine = noCheck > 0 ? (
+    <p className="!m-0 text-xs leading-[18px] text-[#5f6775]" data-testid="providers-no-check">
+      {t`${plural(noCheck, {
+        one: `${people} more person needs no mailbox check: the checks of their provider are off.`,
+        other: `${people} more people need no mailbox check: the checks of their provider are off.`
+      })}`}
+    </p>
+  ) : null
+  if (rows.length === 0) return noCheckLine
   const sentence = words.sentence(rows)
 
   return (
@@ -117,7 +125,7 @@ export function WaitingProviders({ job, validator, timezone }: WaitingProvidersP
                   <span className="text-xs leading-[18px] text-[#4b5563]">{t`${left} still to check`}</span>
                 </div>
                 <span className={`text-xs leading-[18px] ${row.held ? 'text-[#cf1322]' : 'text-[#5f6775]'}`}>
-                  {[words.pace(row), words.end(row)].filter((part) => part !== NO_DATA).join(' · ')}
+                  {[words.pace(row), words.end(row)].filter((part, index) => index === 0 || part !== NO_DATA).join(' · ')}
                 </span>
               </li>
             )
@@ -145,6 +153,7 @@ export function WaitingProviders({ job, validator, timezone }: WaitingProvidersP
           </tbody>
         </table>
       )}
+      {noCheckLine}
     </section>
   )
 }

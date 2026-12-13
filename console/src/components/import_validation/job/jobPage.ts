@@ -261,6 +261,18 @@ export function laneStopped(lane: EmailValidationLaneStop | undefined): boolean 
   return lane?.stopped === true
 }
 
+/**
+ * True while the validator can ask nothing: the job waits because it is switched off, or the validator is not set up
+ * or not on. Whatever pace a provider has then, nothing is asked at it.
+ */
+export function validatorAsksNothing(
+  job: Pick<EmailValidationJob, 'waiting_reason'>,
+  validator: Pick<EmailValidationValidatorSummary, 'configured' | 'on'> | undefined
+): boolean {
+  if (job.waiting_reason === 'validator_off') return true
+  return Boolean(validator && (!validator.configured || !validator.on))
+}
+
 /** The people of this job who still wait for a Microsoft check. */
 export function microsoftWaiting(job: Pick<EmailValidationJob, 'eta'>): number {
   return Math.max(0, job.eta?.pending_by_group?.microsoft ?? 0)

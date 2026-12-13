@@ -1469,67 +1469,63 @@ msgstr "What happened to each email, and the messages between the CRM and the se
 msgid "The names could not be loaded. Try again later."
 msgstr "The names could not be loaded. Try again later."
 
-#: src/components/import_validation/job/WaitingProviders.tsx:34
+#: src/components/import_validation/job/WaitingProviders.tsx:37
 msgid "1 every {seconds} seconds"
 msgstr "1 every {seconds} seconds"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:50
+#: src/components/import_validation/job/WaitingProviders.tsx:52
 msgid "About {at}"
 msgstr "About {at}"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:102
+#: src/components/import_validation/job/WaitingProviders.tsx:110
 msgid "By mail provider"
 msgstr "By mail provider"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:133
+#: src/components/import_validation/job/WaitingProviders.tsx:141
 msgid "Ends"
 msgstr "Ends"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:44
+#: src/components/import_validation/job/WaitingProviders.tsx:47
 msgid "Goes on about {at}"
 msgstr "Goes on about {at}"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:36
+#: src/components/import_validation/job/WaitingProviders.tsx:39
 msgid "Not asked"
 msgstr "Not asked"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:132
+#: src/components/import_validation/job/WaitingProviders.tsx:140
 msgid "Pace"
 msgstr "Pace"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:46
+#: src/components/import_validation/job/WaitingProviders.tsx:49
 msgid "Waits for an owner"
 msgstr "Waits for an owner"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:47
-msgid "Waits until you resume"
-msgstr "Waits until you resume"
-
 #. placeholder {0}: first.people
-#: src/components/import_validation/job/WaitingProviders.tsx:70
+#: src/components/import_validation/job/WaitingProviders.tsx:67
 msgid "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
 msgstr "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
 
 #. placeholder {0}: first.people
-#: src/components/import_validation/job/WaitingProviders.tsx:67
+#: src/components/import_validation/job/WaitingProviders.tsx:64
 msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
 msgstr "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:38
+#: src/components/import_validation/job/WaitingProviders.tsx:41
 msgid "{each} a minute"
 msgstr "{each} a minute"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:59
-msgid "{everyone, plural, one {Paused: {all} person waits.} other {Paused: {all} people wait.}}"
-msgstr "{everyone, plural, one {Paused: {all} person waits.} other {Paused: {all} people wait.}}"
-
-#: src/components/import_validation/job/WaitingProviders.tsx:117
+#: src/components/import_validation/job/WaitingProviders.tsx:125
 msgid "{left} still to check"
 msgstr "{left} still to check"
 
-#: src/components/import_validation/job/WaitingProviders.tsx:33
+#: src/components/import_validation/job/WaitingProviders.tsx:36
 msgid "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
 msgstr "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:98
+msgid "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
+msgstr "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

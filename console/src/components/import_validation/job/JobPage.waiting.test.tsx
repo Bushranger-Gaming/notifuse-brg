@@ -281,20 +281,122 @@ describe('the card while the Microsoft checks are stopped', () => {
   })
 })
 
-describe('the card of a paused import', () => {
-  it('says how many people wait and that they wait until you resume', async () => {
-    renderPage(poll({ state: 'paused', waiting_reason: 'paused', eta: { ...ETA, pending_by_group: { microsoft: 1204 } } }))
+describe('the people at providers whose checks are off', () => {
+  const SAID = /need no mailbox check: the checks of their provider are off\./
 
-    await screen.findByTestId('job-providers')
-    expect(sentence()).toHaveTextContent('Paused: 1,204 people wait.')
-    expect(screen.getByTestId('provider-microsoft')).toHaveTextContent('Waits until you resume')
+  it('are said in one quiet line under the table', async () => {
+    renderPage(poll({ eta: { ...ETA, no_check: 12 } }))
+
+    const card = await screen.findByTestId('job-providers')
+    const line = within(card).getByTestId('providers-no-check')
+    expect(line).toHaveTextContent('12 more people need no mailbox check: the checks of their provider are off.')
+    const table = within(card).getByTestId('providers-table')
+    expect(table.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('counts every provider in the sentence', async () => {
-    renderPage(poll({ state: 'paused', waiting_reason: 'paused', eta: ETA }))
+  it('are said in the singular for one person, with a thousands separator above 999', async () => {
+    const view = renderPage(poll({ eta: { ...ETA, no_check: 1 } }))
+    expect(await screen.findByTestId('providers-no-check')).toHaveTextContent(
+      '1 more person needs no mailbox check: the checks of their provider are off.'
+    )
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ eta: { ...ETA, no_check: 1500 } }))
+    expect(await screen.findByTestId('providers-no-check')).toHaveTextContent('1,500 more people need')
+  })
+
+  it('are said under the list on a narrow screen', async () => {
+    env.narrow = true
+    renderPage(poll({ eta: { ...ETA, no_check: 12 } }))
+
+    const card = await screen.findByTestId('job-providers')
+    const line = within(card).getByTestId('providers-no-check')
+    const list = within(card).getByTestId('providers-list')
+    expect(list.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('are not said when there are none, or the server sends no number', async () => {
+    renderPage(poll({ eta: { ...ETA, no_check: 0 } }))
+    await screen.findByTestId('job-providers')
+    expect(screen.queryByText(SAID)).not.toBeInTheDocument()
+  })
+
+  it('are said alone, without a card, when nobody else waits for a check', async () => {
+    renderPage(poll({ eta: { ...ETA, pending_by_group: {}, no_check: 12 } }))
+
+    expect(await screen.findByTestId('providers-no-check')).toHaveTextContent('12 more people need no mailbox check')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+  })
+
+  it('are not said for an import that is over', async () => {
+    renderPage({ job: finishedJob({ eta: { ...ETA, no_check: 12 } }), validator: poll().validator })
+
+    await screen.findByTestId('job-page')
+    expect(screen.queryByText(SAID)).not.toBeInTheDocument()
+  })
+})
+
+describe('the pace while the validator can ask nothing', () => {
+  const SLOW_AND_FAST = { eta: ETA }
+
+  it('is a dash for each provider that is checked, and Paused and Stopped stay', async () => {
+    renderPage(
+      poll(
+        { waiting_reason: 'validator_off', eta: { ...ETA, paused_by_group: { yahoo: 800 } } },
+        { on: false, microsoft_lane: stoppedLane() }
+      )
+    )
 
     await screen.findByTestId('job-providers')
-    expect(sentence()).toHaveTextContent('Paused: 1,504 people wait.')
+    expect(within(screen.getByTestId('provider-gmail')).queryByText(/a minute/)).not.toBeInTheDocument()
+    const cells = (id: string) => within(screen.getByTestId(id)).getAllByRole('cell').map((cell) => cell.textContent)
+    expect(cells('provider-gmail')[1]).toBe('–')
+    expect(cells('provider-yahoo')[1]).toBe('Paused')
+    expect(cells('provider-microsoft')[1]).toBe('Stopped')
+  })
+
+  it.each([
+    ['the job waits because the validator is off', { waiting_reason: 'validator_off' as const }, {}],
+    ['the validator is switched off', {}, { on: false }],
+    ['the validator is not set up', {}, { configured: false }]
+  ])('shows no pace when %s', async (_name, job, validator) => {
+    renderPage(poll({ ...SLOW_AND_FAST, ...job }, validator))
+
+    const microsoft = await screen.findByTestId('provider-microsoft')
+    expect(microsoft).not.toHaveTextContent('every 3 minutes')
+    expect(screen.getByTestId('provider-gmail')).not.toHaveTextContent('2 a minute')
+    expect(within(microsoft).getAllByRole('cell')[1]).toHaveTextContent('–')
+  })
+
+  it('is a dash in the phone list too, before the end', async () => {
+    env.narrow = true
+    renderPage(poll({ eta: ETA, waiting_reason: 'validator_off' }, { on: false, microsoft_lane: stoppedLane() }))
+
+    const list = await screen.findByTestId('providers-list')
+    expect(within(list).getByTestId('provider-gmail')).toHaveTextContent(/–( · About today 14:10)?$/)
+    expect(within(list).getByTestId('provider-gmail')).not.toHaveTextContent('a minute')
+    expect(within(list).getByTestId('provider-microsoft')).toHaveTextContent('Stopped · Waits for an owner')
+  })
+
+  it('keeps the pace when the validator is answering but the job waits for another reason', async () => {
+    renderPage(poll({ eta: ETA, waiting_reason: 'daily_cap' }))
+
+    expect(await screen.findByTestId('provider-gmail')).toHaveTextContent('2 a minute')
+  })
+})
+
+describe('no card for a paused import', () => {
+  it('even if an estimate came with it', async () => {
+    const view = renderPage(poll({ eta: ETA }))
+    await screen.findByTestId('job-providers')
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ state: 'paused', waiting_reason: 'paused', eta: { ...ETA, no_check: 3 } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('job-providers')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('providers-no-check')).not.toBeInTheDocument()
   })
 })
 
