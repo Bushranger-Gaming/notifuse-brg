@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Notifuse/notifuse/pkg/notifuse_mjml"
 	"github.com/stretchr/testify/assert"
@@ -69,6 +70,7 @@ func TestPlainTextFromHTML_Rules(t *testing.T) {
 		{"a link with no text is the address", `<a href="https://example.com/empty"></a>`, "https://example.com/empty"},
 		{"a link with only an icon is the address", `<a href="https://example.com/icon"><span> </span></a>`, "https://example.com/icon"},
 		{"a link with block content is one line", `<a href="https://example.com/b"><div>Big</div><div>button</div></a>`, "Big button: https://example.com/b"},
+		{"a pixel inside a link is not its label", `<a href="https://example.com/p"><img src="https://track.example.com/t/x" alt="pixel" width="1" height="1"></a>`, "https://example.com/p"},
 		{"an image link says its alt", `<a href="https://example.com/shop"><img src="https://example.com/b.png" alt="Shop now"></a>`, "Shop now: https://example.com/shop"},
 		{"an image link with no alt is the address", `<a href="https://example.com/shop"><img src="https://example.com/b.png"></a>`, "https://example.com/shop"},
 		{"an image link with text says the text, not the alt", `<a href="https://example.com/s"><img alt="Logo">Shop</a>`, "Shop: https://example.com/s"},
@@ -297,4 +299,29 @@ func keysOf(m map[string]bool) string {
 	}
 	sort.Strings(keys)
 	return fmt.Sprint(keys)
+}
+
+// FuzzPlainTextFromHTML looks for an input that panics or breaks the text's own promises. The seeds
+// run with every test; `go test -fuzz FuzzPlainTextFromHTML ./internal/service` runs it for as long
+// as it is let.
+func FuzzPlainTextFromHTML(f *testing.F) {
+	for _, seed := range []string{
+		"", "<p>Hello</p>", `<a href="https://example.com/x">x</a>`, "<ul><li>a<li>b</ul>", "<!--[if mso]><p>x</p><![endif]-->",
+		`<div style="display:none">p</div><b><i>x`, "<table><tr><td>a</td></tr></table>", "<br><br><br>", "&amp;&#0;&nbsp;", "\xff\xfe<p>x",
+		`<a href="mailto:a@example.com?subject=x">m</a><a href="tel:+1">t</a><a href="#a">h</a><a href="">e</a>`,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		got := plainTextFromHTML(input)
+		if strings.Contains(got, "\n\n\n") {
+			t.Fatalf("more than one empty line in a row: %q", got)
+		}
+		if got != strings.TrimSpace(got) {
+			t.Fatalf("text starts or ends with white space: %q", got)
+		}
+		if !utf8.ValidString(got) {
+			t.Fatalf("text is not UTF-8: %q", got)
+		}
+	})
 }
