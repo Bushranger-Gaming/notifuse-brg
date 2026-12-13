@@ -68,3 +68,25 @@ func TestThrottleSettings_GroupRatio(t *testing.T) {
 	_, ok = handSet(func(s *ThrottleSettings) { s.WindowSeconds = 7 }).GroupRatio(DestinationGroupMicrosoft)
 	assert.False(t, ok, "a throttle that does not validate is ignored")
 }
+
+// The group with the largest number has no share: somebody fills the room the others leave.
+func TestThrottleSettings_TheLargestGroupHasNoShare(t *testing.T) {
+	settings := func(max, gmail, microsoft, rest int) *ThrottleSettings {
+		return &ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: max, WindowSeconds: 900, GroupLimits: map[DestinationGroup]int{
+			DestinationGroupGmail: gmail, DestinationGroupMicrosoft: microsoft, DestinationGroupYahoo: rest, DestinationGroupApple: rest, DestinationGroupOther: rest}}
+	}
+	for name, tc := range map[string]struct {
+		settings *ThrottleSettings
+		free     DestinationGroup
+	}{
+		"Gmail 5 of 6":                   {settings(6, 5, 2, 1), DestinationGroupGmail},
+		"Microsoft the largest":          {settings(6, 2, 5, 1), DestinationGroupMicrosoft},
+		"all the same: the first":        {settings(10, 2, 2, 2), DestinationGroupGmail},
+		"two largest: the first of them": {settings(6, 3, 3, 1), DestinationGroupGmail},
+	} {
+		for _, group := range DestinationGroups {
+			_, limited := tc.settings.GroupRatio(group)
+			assert.Equal(t, group != tc.free, limited, "%s: %s", name, group)
+		}
+	}
+}

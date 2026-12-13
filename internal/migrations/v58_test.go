@@ -49,7 +49,7 @@ func TestV58Migration_UpdateWorkspaceRunsEveryStatement(t *testing.T) {
 	defer db.Close()
 
 	statements := v58WorkspaceStatements()
-	require.Len(t, statements, 2)
+	require.Len(t, statements, 4)
 	for _, statement := range statements {
 		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
 	}
@@ -60,6 +60,9 @@ func TestV58Migration_UpdateWorkspaceRunsEveryStatement(t *testing.T) {
 
 func TestV58Migration_IsIdempotent(t *testing.T) {
 	for _, statement := range v58WorkspaceStatements() {
+		if strings.HasPrefix(statement, "SET LOCAL lock_timeout") {
+			continue
+		}
 		assert.Contains(t, statement, "ADD COLUMN IF NOT EXISTS", "every statement must be safe to run twice: %s", statement)
 	}
 }
@@ -68,6 +71,7 @@ func TestV58Migration_NamesTheWorkspaceWhenAStatementFails(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
+	mock.ExpectExec(`SET LOCAL lock_timeout`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`ALTER TABLE email_queue`).WillReturnError(fmt.Errorf("boom"))
 
 	err = (&V58Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws-bad"}, db)
@@ -193,4 +197,99 @@ func TestV58Migration_HowLongItHoldsTheQueue(t *testing.T) {
 		require.NoError(t, (&V58Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws"}, db))
 		t.Logf("%d rows of about 10 kB (the table %d MB): the migration held the queue for %s", rows, size>>20, time.Since(started))
 	}
+}
+
+// Somebody's open transaction on the queue does not hang the server's start: the migration gives up
+// after its lock timeout, says what to do, and has changed nothing; once the transaction ends it runs.
+func TestV58Migration_AnOpenTransactionOnTheQueue(t *testing.T) {
+	db := migrationV57Database(t)
+	ctx := context.Background()
+	blocker, err := db.Begin()
+	require.NoError(t, err)
+	_, err = blocker.Exec(`UPDATE email_queue SET updated_at = NOW()`)
+	require.NoError(t, err)
+
+	run := func() error {
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		if err := (&V58Migration{}).UpdateWorkspace(ctx, &config.Config{}, &domain.Workspace{ID: "ws-busy"}, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	started := time.Now()
+	err = run()
+	require.ErrorContains(t, err, "ws-busy")
+	require.ErrorContains(t, err, "start the server again")
+	assert.Less(t, time.Since(started), 40*time.Second)
+	var columns int
+	count := `SELECT COUNT(*) FROM information_schema.columns WHERE column_name IN ('sender_domain', 'provider_shares') AND table_name IN ('email_queue', 'sender_domains')`
+	require.NoError(t, db.QueryRow(count).Scan(&columns))
+	assert.Zero(t, columns, "nothing was changed")
+
+	require.NoError(t, blocker.Rollback())
+	require.NoError(t, run())
+	require.NoError(t, db.QueryRow(count).Scan(&columns))
+	assert.Equal(t, 2, columns)
+}
+
+// The live Kanga database has a trigger of its own on the queue, which pins held rows to the year
+// 2099 (brg-crm, scripts/server/brg_row_hold.sql; the same function and tables here). With it there,
+// the migration runs, rows that were held stay held, and an email can be queued, held, let go and
+// fetched as before.
+func TestV58Migration_WithTheHoldTriggerOfTheLiveDatabase(t *testing.T) {
+	db := migrationV57Database(t)
+	ctx := context.Background()
+	exec := func(query string, args ...interface{}) {
+		_, err := db.Exec(query, args...)
+		require.NoError(t, err)
+	}
+	exec(`CREATE TABLE brg_row_hold (id text NOT NULL, reason text NOT NULL, held_at timestamptz NOT NULL DEFAULT now(), saved_next_retry_at timestamptz, PRIMARY KEY (id, reason));
+		CREATE TABLE brg_bird_hold_ints (integration_id text PRIMARY KEY, name text);
+		CREATE TABLE brg_ms_hold (id text PRIMARY KEY, held_at timestamptz DEFAULT now());
+		CREATE TABLE brg_d1_hold_ints (integration_id text PRIMARY KEY, name text, held_day date);
+		CREATE FUNCTION public.brg_bird_hold() RETURNS trigger LANGUAGE plpgsql AS $f$
+		BEGIN
+			IF ((new.integration_id IN (SELECT integration_id FROM brg_bird_hold_ints)) OR (new.id IN (SELECT id FROM brg_ms_hold))
+				OR (new.id IN (SELECT id FROM brg_row_hold))
+				OR (new.template_id = 'kanga-kp001-cold-d1-50' AND new.integration_id IN (SELECT integration_id FROM brg_d1_hold_ints)))
+				AND (new.status = 'pending' OR (new.status = 'failed' AND new.next_retry_at IS NOT NULL)) THEN
+				new.next_retry_at := '2099-01-01T00:00:00Z';
+			END IF;
+			RETURN new;
+		END $f$;
+		CREATE TRIGGER brg_bird_hold BEFORE INSERT OR UPDATE ON email_queue FOR EACH ROW EXECUTE FUNCTION brg_bird_hold()`)
+	queue := func(id string) {
+		exec(`INSERT INTO email_queue (id, status, priority, source_type, source_id, integration_id, provider_kind, contact_email, message_id, template_id, payload, attempts, max_attempts, created_at, updated_at)
+			VALUES ($1, 'pending', 5, 'automation', 'cold', 'intg-1', 'smtp', 'to@example.com', $1, 'tpl', '{"from_address": "News@Mail.Example.com"}', 0, 3, NOW(), NOW())`, id)
+	}
+	hold := func(id string) {
+		exec(`INSERT INTO brg_row_hold (id, reason, saved_next_retry_at) SELECT id, 'test', next_retry_at FROM email_queue WHERE id = $1`, id)
+		exec(`UPDATE email_queue SET next_retry_at = next_retry_at WHERE id = $1`, id)
+	}
+	due := func() (ids []string) {
+		rows, err := db.Query(`SELECT id || ' ' || sender_domain FROM email_queue WHERE status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= NOW()) ORDER BY id`)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id string
+			require.NoError(t, rows.Scan(&id))
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	queue("held-before")
+	hold("held-before")
+	queue("free-before")
+
+	require.NoError(t, (&V58Migration{}).UpdateWorkspace(ctx, &config.Config{}, &domain.Workspace{ID: "ws"}, db))
+
+	queue("after")
+	assert.Equal(t, []string{"after mail.example.com", "free-before mail.example.com"}, due(), "the row held before the migration stays held")
+	hold("after")
+	assert.Equal(t, []string{"free-before mail.example.com"}, due(), "an email can be held")
+	exec(`DELETE FROM brg_row_hold`)
+	exec(`UPDATE email_queue SET next_retry_at = NULL`)
+	assert.Equal(t, []string{"after mail.example.com", "free-before mail.example.com", "held-before mail.example.com"}, due(), "and let go")
 }

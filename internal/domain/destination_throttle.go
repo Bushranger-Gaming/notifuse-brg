@@ -179,9 +179,13 @@ func (t *ThrottleSettings) LimitFor(group DestinationGroup) int {
 // window's total (LimitFor(group) / MaxPerWindow, 2 of 5 is 0.4), which a warming domain's
 // sends to the group take when the domain names no share of its own. Only a throttle that
 // is enabled, valid and per destination has one, and a ratio of one or more is no share at
-// all: both answer false.
+// all: both answer false. So does the group with the largest limit (the first of them in
+// DestinationGroups when several have it): a share keeps one provider from taking too much,
+// and somebody has to fill the room the others leave. With Gmail 5 and Microsoft 2 of 6, a
+// queue of nothing but Gmail's people goes out at the sender's full pace, and Microsoft
+// never gets more than a third.
 func (t *ThrottleSettings) GroupRatio(group DestinationGroup) (float64, bool) {
-	if t == nil || !t.Enabled || !t.PerDestination || t.Validate() != nil {
+	if t == nil || !t.Enabled || !t.PerDestination || t.Validate() != nil || group == t.largestGroup() {
 		return 0, false
 	}
 	ratio := float64(t.LimitFor(group)) / float64(t.MaxPerWindow)
@@ -189,6 +193,17 @@ func (t *ThrottleSettings) GroupRatio(group DestinationGroup) (float64, bool) {
 		return 0, false
 	}
 	return ratio, true
+}
+
+// largestGroup is the group with the largest limit, the first in DestinationGroups on a tie.
+func (t *ThrottleSettings) largestGroup() DestinationGroup {
+	largest := DestinationGroups[0]
+	for _, group := range DestinationGroups[1:] {
+		if t.LimitFor(group) > t.LimitFor(largest) {
+			largest = group
+		}
+	}
+	return largest
 }
 
 // ShareDayLimit is the day's share of a limit: floor(limit * pct/100), the product rounded

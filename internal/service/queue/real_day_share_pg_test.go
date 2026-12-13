@@ -21,6 +21,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	"github.com/Notifuse/notifuse/internal/repository"
+	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/Notifuse/notifuse/pkg/logger"
 )
 
@@ -393,6 +394,92 @@ func TestARealDay_ProviderShare_ADomainThatIsNotWarmingBehavesAsBefore(t *testin
 	assert.Equal(t, 288, microsoft, "the integration's 3 of 5 in a quarter of an hour, not the share's 0")
 	assert.Equal(t, 192, others, "and the integration's 5 in all: the day's cap is 480 either way")
 	assert.LessOrEqual(t, mostWithin(d.sentTimes(isMicrosoftAddress), 15*time.Minute), 3)
+}
+
+// kangaLimits are the hand-set numbers of the live integrations of 13 December: Gmail 5 of 6, which
+// is the largest, Microsoft 2, everybody else 1.
+func (d *realDay) kangaLimits() {
+	d.workspace.Integrations[0].EmailProvider.Throttle = &domain.ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: 6, WindowSeconds: 900,
+		GroupLimits: map[domain.DestinationGroup]int{domain.DestinationGroupGmail: 5, domain.DestinationGroupMicrosoft: 2,
+			domain.DestinationGroupYahoo: 1, domain.DestinationGroupApple: 1, domain.DestinationGroupOther: 1}}
+}
+
+// toGmail turns the waiting emails to the others into emails to Gmail's people.
+func (d *realDay) toGmail() {
+	d.t.Helper()
+	_, err := d.db.Exec(`UPDATE email_queue SET contact_email = replace(contact_email, '@example.net', '@gmail.com')`)
+	require.NoError(d.t, err)
+}
+
+// Only Gmail's people wait: the sender's whole day goes out at its full pace, through the night pause
+// too. Nobody else claims the room, and the provider with the largest number on the integration has no
+// ceiling. And the warm-up grows on it: the day was used.
+func TestARealDay_ProviderShare_OnlyGmailWaits(t *testing.T) {
+	d := newShareDay(t, shareDayOptions{integrations: 1, pause: true})
+	d.kangaLimits()
+	d.queueShare("g", "warm.example.com", "intg-1", 900, false, time.Hour)
+	d.toGmail()
+
+	d.runSteps(aDay)
+
+	assert.Equal(t, 480, d.withPrefix("g"), "the day's 480, all to Gmail")
+	assert.Equal(t, 8, mostWithin(d.sentTimes(func(string) bool { return true }), 15*time.Minute), "ceil(480 / 68): the full pace")
+
+	d.restart() // puts the history on the test's clock, as the live one is
+	ctx := context.Background()
+	engine := service.NewSenderWarmupEngine(d.workspaceRepo, d.domains, repository.NewSenderWarmupRepository(d.workspaceRepo), d.log)
+	require.NoError(t, engine.RunWorkspace(ctx, "ws-1", shareDayStart.Add(24*time.Hour)))
+	record, err := d.domains.Get(ctx, "ws-1", "warm.example.com")
+	require.NoError(t, err)
+	assert.Equal(t, 600, record.EffectiveDailyCap(), "480 and a quarter more: the warm-up grew")
+}
+
+// Gmail's and Microsoft's people wait, Microsoft's first: Microsoft gets its third, Gmail the rest, and
+// the day is full.
+func TestARealDay_ProviderShare_GmailFillsWhatMicrosoftMayNotTake(t *testing.T) {
+	d := newShareDay(t, shareDayOptions{integrations: 1})
+	d.kangaLimits()
+	d.queueShare("m", "warm.example.com", "intg-1", 600, true, 2*time.Hour)
+	d.queueShare("g", "warm.example.com", "intg-1", 600, false, time.Hour)
+	d.toGmail()
+
+	d.runSteps(aDay)
+
+	microsoft, gmail := d.counts()
+	assert.Equal(t, 160, microsoft, "a third of 480")
+	assert.Equal(t, 320, gmail, "the rest of the day")
+}
+
+// Microsoft without a limit in the morning, 25% from noon on: what it got in the morning counts.
+func TestARealDay_ProviderShare_LoweredInTheMiddleOfTheDay(t *testing.T) {
+	d := newShareDay(t, shareDayOptions{integrations: 1, shares: map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 100}})
+	d.queueShare("m", "warm.example.com", "intg-1", 600, true, 2*time.Hour)
+	d.queueShare("o", "warm.example.com", "intg-1", 600, false, time.Hour)
+
+	d.runSteps(aDay / 2)
+	microsoft, _ := d.counts()
+	require.Equal(t, 240, microsoft)
+	d.setShares("warm.example.com", map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 25})
+	d.runSteps(aDay / 2)
+
+	microsoft, others := d.counts()
+	assert.Equal(t, 240, microsoft, "over its 120 already: not one more")
+	assert.Equal(t, 240, others)
+}
+
+// A restart five minutes into a quarter of an hour whose places are used: the domain waits for the
+// next one, it doesn't get this one a second time.
+func TestARealDay_ProviderShare_ARestartInsideAQuarterOfAnHour(t *testing.T) {
+	d := newShareDay(t, shareDayOptions{integrations: 1, shares: microsoftShare40})
+	d.queueShare("m", "warm.example.com", "intg-1", 50, true, 2*time.Hour)
+	d.queueShare("o", "warm.example.com", "intg-1", 50, false, time.Hour)
+
+	d.runSteps(1)
+	d.restart()
+	d.runSteps(2)
+	assert.Len(t, d.sentTimes(func(string) bool { return true }), 5, "the quarter of an hour's five, not ten")
+	d.runSteps(1)
+	assert.Len(t, d.sentTimes(func(string) bool { return true }), 10, "the next one is there")
 }
 
 // fetchRecorder is the queue the worker reads, noting every fetch of a lane and the full pairs it was

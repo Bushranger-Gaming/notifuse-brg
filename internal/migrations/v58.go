@@ -2,7 +2,10 @@ package migrations
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/lib/pq"
 
 	"github.com/Notifuse/notifuse/config"
 	"github.com/Notifuse/notifuse/internal/database/schema"
@@ -39,14 +42,22 @@ func (m *V58Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db 
 // v58WorkspaceStatements is every statement the workspace update runs, in order.
 func v58WorkspaceStatements() []string {
 	return []string{
+		// The queue's table is locked while it is rewritten. Somebody else's open transaction on
+		// it would keep the server from starting without a word: after this long it fails and says so.
+		`SET LOCAL lock_timeout = '20s'`,
 		`ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS ` + schema.EmailQueueSenderDomainColumn,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS provider_shares JSONB`,
+		`SET LOCAL lock_timeout TO DEFAULT`,
 	}
 }
 
 func (m *V58Migration) UpdateWorkspace(ctx context.Context, cfg *config.Config, workspace *domain.Workspace, db DBExecutor) error {
 	for _, statement := range v58WorkspaceStatements() {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
+			var pgErr *pq.Error
+			if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+				return fmt.Errorf("v58: failed to add the provider limit's columns to workspace %s: another connection has held email_queue or sender_domains for 20 seconds; nothing was changed. End its transaction (pg_stat_activity shows it) and start the server again: %w", workspace.ID, err)
+			}
 			return fmt.Errorf("v58: failed to add the provider limit's columns to workspace %s: %w", workspace.ID, err)
 		}
 	}
