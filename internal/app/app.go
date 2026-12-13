@@ -1481,7 +1481,7 @@ func (a *App) InitServices() error {
 	a.sendDecisionRepo = repository.NewSendDecisionRepository(a.workspaceRepo)
 	a.emailQueueWorker.SetSendDecisionStore(a.sendDecisionRepo)
 	a.sendDecisionPools.set(a.emailQueueWorker.SendDecisionPools())
-	a.sendDecisionService = service.NewSendDecisionService(a.authService, a.sendDecisionRepo, a.logger)
+	a.sendDecisionService = service.NewSendDecisionService(a.authService, a.sendDecisionRepo, a.workspaceRepo, a.logger)
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
@@ -1797,7 +1797,7 @@ func (a *App) InitHandlers() error {
 	sesHandler := httpHandler.NewSESHandler(a.sesDiscoveryService, getJWTSecret, a.logger)
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
 	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
-	sendDecisionHandler := httpHandler.NewSendDecisionHandler(a.sendDecisionService, getJWTSecret, a.logger)
+	sendDecisionHandler := httpHandler.NewSendDecisionHandler(a.sendDecisionService, getJWTSecret, a.logger, a.config.IsDemo())
 	nightPauseHandler := httpHandler.NewNightPauseHandler(a.nightPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	marketingPauseHandler := httpHandler.NewMarketingPauseHandler(a.marketingPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	emailValidationHandler := httpHandler.NewEmailValidationHandler(a.emailValidationService, getJWTSecret, a.logger, a.config.IsDemo())

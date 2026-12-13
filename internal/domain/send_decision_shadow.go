@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strconv"
 	"time"
@@ -191,6 +192,32 @@ type SendDecisionReport struct {
 // work on the queue.
 type SendDecisionService interface {
 	Differences(ctx context.Context, workspaceID string) (*SendDecisionReport, error)
+	// SetShadow switches the comparison on or off and does nothing else.
+	SetShadow(ctx context.Context, req SetDecisionShadowRequest) (*DecisionShadowChange, error)
+}
+
+// SetDecisionShadowRequest switches the comparison of the send decision on or off. These are all the fields there are: the route refuses
+// a body with any other, so that nobody believes another sending rule was changed with it.
+type SetDecisionShadowRequest struct {
+	WorkspaceID    string `json:"workspace_id"`
+	DecisionShadow string `json:"decision_shadow"`
+}
+
+// Validate checks the request.
+func (r *SetDecisionShadowRequest) Validate() error {
+	if r.WorkspaceID == "" {
+		return fmt.Errorf("workspace_id is required")
+	}
+	if r.DecisionShadow != DecisionShadowOn && r.DecisionShadow != DecisionShadowOff {
+		return fmt.Errorf("decision_shadow must be %q or %q", DecisionShadowOn, DecisionShadowOff)
+	}
+	return nil
+}
+
+// DecisionShadowChange is what the switch was and is.
+type DecisionShadowChange struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
 }
 
 // SendDecisionKeepDays is how long the hours are kept: older rows are deleted by the flush, once an hour.

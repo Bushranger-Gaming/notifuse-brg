@@ -610,6 +610,41 @@ func (r *workspaceRepository) SetMarketingPause(ctx context.Context, workspaceID
 	return pause, true, nil
 }
 
+// SetDecisionShadow: see the interface.
+func (r *workspaceRepository) SetDecisionShadow(ctx context.Context, workspaceID, word string, at time.Time) (string, error) {
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// A workspace that never saved its rules, or saved them before this one existed, has no word: it reads as off.
+	var before string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(settings #>> '{sending_rules,decision_shadow}', ''), $2) FROM workspaces WHERE id = $1 FOR UPDATE`,
+		workspaceID, domain.DecisionShadowOff).Scan(&before)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", &domain.ErrWorkspaceNotFound{WorkspaceID: workspaceID}
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to read the workspace: %w", err)
+	}
+	if before == word {
+		return before, nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE workspaces
+		SET settings = jsonb_set(settings, '{sending_rules}',
+				COALESCE(NULLIF(settings -> 'sending_rules', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object('decision_shadow', $2::text)),
+		    updated_at = $3
+		WHERE id = $1`, workspaceID, word, at); err != nil {
+		return "", fmt.Errorf("failed to write the rule of the comparison: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("failed to commit the rule of the comparison: %w", err)
+	}
+	return before, nil
+}
+
 // ApplyDefaultIntegrationThrottle writes the default pace of the saved sending rules to the
 // email integrations that do not have it, and nothing else of the workspace.
 //

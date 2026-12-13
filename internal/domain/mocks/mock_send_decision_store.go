@@ -207,3 +207,18 @@ func (mr *MockSendDecisionServiceMockRecorder) Differences(arg0, arg1 interface{
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Differences", reflect.TypeOf((*MockSendDecisionService)(nil).Differences), arg0, arg1)
 }
+
+// SetShadow mocks base method.
+func (m *MockSendDecisionService) SetShadow(arg0 context.Context, arg1 domain.SetDecisionShadowRequest) (*domain.DecisionShadowChange, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetShadow", arg0, arg1)
+	ret0, _ := ret[0].(*domain.DecisionShadowChange)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetShadow indicates an expected call of SetShadow.
+func (mr *MockSendDecisionServiceMockRecorder) SetShadow(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetShadow", reflect.TypeOf((*MockSendDecisionService)(nil).SetShadow), arg0, arg1)
+}

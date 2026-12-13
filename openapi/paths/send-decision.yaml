@@ -45,3 +45,63 @@
           application/json:
             schema:
               $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+
+/api/sendDecision.setShadow:
+  post:
+    summary: Switch the comparison of the send decision on or off
+    description: |
+      Sets the sending rule `decision_shadow` and nothing else. It counts from the next round of the queue, without a restart, and changes nothing about what is
+      sent. The body holds these two fields only: one with any other field is refused whole.
+
+      For callers with write access to broadcasts, the right that ends a destination slowdown, so also for an API key. The other sending rules stay with the
+      workspace owners (`workspaces.updateSendingRules`). Every use is in the audit log and the server's log, with who, and from what to what.
+    operationId: setSendDecisionShadow
+    tags: [Sender domains]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [workspace_id, decision_shadow]
+            properties:
+              workspace_id:
+                type: string
+              decision_shadow:
+                type: string
+                enum: ['on', 'off']
+    responses:
+      '200':
+        description: What the switch was and is. The same word twice when it already stood that way.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                before:
+                  type: string
+                  enum: ['on', 'off']
+                after:
+                  type: string
+                  enum: ['on', 'off']
+      '400':
+        description: A field is missing, wrong, or one too many
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller has no write access to broadcasts
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'

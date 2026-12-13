@@ -84,6 +84,11 @@ func (m *MockWorkspaceRepository) SetMarketingPause(ctx context.Context, workspa
 	return args.Get(0).(domain.MarketingPause), args.Bool(1), args.Error(2)
 }
 
+func (m *MockWorkspaceRepository) SetDecisionShadow(ctx context.Context, workspaceID, word string, at time.Time) (string, error) {
+	args := m.Called(ctx, workspaceID, word, at)
+	return args.String(0), args.Error(1)
+}
+
 func (m *MockWorkspaceRepository) ApplyDefaultIntegrationThrottle(ctx context.Context, workspaceID string) (*domain.ApplyDefaultThrottleResult, error) {
 	args := m.Called(ctx, workspaceID)
 	result, _ := args.Get(0).(*domain.ApplyDefaultThrottleResult)

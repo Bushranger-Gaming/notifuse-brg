@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func sendDecisionMux(t *testing.T, svc domain.SendDecisionService) *http.ServeMu
 	log := pkgmocks.NewMockLogger(gomock.NewController(t))
 	log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
 	log.EXPECT().Error(gomock.Any()).AnyTimes()
-	handler := NewSendDecisionHandler(svc, func() ([]byte, error) { return senderDomainJWTSecret, nil }, log)
+	handler := NewSendDecisionHandler(svc, func() ([]byte, error) { return senderDomainJWTSecret, nil }, log, false)
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
 	return mux
@@ -91,4 +92,35 @@ func TestSendDecisionHandler_Differences(t *testing.T) {
 func TestSendDecisionRoute_IsARead(t *testing.T) {
 	_, excluded := domain.AuditExcludedRoutes["sendDecision.differences"]
 	assert.True(t, excluded, "a read is not audited")
+}
+
+// The body holds two fields and no more. One with another sending rule in it, or a second object behind it, is refused before anything is
+// written: the mock has no expectation, so a call fails the test.
+func TestSendDecisionHandler_SetShadow(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	svc := mocks.NewMockSendDecisionService(ctrl)
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/sendDecision.setShadow", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+createTestToken(t, senderDomainJWTSecret, "user-1"))
+		rr := httptest.NewRecorder()
+		sendDecisionMux(t, svc).ServeHTTP(rr, req)
+		return rr
+	}
+	for _, body := range []string{
+		`{"workspace_id":"ws-1","decision_shadow":"on","bounce_stop_scope":"listed"}`,
+		`{"workspace_id":"ws-1","decision_shadow":"on","sending_rules":{"night_pause":{"mode":"never"}}}`,
+		`{"workspace_id":"ws-1","decision_shadow":"on"}{"workspace_id":"ws-2","decision_shadow":"off"}`,
+		`{"workspace_id":"ws-1"}`, `{"decision_shadow":"on"}`, `{"workspace_id":"ws-1","decision_shadow":"maybe"}`, `{"workspace_id":"ws-1","decision_shadow":true}`, ``, `[]`,
+	} {
+		assert.Equal(t, http.StatusBadRequest, post(body).Code, body)
+	}
+
+	svc.EXPECT().SetShadow(gomock.Any(), domain.SetDecisionShadowRequest{WorkspaceID: "ws-1", DecisionShadow: "on"}).Return(&domain.DecisionShadowChange{Before: "off", After: "on"}, nil)
+	rr := post(`{"workspace_id":"ws-1","decision_shadow":"on"}`)
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.JSONEq(t, `{"before":"off","after":"on"}`, rr.Body.String())
+
+	svc.EXPECT().SetShadow(gomock.Any(), gomock.Any()).Return(nil, domain.NewPermissionError(domain.PermissionResourceBroadcasts, domain.PermissionTypeWrite, "no"))
+	assert.Equal(t, http.StatusForbidden, post(`{"workspace_id":"ws-1","decision_shadow":"off"}`).Code)
+	assert.Equal(t, http.StatusMethodNotAllowed, senderDomainGet(t, sendDecisionMux(t, svc), "/api/sendDecision.setShadow").Code)
 }
