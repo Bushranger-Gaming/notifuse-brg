@@ -353,6 +353,18 @@ export interface MicrosoftMailServerSettings {
   special_answer_text?: string
   /** Checks a minute by the mail server, 1 to 4 (all mail servers together get at most 4, Gmail included). */
   checks_per_minute?: number
+  /** The first rest in hours, 1 to 48 (default 12), after the checks stopped themselves. Each next rest is twice as long. */
+  first_rest_hours?: number
+  /** No rest gets longer than this, in hours: from the first rest up to 168 (default 48). */
+  longest_rest_hours?: number
+  /** How long a person whose first check got no answer waits for the second, in hours, 1 to 48 (default 12). */
+  second_try_hours?: number
+  /** So many "no such mailbox" in a row, with no good answer between them, rest the checks and count for nobody; 3 to 20 (default 6). */
+  refusals_in_a_row?: number
+  /** After so many checks an invented address is asked again, 10 to 200 (default 50). */
+  control_every?: number
+  /** What happens to a person refused twice while nothing showed that Microsoft answered honestly: left out (default) or added unchecked. */
+  unconfirmed?: 'leave_out' | 'add_unchecked'
 }
 
 /**
@@ -375,7 +387,7 @@ export interface EmailValidationSettings {
   encrypted_access_client_secret?: string
   /** Off, verified uploads wait and nothing is inserted unchecked. */
   enabled: boolean
-  /** Probes started per minute, one at a time; 1 to 60 (0 on the wire means the default, 4). */
+  /** Probes started per minute. The server limits nothing by it any more; the form sends the stored number unchanged (4 for a new one). */
   pace_per_minute: number
   /** Probes started per UTC day; 0 means only the pace limits. */
   daily_cap: number
@@ -394,6 +406,8 @@ export interface EmailValidationSettings {
   web_stop_max?: number
   /** Window B of the Microsoft stop: the same for outlook.com alone. */
   web_stop_outlook_max?: number
+  /** Checks a minute over all providers together, Microsoft's web page apart; 1 to 4 (default 4). Sent only when it changed. */
+  mail_lane_per_minute?: number
   /** By provider group. */
   groups?: Record<string, EmailValidationGroupSettings>
   /** How Microsoft is asked by its mail server. Sent whole, and only when something in it changed. */

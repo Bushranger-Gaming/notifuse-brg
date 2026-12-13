@@ -12865,7 +12865,6 @@ msgstr "Den Standard-E-Mail-Anbieter des Arbeitsbereichs für diesen Knoten übe
 msgid "Overwrite with mine"
 msgstr "Mit meiner Version überschreiben"
 
-#: src/components/integrations/EmailValidationIntegration.tsx:349
 #: src/components/settings/Integrations.tsx:2018
 msgid "Pace per minute"
 msgstr "Tempo pro Minute"
@@ -13694,10 +13693,6 @@ msgstr "Version des Prüfdienstes: {version}"
 #: src/components/integrations/EmailValidationIntegration.tsx:360
 msgid "Probes started per day. 0 means only the pace limits"
 msgstr "Pro Tag gestartete Prüfungen. 0 bedeutet, dass nur das Tempo begrenzt"
-
-#: src/components/integrations/EmailValidationIntegration.tsx:351
-msgid "Probes started per minute, one at a time (1 to 60)"
-msgstr "Pro Minute gestartete Prüfungen, jeweils eine nach der anderen (1 bis 60)"
 
 #: src/components/contacts/SegmentsFilter.tsx:69
 msgid "Processed"
@@ -22799,10 +22794,6 @@ msgstr "Sie kommen gemischt mit den geprüften Personen dazu. Kann niemand in de
 msgid "Advanced"
 msgstr "Erweitert"
 
-#: src/components/integrations/MicrosoftMailServer.tsx:148
-msgid "All mail servers together get at most 4 checks a minute, Gmail included."
-msgstr "Alle Mailserver zusammen bekommen höchstens 4 Prüfungen pro Minute, Gmail eingeschlossen."
-
 #: src/components/integrations/MicrosoftMailServer.tsx:174
 msgid "Change this only if Microsoft changes its wording. Empty means the standard text."
 msgstr "Ändern Sie dies nur, wenn Microsoft seine Formulierung ändert. Leer bedeutet den Standardtext."
@@ -22893,3 +22884,80 @@ msgstr "Ein: Outlook.com, Live, MSN, hotmail.com.au und die übrigen werden im g
 #: src/components/integrations/MicrosoftMailServer.tsx:91
 msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
 msgstr "Um ihr wieder zu vertrauen, schalten Sie „Alle anderen Microsoft-Adressen an ihrem Mailserver prüfen“ aus und speichern, dann schalten Sie es wieder ein und speichern."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:476
+msgid "Add them without a check"
+msgstr "Ohne Prüfung hinzufügen"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:409
+msgid "After the checks stopped themselves. Each next rest is twice as long."
+msgstr "Nach dem Selbststopp der Prüfungen. Jede weitere Pause ist doppelt so lang."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:363
+msgid "All mail servers together get at most {laneChecks, plural, one {# check a minute, Gmail included.} other {# checks a minute, Gmail included.}}"
+msgstr "Alle Mailserver zusammen erhalten höchstens {laneChecks, plural, one {# Prüfung pro Minute, Gmail eingeschlossen.} other {# Prüfungen pro Minute, Gmail eingeschlossen.}}"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:590
+msgid "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
+msgstr "Alle Anbieter zusammen, Gmail eingeschlossen. Die Webseite von Microsoft hat ein eigenes Tempo. 1 bis 4"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:588
+msgid "Checks a minute in all"
+msgstr "Prüfungen pro Minute insgesamt"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:451
+msgid "Checks between two tests with an invented address"
+msgstr "Prüfungen zwischen zwei Tests mit einer erfundenen Adresse"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:275
+#: src/components/integrations/MicrosoftMailServer.tsx:127
+msgid "Enter a whole number from {min} to {max}"
+msgstr "Geben Sie eine ganze Zahl von {min} bis {max} ein"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:408
+msgid "First rest, in hours"
+msgstr "Erste Pause, in Stunden"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:430
+msgid "For a person whose first check got no answer."
+msgstr "Für eine Person, deren erste Prüfung keine Antwort bekam."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:474
+msgid "Leave them out"
+msgstr "Nicht aufnehmen"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:419
+msgid "Longest rest, in hours"
+msgstr "Längste Pause, in Stunden"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:275
+msgid "own rest and test settings"
+msgstr "eigene Pausen- und Testeinstellungen"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:463
+msgid "People refused twice while Microsoft's answers were in doubt"
+msgstr "Personen, die zweimal abgelehnt wurden, während Microsofts Antworten zweifelhaft waren"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:440
+msgid "Rest after this many refusals in a row"
+msgstr "Pause nach so vielen Ablehnungen in Folge"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:429
+msgid "Second try after, in hours"
+msgstr "Zweiter Versuch nach, in Stunden"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:452
+msgid "Shows that Microsoft still answers honestly."
+msgstr "Zeigt, dass Microsoft weiterhin ehrlich antwortet."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:481
+msgid "Some of these addresses may bounce."
+msgstr "Einige dieser Adressen können zurückgewiesen werden."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:441
+msgid "They count for nobody: so many in a row usually means Microsoft refuses us, not that the people are gone."
+msgstr "Sie zählen für niemanden: So viele in Folge bedeuten meist, dass Microsoft uns ablehnt, nicht dass die Personen weg sind."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:404
+msgid "When Microsoft stops answering"
+msgstr "Wenn Microsoft nicht mehr antwortet"
