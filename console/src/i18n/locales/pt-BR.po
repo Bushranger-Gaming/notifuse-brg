@@ -1958,6 +1958,47 @@ msgstr "{noCheck, plural, one {Mais {people} pessoa não precisa de verificaçã
 msgid "Nothing has changed. The pause that was set still applies."
 msgstr "Nada mudou. A pausa que foi definida continua valendo."
 
+#: src/components/import_validation/ExistingContactsChoice.tsx:54
+msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
+msgstr "{count} de {total} pessoas já estão no CRM. Atualizá-las ou ignorá-las?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:53
+msgid "{count} of {total} people is already in the CRM. Update or skip that person?"
+msgstr "{count} de {total} pessoas já está no CRM. Atualizar ou ignorar essa pessoa?"
+
+#: src/components/import_validation/NewImportPage.tsx:523
+msgid "Say above whether the {count} people already in the CRM are updated or skipped."
+msgstr "Indique acima se as {count} pessoas que já estão no CRM são atualizadas ou ignoradas."
+
+#: src/components/import_validation/NewImportPage.tsx:522
+msgid "Say above whether the person already in the CRM is updated or skipped."
+msgstr "Indique acima se a pessoa que já está no CRM é atualizada ou ignorada."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:94
+msgid "Skip them"
+msgstr "Ignorá-las"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "{count} of {total} person is already in the CRM. Update or skip that person?"
+msgstr "{count} de {total} pessoa já está no CRM. Atualizar ou ignorar essa pessoa?"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:126
+msgid "{count} of {total} person is already in the CRM."
+msgstr "{count} de {total} pessoa já está no CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} people are left to import."
+msgstr "Restam {count} pessoas para importar."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} person is left to import."
+msgstr "Resta {count} pessoa para importar."
+
+#. placeholder {0}: split.already_in_crm ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:205
+msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
+msgstr "{0, plural, one {# pessoa já está no CRM.} other {# pessoas já estão no CRM.}}"
+
 #~ msgid "—"
 #~ msgstr ""
 

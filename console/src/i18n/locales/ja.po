@@ -1958,6 +1958,47 @@ msgstr "{noCheck, plural, other {他{people}人はメールボックスの確認
 msgid "Nothing has changed. The pause that was set still applies."
 msgstr "変更はありません。設定済みの休止は引き続き適用されます。"
 
+#: src/components/import_validation/ExistingContactsChoice.tsx:54
+msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
+msgstr "{total}人中{count}人はすでにCRMにいます。更新しますか、スキップしますか？"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:53
+msgid "{count} of {total} people is already in the CRM. Update or skip that person?"
+msgstr "{total}人中{count}人はすでにCRMにいます。更新しますか、スキップしますか？"
+
+#: src/components/import_validation/NewImportPage.tsx:523
+msgid "Say above whether the {count} people already in the CRM are updated or skipped."
+msgstr "すでにCRMにいる{count}人を更新するかスキップするかを上で選んでください。"
+
+#: src/components/import_validation/NewImportPage.tsx:522
+msgid "Say above whether the person already in the CRM is updated or skipped."
+msgstr "すでにCRMにいる人を更新するかスキップするかを上で選んでください。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:94
+msgid "Skip them"
+msgstr "スキップする"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "{count} of {total} person is already in the CRM. Update or skip that person?"
+msgstr "{total}人中{count}人はすでにCRMにいます。更新しますか、スキップしますか？"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:126
+msgid "{count} of {total} person is already in the CRM."
+msgstr "{total}人中{count}人はすでにCRMにいます。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} people are left to import."
+msgstr "残り{count}人をインポートします。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:59
+msgid "{count} person is left to import."
+msgstr "残り{count}人をインポートします。"
+
+#. placeholder {0}: split.already_in_crm ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:205
+msgid "{0, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
+msgstr "{0, plural, one {#人はすでにCRMにいます。} other {#人はすでにCRMにいます。}}"
+
 #~ msgid "—"
 #~ msgstr ""
 
