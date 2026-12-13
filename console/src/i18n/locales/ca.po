@@ -1351,6 +1351,98 @@ msgstr "{0} correus més d'avui no compten per a l'aturada."
 msgid "{0} more emails today don't count: no delivery results from {silent}."
 msgstr "{0} correus més d'avui no compten: sense resultats de lliurament de {silent}."
 
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "{waiting, plural, one {# email waits.} other {# emails wait.}}"
+msgstr "{waiting, plural, one {# correu espera.} other {# correus esperen.}}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:35
+msgid "All marketing is paused"
+msgstr "Tot el màrqueting està en pausa"
+
+#: src/components/marketing_pause/MarketingPauseBar.tsx:29
+msgid "All marketing is paused."
+msgstr "Tot el màrqueting està en pausa."
+
+#: src/components/marketing_pause/usePausedSince.ts:11
+msgid "By {who}"
+msgstr "Per {who}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:68
+msgid "E.g. wrong price in the Friday email"
+msgstr "P. ex. preu incorrecte al correu del divendres"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:128
+msgid "Flows and broadcasts go on where they stopped. What waits leaves within the usual limits of each sender and outside the night pause, not all at once."
+msgstr "Les automatitzacions i difusions continuen on s'han aturat. El que espera surt dins dels límits habituals de cada remitent i fora de la pausa nocturna, no tot d'un cop."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:75
+msgid "It could not be paused: {problem}"
+msgstr "No s'ha pogut posar en pausa: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:130
+msgid "It could not be resumed: {problem}"
+msgstr "No s'ha pogut reprendre: {problem}"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:114
+msgid "Marketing goes on"
+msgstr "El màrqueting continua"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:57
+msgid "No email of any flow or broadcast leaves until somebody resumes it, the Welcome flow included. Emails that are due wait, and nobody drops out of a flow."
+msgstr "Cap correu de cap automatització o difusió surt fins que algú el reprengui, el flux de benvinguda inclòs. Els correus que toquen esperen, i ningú surt d'un flux."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:124
+msgid "No email waits."
+msgstr "Cap correu espera."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:30
+#: src/components/marketing_pause/PauseAllCard.tsx:36
+#: src/components/marketing_pause/PauseAllDialogs.tsx:51
+msgid "Pause all marketing"
+msgstr "Posa en pausa tot el màrqueting"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:43
+msgid "Pause all marketing?"
+msgstr "Vols posar en pausa tot el màrqueting?"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+#: src/components/marketing_pause/PauseAllCard.tsx:17
+msgid "Paused."
+msgstr "En pausa."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:26
+#: src/components/marketing_pause/PauseAllDialogs.tsx:106
+msgid "Resume marketing"
+msgstr "Reprèn el màrqueting"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:103
+msgid "Resume marketing?"
+msgstr "Vols reprendre el màrqueting?"
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:59
+msgid "Sign-up codes and other transactional emails still go out. An email being handed over at this moment can still leave."
+msgstr "Els codis de registre i altres correus transaccionals continuen sortint. Un correu que s'està lliurant en aquest moment encara pot sortir."
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at}"
+msgstr "Des del {at}"
+
+#: src/components/marketing_pause/usePausedSince.ts:14
+msgid "Since {at} by {who}"
+msgstr "Des del {at} per {who}"
+
+#: src/components/marketing_pause/PauseAllCard.tsx:18
+msgid "Stops every flow, the Welcome flow included, and every broadcast at once, until somebody resumes them. Sign-up codes still go out."
+msgstr "Atura de cop tots els fluxos, també el de benvinguda, i totes les difusions, fins que algú els reprengui. Els codis de registre continuen sortint."
+
+#: src/components/marketing_pause/PauseAllCard.tsx:16
+msgid "Whether marketing is paused could not be read."
+msgstr "No s'ha pogut llegir si el màrqueting està en pausa."
+
+#: src/components/marketing_pause/PauseAllDialogs.tsx:62
+msgid "Why? (optional, everybody sees it)"
+msgstr "Per què? (opcional, tothom ho veu)"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

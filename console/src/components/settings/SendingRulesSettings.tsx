@@ -4,6 +4,7 @@ import type { FormInstance } from 'antd'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
+import { PauseAllCard } from '../marketing_pause/PauseAllCard'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { DESTINATION_GROUPS, THROTTLE_WINDOW_SECONDS } from './destinationThrottle'
 import { useDestinationGroupLabel, useThrottleWindowLabel } from './destinationThrottleHooks'
@@ -168,6 +169,8 @@ export function SendingRulesSettings({
           title={t`Only workspace owners can change the sending rules. You can see what is in force.`}
         />
       )}
+
+      <PauseAllCard key={workspace.id} workspaceId={workspace.id} />
 
       {isError && (
         <Alert
