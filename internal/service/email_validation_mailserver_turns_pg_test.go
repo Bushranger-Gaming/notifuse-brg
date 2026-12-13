@@ -217,7 +217,20 @@ func TestMailTurns_AClassWithNoWorkOrAtItsLimitIsSkipped(t *testing.T) {
 	}
 	file = append(file, mailFile("mmsafe", "hotmail.com", 1, 3)...)
 	b.upload("two", file...)
-	b.run(900, time.Second, nil)
+	b.run(180, time.Second, nil)
+	gmailEarly, mailEarly := 0, 0
+	for _, a := range b.asked(nil) {
+		switch {
+		case controlAsks(a):
+		case classOf(a.email) == "gmail":
+			gmailEarly++
+		case classOf(a.email) == "microsoft_mail":
+			mailEarly++
+		}
+	}
+	assert.Equal(t, 3, mailEarly, "the mail server's three, at its pace of one a minute")
+	assert.GreaterOrEqual(t, gmailEarly, 5, "Gmail is not held back by a class that is at its limit: two a minute, not one")
+	b.run(720, time.Second, nil)
 	var asks []evAsk
 	for _, a := range b.asked(nil) {
 		if a.lane == "" && !controlAsks(a) {
