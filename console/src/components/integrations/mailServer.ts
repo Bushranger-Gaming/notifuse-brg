@@ -12,7 +12,7 @@ export const MIN_SPECIAL_TEXT_LENGTH = 10
 export const STANDARD_SPECIAL_TEXT = 'belong to multiple regions'
 
 /**
- * What the form shows of the mail server part. `others` is the one switch for outlook.com, Live and MSN: on means
+ * What the form shows of the mail server part. `others` is the one switch for every Microsoft address except hotmail.com: on means
  * `others` and `special_answer_exists` both true. `checksPerMinute` is null while its field is empty.
  */
 export interface MailServerForm {

@@ -22811,10 +22811,6 @@ msgstr "Ändern Sie dies nur, wenn Microsoft seine Formulierung ändert. Leer be
 msgid "Check hotmail.com addresses at their mail server"
 msgstr "Hotmail.com-Adressen an ihrem Mailserver prüfen"
 
-#: src/components/integrations/MicrosoftMailServer.tsx:99
-msgid "Check outlook.com, Live and MSN addresses at their mail server"
-msgstr "Outlook.com-, Live- und MSN-Adressen an ihrem Mailserver prüfen"
-
 #: src/components/integrations/MicrosoftMailServer.tsx:131
 msgid "Checks a minute by the mail server"
 msgstr "Prüfungen pro Minute über den Mailserver"
@@ -22831,14 +22827,6 @@ msgstr "Wie Microsoft gefragt wird"
 #: src/components/integrations/MicrosoftMailServer.tsx:155
 msgid "Microsoft's special reply contains"
 msgstr "Microsofts besondere Antwort enthält"
-
-#: src/components/integrations/MicrosoftMailServer.tsx:92
-msgid "On: these people are checked in about a second each. Off: they are checked through Microsoft's web page, slowly, as today."
-msgstr "Ein: Diese Personen werden in etwa einer Sekunde pro Person geprüft. Aus: Sie werden über Microsofts Webseite geprüft, langsam, wie heute."
-
-#: src/components/integrations/MicrosoftMailServer.tsx:100
-msgid "On: they are checked in about a second each, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, as today."
-msgstr "Ein: Sie werden in etwa einer Sekunde pro Person geprüft, und Microsofts besondere Antwort gilt als „dieses Postfach existiert“. Aus: Sie werden über Microsofts Webseite geprüft, wie heute."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:78
 msgid "own text for the special reply"
@@ -22859,7 +22847,7 @@ msgstr "<0/> Prüfungen pro Minute über den Mailserver"
 #: src/components/integrations/EmailValidationIntegration.tsx:258
 #: src/components/integrations/MicrosoftMailServer.tsx:264
 msgid "Enter 10 to 200 characters, or leave it empty"
-msgstr "Gib 10 bis 200 Zeichen ein, oder lass es leer"
+msgstr "Geben Sie 10 bis 200 Zeichen ein, oder lassen Sie es leer"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:79
 msgid "Microsoft's special reply is not trusted any more"
@@ -22872,10 +22860,6 @@ msgstr "Seit {since} ({timezone}) hat eine erfundene Adresse dieselbe Antwort be
 #: src/components/integrations/MicrosoftMailServer.tsx:83
 msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
 msgstr "Eine erfundene Adresse hat dieselbe Antwort bekommen, sie zählt also nicht mehr als \"dieses Postfach existiert\"."
-
-#: src/components/integrations/MicrosoftMailServer.tsx:86
-msgid "To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save."
-msgstr "Um ihr wieder zu vertrauen, schalte outlook.com, Live und MSN aus und speichere, dann schalte sie wieder ein und speichere."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:103
 msgid "The checks at Microsoft's mail server stopped"
@@ -22892,3 +22876,20 @@ msgstr "Sie haben sich selbst gestoppt, weil Microsoft keine brauchbaren Antwort
 #: src/components/integrations/MicrosoftMailServer.tsx:109
 msgid "They go on by themselves on {time} ({timezone})."
 msgstr "Sie gehen am {time} ({timezone}) von selbst weiter."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:216
+msgid "Check all other Microsoft addresses at their mail server"
+msgstr "Alle anderen Microsoft-Adressen an ihrem Mailserver prüfen"
+
+#. placeholder {checksPerMinute}: the checks a minute both switches share, as typed while it is a whole number from 1 to 4, else the number that applies
+#: src/components/integrations/MicrosoftMailServer.tsx:209
+msgid "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Ein: Bis zu {checksPerMinute, plural, one {# Person pro Minute wird geprüft} other {# Personen pro Minute werden geprüft}}, für beide Schalter zusammen. Aus: Sie werden über Microsofts Webseite geprüft, langsamer."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:217
+msgid "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Ein: Outlook.com, Live, MSN, hotmail.com.au und die übrigen werden im gleichen Tempo geprüft, und Microsofts besondere Antwort gilt als „dieses Postfach existiert“. Aus: Sie werden über Microsofts Webseite geprüft, langsamer."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
+msgstr "Um ihr wieder zu vertrauen, schalten Sie „Alle anderen Microsoft-Adressen an ihrem Mailserver prüfen“ aus und speichern, dann schalten Sie es wieder ein und speichern."

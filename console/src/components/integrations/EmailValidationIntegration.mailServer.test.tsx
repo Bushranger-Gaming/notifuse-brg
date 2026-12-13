@@ -110,12 +110,18 @@ const saveButton = () => screen.getByRole('button', { name: 'Save' })
 const radio = (choice: string) => within(screen.getByRole('radiogroup', { name: 'Microsoft' })).getByRole('radio', { name: choice })
 
 const HOTMAIL = 'Check hotmail.com addresses at their mail server'
-const OTHERS = 'Check outlook.com, Live and MSN addresses at their mail server'
+const OTHERS = 'Check all other Microsoft addresses at their mail server'
 const OTHERS_HELP =
-  'On: they are checked in about a second each, and Microsoft\'s special reply counts as "this mailbox exists". Off: they are checked through Microsoft\'s web page, as today.'
+  'On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft\'s special reply counts as "this mailbox exists". Off: they are checked through Microsoft\'s web page, more slowly.'
 const CHECKS = 'Checks a minute by the mail server'
 const TEXT = "Microsoft's special reply contains"
 const PACE = 'Minutes between two checks at Microsoft'
+
+/** The help under the first switch, as it reads with N checks a minute. */
+const hotmailHelp = (n: number) =>
+  n === 1
+    ? 'On: up to 1 person a minute is checked, for both switches together. Off: they are checked through Microsoft\'s web page, more slowly.'
+    : `On: up to ${n} people a minute are checked, for both switches together. Off: they are checked through Microsoft's web page, more slowly.`
 
 const hotmailSwitch = () => screen.getByRole('switch', { name: HOTMAIL })
 const othersSwitch = () => screen.getByRole('switch', { name: OTHERS })
@@ -123,6 +129,7 @@ const checksField = () => screen.getByLabelText(CHECKS)
 const textField = () => screen.getByLabelText(TEXT)
 const advancedButton = () => screen.getByTestId('mail-server-advanced')
 const part = () => screen.getByTestId('microsoft-mail-server')
+const hotmailRow = () => screen.getByTestId('mail-server-hotmail')
 
 /** The one save's `microsoft_mail_server`, or undefined when the save carried none. */
 const savedMailServer = (save: ReturnType<typeof renderForm>['save']) => {
@@ -167,9 +174,7 @@ describe('Microsoft by its mail server: the part', () => {
 
   it('says what each switch does', async () => {
     await open({ integration: stored() })
-    expect(part()).toHaveTextContent(
-      'On: these people are checked in about a second each. Off: they are checked through Microsoft\'s web page, slowly, as today.'
-    )
+    expect(part()).toHaveTextContent(hotmailHelp(2))
     expect(part()).toHaveTextContent(OTHERS_HELP)
   })
 
@@ -413,6 +418,114 @@ describe('Microsoft by its mail server: what a save refuses', () => {
   })
 })
 
+describe('Microsoft by its mail server: the pace its texts promise', () => {
+  it('says the number under Advanced, 2 by default, and that both switches share it', async () => {
+    await open({ integration: stored() })
+    expect(hotmailRow()).toHaveTextContent(hotmailHelp(2))
+  })
+
+  it('follows the field while somebody types: 1 and 4 as typed, the fallback for an emptied field and for 9', async () => {
+    const { user } = await openAdvanced({ integration: stored({ hotmail: true, checks_per_minute: 3 }) })
+    expect(hotmailRow()).toHaveTextContent(hotmailHelp(3))
+
+    await user.clear(checksField())
+    await user.type(checksField(), '1')
+    expect(hotmailRow()).toHaveTextContent(hotmailHelp(1))
+
+    await user.clear(checksField())
+    await user.type(checksField(), '4')
+    expect(hotmailRow()).toHaveTextContent(hotmailHelp(4))
+
+    // An emptied field counts as the number that applies: the stored one.
+    await user.clear(checksField())
+    expect(hotmailRow()).toHaveTextContent(hotmailHelp(3))
+
+    // 9 is refused under the field; the text promises no more than the number that applies.
+    await user.clear(checksField())
+    await user.type(checksField(), '9')
+    expect(screen.getByText('Enter a whole number from 1 to 4')).toBeInTheDocument()
+    expect(hotmailRow()).toHaveTextContent(hotmailHelp(3))
+  })
+})
+
+describe('Microsoft by its mail server: a refused save under a closed Advanced', () => {
+  it('opens Advanced on the wrong number and puts the field in focus and in view', async () => {
+    // jsdom has no scrollIntoView: this gives it one, so what the refusal does is seen.
+    const before = (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      const { user, save } = await openAdvanced({ integration: stored() })
+      await user.clear(checksField())
+      await user.type(checksField(), '9')
+      await user.click(advancedButton())
+      expect(advancedButton()).toHaveAttribute('aria-expanded', 'false')
+
+      await user.click(saveButton())
+      await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 4'))
+      expect(save).not.toHaveBeenCalled()
+      expect(advancedButton()).toHaveAttribute('aria-expanded', 'true')
+      expect(checksField()).toHaveFocus()
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+      expect(screen.getByText('Enter a whole number from 1 to 4')).toBeInTheDocument()
+    } finally {
+      // What jsdom never had is taken away again, and what it had is put back.
+      if (before === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      else (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView = before
+    }
+  })
+
+  it('opens it on a wrong text and puts that field in focus', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.click(othersSwitch())
+    await user.type(textField(), 'a'.repeat(9))
+    await user.click(advancedButton())
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
+    expect(save).not.toHaveBeenCalled()
+    expect(advancedButton()).toHaveAttribute('aria-expanded', 'true')
+    expect(textField()).toHaveFocus()
+  })
+
+  it('puts the number first when both are wrong, as today', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.clear(checksField())
+    await user.type(checksField(), '9')
+    await user.click(othersSwitch())
+    await user.type(textField(), 'a'.repeat(9))
+    await user.click(advancedButton())
+    await user.click(saveButton())
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 4'))
+    expect(save).not.toHaveBeenCalled()
+    expect(advancedButton()).toHaveAttribute('aria-expanded', 'true')
+    expect(checksField()).toHaveFocus()
+  })
+
+  it('opens it again on a second press after it was closed again', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.clear(checksField())
+    await user.type(checksField(), '9')
+    await user.click(advancedButton())
+    await user.click(saveButton())
+    await waitFor(() => expect(advancedButton()).toHaveAttribute('aria-expanded', 'true'))
+    expect(checksField()).toHaveFocus()
+
+    await user.click(advancedButton())
+    expect(advancedButton()).toHaveAttribute('aria-expanded', 'false')
+    await user.click(saveButton())
+    await waitFor(() => expect(advancedButton()).toHaveAttribute('aria-expanded', 'true'))
+    expect(checksField()).toHaveFocus()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('steals no focus when the save goes through', async () => {
+    const { user, save } = await openAdvanced({ integration: stored() })
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(saveButton()).toHaveFocus()
+  })
+})
+
 describe('Microsoft by its mail server: what Save sends', () => {
   it('sends no microsoft_mail_server when the form is opened and saved with nothing touched', async () => {
     const { user, save } = await open({
@@ -535,7 +648,7 @@ describe("Microsoft by its mail server: the special reply distrusted", () => {
       'Since Sat 12 Dec, 19:52 (Australia/Brisbane) an invented address got the same reply, so it no longer counts as "this mailbox exists".'
     )
     expect(notice).toHaveTextContent(
-      'To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save.'
+      'To trust it again, switch "Check all other Microsoft addresses at their mail server" off and save, then switch it on and save.'
     )
     // Under the two switches.
     expect(

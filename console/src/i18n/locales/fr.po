@@ -22811,10 +22811,6 @@ msgstr "Ne changez ceci que si Microsoft change sa formulation. Vide signifie le
 msgid "Check hotmail.com addresses at their mail server"
 msgstr "Vérifier les adresses hotmail.com sur leur serveur de messagerie"
 
-#: src/components/integrations/MicrosoftMailServer.tsx:99
-msgid "Check outlook.com, Live and MSN addresses at their mail server"
-msgstr "Vérifier les adresses outlook.com, Live et MSN sur leur serveur de messagerie"
-
 #: src/components/integrations/MicrosoftMailServer.tsx:131
 msgid "Checks a minute by the mail server"
 msgstr "Vérifications par minute sur le serveur de messagerie"
@@ -22831,14 +22827,6 @@ msgstr "Comment Microsoft est interrogé"
 #: src/components/integrations/MicrosoftMailServer.tsx:155
 msgid "Microsoft's special reply contains"
 msgstr "La réponse spéciale de Microsoft contient"
-
-#: src/components/integrations/MicrosoftMailServer.tsx:92
-msgid "On: these people are checked in about a second each. Off: they are checked through Microsoft's web page, slowly, as today."
-msgstr "Activé : ces personnes sont vérifiées en environ une seconde chacune. Désactivé : elles sont vérifiées via la page web de Microsoft, lentement, comme aujourd'hui."
-
-#: src/components/integrations/MicrosoftMailServer.tsx:100
-msgid "On: they are checked in about a second each, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, as today."
-msgstr "Activé : elles sont vérifiées en environ une seconde chacune, et la réponse spéciale de Microsoft compte comme « cette boîte aux lettres existe ». Désactivé : elles sont vérifiées via la page web de Microsoft, comme aujourd'hui."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:78
 msgid "own text for the special reply"
@@ -22873,10 +22861,6 @@ msgstr "Depuis le {since} ({timezone}), une adresse inventée a reçu la même r
 msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
 msgstr "Une adresse inventée a reçu la même réponse, elle ne compte donc plus comme « cette boîte aux lettres existe »."
 
-#: src/components/integrations/MicrosoftMailServer.tsx:86
-msgid "To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save."
-msgstr "Pour la rendre fiable à nouveau, désactivez outlook.com, Live et MSN et enregistrez, puis réactivez-les et enregistrez."
-
 #: src/components/integrations/MicrosoftMailServer.tsx:103
 msgid "The checks at Microsoft's mail server stopped"
 msgstr "Les vérifications au serveur de messagerie de Microsoft se sont arrêtées"
@@ -22892,3 +22876,20 @@ msgstr "Elles se sont arrêtées d'elles-mêmes, parce que Microsoft n'a donné 
 #: src/components/integrations/MicrosoftMailServer.tsx:109
 msgid "They go on by themselves on {time} ({timezone})."
 msgstr "Elles reprennent d’elles-mêmes le {time} ({timezone})."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:216
+msgid "Check all other Microsoft addresses at their mail server"
+msgstr "Vérifier toutes les autres adresses Microsoft sur leur serveur de messagerie"
+
+#. placeholder {checksPerMinute}: the checks a minute both switches share, as typed while it is a whole number from 1 to 4, else the number that applies
+#: src/components/integrations/MicrosoftMailServer.tsx:209
+msgid "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Activé : jusqu'à {checksPerMinute, plural, one {# personne par minute est vérifiée} other {# personnes par minute sont vérifiées}}, pour les deux interrupteurs ensemble. Désactivé : elles sont vérifiées via la page web de Microsoft, plus lentement."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:217
+msgid "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+msgstr "Activé : outlook.com, Live, MSN, hotmail.com.au et les autres sont vérifiées au même rythme, et la réponse spéciale de Microsoft compte comme « cette boîte aux lettres existe ». Désactivé : elles sont vérifiées via la page web de Microsoft, plus lentement."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
+msgstr "Pour la rendre fiable à nouveau, désactivez « Vérifier toutes les autres adresses Microsoft sur leur serveur de messagerie » et enregistrez, puis réactivez-le et enregistrez."

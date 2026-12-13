@@ -1,4 +1,5 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ComponentRef } from 'react'
 import { Input, InputNumber, Switch } from 'antd'
 import { DownOutlined } from '@ant-design/icons'
 import { Trans, useLingui } from '@lingui/react/macro'
@@ -10,9 +11,11 @@ import type { EmailValidationSpecialAnswer } from '../../services/api/emailValid
 import type { MicrosoftMailServerSettings } from '../../services/api/workspace'
 import {
   advancedNonStandard,
+  checksInRange,
   mailServerError,
   readMailServer,
   STANDARD_SPECIAL_TEXT,
+  type MailServerFieldError,
   type MailServerForm
 } from './mailServer'
 
@@ -30,6 +33,8 @@ export interface MicrosoftMailServerProps {
   fallbackChecks: number
   /** What the server holds of this part: a stored switch decides what the notices under the switches say, and what a save leaves out. */
   stored?: MicrosoftMailServerSettings
+  /** What a refused save of this part has to show: the field it was refused for, and a number that grows with every refusal. */
+  refusal?: { n: number; field: MailServerFieldError } | null
   /** The stop of the checks at Microsoft's mail server, from the validator's status; absent while it never stopped. */
   mailLane?: EmailValidationLaneStop
   /** Whether Microsoft's special reply is still trusted, from the validator's status. */
@@ -83,7 +88,7 @@ function SpecialAnswerNotice({ since, timezone }: SpecialAnswerNoticeProps) {
           : t`An invented address got the same reply, so it no longer counts as "this mailbox exists".`}
       </p>
       <p className="!m-0 mt-1">
-        {t`To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save.`}
+        {t`To trust it again, switch "Check all other Microsoft addresses at their mail server" off and save, then switch it on and save.`}
       </p>
     </Notice>
   )
@@ -113,12 +118,13 @@ function MailLaneStoppedNotice({ since, time, timezone }: MailLaneStoppedProps) 
 
 /**
  * Under Microsoft's pace, while its choice is Check: whether Microsoft is asked by its mail server, for hotmail.com and
- * for outlook.com, Live and MSN, and (under Advanced, with at least one switch on) how often and which special reply it
+ * for every other Microsoft address, and (under Advanced, with at least one switch on) how often and which special reply it
  * reads as a yes. Everything counts from Save; the form holds it. A number that is not a whole number from 1 to 4, or a
  * text outside 10 to 200 characters (empty allowed), is said under its field and stops Save: nothing is corrected
- * silently. Under the switches, two warnings of the server's own, read from its status: the special reply not trusted
- * any more, and the checks at the mail server stopped. Both follow the switches as they are stored, not as they sit in
- * the form: they say what the server does now, and nothing here changes it.
+ * silently. A stopped save opens Advanced on the field that was refused, even when it was closed. Under the switches,
+ * two warnings of the server's own, read from its status: the special reply not trusted any more, and the checks at the
+ * mail server stopped. Both follow the switches as they are stored, not as they sit in the form: they say what the
+ * server does now, and nothing here changes it.
  */
 export function MicrosoftMailServer({
   isOwner,
@@ -127,12 +133,14 @@ export function MicrosoftMailServer({
   onSettleChecks,
   fallbackChecks,
   stored,
+  refusal,
   mailLane,
   specialAnswer,
   timezone
 }: MicrosoftMailServerProps) {
   const { t } = useLingui()
   const [open, setOpen] = useState(false)
+  const [refusedField, setRefusedField] = useState<MailServerFieldError | null>(null)
   const headingId = useId()
   const panelId = useId()
   const checksId = useId()
@@ -141,10 +149,39 @@ export function MicrosoftMailServer({
   const textId = useId()
   const textHelpId = useId()
   const textErrorId = useId()
+  const checksRef = useRef<ComponentRef<typeof InputNumber>>(null)
+  const textRef = useRef<ComponentRef<typeof Input>>(null)
   const anyOn = value.hotmail || value.others
   const error = mailServerError(value, stored)
   const checksInvalid = error === 'checks'
   const textInvalid = error === 'text'
+
+  // The checks a minute the two switches share: the number as typed while it is a whole one from 1 to
+  // 4, else the number that applies with nothing typed. The texts promise no more than this, and the
+  // number in them follows the field while somebody types.
+  const checksPerMinute =
+    value.checksPerMinute !== null && checksInRange(value.checksPerMinute) ? value.checksPerMinute : fallbackChecks
+
+  // Every refused save opens Advanced on the field it was refused for: a wrong number under a closed
+  // Advanced stops the save with nothing in sight, so this puts the field in sight, again on every
+  // later press with the same error.
+  useEffect(() => {
+    if (!refusal) return
+    setOpen(true)
+    setRefusedField(refusal.field)
+  }, [refusal])
+
+  // The focus and the scroll land once the refused field is rendered, after Advanced opened on it.
+  useEffect(() => {
+    if (refusedField === null) return
+    const field = refusedField === 'checks' ? checksRef.current : textRef.current
+    if (!field) return
+    field.focus()
+    const element = field.nativeElement
+    // jsdom has no scrollIntoView; what it lacks is skipped, not thrown.
+    if (element && typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'center' })
+    setRefusedField(null)
+  }, [refusedField, open])
 
   // What the notices under the switches follow: the switches as the server holds them.
   const storedOn = readMailServer(stored)
@@ -169,15 +206,15 @@ export function MicrosoftMailServer({
         checked={value.hotmail}
         disabled={!isOwner}
         label={t`Check hotmail.com addresses at their mail server`}
-        help={t`On: these people are checked in about a second each. Off: they are checked through Microsoft's web page, slowly, as today.`}
+        help={t`On: up to ${plural(checksPerMinute, { one: '# person a minute is checked', other: '# people a minute are checked' })}, for both switches together. Off: they are checked through Microsoft's web page, more slowly.`}
         onChange={(hotmail) => onChange({ hotmail })}
       />
       <SwitchRow
         testId="mail-server-others"
         checked={value.others}
         disabled={!isOwner}
-        label={t`Check outlook.com, Live and MSN addresses at their mail server`}
-        help={t`On: they are checked in about a second each, and Microsoft's special reply counts as "this mailbox exists". Off: they are checked through Microsoft's web page, as today.`}
+        label={t`Check all other Microsoft addresses at their mail server`}
+        help={t`On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as "this mailbox exists". Off: they are checked through Microsoft's web page, more slowly.`}
         onChange={(others) => onChange({ others })}
       />
 
@@ -219,6 +256,7 @@ export function MicrosoftMailServer({
                   <div className={`${LINE} flex flex-wrap items-center gap-x-1.5 gap-y-1`}>
                     <Trans>
                       <InputNumber
+                        ref={checksRef}
                         id={checksId}
                         size="small"
                         step={1}
@@ -250,6 +288,7 @@ export function MicrosoftMailServer({
                       {t`Microsoft's special reply contains`}
                     </label>
                     <Input
+                      ref={textRef}
                       id={textId}
                       size="small"
                       value={value.text}

@@ -22811,10 +22811,6 @@ msgstr "Microsoftが文言を変えたときだけ変更してください。空
 msgid "Check hotmail.com addresses at their mail server"
 msgstr "hotmail.comのアドレスをそのメールサーバーで検証する"
 
-#: src/components/integrations/MicrosoftMailServer.tsx:99
-msgid "Check outlook.com, Live and MSN addresses at their mail server"
-msgstr "outlook.com、Live、MSNのアドレスをそのメールサーバーで検証する"
-
 #: src/components/integrations/MicrosoftMailServer.tsx:131
 msgid "Checks a minute by the mail server"
 msgstr "メールサーバーによる1分あたりの検証数"
@@ -22831,14 +22827,6 @@ msgstr "Microsoftへの問い合わせ方法"
 #: src/components/integrations/MicrosoftMailServer.tsx:155
 msgid "Microsoft's special reply contains"
 msgstr "Microsoftの特別な返答に含まれる文言"
-
-#: src/components/integrations/MicrosoftMailServer.tsx:92
-msgid "On: these people are checked in about a second each. Off: they are checked through Microsoft's web page, slowly, as today."
-msgstr "オン：これらの人は1人あたり約1秒で検証されます。オフ：今日と同じく、Microsoftのウェブページ経由でゆっくり検証されます。"
-
-#: src/components/integrations/MicrosoftMailServer.tsx:100
-msgid "On: they are checked in about a second each, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, as today."
-msgstr "オン：1人あたり約1秒で検証され、Microsoftの特別な返答は「このメールボックスは存在する」として扱われます。オフ：今日と同じく、Microsoftのウェブページ経由で検証されます。"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:78
 msgid "own text for the special reply"
@@ -22873,10 +22861,6 @@ msgstr "{since}（{timezone}）に、でっち上げたアドレスが同じ返�
 msgid "An invented address got the same reply, so it no longer counts as \"this mailbox exists\"."
 msgstr "でっち上げたアドレスが同じ返信を受け取ったため、「このメールボックスは存在する」とはもう見なされません。"
 
-#: src/components/integrations/MicrosoftMailServer.tsx:86
-msgid "To trust it again, switch outlook.com, Live and MSN off and save, then switch them on and save."
-msgstr "再び信用するには、outlook.com、Live、MSN をオフにして保存し、その後オンに戻して保存してください。"
-
 #: src/components/integrations/MicrosoftMailServer.tsx:103
 msgid "The checks at Microsoft's mail server stopped"
 msgstr "Microsoft のメールサーバーでのチェックが停止しました"
@@ -22892,3 +22876,20 @@ msgstr "Microsoft が使える回答を返さなかったため、自ら停止�
 #: src/components/integrations/MicrosoftMailServer.tsx:109
 msgid "They go on by themselves on {time} ({timezone})."
 msgstr "{time}（{timezone}）に自動的に再開します。"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:216
+msgid "Check all other Microsoft addresses at their mail server"
+msgstr "その他すべてのMicrosoftアドレスをそのメールサーバーで検証する"
+
+#. placeholder {checksPerMinute}: the checks a minute both switches share, as typed while it is a whole number from 1 to 4, else the number that applies
+#: src/components/integrations/MicrosoftMailServer.tsx:209
+msgid "On: up to {checksPerMinute, plural, one {# person a minute is checked} other {# people a minute are checked}}, for both switches together. Off: they are checked through Microsoft's web page, more slowly."
+msgstr "オン：両方のスイッチを合わせて1分あたり最大{checksPerMinute, plural, one {#人が検証されます} other {#人が検証されます}}。オフ：これらの人はMicrosoftのウェブページ経由で、よりゆっくり検証されます。"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:217
+msgid "On: outlook.com, Live, MSN, hotmail.com.au and the rest are checked at the same pace, and Microsoft's special reply counts as \"this mailbox exists\". Off: they are checked through Microsoft's web page, more slowly."
+msgstr "オン：outlook.com、Live、MSN、hotmail.com.auなども同じペースで検証され、Microsoftの特別な返答は「このメールボックスは存在する」として扱われます。オフ：これらもMicrosoftのウェブページ経由で、よりゆっくり検証されます。"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:91
+msgid "To trust it again, switch \"Check all other Microsoft addresses at their mail server\" off and save, then switch it on and save."
+msgstr "再び信用するには、「その他すべてのMicrosoftアドレスをそのメールサーバーで検証する」をオフにして保存し、その後オンに戻して保存してください。"

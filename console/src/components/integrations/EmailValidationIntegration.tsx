@@ -32,6 +32,7 @@ import {
   mailServerToSave,
   readMailServer,
   settleChecks,
+  type MailServerFieldError,
   type MailServerForm
 } from './mailServer'
 import { useWaitingPeople, waitingAt } from './useWaitingPeople'
@@ -123,6 +124,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   // How Microsoft is asked by its mail server: what the form shows. It counts from Save, like the choices.
   const storedMailServer = integration?.email_validation_settings?.microsoft_mail_server
   const [mailServer, setMailServer] = useState<MailServerForm>(readMailServer(storedMailServer))
+  // What a refused save of the mail server part has to show: every refusal opens its Advanced on
+  // the field it was refused for. `n` only grows, so a repeated press with the same error counts too.
+  const [mailServerRefusal, setMailServerRefusal] = useState<{ n: number; field: MailServerFieldError } | null>(null)
   const { waiting, read } = useWaitingPeople(workspace.id, Boolean(integration))
   // The question Save asks when Off is newly chosen. `attempt` numbers every Save, so that an answer to the question
   // (or a number that comes back after Cancel) counts once and only for the attempt it belongs to.
@@ -248,15 +252,17 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     }
     // A number that is not a whole number from 1 to 4, or a text outside 10 to 200 characters (empty allowed), stops
     // the save: the field under it says why, and the same words are said once more. The part is only refused while it
-    // is shown (Check chosen).
+    // is shown (Check chosen). What was refused can sit under a closed Advanced: the part opens it on the wrong field.
     if (choices.microsoft === 'check') {
       const error = mailServerError(mailServer, storedMailServer)
       if (error === 'checks') {
         message.error(t`Enter a whole number from 1 to 4`)
+        setMailServerRefusal((current) => ({ n: (current?.n ?? 0) + 1, field: error }))
         return
       }
       if (error === 'text') {
         message.error(t`Enter 10 to 200 characters, or leave it empty`)
+        setMailServerRefusal((current) => ({ n: (current?.n ?? 0) + 1, field: error }))
         return
       }
     }
@@ -551,7 +557,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
           onChange: (patch) => setMailServer((current) => ({ ...current, ...patch })),
           onSettleChecks: settleMailServerChecks,
           fallbackChecks: baseChecksPerMinute(storedMailServer),
-          stored: storedMailServer
+          stored: storedMailServer,
+          refusal: mailServerRefusal
         }}
       />
       {asking && named.length > 0 ? (

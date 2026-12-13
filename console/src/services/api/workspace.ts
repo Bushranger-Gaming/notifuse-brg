@@ -345,7 +345,7 @@ export interface EmailValidationGroupSettings {
 export interface MicrosoftMailServerSettings {
   /** Ask hotmail.com by its mail server. */
   hotmail?: boolean
-  /** Ask outlook.com, Live and MSN by their mail server. Needs special_answer_exists. */
+  /** Ask every other Microsoft address by its mail server. Needs special_answer_exists. */
   others?: boolean
   /** Read Microsoft's special reply as a yes: the mailbox exists. */
   special_answer_exists?: boolean
