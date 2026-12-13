@@ -125,8 +125,8 @@ func TestEmailQueueResendFromAnotherIntegrationIsAttributedToItsSender(t *testin
 	senderDomains := repository.NewSenderDomainRepository(app.GetWorkspaceRepository())
 	times, err := senderDomains.SendTimesSince(ctx, workspace.ID, []string{"alpha-sender.test", "beta-sender.test"}, time.Now().UTC().Add(-24*time.Hour))
 	require.NoError(t, err)
-	assert.Empty(t, times["alpha-sender.test"], "the domain that sent nothing is not charged the send")
-	assert.Len(t, times["beta-sender.test"], 1, "the domain it went out from is")
+	assert.Zero(t, sendsOf(times["alpha-sender.test"]), "the domain that sent nothing is not charged the send")
+	assert.Equal(t, 1, sendsOf(times["beta-sender.test"]), "the domain it went out from is")
 
 	matches, err := historyRepo.FindRecentMessagesSentToBatch(ctx, workspace.ID, []domain.MessageWindowLookup{
 		{Email: recipient, NotAfter: time.Now().UTC().Add(time.Minute), SentFrom: betaFrom},
@@ -152,8 +152,8 @@ func TestEmailQueueResendFromAnotherIntegrationIsAttributedToItsSender(t *testin
 	assert.Equal(t, "Beta", historyFromName(t, db, first.MessageID), "a first send records its name as well")
 	times, err = senderDomains.SendTimesSince(ctx, workspace.ID, []string{"alpha-sender.test", "beta-sender.test"}, time.Now().UTC().Add(-24*time.Hour))
 	require.NoError(t, err)
-	assert.Empty(t, times["alpha-sender.test"])
-	assert.Len(t, times["beta-sender.test"], 2, "the re-sent message and the first send, each once")
+	assert.Zero(t, sendsOf(times["alpha-sender.test"]))
+	assert.Equal(t, 2, sendsOf(times["beta-sender.test"]), "the re-sent message and the first send, each once")
 }
 
 // historyFromAddress is the From address a message's history row records.
