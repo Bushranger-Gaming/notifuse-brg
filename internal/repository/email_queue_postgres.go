@@ -534,8 +534,9 @@ func nightPauseExclusion(night *domain.NightPauseFetchFilter, filter string, arg
 // class is today a destination group, read as the pattern domain.DestinationDomainPattern
 // matches, the same patterns as the groups' exclusion, so the worker and the SQL cannot
 // disagree about which group a row belongs to - "other" is what no known pattern claims.
-// A class of another kind adds its own condition in classCondition. Every value is bound,
-// never interpolated.
+// The unchecked class (domain.ShareClassUncheckedFirst) is the mark on the row,
+// unchecked_first: "sender_domain = $x AND unchecked_first". A class of another kind adds its
+// own condition in classCondition. Every value is bound, never interpolated.
 func classPairsExclusion(pairs []domain.FullClassPair, filter string, args []interface{}) (string, []interface{}) {
 	if len(pairs) == 0 {
 		return filter, args
@@ -553,6 +554,11 @@ func classPairsExclusion(pairs []domain.FullClassPair, filter string, args []int
 	}
 	// classCondition is the SQL that says a row is in the class, "" for a class it does not know.
 	classCondition := func(class domain.ShareClass) string {
+		if class == domain.ShareClassUncheckedFirst {
+			// The mark on the row: the first emails to people without a good check, which the
+			// worker wrote when they were queued. The domain's checked mail is not marked.
+			return "unchecked_first"
+		}
 		group := domain.DestinationGroup(class)
 		if !group.IsValid() {
 			return ""
