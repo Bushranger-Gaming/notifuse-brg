@@ -1325,6 +1325,17 @@ func TestMessageHistoryRepository_ListMessages(t *testing.T) {
 		assert.Equal(t, "user1@example.com", messages[0].ContactEmail)
 	})
 
+	t.Run("lists the emails of one flow", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectQuery(`FROM message_history WHERE automation_id = \$1 ORDER BY created_at DESC, id DESC LIMIT 11`).
+			WithArgs("welcome_flow_1").
+			WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+		messages, _, err := repo.ListMessages(ctx, workspaceID, testSecretKey, domain.MessageListParams{Limit: 10, AutomationID: "welcome_flow_1"})
+		require.NoError(t, err)
+		assert.Empty(t, messages)
+	})
+
 	t.Run("successful listing with broadcast ID filter", func(t *testing.T) {
 		params := domain.MessageListParams{
 			Limit:       10,

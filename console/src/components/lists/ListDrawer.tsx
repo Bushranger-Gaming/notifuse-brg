@@ -1,5 +1,5 @@
 import React from 'react'
-import { Button, Drawer, Form, Input, Switch, App, Tooltip } from 'antd'
+import { Button, Drawer, Form, Input, Switch, App, Tooltip, Typography } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLingui } from '@lingui/react/macro'
@@ -11,6 +11,7 @@ import type {
   TemplateReference
 } from '../../services/api/types'
 import { TemplateSelectorInput } from '../../components/templates'
+import { newListId } from '../../lib/generatedIds'
 import { CategoryInput, TagsSelect } from '../common/ClassificationFields'
 
 interface CreateListDrawerProps {
@@ -44,25 +45,6 @@ export function CreateListDrawer({
   const queryClient = useQueryClient()
   const isEditMode = !!list
   const { message } = App.useApp()
-
-  // Generate list ID from name (alphanumeric only)
-  const generateListId = (name: string) => {
-    if (!name) return ''
-    // Remove spaces and non-alphanumeric characters
-    return name
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, '')
-      .substring(0, 32)
-  }
-
-  // Update generated ID when name changes
-  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (isEditMode) return // Don't update ID in edit mode
-
-    const name = e.target.value
-    const id = generateListId(name)
-    form.setFieldsValue({ id })
-  }
 
   const createListMutation = useMutation({
     mutationFn: (data: CreateListRequest) => {
@@ -98,7 +80,6 @@ export function CreateListDrawer({
     if (isEditMode) {
       // Populate form with existing list data
       form.setFieldsValue({
-        id: list.id,
         name: list.name,
         description: list.description,
         category: list.category || undefined,
@@ -150,7 +131,7 @@ export function CreateListDrawer({
     } else {
       const request: CreateListRequest = {
         workspace_id: workspaceId,
-        id: String(values.id),
+        id: newListId(String(values.name)),
         name: String(values.name),
         is_double_optin: Boolean(values.is_double_optin),
         is_public: Boolean(values.is_public),
@@ -207,19 +188,7 @@ export function CreateListDrawer({
               { max: 255, message: t`Name must be less than 255 characters` }
             ]}
           >
-            <Input placeholder={t`Enter list name`} onChange={handleNameChange} />
-          </Form.Item>
-
-          <Form.Item
-            name="id"
-            label={t`List ID`}
-            rules={[
-              { required: true, message: t`Please enter a list ID` },
-              { pattern: /^[a-zA-Z0-9]+$/, message: t`ID must be alphanumeric` },
-              { max: 32, message: t`ID must be less than 32 characters` }
-            ]}
-          >
-            <Input placeholder={t`Enter a unique alphanumeric ID`} disabled={isEditMode} />
+            <Input placeholder={t`Enter list name`} />
           </Form.Item>
 
           <Form.Item name="description" label={t`Description`}>
@@ -290,6 +259,11 @@ export function CreateListDrawer({
             }
           </Form.Item>
 
+          {isEditMode && (
+            <Typography.Text type="secondary" className="text-xs" copyable={{ text: list.id }}>
+              {t`ID, for developers: ${list.id}`}
+            </Typography.Text>
+          )}
         </Form>
       </Drawer>
     </>

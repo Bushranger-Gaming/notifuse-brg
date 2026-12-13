@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Button, Drawer, Form, Input, Select, Space, App, Row, Col } from 'antd'
+import { Button, Drawer, Form, Input, Select, Space, App, Row, Col, Typography } from 'antd'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLingui } from '@lingui/react/macro'
 import {
@@ -61,10 +61,14 @@ export function UpsertTransactionalNotificationDrawer({
 
   // Watch notification name changes using Form.useWatch
   const notificationName = Form.useWatch('name', form)
+  const notificationId: string | undefined = Form.useWatch('id', { form, preserve: true })
+  const [changesId, setChangesId] = useState(false)
+  // Made from the name. Asked for only on request, or when the name gives none (a Thai one).
+  const showsIdField = !notification && (changesId || Boolean(notificationName?.trim() && !notificationId))
 
   // Update API ID when name changes
   useEffect(() => {
-    if (notificationName && isOpen && !notification) {
+    if (notificationName && isOpen && !notification && !changesId) {
       // Only auto-generate ID for new notifications
       const apiId = generateApiId(notificationName)
       form.setFieldValue('id', apiId)
@@ -73,7 +77,7 @@ export function UpsertTransactionalNotificationDrawer({
       // UTM parameters are independent of tracking_enabled
       form.setFieldValue(['tracking_settings', 'utm_content'], apiId)
     }
-  }, [notificationName, form, isOpen, notification])
+  }, [notificationName, form, isOpen, notification, changesId])
 
   const upsertNotificationMutation = useMutation({
     mutationFn: (
@@ -110,6 +114,7 @@ export function UpsertTransactionalNotificationDrawer({
   })
 
   const showDrawer = () => {
+    setChangesId(false)
     if (notification) {
       // For existing notifications, populate form with current values
       form.setFieldsValue({
@@ -292,19 +297,30 @@ export function UpsertTransactionalNotificationDrawer({
                 />
               </Form.Item>
 
+              {!showsIdField && notificationId && (
+                <Typography.Paragraph type="secondary" className="!-mt-2">
+                  {t`Developers call it by the name ${notificationId}.`}{' '}
+                  {!notification && (
+                    <Button type="link" size="small" className="!px-0" onClick={() => setChangesId(true)}>
+                      {t`Change`}
+                    </Button>
+                  )}
+                </Typography.Paragraph>
+              )}
               <Form.Item
                 name="id"
-                label={t`API Identifier`}
-                tooltip={t`This ID will be used when triggering the notification via API`}
+                hidden={!showsIdField}
+                label={t`Name for developers`}
+                tooltip={t`The name a program uses to send this notification through the API`}
                 rules={[
-                  { required: true, message: t`Please enter an API identifier` },
+                  { required: true, message: t`Please enter a name for developers` },
                   {
                     pattern: /^[a-z0-9_]+$/,
-                    message: t`ID can only contain lowercase letters, numbers, and underscores`
+                    message: t`Use only lowercase letters, numbers, and underscores`
                   },
                   {
                     max: TRANSACTIONAL_ID_MAX_LENGTH,
-                    message: t`API identifier must be at most ${TRANSACTIONAL_ID_MAX_LENGTH} characters long`
+                    message: t`Use at most ${TRANSACTIONAL_ID_MAX_LENGTH} characters`
                   }
                 ]}
               >

@@ -18,8 +18,7 @@ import {
   faArrowRightFromBracket
 } from '@fortawesome/free-solid-svg-icons'
 import { MessageHistoryTable } from './MessageHistoryTable'
-import { broadcastApi } from '../../services/api/broadcast'
-import { listsApi } from '../../services/api/list'
+import { useMessageNames } from './useMessageNames'
 
 const { Title, Text } = Typography
 
@@ -46,6 +45,11 @@ interface FilterOption {
   key: string
   label: React.ReactNode
   options?: { value: string; label: string }[]
+  /** A long list of names: the choice is searched by typing. */
+  searchable?: boolean
+  /** The names could not be loaded. */
+  failed?: boolean
+  placeholder?: string
 }
 
 // Filter keys for URL parsing (defined outside component)
@@ -65,7 +69,8 @@ const filterKeys = [
   'external_id',
   'list_id',
   'template_id',
-  'broadcast_id'
+  'broadcast_id',
+  'automation_id'
 ]
 
 // Simple filter interface
@@ -225,6 +230,18 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
     [t]
   )
 
+  // A message holds ids; a person looks for names
+  const names = useMessageNames(workspaceId, {
+    automations: true,
+    broadcasts: true,
+    lists: true,
+    templates: true
+  })
+  const choicesOf = (items: Iterable<[string, string]> | undefined) =>
+    [...(items ?? [])]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+
   // Define other filter fields (second line)
   const otherFilterOptions: FilterOption[] = useMemo(
     () => [
@@ -240,11 +257,40 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
       { key: 'contact_email', label: t`Contact Email` },
       { key: 'id', label: t`Message ID` },
       { key: 'external_id', label: t`External ID` },
-      { key: 'list_id', label: t`List ID` },
-      { key: 'template_id', label: t`Template ID` },
-      { key: 'broadcast_id', label: t`Broadcast ID` }
+      {
+        key: 'list_id',
+        label: t`List`,
+        placeholder: t`Search by name`,
+        searchable: true,
+        failed: names.failed.lists,
+        options: choicesOf([...names.lists].map(([id, list]) => [id, list.name]))
+      },
+      {
+        key: 'template_id',
+        label: t`Template`,
+        placeholder: t`Search by name`,
+        searchable: true,
+        failed: names.failed.templates,
+        options: choicesOf(names.templates)
+      },
+      {
+        key: 'automation_id',
+        label: t`Flow`,
+        placeholder: t`Search by name`,
+        searchable: true,
+        failed: names.failed.automations,
+        options: choicesOf(names.automations)
+      },
+      {
+        key: 'broadcast_id',
+        label: t`Broadcast`,
+        placeholder: t`Search by name`,
+        searchable: true,
+        failed: names.failed.broadcasts,
+        options: choicesOf([...names.broadcasts].map(([id, broadcast]) => [id, broadcast.name]))
+      }
     ],
-    [t]
+    [t, names]
   )
 
   // Combined filter options for lookups
@@ -252,38 +298,6 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
     () => [...statusFilterOptions, ...otherFilterOptions],
     [statusFilterOptions, otherFilterOptions]
   )
-
-  // Fetch broadcasts for the workspace
-  const { data: broadcastsData } = useQuery({
-    queryKey: ['broadcasts', workspaceId],
-    queryFn: async () => {
-      return broadcastApi.list({
-        workspace_id: workspaceId,
-        limit: 1000
-      })
-    },
-    staleTime: 5 * 60 * 1000 // 5 minutes
-  })
-
-  // Fetch lists for the workspace
-  const { data: listsData } = useQuery({
-    queryKey: ['lists', workspaceId],
-    queryFn: async () => {
-      return listsApi.list({ workspace_id: workspaceId })
-    },
-    staleTime: 5 * 60 * 1000 // 5 minutes
-  })
-
-  // Create lookup maps
-  const broadcastMap = useMemo(() => {
-    if (!broadcastsData?.broadcasts) return new Map()
-    return new Map(broadcastsData.broadcasts.map((b) => [b.id, b]))
-  }, [broadcastsData])
-
-  const listMap = useMemo(() => {
-    if (!listsData?.lists) return new Map()
-    return new Map(listsData.lists.map((l) => [l.id, l]))
-  }, [listsData])
 
   // Create API filters from active filters
   const apiFilters = useMemo(() => {
@@ -500,7 +514,7 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
             setOpenPopovers({ ...openPopovers, [option.key]: visible })
           }}
           content={
-            <div style={{ width: 200 }}>
+            <div style={{ width: option.searchable ? 280 : 200 }}>
               {option.options ? (
                 // Check if this is a boolean field (has only Yes/No options)
                 option.options.length === 2 &&
@@ -526,7 +540,10 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
                 ) : (
                   <Select
                     style={{ width: '100%', marginBottom: 8 }}
-                    placeholder={`Select ${option.label}`}
+                    aria-label={typeof option.label === 'string' ? option.label : undefined}
+                    placeholder={option.placeholder ?? t`Select ${option.label}`}
+                    showSearch={option.searchable ? { optionFilterProp: 'label' } : false}
+                    notFoundContent={option.failed ? t`The names could not be loaded. Try again later.` : t`Nothing found`}
                     value={tempFilterValues[option.key] || undefined}
                     onChange={(value) =>
                       setTempFilterValues({
@@ -540,7 +557,7 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
                 )
               ) : (
                 <Input
-                  placeholder={`Enter ${option.label}`}
+                  placeholder={t`Enter ${option.label}`}
                   value={tempFilterValues[option.key] || ''}
                   onChange={(e) =>
                     setTempFilterValues({
@@ -642,8 +659,6 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
         }}
         bordered={true}
         size="middle"
-        broadcastMap={broadcastMap}
-        listMap={listMap}
         integrations={currentWorkspace.integrations}
         visibleColumns={visibleColumns}
         onColumnVisibilityChange={handleColumnVisibilityChange}
