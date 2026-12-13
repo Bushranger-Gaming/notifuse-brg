@@ -115,7 +115,7 @@ func TestMailInvalid_NobodyIsRejectedBeforeALaterGoodAnswer(t *testing.T) {
 	assert.Equal(t, 10, job.PassedSafe)
 	assert.Zero(t, b.laneGate().MailInvalidStreak, "a good answer starts the count again")
 	b.countersAddUp(res.JobID)
-	assert.GreaterOrEqual(t, b.probe.askedFor("emilyypondd@gmail.com"), 1, "the control inbox was asked by the guard")
+	assert.GreaterOrEqual(t, b.probe.askedFor(domain.EmailValidationTestAddress), 1, "the control inbox was asked by the guard")
 }
 
 // A good answer is safe or risky: a risky one confirms too.

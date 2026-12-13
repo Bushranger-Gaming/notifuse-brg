@@ -55,7 +55,7 @@ func TestMailSpecial_TheControlIsAskedBeforeTheAnswerIsRead(t *testing.T) {
 	for _, a := range asks {
 		if evMadeUp(a.email) {
 			order = append(order, "control")
-		} else if !strings.HasPrefix(a.email, "emilyypondd") {
+		} else if a.email != domain.EmailValidationTestAddress {
 			order = append(order, a.email)
 		}
 	}

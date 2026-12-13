@@ -53,7 +53,7 @@ func askedByLane(b *evBed) (port25, web []string) {
 		switch {
 		case a.lane == "web":
 			web = append(web, a.email)
-		case a.email != "emilyypondd@gmail.com":
+		case a.email != domain.EmailValidationTestAddress:
 			port25 = append(port25, a.email)
 		}
 	}
@@ -144,7 +144,7 @@ func TestMailTurns_FourWaitingEachGetsItsTurnOver20Minutes(t *testing.T) {
 	}
 	var asks []evAsk
 	for _, a := range b.asked(nil) {
-		if a.email != "emilyypondd@gmail.com" && a.lane == "" && !controlAsks(a) {
+		if a.email != domain.EmailValidationTestAddress && a.lane == "" && !controlAsks(a) {
 			asks = append(asks, a)
 		}
 	}
@@ -190,7 +190,7 @@ func TestMailTurns_TwoThatHaveNotStartedYetGoInTheFilesOrder(t *testing.T) {
 	b.run(60, 2*time.Second, nil)
 	var got []string
 	for _, a := range b.asked(nil) {
-		if !controlAsks(a) && a.email != "emilyypondd@gmail.com" {
+		if !controlAsks(a) && a.email != domain.EmailValidationTestAddress {
 			got = append(got, a.email)
 		}
 	}
@@ -207,47 +207,41 @@ func fileIndex(file []string, email string) int {
 	return -1
 }
 
-// A class with nothing due, or at its limit, is skipped: Gmail alone takes what the others leave, and the mail
-// server's own pace holds when it is the only one waiting.
+// A class at its limit is not given the turn: Gmail at one a minute and the mail server at four. After a Gmail start, Gmail
+// is at its limit for a minute; the slot goes to the mail server meanwhile, three a minute, not once a minute while the
+// turn waits for Gmail's window to open. A class with nothing due is not given it either: the others take its place.
 func TestMailTurns_AClassWithNoWorkOrAtItsLimitIsSkipped(t *testing.T) {
-	settings := evMailSettings(true, false, 1)
-	settings.Groups[domain.EmailValidationGroupGmail] = &domain.EmailValidationGroupSettings{PacePerMinute: 4}
+	settings := evMailSettings(true, false, 4)
+	settings.Groups[domain.EmailValidationGroupGmail] = &domain.EmailValidationGroupSettings{PacePerMinute: 1}
 	b := newEvBed(t, "UTC", settings)
 	var file []string
 	for i := 1; i <= 30; i++ {
 		file = append(file, fmt.Sprintf("safe%d@gmail.com", i))
 	}
-	file = append(file, mailFile("mmsafe", "hotmail.com", 1, 3)...)
+	file = append(file, mailFile("mmsafe", "hotmail.com", 1, 30)...)
 	b.upload("two", file...)
 	b.run(180, time.Second, nil)
-	gmailEarly, mailEarly := 0, 0
-	for _, a := range b.asked(nil) {
-		switch {
-		case controlAsks(a):
-		case classOf(a.email) == "gmail":
-			gmailEarly++
-		case classOf(a.email) == "microsoft_mail":
-			mailEarly++
-		}
-	}
-	assert.Equal(t, 3, mailEarly, "the mail server's three, at its pace of one a minute")
-	assert.GreaterOrEqual(t, gmailEarly, 8, "Gmail takes the 3 a minute the mail server leaves of the slot's 4: it is not held back by a class that is at its limit")
-	b.run(720, time.Second, nil)
+	gmail, mail := 0, 0
 	var asks []evAsk
 	for _, a := range b.asked(nil) {
-		if a.lane == "" && !controlAsks(a) {
-			asks = append(asks, a)
-		}
-	}
-	mail := b.asked(byMailServer)
-	require.Len(t, mail, 3)
-	assert.Equal(t, 1, mostInAMinute(mail), "the mail server's own pace of 1 a minute")
-	assert.LessOrEqual(t, mostInAMinute(asks), 4, "the slot's 4 a minute are shared")
-	gmail := 0
-	for _, a := range asks {
-		if classOf(a.email) == "gmail" {
+		switch {
+		case controlAsks(a) || a.email == domain.EmailValidationTestAddress:
+			continue
+		case classOf(a.email) == "gmail":
 			gmail++
+		case classOf(a.email) == "microsoft_mail":
+			mail++
 		}
+		asks = append(asks, a)
 	}
-	assert.Equal(t, 30, gmail, "Gmail gets everything the mail server leaves, and goes on when it is done")
+	assert.Equal(t, 3, gmail, "Gmail at its own pace of one a minute")
+	assert.GreaterOrEqual(t, mail, 8, "the mail server takes the 3 a minute Gmail leaves of the slot's 4 (not 3 in all)")
+	assert.LessOrEqual(t, mostInAMinute(asks), 4, "the slot's 4 a minute are shared")
+
+	// With Gmail done, the mail server has the slot to itself at its own pace.
+	only := newEvBed(t, "UTC", evMailSettings(true, false, 2))
+	only.upload("mail only", mailFile("mmsafe", "hotmail.com", 1, 8)...)
+	only.run(600, time.Second, nil)
+	assert.Equal(t, 2, mostInAMinute(only.asked(byMailServer)), "the mail server's own pace when nobody else is waiting")
+	assert.Len(t, only.asked(byMailServer), 8)
 }
