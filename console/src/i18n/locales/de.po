@@ -1035,13 +1035,13 @@ msgstr "Wachstum von Schritt {position}"
 
 #: src/components/settings/WarmupPanel.tsx:236
 msgid "Held by hand: the limit does not grow until the hold is taken off."
-msgstr "Von Hand gehalten: Das Limit wächst nicht, bis die Sperre aufgehoben wird."
+msgstr "Von Hand gehalten: Das Limit wächst nicht, solange „Limit halten“ an ist."
 
 #. placeholder {0}: note.limit.toLocaleString()
 #. placeholder {1}: note.grown.toLocaleString()
 #: src/components/settings/WarmupPanel.tsx
 msgid "Tomorrow: stays at {0}, because the warm-up is held by hand. Without the hold it would grow to {1} if today goes well."
-msgstr "Morgen: bleibt bei {0}, weil die Aufwärmphase von Hand gehalten wird. Ohne die Sperre würde es auf {1} wachsen, wenn heute alles gut läuft."
+msgstr "Morgen: bleibt bei {0}, weil die Aufwärmphase von Hand gehalten wird. Sonst würde es auf {1} wachsen, wenn heute alles gut läuft."
 
 #. placeholder {0}: note.bad.toLocaleString()
 #: src/components/settings/WarmupPanel.tsx
