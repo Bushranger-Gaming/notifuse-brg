@@ -149,12 +149,9 @@ func TestHotmailControl_MicrosoftAcceptsEverythingAndTheLaneStopsBeforeMoreThanF
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State, "%s", b.log.text())
 		require.True(t, b.hotmailGate().Fresh(b.clock.Now()))
 		require.Len(t, hotmailControls(b), 1)
-		controlAt := b.count(`SELECT COALESCE(MAX(id), 0) FROM email_validation_lane_checks WHERE lane = 'ms_mail'`)
-		// The control was asked before the person was read: the checks after it are the people that were read.
-		afterControl := func() int {
-			return b.count(`SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = 'ms_mail' AND id > $1`, controlAt)
-		}
-		_ = afterControl
+		// The control is fresh for 50 checks of the lane, counted from the moment it was asked: the people read since are part of them.
+		require.NotNil(t, b.hotmailGate().ChecksSince)
+		room := domain.EmailValidationMailControlEvery - *b.hotmailGate().ChecksSince
 
 		// From now on Microsoft takes every address: a dead mailbox is "safe", and so is the made-up one.
 		b.setMadeUpHotmail("safe")
@@ -179,8 +176,7 @@ func TestHotmailControl_MicrosoftAcceptsEverythingAndTheLaneStopsBeforeMoreThanF
 
 		passed := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state IN ('passed', 'approved')`, res.JobID)
 		assert.Positive(t, passed, "while the control was good they passed: that is what the control costs")
-		assert.Less(t, passed, domain.EmailValidationMailControlEvery, "no more than 50 checks of the lane after a good control")
-		assert.LessOrEqual(t, afterControl(), domain.EmailValidationMailControlEvery, "within control-every checks of the lane")
+		assert.Equal(t, room, passed, "exactly the checks the control was still fresh for (50 of the lane since it was asked): not one dead mailbox after it went stale")
 		// None passed after the control went stale: every check after the fiftieth since the control waits, undecided and with its tries.
 		waiting := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'waiting' AND attempts = 0`, res.JobID)
 		assert.Equal(t, len(dead)-passed, waiting, "everybody else waits, no try is lost")

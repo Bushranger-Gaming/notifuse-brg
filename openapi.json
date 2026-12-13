@@ -8438,7 +8438,7 @@
                     },
                     "microsoft_mail_lane": {
                       "$ref": "#/components/schemas/EmailValidationLaneStop",
-                      "description": "The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` (\"6 refusals in a row: Microsoft may be refusing us\", or a refusal in words that are not about the mailbox) and has no `stopped_by`"
+                      "description": "The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` (\"6 refusals in a row: Microsoft may be refusing us\", a refusal in words that are not about the mailbox, or \"Microsoft accepts every address at hotmail.com, so its answers say nothing\": a made-up address at hotmail.com was taken twice in a row, so a safe at hotmail.com, hotmail.fr or hotmail.nl says nothing) and has no `stopped_by`"
                     },
                     "special_answer": {
                       "$ref": "#/components/schemas/EmailValidationSpecialAnswer"
@@ -8701,7 +8701,7 @@
                         },
                         "microsoft_mail_lane": {
                           "$ref": "#/components/schemas/EmailValidationLaneStop",
-                          "description": "The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` (\"6 refusals in a row: Microsoft may be refusing us\", or a refusal in words that are not about the mailbox) and has no `stopped_by`"
+                          "description": "The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` (\"6 refusals in a row: Microsoft may be refusing us\", a refusal in words that are not about the mailbox, or \"Microsoft accepts every address at hotmail.com, so its answers say nothing\": a made-up address at hotmail.com was taken twice in a row, so a safe at hotmail.com, hotmail.fr or hotmail.nl says nothing) and has no `stopped_by`"
                         },
                         "special_answer": {
                           "$ref": "#/components/schemas/EmailValidationSpecialAnswer"

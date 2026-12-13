@@ -96,7 +96,7 @@
                 last_error: {type: string}
                 blocked: {type: string, description: 'Why the worker stopped asking on purpose (an answer came back by a method that was not chosen); only a successful Test connection clears it. Absent while nothing is wrong'}
                 microsoft_lane: {$ref: '#/components/LaneStop'}
-                microsoft_mail_lane: {$ref: '#/components/LaneStop', description: 'The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` and has no `stopped_by`'}
+                microsoft_mail_lane: {$ref: '#/components/LaneStop', description: 'The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` ("6 refusals in a row: Microsoft may be refusing us", a refusal in words that are not about the mailbox, or "Microsoft accepts every address at hotmail.com, so its answers say nothing": a made-up address at hotmail.com was taken twice in a row, so a safe at hotmail.com, hotmail.fr or hotmail.nl says nothing) and has no `stopped_by`'}
                 special_answer: {$ref: '#/components/SpecialAnswer'}
                 brakes: {$ref: '#/components/Brakes'}
                 paused_groups:
@@ -216,7 +216,7 @@
                     hold: {type: string, enum: [probe_ip_listed, control_inbox_failed], description: 'Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe''s IP, or the last control check failed less than five minutes ago'}
                     hold_until: {type: string, format: date-time, description: 'When the control inbox is tried again (control_inbox_failed)'}
                     microsoft_lane: {$ref: '#/components/LaneStop'}
-                    microsoft_mail_lane: {$ref: '#/components/LaneStop', description: 'The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` and has no `stopped_by`'}
+                    microsoft_mail_lane: {$ref: '#/components/LaneStop', description: 'The same for the mail-server lane of Microsoft (setting `microsoft_mail_server`), counted apart: its own stop, rests and windows. Absent while that way is not in use and never stopped. A stop that is no count of checks without an answer says why in `text` ("6 refusals in a row: Microsoft may be refusing us", a refusal in words that are not about the mailbox, or "Microsoft accepts every address at hotmail.com, so its answers say nothing": a made-up address at hotmail.com was taken twice in a row, so a safe at hotmail.com, hotmail.fr or hotmail.nl says nothing) and has no `stopped_by`'}
                     special_answer: {$ref: '#/components/SpecialAnswer'}
                     brakes: {$ref: '#/components/Brakes'}
                     probes_today: {type: integer}
