@@ -851,3 +851,17 @@ func TestBuildSendFacts_TakesNoPlaceAndChangesNothing(t *testing.T) {
 	assert.Equal(t, before, snapshot())
 	assert.Equal(t, seqBefore, worker.destThrottle.seq, "no place was taken")
 }
+
+// An email whose integration is gone is not one that may go: nobody knows its limits.
+func TestDecideRound_AnIntegrationThatIsGone(t *testing.T) {
+	gone, here := capsRow("gone@example.net", "news.example.com"), capsRow("here@example.net", "news.example.com")
+	gone.IntegrationID = "deleted"
+	l := newThrottleLane(t, batchOf(10), 0)
+
+	round := l.w.decideRound(capsWorkspace("news.example.com"), []*domain.EmailQueueEntry{gone, here})
+
+	require.Len(t, round.waits[0], 1)
+	assert.Equal(t, domain.SendCodeUnknown, round.waits[0][0].Code)
+	assert.Contains(t, round.waits[0][0].Detail, "integration")
+	assert.Empty(t, round.waits[1])
+}

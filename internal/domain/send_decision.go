@@ -323,12 +323,15 @@ func (d *decision) integrationOff() {
 
 // domainHeld is the hold on the sender domain by its state: by a person, a block list, or the
 // 5% stop, which lets go at the reset of the sending day.
+//
+// Records that could not be read hold every email, also one with no sender domain, as the worker
+// sends nothing of the workspace in such a round.
 func (d *decision) domainHeld() {
-	if d.q.SenderDomain == "" {
-		return
-	}
 	if !d.facts.Records.OK {
 		d.cannotRead("sender domain records")
+		return
+	}
+	if d.q.SenderDomain == "" {
 		return
 	}
 	record, ok := d.facts.Records.Value.ByDomain[d.q.SenderDomain]
@@ -394,13 +397,14 @@ func (d *decision) warmupNotJudged() {
 	d.wait(SendCodeWarmupNotJudged, &until, "")
 }
 
-// domainFacts is the domain's buckets: found, not found (no limit), or not readable.
+// domainFacts is the domain's buckets: found, not found (no limit), or not readable, which holds an
+// email with no sender domain too.
 func (d *decision) domainFacts() (DomainFacts, bool) {
-	if d.q.SenderDomain == "" {
-		return DomainFacts{}, false
-	}
 	if !d.facts.Domains.OK {
 		d.cannotRead("the daily limits of the sender domains")
+		return DomainFacts{}, false
+	}
+	if d.q.SenderDomain == "" {
 		return DomainFacts{}, false
 	}
 	known, ok := d.facts.Domains.Value[d.q.SenderDomain]

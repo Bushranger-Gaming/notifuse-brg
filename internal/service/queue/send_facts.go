@@ -400,6 +400,8 @@ func (w *EmailQueueWorker) decideRound(workspace *domain.Workspace, waiting []*d
 	for i, entry := range waiting {
 		integration := integrations[entry.IntegrationID]
 		if integration == nil {
+			// An integration that is gone is no reason to send: the answer is that nobody knows it.
+			questions[i] = domain.SendQuestion{Scope: domain.ScopeEmail, Integration: entry.IntegrationID, SenderDomain: domain.SenderDomainOfEmail(entry.Payload.FromAddress), Group: domain.DestinationGroupOf(entry.ContactEmail)}
 			continue
 		}
 		questions[i] = sendQuestionOf(integration, entry, 0)
@@ -423,9 +425,6 @@ func (w *EmailQueueWorker) decideRound(workspace *domain.Workspace, waiting []*d
 	deadline := w.clock().Add(w.config.RoundWindow)
 	took := map[destBucketID][]int{}
 	for i := range waiting {
-		if questions[i].Integration == "" {
-			continue
-		}
 		q := questions[i]
 		round.waits[i] = domain.DecideSend(round.facts, q)
 		policy := round.policies[q.Integration]

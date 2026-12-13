@@ -330,6 +330,23 @@ func TestDecideSend_AFactThatCannotBeReadIsUnknown(t *testing.T) {
 	})
 }
 
+// The worker sends nothing of a workspace whose sender records or daily limits cannot be read, so an email
+// with no sender domain waits as well.
+func TestDecideSend_AnEmailWithNoSenderDomainWaitsForTheReadsToo(t *testing.T) {
+	for name, fail := range map[string]func(f *SendFacts){
+		"the records": func(f *SendFacts) { f.Records = Read[SenderRecordsFacts]{} },
+		"the limits":  func(f *SendFacts) { f.Domains = Read[map[string]DomainFacts]{} },
+		"the pause":   func(f *SendFacts) { f.Night = Read[NightFacts]{} },
+	} {
+		facts, q := openFacts(), decisionQuestion(ScopeEmail)
+		q.SenderDomain = ""
+		facts.Lanes = map[LaneKey]LaneFacts{{Integration: decisionIntegration, Group: DestinationGroupGmail}: {}}
+		require.Empty(t, DecideSend(facts, q))
+		fail(&facts)
+		assert.Equal(t, []SendCode{SendCodeUnknown}, codesOf(DecideSend(facts, q)), name)
+	}
+}
+
 // A sender domain the facts do not hold has no daily limit, but every domain has an unchecked share: a
 // marked email of it waits, because nobody counted its sends. Other emails go.
 func TestDecideSend_TheUncheckedShareOfADomainNobodyCounted(t *testing.T) {
