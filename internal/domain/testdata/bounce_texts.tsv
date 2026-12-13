@@ -37,11 +37,11 @@ M	1	recipient_side	true	dead	hardbounce unione err_user_inactive: 550 5.2.1 user
 M	1	recipient_side	true	dead	hardbounce other email.bounced: 552 552 1 Requested mail action aborted, mailbox not found
 M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 No such person at this address"
 M	1	recipient_side	true	full	hardbounce other failed: <a@example.test>: user is over quota
-M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 5.1.1 Address does not exist. leZD5magVnwo
+M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 5.1.1 Address does not exist. ID
 M	1	unknown	true	unknown	hardbounce unione err_delivery_failed: 4.4.7 (delivery time expired)
 M	1	sender_blocklisted	false	ours	hardbounce unione err_unknown: 550 5.7.1 Service unavailable; client [192.0.2.1] blocked using host.example
-M	1	unknown	true	unknown	hardbounce unione err_delivery_failed: 550 Please turn on SMTP Authentication in your mail client. ID [192.0.2.1]:62916 is not permitted to relay through this server without authentication.
-M	1	sender_blocklisted	false	ours	hardbounce unione err_blacklisted: 550 An URL in this email ( brgdesk . com ) is listed by Spamhaus DBL. See https://x.test
+M	2	unknown	true	unknown	hardbounce unione err_delivery_failed: 550 Please turn on SMTP Authentication in your mail client. ID [192.0.2.1]:PORT is not permitted to relay through this server without authentication.
+M	1	sender_blocklisted	false	ours	hardbounce unione err_blacklisted: 550 An URL in this email ( host . example ) is listed by Spamhaus DBL. See https://x.test
 M	1	recipient_side	true	full	hardbounce unione err_mailbox_full: 552 5.2.2 This message could not be delivered because the recipient's mailbox is full. Please try again later or contact the recipient directly. See https://x.test for more in
 M	1	sender_blocklisted	false	ours	hardbounce unione err_blacklisted: 554 ID listed in Spamhaus DBL See: <https://x.test
 M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 cuda_nsu 5.4.1 Recipient address rejected: Access denied. For more information see https://x.test [ID TIME ID]
@@ -51,7 +51,6 @@ M	1	recipient_side	true	dead	hardbounce unione err_user_unknown: 550 5.1.1 User 
 M	1	recipient_side	true	dead	hardbounce unione err_delivery_failed: 550 5.1.6 user no longer on system:a@example.test
 M	1	recipient_side	true	dead	hardbounce unione err_delivery_failed: 5.1.10 (Recipient address has null MX)
 M	1	recipient_side	true	dead	hardbounce unione err_user_inactive: 550 The recipient's email account has been suspended. Please contact the account holder.
-M	1	unknown	true	unknown	hardbounce unione err_delivery_failed: 550 Please turn on SMTP Authentication in your mail client. ID [192.0.2.1]:49678 is not permitted to relay through this server without authentication.
 E	1481	unknown	true	later	softbounce unione err_will_retry: 421 4.7.28 Gmail has detected an unusual rate of mail originating from your SPF domain [ID 35]. To protect our users from spam, mail sent from your domain has been temporarily rate limited. For more information, go to h
 E	65	authentication_failed	false	ours	softbounce other email.bounced: 550 550-5.7.26 {hash} email from host.example is not accepted due to 550-5.7.26 domain's DMARC policy. Please contact the {hash} of 550-5.7.26 host.example domain if this was a legitimate mail. To learn about 550-5.7.26 the DMARC ini
 E	58	unknown	true	later	softbounce unione err_will_retry: 421 4.7.28 Gmail has detected an unusual rate of mail originating from your DKIM domain [ID 36]. To protect our users from spam, mail sent from your domain has been temporarily rate limited. For more information, go to https:
