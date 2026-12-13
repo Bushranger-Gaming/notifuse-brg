@@ -128,7 +128,7 @@
   post:
     summary: Lift an address's suppression
     description: |
-      Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said "suppressed" goes back to `unchecked`. List memberships already marked `bounced` or `complained` are not changed: re-enable them per list afterwards.
+      Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said "suppressed" goes back to `unchecked`. For a hard bounce, the lists it had set to `bounced` go back to what they were before it (`active` or `pending`), read from the person's timeline, and are answered in `restored_lists`. A list whose history does not say what it was stays `bounced` and is answered in `bounced_lists`. Lists closed by a complaint or an unsubscribe are never changed.
 
       An address with no suppression answers 404. **Requires:** write access to both lists and contacts.
     operationId: liftEmailSuppression

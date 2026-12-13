@@ -85,11 +85,61 @@ INSERT INTO email_suppression_lifts (email, prior_cause, prior_source, reason, l
 SELECT email, cause, source, $2, $3 FROM removed
 RETURNING id, email, prior_cause, prior_source, reason, lifted_by, lifted_at`
 
+// restoreBouncedListsQuery sets the bounced lists of address $1 back to the status the bounce found them
+// in, and answers every one of them with that status, empty for a list it left bounced. The status is read
+// as deliverabilityRepository.ReenableBounced reads it: the newest entry about the membership in the
+// person's timeline must be the bounce, and it must have left active or pending. So an unsubscribe a
+// bounce once wrote over is not undone, and neither is anything that happened to the list afterwards.
+const restoreBouncedListsQuery = `
+WITH bounced AS (
+	SELECT list_id FROM contact_lists WHERE email = $1 AND status = 'bounced' AND deleted_at IS NULL FOR UPDATE
+), found AS (
+	SELECT b.list_id, (
+		SELECT CASE WHEN t.kind = 'list.bounced' AND t.prior IN ('active', 'pending') THEN t.prior END
+		FROM (SELECT kind, changes->'status'->>'old' AS prior
+		      FROM contact_timeline
+		      WHERE email = $1 AND entity_type = 'contact_list' AND entity_id = b.list_id
+		      ORDER BY created_at DESC, id DESC
+		      LIMIT 1) t) AS prior
+	FROM bounced b
+), restored AS (
+	UPDATE contact_lists cl SET status = f.prior, updated_at = $2
+	FROM found f WHERE cl.email = $1 AND cl.list_id = f.list_id AND f.prior IS NOT NULL
+	RETURNING cl.list_id
+)
+SELECT f.list_id, COALESCE(f.prior, '') FROM found f LEFT JOIN restored r ON r.list_id = f.list_id ORDER BY f.list_id`
+
+func restoreBouncedLists(ctx context.Context, tx *sql.Tx, email string, lift *domain.EmailSuppressionLift) error {
+	rows, err := tx.QueryContext(ctx, restoreBouncedListsQuery, email, lift.LiftedAt)
+	if err != nil {
+		return fmt.Errorf("failed to set the bounced lists back: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var list domain.LiftedList
+		if err := rows.Scan(&list.ListID, &list.Status); err != nil {
+			return fmt.Errorf("failed to read a list that was set back: %w", err)
+		}
+		if list.Status == "" {
+			lift.BouncedLists = append(lift.BouncedLists, list.ListID)
+			continue
+		}
+		lift.RestoredLists = append(lift.RestoredLists, list)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to set the bounced lists back: %w", err)
+	}
+	return nil
+}
+
 // Lift removes the suppression and records who lifted it and why. The audit is a row of its
 // own (email_suppression_lifts), because there may be no contact to hang a timeline entry on;
 // when a contact does have the address it also gets a timeline entry, and a check result that
 // only said "suppressed" goes back to unchecked, so the drawer does not keep calling it invalid.
-// All in one transaction.
+// A bounce had set the address's lists to bounced; they go back to what they were
+// (restoreBouncedListsQuery), or the person would still get no mail. Lists a complaint or an
+// unsubscribe closed are never touched. All in one transaction, under the address's lock, so a
+// bounce or a complaint that is being recorded comes wholly before it or wholly after.
 func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, email, reason, liftedBy string) (*domain.EmailSuppressionLift, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
@@ -102,6 +152,10 @@ func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, emai
 		return nil, fmt.Errorf("failed to begin lift transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if err := lockEmailAddresses(ctx, tx, []string{email}); err != nil {
+		return nil, err
+	}
 
 	var lift domain.EmailSuppressionLift
 	err = tx.QueryRowContext(ctx, liftEmailSuppressionQuery, email, reason, liftedBy).Scan(
@@ -131,6 +185,13 @@ func (r *emailSuppressionRepository) Lift(ctx context.Context, workspaceID, emai
 		WHERE email = $1 AND email_check_reason IN ('suppressed_bounced', 'suppressed_complained')`,
 		email); err != nil {
 		return nil, fmt.Errorf("failed to reset the contact's check result: %w", err)
+	}
+
+	lift.RestoredLists, lift.BouncedLists = []domain.LiftedList{}, []string{}
+	if lift.PriorCause == string(domain.ContactListStatusBounced) {
+		if err := restoreBouncedLists(ctx, tx, email, &lift); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

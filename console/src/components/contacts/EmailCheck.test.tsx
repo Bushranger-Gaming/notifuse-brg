@@ -132,6 +132,22 @@ describe('EmailCheckPanel', () => {
     await waitFor(() => expect(onLifted).toHaveBeenCalledTimes(1))
   })
 
+  it('says how many lists the person is back on, and how many still say bounced', async () => {
+    lift.mockResolvedValue({
+      success: true,
+      lift: { restored_lists: [{ list_id: 'a', status: 'active' }, { list_id: 'b', status: 'pending' }], bounced_lists: ['c'] }
+    })
+    renderPanel(contact({ email_check_status: 'invalid', email_check_reason: 'suppressed_bounced' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lift suppression' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('on the lists that were closed because it bounced. An unsubscribe or a complaint stays.')
+    await userEvent.type(screen.getByLabelText('Reason'), 'not a bad address')
+    await userEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Lift suppression')!)
+    expect(
+      await screen.findByText('Suppression lifted. Back on 2 lists. 1 list still says bounced, because nothing shows what it said before.')
+    ).toBeInTheDocument()
+  })
+
   it('says so when there was nothing to lift', async () => {
     lift.mockRejectedValue(new ApiError('This address has no suppression', 404, null))
     const onLifted = renderPanel(

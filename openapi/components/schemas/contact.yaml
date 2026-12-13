@@ -1593,3 +1593,21 @@ LiftEmailSuppressionResponse:
         lifted_at:
           type: string
           format: date-time
+        restored_lists:
+          type: array
+          description: The lists the bounce had closed, with the status they have again. Not kept with the audit row.
+          items:
+            type: object
+            properties:
+              list_id:
+                type: string
+              status:
+                type: string
+                enum:
+                  - active
+                  - pending
+        bounced_lists:
+          type: array
+          description: Lists still bounced, because the person's history does not say what they were before. Not kept with the audit row.
+          items:
+            type: string

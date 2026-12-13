@@ -16140,10 +16140,6 @@ msgstr "抑制: 苦情"
 msgid "Suppressed: hard bounce"
 msgstr "抑制: ハードバウンス"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "抑制を解除しました"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "プレビューモードに切り替えて、受信者にどのように表示されるかを確認できます。すべてのスタイルが適用された最終レンダリング版が表示されます。"
@@ -16568,10 +16564,6 @@ msgstr "The"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "アドレスが変更されました。アクセスシークレットをもう一度入力してください"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "このアドレスにはまたメールが送信されます。次の担当者が分かるよう、理由を記入してください。"
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -22270,3 +22262,19 @@ msgstr "準備完了、他の人と一緒に追加"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "検証済みの人に混ざって追加されます。ファイル内の誰も検証できない場合は、全員が一度に追加されます。"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "ブロックを解除しました。"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, other {#件のリストに戻しました。}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced, because nothing shows what it said before.} other {# lists still say bounced, because nothing shows what they said before.}}"
+msgstr "{left, plural, other {以前の状態がわからないため、#件のリストはバウンスのままです。}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "バウンスで閉じられたリストで、このアドレスに再びメールが送られます。配信停止や苦情はそのままです。次の人のために理由を書いてください。"

@@ -16140,10 +16140,6 @@ msgstr "Supprimée : plainte"
 msgid "Suppressed: hard bounce"
 msgstr "Supprimée : rebond définitif"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "Suppression levée"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Passez en mode Aperçu pour voir à quoi ressemblera votre email pour les destinataires. Cela affiche la version finale rendue avec tous les styles appliqués."
@@ -16568,10 +16564,6 @@ msgstr "Le"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "L'adresse a changé : saisissez de nouveau le secret d'accès"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "L'adresse recevra de nouveau des e-mails. Indiquez pourquoi, pour que la personne suivante le voie."
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -22270,3 +22262,19 @@ msgstr "Prête, rejoint avec les autres"
 #: src/components/import_validation/BeforeYouStart.tsx
 msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
 msgstr "Elles rejoignent mélangées aux personnes vérifiées. Si personne dans le fichier ne peut être vérifié, elles rejoignent toutes d'un coup."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "Blocage levé."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, one {De retour sur # liste.} other {De retour sur # listes.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced, because nothing shows what it said before.} other {# lists still say bounced, because nothing shows what they said before.}}"
+msgstr "{left, plural, one {# liste reste en rebond, car rien n'indique son état d'avant.} other {# listes restent en rebond, car rien n'indique leur état d'avant.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "L'adresse recevra de nouveau des e-mails, sur les listes fermées à cause du rebond. Un désabonnement ou une plainte reste. Indiquez pourquoi, pour que la personne suivante le voie."

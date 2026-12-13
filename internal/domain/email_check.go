@@ -213,6 +213,17 @@ type EmailSuppressionLift struct {
 	Reason      string    `json:"reason"`
 	LiftedBy    string    `json:"lifted_by"`
 	LiftedAt    time.Time `json:"lifted_at"`
+	// RestoredLists are the lists the block had set to bounced and the lift set back to what they were.
+	// BouncedLists are those still bounced, because nothing says what the person was on them before the
+	// bounce. Neither is kept with the audit row.
+	RestoredLists []LiftedList `json:"restored_lists"`
+	BouncedLists  []string     `json:"bounced_lists"`
+}
+
+// LiftedList is one list a lift set back, with the status it has again (active, or pending).
+type LiftedList struct {
+	ListID string            `json:"list_id"`
+	Status ContactListStatus `json:"status"`
 }
 
 // ErrEmailSuppressionNotFound is returned when the address has no suppression.

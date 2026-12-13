@@ -186,6 +186,10 @@ export interface LiftEmailSuppressionResponse {
     reason: string
     lifted_by: string
     lifted_at: string
+    /** The lists the block had closed and the lift opened again; a server from before does not say. */
+    restored_lists?: Array<{ list_id: string; status: string }>
+    /** Lists still bounced: nothing says what the person was on them before. */
+    bounced_lists?: string[]
   }
 }
 

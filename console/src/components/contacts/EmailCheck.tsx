@@ -3,6 +3,7 @@ import { App, Button, Input, Modal, Tag, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
 import { ApiError } from '../../services/api/errors'
 import type { Contact, EmailCheckStatus } from '../../services/api/contacts'
 import { emailSuppressionsApi } from '../../services/api/contacts'
@@ -75,8 +76,20 @@ export function EmailCheckPanel({
     if (!trimmed) return
     setSaving(true)
     try {
-      await emailSuppressionsApi.lift({ workspace_id: workspaceId, email: contact.email, reason: trimmed })
-      message.success(t`Suppression lifted`)
+      const { lift: done } = await emailSuppressionsApi.lift({ workspace_id: workspaceId, email: contact.email, reason: trimmed })
+      const back = done?.restored_lists?.length ?? 0
+      const left = done?.bounced_lists?.length ?? 0
+      const words = [t`Suppression lifted.`]
+      if (back > 0) words.push(t`${plural(back, { one: 'Back on # list.', other: 'Back on # lists.' })}`)
+      if (left > 0) {
+        words.push(
+          t`${plural(left, {
+            one: '# list still says bounced, because nothing shows what it said before.',
+            other: '# lists still say bounced, because nothing shows what they said before.'
+          })}`
+        )
+      }
+      message.success(words.join(' '), left > 0 ? 8 : undefined)
       close()
       onLifted?.()
     } catch (error) {
@@ -133,7 +146,7 @@ export function EmailCheckPanel({
         cancelButtonProps={{ disabled: saving }}
         destroyOnHidden
       >
-        <p>{t`The address will be mailed again. Say why, so the next person can see it.`}</p>
+        <p>{t`The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it.`}</p>
         <Input.TextArea
           aria-label={t`Reason`}
           value={reason}

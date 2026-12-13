@@ -62,6 +62,8 @@ func (s *EmailSuppressionService) Lift(ctx context.Context, workspaceID, email, 
 
 	if audit := domain.AuditFromContext(ctx); audit != nil {
 		audit.AddMetadata("prior_cause", lift.PriorCause)
+		audit.AddMetadata("lists_restored", len(lift.RestoredLists))
+		audit.AddMetadata("lists_left_bounced", len(lift.BouncedLists))
 	}
 	return lift, nil
 }
