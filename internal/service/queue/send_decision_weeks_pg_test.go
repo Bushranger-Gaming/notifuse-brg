@@ -1,0 +1,499 @@
+package queue_test
+
+// Two simulated weeks of the old worker on a real PostgreSQL, with DecideSend asked beside it. The worker is
+// the real one on the real queue, the real fetch, the real records and the real warm-up engine; the
+// provider is a recorder and the clock is the test's (five minutes a step, the harness of
+// real_day_pg_test.go). Before every round every waiting email is asked of DecideSend with the facts of that
+// round, and of the functions the worker asks today. After the round, what the worker did is compared with what
+// the function said, by code:
+//
+//	an email the worker sent must be one the function lets go, or one whose only reason is others_ahead;
+//	an email it left must have, from the function, the reasons the old functions give, by kind, and no other,
+//	or else an estimate that others stand ahead of it.
+//
+// Nothing here changes what the worker does: it sends the same emails it always did.
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang/mock/gomock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/domain/mocks"
+	"github.com/Notifuse/notifuse/internal/repository"
+	"github.com/Notifuse/notifuse/internal/service"
+	"github.com/Notifuse/notifuse/internal/service/queue"
+	"github.com/Notifuse/notifuse/pkg/logger"
+)
+
+// weeksStart is a reset of the sending day (22:00 UTC): the warm-ups begin on day 1 with nothing to judge.
+var weeksStart = time.Date(2026, 12, 5, 22, 0, 0, 0, time.UTC)
+
+// weeksDomains are three warming domains and two others: p1 with a daily limit, p2 with no record at all.
+var weeksDomains = []struct{ name, integration string }{
+	{"w1.example.com", "intg-1"}, {"w2.example.com", "intg-1"}, {"p1.example.com", "intg-1"},
+	{"w3.example.com", "intg-2"}, {"p2.example.com", "intg-2"},
+}
+
+// weeksProviders are the five destination groups. The classifier knows Gmail and Apple by their own domains
+// only, so those two are theirs, with addresses that are made up and mail that is only recorded.
+var weeksProviders = []string{"gmail.com", "outlook.test", "yahoo.test", "icloud.com", "example.net"}
+
+// weeksCampaigns are four flows (the first leaves the unchecked share out, as its category does) and a broadcast.
+var weeksCampaigns = []struct{ id, category string }{
+	{"welcome", "Welcome"}, {"cold", "Cold"}, {"cross-sell", "Cross-sell"}, {"reactivation", ""}, {"friday", ""},
+}
+
+type weeks struct {
+	*realDay
+	email     *mocks.MockEmailServiceInterface
+	stepBegan time.Time // the real time the step began, under mu
+	roundSent []string
+	made      int
+	away      func(now time.Time) bool
+
+	// what is counted
+	rounds, asked, edges int
+	spent                map[string]time.Duration // where the real time went
+	sentWith             map[string]int           // sends, by what the function said
+	left                 map[string]int           // emails left in a round, by each code the function gave
+	differences          map[string]int
+	examples             map[string][]string
+}
+
+func weeksAt(day int, hour, minute int) time.Time {
+	return weeksStart.Add(time.Duration(day)*24*time.Hour + time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
+}
+
+func newWeeks(t *testing.T) *weeks {
+	t.Helper()
+	ctx := context.Background()
+	db := realDayDatabase(t)
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+
+	throttle := func() *domain.ThrottleSettings {
+		return &domain.ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: 12, WindowSeconds: 900,
+			GroupLimits: map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 4}}
+	}
+	d := &realDay{t: t, db: db, at: weeksStart, sent: map[string]time.Time{}}
+	d.workspace = &domain.Workspace{ID: "ws-1", Integrations: domain.Integrations{
+		{ID: "intg-1", Name: "Mail", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 60000,
+			Throttle: throttle(), Senders: []domain.EmailSender{
+				{ID: "s1", Email: "news@w1.example.com", Name: "News", IsDefault: true}, {ID: "s2", Email: "news@w2.example.com", Name: "News"},
+				{ID: "s3", Email: "news@p1.example.com", Name: "News"}}}},
+		{ID: "intg-2", Name: "Mail 2", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 60000,
+			Throttle: throttle(), Senders: []domain.EmailSender{
+				{ID: "s4", Email: "news@w3.example.com", Name: "News", IsDefault: true}, {ID: "s5", Email: "news@p2.example.com", Name: "News"}}}},
+	}}
+	rules := domain.DefaultSendingRules()
+	d.workspace.Settings.SendingRules = &rules
+	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
+	workspaceRepo.EXPECT().GetByID(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
+		return d.workspace, nil
+	}).AnyTimes()
+
+	flows := repository.NewAutomationRepository(workspaceRepo, nil)
+	for _, campaign := range weeksCampaigns[:4] {
+		require.NoError(t, flows.Create(ctx, "ws-1", &domain.Automation{ID: campaign.id, WorkspaceID: "ws-1", Name: campaign.id, Status: domain.AutomationStatusDraft, Category: campaign.category,
+			Trigger: &domain.TimelineTriggerConfig{EventKind: "contact.created", Frequency: domain.TriggerFrequencyOnce}, Nodes: []*domain.AutomationNode{}}))
+	}
+
+	domains := repository.NewSenderDomainRepository(workspaceRepo)
+	for _, name := range []string{"w1.example.com", "w2.example.com", "w3.example.com"} {
+		on, source, startCap := true, domain.SenderFeedbackMessageHistory, 100
+		var shares domain.SettableProviderShares
+		if name == "w1.example.com" {
+			shares = domain.SettableProviderShares{Named: true, Shares: map[domain.DestinationGroup]int{domain.DestinationGroupGmail: 20, domain.DestinationGroupMicrosoft: 30}}
+		}
+		start := weeksStart
+		_, _, _, err := domains.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: name, WarmupEnabled: &on, WarmupStartDate: &start,
+			WarmupStartCap: &startCap, FeedbackSource: &source, ProviderShares: shares, ByAPIKey: true}, domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
+		require.NoError(t, err)
+	}
+	limit := 40
+	_, _, _, err := domains.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "p1.example.com", DailyCap: &limit, ByAPIKey: true},
+		domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
+	require.NoError(t, err)
+
+	night := repository.NewNightPauseRepository(workspaceRepo)
+	hours := func(kind, ref, from, to string) {
+		require.NoError(t, night.Upsert(ctx, "ws-1", domain.NightPauseRow{Kind: kind, Ref: ref, Mode: domain.NightPauseModeHours, From: &from, To: &to}))
+	}
+	require.NoError(t, night.Upsert(ctx, "ws-1", domain.NightPauseRow{Kind: domain.NightPauseKindAutomation, Ref: "welcome", Mode: domain.NightPauseModeNever}))
+	require.NoError(t, night.Upsert(ctx, "ws-1", domain.NightPauseRow{Kind: domain.NightPauseKindSender, Ref: "p2.example.com", Mode: domain.NightPauseModeNever}))
+	hours(domain.NightPauseKindAutomation, "cross-sell", "14:00", "17:00")
+	hours(domain.NightPauseKindBroadcast, "friday", "22:00", "03:00")
+
+	log := logger.NewLoggerWithLevel("disabled")
+	d.engine = service.NewSenderWarmupEngine(workspaceRepo, domains, repository.NewSenderWarmupRepository(workspaceRepo), log)
+	d.domains, d.night, d.workspaceRepo, d.log = domains, night, workspaceRepo, log
+	d.queue = repository.NewEmailQueueRepository(workspaceRepo)
+
+	wk := &weeks{realDay: d, stepBegan: time.Now(), spent: map[string]time.Duration{}, sentWith: map[string]int{}, left: map[string]int{}, differences: map[string]int{}, examples: map[string][]string{}}
+	wk.email = mocks.NewMockEmailServiceInterface(ctrl)
+	d.email = wk.email
+	wk.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).DoAndReturn(func(_ context.Context, request domain.SendEmailProviderRequest, _ bool) error {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		require.NotContains(t, d.sent, request.To, "sent twice")
+		d.sent[request.To] = d.at
+		wk.roundSent = append(wk.roundSent, request.To)
+		return nil
+	}).AnyTimes()
+	d.startWorker(200)
+	// The clock runs in real time inside a step, as a clock does: a send that waits for a place the
+	// throttle lent from the next two seconds is at its last look when the place is there. On a clock that
+	// stands still until the next step the worker would find the place not yet free, and the old way would
+	// refuse what it had reserved.
+	d.worker.RunOnClock(wk.clock, d.pass)
+	return wk
+}
+
+// clock is the step's time and the real time that has passed since the step began.
+func (w *weeks) clock() time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.at.Add(time.Since(w.stepBegan))
+}
+
+// enqueue is an hour's mail: from each of the five domains, one email of each campaign, to the five providers in
+// turn; three in four of the people have a good check on their contact, the others are first emails to people without one.
+func (w *weeks) enqueue(now time.Time, hour int) {
+	w.t.Helper()
+	var rows []*domain.EmailQueueEntry
+	var good []string
+	rules := w.workspace.Settings.EffectiveSendingRules()
+	for ci, campaign := range weeksCampaigns {
+		for di, from := range weeksDomains {
+			w.made++
+			to := fmt.Sprintf("sim%06d@%s", w.made, weeksProviders[(hour+ci+di)%len(weeksProviders)])
+			source, sourceID := domain.EmailQueueSourceAutomation, campaign.id
+			if campaign.id == "friday" {
+				source = domain.EmailQueueSourceBroadcast
+			}
+			if (hour+ci+di)%4 != 0 {
+				good = append(good, to)
+			}
+			rows = append(rows, &domain.EmailQueueEntry{ID: fmt.Sprintf("e-%06d", w.made), Status: domain.EmailQueueStatusPending,
+				SourceType: source, SourceID: sourceID, IntegrationID: from.integration, ProviderKind: domain.EmailProviderKindSMTP, ContactEmail: to,
+				MessageID: fmt.Sprintf("m-%06d", w.made), TemplateID: "tpl", MaxAttempts: 3,
+				AskUncheckedFirst: !rules.UncheckedShareLeavesOut(campaign.category),
+				Payload:           domain.EmailQueuePayload{FromAddress: "news@" + from.name, Subject: "Hello"}})
+		}
+	}
+	if hour%4 == 0 {
+		// A row with no From address: the provider's sender it names is what it goes out from.
+		w.made++
+		to := fmt.Sprintf("sim%06d@%s", w.made, weeksProviders[hour%len(weeksProviders)])
+		rows = append(rows, &domain.EmailQueueEntry{ID: fmt.Sprintf("e-%06d", w.made), Status: domain.EmailQueueStatusPending,
+			SourceType: domain.EmailQueueSourceAutomation, SourceID: "cold", IntegrationID: "intg-1", ProviderKind: domain.EmailProviderKindSMTP, ContactEmail: to,
+			MessageID: fmt.Sprintf("m-%06d", w.made), TemplateID: "tpl", MaxAttempts: 3, AskUncheckedFirst: true,
+			Payload: domain.EmailQueuePayload{SenderID: "s3", Subject: "Hello"}})
+	}
+	if len(good) > 0 {
+		_, err := w.db.Exec(`INSERT INTO contacts (email, email_check_status) SELECT unnest($1::text[]), 'valid' ON CONFLICT (email) DO NOTHING`, pqArray(good))
+		require.NoError(w.t, err)
+	}
+	require.NoError(w.t, w.queue.Enqueue(context.Background(), "ws-1", rows))
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	// The queue's order is the order they were made in, to the millisecond, so that it is one order.
+	_, err := w.db.Exec(`UPDATE email_queue SET created_at = $1::timestamptz + split_part(id, '-', 2)::bigint * interval '1 millisecond' WHERE id = ANY($2)`, now, pqArray(ids))
+	require.NoError(w.t, err)
+}
+
+// waiting is the queue as the fetch orders it, without the payload.
+func (w *weeks) waiting() []*domain.EmailQueueEntry {
+	w.t.Helper()
+	rows, err := w.db.Query(`SELECT id, source_type, source_id, integration_id, contact_email, COALESCE(payload->>'from_address', ''), COALESCE(payload->>'sender_id', ''),
+		unchecked_first, next_retry_at FROM email_queue WHERE status = 'pending' ORDER BY priority, created_at, id`)
+	require.NoError(w.t, err)
+	defer rows.Close()
+	var out []*domain.EmailQueueEntry
+	for rows.Next() {
+		entry := &domain.EmailQueueEntry{}
+		var retry sql.NullTime
+		require.NoError(w.t, rows.Scan(&entry.ID, &entry.SourceType, &entry.SourceID, &entry.IntegrationID, &entry.ContactEmail, &entry.Payload.FromAddress, &entry.Payload.SenderID,
+			&entry.UncheckedFirst, &retry))
+		if retry.Valid {
+			at := retry.Time
+			entry.NextRetryAt = &at
+		}
+		out = append(out, entry)
+	}
+	require.NoError(w.t, rows.Err())
+	return out
+}
+
+// stamp puts the history the worker wrote for the emails of the last round on the test's clock: it writes with the
+// real one, and the day of a domain with no cap is read from it.
+func (w *weeks) stamp(sentTo []string, now time.Time) {
+	if len(sentTo) == 0 {
+		return
+	}
+	_, err := w.db.Exec(`UPDATE message_history SET sent_at = $1, created_at = $1 WHERE contact_email = ANY($2)`, now, pqArray(sentTo))
+	require.NoError(w.t, err)
+}
+
+// round asks the function, lets the worker make one round, and compares the two.
+func (w *weeks) round() {
+	began := time.Now()
+	waiting := w.waiting()
+	w.spent["waiting"] += time.Since(began)
+	if len(waiting) == 0 {
+		return
+	}
+	began = time.Now()
+	answers := w.worker.RoundDecisions(w.workspace, waiting)
+	w.spent["the function and the old functions"] += time.Since(began)
+	began = time.Now()
+	w.roundSent = nil
+	w.worker.RunRound(w.workspace)
+	w.spent["the worker's round"] += time.Since(began)
+	began = time.Now()
+	defer func() { w.spent["the comparison"] += time.Since(began) }()
+	sent := map[string]bool{}
+	for _, to := range w.roundSent {
+		sent[to] = true
+	}
+	w.rounds++
+	for i, entry := range waiting {
+		w.compare(entry, answers[i], sent[entry.ContactEmail])
+	}
+}
+
+// compare says what the function and the old functions made of an email the worker sent or left. A hold
+// leaves a domain's day out of the old answer: the sender eligibility stops at the state.
+func (w *weeks) compare(entry *domain.EmailQueueEntry, answer queue.RoundAnswer, sent bool) {
+	w.asked++
+	var codes []string
+	for _, wait := range answer.New {
+		codes = append(codes, string(wait.Code))
+	}
+	tell := func(format string, args ...any) {
+		key := fmt.Sprintf(format, args...)
+		w.differences[key]++
+		if len(w.examples[key]) < 3 {
+			w.examples[key] = append(w.examples[key], fmt.Sprintf("%s (%s) on day %d at %s", entry.ID, entry.SourceID, int(w.clock().Sub(weeksStart)/(24*time.Hour)), w.clock().Format("15:04")))
+		}
+	}
+	// The sender eligibility says "day" and the throttle says "limit" of the same sender domain; the new function's
+	// domain_day_spent and domain_room_full are both its limit. They are one kind here (the table test of
+	// the package tells them apart). Behind a hold of the domain's state nothing is said of its limit.
+	if answer.Edge {
+		w.edges++
+	}
+	all, want := mergeDomain(answer.NewOf), mergeDomain(answer.OldOf)
+	if all["domain_held"] {
+		delete(all, "domain_limit")
+		delete(want, "domain_limit")
+	}
+	ahead := hasCode(answer.New, domain.SendCodeOthersAhead)
+
+	if sent {
+		// What the worker sent must be what the function lets go, or what only others ahead hold back.
+		switch {
+		case len(answer.New) == 0:
+			w.sentWith["may go"]++
+		case len(all) == 0:
+			w.sentWith["others_ahead"]++
+		default:
+			tell("sent, and the function says %v", codes)
+		}
+		if len(want) > 0 {
+			tell("sent, and the old functions say %s", kinds(want))
+		}
+		return
+	}
+	for _, code := range codes {
+		w.left[code]++
+	}
+	if len(codes) == 0 {
+		w.left["(none)"]++
+	}
+	// What the worker left must have, from the function, the reasons the old functions give, by kind, and
+	// no other; or else be held back by others ahead and nothing else.
+	switch {
+	case want["unknown"]:
+		if !all["unknown"] {
+			tell("left, the round could not read, and the function does not say unknown: %s", kinds(all))
+		}
+	case len(all) == 0 && len(want) == 0 && ahead:
+	case kinds(all) != kinds(want):
+		tell("left, old says %s, new says %s", kinds(want), kinds(all))
+	case len(all) == 0:
+		tell("left, and nothing stands in its way")
+	}
+}
+
+// mergeDomain is a set of kinds with the domain's day and its limit as one.
+func mergeDomain(set map[string]bool) map[string]bool {
+	merged := map[string]bool{}
+	for kind := range set {
+		if kind == "domain_day" {
+			kind = "domain_limit"
+		}
+		merged[kind] = true
+	}
+	return merged
+}
+
+func hasCode(waits []domain.Wait, code domain.SendCode) bool {
+	for _, wait := range waits {
+		if wait.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func kinds(set map[string]bool) string {
+	var list []string
+	for kind := range set {
+		list = append(list, kind)
+	}
+	sort.Strings(list)
+	return "[" + strings.Join(list, " ") + "]"
+}
+
+// away renames a table for a while: the read of it fails.
+func (w *weeks) rename(from, to string) {
+	_, err := w.db.Exec(fmt.Sprintf(`ALTER TABLE %s RENAME TO %s`, from, to))
+	require.NoError(w.t, err)
+}
+
+func (w *weeks) patchState(name, state string, byAPIKey bool) {
+	reason := "simulated"
+	_, _, _, err := w.domains.Patch(context.Background(), "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: name, State: &state, StateReason: &reason, ByAPIKey: byAPIKey},
+		domain.DefaultCancelOnReleaseRule(), w.clock(), "test")
+	require.NoError(w.t, err)
+}
+
+// events are what happens to the workspace during the weeks, at the step they begin.
+func (w *weeks) events(now time.Time) {
+	off := false
+	switch now {
+	case weeksAt(1, 12, 0): // the records cannot be read for an hour
+		w.rename("sender_domains", "sender_domains_away")
+	case weeksAt(1, 13, 0):
+		w.rename("sender_domains_away", "sender_domains")
+	case weeksAt(2, 2, 0): // a person holds p1 for six hours
+		w.patchState("p1.example.com", domain.SenderDomainStateHeldManual, false)
+	case weeksAt(2, 8, 0):
+		w.patchState("p1.example.com", domain.SenderDomainStateActive, false)
+	case weeksAt(3, 6, 0): // the 5% stop holds w2 to the next reset
+		w.patchState("w2.example.com", domain.SenderDomainStateHeldGate, true)
+	case weeksAt(4, 0, 0):
+		w.patchState("w2.example.com", domain.SenderDomainStateActive, true)
+	case weeksAt(4, 3, 0): // all marketing paused for an hour
+		w.workspace.Settings.SendingRules.MarketingPause = &domain.MarketingPause{On: true}
+	case weeksAt(4, 4, 0):
+		w.workspace.Settings.SendingRules.MarketingPause = nil
+	case weeksAt(5, 0, 0): // the second integration is off for a day
+		w.workspace.Integrations[1].Enabled = &off
+	case weeksAt(6, 0, 0):
+		w.workspace.Integrations[1].Enabled = nil
+	case weeksAt(6, 12, 0): // the night pause cannot be read for an hour
+		w.rename("night_pauses", "night_pauses_away")
+	case weeksAt(6, 13, 0):
+		w.rename("night_pauses_away", "night_pauses")
+	case weeksAt(8, 8, 0): // Gmail is slowed down to one in a quarter of an hour on the first integration for six hours
+		w.workspace.Integrations[0].EmailProvider.DestinationSlowdowns = []domain.DestinationSlowdown{
+			{Group: domain.DestinationGroupGmail, Factor: 0.05, Until: weeksAt(8, 14, 0), Reason: "simulated"}}
+	case weeksAt(8, 14, 0):
+		w.workspace.Integrations[0].EmailProvider.DestinationSlowdowns = nil
+	}
+}
+
+func (w *weeks) run(days int) {
+	w.t.Helper()
+	ctx := context.Background()
+	engineAway := func(now time.Time) bool { // away at the reset of day 7 for two hours, and while the records it reads are away
+		return (!now.Before(weeksAt(7, 0, 0)) && now.Before(weeksAt(7, 2, 0))) || (!now.Before(weeksAt(1, 12, 0)) && now.Before(weeksAt(1, 13, 0)))
+	}
+	for step := 0; step < days*288; step++ {
+		now := weeksStart.Add(time.Duration(step) * 5 * time.Minute)
+		w.mu.Lock()
+		w.at, w.stepBegan = now, time.Now()
+		w.mu.Unlock()
+		w.events(now)
+		if step%288 == 0 {
+			// The queue's own clean-up, at each reset: what has waited for a day and a half is taken out, as
+			// a campaign that is stopped or an email that is cancelled is. Without it the queue of the weeks only
+			// grows (the unchecked share holds some for ever) and the run takes longer than it is worth.
+			_, err := w.db.Exec(`DELETE FROM email_queue WHERE created_at < $1`, now.Add(-36*time.Hour))
+			require.NoError(w.t, err)
+		}
+		if step%12 == 0 && step < (days*24-1)*12 {
+			began := time.Now()
+			w.enqueue(now, step/12)
+			w.spent["queueing"] += time.Since(began)
+		}
+		if !engineAway(now) && step%12 == 0 { // the engine looks every hour: it judges at the reset, which is on the hour
+			began := time.Now()
+			require.NoError(w.t, w.engine.RunWorkspace(ctx, "ws-1", now))
+			w.spent["the warm-up engine"] += time.Since(began)
+		}
+		w.round()
+		began := time.Now()
+		w.stamp(w.roundSent, now)
+		w.spent["history stamp"] += time.Since(began)
+	}
+}
+
+func TestSendDecision_TwoSimulatedWeeks(t *testing.T) {
+	days := 14
+	if short := os.Getenv("SEND_DECISION_DAYS"); short != "" { // a shorter run while the test is being worked on
+		_, _ = fmt.Sscan(short, &days)
+	}
+	started := time.Now()
+	w := newWeeks(t)
+	w.run(days)
+
+	var waitingAtEnd int
+	require.NoError(t, w.db.QueryRow(`SELECT COUNT(*) FROM email_queue WHERE status = 'pending'`).Scan(&waitingAtEnd))
+	t.Logf("%d days in %s: %d emails queued, %d sent, %d left waiting; %d rounds, %d emails asked of both", days, time.Since(started).Round(time.Second), w.made, len(w.sent), waitingAtEnd, w.rounds, w.asked)
+	t.Logf("real time went: %v", w.spent)
+	t.Logf("sent, by what the function said: %v", w.sentWith)
+	t.Logf("%d times the sender eligibility said \"day spent\" while the throttle had a place due inside the round's window", w.edges)
+	codes := make([]string, 0, len(w.left))
+	for code := range w.left {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	for _, code := range codes {
+		t.Logf("left with the reason %-22s %d times", code, w.left[code])
+	}
+
+	// Every code the weeks can make is made: the ones whose source does not exist yet are answered from the
+	// question's holds, which a queue row has not got.
+	for _, code := range domain.SendCodes {
+		switch code {
+		case domain.SendCodeHeldByHand, domain.SendCodeNotChecked, domain.SendCodeMicrosoftBacklog, domain.SendCodeProviderErrors, domain.SendCodeNotDue:
+			continue
+		}
+		assert.Positive(t, w.left[string(code)], "the weeks never left an email for %s", code)
+	}
+
+	keys := make([]string, 0, len(w.differences))
+	for key := range w.differences {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		t.Errorf("unexplained, %d times: %s; for example %v", w.differences[key], key, w.examples[key])
+	}
+}
