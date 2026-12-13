@@ -208,8 +208,15 @@ const suppressedReasonSQL = `
 // And no opt-out may be lost. Until the opt-out of a bounced row was recorded, an unsubscribe link, a
 // provider's unsubscribe event or a reply that asked to stop could reach a bounced list and be kept
 // nowhere but on the message (message_history.unsubscribed_at) or in the inbound events. So the row is
-// not put back when a message of the address, on any list, was marked unsubscribed after the bounce's
-// entry, or an inbound event of type unsubscribe for the address came after it. It stays bounced.
+// not put back when a message of the address, on any list, was marked unsubscribed at or after the
+// bounce's entry, or an inbound event of type unsubscribe for the address came at or after it. It
+// stays bounced; an opt-out at exactly the bounce's time counts as after it (the order of the two is
+// unknown, and the safe side is to keep the list closed).
+//
+// What holds, then: an opt-out known only from a message or an event keeps every list of the address
+// bounced (it may be one of the lists that were lost, and nothing says which); an opt-out recorded on
+// a list closes that list alone (its row is unsubscribed, not bounced, so nothing puts it back).
+//
 // Every comparison is in lower case on both sides. The contact's address is stored that way; a
 // message's is not always (a send that took the address as it was typed). So message_history is read
 // twice: by the address itself, through its index, and once per query, not per row, for the few
@@ -219,11 +226,11 @@ const suppressedReasonSQL = `
 func statusBeforeBounceSQL(email, list string) string {
 	return `(SELECT CASE WHEN t.kind = 'list.bounced' AND t.prior IN ('active', 'pending')
 	      AND NOT EXISTS (SELECT 1 FROM message_history mh
-	                      WHERE mh.contact_email = lower(` + email + `) AND mh.unsubscribed_at > t.at)
+	                      WHERE mh.contact_email = lower(` + email + `) AND mh.unsubscribed_at >= t.at)
 	      AND lower(` + email + `) NOT IN (SELECT lower(mc.contact_email) FROM message_history mc
 	                      WHERE mc.unsubscribed_at IS NOT NULL AND mc.contact_email <> lower(mc.contact_email))
 	      AND NOT EXISTS (SELECT 1 FROM inbound_webhook_events ev
-	                      WHERE ev.type = 'unsubscribe' AND lower(ev.recipient_email) = lower(` + email + `) AND ev.timestamp > t.at)
+	                      WHERE ev.type = 'unsubscribe' AND lower(ev.recipient_email) = lower(` + email + `) AND ev.timestamp >= t.at)
 	     THEN t.prior END
 	 FROM (SELECT kind, created_at AS at, changes->'status'->>'old' AS prior
 	       FROM contact_timeline
