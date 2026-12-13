@@ -1483,6 +1483,7 @@ const emailValidationIntegration = {
     access_client_id: 'cf-client-1',
     enabled: true,
     pace_per_minute: 6,
+    mail_lane_per_minute: 2,
     daily_cap: 0,
     unknown_retry_minutes: 60
   },
@@ -1524,7 +1525,7 @@ describe('Integrations — email validation', () => {
     expect(screen.queryByRole('menuitem', { name: /Email validation/ })).not.toBeInTheDocument()
   })
 
-  it('renders the row with the endpoint host, the switch, the pace and the cap', async () => {
+  it('renders the row with the endpoint host, the switch, the checks a minute and the cap', async () => {
     const user = userEvent.setup()
     renderIntegrations({ integrations: [emailValidationIntegration] })
 
@@ -1533,7 +1534,8 @@ describe('Integrations — email validation', () => {
     expect(screen.getByText('validator-api.example.com')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Switch Probe' })).toBeChecked()
     const row = screen.getByText('Probe').closest('tr') as HTMLElement
-    expect(within(row).getByText('6')).toBeInTheDocument()
+    expect(within(row).getByText('2')).toBeInTheDocument()
+    expect(within(row).queryByText('6')).not.toBeInTheDocument()
     expect(within(row).getByText('No daily cap')).toBeInTheDocument()
     expect(within(row).getByText('Configured')).toBeInTheDocument()
   })
