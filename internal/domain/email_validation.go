@@ -1789,7 +1789,7 @@ type EmailValidationHotmailAccepted struct {
 	Accepted int
 	// AcceptsAll: the lane rested for this control before and it was not good since, so it did not stop it again: the "safe"
 	// answers at the three domains are read as at any server that accepts every address, for as long as a good control would
-	// be fresh. Began: that was not so before.
+	// be fresh. Began: the reading begins now, whether it was running before or had run out (one log line each time).
 	AcceptsAll bool
 	Began      bool
 	// Stopped: this was the last one, and the lane rests until RestUntil. Released: the lane rested already, so nothing was counted.

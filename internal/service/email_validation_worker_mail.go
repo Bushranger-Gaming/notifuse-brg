@@ -176,9 +176,13 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 //
 // Why a row cannot go round for ever: the second round has no third. It ends in a reject when a good answer confirms it;
 // when none does it ends after 24 hours (releaseWaiting: one try used, the second time in doubt); any answer that is not
-// "invalid" decides the row. A first refusal that WAS confirmed is true whatever happens afterwards: a stop, a pause, a
-// start by hand, the end of a rest do not forget it (only a move to another lane does: the browser decides there by its
-// own answer alone, and when the row comes back it is an ordinary row). Only the answers that still wait for their
+// "invalid" decides the row. A first refusal that WAS confirmed is true through a stop by silence, a stop by the made-up
+// control at hotmail.com, a pause, a start by hand and the end of a rest: they do not forget it (only a move to another lane does:
+// the browser decides there by its own answer alone, and when the row comes back it is an ordinary row). The exception is a stop
+// that proves a spell of refusals (refusals in a row, a refusal text, or the mailbox that passed before refused as proof): the
+// confirmations made less than ask_again_hours before it, whose second check is not due yet, may have been made inside that spell,
+// so the note is taken back (takeBackYoungNotes: the row stays a second check with its tries, and a refusal it gets is the first
+// again); a note that was due already is from before the spell and stays. Only the answers that still wait for their
 // confirmation are released: a first one is an ordinary waiting row, a second one is a second check again with the first
 // refusal remembered. The tries are never forgotten.
 func (w *EmailValidationWorker) decideConfirmed(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
@@ -651,9 +655,11 @@ const mailHotmailControlAddress = "a@" + domain.EmailValidationHotmailMadeUpDoma
 //     a row stop the lane with a reason of its own (EmailValidationMailStopHotmailAccepts), which rests as after any stop. Nobody
 //     was decided on it. Three in a row again after that rest, without a good control in between, do not stop the lane again: a "safe"
 //     at the three domains is read as at any server that accepts every address (mailHotmailSafe) for as long as a good control would
-//     be fresh, and the control is asked again at the next answer that needs it.
+//     be fresh, at most EmailValidationAcceptsAllPerDay people a day, and the control is asked again at the next answer that needs it.
 //   - No answer (a timeout, a 5xx), an unknown that says nothing, a probe that could not reach the server or asked no mailbox: not
-//     good, still owed, one silent check in the window of its domain (the control inbox first after a cut check). An unknown whose
+//     good, still owed, one silent check in the window of its domain (the control inbox first after a cut check). The first time such
+//     silence stops the lane the lane is marked as rested for this control; after that rest as many of them as made it stop begin the
+//     same reading instead of a stop (mailHotmailControlSilent, which shares its code with the control at outlook.com). An unknown whose
 //     text is a refusal (5.7., blocked, S3140, S3150, RP-00, rate limit) rests the lane at once, as for a person.
 func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
 	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress(domain.EmailValidationHotmailMadeUpDomain))
@@ -710,7 +716,9 @@ func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspace
 // The exception is a control that stays bad after the lane rested for it (NoteHotmailControlAccepted): the people would wait for ever,
 // the lane would rest again and again. While that holds (acceptsAll) nobody waits: the answer is handled false and read as a "safe"
 // at any server that accepts every address is (passed as risky, accepts_all), and it confirms nobody, starts no count over and
-// proves nothing (probeRow).
+// proves nothing (probeRow). That reading passes at most EmailValidationAcceptsAllPerDay people a day (the day of the gate), or a whole
+// import could pass like that: the person beyond it is not decided (handled, no try used, her place kept) and the lane rests as the first
+// time, with the reason of the first stop.
 func (w *EmailValidationWorker) mailHotmailSafe(ctx context.Context, workspaceID string, vc *validationContext) (d domain.EmailValidationDecision, handled, acceptsAll bool, err error) {
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
 	if err != nil {

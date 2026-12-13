@@ -1541,8 +1541,9 @@ const mailWaitingMarkers = `'` + domain.EmailValidationReasonMSInvalidWaiting + 
 const mailConfirmedMarkers = `'` + domain.EmailValidationReasonMSInvalidConfirmed + `', '` + domain.EmailValidationReasonMSInvalidConfirmedAgain + `'`
 
 // mailMarkersAll is mailMarkers and the memory of a first refusal (domain.EmailValidationReasonMSInvalidOnce, on a
-// second check that IS asked): what a move to another lane, a cancel and any other decision forget (a stop, a pause, a start by
-// hand and the end of a rest do not).
+// second check that IS asked): what a move to another lane, a cancel and any other decision forget (a stop by silence or by the control
+// at hotmail.com, a pause, a start by hand and the end of a rest do not; a stop that proves a spell of refusals takes it back from
+// the second checks not due yet: takeBackYoungNotes).
 const mailMarkersAll = mailMarkers + `, '` + domain.EmailValidationReasonMSInvalidOnce + `'`
 
 // processUndecided claims undecided rows of the jobs and rows the two conditions name, in file
@@ -2644,8 +2645,8 @@ type laneStopped struct {
 //     changes from waiting to retry here, so the job's counters (n_waiting, n_retry) move with it, by the same number per
 //     job, in the same statement.
 //
-// The memory of a first refusal that was confirmed (ms_invalid_once on a second check) is not touched: nothing here forgets
-// it. Rows that were already confirmed (ms_invalid_confirmed, ...again) stay confirmed. Rows held by a worker right now are
+// The memory of a first refusal that was confirmed (ms_invalid_once on a second check) is not touched here: only takeBackYoungNotes
+// forgets it, and only at a stop that proves a spell of refusals or when the proof was refused and the next one answered. Rows that were already confirmed (ms_invalid_confirmed, ...again) stay confirmed. Rows held by a worker right now are
 // skipped, never waited for. dueBy leaves the rows whose wait was over by then to the worker, which ends it with a try used
 // (a paused job's are still there when the rest is over). Returns how many were released.
 func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, dueBy *time.Time, secondCheckAt time.Time) (int, error) {
