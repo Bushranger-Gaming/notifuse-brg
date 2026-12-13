@@ -837,10 +837,6 @@ func (w *EmailValidationWorker) probePhysical(ctx context.Context, workspaceID s
 	// nextTurn's to leave out, as every class at its own limit is, not a reason for the slot to fall back to
 	// the file's order or to ask the confirmation that belongs to the end of an import. A paused or
 	// switched-off Microsoft still counts as nobody.
-	// Whether a mail-server person is due is asked without the lane's pace: a lane that spent its minute is
-	// nextTurn's to leave out, as every class at its own limit is, not a reason for the slot to fall back to
-	// the file's order or to ask the confirmation that belongs to the end of an import. A paused or
-	// switched-off Microsoft still counts as nobody.
 	var mailSkip []string
 	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
 		mailSkip = []string{domain.EmailValidationGroupMicrosoft}
