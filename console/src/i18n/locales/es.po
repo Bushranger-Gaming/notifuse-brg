@@ -1954,6 +1954,10 @@ msgstr "{minutes, plural, one {1 por minuto} other {1 cada # minutos}}"
 msgid "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
 msgstr "{noCheck, plural, one {{people} persona más no necesita comprobar el buzón: las comprobaciones de su proveedor están desactivadas.} other {{people} personas más no necesitan comprobar el buzón: las comprobaciones de su proveedor están desactivadas.}}"
 
+#: src/components/night_pause/NightPausePanel.tsx
+msgid "Nothing has changed. The pause that was set still applies."
+msgstr "No ha cambiado nada. La pausa que se había definido sigue vigente."
+
 #: src/components/import_validation/ExistingContactsChoice.tsx:54
 msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
 msgstr "{count} de {total} personas ya están en el CRM. ¿Las actualizas o las omites?"

@@ -835,6 +835,7 @@ export function SenderDomainsSettings({
 
             {editing.night_pause && nightPause && (
               <NightPausePanel
+                key={workspaceId}
                 workspaceId={workspaceId}
                 saved={editing.night_pause}
                 inForce={editing.night_pause_in_force}

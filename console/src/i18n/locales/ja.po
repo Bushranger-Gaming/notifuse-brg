@@ -1954,6 +1954,10 @@ msgstr "{minutes, plural, other {#分に1回}}"
 msgid "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
 msgstr "{noCheck, plural, other {他{people}人はメールボックスの確認が不要です。プロバイダーの確認がオフになっています。}}"
 
+#: src/components/night_pause/NightPausePanel.tsx
+msgid "Nothing has changed. The pause that was set still applies."
+msgstr "変更はありません。設定済みの休止は引き続き適用されます。"
+
 #: src/components/import_validation/ExistingContactsChoice.tsx:54
 msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
 msgstr "{total}人中{count}人はすでにCRMにいます。更新しますか、スキップしますか？"
