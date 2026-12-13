@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [61.3] - unreleased
 
-- **Fix**: The plain-text part of an SMTP email opens with a name or a sentence, never with a long tracked address. A linked picture at the top (the logo) gives its alt text alone, one further down its alt text and the address, and one without an alt text nothing: the same place is nearly always linked in words as well. A link whose words end a sentence is followed by its address without a colon.
+- **Fix**: The plain-text part of an SMTP email opens with a name or a sentence, never with a long tracked address. A linked picture at the top (the logo) gives its alt text alone, one further down its alt text and the address, and one without an alt text nothing: the same place is nearly always linked in words as well. Where pictures are the only links of an email, they keep their addresses. A link whose words end a sentence is followed by its address without a colon.
 
 ## [61.2] - unreleased
 

@@ -32,7 +32,16 @@ func TestPlainTextFromHTML_OurColdEmail(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp.HTML)
 
-	text := regexp.MustCompile(`https://track\.example\.com/r/\S+`).ReplaceAllString(plainTextFromHTML(*resp.HTML), "LINK")
+	tracked := regexp.MustCompile(`https://track\.example\.com/r/\S+`)
+	whole := plainTextFromHTML(*resp.HTML)
+	// The addresses are the HTML's own, whole and in its order; only the logo's, the first, is not there.
+	var links []string
+	for _, href := range regexp.MustCompile(`<a[^>]*href="([^"]+)"`).FindAllStringSubmatch(*resp.HTML, -1) {
+		links = append(links, href[1])
+	}
+	require.Len(t, links, 10)
+	assert.Equal(t, links[1:], tracked.FindAllString(whole, -1))
+	text := tracked.ReplaceAllString(whole, "LINK")
 
 	want, err := os.ReadFile("testdata/kanga-cold-d1.txt")
 	require.NoError(t, err)
