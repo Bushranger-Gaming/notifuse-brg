@@ -24,7 +24,7 @@ func specialBed(t *testing.T) *evBed {
 	return b
 }
 
-func madeUpAsks(b *evBed) []evAsk { return b.asked(controlAsks) }
+func madeUpAsks(b *evBed) []evAsk { return b.asked(specialControlAsks) }
 
 func specialFile(prefix string, from, n int) []string {
 	return mailFile(prefix, "outlook.com", from, n)

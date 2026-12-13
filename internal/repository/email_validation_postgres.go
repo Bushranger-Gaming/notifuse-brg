@@ -2001,7 +2001,9 @@ func readGate(ctx context.Context, q interface {
 	var day, lastErr, testStatus, testErr, blocked, controlState sql.NullString
 	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked sql.NullTime
 	var testOK, canaryOK sql.NullBool
-	var controlSinceChecks sql.NullInt64
+	var controlSinceChecks, hotmailChecks sql.NullInt64
+	var hotmailAt sql.NullTime
+	var hotmailState sql.NullString
 	var brakesJSON []byte
 	var web, mail laneStateScan
 	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, web_in_flight_until, last_success_at,
@@ -2012,7 +2014,11 @@ func readGate(ctx context.Context, q interface {
 		mail_control_at, mail_control_state, mail_control_since,
 		CASE WHEN mail_control_check_id IS NULL THEN NULL ELSE
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.id > mail_control_check_id) END,
-		mail_control_wanted, mail_invalid_streak, mail_confirm_asked_at FROM email_validation_state WHERE id = 1`
+		mail_control_wanted, mail_invalid_streak, mail_confirm_asked_at,
+		mail_hotmail_control_at, mail_hotmail_control_state,
+		CASE WHEN mail_hotmail_control_check_id IS NULL THEN NULL ELSE
+			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.id > mail_hotmail_control_check_id) END,
+		mail_hotmail_control_wanted, mail_hotmail_control_accepted FROM email_validation_state WHERE id = 1`
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
@@ -2020,7 +2026,8 @@ func readGate(ctx context.Context, q interface {
 		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak, &listedAt, &g.CanaryWanted, &brakesJSON}
 	dests = append(dests, web.dest()...)
 	dests = append(dests, mail.dest()...)
-	dests = append(dests, &controlAt, &controlState, &controlSince, &controlSinceChecks, &g.MailControl.Wanted, &g.MailInvalidStreak, &confirmAsked)
+	dests = append(dests, &controlAt, &controlState, &controlSince, &controlSinceChecks, &g.MailControl.Wanted, &g.MailInvalidStreak, &confirmAsked,
+		&hotmailAt, &hotmailState, &hotmailChecks, &g.HotmailControl.Wanted, &g.HotmailControl.Accepted)
 	if err := q.QueryRowContext(ctx, query).Scan(dests...); err != nil {
 		return g, err
 	}
@@ -2042,6 +2049,15 @@ func readGate(ctx context.Context, q interface {
 	if controlSinceChecks.Valid {
 		n := int(controlSinceChecks.Int64)
 		g.MailControl.ChecksSince = &n
+	}
+	g.HotmailControl.State = hotmailState.String
+	if hotmailAt.Valid {
+		t := hotmailAt.Time
+		g.HotmailControl.At = &t
+	}
+	if hotmailChecks.Valid {
+		n := int(hotmailChecks.Int64)
+		g.HotmailControl.ChecksSince = &n
 	}
 	if confirmAsked.Valid {
 		t := confirmAsked.Time
@@ -2867,6 +2883,92 @@ func (r *emailValidationRepository) SetMailControlWanted(ctx context.Context, wo
 	return err
 }
 
+// RecordHotmailControlGood: see the interface.
+func (r *emailValidationRepository) RecordHotmailControlGood(ctx context.Context, workspaceID string, at time.Time) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_state SET mail_hotmail_control_at = $1, mail_hotmail_control_state = $2, mail_hotmail_control_wanted = FALSE,
+			mail_hotmail_control_accepted = 0,
+			mail_hotmail_control_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $3), 0)
+		WHERE id = 1`, at.UTC(), domain.EmailValidationControlGood, domain.EmailValidationLaneMicrosoftMail); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// NoteHotmailControlAccepted: see the interface. The gate's row is locked first, as for every statement of the lanes.
+func (r *emailValidationRepository) NoteHotmailControlAccepted(ctx context.Context, workspaceID string, at time.Time, limit int) (domain.EmailValidationHotmailAccepted, error) {
+	var result domain.EmailValidationHotmailAccepted
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return result, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return result, err
+	}
+	var accepted, lastRest int
+	var already bool
+	var since int64
+	if err := tx.QueryRowContext(ctx, `SELECT mail_hotmail_control_accepted, mail_stopped, mail_since_check_id, mail_rest_hours FROM email_validation_state WHERE id = 1 FOR UPDATE`).
+		Scan(&accepted, &already, &since, &lastRest); err != nil {
+		return result, err
+	}
+	if already {
+		// An answer that comes in while the lane rests (a check that began before the stop) says nothing now.
+		result.Released = true
+		return result, tx.Commit()
+	}
+	accepted++
+	result.Accepted = accepted
+	if accepted < limit {
+		// Not good, and owed again: asked again at the next slot.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_state SET mail_hotmail_control_accepted = $1, mail_hotmail_control_state = '', mail_hotmail_control_at = $2,
+				mail_hotmail_control_check_id = NULL, mail_hotmail_control_wanted = TRUE WHERE id = 1`, accepted, at.UTC()); err != nil {
+			return result, err
+		}
+		return result, tx.Commit()
+	}
+	stop, err := stopLane(ctx, tx, domain.EmailValidationLaneMicrosoftMail, at, "", 0, 0, lastRest, since, domain.EmailValidationMailStopHotmailAccepts)
+	if err != nil {
+		return result, err
+	}
+	// Nobody was decided on it, and nothing is owed: what the people at hotmail.com need is a good control after the rest.
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE WHERE id = 1`); err != nil {
+		return result, err
+	}
+	result.Stopped, result.RestUntil, result.RestHours = true, stop.until, stop.hours
+	return result, tx.Commit()
+}
+
+// SetHotmailControlWanted: see the interface.
+func (r *emailValidationRepository) SetHotmailControlWanted(ctx context.Context, workspaceID string, wanted bool) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO email_validation_state (id, mail_hotmail_control_wanted) VALUES (1, $1)
+		ON CONFLICT (id) DO UPDATE SET mail_hotmail_control_wanted = EXCLUDED.mail_hotmail_control_wanted`, wanted)
+	return err
+}
+
 // InvalidateMailControl: see the interface. A pause of Microsoft is like a stop for the "invalid" answers that wait: the
 // gate's row is locked first, then the rows, and they are ordinary waiting rows again.
 func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, workspaceID string, at time.Time) error {
@@ -2882,7 +2984,7 @@ func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, w
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_check_id = NULL, mail_invalid_streak = 0 WHERE id = 1`); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0 WHERE id = 1`); err != nil {
 		return err
 	}
 	if _, err := releaseMailInvalidWaiting(ctx, tx, nil, at); err != nil {
@@ -2954,13 +3056,14 @@ func (r *emailValidationRepository) ResumeLane(ctx context.Context, workspaceID,
 }
 
 // mailFreshnessReset is what a stop, a rest that is over and a start by hand do to the mail-server lane
-// besides: the made-up control must be asked again before the special answer is read, and the "invalid"
+// besides: the made-up controls (the special answer's, and the one of the "safe" answers at hotmail.com) must be asked again
+// before their answers are read, the made-up addresses at hotmail.com that were not refused in a row start from none, and the "invalid"
 // answers in a row start from none. The browser lane has neither.
 func mailFreshnessReset(lane string) string {
 	if lane != domain.EmailValidationLaneMicrosoftMail {
 		return ""
 	}
-	return `, mail_control_check_id = NULL, mail_invalid_streak = 0`
+	return `, mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0`
 }
 
 // RestartLane starts a stopped lane again and keeps who, when and why on the stop's own record. The

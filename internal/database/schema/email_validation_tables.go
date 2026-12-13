@@ -238,8 +238,8 @@ func EmailValidationLaneRestDefinitions() []string {
 // (lane ms_mail) instead of a browser: its own stop, counted apart, in the same one-row table (the stop's
 // columns a second time with the prefix mail_; the web_ ones of the browser lane are the first time), the
 // reason a lane stopped (web_stop_reason too), the state of the made-up control that guards Microsoft's
-// special answer, and the "invalid" answers that wait for a good one. Each is empty or has a default, and
-// no row is written.
+// special answer, the made-up control of the "safe" answers at hotmail.com, hotmail.fr and hotmail.nl, and the "invalid"
+// answers that wait for a good one. Each is empty or has a default, and no row is written.
 func EmailValidationMailServerDefinitions() []string {
 	statements := []string{
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stop_reason TEXT`,
@@ -269,5 +269,14 @@ func EmailValidationMailServerDefinitions() []string {
 		// mailbox that confirms them (one that passed before) was last asked for.
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_invalid_streak INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_confirm_asked_at TIMESTAMPTZ`,
+		// The made-up control of the "safe" answers at hotmail.com, hotmail.fr and hotmail.nl, in a state of its own beside the
+		// other control's: when it was asked, whether it was good ("" before the first), the last check of the lane when it was
+		// asked (NULL: not fresh, a stop, a rest, a pause or a restart by hand made it ask again), whether it is owed (a "safe"
+		// came while it was not fresh), and how many made-up addresses in a row were not refused.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_state TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_check_id BIGINT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_wanted BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_hotmail_control_accepted INTEGER NOT NULL DEFAULT 0`,
 	)
 }

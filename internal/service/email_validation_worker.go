@@ -738,7 +738,7 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 // is asked, and the "invalid" answers that wait for a good one are from before the pause: they are asked again, never
 // confirmed after it. It does nothing while there is nothing to forget.
 func (w *EmailValidationWorker) mailLaneSwitchedOff(ctx context.Context, workspaceID string, gate domain.EmailValidationGate) error {
-	if gate.MailControl.ChecksSince == nil && gate.MailInvalidStreak == 0 {
+	if gate.MailControl.ChecksSince == nil && gate.MailInvalidStreak == 0 && gate.HotmailControl.ChecksSince == nil && gate.HotmailControl.Accepted == 0 {
 		return nil
 	}
 	return w.repo.InvalidateMailControl(ctx, workspaceID, w.now())
@@ -1016,6 +1016,11 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 			return w.askMailControl(ctx, workspaceID, vc)
 		}
 	}
+	if lane == domain.EmailValidationLaneMicrosoftMail && gate.HotmailControl.Wanted {
+		// A "safe" at hotmail.com, hotmail.fr or hotmail.nl came while the made-up control at hotmail.com was not good and fresh
+		// (or the last one was not refused and another is owed): asked before any address, in the slot of its own pass.
+		return w.askHotmailControl(ctx, workspaceID, vc)
+	}
 	if lane == domain.EmailValidationLaneMicrosoftMail {
 		if asked, err := w.mailProof(ctx, workspaceID, vc, gate); err != nil || asked {
 			return err
@@ -1192,6 +1197,13 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// Only the headless trouble (its browser crashed or met a page it does not know) is what the
 		// group's unknown page policy covers; no_connect is not.
 		return w.noAnswer(ctx, workspaceID, vc, lane, group, row, text, res.ProberTrouble == reacher.ProberTroubleHeadless)
+	}
+	if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe && domain.EmailValidationHotmailControlDomain(row.Email) {
+		// A "safe" at one of the three domains that Reacher does not test for a catch-all says something only while the made-up
+		// control at hotmail.com is good and fresh: before that nobody is decided on it, and it confirms nobody.
+		if d, handled, err := w.mailHotmailSafe(ctx, workspaceID, vc); handled {
+			return d, err
+		}
 	}
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")

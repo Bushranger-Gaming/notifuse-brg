@@ -101,7 +101,7 @@ func isMicrosoft(email string) bool {
 
 // byMailServer: a Microsoft address asked in the port-25 lane (no browser header) by SMTP.
 func byMailServer(a evAsk) bool {
-	return isMicrosoft(a.email) && !evMadeUp(a.email) && a.lane == "" && a.hotmail == "Smtp"
+	return isMicrosoft(a.email) && !evMadeUp(a.email) && !evMadeUpHotmail(a.email) && a.lane == "" && a.hotmail == "Smtp"
 }
 
 // byBrowser: a Microsoft address asked through the browser lane.
@@ -109,7 +109,14 @@ func byBrowser(a evAsk) bool {
 	return isMicrosoft(a.email) && a.lane == "web" && a.hotmail == "Headless"
 }
 
-func controlAsks(a evAsk) bool { return evMadeUp(a.email) }
+// controlAsks: a made-up control of either kind, the special answer's (at outlook.com) or the hotmail.com one.
+func controlAsks(a evAsk) bool { return evMadeUp(a.email) || evMadeUpHotmail(a.email) }
+
+// hotmailControlAsks: the made-up control of the "safe" answers at hotmail.com only.
+func hotmailControlAsks(a evAsk) bool { return evMadeUpHotmail(a.email) }
+
+// specialControlAsks: the made-up control of the special answer only (at outlook.com).
+func specialControlAsks(a evAsk) bool { return evMadeUp(a.email) }
 
 func emailsOf(asks []evAsk) []string {
 	out := make([]string, len(asks))
@@ -360,6 +367,7 @@ func TestMailServerWay_APersonMovesLaneWhenTheSettingChangesAndKeepsTriesAndPlac
 	b.setMail(true, true, 4)
 	b.mailSettings().DailyCap = 0
 	b.clock.Advance(31 * time.Hour)
+	b.hotmailControlGood() // 31 hours later the made-up control at hotmail.com is old; it was asked again meanwhile
 	b.untilFinished(res.JobID, 600)
 	asked := emailsOf(b.asked(byMailServer))
 	order := make([]string, 0, len(asked))

@@ -45,6 +45,8 @@ func (b *evBed) askedSince(from int) []string {
 		switch {
 		case evMadeUp(a.email):
 			out = append(out, "control")
+		case evMadeUpHotmail(a.email):
+			out = append(out, "hotmail control")
 		case a.email == domain.EmailValidationTestAddress:
 			out = append(out, "canary")
 		default:

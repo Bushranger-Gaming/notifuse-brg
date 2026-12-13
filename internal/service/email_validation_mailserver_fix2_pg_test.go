@@ -271,6 +271,7 @@ func TestMailAskAgain_ARealPersonRefusedOnceDuringAShortSpellPassesAtTheSecondCh
 			run(40, 20*time.Second, nil)
 			assert.Equal(t, 1, b.probe.askedFor(person))
 			b.clock.Advance(domain.EmailValidationMailAskAgainAfter)
+			b.hotmailControlGood() // 12 hours later the made-up control at hotmail.com is not fresh; it was asked again meanwhile
 			run(200, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 			require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
 			row := b.rowState(res.JobID, person)
