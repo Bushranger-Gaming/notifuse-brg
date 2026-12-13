@@ -1896,6 +1896,64 @@ msgstr "Non prima che il marketing riprenda"
 msgid "All marketing is paused. The emails wait until somebody resumes it."
 msgstr "Tutto il marketing è in pausa. Le email aspettano finché qualcuno non lo riprende."
 
+#: src/components/import_validation/job/WaitingProviders.tsx:37
+msgid "1 every {seconds} seconds"
+msgstr "1 ogni {seconds} secondi"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:52
+msgid "About {at}"
+msgstr "Circa {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:110
+msgid "By mail provider"
+msgstr "Per provider di posta"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:141
+msgid "Ends"
+msgstr "Fine"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:47
+msgid "Goes on about {at}"
+msgstr "Riprende verso {at}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:39
+msgid "Not asked"
+msgstr "Non interrogato"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:140
+msgid "Pace"
+msgstr "Ritmo"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:49
+msgid "Waits for an owner"
+msgstr "Attende un proprietario"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:67
+msgid "{0, plural, one {Waiting for {name}: {left} person, until about {at}.} other {Waiting for {name}: {left} people, until about {at}.}}"
+msgstr "{0, plural, one {In attesa di {name}: {left} persona, fino a circa {at}.} other {In attesa di {name}: {left} persone, fino a circa {at}.}}"
+
+#. placeholder {0}: first.people
+#: src/components/import_validation/job/WaitingProviders.tsx:64
+msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
+msgstr "{0, plural, one {In attesa di {name}: {left} persona.} other {In attesa di {name}: {left} persone.}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:41
+msgid "{each} a minute"
+msgstr "{each} al minuto"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:125
+msgid "{left} still to check"
+msgstr "{left} ancora da controllare"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:36
+msgid "{minutes, plural, one {1 every minute} other {1 every # minutes}}"
+msgstr "{minutes, plural, one {1 al minuto} other {1 ogni # minuti}}"
+
+#: src/components/import_validation/job/WaitingProviders.tsx:98
+msgid "{noCheck, plural, one {{people} more person needs no mailbox check: the checks of their provider are off.} other {{people} more people need no mailbox check: the checks of their provider are off.}}"
+msgstr "{noCheck, plural, one {{people} persona in più non richiede il controllo della casella: i controlli del suo provider sono disattivati.} other {{people} persone in più non richiedono il controllo della casella: i controlli del loro provider sono disattivati.}}"
+
 #: src/components/import_validation/ExistingContactsChoice.tsx:54
 msgid "{count} of {total} people are already in the CRM. Update them or skip them?"
 msgstr "{count} persone su {total} sono già nel CRM. Le aggiorni o le salti?"
