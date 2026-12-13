@@ -233,3 +233,20 @@ func TestMicrosoftLanes_NoEndWhileTheValidatorIsDownOrBlocked(t *testing.T) {
 		check(t, lanesEta(t, b, res.JobID))
 	})
 }
+
+// The end of a way is counted from the same start as the group's, also when that start is not now (here the day's cap
+// is spent and the start is midnight).
+func TestMicrosoftLanes_TheEndIsCountedFromTheStartOfTheGroup(t *testing.T) {
+	b := newEvBed(t, "UTC", evMailSettings(true, false, 3))
+	b.mailSettings().DailyCap = 1
+	b.exec(`INSERT INTO email_validation_state (id, day, probes_today) VALUES (1, $1, 5) ON CONFLICT (id) DO UPDATE SET day = $1, probes_today = 5`, b.clock.Now().Format("2006-01-02"))
+	res := b.upload("capped", append(mailFile("mmsafe", "hotmail.com", 1, 3), mailFile("msbrowser", "outlook.com", 1, 4)...)...)
+	eta := lanesEta(t, b, res.JobID)
+	require.NotNil(t, eta.NextStartAt)
+	require.True(t, eta.NextStartAt.After(b.clock.Now().Add(time.Hour)), "the start is at midnight: %s", eta.NextStartAt)
+	mail, web := eta.MicrosoftLanes[domain.EmailValidationLaneMicrosoftMail], eta.MicrosoftLanes[domain.EmailValidationLaneWeb]
+	require.NotNil(t, mail.FinishAt)
+	require.NotNil(t, web.FinishAt)
+	assert.Equal(t, time.Minute, mail.FinishAt.Sub(*eta.NextStartAt))
+	assert.Equal(t, 2*time.Minute, web.FinishAt.Sub(*eta.NextStartAt))
+}
