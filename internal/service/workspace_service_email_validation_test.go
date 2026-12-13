@@ -353,3 +353,71 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationMailServerSetting(t *t
 		assert.Nil(t, got.SpecialAnswerOnSince())
 	})
 }
+
+// The numbers of the mailbox checks through the real save (13 Dec 2026): a number out of range is refused naming its field
+// and nothing is written; one that is set is stored; a save that leaves them out keeps the stored ones.
+func TestWorkspaceService_UpdateEmailValidationIntegrationNumbersOfTheChecks(t *testing.T) {
+	save := func(t *testing.T, stored, req *domain.EmailValidationSettings) (*domain.EmailValidationSettings, error) {
+		t.Helper()
+		svc, repo, auth := newWorkspaceServiceForEmailValidation(t)
+		asOwner(auth)
+		stored.EndpointURL, stored.AccessClientID, stored.EncryptedAccessClientSecret, stored.Enabled = "https://old.test", "id.access", "encrypted-existing", true
+		repo.EXPECT().GetByID(gomock.Any(), "ws1").Return(&domain.Workspace{ID: "ws1", Integrations: []domain.Integration{{
+			ID: "ev1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation, EmailValidationSettings: stored,
+		}}}, nil)
+		var got *domain.EmailValidationSettings
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			got = ws.Integrations[0].EmailValidationSettings
+			return nil
+		}).AnyTimes()
+		req.EndpointURL, req.AccessClientID = "https://old.test", "id.access"
+		err := svc.UpdateIntegration(context.Background(), domain.UpdateIntegrationRequest{WorkspaceID: "ws1", IntegrationID: "ev1", Name: "Email validation", EmailValidationSettings: req})
+		return got, err
+	}
+	mail := func(set func(m *domain.EmailValidationMicrosoftMailServer)) *domain.EmailValidationSettings {
+		m := &domain.EmailValidationMicrosoftMailServer{Hotmail: true}
+		set(m)
+		return &domain.EmailValidationSettings{MicrosoftMailServer: m}
+	}
+
+	t.Run("a refused number names its field and nothing is written", func(t *testing.T) {
+		for field, req := range map[string]*domain.EmailValidationSettings{
+			"mail_lane_per_minute":                     {MailLanePerMinute: 6},
+			"microsoft_mail_server.first_rest_hours":   mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.FirstRestHours = 49 }),
+			"microsoft_mail_server.longest_rest_hours": mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.FirstRestHours, m.LongestRestHours = 24, 12 }),
+			"microsoft_mail_server.second_try_hours":   mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.SecondTryHours = -1 }),
+			"microsoft_mail_server.refusals_in_a_row":  mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.RefusalsInARow = 2 }),
+			"microsoft_mail_server.control_every":      mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.ControlEvery = 201 }),
+			"microsoft_mail_server.unconfirmed":        mail(func(m *domain.EmailValidationMicrosoftMailServer) { m.Unconfirmed = "reject" }),
+		} {
+			got, err := save(t, &domain.EmailValidationSettings{}, req)
+			require.Error(t, err, field)
+			assert.Contains(t, err.Error(), field)
+			assert.Nil(t, got, "nothing was written: %s", field)
+		}
+	})
+	t.Run("what is set is stored", func(t *testing.T) {
+		got, err := save(t, &domain.EmailValidationSettings{}, &domain.EmailValidationSettings{MailLanePerMinute: 2, MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{
+			Hotmail: true, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: domain.EmailValidationUnconfirmedAddUnchecked}})
+		require.NoError(t, err)
+		assert.Equal(t, 2, got.MailLanePerMinute)
+		assert.Equal(t, domain.EmailValidationLaneRests{FirstHours: 2, LongestHours: 6, SecondTryHours: 3}, got.MailRestsOf())
+		assert.Equal(t, 4, got.MailRefusalsInARowOf())
+		assert.Equal(t, 10, got.MailControlEveryOf())
+		assert.Equal(t, domain.EmailValidationUnconfirmedAddUnchecked, got.MailUnconfirmedOf())
+	})
+	t.Run("a save that leaves them out keeps the stored ones, whole object or numbers only", func(t *testing.T) {
+		stored := func() *domain.EmailValidationSettings {
+			return &domain.EmailValidationSettings{MailLanePerMinute: 3, MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{
+				Hotmail: true, ChecksPerMinute: 2, FirstRestHours: 2, LongestRestHours: 6, SecondTryHours: 3, RefusalsInARow: 4, ControlEvery: 10, Unconfirmed: domain.EmailValidationUnconfirmedAddUnchecked}}
+		}
+		got, err := save(t, stored(), &domain.EmailValidationSettings{DailyCap: 10})
+		require.NoError(t, err)
+		assert.Equal(t, 3, got.MailLanePerMinute)
+		assert.Equal(t, *stored().MicrosoftMailServer, *got.MicrosoftMailServer)
+		got, err = save(t, stored(), &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, Others: false, ChecksPerMinute: 2}})
+		require.NoError(t, err)
+		assert.Equal(t, 3, got.MailLanePerMinute)
+		assert.Equal(t, *stored().MicrosoftMailServer, *got.MicrosoftMailServer, "a console that does not know the numbers does not reset them")
+	})
+}
