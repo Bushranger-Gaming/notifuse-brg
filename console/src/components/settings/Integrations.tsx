@@ -78,12 +78,15 @@ import { EmailIntegrationDrawerSections } from './EmailIntegrationDrawerSections
 import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderNotes'
 import {
   MAIL_SERVICES,
+  mailServiceAtOpening,
+  mailServiceChanged,
   mailServiceHasTracking,
   mailServiceNotes,
+  mailServiceToSave,
   platformToSave,
   trackingToSave
 } from './mailService'
-import type { MailServiceNote } from './mailService'
+import type { MailServiceAtOpening, MailServiceNote } from './mailService'
 import { API_ERROR_FALLBACK_MESSAGE, ApiError } from '../../services/api/errors'
 import {
   buildThrottle,
@@ -160,9 +163,14 @@ const PACE_FIELDS: FieldName[] = [
 // `hadThrottle`: the integration being edited already carries a throttle block. Destination
 // slowdowns are never built here: they are server-owned, the update keeps the stored ones, and
 // sending them from a form would only risk overwriting a slowdown set while the drawer was open.
+//
+// `mailServiceAtOpening`: what the integration had when its form was opened. Given, an SMTP provider
+// names the mail service and the tracking only as far as the person changed them; left out (a new
+// integration, or a test, which sends the whole provider and saves nothing) it names both.
 const constructProviderFromForm = (
   formValues: EmailProviderFormValues,
-  hadThrottle = false
+  hadThrottle = false,
+  mailServiceAtOpening?: MailServiceAtOpening
 ): EmailProvider => {
   const provider: EmailProvider = {
     kind: formValues.kind,
@@ -192,11 +200,17 @@ const constructProviderFromForm = (
     provider.sendgrid = formValues.sendgrid
   }
 
-  // Every SMTP save names both, "" included: for the server a missing field means "keep what is
-  // stored", and only "" clears it. The other kinds name neither, so what is stored stays.
+  // For the server a missing field means "keep what is stored", and only "" clears it, so what the
+  // person did not change is left out. The other kinds name neither, so what is stored stays.
   if (formValues.kind === 'smtp') {
-    provider.platform = platformToSave(formValues.platform)
-    provider.provider_tracking = trackingToSave(formValues.platform, formValues.provider_tracking)
+    Object.assign(
+      provider,
+      mailServiceToSave({
+        atOpening: mailServiceAtOpening,
+        platform: formValues.platform,
+        tracking: formValues.provider_tracking
+      })
+    )
   }
 
   return provider
@@ -226,6 +240,18 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
   const rateLimitPerMinute = Form.useWatch('rate_limit_per_minute', emailProviderForm)
   const [selectedProviderType, setSelectedProviderType] = useState<EmailProviderKind | null>(null)
   const [editingIntegrationId, setEditingIntegrationId] = useState<string | null>(null)
+  // The mail service and tracking the integration had when its form was opened. A save is compared
+  // with these, never with the workspace as it is by then.
+  const [openedMailService, setOpenedMailService] = useState<{
+    integrationId: string
+    value: MailServiceAtOpening
+  } | null>(null)
+  const mailServiceAtOpeningOfForm =
+    editingIntegrationId && openedMailService?.integrationId === editingIntegrationId
+      ? openedMailService.value
+      : undefined
+  // True while a save of the form runs, or its question is open: the form takes no other Save then.
+  const saveRunning = React.useRef(false)
   const [senders, setSenders] = useState<Sender[]>([])
   const [senderFormVisible, setSenderFormVisible] = useState(false)
   const [editingSenderIndex, setEditingSenderIndex] = useState<number | null>(null)
@@ -375,6 +401,10 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
 
     sendingRulesPrefill.current++
     setEditingIntegrationId(integration.id)
+    setOpenedMailService({
+      integrationId: integration.id,
+      value: mailServiceAtOpening(integration.email_provider)
+    })
     setSelectedProviderType(integration.email_provider.kind)
 
     // Set senders
@@ -916,7 +946,8 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         Boolean(
           editingIntegrationId &&
             getIntegrationById(editingIntegrationId)?.email_provider?.throttle
-        )
+        ),
+        mailServiceAtOpeningOfForm
       )
       const name = values.name || provider.kind
       const type: IntegrationType = 'email'
@@ -995,7 +1026,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       case 'unione_told_not_to_track':
         return t`UniOne is told with every email not to track links and opens, once its support has allowed that for our account.`
       case 'from_unione':
-        return t`Emails sent from now on, the ones already waiting included, no longer carry our message id in a header, so UniOne's results can't be matched to the exact email any more.`
+        return t`UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting.`
       case 'to_maileroo':
         return t`Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form.`
       case 'maileroo_told_not_to_track':
@@ -1010,17 +1041,20 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
   }
 
   // The question for a switched-on integration that gets another mail service. The button waits
-  // for the save, so a second click cannot send a second request.
+  // for the save, so a second click cannot send a second request, and nothing else closes the
+  // question while the request runs: a closed question would show a form that is being saved.
   const askToChangeMailService = (
     values: EmailProviderFormValues & { name?: string },
+    atOpening: MailServiceAtOpening,
     integration: Integration,
     notes: MailServiceNote[]
   ) => {
     const integrationName = values.name || integration.name
-    const from = mailServiceName(integration.email_provider?.platform)
+    // From what the form was opened with, as the notes are.
+    const from = mailServiceName(atOpening.platform)
     const to = mailServiceName(values.platform)
     let cancelled = false
-    modal.confirm({
+    const question = modal.confirm({
       title: t`Change the mail service?`,
       content: (
         <div className="flex flex-col gap-2">
@@ -1040,9 +1074,22 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       closable: true,
       // The form is where the operator was. The focus goes there once the question is gone: given
       // while it closes, it is lost to the page (a browser shows it, jsdom does not).
-      onOk: () => persistEmailProvider(values),
+      onOk: async () => {
+        question.update({
+          cancelButtonProps: { disabled: true },
+          closable: { disabled: true },
+          keyboard: false,
+          maskClosable: false
+        })
+        try {
+          await persistEmailProvider(values)
+        } finally {
+          saveRunning.current = false
+        }
+      },
       onCancel: () => {
         cancelled = true
+        saveRunning.current = false
       },
       afterClose: () => {
         if (cancelled) emailProviderForm.focusField('platform')
@@ -1052,6 +1099,8 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
 
   const saveEmailProvider = async (values: EmailProviderFormValues & { name?: string }) => {
     if (!workspace) return
+    // A save is running, or its question is open: the form takes no other one.
+    if (saveRunning.current) return
 
     // Make sure we have at least one sender
     if (!values.senders || values.senders.length === 0) {
@@ -1062,22 +1111,35 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
     // Another mail service changes what an integration that is sending right now does with its
     // emails, the waiting ones too, so it is asked once. A new integration, one that is switched
     // off, and a change of anything else are not.
+    // "Another" is than the one the form was opened with: what somebody else set meanwhile is not
+    // what the person looked at.
     const integration = editingIntegrationId ? getIntegrationById(editingIntegrationId) : undefined
-    if (integration?.email_provider && integration.enabled !== false && values.kind === 'smtp') {
+    const atOpening = mailServiceAtOpeningOfForm
+    if (
+      atOpening &&
+      integration?.email_provider &&
+      integration.enabled !== false &&
+      values.kind === 'smtp' &&
+      mailServiceChanged(atOpening, values.platform)
+    ) {
       const to = platformToSave(values.platform)
-      if (to !== platformToSave(integration.email_provider.platform)) {
-        const notes = mailServiceNotes({
-          from: integration.email_provider.platform,
-          to,
-          storedTracking: integration.email_provider.provider_tracking,
-          newTracking: trackingToSave(to, values.provider_tracking)
-        })
-        askToChangeMailService(values, integration, notes)
-        return
-      }
+      const notes = mailServiceNotes({
+        from: atOpening.platform,
+        to,
+        storedTracking: atOpening.tracking,
+        newTracking: trackingToSave(to, values.provider_tracking)
+      })
+      saveRunning.current = true
+      askToChangeMailService(values, atOpening, integration, notes)
+      return
     }
 
-    await persistEmailProvider(values)
+    saveRunning.current = true
+    try {
+      await persistEmailProvider(values)
+    } finally {
+      saveRunning.current = false
+    }
   }
 
   // Delete an integration
@@ -1727,9 +1789,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
 
   // Render provider-specific form fields
   const renderEmailProviderForm = (providerType: EmailProviderKind) => {
-    const storedPlatform = editingIntegrationId
-      ? getIntegrationById(editingIntegrationId)?.email_provider?.platform
-      : undefined
+    const storedPlatform = mailServiceAtOpeningOfForm?.platform
     return (
       <>
         <Form.Item name="name" label={t`Integration Name`} rules={[{ required: true }]}>

@@ -22824,8 +22824,8 @@ msgid "Emails sent from now on, the ones already waiting included, carry our mes
 msgstr "今後送信されるメール(すでに待機中のメールを含む)には、ヘッダーに当社のメッセージIDが付くため、UniOneの結果を正確なメールと照合できます。"
 
 #: src/components/settings/Integrations.tsx
-msgid "Emails sent from now on, the ones already waiting included, no longer carry our message id in a header, so UniOne's results can't be matched to the exact email any more."
-msgstr "今後送信されるメール(すでに待機中のメールを含む)には、ヘッダーに当社のメッセージIDが付かなくなるため、UniOneの結果を正確なメールと照合できなくなります。"
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOneに当社のメッセージIDが渡されなくなるため、その結果を正確なメールと照合できなくなります。これは、すでに待機中のメールにも当てはまります。"
 
 #: src/components/settings/Integrations.tsx
 msgid "Links and opens tracked by the mail service"

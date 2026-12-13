@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App, message } from 'antd'
 import { i18n } from '@lingui/core'
@@ -120,7 +120,10 @@ const renderIntegrations = (integrations: Integration[], isOwner = true) => {
   const onSave = vi.fn(async (workspace: Workspace) => rerender(tree(workspace)))
   const utils = render(tree(makeWorkspace(integrations)))
   rerender = utils.rerender
-  return { ...utils, onSave }
+  // Somebody else changes the workspace while the form is open.
+  const changeWorkspace = (changed: Integration[]) =>
+    act(() => rerender(tree(makeWorkspace(changed))))
+  return { ...utils, onSave, changeWorkspace }
 }
 
 type User = ReturnType<typeof userEvent.setup>
@@ -179,6 +182,22 @@ const question = async (): Promise<HTMLElement> => {
   const [title] = await screen.findAllByText(QUESTION)
   return title.closest('.ant-modal-confirm') as HTMLElement
 }
+// An update that answers when the test says so.
+const holdUpdate = () => {
+  const held: { finish: (value: { status: string }) => void; fail: (error: Error) => void } = {
+    finish: () => {},
+    fail: () => {}
+  }
+  vi.mocked(workspaceService.updateIntegration).mockReturnValue(
+    new Promise<{ status: string }>((resolve, reject) => {
+      held.finish = resolve
+      held.fail = reject
+    }) as unknown as ReturnType<typeof workspaceService.updateIntegration>
+  )
+  return held
+}
+
+const dialogs = () => Array.from(document.querySelectorAll('.ant-modal-confirm'))
 const questionGone = () => waitFor(() => expect(screen.queryAllByText(QUESTION)).toHaveLength(0))
 
 // The component reports through antd's static `message`, which renders outside this tree.
@@ -269,9 +288,11 @@ describe('Mail service: the two fields', () => {
     expect(queryFormItem(TRACKING)).toBeNull()
     await save(user)
 
+    // Nothing about the mail service changed, so the request names neither field and the server
+    // keeps the word it does not know.
     const provider = await updatedProvider()
-    expect(provider.platform).toBe('sendpulse')
-    expect(provider.provider_tracking).toBe('')
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).not.toHaveProperty('provider_tracking')
     // Nothing changed, so nothing is asked.
     expect(screen.queryAllByText(QUESTION)).toHaveLength(0)
   })
@@ -308,7 +329,7 @@ describe('Mail service: the two fields', () => {
 })
 
 describe('Mail service: what is saved', () => {
-  it('sends both fields with the exact values of the form', async () => {
+  it('sends the tracking alone when only the tracking changed', async () => {
     const { user } = await openEdit(
       [smtpIntegration('int_a', 'Relay', { platform: 'unione' }, { enabled: false })],
       'Relay'
@@ -326,20 +347,49 @@ describe('Mail service: what is saved', () => {
         smtp: { host: 'smtp.example.com', port: 587, use_tls: true, auth_type: 'basic' },
         senders: [SENDER],
         rate_limit_per_minute: 25,
-        platform: 'unione',
         provider_tracking: 'off'
       }
     })
+    expect(vi.mocked(workspaceService.updateIntegration).mock.calls[0][0].provider).not.toHaveProperty(
+      'platform'
+    )
   })
 
-  it('sends "" for both when there is no mail service, so the server clears them', async () => {
+  it('sends neither field when the mail service and the tracking are as they were', async () => {
+    const { user } = await openEdit(
+      [smtpIntegration('int_a', 'Relay', { platform: 'unione', provider_tracking: 'off' })],
+      'Relay'
+    )
+
+    await user.type(within(formItem('SMTP Host')).getByRole('textbox'), '.eu')
+    await save(user)
+
+    const provider = await updatedProvider()
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).not.toHaveProperty('provider_tracking')
+  })
+
+  it('sends neither field for a form opened with no mail service, a missing tracking included', async () => {
     const { user } = await openEdit([smtpIntegration('int_a', 'Relay')], 'Relay')
 
     await save(user)
 
     const provider = await updatedProvider()
-    expect(provider).toHaveProperty('platform', '')
-    expect(provider).toHaveProperty('provider_tracking', '')
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).not.toHaveProperty('provider_tracking')
+  })
+
+  it('sends neither field when "" is stored for the tracking and nothing changed', async () => {
+    const { user } = await openEdit(
+      [smtpIntegration('int_a', 'Relay', { platform: 'maileroo', provider_tracking: '' })],
+      'Relay'
+    )
+
+    await save(user)
+
+    const provider = await updatedProvider()
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).not.toHaveProperty('provider_tracking')
   })
 
   it('sends neither field for another kind of provider', async () => {
@@ -350,6 +400,112 @@ describe('Mail service: what is saved', () => {
     const provider = await updatedProvider()
     expect(provider).not.toHaveProperty('platform')
     expect(provider).not.toHaveProperty('provider_tracking')
+  })
+
+  it('sends nothing of the mail service when a form opened with None is saved after somebody set UniOne', async () => {
+    const { user, changeWorkspace } = await openEdit([smtpIntegration('int_a', 'Relay')], 'Relay')
+
+    // Meanwhile somebody else sets UniOne with the tracking off.
+    changeWorkspace([
+      smtpIntegration('int_a', 'Relay', { platform: 'unione', provider_tracking: 'off' })
+    ])
+    const name = within(formItem('Integration Name')).getByRole('textbox')
+    await user.clear(name)
+    await user.type(name, 'Renamed')
+    await save(user)
+
+    const provider = await updatedProvider()
+    expect(vi.mocked(workspaceService.updateIntegration).mock.calls[0][0].name).toBe('Renamed')
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).not.toHaveProperty('provider_tracking')
+    // The form did not change the mail service, so nothing is asked about it.
+    expect(dialogs()).toHaveLength(0)
+  })
+
+  it('asks from the mail service the form was opened with, not the one it is by then', async () => {
+    const { user, changeWorkspace } = await openEdit([smtpIntegration('int_a', 'Relay')], 'Relay')
+
+    changeWorkspace([smtpIntegration('int_a', 'Relay', { platform: 'unione' })])
+    await choose(user, MAIL_SERVICE, 'UniOne')
+    await save(user)
+
+    // UniOne was chosen, and None is what the form showed: it is a change for the person.
+    const dialog = within(await question())
+    expect(
+      dialog.getByText('The mail service of Relay changes from None to UniOne.')
+    ).toBeInTheDocument()
+  })
+
+  it('edits a stored word the form does not know again, with the name alone', async () => {
+    const { user } = await openEdit(
+      [smtpIntegration('int_a', 'Relay', { platform: 'sendpulse', provider_tracking: 'whatever' })],
+      'Relay'
+    )
+
+    const name = within(formItem('Integration Name')).getByRole('textbox')
+    await user.clear(name)
+    await user.type(name, 'Renamed')
+    await save(user)
+
+    const provider = await updatedProvider()
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).not.toHaveProperty('provider_tracking')
+    expect(dialogs()).toHaveLength(0)
+  })
+
+  it('sends the tracking "" alone when "As set in its account" is chosen over "Off"', async () => {
+    const { user } = await openEdit(
+      [smtpIntegration('int_a', 'Relay', { platform: 'unione', provider_tracking: 'off' })],
+      'Relay'
+    )
+
+    await choose(user, TRACKING, 'As set in its account')
+    await save(user)
+
+    const provider = await updatedProvider()
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).toHaveProperty('provider_tracking', '')
+  })
+
+  it.each([
+    ['None', 'UniOne', 'platform', ''],
+    ['UniOne', 'Postal', 'platform', 'unione']
+  ])(
+    'sends nothing when %s is changed to %s and back',
+    async (first, other, _field, stored) => {
+      const { user } = await openEdit(
+        [smtpIntegration('int_a', 'Relay', stored ? { platform: stored } : {})],
+        'Relay'
+      )
+
+      await choose(user, MAIL_SERVICE, other)
+      await choose(user, MAIL_SERVICE, first)
+      await save(user)
+
+      const provider = await updatedProvider()
+      expect(provider).not.toHaveProperty('platform')
+      expect(provider).not.toHaveProperty('provider_tracking')
+      expect(dialogs()).toHaveLength(0)
+    }
+  )
+
+  it('counts UniOne with "Off", then Maileroo, then UniOne again as a change of the tracking', async () => {
+    const { user } = await openEdit(
+      [smtpIntegration('int_a', 'Relay', { platform: 'unione', provider_tracking: 'off' })],
+      'Relay'
+    )
+
+    await choose(user, MAIL_SERVICE, 'Maileroo')
+    await choose(user, MAIL_SERVICE, 'UniOne')
+    // The tracking started over on the way.
+    expect(shown(TRACKING)).toBe('As set in its account')
+    await save(user)
+
+    const provider = await updatedProvider()
+    expect(provider).not.toHaveProperty('platform')
+    expect(provider).toHaveProperty('provider_tracking', '')
+    // The mail service is the one it was, so nothing is asked.
+    expect(dialogs()).toHaveLength(0)
   })
 
   it.each([
@@ -418,6 +574,27 @@ describe('Mail service: what is saved', () => {
     expect(screen.queryAllByText(QUESTION)).toHaveLength(0)
   })
 
+  it('sends both fields as "" for a new integration that has no mail service', async () => {
+    const user = userEvent.setup()
+    renderIntegrations([])
+    await user.click((await screen.findAllByText('SMTP'))[0])
+    await screen.findByText('Throttle settings')
+    await user.type(screen.getByLabelText('SMTP Host'), 'smtp.example.com')
+    await user.type(screen.getByLabelText('SMTP Port'), '587')
+    await user.click(screen.getByRole('button', { name: 'Add Sender' }))
+    await user.type(await screen.findByPlaceholderText('sender@example.com'), 'hello@example.com')
+    await user.type(screen.getByPlaceholderText('Sender Name'), 'Acme')
+    const modal = screen.getByPlaceholderText('Sender Name').closest('.ant-modal') as HTMLElement
+    await user.click(within(modal).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByText('hello@example.com')).toBeInTheDocument())
+    await save(user)
+
+    await waitFor(() => expect(workspaceService.createIntegration).toHaveBeenCalledTimes(1))
+    const { provider } = vi.mocked(workspaceService.createIntegration).mock.calls[0][0]
+    expect(provider).toHaveProperty('platform', '')
+    expect(provider).toHaveProperty('provider_tracking', '')
+  })
+
   it('builds the provider of "Test Integration" from the same form', async () => {
     vi.mocked(emailService.testProvider).mockResolvedValue({ success: true })
     const { user } = await openEdit([smtpIntegration('int_a', 'Relay')], 'Relay')
@@ -435,6 +612,27 @@ describe('Mail service: what is saved', () => {
     const sent = vi.mocked(emailService.testProvider).mock.calls[0][1]
     expect(sent).toMatchObject({ kind: 'smtp', platform: 'maileroo', provider_tracking: 'off' })
     expect(workspaceService.updateIntegration).not.toHaveBeenCalled()
+  })
+
+  it('sends both fields with "Test Integration" even when they are as they were', async () => {
+    vi.mocked(emailService.testProvider).mockResolvedValue({ success: true })
+    const { user } = await openEdit(
+      [smtpIntegration('int_a', 'Relay', { platform: 'unione', provider_tracking: 'off' })],
+      'Relay'
+    )
+
+    await user.click(footerButton('Test Integration'))
+    const modal = (await screen.findByText('Send Test Email', { exact: false })).closest(
+      '.ant-modal'
+    ) as HTMLElement
+    await user.type(within(modal).getByRole('textbox'), 'me@example.com')
+    await user.click(within(modal).getByRole('button', { name: /send test/i }))
+
+    await waitFor(() => expect(emailService.testProvider).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(emailService.testProvider).mock.calls[0][1]).toMatchObject({
+      platform: 'unione',
+      provider_tracking: 'off'
+    })
   })
 })
 
@@ -513,6 +711,15 @@ describe('Mail service: the question', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Change and save' })).toBeInTheDocument()
     expect(workspaceService.updateIntegration).not.toHaveBeenCalled()
+    // One dialog, counted: the title can be found twice, the dialog cannot.
+    expect(dialogs()).toHaveLength(1)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Change and save' }))
+    await questionGone()
+    // The save is done and no second question has opened.
+    await waitFor(() => expect(workspaceService.get).toHaveBeenCalled())
+    expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1)
+    expect(dialogs()).toHaveLength(0)
   })
 
   it('does not ask for an integration that is switched off', async () => {
@@ -621,6 +828,84 @@ describe('Mail service: the question', () => {
     expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1)
   })
 
+  describe('while "Change and save" runs', () => {
+    const closers: [string, (dialog: HTMLElement) => Promise<void> | void][] = [
+      [
+        'the Cancel button',
+        async (dialog) => {
+          const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+          expect(cancel).toBeDisabled()
+          await userEvent.setup().click(cancel)
+        }
+      ],
+      [
+        'the cross',
+        async (dialog) => {
+          await userEvent
+            .setup()
+            .click(within(dialog.closest('.ant-modal') as HTMLElement).getByRole('button', { name: 'Close' }))
+        }
+      ],
+      [
+        'Escape',
+        (dialog) => {
+          fireEvent.keyDown(dialog.closest('.ant-modal-wrap') as HTMLElement, {
+            key: 'Escape',
+            keyCode: 27
+          })
+        }
+      ],
+      [
+        'a click beside the question',
+        async (dialog) => {
+          await userEvent.setup().click(dialog.closest('.ant-modal-wrap') as HTMLElement)
+        }
+      ]
+    ]
+
+    it.each(closers)('%s does not close the question, and the form takes no other Save', async (_name, close) => {
+      const held = holdUpdate()
+      const { user } = await openEdit([smtpIntegration('int_a', 'Relay')], 'Relay')
+      const dialog = await changeToUniOne(user)
+      await user.click(within(dialog).getByRole('button', { name: 'Change and save' }))
+      expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1)
+
+      await close(dialog)
+      await user.click(footerButton('Save'))
+      // Give a wrongly closing question the time it takes to go.
+      await new Promise((resolve) => setTimeout(resolve, 400))
+
+      expect(screen.queryAllByText(QUESTION).length).toBeGreaterThan(0)
+      expect(dialogs()).toHaveLength(1)
+      expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1)
+      expect(shown(MAIL_SERVICE)).toBe('UniOne')
+
+      held.finish({ status: 'success' })
+      await questionGone()
+      expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1)
+    })
+
+    it('work again when the server has refused: the question closes, the form stays and takes a Save', async () => {
+      const held = holdUpdate()
+      const { user } = await openEdit([smtpIntegration('int_a', 'Relay')], 'Relay')
+      const dialog = await changeToUniOne(user)
+      await user.click(within(dialog).getByRole('button', { name: 'Change and save' }))
+
+      held.fail(new ApiError('No.', 400))
+      await waitFor(() => expect(showError).toHaveBeenCalledWith('No.'))
+      await questionGone()
+      expect(shown(MAIL_SERVICE)).toBe('UniOne')
+
+      // A new Save asks again, and its Cancel works.
+      await save(user)
+      const again = await question()
+      expect(dialogs()).toHaveLength(1)
+      await user.click(within(again).getByRole('button', { name: 'Cancel' }))
+      await questionGone()
+      expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('"Change and save" sends the form once, with the new mail service', async () => {
     const { user } = await openEdit([smtpIntegration('int_a', 'Relay')], 'Relay')
 
@@ -647,7 +932,7 @@ describe('Mail service: the question', () => {
   const UNIONE_ON =
     "Emails sent from now on, the ones already waiting included, carry our message id in a header, so UniOne's results can be matched to the exact email."
   const UNIONE_OFF =
-    "Emails sent from now on, the ones already waiting included, no longer carry our message id in a header, so UniOne's results can't be matched to the exact email any more."
+    "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
   const MAILEROO = "Nothing starts by itself. You can now switch off Maileroo's own tracking of links and opens in this form."
   const MAILEROO_TOLD = 'Maileroo is told with every email not to track links and opens.'
   const UNIONE_TOLD =

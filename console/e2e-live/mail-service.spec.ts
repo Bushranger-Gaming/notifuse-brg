@@ -15,13 +15,13 @@ interface Stored {
 }
 let token = ''
 
-const stored = async (request: APIRequestContext): Promise<Stored> => {
+const stored = async (request: APIRequestContext, name = NAME): Promise<Stored> => {
   const { workspace } = await api<{ workspace: { integrations: Stored[] } }>(
     request,
     `/api/workspaces.get?id=${WORKSPACE}`,
     token
   )
-  return workspace.integrations.find((one) => one.name === NAME)!
+  return workspace.integrations.find((one) => one.name === name)!
 }
 
 const words = async (request: APIRequestContext) => {
@@ -133,6 +133,60 @@ test("the server's own sentence is shown when it refuses", async ({ page, reques
   await expect(said.first()).not.toContainText('invalid provider configuration')
   await expect(page.getByLabel(SERVICE, { exact: true })).toBeVisible()
   expect(await words(request)).toEqual(['maileroo', ''])
+})
+
+test('a form opened before somebody else set UniOne does not undo it when only the name is saved', async ({
+  page,
+  request
+}) => {
+  const renamed = `${NAME} renamed`
+  await openForm(page)
+  // Somebody else sets UniOne with the tracking off while the form is open.
+  await put(request, 'unione', 'off')
+  try {
+    await page.getByLabel('Integration Name', { exact: true }).fill(renamed)
+    await save(page)
+    await expect.poll(async () => (await stored(request, renamed))?.name).toBe(renamed)
+    // Nothing about the mail service was changed on the page, so nothing is asked and nothing cleared.
+    await expect(question(page)).toBeHidden()
+    const { email_provider: p } = await stored(request, renamed)
+    expect([p?.platform ?? '', p?.provider_tracking ?? '']).toEqual(['unione', 'off'])
+  } finally {
+    const one = (await stored(request, renamed)) ?? (await stored(request))
+    await api(request, '/api/workspaces.updateIntegration', token, {
+      workspace_id: WORKSPACE,
+      integration_id: one.id,
+      name: NAME,
+      provider: one.email_provider
+    })
+  }
+})
+
+test('while the change is saved the question cannot be closed, and it is saved once', async ({
+  page,
+  request
+}) => {
+  let sent = 0
+  await openForm(page)
+  // The server answers late, so there is time to try everything.
+  await page.route('**/api/workspaces.updateIntegration', async (route) => {
+    sent++
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    await route.continue()
+  })
+  await choose(page, SERVICE, 'UniOne')
+  await save(page)
+  await question(page).getByRole('button', { name: 'Change and save' }).click()
+
+  await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+  await expect(question(page)).toBeVisible()
+  expect(sent).toBe(1)
+
+  await expect(question(page)).toBeHidden()
+  await expect.poll(() => words(request)).toEqual(['unione', ''])
+  expect(sent).toBe(1)
 })
 
 for (const width of [1440, 390]) {

@@ -204,5 +204,46 @@ for (const width of WIDTHS) {
         expect(outside).toEqual([])
       })
     }
+
+    test('while "Change and save" runs the question cannot be closed, then it is saved once', async ({
+      authenticatedPage: page
+    }) => {
+      const { updates } = await openIntegration(page, 'Newsletter relay')
+      // The server answers when the test says so. This route is added after the one that answers
+      // at once, so it is the one that is asked.
+      let answer: () => void = () => {}
+      const answered = new Promise<void>((resolve) => (answer = resolve))
+      let asked = 0
+      await page.route('**/api/workspaces.updateIntegration*', async (route) => {
+        asked++
+        updates.push(route.request().postDataJSON())
+        await answered
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'success' })
+        })
+      })
+
+      await choose(page, 'Mail service', 'UniOne')
+      await page.locator('.ant-drawer-footer').getByRole('button', { name: 'Save' }).click()
+      const question = page.locator('.ant-modal-confirm')
+      await question.getByRole('button', { name: 'Change and save' }).click()
+      await expect.poll(() => asked).toBe(1)
+
+      // A real browser: the button is disabled, Escape and a click beside the question do nothing.
+      await expect(question.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+      await expect(question.getByRole('button', { name: 'Close' })).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await page.mouse.click(5, 5)
+      await page.waitForTimeout(600)
+      await expect(question).toHaveCount(1)
+      expect(asked).toBe(1)
+
+      answer()
+      await expect(question).toHaveCount(0)
+      expect(asked).toBe(1)
+      expect(updates).toHaveLength(1)
+    })
   })
 }

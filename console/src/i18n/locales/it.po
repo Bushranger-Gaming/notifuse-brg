@@ -22824,8 +22824,8 @@ msgid "Emails sent from now on, the ones already waiting included, carry our mes
 msgstr "Le email inviate da ora in poi, comprese quelle già in attesa, portano il nostro ID messaggio in un'intestazione, così i risultati di UniOne possono essere abbinati all'email esatta."
 
 #: src/components/settings/Integrations.tsx
-msgid "Emails sent from now on, the ones already waiting included, no longer carry our message id in a header, so UniOne's results can't be matched to the exact email any more."
-msgstr "Le email inviate da ora in poi, comprese quelle già in attesa, non portano più il nostro ID messaggio in un'intestazione, quindi i risultati di UniOne non possono più essere abbinati all'email esatta."
+msgid "UniOne no longer gets our message id, so its results can't be matched to the exact email any more. This also counts for emails already waiting."
+msgstr "UniOne non riceve più il nostro ID messaggio, quindi i suoi risultati non possono più essere abbinati all'email esatta. Questo vale anche per le email già in attesa."
 
 #: src/components/settings/Integrations.tsx
 msgid "Links and opens tracked by the mail service"

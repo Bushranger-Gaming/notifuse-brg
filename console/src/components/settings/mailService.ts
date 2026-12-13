@@ -24,6 +24,59 @@ export const trackingToSave = (
   tracking: string | undefined
 ): string => (mailServiceHasTracking(platform) ? (tracking ?? '') : '')
 
+// The mail service and the tracking an integration had when its form was opened. The form is
+// compared with these, not with the workspace as it is at the save: somebody else may have changed
+// the integration meanwhile, and that must not be undone by a save that never touched it.
+export interface MailServiceAtOpening {
+  // "" for no mail service.
+  platform: string
+  // "" for as set in the account. Stored missing and "" are the same.
+  tracking: string
+}
+
+export const mailServiceAtOpening = (stored: {
+  platform?: string
+  provider_tracking?: string
+}): MailServiceAtOpening => ({
+  platform: platformToSave(stored.platform),
+  tracking: stored.provider_tracking ?? ''
+})
+
+export const mailServiceChanged = (
+  atOpening: MailServiceAtOpening,
+  platform: string | undefined
+): boolean => platformToSave(platform) !== atOpening.platform
+
+// What a save of an SMTP form sends of the two fields. The server keeps a field a save leaves out
+// and clears one that is "", so only what the person changed goes, and a new integration (nothing
+// at opening) sends both.
+//  - the mail service changed: both, as the tracking belongs to it;
+//  - only the tracking changed: the tracking alone, the server checks "off" against the stored
+//    mail service;
+//  - neither: nothing, so a word stored by somebody else, or a change made while the form was
+//    open, is not cleared by a save of the name.
+// The tracking is compared as it would be sent. Choosing another mail service starts the tracking
+// over (""), so UniOne with "off", then Maileroo, then UniOne again is a changed tracking.
+export const mailServiceToSave = ({
+  atOpening,
+  platform,
+  tracking
+}: {
+  atOpening: MailServiceAtOpening | undefined
+  platform: string | undefined
+  tracking: string | undefined
+}): { platform?: string; provider_tracking?: string } => {
+  const toSend = {
+    platform: platformToSave(platform),
+    provider_tracking: trackingToSave(platform, tracking)
+  }
+  if (!atOpening || mailServiceChanged(atOpening, platform)) return toSend
+  if (toSend.provider_tracking !== trackingToSave(atOpening.platform, atOpening.tracking)) {
+    return { provider_tracking: toSend.provider_tracking }
+  }
+  return {}
+}
+
 // The sentences the question may carry, one per thing that happens. The component owns the words.
 export type MailServiceNote =
   | 'to_unione'
