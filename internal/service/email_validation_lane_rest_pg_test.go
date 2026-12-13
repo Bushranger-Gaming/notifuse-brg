@@ -25,14 +25,6 @@ func msSilent(from, n int) []string {
 	return out
 }
 
-func msFine(from, n int) []string {
-	out := make([]string, n)
-	for i := range out {
-		out[i] = fmt.Sprintf("msbrowser%d@hotmail.com", from+i)
-	}
-	return out
-}
-
 func (b *evBed) laneGate() domain.EmailValidationGate {
 	b.t.Helper()
 	gate, err := b.repo.GateState(b.ctx, evWS, b.clock.Now().Format("2006-01-02"))

@@ -233,6 +233,23 @@ describe('people approved but not added yet, on a running import', () => {
 })
 
 describe('the same on a running import', () => {
+  it('tells who is ready and joins with the others apart from who was added without a check', async () => {
+    const running = poll()
+    running.job = { ...running.job, ready_unchecked: 312, counts: counts({ total: 1000, staged: 540, passed_safe: 100, not_checked: 360, approved: 312, inserted: 148 }) }
+    renderPage(running, [feedRow({ id: 44, email: 'qa+yahoo1@example.test', state: 'approved', outcome: 'added, not checked', result: 'not_checked', reason_code: 'not_checked', stage: 'rules' })])
+    expect(await screen.findByTestId('ready-unchecked-note')).toHaveTextContent(
+      'Ready, joins with the others: 312 people without a check. They join at the pace of the checked people'
+    )
+    expect(screen.getByTestId('not-checked-note')).toHaveTextContent('48 people were added without a check.')
+    expect(screen.getByTestId('stat-not-checked')).toHaveTextContent('312 ready, not added yet')
+    expect(screen.getByTestId('stat-passed')).not.toHaveTextContent('not added yet')
+    expect(await screen.findByTestId('feed-table')).toHaveTextContent('Ready, joins with the others')
+    await userEvent.setup().click(screen.getByTestId('cancel-import'))
+    const question = await screen.findByTestId('cancel-confirm')
+    expect(question).toHaveTextContent('People without a check who were ready to join (312) are not added.')
+    expect(question).not.toHaveTextContent('are added too')
+  })
+
   it('shows each as its own number with its sentence while the import runs, and leaves passed alone', async () => {
     renderPage(poll({ counts: { ...runningJob().counts, already_in_crm: 7, suppressed: 3 } }))
 

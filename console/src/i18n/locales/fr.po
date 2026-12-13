@@ -22261,3 +22261,24 @@ msgstr "Microsoft est aussi en pause dans les paramètres : les vérifications n
 #: src/components/import_validation/job/MicrosoftStop.tsx
 msgid "The Microsoft checks went on by themselves on {when} ({timezone})."
 msgstr "Les vérifications Microsoft ont repris d'elles-mêmes le {when} ({timezone})."
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "{readyText} ready, not added yet"
+msgstr "{readyText} prêtes, pas encore ajoutées"
+
+#. placeholder {0}: figures.ready
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Ready, joins with the others: {0, plural, one {# person without a check.} other {# people without a check.}} They join at the pace of the checked people, so the list never gets a lot of them at once."
+msgstr "Prêtes, rejoignent avec les autres : {0, plural, one {# personne sans vérification.} other {# personnes sans vérification.}} Elles rejoignent au rythme des personnes vérifiées, pour que la liste n'en reçoive jamais beaucoup d'un coup."
+
+#: src/components/import_validation/job/CancelConfirm.tsx
+msgid "People without a check who were ready to join ({readyText}) are not added."
+msgstr "Les personnes sans vérification qui étaient prêtes ({readyText}) ne sont pas ajoutées."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Ready, joins with the others"
+msgstr "Prête, rejoint avec les autres"
+
+#: src/components/import_validation/BeforeYouStart.tsx
+msgid "They join mixed in with the checked people. If nobody in the file can be checked, they all join at once."
+msgstr "Elles rejoignent mélangées aux personnes vérifiées. Si personne dans le fichier ne peut être vérifié, elles rejoignent toutes d'un coup."

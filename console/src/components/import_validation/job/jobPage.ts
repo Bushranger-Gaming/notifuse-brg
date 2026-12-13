@@ -39,8 +39,10 @@ export interface JobFigures {
   retrying: number
   /** What is in the list so far: passed, skipped and not checked, once inserted. */
   added: number
-  /** Decided to pass, not inserted yet: counted as checked and passed, not as added. A finished import has none. */
+  /** Passed a check, not inserted yet: counted as checked and passed, not as added. A finished import has none. */
   approved: number
+  /** Without a check and ready: they join mixed in with the checked people. Not added yet. */
+  ready: number
   /** Waiting for a check or its retry: what the server still has to decide. */
   undecided: number
   /** Left undecided by a cancelled job. */
@@ -49,8 +51,9 @@ export interface JobFigures {
   unknownAfterRetry: number
 }
 
-export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>): JobFigures {
+export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects' | 'ready_unchecked'>): JobFigures {
   const { counts } = job
+  const ready = Math.max(0, job.ready_unchecked ?? 0)
   const totals = jobTotals(counts)
   const retrying = Math.max(0, counts.unknown_retrying ?? 0)
   return {
@@ -68,7 +71,8 @@ export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>):
     rejected: totals.rejected,
     retrying,
     added: totals.added,
-    approved: Math.max(0, counts.approved ?? 0),
+    approved: Math.max(0, (counts.approved ?? 0) - ready),
+    ready,
     undecided: Math.max(0, counts.staged ?? 0) + retrying,
     cancelled: counts.cancelled ?? 0,
     unknownAfterRetry: job.rejects?.unknown ?? 0

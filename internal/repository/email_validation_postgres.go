@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -581,6 +582,11 @@ func (r *emailValidationRepository) GetJob(ctx context.Context, workspaceID, job
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the job: %w", err)
 	}
+	if job.Approved > 0 && job.NotChecked > 0 {
+		if err := db.QueryRowContext(ctx, readyUncheckedSQL, jobID).Scan(&job.ReadyUnchecked); err != nil {
+			return nil, fmt.Errorf("failed to count who is ready to join: %w", err)
+		}
+	}
 	return job, nil
 }
 
@@ -882,11 +888,26 @@ func (r *emailValidationRepository) CancelJob(ctx context.Context, workspaceID, 
 	if err != nil {
 		return fmt.Errorf("failed to cancel the rows: %w", err)
 	}
+	// The people without a check who were ready and had not joined yet don't join either: adding them is
+	// what the cancel stops. They had been counted as not checked on the day they were decided. What a
+	// check had passed still goes in.
+	if _, err := tx.ExecContext(ctx, `
+		WITH locked AS (
+			SELECT id, checked_at FROM email_validation_rows WHERE job_id = $1 AND state = 'approved' AND result = 'not_checked' FOR UPDATE SKIP LOCKED
+		), moved AS (
+			UPDATE email_validation_rows r SET state = 'cancelled', result = NULL, reason_code = NULL, reason = NULL, contact = NULL
+			FROM locked WHERE r.id = locked.id RETURNING locked.checked_at
+		)
+		UPDATE email_validation_daily d SET n = d.n - m.n
+		FROM (SELECT (checked_at AT TIME ZONE 'UTC')::date AS day, COUNT(*) AS n FROM moved GROUP BY 1) m, email_validation_jobs j
+		WHERE j.id = $1 AND d.day = m.day AND d.kind = j.kind AND d.outcome = 'not_checked' AND d.code = ''`, jobID); err != nil {
+		return fmt.Errorf("failed to cancel the people who were ready to join: %w", err)
+	}
 	// The counters of the cancelled rows: recomputed from the rows' states, which is exact
 	// whatever mix of staged, waiting and retry was cancelled.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_jobs j SET
-			n_staged = c.staged, n_waiting = c.waiting, n_retry = c.retry, n_cancelled = c.cancelled,
+			n_staged = c.staged, n_waiting = c.waiting, n_retry = c.retry, n_cancelled = c.cancelled, n_approved = c.approved, n_not_checked = c.not_checked,
 			pending_groups = (SELECT COALESCE(jsonb_object_agg(provider_group, n), '{}'::jsonb)
 			                  FROM (SELECT provider_group, COUNT(*) AS n FROM email_validation_rows
 			                        WHERE job_id = $1 AND state IN ('staged', 'waiting', 'retry') GROUP BY 1) g),
@@ -894,7 +915,9 @@ func (r *emailValidationRepository) CancelJob(ctx context.Context, workspaceID, 
 		FROM (SELECT COUNT(*) FILTER (WHERE state = 'staged') AS staged,
 		             COUNT(*) FILTER (WHERE state = 'waiting') AS waiting,
 		             COUNT(*) FILTER (WHERE state = 'retry') AS retry,
-		             COUNT(*) FILTER (WHERE state = 'cancelled') AS cancelled
+		             COUNT(*) FILTER (WHERE state = 'cancelled') AS cancelled,
+		             COUNT(*) FILTER (WHERE state = 'approved') AS approved,
+		             COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'not_checked') AS not_checked
 		      FROM email_validation_rows WHERE job_id = $1) c
 		WHERE j.id = $1`, jobID, at); err != nil {
 		return fmt.Errorf("failed to cancel the job: %w", err)
@@ -1421,7 +1444,7 @@ func (r *emailValidationRepository) processUndecided(ctx context.Context, worksp
 	return len(claimed), nil
 }
 
-func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, dayOf func(time.Time) string, insert func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
+func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspaceID string, limit int, mix domain.EmailValidationMix, at time.Time, day string, dayOf func(time.Time) string, insert func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -1439,25 +1462,23 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	}
 	var claimed []domain.EmailValidationClaimedRow
 	for _, jobID := range jobIDs {
-		rows, err := tx.QueryContext(ctx, `
-			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE r.job_id = $1 AND r.state = 'approved' ORDER BY r.row_number, r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit)
-		if err != nil {
-			return 0, fmt.Errorf("failed to claim approved rows: %w", err)
-		}
-		for rows.Next() {
-			c, err := scanClaimed(rows)
-			if err != nil {
-				_ = rows.Close()
-				return 0, err
-			}
-			claimed = append(claimed, c)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
+		// The people a check passed first, then as many without one as may join now.
+		if claimed, err = claimApproved(ctx, tx, jobID, `r.result IS DISTINCT FROM 'not_checked'`, limit); err != nil {
 			return 0, err
 		}
-		_ = rows.Close()
+		if room := limit - len(claimed); room > 0 {
+			allowed, err := uncheckedAllowed(ctx, tx, jobID, mix)
+			if err != nil {
+				return 0, err
+			}
+			if allowed > 0 {
+				unchecked, err := claimApproved(ctx, tx, jobID, `r.result = 'not_checked'`, min(allowed, room))
+				if err != nil {
+					return 0, err
+				}
+				claimed = append(claimed, unchecked...)
+			}
+		}
 		if len(claimed) > 0 {
 			break // one job at a time: its rows share the lists they are subscribed to
 		}
@@ -1502,6 +1523,74 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 		return 0, dbCause(err)
 	}
 	return len(claimed), nil
+}
+
+// claimApproved claims approved rows of a job in file order.
+func claimApproved(ctx context.Context, tx *sql.Tx, jobID, which string, limit int) ([]domain.EmailValidationClaimedRow, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+		WHERE r.job_id = $1 AND r.state = 'approved' AND `+which+` ORDER BY r.row_number, r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to claim approved rows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var claimed []domain.EmailValidationClaimedRow
+	for rows.Next() {
+		c, err := scanClaimed(rows)
+		if err != nil {
+			return nil, err
+		}
+		claimed = append(claimed, c)
+	}
+	return claimed, rows.Err()
+}
+
+// readyUncheckedSQL counts the people of a job ($1) who wait to join without a check. It reads the
+// approved rows' own small index.
+const readyUncheckedSQL = `SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'approved' AND result = 'not_checked'`
+
+// probeRejectCodes are the reject reasons a mailbox check ends in.
+var probeRejectCodes = []string{domain.EmailValidationReasonInvalid, domain.EmailValidationReasonFullMailbox, domain.EmailValidationReasonUnknown,
+	domain.EmailValidationReasonNoAnswer, domain.EmailValidationReasonInDoubt}
+
+// uncheckedAllowed is how many people without a check may join the job's lists now (see
+// EmailValidationMix). Everything is read from the stored counters, so a restart or a pause changes
+// nothing. The advisory lock lets one worker at a time take them: two would both count the same room. A
+// paused job takes none; a cancelled one has none left but those a worker held at the time.
+func uncheckedAllowed(ctx context.Context, tx *sql.Tx, jobID string, mix domain.EmailValidationMix) (int, error) {
+	var ready int
+	if err := tx.QueryRowContext(ctx, readyUncheckedSQL, jobID).Scan(&ready); err != nil || ready == 0 {
+		return 0, err
+	}
+	var locked bool
+	if err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('email_validation_mix:' || $1, 0))`, jobID).Scan(&locked); err != nil || !locked {
+		return 0, err
+	}
+	job, err := scanEmailValidationJob(tx.QueryRowContext(ctx, `SELECT `+emailValidationJobColumns+` FROM email_validation_jobs WHERE id = $1`, jobID))
+	if err != nil {
+		return 0, err
+	}
+	if job.State == domain.EmailValidationJobPaused {
+		return 0, nil
+	}
+	// Counted again now that the lock is held: another worker may have taken some meanwhile.
+	if err := tx.QueryRowContext(ctx, readyUncheckedSQL, jobID).Scan(&ready); err != nil {
+		return 0, err
+	}
+	counts := domain.EmailValidationMixCounts{Decided: job.PassedSafe + job.PassedRisky, Unchecked: job.NotChecked, Ready: ready}
+	for _, code := range probeRejectCodes {
+		counts.Decided += job.RejectReasons[code]
+	}
+	for group, n := range job.PendingGroups {
+		switch {
+		case n <= 0 || slices.Contains(mix.Off, group):
+		case slices.Contains(mix.Still, group):
+			counts.Still += n
+		default:
+			counts.Pending += n
+		}
+	}
+	return counts.Allowed(), nil
 }
 
 // rowFault reports a database refusal that is about the values of ONE row: a data exception

@@ -309,6 +309,8 @@ type EmailValidationJob struct {
 	KeptStricter int
 	// CheckedRecently is how many people were decided by a mailbox check already on record.
 	CheckedRecently int
+	// ReadyUnchecked is how many people without a check wait to join with the others (read for one job).
+	ReadyUnchecked int
 	// PendingGroups is the job's undecided addresses (staged, waiting, retry) per provider group.
 	PendingGroups map[string]int
 	// ExistingContacts is what an upload does with an address that is already a contact: "skip"
@@ -453,8 +455,12 @@ type EmailValidationJobView struct {
 	// CheckedRecently is how many people already in the CRM were not asked again, because their
 	// mailbox was checked less than 30 days ago: they passed or were rejected with that answer, and
 	// are counted there too.
-	CheckedRecently int                 `json:"checked_recently"`
-	ETA             *EmailValidationETA `json:"eta,omitempty"`
+	CheckedRecently int `json:"checked_recently"`
+	// ReadyUnchecked is how many people without a mailbox check are ready and join the lists with the
+	// checked ones. They are in counts.approved and counts.not_checked, not yet in counts.inserted. Only
+	// emailValidation.job says it.
+	ReadyUnchecked int                 `json:"ready_unchecked,omitempty"`
+	ETA            *EmailValidationETA `json:"eta,omitempty"`
 }
 
 // EmailValidationValidatorSummary is the part of the validator's status a job poll carries.
@@ -1013,6 +1019,45 @@ type EmailValidationDecision struct {
 	Day string
 }
 
+// EmailValidationMix says how an upload's people without a mailbox check join its lists mixed in with
+// the checked ones (Adrian, 12 Dec 2026): never a larger share of them than of the people who need a
+// check. They stay approved, ready to join, until their turn.
+type EmailValidationMix struct {
+	// Off are the provider groups whose checks are off: their people are not going to be checked.
+	Off []string
+	// Still are the groups whose checks stand still (paused in the settings, or the stopped Microsoft
+	// lane): their undecided people don't hold the others back.
+	Still []string
+}
+
+// EmailValidationMixCounts is one upload as the rule reads it.
+type EmailValidationMixCounts struct {
+	// Decided are the people a mailbox check has decided, passed or rejected; Pending those who still
+	// wait for one at a provider whose checks go on; Still those at one whose checks stand still.
+	Decided, Pending, Still int
+	// Unchecked are the people without a check so far, Ready those of them who have not joined yet.
+	Unchecked, Ready int
+}
+
+// Allowed is how many of the ready people may join now: the share of the unchecked people who have
+// joined never passes the share of the people who need a check and are decided. When nobody is left to
+// check the rest join. While nobody has been checked yet and everybody who needs a check stands still,
+// none joins: adding people cannot be undone, and they would be all there is on the list.
+func (c EmailValidationMixCounts) Allowed() int {
+	if c.Ready <= 0 {
+		return 0
+	}
+	if c.Pending <= 0 {
+		if c.Decided == 0 && c.Still > 0 {
+			return 0
+		}
+		return c.Ready
+	}
+	joined := c.Unchecked - c.Ready
+	allowed := c.Unchecked*c.Decided/(c.Decided+c.Pending) - joined
+	return min(max(allowed, 0), c.Ready)
+}
+
 // EmailValidationGate is the pace gate's state: the shared day counter, the two lanes' leases,
 // the trust guard's memory (the control inbox, the streak without an answer) and the fault that
 // stops the worker until a person's Test connection clears it.
@@ -1180,7 +1225,7 @@ type EmailValidationRepository interface {
 	// (the workspace's) stamp the outcome; dayOf is the workspace's day of any moment, so a row that
 	// passed on an earlier day and turns out to be a contact already, suppressed or refused takes
 	// its -1 from the day it passed (the day of its checked_at), not from the insert's day.
-	ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, dayOf func(time.Time) string, insert func(tx *sql.Tx, rows []EmailValidationClaimedRow) (map[int64]EmailValidationInsertOutcome, error)) (int, error)
+	ProcessApproved(ctx context.Context, workspaceID string, limit int, mix EmailValidationMix, at time.Time, day string, dayOf func(time.Time) string, insert func(tx *sql.Tx, rows []EmailValidationClaimedRow) (map[int64]EmailValidationInsertOutcome, error)) (int, error)
 	// ProcessNextProbe claims the next due row of one lane (first job first, the order staged
 	// holding within a group, a retry only when due, groups at their pace limit skipped), hands it
 	// to probe and applies the decision, in one transaction. It returns false when there was no

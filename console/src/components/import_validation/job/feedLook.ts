@@ -44,6 +44,8 @@ export function useResultLabel() {
       case 'retry':
         return t`Unknown, retrying`
       case 'notChecked':
+        // An upload's person without a check who is ready and has not joined yet.
+        if (row.state === 'approved') return t`Ready, joins with the others`
         // A check adds nobody: its row says "not checked", an upload's says it was added.
         return row.outcome === 'not checked' ? t`Not checked` : t`Added, not checked`
       default:

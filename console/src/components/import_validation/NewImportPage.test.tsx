@@ -217,7 +217,7 @@ describe('NewImportPage: reading a file', () => {
     expect(screen.getByTestId('people-count')).toHaveTextContent('3 people are new.')
     expect(panel).not.toHaveTextContent('will be checked')
     expect(screen.getByTestId('split-provider-note')).toHaveTextContent(
-      'People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off.'
+      'People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off. They join mixed in with the checked people. If nobody in the file can be checked, they all join at once.'
     )
     expect(screen.getByTestId('split-delivered-note')).toHaveTextContent('People we already delivered to need no check.')
   })

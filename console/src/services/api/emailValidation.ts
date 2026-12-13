@@ -167,6 +167,11 @@ export interface EmailValidationJob {
   rejects: Record<string, number>
   /** People of the CRM whose mailbox was checked less than 30 days ago: not asked again, and counted in passed or rejected. */
   checked_recently?: number
+  /**
+   * People without a mailbox check who are ready and join the lists mixed in with the checked ones. They are in
+   * counts.approved and counts.not_checked, not yet in counts.inserted.
+   */
+  ready_unchecked?: number
   eta?: EmailValidationJobEta
 }
 

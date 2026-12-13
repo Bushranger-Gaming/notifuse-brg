@@ -568,6 +568,7 @@ components:
           inserted: {type: integer, description: 'Contacts written (an upload). It includes the not_checked rows of the job. In a job of kind check nothing is inserted, yet `inserted` still counts its not_checked rows (the addresses of a provider the checker does not ask), so that total = inserted + rejected + already_in_crm + suppressed + cancelled + the rest holds for every job'}
       rejects: {type: object, additionalProperties: {type: integer}}
       kept_stricter: {type: integer, description: 'People already in the CRM who kept a stricter protection (self-excluded, account disabled, no marketing) than the file carried. They are counted as inserted.'}
+      ready_unchecked: {type: integer, description: 'People without a mailbox check (their provider''s checks are off, or it gave no answer twice) who are ready and join the lists mixed in with the checked ones: never a larger share of them than of the people who need a check and are decided. A provider whose checks stand still does not count, the rest join when nobody is left to check, and a file nobody can check joins at once. Part of counts.approved and counts.not_checked, not yet of counts.inserted. A cancel drops them. Only emailValidation.job says it; absent when 0'}
       checked_recently: {type: integer, description: 'People already in the CRM whose mailbox was checked less than 30 days ago: not asked again, and passed or rejected with that answer. They are counted there too.'}
       eta:
         type: object
