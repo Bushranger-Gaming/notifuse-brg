@@ -17264,10 +17264,241 @@
         }
       },
       "EmailValidationGroupSettings": {
-        "$ref": "#/components/schemas/GroupSettings"
+        "type": "object",
+        "description": "What the email validation integration (type `email_validation`) holds for one provider group, under `email_validation_settings.groups.<gmail|apple|microsoft|yahoo|other>`. A group or a field that was never set runs with its default. A save that leaves out a group or a field keeps what is stored.",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "off",
+              "smtp",
+              "browser"
+            ],
+            "description": "How the group is asked. Only microsoft may be off or browser (it ships off); yahoo only has off (its default): a save that names smtp or browser for it is a 400, and a value stored by an older version reads as off everywhere"
+          },
+          "pace_per_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "The most checks of this group started in a minute; 0 or absent means the default (2)"
+          },
+          "seconds_between_checks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "For a group that is asked less than once a minute: at least this many seconds between two starts, 60 to 3600 (180 is one check every 3 minutes). When it is set pace_per_minute is ignored; 0 goes back to pace_per_minute. The control inbox is not slowed by it"
+          },
+          "safe_proves_mailbox": {
+            "type": "boolean",
+            "description": "Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft)"
+          },
+          "unknown_policy": {
+            "type": "string",
+            "enum": [
+              "reject_after_retry",
+              "not_checked"
+            ],
+            "description": "What a real unknown of the group leads to after its one retry"
+          },
+          "unknown_page_policy": {
+            "type": "string",
+            "enum": [
+              "no_answer",
+              "not_checked"
+            ],
+            "default": "no_answer",
+            "description": "What the probe's headless trouble (its browser crashed, or the provider showed it a page it doesn't know) leads to after its one retry, once the checker is proven good. `no_answer` (the default, also for settings saved before the field existed): the group's unknown policy ends it, with reason code `no_answer`. `not_checked`: the address is added as not checked (reason code `not_checked`, \"The provider showed the checker a page it doesn't know\"). Timeouts, no_connect and real unknowns are not touched by it, and it does not change what the Microsoft lane's stop counts. A save that leaves it out keeps the stored value."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Stops the group's checks without deciding its people: they wait (staged, waiting, retry), asked nothing, whatever the group's method says, and unpausing goes on where it stopped - tries, doubts and file order stay. Paused wins over off: with the method off AND the group paused nobody is added as not checked either. What each change does to the waiting people: off - \"not checked\" after five minutes (a paused job: when it is resumed); paused - they wait; on again within five minutes or after a pause - they are asked in file order with their tries kept; people already added as not checked stay as they are. Absent means false; a save that leaves it out keeps the stored value, and false sent is a value that is kept as sent."
+          }
+        }
       },
       "EmailValidationSettings": {
-        "$ref": "#/components/schemas/Settings"
+        "type": "object",
+        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for `probe_ip`, `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`, and for the switches (`enabled`, and `hotmail`, `others`, `special_answer_exists` and `special_answer_text` of `microsoft_mail_server`; `null` counts as left out and `false` is a value that switches off): to go back to a default, send the default.\nThe checker servers are a LIST of any length (`servers`): one upload is checked by all of them at once, each with its own pace, controls, stops and block-list look, and adding one is this save and nothing else. Server 1 is the server there always was: its fields stay where they were (`endpoint_url`, `access_client_id` and its secret, `probe_ip`, `mail_lane_per_minute`, and now `server_name` and `server_off` beside them); the others are stored as `other_servers` with `last_server_id`, which the API never answers - what it answers is `servers`, ALL entries, no secret of any of them. THE TRAP OF THE WAY BACK, in words: a version BEFORE this one, saving the checker settings, DROPS THE SERVER LIST (it does not know `other_servers`, `server_name`, `server_off`, `last_server_id`) - every server but the first is lost from the settings, the first one keeps its fields. Going back to such a version means adding server 2 again afterwards, with its secret.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "The probe's on/off switch. A save that leaves it out, or sends `null`, keeps the stored switch on an update; on a create, or where nothing is stored, left out is off. `false` switches the probe off: verified uploads wait and nothing is inserted unchecked"
+          },
+          "web_stop_max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 29,
+            "default": 5,
+            "description": "Window A of the Microsoft lane's stop: more than this many of the last 30 checks without an answer, across every Microsoft domain except outlook.com, stops the lane"
+          },
+          "web_stop_outlook_max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 29,
+            "default": 15,
+            "description": "Window B: more than this many of the last 30 checks of outlook.com (that domain only) without an answer stops the whole lane"
+          },
+          "mail_lane_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 4,
+            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: `daily_capacity` and the status's `pace_per_minute` are 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+          },
+          "servers": {
+            "type": "array",
+            "description": "The checker servers, entry by entry: an entry with an `id` changes that server and a field it leaves out keeps the stored value (the secret included); an entry without an `id` is ADDED, with the next id (one more than the highest ever used, in the settings or in the state table, so an id is never used again for another server); a server the save does not name stays as it is. Left out or `null` changes nothing, so a form that was open for long puts nothing back. An old client that sends the fields of today changes server 1 (naming server 1 twice, in `servers` and at the top, with different values is refused). Adding a host that is already in the list is refused; `probe_ip` (IPv4) and `checks_per_minute` (1 to 4, a new entry takes the number of the first server) are required in force; a changed scheme or host needs the secret of the entry in the same save when it has an access id. Server 1 can be switched off and given another address but not removed. Who may save them is who may save the endpoint.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The id of the server: 1 is the first. An entry without an id is a new server; an id that is not in the list is refused"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The name of the server (at most 80 characters)"
+                },
+                "endpoint_url": {
+                  "type": "string",
+                  "description": "Where this server is (http or https, a host, nothing else)"
+                },
+                "access_client_id": {
+                  "type": "string",
+                  "description": "The id of the Cloudflare Access token of this server"
+                },
+                "access_client_secret": {
+                  "type": "string",
+                  "description": "The secret of the token: sent by a save, never stored as it is and never answered"
+                },
+                "probe_ip": {
+                  "type": "string",
+                  "description": "The IPv4 address of this server, asked about on the block lists. Required for every server but the first"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "The switch of this server alone; left out (or null) keeps the stored one, missing is on. `enabled` at the top of the settings stays the switch of the whole validator"
+                },
+                "checks_per_minute": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4,
+                  "description": "The pace of this server on the port-25 slot (and so of its mail lane): 1 to 4"
+                }
+              }
+            }
+          },
+          "remove_servers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Taking a server out is explicit: these ids. A save that would switch off or take out the last server that is on is refused (\"At least one server must stay on. To stop all checks, switch Enabled off instead.\"), and so is removing server 1 (the version before needs it). The people who waited on a server that leaves are given back and asked by the others."
+          },
+          "server_name": {
+            "type": "string",
+            "description": "The name of the first server (stored beside its own fields; what the first entry of `servers` answers)"
+          },
+          "server_off": {
+            "type": "boolean",
+            "description": "The switch of the first server alone, stored as off so that missing is on"
+          },
+          "microsoft_mail_server": {
+            "type": "object",
+            "description": "Which Microsoft consumer domains are asked by Microsoft's own mail server instead of the browser (the browser way stays as it is, and is what every domain left out here keeps). Missing or empty: everything as before. A save that leaves the object out keeps the stored one. A value out of range is refused and the error names the field (`microsoft_mail_server.first_rest_hours` and so on); a value stored anyway reads as its default, never as \"no limit\". A save that names the object but leaves one of the numbers below out keeps the stored number, and a number never stored is its default (send a default to go back to it; a number stored out of range that a save leaves out is carried over as its default and the save goes through). The same for the switches and the text: a save that names the object but leaves `hotmail`, `others`, `special_answer_exists` or `special_answer_text` out keeps the stored value (`null` counts as left out; `false` and empty are values that are saved as sent). While Microsoft's method is off or the group is paused nobody is asked either way. `others` without `special_answer_exists` is refused with \"Reading Microsoft's special answer has to be on for this\" — judged on the values after the fields a save does not name are kept.",
+            "properties": {
+              "hotmail": {
+                "type": "boolean",
+                "default": false,
+                "description": "hotmail.com is asked by its mail server. A save that leaves it out, or sends `null`, keeps the stored switch; `false` switches it off"
+              },
+              "others": {
+                "type": "boolean",
+                "default": false,
+                "description": "Every other Microsoft consumer domain too (outlook.com, live, msn, the country versions, hotmail.com.au included). Needs `special_answer_exists`. A save that leaves it out, or sends `null`, keeps the stored switch; `false` switches it off"
+              },
+              "special_answer_exists": {
+                "type": "boolean",
+                "default": false,
+                "description": "Microsoft's special answer (a temporary error that says the recipients belong to multiple regions) means the mailbox exists. It is read so only after a made-up address at outlook.com, asked before and again every 50 checks, did not get it; if that address gets it the answer is read as unknown for everybody until this is switched off and on again. A save that leaves it out, or sends `null`, keeps the stored switch; `false` switches it off"
+              },
+              "special_answer_text": {
+                "type": "string",
+                "minLength": 10,
+                "maxLength": 200,
+                "default": "belong to multiple regions",
+                "description": "The words that make an answer the special one (the error text must also contain 4.5.3; case does not matter). Empty is the default. A save that leaves it out, or sends `null`, keeps the stored text; empty is the standard text"
+              },
+              "checks_per_minute": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4,
+                "default": 2,
+                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
+              },
+              "first_rest_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 48,
+                "default": 12,
+                "description": "The first rest of the mail-server lane after a stop, in hours; a save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. The rests double from it up to `longest_rest_hours` while the lane stops again before 30 checks were made, and 30 checks without a stop, or a start by hand, bring the first rest back. Only the mail-server lane: the browser lane keeps 12, 24, 48. A change while the lane rests does not move the rest that runs"
+              },
+              "longest_rest_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 168,
+                "default": 48,
+                "description": "`first_rest_hours` to 168 (a week); a save that sends 0, or leaves it out, keeps the stored number, and it is 48 where none is stored. Below `first_rest_hours` is refused"
+              },
+              "second_try_hours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 48,
+                "default": 12,
+                "description": "How long a person whose first check got no answer waits for the second, in hours; a save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored (the integration's `unknown_retry_minutes` still counts when it is longer)"
+              },
+              "ask_again_hours": {
+                "type": "integer",
+                "minimum": 12,
+                "maximum": 48,
+                "default": 12,
+                "description": "How long after a confirmed first refusal of Microsoft's mail server a person is asked once more, in hours, 12 to 48. Never less than 12: 12 hours is our own guess of how long Microsoft refuses a sender, and a second question asked sooner could fall inside the same spell of refusals as the first and be refused too. A save that names a number below 12 is refused and the error names the field and the range; a save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored; a number stored below 12 reads as 12. A change acts on the next confirmation: the people who already wait keep their time"
+              },
+              "refusals_in_a_row": {
+                "type": "integer",
+                "minimum": 3,
+                "maximum": 20,
+                "default": 6,
+                "description": "This many \"invalid\" answers in a row, with no good answer between them, count for nobody and rest the lane; a save that sends 0, or leaves it out, keeps the stored number, and it is 6 where none is stored. A mailbox that passed before is asked one before (the 5th at 6), and the status and the log say the real number (\"4 refusals in a row: Microsoft may be refusing us\")"
+              },
+              "control_every": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 200,
+                "default": 50,
+                "description": "A good made-up control of Microsoft's special answer is asked again after this many checks of the lane; a save that sends 0, or leaves it out, keeps the stored number, and it is 50 where none is stored"
+              },
+              "unconfirmed": {
+                "type": "string",
+                "enum": [
+                  "leave_out",
+                  "add_unchecked"
+                ],
+                "default": "leave_out",
+                "description": "What becomes of a person whom Microsoft's mail server refused twice while nothing confirmed that it still answers us honestly: `leave_out` rejects them as `in_doubt` (today's behaviour), `add_unchecked` adds them without a check (result `not_checked`, counted and mixed in like any person added unchecked). Anything else is refused; one stored anyway reads as `leave_out`. A person who got no answer at all is not touched: the group's unknown policy decides"
+              }
+            }
+          },
+          "groups": {
+            "type": "object",
+            "description": "By provider group (gmail, apple, microsoft, yahoo, other)",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GroupSettings"
+            }
+          }
+        }
       },
       "WebPageviewAction": {
         "type": "object",
@@ -19584,6 +19815,590 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/GroupSettings"
             }
+          }
+        }
+      },
+      "EmailValidationJobAction": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "job_id"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailValidationRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "row": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "added, not checked",
+              "not checked",
+              "rejected",
+              "already in CRM",
+              "suppressed",
+              "cancelled",
+              "pending"
+            ],
+            "description": "not checked is the same address in a job of kind check (nothing is added anywhere); added, not checked stays for an upload. already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "safe",
+              "risky",
+              "delivered",
+              "not_checked"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "description": "Among others: invalid (the mailbox does not exist) and full_mailbox, for which an upload also puts the address on the block list as bounced (source mailbox_missing and full_mailbox), unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax, ms_region (Microsoft's mail server gave its special answer for a mailbox of a domain asked by mail server, read as exists while the made-up control is good and fresh; the row passed as safe, and this code lets it be counted), ms_invalid_waiting and ms_invalid_confirmed (only on a waiting row of the mail-server lane whose \"invalid\" answer waits for a good answer, or has one and is decided at once; never on a decided row), ms_invalid_once (only on a second check, state retry, of the mail-server lane: its \"invalid\" answer was confirmed once and it is asked again 12 hours later before anybody is rejected on one refusal; the `reason` of such a row says so, and `asked_again_at` says when. A stop that proves a spell of refusals, or a mailbox that was refused as proof while the next one answered, takes the code back from the rows whose second check was not due yet: they stay second checks and a refusal they get then is the first again), ms_invalid_waiting_again and ms_invalid_confirmed_again (the same two markers for the second \"invalid\"; only a row confirmed the second time is rejected)"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable), or recent_check: decided on a mailbox check less than 30 days old, which the contact already had"
+          },
+          "suggestion": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "probe"
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "asked": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How often this person was asked, per checker server (e.g. {\"1\":2,\"2\":1}): counted with every answer or silence that was about this person and written with the decision. A server that is down never uses up the try of a person and counts nowhere"
+          },
+          "asked_again_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only on a row in state `retry`: when it is asked again (its retry time). The second check of a person whose first \"invalid\" answer of the mail-server lane was confirmed (`reason_code` `ms_invalid_once`) is due then, 12 hours after the confirmation unless `ask_again_hours` says otherwise"
+          },
+          "provider_group": {
+            "type": "string",
+            "enum": [
+              "gmail",
+              "apple",
+              "microsoft",
+              "yahoo",
+              "other"
+            ]
+          }
+        }
+      },
+      "EmailValidationJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "check"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "description": "The sha256 of the sorted, normalised addresses of the file"
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Who started it"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "cancelled",
+              "finished"
+            ]
+          },
+          "waiting_reason": {
+            "type": "string",
+            "enum": [
+              "checking_rules",
+              "validator_off",
+              "validator_unreachable",
+              "daily_cap",
+              "queued",
+              "paused",
+              "probe_ip_listed",
+              "control_inbox_failed",
+              "microsoft_stopped",
+              "provider_paused",
+              "waiting_for_retry"
+            ],
+            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
+          },
+          "list_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every list the job subscribes a passed contact to, all of them or none"
+          },
+          "existing_contacts": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "update"
+            ],
+            "description": "What the upload does with an address that is already a contact"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "staged": {
+                "type": "integer"
+              },
+              "checked": {
+                "type": "integer",
+                "description": "Decided by a check: passed + not_checked + rejected"
+              },
+              "passed": {
+                "type": "integer"
+              },
+              "passed_safe": {
+                "type": "integer"
+              },
+              "passed_risky": {
+                "type": "integer"
+              },
+              "skipped_delivered": {
+                "type": "integer"
+              },
+              "not_checked": {
+                "type": "integer"
+              },
+              "rejected": {
+                "type": "integer"
+              },
+              "suppressed": {
+                "type": "integer",
+                "description": "Refused because the address is on the suppression list; counted apart from rejected"
+              },
+              "approved": {
+                "type": "integer",
+                "description": "Decided to pass and waiting to be inserted"
+              },
+              "already_in_crm": {
+                "type": "integer",
+                "description": "Left alone because the address was already a contact; not part of checked or passed"
+              },
+              "unknown_retrying": {
+                "type": "integer"
+              },
+              "cancelled": {
+                "type": "integer"
+              },
+              "inserted": {
+                "type": "integer",
+                "description": "Contacts written (an upload). It includes the not_checked rows of the job. In a job of kind check nothing is inserted, yet `inserted` still counts its not_checked rows (the addresses of a provider the checker does not ask), so that total = inserted + rejected + already_in_crm + suppressed + cancelled + the rest holds for every job"
+              }
+            }
+          },
+          "rejects": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "kept_stricter": {
+            "type": "integer",
+            "description": "People already in the CRM who kept a stricter protection (self-excluded, account disabled, no marketing) than the file carried. They are counted as inserted."
+          },
+          "ready_unchecked": {
+            "type": "integer",
+            "description": "People without a mailbox check (their provider's checks are off, or it gave no answer twice) who are ready and join the lists mixed in with the checked ones: never a larger share of them than of the people who need a check and are decided. A provider whose checks stand still does not count, the rest join when nobody is left to check, and a file nobody can check joins at once. Part of counts.approved and counts.not_checked, not yet of counts.inserted. A cancel drops them. Only emailValidation.job says it; absent when 0"
+          },
+          "checked_recently": {
+            "type": "integer",
+            "description": "People already in the CRM whose mailbox was checked less than 30 days ago: not asked again, and passed or rejected with that answer. They are counted there too."
+          },
+          "eta": {
+            "type": "object",
+            "description": "Only the addresses that need a mailbox check are in it",
+            "properties": {
+              "rows_ahead": {
+                "type": "integer",
+                "description": "Addresses of earlier jobs that will be asked first: only those of the providers this job still needs, since every provider has a queue of its own"
+              },
+              "seconds_per_probe": {
+                "type": "integer"
+              },
+              "pace_per_group": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "description": "Checks a minute per provider group; 0 means the group is not asked"
+              },
+              "seconds_between_checks": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "description": "The groups asked less than once a minute, with the seconds between two of their checks; such a group shows 1 in pace_per_group. Empty when there is none"
+              },
+              "pending_by_group": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "description": "This job's addresses still to ask, per provider group"
+              },
+              "microsoft_by_lane": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "description": "This job's undecided Microsoft people per lane they are asked in ({\"web\": n, \"ms_mail\": m}); the first days hotmail.com may go by the mail server and every other Microsoft domain by the browser, each lane at its own pace and with its own stop. Absent when the job has no undecided Microsoft person. The same people as pending_by_group.microsoft: with one lane in use it follows from that figure, with two it is one count over this job's rows. The Microsoft group's finish_at is the later of its two lanes; while a lane that has people of this job in it is stopped, the group has no finish_at and neither has the job."
+              },
+              "microsoft_lanes": {
+                "type": "object",
+                "description": "This job's undecided Microsoft people per way they are asked in, a key for each way that has some (\"ms_mail\" the mail server, \"web\" the browser, \"port25\" plain SMTP), also when only one is in use; with each way's own `pending`, `pace_per_minute` (the mail server's checks_per_minute, never above the mail lane's mail_lane_per_minute it shares; for the others what pace_per_group says, 1 for a way asked less than once a minute, and then `seconds_between_checks` too, only there) and `finish_at` (when that way's people are expected to have started: from the same start as the group's, at that way's own pace, behind its share of the Microsoft people of earlier jobs; absent while that way is stopped and while nothing is asked, the validator being down or blocked). The whole field is absent when Microsoft is paused (it stays in paused_by_group), its method is off, or the job has no undecided Microsoft person. microsoft_by_lane and the group's own numbers are as they were.",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "pending": {
+                      "type": "integer",
+                      "description": "This job's undecided Microsoft people asked in this way"
+                    },
+                    "pace_per_minute": {
+                      "type": "integer",
+                      "description": "The way's pace: the mail server's checks_per_minute, never above the mail lane's mail_lane_per_minute it shares; for the browser and plain SMTP the group's pace (1 when asked less than once a minute)"
+                    },
+                    "seconds_between_checks": {
+                      "type": "integer",
+                      "description": "Seconds between two checks of a way asked less than once a minute; absent otherwise"
+                    },
+                    "finish_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When this way's people of the job are expected to have started; absent while the way is stopped and while nothing is asked"
+                    }
+                  }
+                }
+              },
+              "no_check": {
+                "type": "integer",
+                "description": "Addresses that need no mailbox check (their provider's method is off), left out of every figure"
+              },
+              "paused_by_group": {
+                "type": "object",
+                "description": "This job's undecided addresses per provider group whose checks are stopped by the pause setting: they wait, decided by nothing, so they are left out of every time here and finish_at stays absent while any of them waits",
+                "additionalProperties": {
+                  "type": "integer"
+                }
+              },
+              "groups": {
+                "type": "object",
+                "description": "Each provider group's own part",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "pending": {
+                      "type": "integer"
+                    },
+                    "pace_per_minute": {
+                      "type": "integer"
+                    },
+                    "finish_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              },
+              "next_start_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Absent while the validator is down, and while everything left waits for a paused group"
+              },
+              "finish_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Absent while the validator is down, and while a paused group still has people (paused_by_group lists them)"
+              },
+              "cap_resets_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "EmailValidationStageResult": {
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "job_id": {
+            "type": "string",
+            "description": "Empty for a dry run, and when every address was already in a job"
+          },
+          "content_hash": {
+            "type": "string",
+            "description": "The sha256 of the sorted, normalised addresses"
+          },
+          "total_rows": {
+            "type": "integer"
+          },
+          "new_rows": {
+            "type": "integer"
+          },
+          "already_in_job": {
+            "type": "integer"
+          },
+          "already_in_crm": {
+            "type": "integer",
+            "description": "Left alone because the address is already a contact (existing_contacts skip)"
+          },
+          "suppressed": {
+            "type": "integer",
+            "description": "Refused because the address is on the suppression list"
+          },
+          "duplicates_in_file": {
+            "type": "integer"
+          },
+          "unusable": {
+            "type": "integer"
+          },
+          "same_file_job": {
+            "type": "object",
+            "description": "The earlier upload with the same content hash"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        }
+      },
+      "EmailValidationBrakes": {
+        "type": "array",
+        "description": "One entry per provider group whose trust brake holds right now; an empty list when none does. The brake holds while at least 5 of the group's last 50 real answers (safe, risky, or rejected as invalid) were invalid and they are at least 40% of them: an \"invalid\" of that group is then not acted on, the row waits and is asked again later (15 minutes, doubling to at most 6 hours). `since` is when it began to hold; it clears when the window recovers.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "provider_group": {
+              "type": "string",
+              "enum": [
+                "gmail",
+                "apple",
+                "microsoft",
+                "yahoo",
+                "other"
+              ]
+            },
+            "invalid": {
+              "type": "integer",
+              "description": "Invalid answers among the window (\"21\" of \"21 of the last 50\")"
+            },
+            "of": {
+              "type": "integer",
+              "description": "The window's answers (at most 50)"
+            },
+            "since": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      },
+      "EmailValidationLaneStop": {
+        "type": "object",
+        "description": "The Microsoft (web) lane's brake; absent while it never stopped",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          },
+          "resumes_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the stopped lane goes on by itself; set while it is stopped. While Microsoft is paused in the settings the lane does not go on, also after this time"
+          },
+          "rest_hours": {
+            "type": "integer",
+            "description": "The length of this rest: 12, 24 or 48; set while it is stopped"
+          },
+          "second_tries": {
+            "type": "object",
+            "description": "People asked a second time after a check without an answer, and how many got one then; absent while there was none",
+            "properties": {
+              "asked": {
+                "type": "integer"
+              },
+              "answered": {
+                "type": "integer"
+              }
+            }
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "silent": {
+            "type": "integer",
+            "description": "Checks without an answer it stopped with"
+          },
+          "of": {
+            "type": "integer",
+            "description": "Of this many of the lane's last checks (at most 30)"
+          },
+          "text": {
+            "type": "string",
+            "description": "For example \"6 of the last 25 checks got no answer\" (the window that stopped it)"
+          },
+          "window_a": {
+            "$ref": "#/components/schemas/LaneWindow",
+            "description": "Every Microsoft domain except outlook.com"
+          },
+          "window_b": {
+            "$ref": "#/components/schemas/LaneWindow",
+            "description": "outlook.com only"
+          },
+          "stopped_by": {
+            "type": "string",
+            "enum": [
+              "window_a",
+              "window_b"
+            ],
+            "description": "Which window stopped the lane; set while it is stopped"
+          },
+          "restarted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "restarted_by": {
+            "type": "string",
+            "description": "The owner who started it, or \"automatic\" after its rest"
+          },
+          "restart_reason": {
+            "type": "string"
+          },
+          "rejected_before": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only on the mail-server lane, and only when it is more than 0: how many people were rejected as invalid, every one of them on a second confirmation, in the 12 hours before the last spell of refusals was proven (six refusals in a row, a refusal text, or the mailbox that passed before refused as proof while the next one was safe). Those refusals may have been the spell's, so somebody looks at them. A stop of another kind makes it absent; the next proven spell writes it anew. No address is in it"
+          }
+        }
+      },
+      "EmailValidationSpecialAnswer": {
+        "type": "object",
+        "description": "Whether Microsoft's special answer (a temporary error that says the recipients belong to multiple regions) can be trusted to mean that a mailbox exists. A made-up address at outlook.com is asked before the answer is read and again every 50 checks of the mail-server lane; if it gets the special answer, that answer is read as unknown for everybody until an owner switches `special_answer_exists` off and on again. Absent while the special answer is not read and never was distrusted.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "distrusted",
+              "unconfirmed"
+            ],
+            "description": "unconfirmed: the made-up control did not get good again after the lane rested for it (the same number of silent or \"risky\" answers again), so the special answer is read as an unknown, as when `special_answer_exists` is off, for as long as a good control would be fresh (50 checks of the lane or 12 hours); a good control, a pause or a start by hand ends it"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the made-up control last said so; for unconfirmed, when the answer began to be read as an unknown"
+          },
+          "text": {
+            "type": "string",
+            "description": "Why it is distrusted or unconfirmed (the made-up control got the special answer, or stayed bad after the lane rested for it) and what an owner does about it; absent while it is trusted"
+          }
+        }
+      },
+      "EmailValidationHotmailAnswer": {
+        "type": "object",
+        "description": "How a \"safe\" at hotmail.com, hotmail.fr or hotmail.nl is read when its made-up control, a made-up address at hotmail.com, stays bad: the lane rested once because three in a row were taken, or because the control got no answer as often as stops a lane, and the same happened again after the rest without a refused one in between. The lane is not stopped again; for as long as a good control would be fresh (50 checks of the lane or 12 hours) such a \"safe\" is decided as at any server that accepts every address (passed as risky, reason `accepts_all`), confirms nobody's refusal, starts no count over and proves nothing. At most 50 people a day are passed so (the UTC day): the next \"safe\" is not decided, keeps its try and its place, and the lane rests as the first time (12, 24, 48 hours, the reason of the first stop, but the rest ends not before the next 00:00 UTC, when the count starts anew), after which it goes on with what is left of the new day. `text` says how many were passed today. Then the control is asked again at the next answer that needs it: refused ends it at once, taken again renews it. A pause and a start by hand end it. Absent while it does not hold.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unconfirmed"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When these answers began to be read so"
+          },
+          "text": {
+            "type": "string",
+            "description": "Why, and what it means for the people at the three domains"
+          }
+        }
+      },
+      "EmailValidationLaneWindow": {
+        "type": "object",
+        "properties": {
+          "silent": {
+            "type": "integer",
+            "description": "Checks without an answer among the last `of`, since the lane was last started"
+          },
+          "of": {
+            "type": "integer",
+            "description": "The window's checks (at most 30)"
+          },
+          "max": {
+            "type": "integer",
+            "description": "The limit; more than this many without an answer stops the lane"
           }
         }
       }
