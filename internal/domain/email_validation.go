@@ -414,6 +414,11 @@ type EmailValidationETA struct {
 	// PendingByGroup is this job's own undecided addresses that need a mailbox check, per group (the
 	// rows ahead not included; the groups whose method is off are in NoCheck instead).
 	PendingByGroup map[string]int `json:"pending_by_group"`
+	// MicrosoftByLane is this job's undecided Microsoft people per lane they are asked in ({"web": n, "ms_mail": m}): the
+	// first days hotmail.com may go by the mail server and every other Microsoft domain by the browser, each lane at its
+	// own pace and with its own stop, so the Microsoft group's time is the later of the two. Absent when the job has no
+	// undecided Microsoft person (the same people as PendingByGroup's "microsoft").
+	MicrosoftByLane map[string]int `json:"microsoft_by_lane,omitempty"`
 	// NoCheck is the job's undecided addresses that need no mailbox check (their provider's method
 	// is off: they are added as not checked), left out of every number here.
 	NoCheck int `json:"no_check"`
@@ -1325,6 +1330,9 @@ type EmailValidationRepository interface {
 	// PendingAhead is the undecided addresses of the running jobs created before the job, per
 	// provider group (from the jobs' counters).
 	PendingAhead(ctx context.Context, workspaceID string, job *EmailValidationJob) (map[string]int, error)
+	// PendingMicrosoftByDomain counts the job's own undecided (staged, waiting, retry) Microsoft people in one query over
+	// its rows: the ones at hotmail.com and the ones at every other Microsoft domain, which may go by different lanes.
+	PendingMicrosoftByDomain(ctx context.Context, workspaceID, jobID string) (hotmail, others int, err error)
 	// RunningToDo is the undecided rows of every running job.
 	RunningToDo(ctx context.Context, workspaceID string) (int, error)
 	// results narrows the rows further by result (safe, risky, delivered, not_checked); both empty

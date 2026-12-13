@@ -864,6 +864,22 @@ func (mr *MockEmailValidationRepositoryMockRecorder) StagingFacts(arg0, arg1, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StagingFacts", reflect.TypeOf((*MockEmailValidationRepository)(nil).StagingFacts), arg0, arg1, arg2, arg3)
 }
 
+// PendingMicrosoftByDomain mocks base method.
+func (m *MockEmailValidationRepository) PendingMicrosoftByDomain(arg0 context.Context, arg1, arg2 string) (int, int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PendingMicrosoftByDomain", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(int)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// PendingMicrosoftByDomain indicates an expected call of PendingMicrosoftByDomain.
+func (mr *MockEmailValidationRepositoryMockRecorder) PendingMicrosoftByDomain(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingMicrosoftByDomain", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingMicrosoftByDomain), arg0, arg1, arg2)
+}
+
 // PendingAhead mocks base method.
 func (m *MockEmailValidationRepository) PendingAhead(arg0 context.Context, arg1 string, arg2 *domain.EmailValidationJob) (map[string]int, error) {
 	m.ctrl.T.Helper()

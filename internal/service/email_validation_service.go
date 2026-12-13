@@ -942,7 +942,7 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 // pace, behind the people of the SAME provider in earlier jobs: a provider's queue is its own, so an
 // earlier job's thousands of slow Microsoft people hold nobody else. What every job shares is the
 // port-25 lane's ceiling and the daily cap, so there the earlier jobs count whatever their provider.
-func (v *validatorView) finishTime(ahead, pending map[string]int) time.Time {
+func (v *validatorView) finishTime(ahead, pending map[string]int, byLane map[string]int) time.Time {
 	settings := v.vc.settings
 	whole, port25Total := 0, 0
 	for _, n := range pending {
@@ -960,6 +960,20 @@ func (v *validatorView) finishTime(ahead, pending map[string]int) time.Time {
 			continue // never asked: the rules stage decides these without a probe
 		}
 		n := pending[group]
+		if group == domain.EmailValidationGroupMicrosoft && n > 0 && len(byLane) > 1 {
+			// Two ways at once: each lane at its own pace, the group's end is the later of the two, and only the lanes
+			// that go through the port-25 slot share its ceiling.
+			for lane, count := range laneShares(byLane, ahead[group]) {
+				if lane != domain.EmailValidationLaneWeb {
+					port25Total += count
+					usesPort25 = usesPort25 || byLane[lane] > 0
+				}
+			}
+			if groupFinish := start.Add(v.microsoftDuration(byLane, ahead[group])); groupFinish.After(finish) {
+				finish = groupFinish
+			}
+			continue
+		}
 		if settings.UsesPort25(group) {
 			port25Total += n + ahead[group]
 			usesPort25 = usesPort25 || n > 0
@@ -1066,7 +1080,7 @@ func (v *validatorView) down() bool {
 // each provider group at its own pace (the ones the free rules have not decided yet are counted as
 // if they would ask: the most it can take). While the validator is down there is no next start and
 // no finish time, never "now".
-func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[string]int, times *probeTimes) *jobTiming {
+func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[string]int, times *probeTimes, counted map[string]int) *jobTiming {
 	timing := &jobTiming{}
 	settings := v.vc.settings
 	if job.State == domain.EmailValidationJobPaused {
@@ -1080,6 +1094,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	// The addresses of a stopped Microsoft lane wait, decided by nothing: they are shown as
 	// pending, but they are in no start or finish time and never count as work to do.
 	pending, stoppedPending := v.withoutStoppedLane(shown)
+	byLane := v.microsoftByLane(shown[domain.EmailValidationGroupMicrosoft], counted)
 	need := 0
 	for _, n := range pending {
 		need += n
@@ -1139,6 +1154,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 
 		SecondsBetweenChecks: map[string]int{},
 		PendingByGroup:       shown,
+		MicrosoftByLane:      byLane,
 		NoCheck:              noCheck,
 		PausedByGroup:        pausedByGroup,
 		Groups:               map[string]domain.EmailValidationGroupETA{},
@@ -1164,15 +1180,23 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 			next = *times.next
 		}
 		eta.NextStartAt = &next
-		finish := v.finishTime(aheadChecked, pending).Add(shift)
+		finish := v.finishTime(aheadChecked, pending, byLane).Add(shift)
 		if finish.Before(next) {
 			finish = next
 		}
 		eta.FinishAt = &finish
 		for group, n := range pending {
 			entry := eta.Groups[group]
-			entry.FinishAt = v.groupFinish(group, n, aheadChecked[group], next)
+			entry.FinishAt = v.groupFinish(group, n, aheadChecked[group], next, byLane)
 			eta.Groups[group] = entry
+		}
+		if pending[domain.EmailValidationGroupMicrosoft] > 0 && v.laneWithPeopleStopped(byLane) {
+			// One of the two ways of Microsoft rests with people of this job in it: a stopped lane promises no time, and
+			// the group's end is the later of its two, so it has none (the other lane's people still start).
+			eta.FinishAt = nil
+			entry := eta.Groups[domain.EmailValidationGroupMicrosoft]
+			entry.FinishAt = nil
+			eta.Groups[domain.EmailValidationGroupMicrosoft] = entry
 		}
 	}
 	timing.eta = eta
@@ -1306,12 +1330,84 @@ func (t *probeTimes) gated() bool { return t != nil && !t.due && t.next != nil }
 
 // groupFinish is when the group's own addresses of the job are expected to have all started: its pace,
 // behind the people of the same provider in earlier jobs.
-func (v *validatorView) groupFinish(group string, n, ahead int, start time.Time) *time.Time {
+func (v *validatorView) groupFinish(group string, n, ahead int, start time.Time, byLane map[string]int) *time.Time {
 	if v.paceOf(group) <= 0 || n <= 0 {
 		return nil
 	}
+	if group == domain.EmailValidationGroupMicrosoft && len(byLane) > 1 {
+		finish := start.Add(v.microsoftDuration(byLane, ahead))
+		return &finish
+	}
 	finish := start.Add(v.timeFor(group, n+ahead))
 	return &finish
+}
+
+// microsoftByLane is the job's undecided Microsoft people per lane: with one lane in use they all are in it (what the
+// job's counters say), with two it is what the one count over the job's rows said (nil when it was not made). nil when
+// the job has no Microsoft person to ask.
+func (v *validatorView) microsoftByLane(total int, counted map[string]int) map[string]int {
+	settings := v.vc.settings
+	if total <= 0 || settings == nil {
+		return nil
+	}
+	if lanes := settings.MicrosoftLanes(); len(lanes) == 1 {
+		return map[string]int{lanes[0]: total}
+	}
+	return counted
+}
+
+// laneShares gives each lane its own people and its share of the Microsoft people of the jobs ahead, whom only the
+// group's counter knows: they are shared out in the proportion of this job's own.
+func laneShares(byLane map[string]int, ahead int) map[string]int {
+	total := 0
+	for _, n := range byLane {
+		total += n
+	}
+	out := map[string]int{}
+	for lane, n := range byLane {
+		out[lane] = n
+		if total > 0 && ahead > 0 {
+			out[lane] += (ahead*n + total - 1) / total
+		}
+	}
+	return out
+}
+
+// timeForLane is how long n Microsoft checks take in one of its lanes at that lane's own pace: the mail server's
+// checks_per_minute, or the group's pace (the browser's) for the others.
+func (v *validatorView) timeForLane(lane string, n int) time.Duration {
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		return time.Duration(n) * time.Minute / time.Duration(v.vc.settings.MailPaceOf())
+	}
+	return v.timeFor(domain.EmailValidationGroupMicrosoft, n)
+}
+
+// microsoftDuration is how long the job's Microsoft people take with two lanes at once: the longest of the lanes that
+// have somebody, each at its own pace.
+func (v *validatorView) microsoftDuration(byLane map[string]int, ahead int) time.Duration {
+	var longest time.Duration
+	for lane, n := range laneShares(byLane, ahead) {
+		if byLane[lane] <= 0 {
+			continue
+		}
+		if d := v.timeForLane(lane, n); d > longest {
+			longest = d
+		}
+	}
+	return longest
+}
+
+// laneWithPeopleStopped says whether a lane that has people of the job in it is stopped (resting).
+func (v *validatorView) laneWithPeopleStopped(byLane map[string]int) bool {
+	for lane, n := range byLane {
+		if n <= 0 {
+			continue
+		}
+		if (lane == domain.EmailValidationLaneWeb && v.gate.WebStopped) || (lane == domain.EmailValidationLaneMicrosoftMail && v.gate.Mail.Stopped) {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *validatorView) holdReason() string {
@@ -1391,7 +1487,7 @@ func (s *EmailValidationService) ListJobs(ctx context.Context, workspaceID, kind
 func (s *EmailValidationService) timingOf(ctx context.Context, workspaceID string, view *validatorView, job *domain.EmailValidationJob) (*jobTiming, error) {
 	switch job.State {
 	case domain.EmailValidationJobPaused:
-		return view.timing(job, nil, nil), nil
+		return view.timing(job, nil, nil, nil), nil
 	case domain.EmailValidationJobRunning:
 		ahead, err := s.repo.PendingAhead(ctx, workspaceID, job)
 		if err != nil {
@@ -1405,9 +1501,35 @@ func (s *EmailValidationService) timingOf(ctx context.Context, workspaceID strin
 			}
 			times = &probeTimes{due: due, next: next}
 		}
-		return view.timing(job, ahead, times), nil
+		counted, err := s.microsoftCounted(ctx, workspaceID, view, job)
+		if err != nil {
+			return nil, err
+		}
+		return view.timing(job, ahead, times, counted), nil
 	}
 	return nil, nil
+}
+
+// microsoftCounted is the job's undecided Microsoft people per lane, counted over its rows (one query), and only when
+// the people of the group are asked two ways at once (hotmail.com by the mail server, the others by the browser, or
+// the other way round): with one lane they all follow from the job's counters. nil when there is nothing to count.
+func (s *EmailValidationService) microsoftCounted(ctx context.Context, workspaceID string, view *validatorView, job *domain.EmailValidationJob) (map[string]int, error) {
+	settings := view.vc.settings
+	group := domain.EmailValidationGroupMicrosoft
+	if settings == nil || len(settings.MicrosoftLanes()) < 2 || job.PendingGroups[group] <= 0 || view.paceOf(group) <= 0 || settings.PausedOf(group) {
+		return nil, nil
+	}
+	hotmail, others, err := s.repo.PendingMicrosoftByDomain(ctx, workspaceID, job.ID)
+	if err != nil {
+		return nil, err
+	}
+	if hotmail+others == 0 {
+		return nil, nil
+	}
+	return map[string]int{
+		settings.LaneOf(group, "a@"+domain.EmailValidationHotmailDomain): hotmail,
+		settings.LaneOf(group, "a@outlook.com"):                         others,
+	}, nil
 }
 
 // GetJob is the small status of one job a page polls every few seconds: the counters, the state,

@@ -632,6 +632,23 @@ func (r *emailValidationRepository) RowsAhead(ctx context.Context, workspaceID s
 	return ahead, nil
 }
 
+// PendingMicrosoftByDomain: see the interface.
+func (r *emailValidationRepository) PendingMicrosoftByDomain(ctx context.Context, workspaceID, jobID string) (int, int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, 0, err
+	}
+	var hotmail, others int
+	err = db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FILTER (WHERE lower(split_part(email, '@', 2)) = $3), COUNT(*) FILTER (WHERE lower(split_part(email, '@', 2)) <> $3)
+		FROM email_validation_rows WHERE job_id = $1 AND provider_group = $2 AND state IN ('staged', 'waiting', 'retry')`,
+		jobID, domain.EmailValidationGroupMicrosoft, domain.EmailValidationHotmailDomain).Scan(&hotmail, &others)
+	if err != nil {
+		return 0, 0, dbCause(fmt.Errorf("failed to count the Microsoft people of the job by domain: %w", err))
+	}
+	return hotmail, others, nil
+}
+
 // PendingAhead is the undecided addresses of the running jobs created before the job, per provider
 // group: read from the jobs' own counters, never from their rows.
 func (r *emailValidationRepository) PendingAhead(ctx context.Context, workspaceID string, job *domain.EmailValidationJob) (map[string]int, error) {
