@@ -499,6 +499,9 @@ type EmailValidationValidatorSummary struct {
 	// MicrosoftMailLane is the same for the mail-server lane of Microsoft (setting microsoft_mail_server),
 	// counted apart; absent while that way is not in use and never stopped.
 	MicrosoftMailLane *EmailValidationLaneStop `json:"microsoft_mail_lane,omitempty"`
+	// SpecialAnswer says whether Microsoft's special answer can be trusted to mean "exists": ok, or distrusted since
+	// the made-up control got it. Absent while the special answer is not read and never was distrusted.
+	SpecialAnswer *EmailValidationSpecialAnswer `json:"special_answer,omitempty"`
 	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
 	Brakes []EmailValidationBrake `json:"brakes"`
 	// LastTest is the last Test connection.
@@ -731,6 +734,9 @@ type EmailValidationStatus struct {
 	// MicrosoftMailLane is the same for the mail-server lane of Microsoft (setting microsoft_mail_server),
 	// counted apart; absent while that way is not in use and never stopped.
 	MicrosoftMailLane *EmailValidationLaneStop `json:"microsoft_mail_lane,omitempty"`
+	// SpecialAnswer says whether Microsoft's special answer can be trusted to mean "exists": ok, or distrusted since
+	// the made-up control got it. Absent while the special answer is not read and never was distrusted.
+	SpecialAnswer *EmailValidationSpecialAnswer `json:"special_answer,omitempty"`
 	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
 	Brakes []EmailValidationBrake `json:"brakes"`
 	// PausedGroups are the provider groups whose checks are stopped (the groups' paused setting):
@@ -933,6 +939,19 @@ type EmailValidationLaneStop struct {
 	RestartedAt   *time.Time `json:"restarted_at,omitempty"`
 	RestartedBy   string     `json:"restarted_by,omitempty"`
 	RestartReason string     `json:"restart_reason,omitempty"`
+}
+
+// The state of Microsoft's special answer as the status shows it.
+const (
+	EmailValidationSpecialAnswerOK         = "ok"
+	EmailValidationSpecialAnswerDistrusted = "distrusted"
+)
+
+// EmailValidationSpecialAnswer is whether Microsoft's special answer is trusted: State is ok or distrusted, and Since
+// when the made-up control last said so.
+type EmailValidationSpecialAnswer struct {
+	State string     `json:"state"`
+	Since *time.Time `json:"since,omitempty"`
 }
 
 // EmailValidationLaneSecondTries counts the second checks of the Microsoft lane.
@@ -1432,6 +1451,15 @@ type EmailValidationRepository interface {
 	NewestMailSafe(ctx context.Context, workspaceID string) (string, bool, error)
 	// SetMailConfirmAsked records when the mailbox that confirms the waiting "invalid" answers was last asked for.
 	SetMailConfirmAsked(ctx context.Context, workspaceID string, at time.Time) error
+	// RecordMailControl writes the verdict of the made-up control of Microsoft's special answer: good (it was not given
+	// the special answer: fresh for the next EmailValidationMailControlEvery checks of the mail lane) or distrusted
+	// (it was: the special answer says nothing about a mailbox from then on). It clears what was owed.
+	RecordMailControl(ctx context.Context, workspaceID, state string, at time.Time) error
+	// SetMailControlWanted records that the made-up control is owed (a special answer came while it was not fresh), or no longer.
+	SetMailControlWanted(ctx context.Context, workspaceID string, wanted bool) error
+	// InvalidateMailControl makes a good control not fresh (a pause made it stale): it must be asked again before the
+	// special answer is read. A distrust is left as it is.
+	InvalidateMailControl(ctx context.Context, workspaceID string) error
 	// StopLane stops a lane (web or ms_mail) at once for a reason that is no count of checks without an
 	// answer, by the same rests (12, 24, 48 hours) as any stop; why says it in words for the status and the
 	// log. Stopped is false when the lane was stopped already.

@@ -721,6 +721,12 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		return false, nil
 	}
 	if switchedOff(settings, domain.EmailValidationGroupMicrosoft) {
+		// A pause makes the made-up control stale: the special answer is not read again before it is asked.
+		if gate.MailControl.ChecksSince != nil {
+			if err := w.repo.InvalidateMailControl(ctx, workspaceID); err != nil {
+				return false, err
+			}
+		}
 		return false, nil
 	}
 	if gate.Mail.Stopped {
@@ -982,6 +988,17 @@ func (w *EmailValidationWorker) probeLaneOnly(ctx context.Context, workspaceID s
 					return err
 				}
 			}
+		}
+	}
+	if lane == domain.EmailValidationLaneMicrosoftMail && gate.MailControl.Wanted {
+		// A special answer came while the made-up control was not fresh: it is asked before any address, in the
+		// slot of its own pass (like the control inbox that is owed). Nobody is asked about while it is not.
+		if !settings.SpecialAnswerOn() || gate.MailControl.Distrusted(settings) {
+			if err := w.repo.SetMailControlWanted(ctx, workspaceID, false); err != nil {
+				return err
+			}
+		} else {
+			return w.askMailControl(ctx, workspaceID, vc)
 		}
 	}
 	_, err = w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {

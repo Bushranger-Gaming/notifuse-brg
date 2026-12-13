@@ -1,0 +1,340 @@
+package service_test
+
+// Microsoft's special answer and the made-up control that guards it. The special answer (an unknown whose error
+// text holds 4.5.3 and the words of the setting) came for 37 real people and for 0 of 113 dead or made-up addresses
+// on 13 Dec 2026; it is read as "exists" only for the domains of "others", with the setting on, and while a made-up
+// address at outlook.com has been asked, was not given it, and was asked less than 50 checks of the lane ago. Real
+// PostgreSQL, the real worker and a local checker with the real replies.
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// specialBed asks every Microsoft domain by the mail server with the special answer read as "exists".
+func specialBed(t *testing.T) *evBed {
+	t.Helper()
+	b := newEvBed(t, "UTC", evMailSettings(true, true, 4))
+	require.NoError(t, b.repo.RecordCanary(b.ctx, evWS, b.clock.Now(), true))
+	return b
+}
+
+func madeUpAsks(b *evBed) []evAsk { return b.asked(controlAsks) }
+
+func specialFile(prefix string, from, n int) []string {
+	return mailFile(prefix, "outlook.com", from, n)
+}
+
+func (b *evBed) setMadeUp(mode string) {
+	b.probe.mu.Lock()
+	b.probe.madeUp = mode
+	b.probe.mu.Unlock()
+}
+
+// laneChecks is how many checks the mail lane has stored: the windows' own count.
+func (b *evBed) laneChecks() int {
+	return b.count(`SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = 'ms_mail'`)
+}
+
+// The special answer before the control was asked: the person is not decided and loses no try, the row keeps its
+// place, and the control is asked at the next slot. Then the answer is read: safe, with its reason, and the check
+// is an answer for the stop. The control is no row and counts in no window and no figure.
+func TestMailSpecial_TheControlIsAskedBeforeTheAnswerIsRead(t *testing.T) {
+	b := specialBed(t)
+	res := b.upload("special", "mmspecial1@outlook.com")
+	b.runRestarting(res.JobID, 100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+
+	asks := b.asked(nil)
+	var order []string
+	for _, a := range asks {
+		if evMadeUp(a.email) {
+			order = append(order, "control")
+		} else if !strings.HasPrefix(a.email, "emilyypondd") {
+			order = append(order, a.email)
+		}
+	}
+	assert.Equal(t, []string{"mmspecial1@outlook.com", "control", "mmspecial1@outlook.com"}, order, "the answer, then the control, then the person again")
+	d := b.detail(res.JobID, "mmspecial1@outlook.com")
+	assert.Equal(t, domain.EmailValidationRowPassed, d.State)
+	assert.Equal(t, domain.EmailValidationResultSafe, d.Result)
+	assert.Equal(t, domain.EmailValidationReasonMSRegion, d.Reason, "so it can be counted")
+	assert.Equal(t, 1, d.Attempts, "the first answer lost no try: this is the only one")
+	assert.Equal(t, 1, b.laneChecks(), "one check of the lane: the undecided one and the control are in no window")
+	gate := b.laneGate()
+	assert.Equal(t, 1, gate.Mail.BOf, "it counts as an answer for the stop, in the window of outlook.com")
+	assert.Zero(t, gate.Mail.BSilent)
+	assert.Equal(t, domain.EmailValidationControlGood, gate.MailControl.State)
+	assert.False(t, gate.MailControl.Wanted)
+	assert.Equal(t, 1, b.job(res.JobID).PassedSafe)
+	assert.Equal(t, 1, b.job(res.JobID).Total, "the control is no row")
+	b.countersAddUp(res.JobID)
+	// The made-up address is 20 letters and digits at outlook.com and is in no log line.
+	require.Len(t, madeUpAsks(b), 1)
+	assert.Regexp(t, `^[a-z][a-z0-9]{19}@outlook\.com$`, madeUpAsks(b)[0].email)
+	assert.NotContains(t, b.log.text(), strings.Split(madeUpAsks(b)[0].email, "@")[0])
+	assert.Equal(t, "Smtp", madeUpAsks(b)[0].hotmail, "by the mail server")
+	status, err := b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	require.NotNil(t, status.SpecialAnswer)
+	assert.Equal(t, domain.EmailValidationSpecialAnswerOK, status.SpecialAnswer.State)
+}
+
+// A control that is good stays fresh for 50 checks of the lane and is asked again after them.
+func TestMailSpecial_TheControlIsFreshFor50ChecksAndAskedAgainAfterThem(t *testing.T) {
+	b := specialBed(t)
+	res := b.upload("fifty", specialFile("mmspecial", 1, 60)...)
+	b.run(1500, 5*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	assert.Equal(t, 60, b.job(res.JobID).PassedSafe)
+	controls := madeUpAsks(b)
+	require.Len(t, controls, 2, "at the first need, and again after 50 checks")
+	assert.NotEqual(t, controls[0].email, controls[1].email, "a new made-up address each time")
+	// The second control came after exactly 50 people were decided by an answer read: the 51st person was asked, and
+	// was not decided, because the control was not fresh any more.
+	seen := map[string]bool{}
+	for _, a := range b.asked(nil) {
+		if a.email == controls[1].email {
+			break
+		}
+		if strings.HasPrefix(a.email, "mmspecial") {
+			seen[a.email] = true
+		}
+	}
+	assert.Len(t, seen, 51, "50 decided, and the 51st waited for the control")
+	assert.Equal(t, 60, b.laneChecks(), "the controls are in no window")
+	b.countersAddUp(res.JobID)
+}
+
+// Refused, or any other answer, is a good control; no answer at all is not, and it is asked again at the next slot.
+func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
+	for _, mode := range []string{"refused", "risky", "safe", "unknown"} {
+		t.Run("good: "+mode, func(t *testing.T) {
+			b := specialBed(t)
+			b.setMadeUp(mode)
+			res := b.upload("good", "mmspecial1@outlook.com")
+			b.run(100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+			assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, "mmspecial1@outlook.com").State, "%s", b.log.text())
+			assert.Equal(t, domain.EmailValidationControlGood, b.laneGate().MailControl.State)
+			assert.Len(t, madeUpAsks(b), 1)
+		})
+	}
+	for _, mode := range []string{"timeout", "fault"} {
+		t.Run("no answer at all: "+mode, func(t *testing.T) {
+			b := specialBed(t)
+			b.setMadeUp(mode)
+			res := b.upload("none", "mmspecial1@outlook.com", "mmspecial2@outlook.com")
+			b.run(40, 20*time.Second, nil)
+			gate := b.laneGate()
+			assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State, "not fresh")
+			assert.True(t, gate.MailControl.Wanted, "asked again at the next slot")
+			assert.Greater(t, len(madeUpAsks(b)), 3, "and again, and again")
+			for _, email := range []string{"mmspecial1@outlook.com", "mmspecial2@outlook.com"} {
+				d := b.detail(res.JobID, email)
+				assert.Equal(t, domain.EmailValidationRowWaiting, d.State, "not decided: %s", email)
+				assert.Zero(t, d.Attempts, "no try is lost: %s", email)
+			}
+			assert.Zero(t, b.job(res.JobID).PassedSafe+b.job(res.JobID).Rejected+b.job(res.JobID).NotChecked)
+			// The checker answers again: the next control is good, and the people are decided.
+			b.setMadeUp("refused")
+			b.run(100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+			assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+			assert.Equal(t, 2, b.job(res.JobID).PassedSafe)
+			b.countersAddUp(res.JobID)
+		})
+	}
+}
+
+// A control that gets the special answer: from then on nobody passes by it. It is logged as an error without the
+// address, the status says it, and an owner who switches the setting off and on again brings it back.
+func TestMailSpecial_AControlThatGetsTheSpecialAnswerDistrustsItForEverybodyUntilSwitchedOffAndOn(t *testing.T) {
+	b := specialBed(t)
+	b.setMadeUp("special")
+	res := b.upload("distrust", specialFile("mmspecial", 1, 5)...)
+	b.runRestarting(res.JobID, 60, 31*time.Second, nil)
+	gate := b.laneGate()
+	assert.Equal(t, domain.EmailValidationControlDistrusted, gate.MailControl.State)
+	require.NotNil(t, gate.MailControl.Since)
+	assert.True(t, gate.MailControl.Distrusted(b.mailSettings()))
+	assert.Len(t, madeUpAsks(b), 1, "it is not asked again: there is no point")
+	logText := b.log.text()
+	assert.Contains(t, logText, "special answer came back for a made-up address")
+	assert.NotContains(t, logText, "@outlook.com", "no address in the log")
+	assert.NotContains(t, logText, strings.Split(madeUpAsks(b)[0].email, "@")[0])
+
+	// Nobody passed by it: the people with the special answer are unknown like any other (asked once more, then the
+	// group's policy), never "exists".
+	job := b.job(res.JobID)
+	assert.Zero(t, job.PassedSafe, "nobody passes by a distrusted answer")
+	for _, email := range specialFile("mmspecial", 1, 5) {
+		d := b.detail(res.JobID, email)
+		assert.NotEqual(t, domain.EmailValidationReasonMSRegion, d.Reason, email)
+		assert.Equal(t, domain.EmailValidationRowRetry, d.State, "an unknown like any other: %s", email)
+	}
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	require.NotNil(t, status.Validator.SpecialAnswer)
+	assert.Equal(t, domain.EmailValidationSpecialAnswerDistrusted, status.Validator.SpecialAnswer.State)
+	require.NotNil(t, status.Validator.SpecialAnswer.Since)
+	assert.True(t, status.Validator.SpecialAnswer.Since.Equal(*gate.MailControl.Since))
+	b.countersAddUp(res.JobID)
+
+	// Switched off and on again: a save from false to true stamps the moment (the server's own rule), which ends the distrust.
+	b.clock.Advance(time.Minute)
+	stored := *b.mailSettings()
+	storedMail := *stored.MicrosoftMailServer
+	b.mailSettings().MicrosoftMailServer.SpecialAnswerExists = true
+	stored.MicrosoftMailServer = &storedMail
+	stored.MicrosoftMailServer.SpecialAnswerExists = false
+	b.mailSettings().MicrosoftMailServer.Others = true
+	b.mailSettings().NoteSpecialAnswerSwitch(&stored, b.clock.Now())
+	require.NotNil(t, b.mailSettings().SpecialAnswerOnSince())
+	assert.False(t, b.laneGate().MailControl.Distrusted(b.mailSettings()), "ended by the switch")
+	whole, err := b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationSpecialAnswerOK, whole.SpecialAnswer.State)
+	// The control is asked afresh, and now it is refused: the special answer is read again.
+	b.setMadeUp("refused")
+	b.clock.Advance(13 * time.Hour)
+	b.run(300, 31*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+	assert.Len(t, madeUpAsks(b), 2, "asked again after the switch")
+	assert.Equal(t, domain.EmailValidationControlGood, b.laneGate().MailControl.State)
+	assert.Equal(t, 5, b.job(res.JobID).PassedSafe, "the special answer is read again")
+}
+
+// After every rest, every pause and every start by hand the control is asked again before the special answer is read.
+func TestMailSpecial_ARestAPauseAndAStartByHandMakeTheControlStale(t *testing.T) {
+	prepare := func(t *testing.T) (*evBed, *domain.EmailValidationStageResult) {
+		b := specialBed(t)
+		res := b.upload("stale", specialFile("mmspecial", 1, 2)...)
+		b.run(100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+		require.True(t, b.laneGate().MailControl.Fresh())
+		require.Len(t, madeUpAsks(b), 1)
+		return b, res
+	}
+	then := func(t *testing.T, b *evBed) {
+		t.Helper()
+		assert.False(t, b.laneGate().MailControl.Fresh(), "stale")
+		assert.Equal(t, domain.EmailValidationControlGood, b.laneGate().MailControl.State, "but not distrusted")
+		again := b.upload("again", "mmspecial9@outlook.com")
+		b.run(100, 20*time.Second, func() bool { return b.job(again.JobID).State == domain.EmailValidationJobFinished })
+		require.Equal(t, domain.EmailValidationJobFinished, b.job(again.JobID).State, "%s", b.log.text())
+		assert.Len(t, madeUpAsks(b), 2, "asked again before the answer was read")
+		assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(again.JobID, "mmspecial9@outlook.com").State)
+	}
+	t.Run("a rest", func(t *testing.T) {
+		b, _ := prepare(t)
+		b.upload("silent", msSilent(1, 6)...)
+		b.untilMailStopped()
+		assert.False(t, b.laneGate().MailControl.Fresh(), "the stop made it stale")
+		b.clock.t = *b.laneGate().Mail.RestUntil
+		b.worker.ProcessWorkspace(b.ctx, b.ws)
+		then(t, b)
+	})
+	t.Run("a pause", func(t *testing.T) {
+		b, _ := prepare(t)
+		b.pauseMicrosoft(true)
+		b.run(2, time.Second, nil)
+		b.pauseMicrosoft(false)
+		then(t, b)
+	})
+	t.Run("a start by hand", func(t *testing.T) {
+		b, _ := prepare(t)
+		b.upload("silent", msSilent(1, 6)...)
+		b.untilMailStopped()
+		require.NoError(t, b.repo.RestartLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, "owner", "Microsoft answers again", b.clock.Now()))
+		then(t, b)
+	})
+}
+
+// "In every other case the same text is an unknown like any other": hotmail.com, words that are not the setting's,
+// text without 4.5.3, another text of the setting, any case.
+func TestMailSpecial_InEveryOtherCaseTheSameTextIsAnUnknownLikeAnyOther(t *testing.T) {
+	unknownLikeAnyOther := func(t *testing.T, b *evBed, email string) {
+		t.Helper()
+		res := b.upload("other", email)
+		b.run(40, 20*time.Second, func() bool { return b.rowState(res.JobID, email).State == domain.EmailValidationRowRetry })
+		d := b.detail(res.JobID, email)
+		assert.Equal(t, domain.EmailValidationRowRetry, d.State, "%s: %s", email, b.log.text())
+		assert.Equal(t, 1, d.Attempts, email)
+		assert.NotEqual(t, domain.EmailValidationReasonMSRegion, d.Reason, email)
+	}
+	t.Run("hotmail.com is not one of others", func(t *testing.T) {
+		b := specialBed(t)
+		unknownLikeAnyOther(t, b, "mmspecial1@hotmail.com")
+		assert.Empty(t, madeUpAsks(b), "and no control is asked for it")
+	})
+	t.Run("the words are not the setting's", func(t *testing.T) {
+		b := specialBed(t)
+		b.say("transient: 4.5.3 Recipients belong to some other places")
+		unknownLikeAnyOther(t, b, "mmerr1@outlook.com")
+	})
+	t.Run("no 4.5.3", func(t *testing.T) {
+		b := specialBed(t)
+		b.say("transient: 4.7.0 Recipients belong to multiple regions")
+		unknownLikeAnyOther(t, b, "mmerr1@outlook.com")
+	})
+	t.Run("a text of the setting's own, and the default words no longer count", func(t *testing.T) {
+		b := specialBed(t)
+		b.mailSettings().MicrosoftMailServer.SpecialAnswerText = "  my own special words "
+		b.say("transient: 4.5.3 Recipients belong to multiple regions")
+		unknownLikeAnyOther(t, b, "mmerr1@outlook.com")
+		b.say("transient: 4.5.3 these are MY OWN SPECIAL WORDS, in capitals")
+		res := b.upload("own", "mmerr2@outlook.com")
+		b.run(100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, "mmerr2@outlook.com").State, "%s", b.log.text())
+		assert.Equal(t, domain.EmailValidationReasonMSRegion, b.detail(res.JobID, "mmerr2@outlook.com").Reason, "case does not matter")
+	})
+	t.Run("the default words in any case", func(t *testing.T) {
+		b := specialBed(t)
+		b.say("transient: 4.5.3 RECIPIENTS BELONG TO MULTIPLE REGIONS attr38")
+		res := b.upload("case", "mmerr1@outlook.com")
+		b.run(100, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		assert.Equal(t, domain.EmailValidationReasonMSRegion, b.detail(res.JobID, "mmerr1@outlook.com").Reason, "%s", b.log.text())
+	})
+}
+
+// The special answer is a good answer for the people who wait for a confirmation only while the control is good and fresh;
+// the control itself confirms nothing; a distrusted special answer confirms nobody.
+func TestMailSpecial_ConfirmsTheWaitingInvalidAnswersOnlyWhileTheControlIsGood(t *testing.T) {
+	t.Run("good and fresh", func(t *testing.T) {
+		b := specialBed(t)
+		file := append(append(mailFile("mmrefused", "outlook.com", 1, 2), "mmspecial1@outlook.com"), mailFile("mmrefused", "outlook.com", 3, 1)...)
+		res := b.upload("confirm", file...)
+		stages := 0
+		b.runRestarting(res.JobID, 200, 20*time.Second, func() bool {
+			// After the control was asked and before the special answer was read again, the refused are still waiting.
+			if len(madeUpAsks(b)) == 1 && b.probe.askedFor("mmspecial1@outlook.com") == 1 && stages == 0 {
+				stages++
+				for _, email := range []string{"mmrefused1@outlook.com", "mmrefused2@outlook.com"} {
+					assert.Equal(t, domain.EmailValidationRowWaiting, b.detail(res.JobID, email).State, "the control confirms nothing: %s", email)
+				}
+			}
+			return b.job(res.JobID).State == domain.EmailValidationJobFinished
+		})
+		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v\n%s", b.job(res.JobID).Counts(), b.log.text())
+		assert.Equal(t, 3, b.job(res.JobID).Rejected, "the special answer, read, confirmed them")
+		assert.Equal(t, 1, b.job(res.JobID).PassedSafe)
+		assert.Equal(t, 1, stages, "the moment between the control and the answer was seen")
+	})
+	t.Run("distrusted", func(t *testing.T) {
+		b := specialBed(t)
+		b.setMadeUp("special")
+		file := append(mailFile("mmrefused", "outlook.com", 1, 2), "mmspecial1@outlook.com")
+		res := b.upload("distrusted", file...)
+		b.runRestarting(res.JobID, 60, 31*time.Second, nil)
+		assert.Equal(t, domain.EmailValidationControlDistrusted, b.laneGate().MailControl.State)
+		for _, email := range []string{"mmrefused1@outlook.com", "mmrefused2@outlook.com"} {
+			assert.Equal(t, domain.EmailValidationRowWaiting, b.detail(res.JobID, email).State, "nobody is confirmed by a special answer that says nothing: %s", email)
+		}
+		assert.Zero(t, b.job(res.JobID).Rejected)
+		b.countersAddUp(res.JobID)
+	})
+}

@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -32,7 +34,7 @@ const (
 func (w *EmailValidationWorker) mailErrorText(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group string, res reacher.Result, release func(bool)) (domain.EmailValidationDecision, bool, error) {
 	settings := vc.settings
 	if settings.SpecialAnswerShaped(res.ErrorText) {
-		return w.mailSpecial(ctx, workspaceID, vc, row, group, res, release)
+		return w.mailSpecial(ctx, workspaceID, vc, row, group, res)
 	}
 	marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText)
 	if marker == "" {
@@ -49,11 +51,6 @@ func (w *EmailValidationWorker) mailErrorText(ctx context.Context, workspaceID s
 				strconv.Itoa(stop.RestHours) + " hours and goes on by itself at " + stop.RestUntil.UTC().Format(time.RFC3339))
 	}
 	return domain.EmailValidationDecision{LastError: "Microsoft's mail server refused this check; it is asked again after the lane's rest"}, true, nil
-}
-
-// mailSpecial is Microsoft's special answer on an address (see the control and the setting): not decided yet.
-func (w *EmailValidationWorker) mailSpecial(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group string, res reacher.Result, release func(bool)) (domain.EmailValidationDecision, bool, error) {
-	return domain.EmailValidationDecision{}, false, nil
 }
 
 // mailInvalid is what an "invalid" answer of the mail-server lane comes to: no reject and no try used. The row
@@ -190,29 +187,58 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 	if !ok {
 		return w.repo.SetMailConfirmAsked(ctx, workspaceID, now)
 	}
-	res, asked, err := w.askMail(ctx, workspaceID, vc, email)
-	if err != nil || !asked {
+	res, state, err := w.askMail(ctx, workspaceID, vc, email)
+	if err != nil || state == mailNotAsked {
 		return err
 	}
 	if err := w.repo.SetMailConfirmAsked(ctx, workspaceID, now); err != nil {
 		return err
 	}
-	if w.mailGoodAnswer(res) {
+	if state == mailAnswered && w.mailGoodAnswer(vc.settings, gate, email, res) {
 		w.mailConfirm(ctx, workspaceID)
 	}
 	return nil
 }
 
-// mailGoodAnswer says whether an answer of the mail-server lane shows that Microsoft's server still answers us: safe
-// or risky.
-func (w *EmailValidationWorker) mailGoodAnswer(res reacher.Result) bool {
-	return res.ProberTrouble == "" && (res.Outcome == reacher.OutcomeSafe || res.Outcome == reacher.OutcomeRisky)
+// mailAsk is how asking the checker through the mail lane's own slot ended.
+type mailAsk int
+
+const (
+	// mailNotAsked: no slot was to be had just now (or the checker's gate was full): nothing was asked.
+	mailNotAsked mailAsk = iota
+	// mailNoAnswer: the checker gave no answer at all (it is down, or it cut the check): nothing came of it.
+	mailNoAnswer
+	// mailAnswered: Microsoft's server answered, and the result is the reply.
+	mailAnswered
+)
+
+// mailGoodAnswer says whether an answer of the mail-server lane shows that Microsoft's server still answers us:
+// safe or risky, or the special answer - which counts only while it is read as "exists" (the setting is on, the
+// address is of "others", the made-up control is good and fresh), as for a person.
+func (w *EmailValidationWorker) mailGoodAnswer(settings *domain.EmailValidationSettings, gate domain.EmailValidationGate, email string, res reacher.Result) bool {
+	if res.Outcome == reacher.OutcomeSafe || res.Outcome == reacher.OutcomeRisky {
+		return res.ProberTrouble == ""
+	}
+	return w.specialAnswerReads(settings, gate, email, res)
+}
+
+// specialAnswerReads says whether this answer is Microsoft's special answer and is to be read as "exists": the method
+// was smtp (the lane always is), the answer is unknown, its text has the special answer's shape, the address is of
+// "others" (not hotmail.com), the setting is on, and the made-up control is good and fresh.
+func (w *EmailValidationWorker) specialAnswerReads(settings *domain.EmailValidationSettings, gate domain.EmailValidationGate, email string, res reacher.Result) bool {
+	return res.Outcome == reacher.OutcomeUnknown && settings.SpecialAnswerOn() && specialAnswerDomain(email) &&
+		settings.SpecialAnswerShaped(res.ErrorText) && gate.MailControl.Fresh() && !gate.MailControl.Distrusted(settings)
+}
+
+// specialAnswerDomain says whether the address is one of "others": a Microsoft domain except hotmail.com.
+func specialAnswerDomain(email string) bool {
+	at := strings.LastIndex(email, "@")
+	return at >= 0 && !strings.EqualFold(strings.TrimSpace(email[at+1:]), domain.EmailValidationHotmailDomain)
 }
 
 // askMail asks the checker about one address through the mail-server lane's slot, which is no row's: it takes the
-// port-25 slot under the lane's pace key, is not counted against the day, and gives the slot back. asked is false
-// when no slot was to be had (nothing was asked) or the checker gave no answer at all.
-func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string, vc *validationContext, email string) (reacher.Result, bool, error) {
+// port-25 slot under the lane's pace key, is not counted against the day, and gives the slot back.
+func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string, vc *validationContext, email string) (reacher.Result, mailAsk, error) {
 	settings := vc.settings
 	now := w.now()
 	token := w.service.newToken()
@@ -221,7 +247,7 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 		Lease: w.probeTimeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {
-		return reacher.Result{}, false, err
+		return reacher.Result{}, mailNotAsked, err
 	}
 	held := false
 	defer func() {
@@ -241,11 +267,96 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 		if holdErr := w.repo.HoldProbeSlot(ctx, workspaceID, token, w.now().Add(wait), false); holdErr == nil {
 			held = true
 		}
-		return reacher.Result{}, false, nil
+		return reacher.Result{}, mailNotAsked, nil
 	}
 	if err != nil {
-		// No answer at all (the checker is down, or it cut the check): nothing came of it, and the slot is given back.
-		return reacher.Result{}, true, nil
+		// No answer at all (the checker is down, or it cut the check): nothing came of it.
+		return reacher.Result{}, mailNoAnswer, nil
 	}
-	return res, true, nil
+	return res, mailAnswered, nil
+}
+
+// mailControlAddress is a made-up address at outlook.com: 20 random letters and digits, starting with a letter. Nobody
+// has it, so Microsoft has no home region to name for it.
+func mailControlAddress() string {
+	const letters, alphabet = "abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyz0123456789"
+	buf := make([]byte, 20)
+	if _, err := rand.Read(buf); err != nil {
+		panic("email validation: no randomness for the made-up control: " + err.Error())
+	}
+	out := make([]byte, 20)
+	out[0] = letters[int(buf[0])%len(letters)]
+	for i := 1; i < len(out); i++ {
+		out[i] = alphabet[int(buf[i])%len(alphabet)]
+	}
+	return string(out) + "@outlook.com"
+}
+
+// askMailControl asks Microsoft's mail server about a made-up address at outlook.com, to see that the special answer
+// still means something. It takes a slot like any check (the lane's pace key), is no row, and counts in no window and
+// no figure; it confirms nothing for the people who wait. Refused ("invalid") or any other answer (risky, safe, an
+// unknown without the special answer): the control is good, and fresh for the next 50 checks of the lane. No
+// answer at all (a timeout, the checker down) or no slot: not fresh, asked again at the next slot. The special answer:
+// from then on that answer is read as unknown for everybody, until an owner switches special_answer_exists off and
+// on again; it is logged as an error without the address, and the status says so.
+func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID string, vc *validationContext) error {
+	res, state, err := w.askMail(ctx, workspaceID, vc, mailControlAddress())
+	if err != nil || state != mailAnswered {
+		return err
+	}
+	at := w.now()
+	switch {
+	case res.Outcome == reacher.OutcomeUnknown && vc.settings.SpecialAnswerShaped(res.ErrorText):
+		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
+			"Email validation: Microsoft's special answer came back for a made-up address, so it says nothing about a mailbox: it is read as unknown for everybody until special_answer_exists is switched off and on again")
+		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrusted, at)
+	case res.ProberTrouble != "" && res.ErrorText == "":
+		return nil // the probe could not reach the server: no answer at all
+	}
+	return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at)
+}
+
+// mailSpecial is Microsoft's special answer on an address (an unknown whose text has its shape). It is read as
+// "exists" only when the setting is on, the address is of "others" and the made-up control is good and fresh: then the
+// outcome is a "safe" answer of Microsoft with the reason code ms_region, which counts as an answer for the stop and
+// as a good answer for the people who wait. While the control is not fresh the person is not decided and loses no
+// try: the row keeps its place, and the control is asked at the next slot. In every other case it is an unknown like
+// any other (handled false), the same text.
+func (w *EmailValidationWorker) mailSpecial(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group string, res reacher.Result) (domain.EmailValidationDecision, bool, error) {
+	settings := vc.settings
+	if !settings.SpecialAnswerOn() || !specialAnswerDomain(row.Email) {
+		return domain.EmailValidationDecision{}, false, nil
+	}
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
+	if err != nil {
+		return domain.EmailValidationDecision{}, true, err
+	}
+	if gate.MailControl.Distrusted(settings) {
+		return domain.EmailValidationDecision{}, false, nil
+	}
+	if !w.specialAnswerReads(settings, gate, row.Email, res) {
+		// Not decided, no try lost: the control is asked at the next slot, like the control inbox that is owed.
+		if err := w.repo.SetMailControlWanted(ctx, workspaceID, true); err != nil {
+			return domain.EmailValidationDecision{}, true, err
+		}
+		return domain.EmailValidationDecision{LastError: "waiting for the control of Microsoft's special answer"}, true, nil
+	}
+	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
+		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
+	}
+	w.noteLaneCheck(ctx, workspaceID, vc, domain.EmailValidationLaneMicrosoftMail, row, true)
+	w.mailConfirm(ctx, workspaceID)
+	at := w.now()
+	d := domain.EmailValidationDecision{
+		Stage: domain.EmailValidationStageProbe, Detail: res.Detail(), Attempts: row.Attempts + 1, CheckedAt: at, Day: vc.day(at),
+		ProviderGroup: group, Lane: domain.EmailValidationLaneMicrosoftMail, Doubts: row.Doubts,
+	}
+	if !settings.SafeProvesMailboxOf(group) {
+		d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultRisky
+		d.ReasonCode, d.Reason = domain.EmailValidationReasonMSRegion, "Microsoft's mail server gave its special answer, and this setting does not take a safe answer as proof"
+		return d, true, nil
+	}
+	d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultSafe, domain.EmailValidationReasonMSRegion
+	d.Reason = "Microsoft's mail server gave its special answer for a mailbox that exists"
+	return d, true, nil
 }

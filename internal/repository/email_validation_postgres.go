@@ -2635,6 +2635,53 @@ func (r *emailValidationRepository) SetMailConfirmAsked(ctx context.Context, wor
 	return err
 }
 
+// RecordMailControl: see the interface.
+func (r *emailValidationRepository) RecordMailControl(ctx context.Context, workspaceID, state string, at time.Time) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return err
+	}
+	// Fresh for the next 50 checks of the lane: counted from the last one made now. A distrust has no freshness.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_state SET mail_control_at = $1, mail_control_since = CASE WHEN mail_control_state = $2 THEN COALESCE(mail_control_since, $1) ELSE $1 END,
+			mail_control_state = $2, mail_control_wanted = FALSE,
+			mail_control_check_id = CASE WHEN $2 = $3 THEN COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4), 0) ELSE NULL END
+		WHERE id = 1`, at.UTC(), state, domain.EmailValidationControlGood, domain.EmailValidationLaneMicrosoftMail); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetMailControlWanted: see the interface.
+func (r *emailValidationRepository) SetMailControlWanted(ctx context.Context, workspaceID string, wanted bool) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO email_validation_state (id, mail_control_wanted) VALUES (1, $1)
+		ON CONFLICT (id) DO UPDATE SET mail_control_wanted = EXCLUDED.mail_control_wanted`, wanted)
+	return err
+}
+
+// InvalidateMailControl: see the interface.
+func (r *emailValidationRepository) InvalidateMailControl(ctx context.Context, workspaceID string) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET mail_control_check_id = NULL WHERE id = 1 AND mail_control_check_id IS NOT NULL`)
+	return err
+}
+
 // RecordLaneSecondTry: see the interface.
 func (r *emailValidationRepository) RecordLaneSecondTry(ctx context.Context, workspaceID, lane string, answered bool) error {
 	db, err := r.db(ctx, workspaceID)

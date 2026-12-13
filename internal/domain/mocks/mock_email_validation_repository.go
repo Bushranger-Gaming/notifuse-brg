@@ -440,6 +440,48 @@ func (mr *MockEmailValidationRepositoryMockRecorder) SetMailConfirmAsked(arg0, a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailConfirmAsked", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailConfirmAsked), arg0, arg1, arg2)
 }
 
+// RecordMailControl mocks base method.
+func (m *MockEmailValidationRepository) RecordMailControl(arg0 context.Context, arg1 string, arg2 string, arg3 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecordMailControl", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RecordMailControl indicates an expected call of RecordMailControl.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecordMailControl(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordMailControl), arg0, arg1, arg2, arg3)
+}
+
+// SetMailControlWanted mocks base method.
+func (m *MockEmailValidationRepository) SetMailControlWanted(arg0 context.Context, arg1 string, arg2 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMailControlWanted", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetMailControlWanted indicates an expected call of SetMailControlWanted.
+func (mr *MockEmailValidationRepositoryMockRecorder) SetMailControlWanted(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMailControlWanted", reflect.TypeOf((*MockEmailValidationRepository)(nil).SetMailControlWanted), arg0, arg1, arg2)
+}
+
+// InvalidateMailControl mocks base method.
+func (m *MockEmailValidationRepository) InvalidateMailControl(arg0 context.Context, arg1 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InvalidateMailControl", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InvalidateMailControl indicates an expected call of InvalidateMailControl.
+func (mr *MockEmailValidationRepositoryMockRecorder) InvalidateMailControl(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateMailControl", reflect.TypeOf((*MockEmailValidationRepository)(nil).InvalidateMailControl), arg0, arg1)
+}
+
 // ProcessNextProbe mocks base method.
 func (m *MockEmailValidationRepository) ProcessNextProbe(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 []string, arg5 func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
 	m.ctrl.T.Helper()

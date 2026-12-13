@@ -1235,6 +1235,22 @@ func mailLaneStopOf(g domain.EmailValidationGate, settings *domain.EmailValidati
 	return laneStopFrom(g.Mail, inUse, settings.MailStopLimits())
 }
 
+// specialAnswerOf says whether Microsoft's special answer is trusted: nil while it is not read and never was
+// distrusted. A distrust that an owner has ended by switching the setting off and on is over.
+func specialAnswerOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings) *domain.EmailValidationSpecialAnswer {
+	if g.MailControl.Distrusted(settings) {
+		return &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerDistrusted, Since: g.MailControl.Since}
+	}
+	if !settings.SpecialAnswerOn() {
+		return nil
+	}
+	out := &domain.EmailValidationSpecialAnswer{State: domain.EmailValidationSpecialAnswerOK}
+	if g.MailControl.State == domain.EmailValidationControlGood {
+		out.Since = g.MailControl.Since
+	}
+	return out
+}
+
 // laneStopFrom is the status of one lane's brake: nil while the lane is not in use and never stopped.
 // Both windows are shown ({silent, of, max} each) whenever the lane is in use or ever stopped, and
 // while it is stopped which one stopped it (window_a or window_b). One code for both lanes.
@@ -1335,6 +1351,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 	summary.Hold, summary.HoldUntil = v.hold()
 	summary.MicrosoftLane = v.laneStop()
 	summary.MicrosoftMailLane = v.mailLaneStop()
+	summary.SpecialAnswer = specialAnswerOf(g, v.vc.settings)
 	summary.Brakes = brakesOf(g)
 	summary.LastTest = g.LastTest
 	return summary
@@ -1662,6 +1679,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	}
 	status.MicrosoftLane = laneStopOf(gate, vc.settings)
 	status.MicrosoftMailLane = mailLaneStopOf(gate, vc.settings)
+	status.SpecialAnswer = specialAnswerOf(gate, vc.settings)
 	status.Brakes = brakesOf(gate)
 	status.PausedGroups = []string{}
 	// The waiting people of the uploads, per group: the number the console's warning shows. It is
