@@ -1434,7 +1434,7 @@ func (v *validatorView) microsoftLanes(byLane map[string]int) map[string]domain.
 func (v *validatorView) laneFinishes(lanes map[string]domain.EmailValidationLaneETA, byLane map[string]int, ahead int, start time.Time) {
 	for lane, share := range laneShares(byLane, ahead) {
 		entry, ok := lanes[lane]
-		if !ok || v.laneStopped(lane) {
+		if !ok || v.laneStopped(lane) || v.paceOf(domain.EmailValidationGroupMicrosoft) <= 0 {
 			continue
 		}
 		finish := start.Add(v.timeForLane(lane, share))
