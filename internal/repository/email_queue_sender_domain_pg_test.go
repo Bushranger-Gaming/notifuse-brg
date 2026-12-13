@@ -191,3 +191,44 @@ func timedFetch(t *testing.T, repo *EmailQueueRepository, ctx context.Context, i
 	require.NoError(t, err)
 	return entries, time.Since(started)
 }
+
+// The way back to v57: the statements v57 ran on email_queue, word for word, still run with the
+// column there. The INSERT names its fifteen columns and no more; the UPDATEs name the columns they
+// set. The statements of the repository that move a row (the claim, the settle, the retry) are run
+// too, since they are the UPDATEs a v57 build ran.
+func TestEmailQueueSenderDomainColumn_V57StatementsRunAsTheyWere(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	ctx := context.Background()
+
+	const v57Insert = `
+		INSERT INTO email_queue
+		(id, status, priority, source_type, source_id, integration_id, provider_kind,
+		 contact_email, message_id, template_id, payload, attempts, max_attempts, created_at, updated_at)
+		VALUES ($1, 'pending', 100, 'broadcast', 'b1', 'intg-1', 'smtp',
+		        'to@example.com', $1, 'tpl', $2::jsonb, 0, 3, NOW(), NOW())`
+	_, err := db.Exec(v57Insert, "v57-1", `{"from_address": "News@Old.Example.com"}`)
+	require.NoError(t, err, "a v57 INSERT, with no sender_domain in it")
+	_, err = db.Exec(v57Insert, "v57-2", `{}`)
+	require.NoError(t, err, "and one whose payload has no From")
+
+	const v57Update = `UPDATE email_queue SET status = 'processing', attempts = attempts + 1, updated_at = NOW() WHERE id = $1`
+	_, err = db.Exec(v57Update, "v57-1")
+	require.NoError(t, err, "a v57 UPDATE of the row's state")
+
+	var one, none string
+	require.NoError(t, db.QueryRow(`SELECT sender_domain FROM email_queue WHERE id = 'v57-1'`).Scan(&one))
+	require.NoError(t, db.QueryRow(`SELECT sender_domain FROM email_queue WHERE id = 'v57-2'`).Scan(&none))
+	assert.Equal(t, "old.example.com", one)
+	assert.Equal(t, "", none)
+
+	// The repository's own moves of a row.
+	require.NoError(t, repo.MarkAsFailed(ctx, emailQueueFetchPGWorkspace, "v57-1", "boom", nil))
+	require.NoError(t, repo.MarkAsProcessing(ctx, emailQueueFetchPGWorkspace, "v57-2", "intg-1"))
+	require.NoError(t, repo.MarkAsSent(ctx, emailQueueFetchPGWorkspace, "v57-2"))
+	require.NoError(t, db.QueryRow(`SELECT sender_domain FROM email_queue WHERE id = 'v57-1'`).Scan(&one))
+	assert.Equal(t, "old.example.com", one, "a settle does not touch the domain")
+
+	// The column cannot be written by hand, in either direction: the generation is the only writer.
+	_, err = db.Exec(`UPDATE email_queue SET sender_domain = 'x' WHERE id = 'v57-1'`)
+	require.Error(t, err)
+}
