@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [62.4] - unreleased
+
+- **Console**: The email checker's settings have a field for each provider's own checks a minute (`email_validation_settings.groups.<group>.pace_per_minute`, 1 to 60, 2 where none is stored), under "Checks a minute in all"; until now only the API could set it. The rows are the provider groups the server reports, so a new one gets its field by itself; Microsoft keeps its own pace under Providers, Yahoo is not checked. A number above the checks a minute in all is allowed and says how many can start. Only a number the person changed is sent, and a refusal of the server stands under its field.
+
 ## [62.3] - unreleased
 
 - **Change**: The number of mailbox checks a minute can go above 4. `email_validation_settings.mail_lane_per_minute` and `microsoft_mail_server.checks_per_minute` now take 1 to 16 (the defaults stay 4 and 2; nothing changes while they are unset). 4 for each checker server, so 4 times the number of servers behind the checker's address: each checker server's own gate still holds 4 a minute. The mail server's way never runs above `mail_lane_per_minute`; the day's capacity, the estimates and `seconds_per_probe` follow the number. A number above 16 is refused, naming the field. The console takes the same 1 to 16. The version before reads a stored number above 4 as 4 and can save its settings with it there.
