@@ -1640,6 +1640,159 @@ msgstr "The sending day starts at {0}, whatever the pause is"
 msgid "These do something else"
 msgstr "These do something else"
 
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "{count} people"
+msgstr "{count} people"
+
+#: src/components/broadcasts/SendSummary.tsx:111
+msgid "{days, plural, one {spread over # sending day} other {spread over # sending days}}"
+msgstr "{days, plural, one {spread over # sending day} other {spread over # sending days}}"
+
+#: src/components/broadcasts/SendSummary.tsx:151
+msgid "{stopped} is not sending now. The emails wait until it sends again."
+msgstr "{stopped} is not sending now. The emails wait until it sends again."
+
+#: src/components/broadcasts/SendSummary.tsx:69
+msgid "1 person"
+msgstr "1 person"
+
+#: src/components/broadcasts/SendSummary.tsx:114
+msgid "An estimate from what the sender may send in a day. Other flows and broadcasts of the same sender make it later."
+msgstr "An estimate from what the sender may send in a day. Other flows and broadcasts of the same sender make it later."
+
+#: src/components/broadcasts/SendSummary.tsx:78
+msgid "Blocked addresses are left out while it sends, so it can be a few fewer."
+msgstr "Blocked addresses are left out while it sends, so it can be a few fewer."
+
+#: src/components/broadcasts/SendSummary.tsx:123
+msgid "Choose a date and a time first"
+msgstr "Choose a date and a time first"
+
+#: src/services/api/permissions.ts:511
+msgid "Count the people a broadcast goes to"
+msgstr "Count the people a broadcast goes to"
+
+#: src/components/broadcasts/SendSummary.tsx:74
+msgid "First the A/B test, to {firstCount} of them. The rest get the winner once it is chosen."
+msgstr "First the A/B test, to {firstCount} of them. The rest get the winner once it is chosen."
+
+#: src/components/broadcasts/SendSummary.tsx:142
+msgid "No sender: choose one in the broadcast or its template."
+msgstr "No sender: choose one in the broadcast or its template."
+
+#: src/components/broadcasts/SendSummary.tsx:148
+msgid "Nobody would get this broadcast. Check its list and segments."
+msgstr "Nobody would get this broadcast. Check its list and segments."
+
+#: src/components/broadcasts/SendSummary.tsx:119
+msgid "Not before the sender is released"
+msgstr "Not before the sender is released"
+
+#: src/components/broadcasts/SendSummary.tsx:121
+msgid "Not known"
+msgstr "Not known"
+
+#: src/components/broadcasts/SendSummary.tsx:125
+msgid "Not known: the limits of the sender could not be read"
+msgstr "Not known: the limits of the sender could not be read"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}"
+msgstr "on the list {list}"
+
+#: src/components/broadcasts/SendSummary.tsx:71
+msgid "on the list {list}, in the chosen segments"
+msgstr "on the list {list}, in the chosen segments"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably on {date}"
+msgstr "Probably on {date}"
+
+#: src/components/broadcasts/SendSummary.tsx:108
+msgid "Probably today"
+msgstr "Probably today"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:204
+msgid "Send this broadcast?"
+msgstr "Send this broadcast?"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:198
+msgid "Send to {count} people"
+msgstr "Send to {count} people"
+
+#: src/components/broadcasts/SendOrScheduleModal.tsx:197
+msgid "Send to 1 person"
+msgstr "Send to 1 person"
+
+#: src/components/broadcasts/SendSummary.tsx:145
+msgid "Test done"
+msgstr "Test done"
+
+#: src/components/broadcasts/SendSummary.tsx:85
+msgid "The number of people could not be counted."
+msgstr "The number of people could not be counted."
+
+#: src/components/broadcasts/SendSummary.tsx:132
+msgid "To"
+msgstr "To"
+
+#. placeholder {0}: state.feedsOn
+#: src/components/broadcasts/moreOptions.ts:58
+msgid "{0, plural, one {# data feed} other {# data feeds}}"
+msgstr "{0, plural, one {# data feed} other {# data feeds}}"
+
+#: src/components/broadcasts/moreOptions.ts:46
+msgid "{tagCount, plural, one {# tag} other {# tags}}"
+msgstr "{tagCount, plural, one {# tag} other {# tags}}"
+
+#: src/components/broadcasts/moreOptions.ts:41
+msgid "A/B test on"
+msgstr "A/B test on"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:938
+msgid "Category and tags"
+msgstr "Category and tags"
+
+#: src/components/broadcasts/moreOptions.ts:44
+msgid "Category: {category}"
+msgstr "Category: {category}"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1000
+msgid "Data Feeds"
+msgstr "Data Feeds"
+
+#: src/components/broadcasts/moreOptions.ts:67
+msgid "night pause {from} to {to}"
+msgstr "night pause {from} to {to}"
+
+#: src/components/broadcasts/moreOptions.ts:63
+msgid "no night pause"
+msgstr "no night pause"
+
+#: src/components/broadcasts/moreOptions.ts:48
+msgid "no tracking"
+msgstr "no tracking"
+
+#: src/components/broadcasts/moreOptions.ts:55
+msgid "own UTM values"
+msgstr "own UTM values"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:679
+msgid "Show the A/B test"
+msgstr "Show the A/B test"
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:676
+msgid "The A/B test below chooses the emails."
+msgstr "The A/B test below chooses the emails."
+
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1022
+msgid "Unsubscribed people"
+msgstr "Unsubscribed people"
+
+#: src/components/broadcasts/moreOptions.ts:71
+msgid "unsubscribed people included"
+msgstr "unsubscribed people included"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
@@ -2243,10 +2396,6 @@ msgstr "1 minute"
 msgid "1 page"
 msgstr "1 page"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:602
-msgid "1. Audience"
-msgstr "1. Audience"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:861
 msgid "1. Settings"
 msgstr "1. Settings"
@@ -2268,17 +2417,9 @@ msgstr "2. Template"
 msgid "2. Template ({0})"
 msgstr "2. Template ({0})"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:606
-msgid "2. Web Analytics"
-msgstr "2. Web Analytics"
-
 #: src/components/email_builder/ui/FontStyleInput.tsx:112
 msgid "200 - Extra Light"
 msgstr "200 - Extra Light"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:610
-msgid "3. Data Feeds"
-msgstr "3. Data Feeds"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:873
 msgid "3. Translations"
@@ -2287,10 +2428,6 @@ msgstr "3. Translations"
 #: src/components/email_builder/ui/FontStyleInput.tsx:113
 msgid "300 - Light"
 msgstr "300 - Light"
-
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:614
-msgid "4. Content"
-msgstr "4. Content"
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:114
 msgid "400 - Normal"
@@ -6798,11 +6935,6 @@ msgstr "Do you want to delete the"
 #: src/components/file_manager/fileManager.tsx:948
 msgid "Do you want to permanently delete this file from your storage?"
 msgstr "Do you want to permanently delete this file from your storage?"
-
-#. placeholder {0}: broadcast.name
-#: src/components/broadcasts/SendOrScheduleModal.tsx:194
-msgid "Do you want to send \"{0}\" immediately or schedule it for later?"
-msgstr "Do you want to send \"{0}\" immediately or schedule it for later?"
 
 #: src/layouts/WorkspaceLayout.tsx:683
 #~ msgid "Documentation"
@@ -15195,10 +15327,6 @@ msgstr "Send Now"
 #: src/pages/BroadcastsPage.tsx:853
 msgid "Send or Schedule"
 msgstr "Send or Schedule"
-
-#: src/components/broadcasts/SendOrScheduleModal.tsx:164
-msgid "Send or Schedule Broadcast"
-msgstr "Send or Schedule Broadcast"
 
 #: src/components/automations/config/EmailConfigForm.tsx:289
 msgid "Send recently active players first"

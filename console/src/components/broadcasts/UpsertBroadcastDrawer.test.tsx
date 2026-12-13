@@ -66,6 +66,13 @@ const workspace = {
 
 const lists = [{ id: 'list1', name: 'Newsletter' }] as unknown as List[]
 
+const FEEDS_ON = {
+  global_feed: { enabled: true, url: 'https://api.example.com/global', headers: [] },
+  recipient_feed: { enabled: true, url: 'https://api.example.com/recipient', headers: [] }
+}
+
+// A plain broadcast: nothing is set in "More options", so the section starts closed. The feeds
+// carry their URLs but are switched off; the tests that need them on say so.
 const makeBroadcast = (overrides: Partial<Broadcast> = {}): Broadcast =>
   ({
     id: 'bc1',
@@ -82,8 +89,8 @@ const makeBroadcast = (overrides: Partial<Broadcast> = {}): Broadcast =>
       variations: [{ variation_name: 'default', template_id: 'tmpl1' }]
     },
     data_feed: {
-      global_feed: { enabled: true, url: 'https://api.example.com/global', headers: [] },
-      recipient_feed: { enabled: true, url: 'https://api.example.com/recipient', headers: [] }
+      global_feed: { ...FEEDS_ON.global_feed, enabled: false },
+      recipient_feed: { ...FEEDS_ON.recipient_feed, enabled: false }
     },
     test_phase_recipient_count: 0,
     winner_phase_recipient_count: 0,
@@ -108,29 +115,45 @@ const openEditDrawer = async (broadcast: Broadcast, drawerWorkspace: Workspace =
   await userEvent.click(screen.getByRole('button', { name: /Edit Broadcast/i }))
 }
 
+const openCreateDrawer = async () => {
+  renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} />)
+  await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))
+}
+
 // The two feed switches carry no accessible name of their own; each sits in the
 // heading row next to its title.
 const feedSwitch = (title: string) =>
   within(screen.getByText(title).closest('div') as HTMLElement).getByRole('switch')
 
-// Switching forward validates the tab being left first (handleTabChange awaits
-// form.validateFields), so the new tab and the footer that goes with it land after the click
-// has resolved, not with it. The lookups wait for them.
-//
-// Ant Design adds screen-reader text ("Tab 4 of 4") in front of the label on the selected,
-// focused tab, so its accessible name is no longer exactly the label: match on the end of
-// the name. A tab that is already selected is left alone.
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// The header of the section: a button named "More options" (Ant Design puts "collapsed" or
+// "expanded" in front of it), followed by the line that says what is set inside when it is closed.
+const moreOptionsHeader = () => screen.getByRole('button', { name: /More options/ })
+const moreOptionsIsOpen = () => moreOptionsHeader().getAttribute('aria-expanded') === 'true'
 
-const goToTab = async (label: string) => {
-  const tab = await screen.findByRole('tab', { name: new RegExp(`${escapeRegExp(label)}$`) })
-  if (tab.getAttribute('aria-selected') === 'true') return
-  await userEvent.click(tab)
+// The fields of "More options" are in the page while it is closed (forceRender), so a test could
+// reach them without this; it opens the section as a person has to. A section that is already
+// open is left alone.
+const openMoreOptions = async () => {
+  if (!moreOptionsIsOpen()) await userEvent.click(moreOptionsHeader())
+}
+
+const closeMoreOptions = async () => {
+  if (moreOptionsIsOpen()) await userEvent.click(moreOptionsHeader())
 }
 
 const save = async () => {
-  await goToTab('4. Content')
   await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+}
+
+// The name, the list and the template: all a plain broadcast needs.
+const fillPlainBroadcast = async () => {
+  await userEvent.type(
+    screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
+    'Weekly Newsletter'
+  )
+  await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
+  await userEvent.click(await screen.findByText('Newsletter'))
+  await userEvent.type(screen.getByTestId('template-selector'), 'tmpl1')
 }
 
 const updatePayload = () =>
@@ -147,9 +170,9 @@ describe('UpsertBroadcastDrawer data feeds', () => {
     // An absent data_feed - and an absent sub-feed inside it - means "keep what is
     // stored" on the server, so the payload has to spell out that both feeds are off
     // or the broadcast keeps calling the feed URLs on every send.
-    await openEditDrawer(makeBroadcast())
+    await openEditDrawer(makeBroadcast({ data_feed: FEEDS_ON }))
 
-    await goToTab('3. Data Feeds')
+    await openMoreOptions()
     await userEvent.click(feedSwitch('Global Data Feed'))
     await userEvent.click(feedSwitch('Per-Recipient Data Feed'))
 
@@ -165,19 +188,9 @@ describe('UpsertBroadcastDrawer data feeds', () => {
   })
 
   it('records both feeds as off on a broadcast created without any feed', async () => {
-    renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} />)
-    await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))
-
-    await userEvent.type(
-      screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
-      'Weekly Newsletter'
-    )
-    await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
-    await userEvent.click(await screen.findByText('Newsletter'))
-
-    await goToTab('4. Content')
-    await userEvent.type(screen.getByTestId('template-selector'), 'tmpl1')
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await openCreateDrawer()
+    await fillPlainBroadcast()
+    await save()
 
     await waitFor(() => expect(broadcastApi.create).toHaveBeenCalled())
     const payload = (broadcastApi.create as Mock).mock.calls[0][0]
@@ -186,9 +199,9 @@ describe('UpsertBroadcastDrawer data feeds', () => {
   })
 
   it('keeps the feed the user left on while turning the other one off', async () => {
-    await openEditDrawer(makeBroadcast())
+    await openEditDrawer(makeBroadcast({ data_feed: FEEDS_ON }))
 
-    await goToTab('3. Data Feeds')
+    await openMoreOptions()
     await userEvent.click(feedSwitch('Per-Recipient Data Feed'))
 
     await save()
@@ -201,6 +214,25 @@ describe('UpsertBroadcastDrawer data feeds', () => {
       headers: []
     })
     expect(payload.data_feed.recipient_feed.enabled).toBe(false)
+  })
+
+  // The URL of a feed that is switched on is checked when the broadcast is saved; the feeds are in
+  // the closed section, which opens so that the person sees what is missing.
+  it.each([
+    ['global', 'Global Data Feed'],
+    ['per-recipient', 'Per-Recipient Data Feed']
+  ])('opens "More options" when the %s feed is on without a URL', async (_, title) => {
+    await openCreateDrawer()
+    await fillPlainBroadcast()
+    await openMoreOptions()
+    await userEvent.click(feedSwitch(title))
+    await closeMoreOptions()
+    expect(moreOptionsIsOpen()).toBe(false)
+
+    await save()
+
+    await waitFor(() => expect(moreOptionsIsOpen()).toBe(true))
+    expect(broadcastApi.create).not.toHaveBeenCalled()
   })
 })
 
@@ -246,19 +278,9 @@ describe('UpsertBroadcastDrawer schedule', () => {
   })
 
   it('creates a new broadcast unscheduled', async () => {
-    renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} />)
-    await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))
-
-    await userEvent.type(
-      screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
-      'Weekly Newsletter'
-    )
-    await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
-    await userEvent.click(await screen.findByText('Newsletter'))
-
-    await goToTab('4. Content')
-    await userEvent.type(screen.getByTestId('template-selector'), 'tmpl1')
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await openCreateDrawer()
+    await fillPlainBroadcast()
+    await save()
 
     await waitFor(() => expect(broadcastApi.create).toHaveBeenCalled())
     const payload = (broadcastApi.create as Mock).mock.calls[0][0]
@@ -266,22 +288,13 @@ describe('UpsertBroadcastDrawer schedule', () => {
   })
 
   it('creates a new broadcast tracked, with the "Don\'t track" box unchecked', async () => {
-    renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} />)
-    await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))
+    await openCreateDrawer()
+    await fillPlainBroadcast()
 
-    await userEvent.type(
-      screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
-      'Weekly Newsletter'
-    )
-    await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
-    await userEvent.click(await screen.findByText('Newsletter'))
-
-    await goToTab('2. Web Analytics')
+    await openMoreOptions()
     expect(screen.getByRole('checkbox', { name: /Don't track opens and clicks/i })).not.toBeChecked()
 
-    await goToTab('4. Content')
-    await userEvent.type(screen.getByTestId('template-selector'), 'tmpl1')
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await save()
 
     await waitFor(() => expect(broadcastApi.create).toHaveBeenCalled())
     expect((broadcastApi.create as Mock).mock.calls[0][0].tracking_mode).toBe('inherit')
@@ -310,7 +323,7 @@ describe('UpsertBroadcastDrawer tracking', () => {
   it('sends no_tracking when the user turns tracking off for the broadcast', async () => {
     await openEditDrawer(makeBroadcast())
 
-    await goToTab('2. Web Analytics')
+    await openMoreOptions()
     await userEvent.click(noTrackingCheckbox())
     await save()
 
@@ -321,7 +334,7 @@ describe('UpsertBroadcastDrawer tracking', () => {
   it('shows the stored no_tracking mode checked and turns it back on', async () => {
     await openEditDrawer(makeBroadcast({ tracking_mode: 'no_tracking' }))
 
-    await goToTab('2. Web Analytics')
+    await openMoreOptions()
     expect(noTrackingCheckbox()).toBeChecked()
     await userEvent.click(noTrackingCheckbox())
     await save()
@@ -347,9 +360,8 @@ describe('UpsertBroadcastDrawer tracking', () => {
       } as Partial<Broadcast>)
     )
 
-    await goToTab('2. Web Analytics')
+    await openMoreOptions()
     await userEvent.click(noTrackingCheckbox())
-    await goToTab('4. Content')
 
     const autoWinner = within(
       screen.getByText('Automatically send winner').closest('.ant-form-item') as HTMLElement
@@ -389,7 +401,6 @@ describe('UpsertBroadcastDrawer tracking', () => {
       />
     )
     await userEvent.click(screen.getByRole('button', { name: /Edit Broadcast/i }))
-    await goToTab('4. Content')
 
     expect(
       screen.getByText(/only recipients who agreed to tracking count in the test results/i)
@@ -410,7 +421,6 @@ describe('UpsertBroadcastDrawer tracking', () => {
         }
       } as Partial<Broadcast>)
     )
-    await goToTab('4. Content')
 
     expect(
       screen.queryByText(/only recipients who agreed to tracking count in the test results/i)
@@ -427,6 +437,7 @@ describe('UpsertBroadcastDrawer unsubscribed recipients', () => {
 
   it('explains that including unsubscribed contacts drops the List-Unsubscribe header', async () => {
     await openEditDrawer(makeBroadcast())
+    await openMoreOptions()
 
     expect(screen.getByText('Exclude unsubscribed recipients')).toBeInTheDocument()
     expect(
@@ -526,7 +537,6 @@ describe('UpsertBroadcastDrawer sender', () => {
 
   it('lists the template sender first, then the senders of every integration a marketing send can use', async () => {
     await openEditDrawer(singleVariation(), senderWorkspace)
-    await goToTab('4. Content')
 
     const options = await openSenderOptions()
 
@@ -544,7 +554,6 @@ describe('UpsertBroadcastDrawer sender', () => {
 
   it('offers only the template sender when the workspace has no marketing provider senders', async () => {
     await openEditDrawer(singleVariation())
-    await goToTab('4. Content')
 
     const options = await openSenderOptions()
 
@@ -553,7 +562,6 @@ describe('UpsertBroadcastDrawer sender', () => {
 
   it('shows "Template sender" while the variation has no sender of its own', async () => {
     await openEditDrawer(singleVariation(), senderWorkspace)
-    await goToTab('4. Content')
 
     const select = senderSelect().closest('.ant-select') as HTMLElement
     expect(within(select).getByText('Template sender')).toBeInTheDocument()
@@ -561,7 +569,6 @@ describe('UpsertBroadcastDrawer sender', () => {
 
   it('saves the sender chosen for the variation', async () => {
     await openEditDrawer(singleVariation(), senderWorkspace)
-    await goToTab('4. Content')
 
     await chooseSender(SUPPORT)
     await save()
@@ -572,10 +579,10 @@ describe('UpsertBroadcastDrawer sender', () => {
 
   it('shows the sender stored on a broadcast and sends it back when the broadcast is saved', async () => {
     await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
-    await goToTab('4. Content')
 
+    // The stored sender reaches the control a moment after the drawer opens
     const select = senderSelect().closest('.ant-select') as HTMLElement
-    expect(within(select).getByText(HELLO)).toBeInTheDocument()
+    await waitFor(() => expect(within(select).getByText(HELLO)).toBeInTheDocument())
 
     await save()
 
@@ -585,7 +592,6 @@ describe('UpsertBroadcastDrawer sender', () => {
 
   it('sends no sender once the user goes back to "Template sender"', async () => {
     await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
-    await goToTab('4. Content')
 
     await chooseSender('Template sender')
     await save()
@@ -599,7 +605,6 @@ describe('UpsertBroadcastDrawer sender', () => {
       abTest([{ template_id: 'tmpl1' }, { template_id: 'tmpl2' }]),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
     expect(screen.getAllByText(/^Sender/, { selector: 'label' })).toHaveLength(2)
 
@@ -616,7 +621,6 @@ describe('UpsertBroadcastDrawer sender', () => {
       abTest([{ template_id: 'tmpl1' }, { template_id: 'tmpl2' }]),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
     expect(screen.getByText('Sender 1', { selector: 'label' })).toBeInTheDocument()
     expect(screen.getByText('Sender 2', { selector: 'label' })).toBeInTheDocument()
@@ -629,7 +633,6 @@ describe('UpsertBroadcastDrawer sender', () => {
       abTest([{ template_id: 'tmpl1' }, { template_id: 'tmpl2' }, { template_id: 'tmpl3' }]),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
     await userEvent.click(screen.getAllByRole('button', { name: /delete/i })[0])
     await userEvent.click(await screen.findByRole('button', { name: 'Yes' }))
@@ -701,7 +704,6 @@ describe('UpsertBroadcastDrawer sender', () => {
   ])('offers the senders a send can use when the marketing provider %s', async (_, patch, want) => {
     const drawerWorkspace = { ...senderWorkspace, ...patch } as unknown as Workspace
     await openEditDrawer(singleVariation(), drawerWorkspace)
-    await goToTab('4. Content')
 
     const options = await openSenderOptions()
 
@@ -721,7 +723,6 @@ describe('UpsertBroadcastDrawer sender', () => {
     const { rerender } = render(drawerFor(workspace))
     rerender(drawerFor(senderWorkspace))
     await userEvent.click(screen.getByRole('button', { name: /Edit Broadcast/i }))
-    await goToTab('4. Content')
 
     const options = await openSenderOptions()
 
@@ -752,7 +753,6 @@ describe('UpsertBroadcastDrawer single template', () => {
 
   it('labels the template field and prompts to select a template', async () => {
     await openEditDrawer(singleVariation(), senderWorkspace)
-    await goToTab('4. Content')
 
     expect(screen.getByText('Template', { selector: 'label' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Select template')).toBeInTheDocument()
@@ -834,6 +834,7 @@ describe('UpsertBroadcastDrawer classification', () => {
   it('explains the tags field and holds category and tags to the server limits', async () => {
     renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} tagSuggestions={['q4']} />)
     await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))
+    await openMoreOptions()
 
     expect(await screen.findByTestId('tags-hint')).toHaveTextContent(
       'Press Enter, comma or space to add a tag. Tags are saved in lowercase.'
@@ -854,9 +855,8 @@ describe('UpsertBroadcastDrawer classification', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
     await userEvent.click(await screen.findByText('Newsletter'))
 
-    // A new broadcast starts without a template, which the Content tab requires: until it is
+    // A new broadcast starts without a template, which the page requires: until it is
     // filled the form refuses to submit and create is never reached.
-    await goToTab('4. Content')
     await userEvent.type(await screen.findByPlaceholderText('Select template'), 'tmpl1')
     await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
 
@@ -938,19 +938,13 @@ describe('UpsertBroadcastDrawer sender pool', () => {
     await userEvent.tab()
   }
 
-  const clickSave = async () => {
-    await goToTab('4. Content')
-    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
-  }
-
   it('saves the pool in the variation as the server reads it, with no sender_id next to it', async () => {
     await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
-    await goToTab('4. Content')
 
     await userEvent.click(sendersChoice('Sender pool'))
     await pickFrom('Add a sender to the pool', SUPPORT)
     await pickFrom('Pool mode', STICKY)
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()).toHaveLength(1)
@@ -967,13 +961,12 @@ describe('UpsertBroadcastDrawer sender pool', () => {
 
   it('splits three senders 34/33/33 and saves exactly that', async () => {
     await openEditDrawer(singleVariation(), senderWorkspace)
-    await goToTab('4. Content')
 
     await userEvent.click(sendersChoice('Sender pool'))
     await pickFrom('Add a sender to the pool', HELLO)
     await pickFrom('Add a sender to the pool', SUPPORT)
     await pickFrom('Add a sender to the pool', ALERTS)
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()[0].sender_pool).toEqual({
@@ -992,12 +985,11 @@ describe('UpsertBroadcastDrawer sender pool', () => {
       ['sender-support', 70]
     ])
     await openEditDrawer(withVariations([stored]), senderWorkspace)
-    await goToTab('4. Content')
 
-    expect(sendersChoice('Sender pool')).toBeChecked()
-    expect(screen.getByRole('spinbutton', { name: `Weight of ${HELLO}` })).toHaveValue('30%')
+    await waitFor(() => expect(sendersChoice('Sender pool')).toBeChecked())
+    expect(await screen.findByRole('spinbutton', { name: `Weight of ${HELLO}` })).toHaveValue('30%')
     expect(screen.getByRole('spinbutton', { name: `Weight of ${SUPPORT}` })).toHaveValue('70%')
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()[0]).toMatchObject({
@@ -1016,17 +1008,17 @@ describe('UpsertBroadcastDrawer sender pool', () => {
       ]),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
+    await screen.findByRole('spinbutton', { name: `Weight of ${HELLO}` })
     await setWeight(HELLO, 40)
-    await clickSave()
+    await save()
 
     expect(await screen.findByText('Total: 90%. The weights must add up to 100%.')).toBeInTheDocument()
     await waitFor(() => expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0))
     expect(broadcastApi.update).not.toHaveBeenCalled()
 
     await setWeight(SUPPORT, 60)
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalledTimes(1))
     expect(variationsSent()[0].sender_pool.senders).toEqual([
@@ -1037,11 +1029,10 @@ describe('UpsertBroadcastDrawer sender pool', () => {
 
   it('does not save a pool of fewer than two senders', async () => {
     await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
-    await goToTab('4. Content')
 
     await userEvent.click(sendersChoice('Sender pool'))
     expect(screen.getByText('A sender pool needs at least 2 senders')).toBeInTheDocument()
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0))
     expect(broadcastApi.update).not.toHaveBeenCalled()
@@ -1057,11 +1048,10 @@ describe('UpsertBroadcastDrawer sender pool', () => {
       ]),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
     await userEvent.click(sendersChoice('One sender'))
     await chooseSender(SUPPORT)
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()[0].sender_id).toBe('sender-support')
@@ -1084,10 +1074,9 @@ describe('UpsertBroadcastDrawer sender pool', () => {
       ]),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
-    expect(sendersChoice('Sender pool')).toBeChecked()
-    await clickSave()
+    await waitFor(() => expect(sendersChoice('Sender pool')).toBeChecked())
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()[0].sender_pool.senders).toHaveLength(2)
@@ -1112,9 +1101,8 @@ describe('UpsertBroadcastDrawer sender pool', () => {
       ),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()[0].sender_id).toBe('sender-hello')
@@ -1123,11 +1111,10 @@ describe('UpsertBroadcastDrawer sender pool', () => {
 
   it('keeps the sender the variation had while the user tries a pool and goes back', async () => {
     await openEditDrawer(singleVariation('sender-support'), senderWorkspace)
-    await goToTab('4. Content')
 
     await userEvent.click(sendersChoice('Sender pool'))
     await userEvent.click(sendersChoice('One sender'))
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()[0].sender_id).toBe('sender-support')
@@ -1148,12 +1135,11 @@ describe('UpsertBroadcastDrawer sender pool', () => {
       ),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
     expect(screen.getAllByRole('radio', { name: 'Sender pool' })).toHaveLength(2)
-    expect(sendersChoice('One sender', 0)).toBeChecked()
+    await waitFor(() => expect(sendersChoice('One sender', 0)).toBeChecked())
     expect(sendersChoice('Sender pool', 1)).toBeChecked()
-    await clickSave()
+    await save()
 
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(variationsSent()[0].sender_id).toBe('sender-hello')
@@ -1185,9 +1171,8 @@ describe('UpsertBroadcastDrawer sender pool', () => {
       ),
       senderWorkspace
     )
-    await goToTab('4. Content')
 
-    await clickSave()
+    await save()
 
     expect(await screen.findByText(/^Total: 80%/)).toBeInTheDocument()
     await waitFor(() => expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0))
@@ -1196,7 +1181,6 @@ describe('UpsertBroadcastDrawer sender pool', () => {
 
   it('counts the pool as an unsaved change', async () => {
     await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
-    await goToTab('4. Content')
 
     await userEvent.click(sendersChoice('Sender pool'))
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -1220,7 +1204,7 @@ describe('UpsertBroadcastDrawer night pause', () => {
 
   it('does not name a pause nobody changed, so the stored one stays', async () => {
     await openEditDrawer(makeBroadcast({ night_pause: { mode: 'hours', from: '22:00', to: '09:00' } }))
-    await goToTab('2. Web Analytics')
+    await openMoreOptions()
     expect(await screen.findByTestId('broadcast-night-pause')).toHaveTextContent('Pauses 22:00 to 09:00, set on this broadcast.')
     await save()
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
@@ -1229,7 +1213,7 @@ describe('UpsertBroadcastDrawer night pause', () => {
 
   it('saves a changed pause with the broadcast, and follow to remove it', async () => {
     await openEditDrawer(makeBroadcast({ night_pause: { mode: 'never' } }))
-    await goToTab('2. Web Analytics')
+    await openMoreOptions()
     await userEvent.click(await screen.findByRole('radio', { name: 'Follow the sender' }))
     await save()
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
@@ -1244,5 +1228,224 @@ describe('UpsertBroadcastDrawer night pause', () => {
     await save()
     await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
     expect(updatePayload()).not.toHaveProperty('night_pause')
+  })
+})
+
+// The page is one: the name, "To", "Email", and a closed section "More options" for the rest.
+describe('UpsertBroadcastDrawer one page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(broadcastApi.update as Mock).mockResolvedValue({ broadcast: {} })
+    ;(broadcastApi.create as Mock).mockResolvedValue({ broadcast: {} })
+    vi.mocked(nightPauseApi.list).mockResolvedValue({
+      workspace: {
+        rule: { mode: 'hours', from: '01:00', to: '08:00', time_zone: 'Australia/Brisbane' },
+        in_force: { mode: 'hours', from: '01:00', to: '08:00', source: 'workspace', paused_now: false }
+      },
+      items: []
+    })
+  })
+
+  const abSwitch = () => screen.getByRole('switch', { name: 'Enable A/B Testing' })
+
+  it('makes a plain broadcast with the name, the list, the template and Save alone', async () => {
+    await openCreateDrawer()
+
+    // One page: no tabs, no Next or Previous; the footer has Cancel and Save
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    expect(moreOptionsIsOpen()).toBe(false)
+
+    await fillPlainBroadcast()
+    await save()
+
+    await waitFor(() => expect(broadcastApi.create).toHaveBeenCalledTimes(1))
+    const payload = (broadcastApi.create as Mock).mock.calls[0][0]
+    expect(payload).toMatchObject({
+      workspace_id: 'ws1',
+      name: 'Weekly Newsletter',
+      audience: { list: 'list1', exclude_unsubscribed: true },
+      tracking_mode: 'inherit',
+      // The fields in the closed section are still in the form, with what a new broadcast starts with
+      utm_parameters: { source: 'example.com', medium: 'email', campaign: 'weekly_newsletter' },
+      test_settings: { enabled: false }
+    })
+    expect(payload.test_settings.variations[0].template_id).toBe('tmpl1')
+    expect(payload.schedule).toEqual({ is_scheduled: false, use_recipient_timezone: false })
+    expect(payload).not.toHaveProperty('night_pause')
+  })
+
+  it('puts the name, "To" and "Email" in that order, ahead of "More options"', async () => {
+    await openCreateDrawer()
+
+    const order = [
+      screen.getByText('Broadcast name'),
+      screen.getByText('To'),
+      screen.getByText('List', { selector: 'label' }),
+      screen.getByText('Email'),
+      screen.getByText('Template', { selector: 'label' }),
+      screen.getByText('Sender', { selector: 'label' }),
+      moreOptionsHeader()
+    ]
+    order.slice(1).forEach((element, i) => {
+      expect(order[i].compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+  })
+
+  it('starts closed on a plain existing broadcast, with no line in its header', async () => {
+    await openEditDrawer(makeBroadcast())
+
+    expect(moreOptionsIsOpen()).toBe(false)
+    expect(moreOptionsHeader()).toHaveTextContent(/^More options$/)
+  })
+
+  it('starts open on an existing broadcast with an A/B test', async () => {
+    await openEditDrawer(abTest([{ template_id: 'tmpl1' }, { template_id: 'tmpl2' }]))
+
+    expect(moreOptionsIsOpen()).toBe(true)
+    // The variations replace the template and the sender of the page
+    expect(screen.getByText('The A/B test below chooses the emails.')).toBeInTheDocument()
+    expect(screen.queryByText('Template', { selector: 'label' })).not.toBeInTheDocument()
+    expect(screen.getByText('Template 1', { selector: 'label' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a category', { category: 'promo' }],
+    ['tags', { tags: ['q4'] }],
+    ['no tracking', { tracking_mode: 'no_tracking' }],
+    ['a night pause of its own', { night_pause: { mode: 'never' } }],
+    ['a feed', { data_feed: FEEDS_ON }],
+    ['unsubscribed people included', { audience: { list: 'list1', segments: [], exclude_unsubscribed: false } }],
+    ['another utm_source', { utm_parameters: { source: 'other.org', medium: 'email' } }]
+  ])('starts open on an existing broadcast with %s', async (_, overrides) => {
+    await openEditDrawer(makeBroadcast(overrides as Partial<Broadcast>))
+
+    expect(moreOptionsIsOpen()).toBe(true)
+  })
+
+  it('starts closed on an existing broadcast whose utm fields are the ones a new broadcast gets', async () => {
+    await openEditDrawer(
+      makeBroadcast({
+        utm_parameters: { source: 'example.com', medium: 'email', campaign: 'weekly_newsletter' }
+      })
+    )
+
+    expect(moreOptionsIsOpen()).toBe(false)
+  })
+
+  it('says in one line what is set inside when it is closed', async () => {
+    await openEditDrawer(
+      makeBroadcast({
+        category: 'promo',
+        tags: ['q4', 'vip'],
+        tracking_mode: 'no_tracking',
+        test_settings: {
+          enabled: true,
+          sample_percentage: 50,
+          auto_send_winner: false,
+          variations: [
+            { variation_name: 'A', template_id: 'tmpl1' },
+            { variation_name: 'B', template_id: 'tmpl2' }
+          ]
+        },
+        data_feed: FEEDS_ON,
+        night_pause: { mode: 'hours', from: '22:00', to: '09:00' },
+        audience: { list: 'list1', segments: [], exclude_unsubscribed: false }
+      } as Partial<Broadcast>)
+    )
+    expect(moreOptionsIsOpen()).toBe(true)
+
+    await closeMoreOptions()
+
+    expect(moreOptionsHeader()).toHaveTextContent(
+      'More options A/B test on, Category: promo, 2 tags, no tracking, 2 data feeds, night pause 22:00 to 09:00, unsubscribed people included'
+    )
+  })
+
+  it('follows what the person sets, and says nothing once it is back to what a new broadcast has', async () => {
+    await openCreateDrawer()
+    await openMoreOptions()
+
+    await userEvent.click(abSwitch())
+    await userEvent.click(screen.getByRole('checkbox', { name: /Don't track opens and clicks/i }))
+    await closeMoreOptions()
+    expect(moreOptionsHeader()).toHaveTextContent('More options A/B test on, no tracking')
+
+    await openMoreOptions()
+    await userEvent.click(abSwitch())
+    await userEvent.click(screen.getByRole('checkbox', { name: /Don't track opens and clicks/i }))
+    await closeMoreOptions()
+    expect(moreOptionsHeader()).toHaveTextContent(/^More options$/)
+  })
+
+  it('opens the section from the page when the A/B test is on', async () => {
+    await openEditDrawer(abTest([{ template_id: 'tmpl1' }, { template_id: 'tmpl2' }]))
+    await closeMoreOptions()
+    expect(moreOptionsIsOpen()).toBe(false)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show the A/B test' }))
+
+    expect(moreOptionsIsOpen()).toBe(true)
+  })
+
+  it('takes the single template and sender back when the A/B test is switched off again', async () => {
+    await openCreateDrawer()
+    await fillPlainBroadcast()
+    await openMoreOptions()
+
+    await userEvent.click(abSwitch())
+    expect(screen.getByText('The A/B test below chooses the emails.')).toBeInTheDocument()
+    await userEvent.click(abSwitch())
+
+    expect(screen.queryByText('The A/B test below chooses the emails.')).not.toBeInTheDocument()
+    expect(screen.getByTestId('template-selector')).toHaveValue('tmpl1')
+  })
+
+  it('opens the section, and goes to the field, when a wrong field is inside it', async () => {
+    await openCreateDrawer()
+    await fillPlainBroadcast()
+    await openMoreOptions()
+    await userEvent.click(abSwitch())
+    // The test sample size is required: without it the save is refused
+    await userEvent.clear(screen.getByRole('spinbutton', { name: 'Test sample size (%)' }))
+    await closeMoreOptions()
+    expect(moreOptionsIsOpen()).toBe(false)
+
+    await save()
+
+    await waitFor(() => expect(moreOptionsIsOpen()).toBe(true))
+    expect(broadcastApi.create).not.toHaveBeenCalled()
+    expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0)
+    // The cursor is in the first wrong field
+    await waitFor(() =>
+      expect(screen.getByRole('spinbutton', { name: 'Test sample size (%)' })).toHaveFocus()
+    )
+  })
+
+  it('leaves the section as it is when the wrong field is outside it', async () => {
+    await openCreateDrawer()
+
+    await save()
+
+    await waitFor(() =>
+      expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0)
+    )
+    expect(moreOptionsIsOpen()).toBe(false)
+    expect(broadcastApi.create).not.toHaveBeenCalled()
+  })
+
+  it('keeps the unsaved changes question when the section was the only thing touched', async () => {
+    await openCreateDrawer()
+    await openMoreOptions()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Don't track opens and clicks/i }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(
+      await screen.findByText('You have unsaved changes. Are you sure you want to close this drawer?')
+    ).toBeInTheDocument()
   })
 })

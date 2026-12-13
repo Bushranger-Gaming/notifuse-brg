@@ -49,6 +49,7 @@ func (h *BroadcastHandler) RegisterRoutes(mux *http.ServeMux) {
 	// Register RPC-style endpoints with dot notation
 	mux.Handle("/api/broadcasts.list", requireAuth(http.HandlerFunc(h.HandleList)))
 	mux.Handle("/api/broadcasts.get", requireAuth(http.HandlerFunc(h.HandleGet)))
+	mux.Handle("/api/broadcasts.recipients", requireAuth(http.HandlerFunc(h.HandleRecipients)))
 	mux.Handle("/api/broadcasts.create", requireAuth(http.HandlerFunc(h.HandleCreate)))
 	mux.Handle("/api/broadcasts.update", requireAuth(http.HandlerFunc(h.HandleUpdate)))
 	mux.Handle("/api/broadcasts.schedule", restrictedInDemo(requireAuth(http.HandlerFunc(h.HandleSchedule))))
@@ -288,6 +289,36 @@ func (h *BroadcastHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"broadcast": updatedBroadcast,
 	})
+}
+
+// HandleRecipients answers how many people a broadcast goes to as its audience stands now, for the
+// question before it is sent.
+func (h *BroadcastHandler) HandleRecipients(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	workspaceID, id := r.URL.Query().Get("workspace_id"), r.URL.Query().Get("id")
+	if workspaceID == "" || id == "" {
+		WriteJSONError(w, "workspace_id and id are required", http.StatusBadRequest)
+		return
+	}
+
+	recipients, err := h.service.CountRecipients(r.Context(), workspaceID, id)
+	if err != nil {
+		if writePermissionError(w, err) {
+			return
+		}
+		var notFound *domain.ErrBroadcastNotFound
+		if errors.As(err, &notFound) {
+			WriteJSONError(w, "Broadcast not found", http.StatusNotFound)
+			return
+		}
+		h.logger.WithField("broadcast_id", id).WithField("error", err.Error()).Error("Failed to count a broadcast's recipients")
+		WriteJSONError(w, "Failed to count the recipients", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"recipients": recipients})
 }
 
 // HandleSchedule handles the broadcast schedule request
