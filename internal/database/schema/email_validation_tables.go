@@ -234,7 +234,7 @@ func EmailValidationLaneRestDefinitions() []string {
 	}
 }
 
-// EmailValidationMailServerDefinitions are the columns v60 added, for asking Microsoft by its mail server
+// EmailValidationMailServerDefinitions are the columns v61 added, for asking Microsoft by its mail server
 // (lane ms_mail) instead of a browser: its own stop, counted apart, in the same one-row table (the stop's
 // columns a second time with the prefix mail_; the web_ ones of the browser lane are the first time), the
 // reason a lane stopped (web_stop_reason too), the state of the made-up control that guards Microsoft's

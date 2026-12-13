@@ -929,7 +929,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		{failure: "failed to create email validation tables", statements: schema.EmailValidationTableDefinitions()},
 		// The rest of a stopped Microsoft lane (shared DDL with the v59 migration).
 		{failure: "failed to add the rest of the Microsoft checks", statements: schema.EmailValidationLaneRestDefinitions()},
-		// The mail-server way of Microsoft's checks (shared DDL with the v60 migration).
+		// The mail-server way of Microsoft's checks (shared DDL with the v61 migration).
 		{failure: "failed to add the Microsoft mail server's columns", statements: schema.EmailValidationMailServerDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},

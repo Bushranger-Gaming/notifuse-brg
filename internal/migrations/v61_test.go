@@ -15,26 +15,26 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
-func TestV60Migration_Metadata(t *testing.T) {
-	m := &V60Migration{}
-	assert.Equal(t, 60.0, m.GetMajorVersion())
+func TestV61Migration_Metadata(t *testing.T) {
+	m := &V61Migration{}
+	assert.Equal(t, 61.0, m.GetMajorVersion())
 	assert.False(t, m.HasSystemUpdate())
 	assert.True(t, m.HasWorkspaceUpdate())
 	assert.False(t, m.ShouldRestartServer())
 	assert.NoError(t, m.UpdateSystem(context.Background(), &config.Config{}, nil))
-	migration, ok := GetRegisteredMigration(60.0)
+	migration, ok := GetRegisteredMigration(61.0)
 	require.True(t, ok)
-	assert.IsType(t, &V60Migration{}, migration)
+	assert.IsType(t, &V61Migration{}, migration)
 }
 
-// A minor bump above 60.0 changes no schema and must not fail this, so it pins a floor.
-func TestV60Migration_IsReachableFromTheCodeVersion(t *testing.T) {
+// A minor bump above 61.0 changes no schema and must not fail this, so it pins a floor.
+func TestV61Migration_IsReachableFromTheCodeVersion(t *testing.T) {
 	codeVersion, err := GetCurrentCodeVersion()
 	require.NoError(t, err)
-	assert.GreaterOrEqual(t, codeVersion, 60.0, "config.VERSION is %q: v60 is above it and never runs", config.VERSION)
+	assert.GreaterOrEqual(t, codeVersion, 61.0, "config.VERSION is %q: v61 is above it and never runs", config.VERSION)
 }
 
-func TestV60Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
+func TestV61Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
@@ -44,18 +44,18 @@ func TestV60Migration_RunsWhatAFreshWorkspaceGets(t *testing.T) {
 		assert.Regexp(t, `^ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS `, statement, "safe to run twice, and it writes no row")
 		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
 	}
-	require.NoError(t, (&V60Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))
+	require.NoError(t, (&V61Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))
 	require.NoError(t, mock.ExpectationsWereMet())
 
 	sentinel := errors.New("no room")
 	mock.ExpectExec(regexp.QuoteMeta(statements[0])).WillReturnError(sentinel)
-	err = (&V60Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db)
+	err = (&V61Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db)
 	require.ErrorIs(t, err, sentinel)
-	assert.ErrorContains(t, err, "v60")
+	assert.ErrorContains(t, err, "v61")
 }
 
 // v59's columns stay v59's: the rest of the browser lane, and nothing of the mail server's.
-func TestV60Migration_LeavesV59WithItsOwnColumns(t *testing.T) {
+func TestV61Migration_LeavesV59WithItsOwnColumns(t *testing.T) {
 	text := ""
 	for _, statement := range schema.EmailValidationLaneRestDefinitions() {
 		text += statement + "\n"
@@ -64,9 +64,9 @@ func TestV60Migration_LeavesV59WithItsOwnColumns(t *testing.T) {
 	assert.NotContains(t, text, "web_stop_reason")
 }
 
-// The mail-server lane's columns are v60's: the stop's
+// The mail-server lane's columns are v61's: the stop's
 // columns a second time with the prefix mail_, in the same statements a new database runs, each safe to run twice.
-func TestV60Migration_HoldsTheMailServerLanesColumnsToo(t *testing.T) {
+func TestV61Migration_HoldsTheMailServerLanesColumnsToo(t *testing.T) {
 	statements := schema.EmailValidationMailServerDefinitions()
 	text := ""
 	for _, statement := range statements {
@@ -83,6 +83,6 @@ func TestV60Migration_HoldsTheMailServerLanesColumnsToo(t *testing.T) {
 	}
 	assert.NotContains(t, text, "CREATE TABLE", "no new table")
 	assert.NotContains(t, text, "DROP", "nothing is dropped")
-	m := &V60Migration{}
-	assert.Equal(t, 60.0, m.GetMajorVersion())
+	m := &V61Migration{}
+	assert.Equal(t, 61.0, m.GetMajorVersion())
 }
