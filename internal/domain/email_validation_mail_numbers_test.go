@@ -47,13 +47,16 @@ func TestMailLanePerMinute_ASaveThatLeavesItOutKeepsTheStoredOneAndAnOldRowLoads
 	save.KeepUnnamedFrom(stored)
 	assert.Equal(t, 2, save.MailLanePerMinute)
 
-	// A value stored out of range reads as 4 and must not make a save that does not name it fail.
+	// A value stored out of range is carried as it is stored and refuses the save naming the field (only
+	// exactly 0 means "left out"); it reads as 4 at runtime whatever the row says.
 	hand := msBrowserSettings(nil)
 	hand.MailLanePerMinute = 9
 	save = msBrowserSettings(nil)
 	save.KeepUnnamedFrom(hand)
-	assert.Zero(t, save.MailLanePerMinute)
-	assert.NoError(t, save.ValidateForUpdate())
+	err := save.ValidateForUpdate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "mail_lane_per_minute")
+	assert.Equal(t, 4, (&EmailValidationSettings{MailLanePerMinute: 9}).MailLanePerMinuteOf(), "it still reads as 4")
 
 	// A settings JSON from before has none of the new fields: it loads, saves and reads back as it was.
 	raw := `{"endpoint_url":"https://v.test","enabled":true,"pace_per_minute":3,"daily_cap":100,"unknown_retry_minutes":60,
@@ -254,8 +257,8 @@ func TestMailNumbers_UnconfirmedIsLeaveOutUnlessAddUncheckedIsSet(t *testing.T) 
 }
 
 // A settings JSON from before has none of the new fields: it loads, saves and reads back whole; a save that names the
-// object but not the new numbers (a console that predates them) keeps the stored ones; a stored one out of range is the
-// default and does not make a save that does not name it fail; the numbers that are set round-trip through JSON.
+// object but not the new numbers (a console that predates them) keeps the stored ones; a stored number out of range is
+// carried as it is stored and refuses the save naming its field; the numbers that are set round-trip through JSON.
 func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThem(t *testing.T) {
 	raw := `{"endpoint_url":"https://v.test","enabled":true,"microsoft_mail_server":{"hotmail":true,"others":true,"special_answer_exists":true,"special_answer_text":"belong to multiple regions","checks_per_minute":3}}`
 	var old EmailValidationSettings
@@ -305,20 +308,41 @@ func TestMailNumbers_AnOldRowLoadsAndSavesWholeAndASaveThatLeavesThemOutKeepsThe
 	assert.Equal(t, "add_unchecked", save.MicrosoftMailServer.Unconfirmed)
 	assert.Equal(t, 4, save.MicrosoftMailServer.ChecksPerMinute, "this one is not kept: it is named")
 	assert.NoError(t, save.ValidateForUpdate())
-	// A stored longest rest below the first rest this save names reads as the default.
+	// A stored longest rest below the first rest this save names is refused naming the field: the save has
+	// to name them both, nothing is quietly turned into the default.
 	save = msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 24})
 	save.KeepUnnamedFrom(stored)
-	assert.Zero(t, save.MicrosoftMailServer.LongestRestHours)
-	assert.Equal(t, 48, save.MicrosoftMailServer.LongestRestHoursOf())
+	err = save.ValidateForUpdate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "longest_rest_hours")
 
-	// A hand-stored value out of range does not make a save that leaves it out fail, and reads as its default.
-	hand := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, FirstRestHours: 99, LongestRestHours: 5, SecondTryHours: -2, RefusalsInARow: 1, ControlEvery: 3, Unconfirmed: "nonsense"})
+	// A hand-stored number out of range is carried as it is stored and refuses the save naming its field, named
+	// by the save or not (only exactly 0 means "left out").
+	for field, set := range map[string]func(m *EmailValidationMicrosoftMailServer){
+		"first_rest_hours":   func(m *EmailValidationMicrosoftMailServer) { m.FirstRestHours = -1 },
+		"longest_rest_hours": func(m *EmailValidationMicrosoftMailServer) { m.LongestRestHours = -1 },
+		"second_try_hours":   func(m *EmailValidationMicrosoftMailServer) { m.SecondTryHours = -2 },
+		"refusals_in_a_row":  func(m *EmailValidationMicrosoftMailServer) { m.RefusalsInARow = 1 },
+		"control_every":      func(m *EmailValidationMicrosoftMailServer) { m.ControlEvery = 3 },
+	} {
+		hand := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+		set(hand.MicrosoftMailServer)
+		save = msBrowserSettings(nil)
+		save.KeepUnnamedFrom(hand)
+		err = save.ValidateForUpdate()
+		require.Error(t, err, field)
+		assert.Contains(t, err.Error(), field, field)
+		save = msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
+		save.KeepUnnamedFrom(hand)
+		err = save.ValidateForUpdate()
+		require.Error(t, err, field)
+		assert.Contains(t, err.Error(), field, field)
+	}
+	// checks_per_minute, the text, "others" and the unconfirmed setting still read as they read: a save that
+	// does not name them does not fail on them.
+	hand := msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true, Others: true, ChecksPerMinute: 99, SpecialAnswerText: "x", Unconfirmed: "nonsense"})
 	save = msBrowserSettings(nil)
 	save.KeepUnnamedFrom(hand)
 	assert.NoError(t, save.ValidateForUpdate())
-	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}, *save.MicrosoftMailServer, "checks_per_minute is kept as it reads, as before")
-	save = msBrowserSettings(&EmailValidationMicrosoftMailServer{Hotmail: true})
-	save.KeepUnnamedFrom(hand)
-	assert.NoError(t, save.ValidateForUpdate())
-	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true}, *save.MicrosoftMailServer)
+	assert.Equal(t, EmailValidationMicrosoftMailServer{Hotmail: true, SpecialAnswerText: EmailValidationDefaultSpecialAnswerText, ChecksPerMinute: 2}, *save.MicrosoftMailServer, "kept as it reads, as before")
 }

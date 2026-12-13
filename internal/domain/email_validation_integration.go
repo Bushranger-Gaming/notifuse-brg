@@ -357,25 +357,6 @@ func (m *EmailValidationMicrosoftMailServer) UnconfirmedOf() string {
 	return EmailValidationUnconfirmedLeaveOut
 }
 
-// keepAsItReads writes the new numbers and the unconfirmed setting as they read: a value stored out of range or unknown
-// is its default (0 or empty), so that a copy of it passes the save's checks.
-func (m *EmailValidationMicrosoftMailServer) keepAsItReads() {
-	read := func(set, in int) int {
-		if set != 0 && set == in {
-			return set
-		}
-		return 0
-	}
-	m.FirstRestHours = read(m.FirstRestHours, m.FirstRestHoursOf())
-	m.LongestRestHours = read(m.LongestRestHours, m.LongestRestHoursOf())
-	m.SecondTryHours = read(m.SecondTryHours, m.SecondTryHoursOf())
-	m.RefusalsInARow = read(m.RefusalsInARow, m.RefusalsInARowOf())
-	m.ControlEvery = read(m.ControlEvery, m.ControlEveryOf())
-	if m.Unconfirmed != EmailValidationUnconfirmedAddUnchecked {
-		m.Unconfirmed = ""
-	}
-}
-
 // SpecialAnswerTextOf is the words in force: the text as set, else the default; a stored text that is
 // too short or too long reads as the default.
 func (m *EmailValidationMicrosoftMailServer) SpecialAnswerTextOf() string {
@@ -516,6 +497,17 @@ func (s *EmailValidationSettings) MailPaceOf() int {
 		return EmailValidationDefaultMailChecksPerMinute
 	}
 	return s.MicrosoftMailServer.ChecksPerMinuteOf()
+}
+
+// MailSlotPaceOf is the pace the mail-server way really runs at, in force: its own checks_per_minute,
+// never above the port-25 slot's mail_lane_per_minute whose starts it shares. The smaller of the two
+// is what the end of its way is counted at and the pace_per_minute the estimate says for it.
+func (s *EmailValidationSettings) MailSlotPaceOf() int {
+	pace := s.MailPaceOf()
+	if lane := s.MailLanePerMinuteOf(); lane < pace {
+		return lane
+	}
+	return pace
 }
 
 // SpecialAnswerOn says whether Microsoft's special answer is read as "exists".
@@ -783,7 +775,10 @@ func (s *EmailValidationSettings) UnknownPagePolicyOf(group string) string {
 // inbox, the pace, the wait before the retry and the two options of the rules. A screen or a script that knows only some of the settings
 // must not reset the others by saving: Microsoft would fall back to "off" and its people would be
 // added as not checked without anybody having chosen that. A value the save names, a default
-// included, is what is saved. The on/off switch, the endpoint and the daily cap are the caller's
+// included, is what is saved. Of mail_lane_per_minute and the mail-server way's five numbers only
+// exactly 0 (or missing) means "left out"; every other value, a stored one a save carries over
+// included, goes on to the validation as sent, so one out of range refuses the save naming the
+// field. The on/off switch, the endpoint and the daily cap are the caller's
 // own: 0 is a real daily cap (none).
 func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSettings) {
 	if s == nil || stored == nil {
@@ -793,10 +788,9 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		s.PacePerMinute = stored.PacePerMinute
 	}
 	if s.MailLanePerMinute == 0 {
-		// As it reads: a stored value out of range is the default and must not make a save that does not name it fail.
-		if kept := stored.MailLanePerMinuteOf(); stored.MailLanePerMinute != 0 && kept == stored.MailLanePerMinute {
-			s.MailLanePerMinute = kept
-		}
+		// The stored number as it is stored: one out of range (a hand-edited row) goes on to the validation
+		// as sent, so the save is refused naming the field instead of quietly reading as the default.
+		s.MailLanePerMinute = stored.MailLanePerMinute
 	}
 	if s.UnknownRetryMinutes == 0 {
 		s.UnknownRetryMinutes = stored.UnknownRetryMinutes
@@ -820,11 +814,14 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		s.DisposableCheck = stored.DisposableCheck
 	}
 	if s.MicrosoftMailServer == nil && stored.MicrosoftMailServer != nil {
-		// Kept as it reads: a value stored out of range reads as its default, and must not make a save
-		// that does not name it fail.
+		// The numbers are kept as they are stored: one out of range (a hand-edited row) goes on to the
+		// validation as sent, so the save is refused naming the field. The pace, the text and the switches
+		// read as they read, as before: a save that does not name them does not fail on them.
 		kept := *stored.MicrosoftMailServer
 		kept.ChecksPerMinute = kept.ChecksPerMinuteOf()
-		kept.keepAsItReads()
+		if kept.Unconfirmed != EmailValidationUnconfirmedAddUnchecked {
+			kept.Unconfirmed = ""
+		}
 		if kept.SpecialAnswerText != "" {
 			kept.SpecialAnswerText = kept.SpecialAnswerTextOf()
 		}
@@ -833,9 +830,12 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	} else if s.MicrosoftMailServer != nil && stored.MicrosoftMailServer != nil {
 		// A save that names the object but not the numbers added later (a console that predates them) keeps the stored
 		// ones, as the pace and the limits above are kept: zero here is "not named", and a number that is set, a default
-		// included, is what is saved.
+		// included, is what is saved. A stored number out of range is carried as it is stored and refuses the save naming
+		// the field; a stored longest rest below the first rest this save names does too (the save has to name them both).
 		kept := *stored.MicrosoftMailServer
-		kept.keepAsItReads()
+		if kept.Unconfirmed != EmailValidationUnconfirmedAddUnchecked {
+			kept.Unconfirmed = ""
+		}
 		now := s.MicrosoftMailServer
 		if now.FirstRestHours == 0 {
 			now.FirstRestHours = kept.FirstRestHours
@@ -854,9 +854,6 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		}
 		if now.Unconfirmed == "" {
 			now.Unconfirmed = kept.Unconfirmed
-		}
-		if now.LongestRestHours != 0 && now.LongestRestHours < now.FirstRestHoursOf() {
-			now.LongestRestHours = 0 // the stored longest rest is below the first rest this save names: the default
 		}
 	}
 	for group, old := range stored.Groups {

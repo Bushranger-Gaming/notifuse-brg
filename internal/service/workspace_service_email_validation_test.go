@@ -421,3 +421,86 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationNumbersOfTheChecks(t *
 		assert.Equal(t, *stored().MicrosoftMailServer, *got.MicrosoftMailServer, "a console that does not know the numbers does not reset them")
 	})
 }
+
+// A number out of range is refused on an update too, wherever it came from: named -1 by the request, or
+// stored (a hand-edited row) and carried because the save leaves it out — the whole object or the number
+// only. Only exactly 0 (or missing) means "left out"; every other value goes on to the validation as sent.
+// A refused save names the field and writes nothing, so the stored settings stay.
+func TestWorkspaceService_UpdateEmailValidationIntegrationRefusesAnOutOfRangeNumberOnAnUpdateToo(t *testing.T) {
+	fields := map[string]struct {
+		setStored func(*domain.EmailValidationSettings)
+		setReq    func(*domain.EmailValidationSettings)
+	}{
+		"mail_lane_per_minute": {
+			func(s *domain.EmailValidationSettings) { s.MailLanePerMinute = -1 },
+			func(s *domain.EmailValidationSettings) { s.MailLanePerMinute = -1 },
+		},
+		"microsoft_mail_server.first_rest_hours": {
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.FirstRestHours = -1 },
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.FirstRestHours = -1 },
+		},
+		"microsoft_mail_server.longest_rest_hours": {
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.LongestRestHours = -1 },
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.LongestRestHours = -1 },
+		},
+		"microsoft_mail_server.second_try_hours": {
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.SecondTryHours = -1 },
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.SecondTryHours = -1 },
+		},
+		"microsoft_mail_server.refusals_in_a_row": {
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.RefusalsInARow = -1 },
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.RefusalsInARow = -1 },
+		},
+		"microsoft_mail_server.control_every": {
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.ControlEvery = -1 },
+			func(s *domain.EmailValidationSettings) { s.MicrosoftMailServer.ControlEvery = -1 },
+		},
+	}
+	save := func(t *testing.T, stored, req *domain.EmailValidationSettings) (*domain.EmailValidationSettings, error) {
+		t.Helper()
+		svc, repo, auth := newWorkspaceServiceForEmailValidation(t)
+		asOwner(auth)
+		stored.EndpointURL, stored.AccessClientID, stored.EncryptedAccessClientSecret, stored.Enabled = "https://old.test", "id.access", "encrypted-existing", true
+		repo.EXPECT().GetByID(gomock.Any(), "ws1").Return(&domain.Workspace{ID: "ws1", Integrations: []domain.Integration{{
+			ID: "ev1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation, EmailValidationSettings: stored,
+		}}}, nil)
+		var got *domain.EmailValidationSettings
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			got = ws.Integrations[0].EmailValidationSettings
+			return nil
+		}).AnyTimes()
+		req.EndpointURL, req.AccessClientID = "https://old.test", "id.access"
+		err := svc.UpdateIntegration(context.Background(), domain.UpdateIntegrationRequest{WorkspaceID: "ws1", IntegrationID: "ev1", Name: "Email validation", EmailValidationSettings: req})
+		return got, err
+	}
+	for field, f := range fields {
+		t.Run(field, func(t *testing.T) {
+			stored := func() *domain.EmailValidationSettings {
+				s := &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}}
+				return s
+			}
+			naming := func() *domain.EmailValidationSettings {
+				s := &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}}
+				f.setReq(s)
+				return s
+			}
+			got, err := save(t, stored(), naming())
+			require.Error(t, err, "the update names -1")
+			assert.Contains(t, err.Error(), field)
+			assert.Nil(t, got, "nothing was written: the stored settings stay")
+
+			carried := &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}}
+			f.setStored(carried)
+			wholeObject := &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}}
+			f.setStored(wholeObject)
+			got, err = save(t, carried, &domain.EmailValidationSettings{DailyCap: 10})
+			require.Error(t, err, "the save leaves the whole object out and carries the stored number")
+			assert.Contains(t, err.Error(), field)
+			assert.Nil(t, got, "nothing was written: the stored settings stay")
+			got, err = save(t, wholeObject, &domain.EmailValidationSettings{MicrosoftMailServer: &domain.EmailValidationMicrosoftMailServer{Hotmail: true, ChecksPerMinute: 2}})
+			require.Error(t, err, "the save names the object but not the number")
+			assert.Contains(t, err.Error(), field)
+			assert.Nil(t, got, "nothing was written: the stored settings stay")
+		})
+	}
+}

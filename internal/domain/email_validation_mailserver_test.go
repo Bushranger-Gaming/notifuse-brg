@@ -131,6 +131,23 @@ func TestMailServerSetting_AnOutOfRangeValueThatIsStoredReadsAsTheDefaultNeverAs
 	assert.Equal(t, "belong to multiple regions", (*EmailValidationSettings)(nil).SpecialAnswerText())
 }
 
+// The pace the mail-server way really runs at is its own checks_per_minute never above the port-25 slot's
+// mail_lane_per_minute, whose starts it shares: the smaller of the two.
+func TestMailServerSetting_TheWayNeverGoesFasterThanTheSlotItShares(t *testing.T) {
+	assert.Equal(t, 2, msBrowserSettings(nil).MailSlotPaceOf(), "2 asked, the slot's 4 allowed")
+	assert.Equal(t, 4, msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 4}).MailSlotPaceOf())
+	lane1 := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 4})
+	lane1.MailLanePerMinute = 1
+	assert.Equal(t, 1, lane1.MailSlotPaceOf())
+	lane2 := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 2})
+	lane2.MailLanePerMinute = 2
+	assert.Equal(t, 2, lane2.MailSlotPaceOf())
+	stored := msBrowserSettings(&EmailValidationMicrosoftMailServer{ChecksPerMinute: 1})
+	stored.MailLanePerMinute = 9 // out of range, stored anyway: reads as 4, so the way's own 1 decides
+	assert.Equal(t, 1, stored.MailSlotPaceOf())
+	assert.Equal(t, 2, (*EmailValidationSettings)(nil).MailSlotPaceOf())
+}
+
 func TestMailServerSetting_TheJSONShapeIsTheOneTheConsoleIsBuiltOn(t *testing.T) {
 	raw := `{"hotmail":true,"others":true,"special_answer_exists":true,"special_answer_text":"belong to multiple regions","checks_per_minute":3}`
 	var got EmailValidationMicrosoftMailServer
