@@ -490,6 +490,9 @@ func TestSenderDomainStateHoldWithTheRejectedSenderExclusion(t *testing.T) {
 		_, err = factory.CreateContactList(workspace.ID, testutil.WithContactListEmail(email),
 			testutil.WithContactListListID(list.ID), testutil.WithContactListStatus(domain.ContactListStatusActive))
 		require.NoError(t, err)
+		// A person whose mailbox was checked: this test is about the sender's state, not about the share of
+		// a domain's day that goes to first emails to people without a good check.
+		require.NoError(t, factory.GiveContactsGoodChecks(workspace.ID))
 	}
 
 	day1Messages := func(email string) (ids, froms []string) {
