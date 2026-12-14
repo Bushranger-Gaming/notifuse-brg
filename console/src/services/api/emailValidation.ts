@@ -278,6 +278,8 @@ export interface EmailValidationServerStatus {
   last_error?: string
   last_error_at?: string
   listed_at?: string
+  /** Its port 25 stalled: it rests until then and is tried again by itself. */
+  resting_until?: string
   probe_ip?: string
   /** By provider: the groups, and microsoft_mail for Microsoft asked at its mail server. */
   providers?: Record<string, EmailValidationServerProviderDay>

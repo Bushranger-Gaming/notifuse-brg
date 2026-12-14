@@ -1004,6 +1004,10 @@ msgid "Working. Last answer {0}."
 msgstr "Funcionando. Última resposta {0}."
 
 #: src/components/integrations/useServerState.ts
+msgid "It got no connection to the mail servers and rests until {until}. Then it tries again by itself."
+msgstr "Ele não conseguiu se conectar aos servidores de email e descansa até {until}. Depois tenta de novo sozinho."
+
+#: src/components/integrations/useServerState.ts
 msgid "On. No answer yet."
 msgstr "Ativado. Nenhuma resposta ainda."
 

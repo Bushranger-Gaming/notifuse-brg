@@ -27,6 +27,10 @@ export function useServerState(timezone: string | null | undefined) {
     if (why.startsWith('stopped by a fault')) {
       return { tone: 'warn', line: t`Stopped by a fault. A successful Test starts it again.` }
     }
+    if (!server.can_ask && server.resting_until) {
+      const until = formatDayAndClock(server.resting_until, timezone)
+      return { tone: 'warn', line: t`It got no connection to the mail servers and rests until ${until}. Then it tries again by itself.` }
+    }
     if (server.listed_at) {
       const since = formatDayAndClock(server.listed_at, timezone)
       return { tone: 'warn', line: t`Its address is on a block list since ${since}.` }
