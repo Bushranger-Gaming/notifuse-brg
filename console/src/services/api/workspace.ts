@@ -461,7 +461,7 @@ export interface EmailValidationSettings {
    */
   mail_lane_per_minute?: number
   /** Probes started per UTC day; 0 means only the pace limits. */
-  daily_cap: number
+  daily_cap?: number
   /** Minutes an address the probe could not judge waits before its one retry; 30 to 1440. */
   unknown_retry_minutes: number
   /** Domain typo check of the rules stage; absent means on. */

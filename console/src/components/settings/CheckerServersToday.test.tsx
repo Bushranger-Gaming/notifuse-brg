@@ -112,6 +112,15 @@ describe('today per server', () => {
     expect(screen.getByTestId('server-today-1')).toBeInTheDocument()
   })
 
+  it('reads again after a save of the integration', async () => {
+    const { rerender } = render(<CheckerServersToday workspaceId="ws1" timezone="UTC" savedAt="1" />)
+    await screen.findByTestId('server-today-3')
+    call.mockResolvedValue(status(THREE.slice(0, 2)))
+    rerender(<CheckerServersToday workspaceId="ws1" timezone="UTC" savedAt="2" />)
+    await waitFor(() => expect(screen.queryByTestId('server-today-3')).not.toBeInTheDocument())
+    expect(call).toHaveBeenCalledTimes(2)
+  })
+
   it.each([
     [{ can_ask: false, why_not: 'stopped by a fault: a successful Test connection clears it' }, 'Stopped by a fault. A successful Test starts it again.'],
     [{ can_ask: false, why_not: 'only failures for over an hour' }, 'No good answer for more than an hour.'],

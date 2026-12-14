@@ -162,6 +162,12 @@ export function ServerRow({
   const clearTestError = () => {
     setTestError(null)
   }
+  // A result is about the address and the token it was asked with: typing in one of them throws it away, also one still on its way.
+  const testRun = useRef(0)
+  const forgetTest = () => {
+    testRun.current++
+    setTest({ kind: 'idle' })
+  }
 
   // Every stop focuses its field again, also on a later press with the same wrong value.
   const seenStop = useRef(stop?.n ?? 0)
@@ -196,13 +202,14 @@ export function ServerRow({
     // The same checks as Save, for the fields the test reads: an address it could not reach and
     // a token it was always going to send to a new address are not worth a probe. The list's own
     // bound plays no part here, so the count in the call is any count.
-    const wrong = rowErrors(row, 1, storedSecret).find(({ field }) => field === 'address' || field === 'secret')
+    const wrong = rowErrors(row, 1, storedSecret).find(({ field }) => field === 'address' || field === 'clientId' || field === 'secret')
     if (wrong) {
       setTestError(wrong)
       const field = fieldRefs.current[wrong.field]
       field?.focus()
       return
     }
+    const mine = ++testRun.current
     setTest({ kind: 'running' })
     try {
       const result = await testEmailValidationConnection({
@@ -212,8 +219,9 @@ export function ServerRow({
           : {}),
         ...rowTestRequest(row)
       })
-      setTest({ kind: 'result', result })
+      if (mine === testRun.current) setTest({ kind: 'result', result })
     } catch (error) {
+      if (mine !== testRun.current) return
       // The request itself failed (no answer, a session that ended, a refusal of the route):
       // the server's own verdicts, even the bad ones, come back as a result above.
       setTest({
@@ -255,11 +263,20 @@ export function ServerRow({
     )
   }
 
+  const errorIdOf = (field: ServerRowField) => `${switchId}-${field}-error`
+  /** What ties a field to its help and to what is wrong with it, for a screen reader. */
+  const said = (field: ServerRowField, helpId?: string) => {
+    const wrong = under(field) !== null
+    return {
+      'aria-describedby': [wrong ? errorIdOf(field) : '', helpId ?? ''].filter(Boolean).join(' ') || undefined,
+      'aria-invalid': wrong || undefined
+    }
+  }
   const fieldError = (field: ServerRowField) => {
-    const said = under(field)
-    return said ? (
-      <p className={ERROR} role="alert" data-testid={`server-${row.key}-${field}-error`}>
-        {said.words}
+    const wrong = under(field)
+    return wrong ? (
+      <p id={errorIdOf(field)} className={ERROR} role="alert" data-testid={`server-${row.key}-${field}-error`}>
+        {wrong.words}
       </p>
     ) : null
   }
@@ -343,6 +360,7 @@ export function ServerRow({
                 fieldRefs.current.name = node
               }}
               value={row.name}
+              {...said('name')}
               disabled={!isOwner}
               onChange={(event) => {
                 clearTestError()
@@ -364,9 +382,10 @@ export function ServerRow({
               value={row.endpointUrl}
               disabled={!isOwner}
               placeholder="https://checker.example.com"
-              aria-describedby={addressHelpId}
+              {...said('address', addressHelpId)}
               onChange={(event) => {
                 clearTestError()
+                forgetTest()
                 onPatch({ endpointUrl: event.target.value })
               }}
             />
@@ -388,7 +407,7 @@ export function ServerRow({
               value={row.probeIp}
               disabled={!isOwner}
               placeholder="203.0.113.7"
-              aria-describedby={probeHelpId}
+              {...said('probe', probeHelpId)}
               onChange={(event) => {
                 clearTestError()
                 onPatch({ probeIp: event.target.value })
@@ -407,17 +426,19 @@ export function ServerRow({
             <Input
               id={clientId}
               ref={(node) => {
-                fieldRefs.current.secret = node
+                fieldRefs.current.clientId = node
               }}
               value={row.accessClientId}
+              {...said('clientId')}
               disabled={!isOwner}
               autoComplete="off"
               onChange={(event) => {
                 clearTestError()
+                forgetTest()
                 onPatch({ accessClientId: event.target.value })
               }}
             />
-            {fieldError('secret')}
+            {fieldError('clientId')}
           </div>
 
           <div className="flex flex-col gap-1">
@@ -426,17 +447,22 @@ export function ServerRow({
             </label>
             <Input.Password
               id={secretId}
+              ref={(node) => {
+                fieldRefs.current.secret = node
+              }}
               value={row.accessSecret}
               disabled={!isOwner}
               autoComplete="new-password"
               // Which secret is in place is the owner's to know.
               placeholder={isOwner && secretHint ? `••••••••${secretHint}` : undefined}
-              aria-describedby={secretHelpId}
+              {...said('secret', secretHelpId)}
               onChange={(event) => {
                 clearTestError()
+                forgetTest()
                 onPatch({ accessSecret: event.target.value })
               }}
             />
+            {fieldError('secret')}
             <p id={secretHelpId} className={LINE}>
               {storedSecret
                 ? t`Leave blank to keep the stored secret`
@@ -459,7 +485,7 @@ export function ServerRow({
               // refused under the field, never silently corrected.
               step={1}
               style={{ width: 120 }}
-              aria-describedby={checksHelpId}
+              {...said('checks', maxChecks < 16 ? checksHelpId : undefined)}
               onChange={(value) => {
                 clearTestError()
                 onChecks(value)

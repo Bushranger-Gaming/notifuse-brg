@@ -303,7 +303,11 @@ export function EmailValidationTable({
         />
       )}
       {integrations.some((integration) => Array.isArray(integration.email_validation_settings?.servers)) ? (
-        <CheckerServersToday workspaceId={workspace.id} timezone={timezone} />
+        <CheckerServersToday
+          workspaceId={workspace.id}
+          timezone={timezone}
+          savedAt={integrations.map((integration) => integration.updated_at).join()}
+        />
       ) : null}
     </div>
   )

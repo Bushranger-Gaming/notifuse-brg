@@ -205,7 +205,7 @@ describe('the servers card: what Save sends', () => {
     expect(settings).not.toHaveProperty('servers')
     expect(settings).not.toHaveProperty('remove_servers')
     // Server 1's fields of today neither: as this form opened with them they would put back what another owner changed.
-    for (const key of ['endpoint_url', 'access_client_id', 'access_client_secret', 'mail_lane_per_minute']) {
+    for (const key of ['endpoint_url', 'access_client_id', 'access_client_secret', 'mail_lane_per_minute', 'daily_cap']) {
       expect(settings).not.toHaveProperty(key)
     }
   })
@@ -376,6 +376,11 @@ describe('the servers card: what stops a save', () => {
 
     expect(save).not.toHaveBeenCalled()
     expect(await screen.findByText('The address changed: enter the access secret again')).toBeInTheDocument()
+    // Said at the field that has to be filled in, which is in focus.
+    const secret = fieldOf('Cloudflare Access client secret')
+    expect(secret).toHaveAttribute('aria-invalid', 'true')
+    expect(secret).toHaveAccessibleDescription(/^The address changed: enter the access secret again/)
+    await waitFor(() => expect(secret).toHaveFocus())
     // The edit form is open on it.
     expect(within(row('s1')).getByTestId('server-s1-edit')).toBeInTheDocument()
   })
@@ -440,6 +445,10 @@ describe('the numbers of the providers over the servers', () => {
     expect(notice).toHaveTextContent('These numbers now count for each server')
     const lines = within(notice).getAllByTestId('servers-notice-line')
     expect(lines[0]).toHaveTextContent('Gmail: 4 a minute on each, 12 in all.')
+    // One that is off asks nobody.
+    await grown.user.click(within(row('s1')).getByRole('switch'))
+    expect(within(notice).getAllByTestId('servers-notice-line')[0]).toHaveTextContent('Gmail: 4 a minute on each, 8 in all.')
+    await grown.user.click(within(row('s1')).getByRole('switch'))
     expect(notice).toHaveTextContent('Lower them under Providers if that is too much for one server.')
     expect(screen.getByTestId('pace-gmail')).toHaveTextContent('For each checker server.')
   })
@@ -512,6 +521,18 @@ describe('the refusals of the server', () => {
 })
 
 describe('the test of a row', () => {
+  it('throws a result away once the address it was about is changed, also one still on its way', async () => {
+    let answer: (result: Awaited<ReturnType<typeof testEmailValidationConnection>>) => void = () => {}
+    testCall.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    const { user } = await open({ integration: stored(threeServers()) })
+    await user.click(within(row('s3')).getByRole('button', { name: 'Edit' }))
+    await user.click(within(row('s3')).getAllByRole('button', { name: /Test$/ })[0])
+    await waitFor(() => expect(testCall).toHaveBeenCalledTimes(1))
+    await user.type(fieldOf('Address'), '/x')
+    await act(async () => answer({ reachable: true, status: 'safe', test_address: 'qa@example.test', duration_ms: 5 }))
+    expect(within(row('s3')).queryByText(/Reachable/)).not.toBeInTheDocument()
+  })
+
   it('asks for a saved server with its id, and a new one with the flag and without an id', async () => {
     const { user } = await open({ integration: stored(threeServers()) })
     await user.click(within(row('s2')).getByRole('button', { name: 'Test' }))
@@ -523,8 +544,6 @@ describe('the test of a row', () => {
     })
     // The answer stands in the row it belongs to.
     expect(await within(row('s2')).findByText(/Reachable/)).toBeInTheDocument()
-    const firstCall = testCall.mock.calls[0][0]
-    void firstCall
     cleanup()
 
     const fresh = await open({ integration: stored(threeServers()) })

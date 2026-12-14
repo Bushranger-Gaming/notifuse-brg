@@ -166,7 +166,7 @@ export const laneChecksOf = (rows: readonly ServerRow[]): number => {
  * What a stopped save shows under a row's field. The field decides where it stands; the kind
  * decides the words. `blank` tells the required message from the shape message.
  */
-export type ServerRowField = 'name' | 'address' | 'probe' | 'secret' | 'checks'
+export type ServerRowField = 'name' | 'address' | 'probe' | 'clientId' | 'secret' | 'checks'
 export type ServerRowErrorKind =
   | 'nameMax'
   | 'addressRequired'
@@ -195,15 +195,16 @@ export const ipv4Pattern = (value: string): boolean =>
  * Everything that stops a save in one row, in the order its fields are shown. storedSecret says
  * whether this server has a secret stored (the credential hints): a blank field keeps it while
  * the address is the stored one, and a changed address asks for the secret again. Server 1 may
- * have no probe IP (the address the fork was set up with); every other row needs one.
+ * have no probe IP while none was ever stored; one that is there can be changed but not emptied (the server keeps it), and every
+ * other row needs one.
  */
 export function rowErrors(row: ServerRow, listCount: number, storedSecret: boolean): ServerRowError[] {
   const errors: ServerRowError[] = []
   if ([...row.name.trim()].length > SERVER_NAME_MAX) errors.push({ field: 'name', kind: 'nameMax' })
   if (row.endpointUrl.trim() === '') errors.push({ field: 'address', kind: 'addressRequired' })
   else if (!ENDPOINT_PATTERN.test(row.endpointUrl)) errors.push({ field: 'address', kind: 'addressPattern' })
-  const first = row.stored?.id === FIRST_SERVER_ID
-  if (row.probeIp.trim() === '' && !first) errors.push({ field: 'probe', kind: 'probeRequired' })
+  const mayLackProbe = row.stored?.id === FIRST_SERVER_ID && row.stored.probeIp === ''
+  if (row.probeIp.trim() === '' && !mayLackProbe) errors.push({ field: 'probe', kind: 'probeRequired' })
   else if (row.probeIp.trim() !== '' && !ipv4Pattern(row.probeIp)) errors.push({ field: 'probe', kind: 'probePattern' })
   const clientId = row.accessClientId.trim()
   if (row.accessSecret === '' && clientId !== '') {
@@ -217,7 +218,7 @@ export function rowErrors(row: ServerRow, listCount: number, storedSecret: boole
       errors.push({ field: 'secret', kind: 'secretMissing' })
     }
   } else if (row.accessSecret !== '' && clientId === '') {
-    errors.push({ field: 'secret', kind: 'clientIdMissing' })
+    errors.push({ field: 'clientId', kind: 'clientIdMissing' })
   }
   // The stored number counts as well: what one server alone may do (up to 16) is too much for each of several, so it has to
   // be lowered in the save that adds the next one.

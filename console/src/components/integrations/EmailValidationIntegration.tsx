@@ -362,18 +362,20 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         const kind = serversNotice(serverRows, storedServers!.length)
         if (kind === null) return null
         if (kind.kind === 'together') return { kind: 'together' }
+        // Only the servers that are on ask anybody.
+        const serversOn = serverList.filter((row) => row.on).length
         const lines: NoticeLine[] = paceRowsList
           .filter((row) => row.field)
           .map((row) => {
             const typed = paces[row.group]
             const each = groupPaceInRange(typed) ? typed : readGroupPace(integration?.email_validation_settings?.groups?.[row.group])
-            return { label: nameOf(row.group), each, sum: each * serverListCount }
+            return { label: nameOf(row.group), each, sum: each * serversOn }
           })
         if (mailServersOn(mailServer) > 0) {
           const base = readMailServer(storedMailServer)
           const typed = mailServer.checksPerMinute ?? base.checksPerMinute
           const each = mailChecksInRange(typed) ? typed : base.checksPerMinute
-          lines.push({ label: t`Microsoft's mail server`, each, sum: each * serverListCount })
+          lines.push({ label: t`Microsoft's mail server`, each, sum: each * serversOn })
         }
         return { kind: 'each' as const, lines }
       })()
@@ -416,7 +418,11 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         // save leaves out, so another owner's switch is not put back. A new integration always sends it.
         ...(enabledChanged ? { enabled } : {}),
         pace_per_minute: stored?.pace_per_minute ?? DEFAULT_PACE_PER_MINUTE,
-        daily_cap: values.daily_cap ?? DEFAULT_DAILY_CAP,
+        // A server that answers its checkers as a list keeps a cap that is left out, so it goes only when it was changed. An
+        // older one reads a missing cap as none: there it always goes.
+        ...(serversAnswered && (values.daily_cap ?? DEFAULT_DAILY_CAP) === (stored?.daily_cap ?? 0)
+          ? {}
+          : { daily_cap: values.daily_cap ?? DEFAULT_DAILY_CAP }),
         unknown_retry_minutes: values.unknown_retry_minutes ?? DEFAULT_UNKNOWN_RETRY_MINUTES,
         typo_suggestions: values.typo_suggestions ?? true,
         disposable_check: values.disposable_check ?? true,

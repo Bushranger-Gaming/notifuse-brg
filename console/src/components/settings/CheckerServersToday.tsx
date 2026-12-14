@@ -52,10 +52,10 @@ const dayStart = (): string => `${new Date().toISOString().slice(0, 10)}T00:00:0
 
 /**
  * Today's checks of every checker server, per mail provider: one line per server, so the table grows downwards however many
- * there are, and their sum. Read when the page opens and on Refresh, never on a timer. An older server does not name its
+ * there are, and their sum. Read when the page opens, after a save and on Refresh, never on a timer. An older server does not name its
  * servers: then there is nothing to show.
  */
-export function CheckerServersToday({ workspaceId, timezone }: { workspaceId: string; timezone: string }) {
+export function CheckerServersToday({ workspaceId, timezone, savedAt }: { workspaceId: string; timezone: string; savedAt?: string }) {
   const { t } = useLingui()
   const isNarrow = useIsNarrow()
   const providerName = useProviderName()
@@ -87,7 +87,8 @@ export function CheckerServersToday({ workspaceId, timezone }: { workspaceId: st
     return () => {
       reads.current++
     }
-  }, [fetchStatus])
+    // Read again after a save of the integration: the list may be another one.
+  }, [fetchStatus, savedAt])
 
   const servers = status?.servers ?? []
   if (status !== null && servers.length === 0 && !failed) return null

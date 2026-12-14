@@ -119,6 +119,9 @@ describe('what stops a save in a row', () => {
     expect(rowErrors(first, 1, noSecret(first))).toEqual([])
     const second = rowsOf(entry(), entry({ id: 2, endpoint_url: 'https://b.example.test', probe_ip: '' }))[1]
     expect(rowErrors(second, 2, noSecret(second))).toEqual([{ field: 'probe', kind: 'probeRequired' }])
+    // Server 1 may have none, but one it has can't be emptied: the server would keep it without a word.
+    const known = rowsOf(entry({ probe_ip: '203.0.113.10' }))[0]
+    expect(rowErrors({ ...known, probeIp: '' }, 1, hasSecret(known))).toEqual([{ field: 'probe', kind: 'probeRequired' }])
     const wrong = rowsOf(entry())[0]
     expect(rowErrors({ ...wrong, probeIp: '999.1.1.1' }, 1, noSecret(wrong))).toEqual([{ field: 'probe', kind: 'probePattern' }])
     expect(rowErrors({ ...wrong, probeIp: '203.0.113' }, 1, noSecret(wrong))).toEqual([{ field: 'probe', kind: 'probePattern' }])
@@ -151,7 +154,7 @@ describe('what stops a save in a row', () => {
 
   it('refuses a typed secret without an id', () => {
     const row = rowsOf(entry())[0]
-    expect(rowErrors({ ...row, accessSecret: 'typed' }, 1, noSecret(row))).toEqual([{ field: 'secret', kind: 'clientIdMissing' }])
+    expect(rowErrors({ ...row, accessSecret: 'typed' }, 1, noSecret(row))).toEqual([{ field: 'clientId', kind: 'clientIdMissing' }])
   })
 
   it('refuses a number outside the bounds of the list, and none typed', () => {
