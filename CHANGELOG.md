@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [next] - unreleased
+## [63.4] - unreleased
 
 No migration, and nothing changes in what is sent, held or delayed, or when, with ONE deliberate exception to what the server did before (the time zones, below). These are repairs to the comparison of the send decision (the send decision entry below, issue #172): a name is only worth having if it cannot swallow a difference nobody has explained. With the sending rule `decision_shadow` off, no copy of the throttle's buckets is made at all: a test drives a real pool pick through the automation executor and real rounds on a real PostgreSQL with the rule off, and counts the copies (0); and the 14 simulated days with the rule off send exactly what the trunk's own code sends (the same digest of every address, minute and sender domain, and the same count for each sender domain on each day).
 
