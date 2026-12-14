@@ -1671,9 +1671,9 @@ type EmailValidationServerFact struct {
 	LastSuccessAt, LastErrorAt, LastStartedAt *time.Time
 	// RestingUntil is when the rest of a server whose port 25 stalled ends (R14): set from the second stall until a try after the rest is good,
 	// so it stays set (in the past) while the try is still to be made. RestBadTries is how many tries after a rest were not good in a row.
-	RestingUntil *time.Time
-	RestBadTries int
-	MailStopped, WebStopped                   bool
+	RestingUntil            *time.Time
+	RestBadTries            int
+	MailStopped, WebStopped bool
 	// Day and ProbesToday are the row's own count of the day (the day it counts, and how many probes it
 	// started then); LastError its last error's text (no address, no token).
 	Day         string

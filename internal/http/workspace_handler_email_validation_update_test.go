@@ -106,8 +106,12 @@ func TestWorkspaceHandler_UpdateIntegration_ASentEncryptedSecretIsTheStoredOneOr
 		"server 1, another value": func(string, string) string {
 			return `{"endpoint_url":"https://one.test","access_client_id":"id.one","encrypted_access_client_secret":"deadbeef"}`
 		},
-		"server 1's entry, another value": func(string, string) string { return `{"servers":[{"id":1,"encrypted_access_client_secret":"deadbeef"}]}` },
-		"server 2's entry, another value": func(string, string) string { return `{"servers":[{"id":2,"encrypted_access_client_secret":"deadbeef"}]}` },
+		"server 1's entry, another value": func(string, string) string {
+			return `{"servers":[{"id":1,"encrypted_access_client_secret":"deadbeef"}]}`
+		},
+		"server 2's entry, another value": func(string, string) string {
+			return `{"servers":[{"id":2,"encrypted_access_client_secret":"deadbeef"}]}`
+		},
 		"server 2's entry, server 1's seal": func(one, _ string) string {
 			return `{"servers":[{"id":2,"encrypted_access_client_secret":"` + one + `"}]}`
 		},

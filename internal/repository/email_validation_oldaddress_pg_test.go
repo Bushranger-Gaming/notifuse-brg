@@ -27,7 +27,9 @@ func (b *askedHostBed) rejectDecision(row domain.EmailValidationClaimedRow) doma
 func (b *askedHostBed) claimAndReject(host string) {
 	b.t.Helper()
 	found, err := b.repo.ForServer(2).WithAskedHost(host).ProcessNextProbe(context.Background(), evWorkspace, b.at, domain.EmailValidationLanePort25, nil,
-		func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) { return b.rejectDecision(row), nil })
+		func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+			return b.rejectDecision(row), nil
+		})
 	require.NoError(b.t, err)
 	require.True(b.t, found, "a row was claimed")
 }

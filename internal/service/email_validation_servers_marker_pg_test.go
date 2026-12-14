@@ -107,11 +107,15 @@ func (p *evProbe) firstAskAt(email string) time.Time {
 // (switched off, taken out, blocked by a fault, at rest, stranded): any other server may take the person, and does, in its next pass.
 func TestServers_TheHoldOfAnOwedProofEndsAtOnceWhenItsServerCanNotAskAnyMore(t *testing.T) {
 	for name, stop := range map[string]func(b *multiBed){
-		"switched off":       func(b *multiBed) { b.switchServer(2, false) },
-		"taken out":          func(b *multiBed) { b.removeServer(2) },
-		"blocked by a fault": func(b *multiBed) { b.exec(`UPDATE email_validation_state SET blocked_reason = 'a fault', blocked_at = $1 WHERE id = 2`, b.clock.Now()) },
-		"at rest":            func(b *multiBed) { b.restNow(2) },
-		"stranded":           func(b *multiBed) { b.exec(`UPDATE email_validation_state SET ip_listed_at = $1 WHERE id = 2`, b.clock.Now().Add(-2*time.Hour)) },
+		"switched off": func(b *multiBed) { b.switchServer(2, false) },
+		"taken out":    func(b *multiBed) { b.removeServer(2) },
+		"blocked by a fault": func(b *multiBed) {
+			b.exec(`UPDATE email_validation_state SET blocked_reason = 'a fault', blocked_at = $1 WHERE id = 2`, b.clock.Now())
+		},
+		"at rest": func(b *multiBed) { b.restNow(2) },
+		"stranded": func(b *multiBed) {
+			b.exec(`UPDATE email_validation_state SET ip_listed_at = $1 WHERE id = 2`, b.clock.Now().Add(-2*time.Hour))
+		},
 		"still able (control)": func(b *multiBed) {},
 	} {
 		t.Run(name, func(t *testing.T) {
