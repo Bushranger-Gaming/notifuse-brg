@@ -6,7 +6,7 @@ import { WORKSPACE, api, openConsole, signIn } from './live'
  * server. The checker's address is made up, so no mailbox is ever asked.
  */
 
-type Settings = { mail_lane_per_minute?: number; pace_per_minute: number; microsoft_mail_server?: Record<string, unknown> }
+type Settings = { servers?: { checks_per_minute?: number }[]; mail_lane_per_minute?: number; pace_per_minute: number; microsoft_mail_server?: Record<string, unknown> }
 type Integration = { id: string; type: string; email_validation_settings?: Settings }
 
 let token = ''
@@ -74,8 +74,17 @@ for (const width of [1440, 1728, 390]) {
   test(`every number is kept by the server and shown again at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1200 })
     let drawer = await openForm(page)
+    // With a list of checker servers the checks a minute in all are the first server's own number, in its row.
+    const total = async () => {
+      if (await drawer.getByTestId('servers-card').count()) {
+        const row = drawer.getByTestId('server-row-s1')
+        if (await row.getByRole('button', { name: 'Edit' }).count()) await row.getByRole('button', { name: 'Edit' }).click()
+        return row.getByLabel('Checks a minute', { exact: true })
+      }
+      return drawer.getByLabel('Checks a minute in all')
+    }
     const fill = async (n: number[]) => {
-      await drawer.getByLabel('Checks a minute in all').fill(String(n[0]))
+      await (await total()).fill(String(n[0]))
       await drawer.getByLabel('First rest, in hours').fill(String(n[1]))
       await drawer.getByLabel('Longest rest, in hours').fill(String(n[2]))
       await drawer.getByLabel('Second try after, in hours').fill(String(n[3]))
@@ -89,7 +98,7 @@ for (const width of [1440, 1728, 390]) {
     await expect(drawer.getByText('Some of these addresses may bounce.')).toBeVisible()
     await save(page)
     const held = await stored()
-    expect(held.mail_lane_per_minute).toBe(2)
+    expect(held.servers ? held.servers[0].checks_per_minute : held.mail_lane_per_minute).toBe(2)
     expect(held.pace_per_minute).toBe(6)
     expect(held.microsoft_mail_server).toMatchObject({
       hotmail: true, checks_per_minute: 2, first_rest_hours: 6, longest_rest_hours: 100, second_try_hours: 4, ask_again_hours: 17,
@@ -98,7 +107,7 @@ for (const width of [1440, 1728, 390]) {
 
     // Opened again it shows them, and back to the defaults is a save of its own
     drawer = await openForm(page)
-    await expect(drawer.getByLabel('Checks a minute in all')).toHaveValue('2')
+    await expect(await total()).toHaveValue('2')
     await expect(drawer.getByLabel('Longest rest, in hours')).toHaveValue('100')
     await expect(drawer.getByLabel('Ask a person again after a "no such mailbox", in hours')).toHaveValue('17')
     await expect(drawer.getByRole('radio', { name: 'Add them without a check' })).toBeChecked()
@@ -109,7 +118,7 @@ for (const width of [1440, 1728, 390]) {
     await drawer.getByLabel('Leave them out').click()
     await save(page)
     const back = await stored()
-    expect(back.mail_lane_per_minute).toBe(4)
+    expect(back.servers ? back.servers[0].checks_per_minute : back.mail_lane_per_minute).toBe(4)
     expect(back.microsoft_mail_server).toMatchObject({
       first_rest_hours: 12, longest_rest_hours: 48, second_try_hours: 12, ask_again_hours: 12, refusals_in_a_row: 6, control_every: 50, unconfirmed: 'leave_out'
     })
