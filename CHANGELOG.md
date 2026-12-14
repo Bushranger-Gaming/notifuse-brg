@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [next] - unreleased
+## [63.5] - unreleased
 
 No migration: the pool is JSON in the step's config, and a pool without the new field sends exactly as before.
 
