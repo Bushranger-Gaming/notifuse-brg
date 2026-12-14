@@ -1,6 +1,8 @@
 package service
 
 import (
+	"time"
+
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
@@ -14,6 +16,8 @@ type poolReads struct {
 	// and keeps what is known of it.
 	records, counts bool
 	uncounted       map[string]struct{}
+	// countReadAt is when the count of each sender domain's day was read (see sendCountsFor).
+	countReadAt map[string]time.Time
 }
 
 // flowPoolChecks are the checks of a sender the flow's pool makes: its integration switched off, its domain held, its day spent.
@@ -47,7 +51,7 @@ func (e *EmailNodeExecutor) poolShadow(workspaceID string, emailProvider *domain
 			// The limit the pool judged the day against, which the comparison's names of the day need on both sides.
 			ask.Limit, ask.LimitKnown = answer.DailyCap, true
 			if !uncounted {
-				ask.Counted, ask.CountKnown = answer.SentToday, true
+				ask.Counted, ask.CountKnown, ask.CountReadAt = answer.SentToday, true, reads.countReadAt[name]
 			}
 		}
 		if !route.SendingEnabled {

@@ -283,8 +283,9 @@ type factsBuilder struct {
 }
 
 // dayEdge is what the facts' own reads of a capped sender domain's day bucket would trim away from the copy, kept: the moments of the sends that left the
-// 24 hours in the half minute before the copy (domain.SenderPoolCountsTTL), which the flow's pool, that counted the day up to that long before its
-// question, can still hold and the copy no longer does. A read of a bucket drops the sends that are older than the retention (retentionOf: 24 hours for
+// 24 hours in the minute before the copy (twice domain.SenderPoolCountsTTL, which is the half minute the pool keeps a count for and as much again for the
+// time between the pool's check of its cache and its question), which the flow's pool, that counted the day up to that long before its question, can
+// still hold and the copy no longer does. A read of a bucket drops the sends that are older than the retention (retentionOf: 24 hours for
 // a sender domain's day), and the copy is read as soon as it is made, so they are taken at the moment of the copy, or never. The live bucket itself
 // is trimmed at every round (BlockedDomains reads it), so the ones that left only since its last read are what is there to take.
 type dayEdge struct {
@@ -306,7 +307,7 @@ func dayEdgesOf(view *DestinationThrottle, workspaceID string, caps map[string]i
 			return sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(at) })
 		}
 		dayStart := now.Add(-domain.SenderDomainCapWindow)
-		from, to := after(dayStart.Add(-domain.SenderPoolCountsTTL)), after(dayStart)
+		from, to := after(dayStart.Add(-2*domain.SenderPoolCountsTTL)), after(dayStart)
 		if to > from {
 			edge := dayEdge{left: make([]time.Time, 0, to-from)}
 			for _, slot := range bucket.slots[from:to] {
@@ -318,13 +319,12 @@ func dayEdgesOf(view *DestinationThrottle, workspaceID string, caps map[string]i
 	return edges
 }
 
-// edgesAt says how far the flow's pool can be behind the limit's own count of the sender domain's day, at the moment of its question: the pool read
-// its count at most half a minute before it. booked are the places of the copy dated after (question - 30 s), which a count read at the oldest
-// moment lacks; left are the sends whose 24 hours ended between (question - 30 s) and the moment of the copy, which the same count still holds.
-func (b *factsBuilder) edgesAt(name string, question time.Time) (booked, left int) {
+// edgesAt says how far the flow's pool can be behind the limit's own count of the sender domain's day: the pool read its count at readAt, which it says
+// itself when it asked (and which is half a minute before the question at the oldest). booked are the places of the copy dated after readAt, which that
+// count lacks; left are the sends whose 24 hours ended between readAt and the moment of the copy, which the same count still holds.
+func (b *factsBuilder) edgesAt(name string, readAt time.Time) (booked, left int) {
 	b.view.mu.Lock()
 	defer b.view.mu.Unlock()
-	readAt := question.Add(-domain.SenderPoolCountsTTL)
 	if bucket, ok := b.view.buckets[destBucketID{b.workspace.ID, senderDomainBucketPrefix + name}]; ok {
 		booked = len(bucket.slots) - sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(readAt) })
 	}

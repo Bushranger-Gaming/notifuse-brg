@@ -120,6 +120,31 @@ func TestShadowClassify_Pool_CountOlderHasADirectionAndABound(t *testing.T) {
 		assert.Empty(t, name, "both below the limit: the answers agree")
 	})
 
+	// The pool says when it read its count: the age is taken from that moment, when the question is asked, and not from a guess of half a minute. A count read
+	// 25 seconds before the question lacks the places dated in those 25 seconds and none that are older.
+	t.Run("a warm count's own read moment gives the bound its width", func(t *testing.T) {
+		readAt := func(secondsBeforeTheQuestion int) func(a *domain.PoolSenderAsk) {
+			return func(a *domain.PoolSenderAsk) {
+				a.Counted, a.CountKnown = 478, true
+				a.CountReadAt = tableDay.Add(-time.Duration(secondsBeforeTheQuestion) * time.Second)
+			}
+		}
+		name, _ := poolAsked(t, dayOf(t, limit-2, recent(20, 21)...), readAt(25))
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name, "booked 20 seconds before the question, 5 after the read")
+		name, _ = poolAsked(t, dayOf(t, limit-2, recent(28, 29)...), readAt(25))
+		assert.Equal(t, domain.SendDiffUnexplained, name, "booked 28 seconds before: before the read, so the count has them, and the old half minute would have named it")
+		name, _ = poolAsked(t, dayOf(t, limit-2, recent(28, 29)...), readAt(30))
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name, "a count read 30 seconds ago lacks them")
+		name, _ = poolAsked(t, dayOf(t, limit-2, gone(5, 6)...), func(a *domain.PoolSenderAsk) {
+			a.Free, a.OldCode, a.Counted, a.CountKnown, a.CountReadAt = false, domain.SendCodeDomainDaySpent, limit, true, tableDay.Add(-20*time.Second)
+		})
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name, "the sends that left the day 5 seconds ago, after a read 20 seconds ago")
+		name, _ = poolAsked(t, dayOf(t, limit-2, gone(25, 26)...), func(a *domain.PoolSenderAsk) {
+			a.Free, a.OldCode, a.Counted, a.CountKnown, a.CountReadAt = false, domain.SendCodeDomainDaySpent, limit, true, tableDay.Add(-20*time.Second)
+		})
+		assert.Equal(t, domain.SendDiffUnexplained, name, "they left 25 seconds ago, before a read 20 seconds ago: the count had dropped them")
+	})
+
 	// The pool read its count at most half a minute before its question, and the question came twenty seconds after the copy was made: the places that
 	// the pool's count can lack are the ones dated after (question - 30 s), whatever the copy's age.
 	t.Run("the half minute is counted back from the question, not from the copy", func(t *testing.T) {

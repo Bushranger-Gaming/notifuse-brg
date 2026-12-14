@@ -162,6 +162,31 @@ func TestEmailNodeExecutor_TellsTheComparisonWhatThePoolFound(t *testing.T) {
 		assert.False(t, asks["bird.example"].LimitKnown)
 	})
 
+	t.Run("the moment the day's count was read is told, and a kept count keeps its own", func(t *testing.T) {
+		shadow := &recordingPoolShadow{on: true}
+		h := newPoolExecutorHarness(t)
+		h.workspace = stateWorkspace()
+		executor := h.newExecutor()
+		clock := time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC)
+		executor.now = func() time.Time { return clock }
+		stateRecord(t, executor, []domain.SenderDomain{{Domain: "live.example", DailyCap: 10, State: domain.SenderDomainStateActive}}, map[string]int{"live.example": 4})
+		executor.SetSendDecisionShadow(shadow)
+		h.executeMany(executor, "email_node1", config(), "contact", 0, 1)
+		first := shadow.byDomain()["live.example"]
+		assert.True(t, first.CountKnown)
+		assert.Equal(t, clock, first.CountReadAt, "read at the first pick")
+
+		clock = clock.Add(20 * time.Second) // inside the half minute the count is kept: it is not read again, and it says when it was read
+		h.executeMany(executor, "email_node1", config(), "contact", 1, 2)
+		second := shadow.byDomain()["live.example"]
+		assert.Equal(t, clock.Add(-20*time.Second), second.CountReadAt, "the kept count was read 20 seconds before this pick")
+
+		clock = clock.Add(20 * time.Second) // 40 seconds after the first read: read again
+		h.executeMany(executor, "email_node1", config(), "contact", 2, 3)
+		third := shadow.byDomain()["live.example"]
+		assert.Equal(t, clock, third.CountReadAt)
+	})
+
 	t.Run("the limit the pool judged the day against is told, with the count", func(t *testing.T) {
 		shadow := &recordingPoolShadow{on: true}
 		run(t, shadow, []domain.SenderDomain{

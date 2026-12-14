@@ -78,7 +78,13 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	if day, counted := poolFacts.oneClockOf(name); counted {
 		// The pool and the function judge the day against one limit, or the name that blames the clock or the count's age is not theirs to give.
 		shown.sameLimit = ask.LimitKnown && ask.Limit == day.limit
-		booked, left := poolFacts.poolEdges(name, now)
+		// The pool's count was read at the moment it says, and not at the question's: when the question is asked is when the count's age is taken. A pool
+		// that did not say is taken to have read it half a minute before, the oldest the count can be.
+		readAt := ask.CountReadAt
+		if readAt.IsZero() {
+			readAt = now.Add(-domain.SenderPoolCountsTTL)
+		}
+		booked, left := poolFacts.poolEdges(name, readAt)
 		shown.older = shown.sameLimit && poolCountOlder(ask, day, booked, left)
 	}
 	kind, differs := classifyPool(ask, shown, q, waits)

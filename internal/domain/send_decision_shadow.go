@@ -170,9 +170,12 @@ type PoolSenderAsk struct {
 	// the pool never asked (its domain has no record) has it true whatever happened to the others'.
 	RecordsRead bool
 	CountsRead  bool
-	// Counted is how many emails of the sender domain's day the pool counted, when it asked that (CountKnown).
-	Counted    int
-	CountKnown bool
+	// Counted is how many emails of the sender domain's day the pool counted, when it asked that (CountKnown), and CountReadAt when it read that count: the
+	// pool keeps a count for half a minute, so it is the moment of the read that says what the count can lack or still hold, and not the moment of the question.
+	// Zero when the pool did not say.
+	Counted     int
+	CountKnown  bool
+	CountReadAt time.Time
 	// Limit is the daily limit the pool judged the count against (the effective daily cap of the sender domain's record), when it has one (LimitKnown).
 	// The comparison names a difference of the day after the pool's own count or the two seconds only when the function judges against the same limit.
 	Limit      int

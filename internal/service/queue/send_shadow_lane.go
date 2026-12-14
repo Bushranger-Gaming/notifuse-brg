@@ -78,11 +78,11 @@ func (f *shadowFacts) refusedBy(rec *laneRecord, lane askedLane) {
 	rec.refused[reachKey{domain: name, group: lane.group, unchecked: lane.unchecked}] = rules
 }
 
-// poolEdges is how far the flow's pool can be behind the limit's own count of the sender domain's day at the moment of its question (edgesAt).
-func (f *shadowFacts) poolEdges(name string, question time.Time) (booked, left int) {
+// poolEdges is how far the flow's pool can be behind the limit's own count of the sender domain's day, for a count read at readAt (edgesAt).
+func (f *shadowFacts) poolEdges(name string, readAt time.Time) (booked, left int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.builder.edgesAt(name, question)
+	return f.builder.edgesAt(name, readAt)
 }
 
 // oneClockOf counts a sender domain's day both ways from the copy (see factsBuilder.oneClockOf), under the lock the asks take.
