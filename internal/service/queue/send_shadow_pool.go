@@ -45,6 +45,9 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	hour := hourOf(now)
 	// The sender's own checks read the domain's buckets and nothing of a lane: only a domain the facts do not know yet is added.
 	poolFacts := round.forPool()
+	if poolFacts == nil {
+		return // the round was halted after the question captured it: nothing is copied for it
+	}
 	poolFacts.ask([]askedLane{{integrationID: ask.IntegrationID, senderDomain: ask.SenderDomain}})
 	roundFacts := poolFacts.get()
 	facts := roundFacts

@@ -1086,15 +1086,18 @@ func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *dest
 	return blocked
 }
 
-// dayPlaces is how many places a sender domain's day bucket holds, the ones that only wait for their send included: the number the comparison looks at
-// to judge whether a day is too large for it to copy.
+// dayPlaces is how many places a sender domain's day bucket holds within the last 24 hours, the ones that only wait for their send included: the number
+// the comparison looks at to judge whether a day is too large for it to copy. The places that have gone out of the day and that no read has trimmed yet
+// are not in it, and the bucket is not changed: the slots are in time order, so the first one inside the day is found by a search.
 func (t *DestinationThrottle) dayPlaces(domainScope, name string) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]; ok {
-		return len(bucket.slots)
+	bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]
+	if !ok {
+		return 0
 	}
-	return 0
+	cutoff := t.now().Add(-domain.SenderDomainCapWindow)
+	return len(bucket.slots) - sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(cutoff) })
 }
 
 // DomainSentToday counts the sends a sender domain's day holds as made: the places in its

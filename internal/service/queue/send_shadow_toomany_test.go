@@ -89,16 +89,19 @@ func TestShadowTooMany_ADailyLimitOverTheLimit(t *testing.T) {
 	})
 
 	t.Run("a day that holds more places than that stops it, whatever its limit", func(t *testing.T) {
-		m := newTooManyWorld(t, func(w *tableWorld) {
-			over(shadowMaxDay)(w)
-			w.sent("plain.example.com", domain.DestinationGroupOther, shadowMaxDay+1, false, time.Minute)
-		})
+		inDay := func(n int) []time.Duration {
+			ago := make([]time.Duration, n)
+			for i := range ago {
+				ago[i] = time.Duration(n-i) * time.Second
+			}
+			return ago
+		}
+		m := newTooManyWorld(t, over(shadowMaxDay))
+		m.fillDay("plain.example.com", inDay(shadowMaxDay+1)...)
 		assert.Nil(t, m.begin())
 		assert.Equal(t, int64(1), m.worker.ShadowCounts(tableWorkspace)[domain.SendDiffNotRunTooMany])
-		m2 := newTooManyWorld(t, func(w *tableWorld) {
-			over(shadowMaxDay)(w)
-			w.sent("plain.example.com", domain.DestinationGroupOther, shadowMaxDay, false, time.Minute)
-		})
+		m2 := newTooManyWorld(t, over(shadowMaxDay))
+		m2.fillDay("plain.example.com", inDay(shadowMaxDay)...)
 		assert.NotNil(t, m2.begin(), "exactly that many is not more")
 	})
 
@@ -141,4 +144,140 @@ func TestShadowTooMany_NoSilentAlertForHoursItDidNotRun(t *testing.T) {
 	space.mu.Lock()
 	assert.Empty(t, space.sent)
 	space.mu.Unlock()
+}
+
+// fillDay puts places into a sender domain's day bucket of the live throttle, each as many ago as given (oldest first), without any read that would trim them.
+func (m *tooManyWorld) fillDay(name string, ago ...time.Duration) {
+	throttle := m.worker.destThrottle
+	now := throttle.now()
+	bucket := &destBucket{}
+	for i, d := range ago {
+		bucket.slots = append(bucket.slots, destSlot{seq: uint64(i + 1), at: now.Add(-d), sent: true})
+	}
+	throttle.mu.Lock()
+	throttle.buckets[destBucketID{tableWorkspace, senderDomainBucketPrefix + name}] = bucket
+	throttle.mu.Unlock()
+}
+
+// The gate counts the places within the last 24 hours, and not the length of the slice: places that have gone out of the day and that no read has trimmed
+// yet are still in it.
+func TestShadowTooMany_OnlyThePlacesOfTheLast24HoursCount(t *testing.T) {
+	over := func(w *tableWorld) {
+		w.setRecord("plain.example.com", func(r *domain.SenderDomain) { r.DailyCap = shadowMaxDay })
+	}
+	var ago []time.Duration
+	for i := 0; i < shadowMaxDay+500; i++ { // 2,500 places from 25 to 26 hours ago, which no read has trimmed
+		ago = append(ago, 26*time.Hour-time.Duration(i)*time.Second)
+	}
+	for i := 0; i < 100; i++ {
+		ago = append(ago, time.Duration(100-i)*time.Minute)
+	}
+	m := newTooManyWorld(t, over)
+	m.fillDay("plain.example.com", ago...)
+	require.Greater(t, len(m.worker.destThrottle.buckets[destBucketID{tableWorkspace, senderDomainBucketPrefix + "plain.example.com"}].slots), shadowMaxDay)
+	assert.Equal(t, 100, m.worker.destThrottle.dayPlaces(tableWorkspace, "plain.example.com"), "the places of the last 24 hours")
+	assert.NotNil(t, m.begin(), "it runs: the day holds 100 places, not 2,600")
+	assert.Zero(t, m.worker.ShadowCounts(tableWorkspace)[domain.SendDiffNotRunTooMany])
+
+	// And the day that does hold that many in the 24 hours stops it, with the expired ones beside them.
+	var full []time.Duration
+	full = append(full, ago[:shadowMaxDay+500]...)
+	for i := 0; i < shadowMaxDay+1; i++ {
+		full = append(full, time.Duration(shadowMaxDay+1-i)*time.Second)
+	}
+	m2 := newTooManyWorld(t, over)
+	m2.fillDay("plain.example.com", full...)
+	assert.Equal(t, shadowMaxDay+1, m2.worker.destThrottle.dayPlaces(tableWorkspace, "plain.example.com"))
+	assert.Nil(t, m2.begin())
+}
+
+// When the limits cannot be read the gate keeps the state it had: no resume without a successful read, no stop on a failed one, and a line in the log only
+// when the state changes.
+func TestShadowTooMany_WhenTheLimitsCannotBeReadTheGateKeepsItsState(t *testing.T) {
+	m := newTooManyWorld(t, func(w *tableWorld) {
+		w.setRecord("plain.example.com", func(r *domain.SenderDomain) { r.DailyCap = shadowMaxDay + 1 })
+	})
+	over := m.reads.caps["plain.example.com"]
+	require.Greater(t, over, shadowMaxDay)
+	readable := func(ok bool, limit int) {
+		m.reads.capsOK = ok
+		if ok {
+			m.reads.caps["plain.example.com"] = limit
+		}
+	}
+
+	// A comparison that runs, and a read that fails: it goes on running, with no line.
+	readable(true, shadowMaxDay)
+	require.NotNil(t, m.begin())
+	readable(false, 0)
+	require.NotNil(t, m.begin(), "no stop on a failed read")
+	assert.Empty(t, m.log.events("send_decision_not_run"))
+
+	// Stopped, then alternating errors and successes that all say "too large": one stop line, and it stays stopped through every error.
+	for round := 0; round < 4; round++ {
+		readable(true, over)
+		assert.Nil(t, m.begin())
+		readable(false, 0)
+		assert.Nil(t, m.begin(), "no resume without a successful read")
+		assert.False(t, m.worker.shadow.Enabled(tableWorkspace))
+	}
+	assert.Equal(t, []string{"warn"}, m.log.events("send_decision_not_run"), "one stop line")
+	assert.Empty(t, m.log.events("send_decision_not_run_back"), "and no resume line while the reads fail or say it is too large")
+	assert.Equal(t, int64(8), m.worker.ShadowCounts(tableWorkspace)[domain.SendDiffNotRunTooMany], "one counted row for each round it did not run, the failed reads included")
+
+	// A successful read that says it is small again is the one that resumes, once, and the errors after it keep it running.
+	readable(true, shadowMaxDay)
+	require.NotNil(t, m.begin())
+	readable(false, 0)
+	require.NotNil(t, m.begin())
+	assert.Equal(t, []string{"info"}, m.log.events("send_decision_not_run_back"))
+	assert.Equal(t, []string{"warn"}, m.log.events("send_decision_not_run"))
+}
+
+// A stop clears the lanes of the rounds before it, so that a comparison that runs again waits for lanes of its own; and what still holds the round of before
+// the stop (a step, a pool's question) takes no copy of the live buckets from it.
+func TestShadowTooMany_AStopClearsTheLanesAndHaltsTheRoundThatWasCaptured(t *testing.T) {
+	m := newTooManyWorld(t, nil)
+	integration := m.world.integration
+	round := m.begin()
+	require.NotNil(t, round)
+	lane := round.lane(integration)
+	lane.pass([]*domain.EmailQueueEntry{capsRow("who@example.net", "plain.example.com")})
+	lane.publish()
+	space := m.worker.shadow.spaceOf(tableWorkspace)
+	space.mu.Lock()
+	require.Len(t, space.lanes, 1)
+	space.mu.Unlock()
+	require.Positive(t, m.copies)
+
+	// The limits say too large: the stop clears the lanes.
+	m.reads.caps["plain.example.com"] = shadowMaxDay + 1
+	require.Nil(t, m.begin())
+	space.mu.Lock()
+	assert.Empty(t, space.lanes, "the lanes of the round before the stop are gone")
+	space.mu.Unlock()
+
+	// What captured the round before the stop takes no copy after it.
+	copies := m.copies
+	assert.Nil(t, round.startFacts(), "a step that captured the round")
+	assert.Nil(t, round.forPool(), "a pool's question that captured it")
+	late := round.lane(integration)
+	late.pass([]*domain.EmailQueueEntry{capsRow("late@example.net", "plain.example.com")})
+	late.publish()
+	assert.Nil(t, late.facts, "and a lane of it")
+	assert.Equal(t, copies, m.copies, "no copy of the live buckets was made")
+	space.mu.Lock()
+	assert.Empty(t, space.lanes, "and its lane is not published after the stop")
+	space.mu.Unlock()
+
+	// It runs again: the minute's step finds no lane of the round before the stop, and says so.
+	m.reads.caps["plain.example.com"] = shadowMaxDay
+	require.NotNil(t, m.begin())
+	store := m.worker.shadow.store.(*memoryStore)
+	group := domain.WaitingGroup{IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Group: domain.DestinationGroupOther,
+		SourceType: domain.EmailQueueSourceBroadcast, SourceID: "friday", Count: 3, ExampleEntryID: "e-1"}
+	m.worker.shadow.compareGroups(space, tableWorkspace, []domain.WaitingGroup{group}, m.worker.clock())
+	m.worker.ShadowFlushNow(tableWorkspace)
+	assert.Zero(t, store.askedAt(domain.SendMomentGroups), "no group was compared with an answer of before the stop")
+	assert.Equal(t, []string{"3 no_fresh_round_of_its_integration -> - x1"}, store.named(domain.SendDiffNotCompared))
 }

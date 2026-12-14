@@ -116,7 +116,9 @@ type shadowSpace struct {
 	// notRun says the comparison does not run for the workspace this round (shadowTooMany): nothing is asked of its emails, and the emails it sends
 	// are not counted, so that no hour of it reads as an hour in which emails left and none was asked about.
 	notRun bool
-	alerts shadowAlerts
+	// notRunWhy is why it did not run (the reason of the last round that judged), kept for the rounds that could not judge.
+	notRunWhy string
+	alerts    shadowAlerts
 	// totals of the hours seen, for the alert on a silent hour (kept after a flush, pruned)
 	hours map[time.Time]*shadowHourTotals
 }
@@ -239,6 +241,7 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 		if space, ok := s.spaces[workspace.ID]; ok {
 			space.mu.Lock()
 			space.dead = true
+			space.halt()
 			space.mu.Unlock()
 			delete(s.spaces, workspace.ID)
 		}
@@ -252,11 +255,19 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 	}
 	s.mu.Unlock()
 
-	if reason, detail := w.shadowTooMany(workspace, reads); reason != "" {
-		s.stopFor(space, workspace.ID, reason, detail)
+	reason, detail, known := w.shadowTooMany(workspace, reads)
+	switch {
+	case known && reason != "":
+		s.stopFor(space, workspace.ID, reason, detail, true)
 		return nil
+	case !known && space.stopped():
+		// The limits could not be read this round: the gate keeps the state it had. A workspace that was stopped stays stopped, with no line in the log,
+		// and one that was running goes on running; neither changes without a successful read.
+		s.stopFor(space, workspace.ID, "", "", false)
+		return nil
+	case known:
+		s.runAgain(space, workspace.ID)
 	}
-	s.runAgain(space, workspace.ID)
 	round := &roundShadow{s: s, space: space, workspace: workspace, reads: reads}
 	space.mu.Lock()
 	space.round = round
@@ -265,12 +276,12 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 }
 
 // shadowTooMany says why the comparison does not run for the workspace this round, and which domain made it so: a sender domain whose daily limit is
-// over shadowMaxDay, or whose day bucket holds more places than that. It is looked at once a round, from what the round has read (the daily limits) and
-// the counts of the buckets in memory; a domain with no limit has no number to look at, and a round that could not read its limits has no limits to
-// judge by.
-func (w *EmailQueueWorker) shadowTooMany(workspace *domain.Workspace, reads roundReads) (reason, detail string) {
+// over shadowMaxDay, or whose day bucket holds more places than that within the last 24 hours (the places that have gone out of the day and are not trimmed
+// yet do not count). It is looked at once a round, from what the round has read (the daily limits) and the buckets in memory; a domain with no limit has no
+// number to look at. known is false when the round could not read the limits: there is nothing to judge by, and the caller keeps the state it had.
+func (w *EmailQueueWorker) shadowTooMany(workspace *domain.Workspace, reads roundReads) (reason, detail string, known bool) {
 	if !reads.capsOK {
-		return "", ""
+		return "", "", false
 	}
 	names := make([]string, 0, len(reads.caps))
 	for name := range reads.caps {
@@ -279,24 +290,50 @@ func (w *EmailQueueWorker) shadowTooMany(workspace *domain.Workspace, reads roun
 	sort.Strings(names)
 	for _, name := range names {
 		if reads.caps[name] > shadowMaxDay {
-			return "daily_limit", name
+			return "daily_limit", name, true
 		}
 	}
 	for _, name := range names {
 		if w.destThrottle.dayPlaces(workspace.ID, name) > shadowMaxDay {
-			return "places_in_day", name
+			return "places_in_day", name, true
 		}
 	}
-	return "", ""
+	return "", "", true
+}
+
+// stopped says the comparison did not run the round before.
+func (sp *shadowSpace) stopped() bool {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	return sp.notRun
+}
+
+// halt takes the comparison's round away from whatever still holds it: the round is marked halted, which stops it from copying anything (a step, or a
+// pool's question, that captured it before the stop must not take a copy of the live buckets after it), and the lanes the round left are forgotten, so that
+// a comparison that runs again waits for lanes of its own and does not compare groups with the answers of the round before the stop. The caller holds
+// sp.mu.
+func (sp *shadowSpace) halt() {
+	if sp.round != nil {
+		sp.round.halted.Store(true)
+	}
+	sp.round = nil
+	sp.lanes = map[string]*laneRecord{}
 }
 
 // stopFor says the comparison does not run this round: one counted row for the round, a log line when it stops (and none while it stays stopped), and
-// no handle for the round, so that nothing is asked, copied or counted of its emails. The step of the minute only writes what is in memory.
-func (s *sendShadow) stopFor(space *shadowSpace, workspaceID, reason, detail string) {
+// no handle for the round, so that nothing is asked, copied or counted of its emails. The step of the minute only writes what is in memory. fresh says the
+// round judged the limits and found them too large (reason and detail are theirs); not fresh, it keeps the state of the round before and its reason.
+func (s *sendShadow) stopFor(space *shadowSpace, workspaceID, reason, detail string, fresh bool) {
 	now := s.w.clock()
 	space.mu.Lock()
 	first := !space.notRun
-	space.notRun, space.round = true, nil
+	if fresh {
+		space.notRunWhy = reason
+	} else {
+		reason = space.notRunWhy
+	}
+	space.notRun = true
+	space.halt()
 	space.mu.Unlock()
 	space.record(hourOf(now), domain.SendMomentShadow, "-", reason, domain.SendDiffNotRunTooMany, "", nil, now)
 	if first {

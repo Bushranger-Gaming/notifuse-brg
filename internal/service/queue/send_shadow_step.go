@@ -398,6 +398,9 @@ func (s *sendShadow) sampleOneClock(space *shadowSpace, workspaceID string, now 
 	}
 	sort.Strings(names)
 	facts := round.startFacts()
+	if facts == nil {
+		return // the round was halted after the step captured it: nothing is copied for it
+	}
 	for _, name := range names {
 		clock, ok := facts.oneClockOf(name)
 		if !ok {

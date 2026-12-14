@@ -2,6 +2,7 @@ package queue
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -123,6 +124,9 @@ type roundShadow struct {
 
 	// factsMu guards the two facts below, which are made when somebody first asks for them and not before: a round whose lanes make their own
 	// copy (processLane, pass) and that no pool asks about makes no other.
+	// halted says the comparison stopped running after this round was made (the gate of its cost, or the rule switched off): whatever still holds the round
+	// (a step, a pool's question) takes no copy of the live buckets from it any more.
+	halted  atomic.Bool
 	factsMu sync.Mutex
 	// start are the workspace's own facts, with no lane asked, made from a copy taken at the first use in the round: the integrations the round
 	// did not run a lane for are answered from them, and the fifth number reads them.
@@ -138,6 +142,9 @@ type roundShadow struct {
 func (r *roundShadow) startFacts() *shadowFacts {
 	r.factsMu.Lock()
 	defer r.factsMu.Unlock()
+	if r.start == nil && r.halted.Load() {
+		return nil
+	}
 	if r.start == nil {
 		r.start = newShadowFacts(r.s.w, r.workspace, r.reads, nil)
 	}
@@ -164,6 +171,9 @@ func (r *roundShadow) forPool() *shadowFacts {
 	}
 	if made != nil {
 		return made
+	}
+	if r.halted.Load() {
+		return nil
 	}
 	facts := newShadowFacts(r.s.w, r.workspace, r.reads, nil)
 	r.factsMu.Lock()
@@ -351,7 +361,9 @@ func (l *laneShadow) allOut(rule string) {
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "all out")
 	l.rec.allOut = rule
 	// The facts are the lane's own moment: the breaker's answer is the one the lane has just been given.
-	l.rec.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, nil, l.r.scopeOf(l.integration, l.rec))
+	if !l.r.halted.Load() {
+		l.rec.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, nil, l.r.scopeOf(l.integration, l.rec))
+	}
 	l.publish()
 }
 
@@ -376,6 +388,9 @@ func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
 		}
 		l.rec.reached[reachKey{domain.NormalizeSenderDomain(lane.senderDomain), lane.group, entry.SourceType, entry.SourceID, entry.UncheckedFirst}] = struct{}{}
 	}
+	if l.r.halted.Load() {
+		return // the comparison stopped: no copy of the live buckets, and the lane's emails are not asked about
+	}
 	if l.facts == nil {
 		l.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, asked, l.r.scopeOf(l.integration, l.rec))
 		l.rec.facts = l.facts
@@ -395,10 +410,13 @@ func (l *laneShadow) publish() {
 	defer l.r.s.timed()()
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "publish")
 	l.published = true
-	if l.rec.facts == nil && !l.rec.notAsked {
+	if l.rec.facts == nil && !l.rec.notAsked && !l.r.halted.Load() {
 		// No row was reached, so no copy was made: what the lane left out is still an answer, and is asked of facts made from a copy of what
 		// the lane can ask about.
 		l.rec.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, nil, l.r.scopeOf(l.integration, l.rec))
+	}
+	if l.r.halted.Load() {
+		return // the comparison stopped: a lane of the round before the stop is not what a later run compares with
 	}
 	l.r.space.mu.Lock()
 	defer l.r.space.mu.Unlock()
