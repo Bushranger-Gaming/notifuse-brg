@@ -271,18 +271,59 @@ type RecordOfChangesChecker interface {
 	CheckRecordOfChanges(ctx context.Context) error
 }
 
-// WorkspaceDeletionIncompleteError says that a workspace was not deleted after the first part of its deletion was done: its integrations, with the
-// resources they own at their providers, and its tasks, are gone, and the workspace is not. Deleting it again finishes the work.
+// WorkspaceDeletionIncompleteError says that a workspace was not deleted after the first part of its deletion was tried: its integrations were
+// taken out one by one, with the resources they own at their providers, and its tasks were removed. It says only what was really done: the
+// integrations that were removed, the ones whose provider-side resources could not be removed, the ones that could not be removed at all, and
+// whether the tasks were removed. Deleting the workspace again finishes what can be finished.
 type WorkspaceDeletionIncompleteError struct {
 	WorkspaceID string
-	// Integrations is how many integrations were removed before the deletion failed.
-	Integrations int
+	// IntegrationsRemoved is how many integrations were taken out of the workspace before the deletion failed.
+	IntegrationsRemoved int
+	// IntegrationsKept names the integrations that could not be removed: they are still in the workspace, with what they own at their providers.
+	IntegrationsKept []string
+	// ProviderResourcesLeft names the removed integrations whose resources at their provider could not be removed: they stay there, and only
+	// whoever holds the provider's own account can remove them, because the integration's credentials went with it.
+	ProviderResourcesLeft []string
+	// TasksRemoved says whether the tasks of the workspace were removed. They go in one statement, so it is all of them or none.
+	TasksRemoved bool
 	Err          error
 }
 
+// WhatWasDone says in plain words what the deletion had done when it failed, and nothing it did not do. Each thing is a sentence of its own that
+// begins with a word of ours, so that the name of an integration, which is whatever its owner typed, is never changed or cut.
+func (e *WorkspaceDeletionIncompleteError) WhatWasDone() string {
+	var sentences []string
+	switch {
+	case e.IntegrationsRemoved == 1:
+		sentences = append(sentences, "1 integration was removed.")
+	case e.IntegrationsRemoved > 1:
+		sentences = append(sentences, fmt.Sprintf("%d integrations were removed.", e.IntegrationsRemoved))
+	}
+	if len(e.ProviderResourcesLeft) > 0 {
+		sentences = append(sentences, "The resources at the provider of "+strings.Join(e.ProviderResourcesLeft, ", ")+" could not be removed and are still there.")
+	}
+	switch {
+	case len(e.IntegrationsKept) == 1:
+		sentences = append(sentences, "The integration "+e.IntegrationsKept[0]+" could not be removed and is still in the workspace.")
+	case len(e.IntegrationsKept) > 1:
+		sentences = append(sentences, "The integrations "+strings.Join(e.IntegrationsKept, ", ")+" could not be removed and are still in the workspace.")
+	}
+	if e.TasksRemoved {
+		sentences = append(sentences, "Its tasks were removed.")
+	} else {
+		sentences = append(sentences, "Its tasks could not be removed.")
+	}
+	return strings.Join(sentences, " ")
+}
+
+// NotFound says whether the deletion failed because the workspace was no longer there when it was dropped.
+func (e *WorkspaceDeletionIncompleteError) NotFound() bool {
+	var notFound *ErrWorkspaceNotFound
+	return errors.As(e.Err, &notFound)
+}
+
 func (e *WorkspaceDeletionIncompleteError) Error() string {
-	return fmt.Sprintf("workspace %s was not deleted: %v; its integrations (%d removed), with the resources they own at their providers, and its tasks were already removed, so delete the workspace again to finish",
-		e.WorkspaceID, e.Err, e.Integrations)
+	return fmt.Sprintf("workspace %s was not deleted: %v. %s", e.WorkspaceID, e.Err, e.WhatWasDone())
 }
 
 // Unwrap lets errors.Is and errors.As see the failure of the deletion itself.

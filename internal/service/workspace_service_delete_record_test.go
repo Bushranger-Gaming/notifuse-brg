@@ -79,12 +79,77 @@ func TestWorkspaceService_DeleteWorkspace_AsksTheRecordBeforeTearingAnythingDown
 		err := service.DeleteWorkspace(ctx, "ws")
 		var incomplete *domain.WorkspaceDeletionIncompleteError
 		require.ErrorAs(t, err, &incomplete)
-		assert.Equal(t, 1, incomplete.Integrations)
+		assert.Equal(t, 1, incomplete.IntegrationsRemoved)
+		assert.Empty(t, incomplete.IntegrationsKept)
+		assert.Empty(t, incomplete.ProviderResourcesLeft)
+		assert.True(t, incomplete.TasksRemoved)
 		assert.ErrorIs(t, err, cause)
 		assert.Equal(t, 1, repo.asked)
 	})
 
-	t.Run("a workspace that is not there is not a deletion that was begun", func(t *testing.T) {
+	// G4. One provider teardown fails: the integration is taken out all the same (its failure is only logged, as it always was), and the answer
+	// names it as one whose resources at the provider are still there, and does not say they were removed.
+	t.Run("an integration whose provider teardown fails is named, and counted as removed", func(t *testing.T) {
+		repo.canWrite, repo.asked = nil, 0
+		two := func() *domain.Workspace {
+			return &domain.Workspace{ID: "ws", Name: "W", Integrations: []domain.Integration{
+				{ID: "ses1", Name: "SES One", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES}},
+				{ID: "ses2", Name: "SES Two", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES}},
+			}}
+		}
+		auth.EXPECT().AuthenticateUserForWorkspace(ctx, "ws").Return(ctx, &domain.User{ID: "u"}, owner, nil).Times(3)
+		repo.MockWorkspaceRepository.EXPECT().GetByID(ctx, "ws").DoAndReturn(func(context.Context, string) (*domain.Workspace, error) { return two(), nil }).Times(3)
+		webhooks.EXPECT().DeleteIntegrationResources(gomock.Any(), "ws", "ses1").Return(nil)
+		webhooks.EXPECT().DeleteIntegrationResources(gomock.Any(), "ws", "ses2").Return(errors.New("the provider refused"))
+		repo.MockWorkspaceRepository.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).Times(2)
+		taskRepo.EXPECT().DeleteAll(ctx, "ws").Return(nil)
+		repo.MockWorkspaceRepository.EXPECT().Delete(ctx, "ws").Return(errors.New("the drop failed"))
+
+		var incomplete *domain.WorkspaceDeletionIncompleteError
+		require.ErrorAs(t, service.DeleteWorkspace(ctx, "ws"), &incomplete)
+		assert.Equal(t, 2, incomplete.IntegrationsRemoved)
+		assert.Equal(t, []string{"SES Two (ses2)"}, incomplete.ProviderResourcesLeft)
+		assert.Empty(t, incomplete.IntegrationsKept)
+		said := incomplete.WhatWasDone()
+		assert.Contains(t, said, "2 integrations were removed")
+		assert.Contains(t, said, "The resources at the provider of SES Two (ses2) could not be removed")
+		assert.NotContains(t, said, "SES One", "the one that went well is not named as a failure")
+	})
+
+	// G4. An integration that cannot be removed stays in the workspace: the answer names it and does not count it.
+	t.Run("an integration that could not be removed is named and not counted", func(t *testing.T) {
+		repo.canWrite, repo.asked = nil, 0
+		two := func() *domain.Workspace {
+			return &domain.Workspace{ID: "ws", Name: "W", Integrations: []domain.Integration{
+				{ID: "ses1", Name: "SES One", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES}},
+				{ID: "ses2", Name: "SES Two", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES}},
+			}}
+		}
+		auth.EXPECT().AuthenticateUserForWorkspace(ctx, "ws").Return(ctx, &domain.User{ID: "u"}, owner, nil).Times(3)
+		repo.MockWorkspaceRepository.EXPECT().GetByID(ctx, "ws").DoAndReturn(func(context.Context, string) (*domain.Workspace, error) { return two(), nil }).Times(3)
+		webhooks.EXPECT().DeleteIntegrationResources(gomock.Any(), "ws", gomock.Any()).Return(nil).Times(2)
+		gomock.InOrder(
+			repo.MockWorkspaceRepository.EXPECT().Update(gomock.Any(), gomock.Any()).Return(errors.New("the save failed")),
+			repo.MockWorkspaceRepository.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil),
+		)
+		taskRepo.EXPECT().DeleteAll(ctx, "ws").Return(errors.New("the tasks are locked"))
+		repo.MockWorkspaceRepository.EXPECT().Delete(ctx, "ws").Return(errors.New("the drop failed"))
+
+		var incomplete *domain.WorkspaceDeletionIncompleteError
+		require.ErrorAs(t, service.DeleteWorkspace(ctx, "ws"), &incomplete)
+		assert.Equal(t, 1, incomplete.IntegrationsRemoved)
+		assert.Equal(t, []string{"SES One (ses1)"}, incomplete.IntegrationsKept)
+		assert.Empty(t, incomplete.ProviderResourcesLeft)
+		assert.False(t, incomplete.TasksRemoved)
+		said := incomplete.WhatWasDone()
+		assert.Contains(t, said, "1 integration was removed")
+		assert.Contains(t, said, "The integration SES One (ses1) could not be removed and is still in the workspace")
+		assert.Contains(t, said, "Its tasks could not be removed")
+		assert.NotContains(t, said, "Its tasks were removed")
+	})
+
+	// G4. The workspace that is not there any more when it is dropped has had its cleanup done, so the answer says what that was.
+	t.Run("a workspace that is not there when it is dropped goes through the answer of what was done", func(t *testing.T) {
 		repo.canWrite, repo.asked = nil, 0
 		auth.EXPECT().AuthenticateUserForWorkspace(ctx, "ws").Return(ctx, &domain.User{ID: "u"}, owner, nil)
 		repo.MockWorkspaceRepository.EXPECT().GetByID(ctx, "ws").Return(&domain.Workspace{ID: "ws", Name: "W"}, nil)
@@ -93,8 +158,11 @@ func TestWorkspaceService_DeleteWorkspace_AsksTheRecordBeforeTearingAnythingDown
 
 		err := service.DeleteWorkspace(ctx, "ws")
 		var incomplete *domain.WorkspaceDeletionIncompleteError
-		assert.False(t, errors.As(err, &incomplete))
+		require.ErrorAs(t, err, &incomplete)
+		assert.True(t, incomplete.NotFound())
+		assert.True(t, incomplete.TasksRemoved)
+		assert.Zero(t, incomplete.IntegrationsRemoved)
 		var notFound *domain.ErrWorkspaceNotFound
-		assert.ErrorAs(t, err, &notFound)
+		assert.ErrorAs(t, err, &notFound, "the cause is still there to be read")
 	})
 }

@@ -307,11 +307,14 @@ func (h *WorkspaceHandler) handleUpdate(w http.ResponseWriter, r *http.Request) 
 // says that nothing was changed).
 func deletionFailureReason(err error) string {
 	var pqErr *pq.Error
+	var notFound *domain.ErrWorkspaceNotFound
 	switch {
 	case errors.Is(err, domain.ErrRecordOfChangesCannotWrite), errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState:
 		return "the record of changes could not be written"
 	case errors.As(err, &pqErr) && string(pqErr.Code) == "55P03":
 		return "its rows are locked by another transaction, a migration probably"
+	case errors.As(err, &notFound):
+		return "it was not found when it was dropped"
 	default:
 		return "the deletion itself failed"
 	}
@@ -336,11 +339,15 @@ func (h *WorkspaceHandler) handleDelete(w http.ResponseWriter, r *http.Request) 
 
 	err := h.workspaceService.DeleteWorkspace(r.Context(), req.ID)
 	if err != nil {
-		// A deletion that failed after its integrations and tasks were removed says so, whatever its cause: "Nothing was changed" would be false.
+		// A deletion that failed after it began to remove integrations and tasks says what it really removed, whatever its cause: "Nothing was
+		// changed" would be false.
 		var incomplete *domain.WorkspaceDeletionIncompleteError
 		if errors.As(err, &incomplete) {
-			WriteJSONError(w, fmt.Sprintf("The workspace was not deleted: %s. Its integrations (%d removed), with the resources they own at their providers, and its tasks were removed before; delete the workspace again to finish.",
-				deletionFailureReason(incomplete.Err), incomplete.Integrations), http.StatusInternalServerError)
+			next := "Delete the workspace again to finish."
+			if incomplete.NotFound() {
+				next = "Look at the list of workspaces: it may be gone already."
+			}
+			WriteJSONError(w, fmt.Sprintf("The workspace was not deleted: %s. %s %s", deletionFailureReason(incomplete.Err), incomplete.WhatWasDone(), next), http.StatusInternalServerError)
 			return
 		}
 		if writeServiceError(w, err, "You are not allowed to delete this workspace") {
