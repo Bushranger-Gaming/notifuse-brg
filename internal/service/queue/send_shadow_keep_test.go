@@ -49,62 +49,73 @@ func threeWorkspaces() []*domain.Workspace {
 	return []*domain.Workspace{workspaceWith("ws-on", domain.DecisionShadowOn), workspaceWith("ws-off", domain.DecisionShadowOff), workspaceWith("ws-none", "")}
 }
 
-func TestShadowKeep_TheOldHoursOfEveryWorkspaceAreDeletedWhateverItsRule(t *testing.T) {
-	t.Run("one pass, every workspace, the 14 days", func(t *testing.T) {
-		worker, store := keepingWorker(t, threeWorkspaces()...)
-		worker.shadow.keepOnce(context.Background())
-		assert.Equal(t, []string{"ws-on", "ws-off", "ws-none"}, store.purged(), "a workspace whose rule is off, or was never saved, as well")
-		assert.False(t, store.purgeBefore.After(hourOf(time.Now()).Add(-14*24*time.Hour)))
-		assert.True(t, store.purgeBefore.After(hourOf(time.Now()).Add(-14*24*time.Hour-time.Hour-time.Minute)))
+func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule(t *testing.T) {
+	rows := func() []*domain.EmailQueueEntry { return shadowRows("news@free.example.com", "gmail.com", 3, false) }
+
+	t.Run("after the round of the workspace, once in 24 hours, with the rule off", func(t *testing.T) {
+		world := newShadowWorld(t, nil, false, rows()...)
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Equal(t, []string{"ws-1"}, world.store.purged())
+		assert.False(t, world.store.purgeBefore.After(hourOf(world.w.clock()).Add(-14*24*time.Hour)))
+		assert.True(t, world.store.purgeBefore.After(hourOf(world.w.clock()).Add(-14*24*time.Hour-time.Hour-time.Minute)))
+
+		world.clock.Advance(23 * time.Hour)
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Len(t, world.store.purged(), 1, "not twice in a day")
+		world.clock.Advance(2 * time.Hour)
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Len(t, world.store.purged(), 2, "and again the day after")
 	})
 
-	t.Run("the worker does it when it starts, with the rule off, and not on a round's path", func(t *testing.T) {
+	t.Run("nothing is opened at the start of the server for every workspace", func(t *testing.T) {
 		worker, store := keepingWorker(t, threeWorkspaces()...)
-		worker.config.PollInterval = time.Hour // no round: the delete is the worker's own, not a round's
+		worker.config.PollInterval = time.Hour
 		require.NoError(t, worker.Start(context.Background()))
-		require.Eventually(t, func() bool { return len(store.purged()) == 3 }, 5*time.Second, 5*time.Millisecond)
-		worker.Stop()
-		assert.Equal(t, []string{"ws-on", "ws-off", "ws-none"}, store.purged())
-	})
-
-	t.Run("at the start of the server and once a day, beside the rounds", func(t *testing.T) {
-		defer func(old time.Duration) { shadowKeepInterval = old }(shadowKeepInterval)
-		shadowKeepInterval = 30 * time.Millisecond
-		worker, store := keepingWorker(t, threeWorkspaces()...)
-		ctx, cancel := context.WithCancel(context.Background())
-		worker.shadow.startKeeping(ctx)
-		require.Eventually(t, func() bool { return len(store.purged()) >= 6 }, 5*time.Second, 5*time.Millisecond, "the first pass at the start, and the next one a day on")
-		cancel()
-		worker.shadow.keeps.Wait()
-		stopped := len(store.purged())
 		time.Sleep(100 * time.Millisecond)
-		assert.Equal(t, stopped, len(store.purged()), "it stops with the worker")
+		worker.Stop()
+		assert.Empty(t, store.purged(), "no walk over the workspaces: a workspace is deleted for after a round of its own")
 	})
 
 	t.Run("a failure is logged and nothing else comes of it", func(t *testing.T) {
-		worker, store := keepingWorker(t, threeWorkspaces()...)
-		store.purgeErr = errors.New("the database is away")
-		worker.shadow.keepOnce(context.Background())
-		assert.Equal(t, []string{"ws-on", "ws-off", "ws-none"}, store.purged(), "the others are tried all the same")
-		assert.Empty(t, worker.ShadowCounts("ws-on"), "and nothing is counted of it")
+		world := newShadowWorld(t, nil, false, rows()...)
+		world.store.purgeErr = errors.New("the database is away")
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Len(t, world.sent(), 3, "the emails go")
+		assert.Equal(t, []string{"ws-1"}, world.store.purged())
+		assert.Empty(t, world.w.ShadowCounts("ws-1"), "and nothing is counted of it")
 	})
 
-	t.Run("two seconds at most for a workspace", func(t *testing.T) {
+	t.Run("two seconds at most", func(t *testing.T) {
 		defer func(old time.Duration) { shadowKeepTimeout = old }(shadowKeepTimeout)
-		shadowKeepTimeout = 40 * time.Millisecond
-		worker, store := keepingWorker(t, threeWorkspaces()...)
-		store.blockPurge = true
-		took := within(t, 5*time.Second, func() { worker.shadow.keepOnce(context.Background()) })
-		assert.Equal(t, 3, len(store.purged()))
-		assert.GreaterOrEqual(t, took, 3*40*time.Millisecond)
+		shadowKeepTimeout = 60 * time.Millisecond
+		world := newShadowWorld(t, nil, false, rows()...)
+		world.store.blockPurge = true
+		began := time.Now()
+		world.round(t, world.workspace)
+		assert.Less(t, time.Since(began), 50*time.Millisecond+shadowKeepTimeout, "the round does not wait for it")
+		took := within(t, 5*time.Second, world.w.ShadowWait)
 		assert.Less(t, took, 2*time.Second)
+		assert.Equal(t, 1, world.store.purgesEnded)
 	})
 
-	t.Run("the rounds do not delete: with the rule off a round and its step write nothing and delete nothing", func(t *testing.T) {
-		world := newShadowWorld(t, nil, false, shadowRows("news@free.example.com", "gmail.com", 3, false)...)
-		world.roundAndStep(t)
-		assert.Empty(t, world.store.purged())
-		assert.Zero(t, world.store.callCount())
+	t.Run("the stop of the worker waits for it as it waits for the step", func(t *testing.T) {
+		defer func(old time.Duration) { shadowKeepTimeout = old }(shadowKeepTimeout)
+		shadowKeepTimeout = 5 * time.Second
+		worker, store := keepingWorker(t)
+		store.blockPurge = true
+		worker.config.PollInterval = time.Hour
+		require.NoError(t, worker.Start(context.Background()))
+		worker.shadowKeep(workspaceWith("ws-1", ""))
+		require.Eventually(t, func() bool { return len(store.purged()) == 1 }, 2*time.Second, 5*time.Millisecond)
+		worker.Stop()
+		store.mu.Lock()
+		ended := store.purgesEnded
+		store.mu.Unlock()
+		assert.Equal(t, 1, ended, "the worker was not stopped before the delete was")
 	})
 }
 

@@ -121,8 +121,10 @@ type sendShadow struct {
 	// (which know the email and not the round) find the round's facts.
 	sends sync.Map
 	steps sync.WaitGroup
-	// keeps is the loop that deletes the old hours of every workspace (send_shadow_keep.go), which the worker waits for when it stops.
-	keeps sync.WaitGroup
+	// keeps are the deletes of the old hours that are running (send_shadow_keep.go), which the worker waits for when it stops, and keptAt is
+	// when each workspace's was started last.
+	keeps  sync.WaitGroup
+	keptAt map[string]time.Time
 	hooks atomic.Pointer[shadowHooks]
 }
 

@@ -94,8 +94,11 @@ func (w *EmailQueueWorker) ShadowCopyHeld() time.Duration {
 	return time.Duration(hooks.copyHeld.Swap(0))
 }
 
-// ShadowWait waits for the minute's step to be done, if one is running.
-func (w *EmailQueueWorker) ShadowWait() { w.shadow.steps.Wait() }
+// ShadowWait waits for the minute's step and the delete of the old hours to be done, if they are running.
+func (w *EmailQueueWorker) ShadowWait() {
+	w.shadow.steps.Wait()
+	w.shadow.keeps.Wait()
+}
 
 // ShadowFlushNow writes what the comparison holds in memory, now, as the minute's step would.
 func (w *EmailQueueWorker) ShadowFlushNow(workspaceID string) {

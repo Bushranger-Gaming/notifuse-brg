@@ -7,69 +7,50 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
-// The comparison's two pieces of housekeeping that no round runs, whatever the sending rule says: the old hours of every workspace are
+// The comparison's two pieces of housekeeping that no round of the comparison does, whatever the sending rule says: the old hours of a workspace are
 // deleted once a day (the flush of a workspace whose rule is on does it every hour, and a workspace whose rule was switched off would keep its last
-// 14 days for ever otherwise), and what the comparison holds in memory is written once when the server stops. Both run beside the rounds, in
-// their own goroutines, and both are held to two seconds for each database they touch; a failure is logged and nothing more comes of it.
+// 14 days for ever otherwise), and what the comparison holds in memory is written once when the server stops. Both run beside the rounds, in goroutines
+// of their own, both are held to two seconds for each database they touch, and a failure is logged and nothing more comes of it.
 
-// startKeeping begins the daily delete of the old hours: once at the start of the server, then every shadowKeepInterval, until ctx ends.
-func (s *sendShadow) startKeeping(ctx context.Context) {
-	s.keeps.Add(1)
-	go func() {
-		defer s.keeps.Done()
-		s.keepOnce(ctx)
-		ticker := time.NewTicker(shadowKeepInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.keepOnce(ctx)
-			}
-		}
-	}()
-}
-
-// keepOnce deletes the hours older than 14 days of every workspace, two seconds at most for each. A workspace it cannot delete from is logged and
-// the others go on.
-func (s *sendShadow) keepOnce(ctx context.Context) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			s.w.logger.WithFields(map[string]interface{}{"event": "send_decision_purge_failed", "panic": recovered}).
-				Warn("The old counts of the send decision could not be deleted; they are tried again tomorrow")
-		}
-	}()
+// shadowKeep deletes the hours older than 14 days of the workspace, at most once in 24 hours, when a round of the workspace has ended: the round has
+// been through the workspace's database, so its connection is there, and nothing is opened at the start of the server for every workspace at once. It
+// starts the delete in a goroutine of its own and returns at once; the round does not wait for it, and the worker's stop does.
+func (w *EmailQueueWorker) shadowKeep(workspace *domain.Workspace) {
+	s := w.shadow
 	s.mu.Lock()
 	store := s.store
+	now := w.clock()
+	if last, kept := s.keptAt[workspace.ID]; store == nil || kept && now.Sub(last) < shadowKeepInterval {
+		s.mu.Unlock()
+		return
+	}
+	if s.keptAt == nil {
+		s.keptAt = map[string]time.Time{}
+	}
+	s.keptAt[workspace.ID] = now
+	s.keeps.Add(1)
 	s.mu.Unlock()
-	if store == nil || s.w.workspaceRepo == nil {
-		return
-	}
-	workspaces, err := s.w.workspaceRepo.List(ctx)
-	if err != nil {
-		if ctx.Err() == nil {
-			s.w.logger.WithFields(map[string]interface{}{"event": "send_decision_purge_failed", "error": err.Error()}).
-				Warn("The workspaces could not be listed to delete the old counts of the send decision; they are tried again tomorrow")
-		}
-		return
-	}
-	before := hourOf(s.w.clock()).Add(-domain.SendDecisionKeepDays * 24 * time.Hour)
-	for _, workspace := range workspaces {
-		if ctx.Err() != nil {
-			return
-		}
+
+	ctx := w.ctx
+	go func() {
+		defer s.keeps.Done()
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				w.logger.WithFields(map[string]interface{}{"event": "send_decision_purge_failed", "workspace_id": workspace.ID, "panic": recovered}).
+					Warn("The old counts of the send decision could not be deleted; they are tried again tomorrow")
+			}
+		}()
 		keepCtx, cancel := context.WithTimeout(ctx, shadowKeepTimeout)
-		err := store.DeleteBefore(keepCtx, workspace.ID, before)
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			s.w.logger.WithFields(map[string]interface{}{
+		defer cancel()
+		before := hourOf(now).Add(-domain.SendDecisionKeepDays * 24 * time.Hour)
+		if err := store.DeleteBefore(keepCtx, workspace.ID, before); err != nil && ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
 				"event":        "send_decision_purge_failed",
 				"workspace_id": workspace.ID,
 				"error":        err.Error(),
 			}).Warn("The old counts of the send decision could not be deleted; they are tried again tomorrow")
 		}
-	}
+	}()
 }
 
 // writeAll writes what every workspace's comparison holds in memory, once, as the worker stops: after the sends in flight are done (their counts

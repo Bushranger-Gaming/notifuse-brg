@@ -479,9 +479,6 @@ func (w *EmailQueueWorker) Start(ctx context.Context) error {
 		"round_window":          w.config.RoundWindow.String(),
 	}).Info("Starting email queue worker")
 
-	// The old hours of the comparison are deleted every day, whether its rule is on or not.
-	w.shadow.startKeeping(w.ctx)
-
 	// Start the main processing loop
 	go func() {
 		defer close(loopDone)
@@ -668,6 +665,8 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	lanes.Wait()
 	// The round's sends are done: the comparison takes its second copy of the buckets, for the pools that ask before the next round.
 	shadow.finish()
+	// The old hours of the comparison are deleted once a day, beside the rounds, whether its rule is on or not.
+	w.shadowKeep(workspace)
 }
 
 // senderDomainCaps reads the daily caps of the workspace's sender domains, or says that it

@@ -37,6 +37,7 @@ type memoryStore struct {
 	purgeBefore time.Time
 	purgeErr    error
 	blockPurge  bool
+	purgesEnded int
 	// duringFlush runs while a write is on its way, as the sends do.
 	duringFlush func()
 }
@@ -105,6 +106,11 @@ func (m *memoryStore) DeleteBefore(ctx context.Context, workspaceID string, befo
 	m.purgeBefore = before
 	block, err := m.blockPurge, m.purgeErr
 	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.purgesEnded++
+		m.mu.Unlock()
+	}()
 	if block {
 		<-ctx.Done()
 		return ctx.Err()
@@ -368,14 +374,15 @@ func TestShadow_FirstMoment_TheEmailsOwnPlaceIsLeftOut(t *testing.T) {
 	}
 }
 
-// With the comparison off nothing of it is asked, kept or written: a store with no expectations is never called, not by a round and not
-// by the minute's step. Switched on it asks and writes from the next round, and off again in the middle it stops at once and drops
-// what it had not written.
+// With the comparison off nothing of it is asked, kept or written: a store with no expectation but the daily delete of the old hours is never
+// called, not by a round and not by the minute's step. Switched on it asks and writes from the next round, and off again in the middle it stops
+// at once and drops what it had not written.
 func TestShadow_TheSwitch(t *testing.T) {
 	t.Run("off asks nothing", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
-		strict := mocks.NewMockSendDecisionStore(ctrl) // no expectation: a call fails the test
+		strict := mocks.NewMockSendDecisionStore(ctrl) // no expectation but the one delete of the day: any other call fails the test
+		strict.EXPECT().DeleteBefore(gomock.Any(), "ws-1", gomock.Any()).Return(nil).Times(1)
 		world := newShadowWorld(t, nil, false, shadowRows("news@free.example.com", "gmail.com", 6, false)...)
 		world.w.SetSendDecisionStore(strict)
 		for round := 0; round < 3; round++ {
@@ -384,6 +391,7 @@ func TestShadow_TheSwitch(t *testing.T) {
 			world.w.ShadowWait()
 		}
 		world.w.ShadowStepNow("ws-1")
+		world.w.ShadowWait()
 		assert.Len(t, world.sent(), 6)
 		assert.False(t, world.w.ShadowOn("ws-1"))
 		assert.Empty(t, world.w.ShadowCounts("ws-1"))
@@ -395,7 +403,9 @@ func TestShadow_TheSwitch(t *testing.T) {
 
 		world.roundAndStep(t) // off: three sent, nothing asked
 		assert.Len(t, world.sent(), 3)
-		assert.Zero(t, world.store.callCount())
+		world.w.ShadowWait()
+		assert.Equal(t, []string{"ws-1"}, world.store.purged(), "the old hours are deleted once a day, the rule on or off; nothing else is called")
+		assert.Equal(t, 1, world.store.callCount())
 
 		world.setShadow(true) // counts from the next round
 		world.clock.Advance(2 * time.Minute)
