@@ -317,11 +317,11 @@ describe('a check says "check", not "import"', () => {
     expect(notice).not.toHaveTextContent('import')
   })
 
-  it('says a check waits while every server that is on rests, and that nobody is rejected for it', async () => {
+  it('says a check waits while no server that is on can check and one of them rests, and that nobody is rejected for it', async () => {
     renderPage(poll({ kind: 'check', waiting_reason: 'port_25_stalls' }))
     const notice = await screen.findByTestId('notice-port-25-stalls')
     expect(notice).toHaveTextContent("Waiting: the checker's servers are resting")
-    expect(notice).toHaveTextContent('got no answer in time from the mail servers')
+    expect(notice).toHaveTextContent('at least one of them rests because it got no answer in time from the mail servers')
     expect(notice).toHaveTextContent('Nobody is rejected because of it.')
     expect(notice).toHaveTextContent('The results so far stay.')
     expect(notice).not.toHaveTextContent('import')

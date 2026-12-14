@@ -191,7 +191,7 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
     case 'port_25_stalls':
       return (
         <Notice tone="warn" title={t`Waiting: the checker's servers are resting`} data-testid="notice-port-25-stalls">
-          {t`The servers that are on got no answer in time from the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it.`}{' '}
+          {t`None of the servers that are on can check now, and at least one of them rests because it got no answer in time from the mail servers. It tries again by itself. Nothing new is asked until one of them can. Nobody is rejected because of it.`}{' '}
           {job.kind === 'check' ? t`The results so far stay.` : t`The people already added stay in the list.`}
         </Notice>
       )

@@ -23471,8 +23471,8 @@ msgid "Waiting: the checker's servers are resting"
 msgstr "En attente : les serveurs du vérificateur sont au repos"
 
 #: src/components/import_validation/job/JobNotices.tsx
-msgid "The servers that are on got no answer in time from the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
-msgstr "Les serveurs allumés n'ont reçu aucune réponse à temps des serveurs de messagerie : ils se reposent un moment, puis réessaient d'eux-mêmes. Personne de nouveau n'est interrogé tant qu'aucun d'eux ne le peut. Personne n'est refusé pour cette raison."
+msgid "None of the servers that are on can check now, and at least one of them rests because it got no answer in time from the mail servers. It tries again by itself. Nothing new is asked until one of them can. Nobody is rejected because of it."
+msgstr "Aucun des serveurs allumés ne peut vérifier pour l'instant, et au moins l'un d'eux se repose parce qu'il n'a reçu aucune réponse à temps des serveurs de messagerie. Il réessaie de lui-même. Personne de nouveau n'est interrogé tant qu'aucun d'eux ne le peut. Personne n'est refusé pour cette raison."
 
 #: src/components/import_validation/job/JobNotices.tsx
 msgid "The results so far stay."

@@ -23471,8 +23471,8 @@ msgid "Waiting: the checker's servers are resting"
 msgstr "待機中: チェッカーのサーバーが休止しています"
 
 #: src/components/import_validation/job/JobNotices.tsx
-msgid "The servers that are on got no answer in time from the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
-msgstr "オンのサーバーがメールサーバーから時間内に応答を得られなかったため、しばらく休止してから自動で再試行します。いずれかが確認できるまで、新しい確認は行いません。これを理由に拒否される人はいません。"
+msgid "None of the servers that are on can check now, and at least one of them rests because it got no answer in time from the mail servers. It tries again by itself. Nothing new is asked until one of them can. Nobody is rejected because of it."
+msgstr "オンのサーバーはどれも今は確認できません。少なくとも1台が、メールサーバーから時間内に応答を得られなかったため休止しています。自動で再試行します。いずれかが確認できるまで、新しい確認は行いません。これを理由に拒否される人はいません。"
 
 #: src/components/import_validation/job/JobNotices.tsx
 msgid "The results so far stay."
