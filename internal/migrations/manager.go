@@ -443,6 +443,13 @@ func (m *Manager) checkRecordOfChanges(ctx context.Context, db *sql.DB, dbVersio
 	if !errors.As(err, &missing) {
 		return fmt.Errorf("failed to check the record of changes: %w", err)
 	}
+	// The table is there and parts of the record are not (the triggers dropped as first aid while the version stays): the server starts, because
+	// sending must not wait for the record, and says so loudly, and the counter shows it. Only a database whose version says the record was made,
+	// and whose table is not there at all, is refused: there is nothing to repair a record from.
+	if !missing.TableMissing {
+		m.tellRecordIncomplete(ctx, db, missing)
+		return nil
+	}
 	stamp := "has no version yet"
 	if versionKnown {
 		stamp = fmt.Sprintf("is at version %.0f, which has it", dbVersion)
@@ -451,6 +458,34 @@ func (m *Manager) checkRecordOfChanges(ctx context.Context, db *sql.DB, dbVersio
 		"To repair it, stop every instance, set the version to the one before the migration that makes the record, and start the server again: that migration then makes the record and changes nothing else. "+
 		"Run in the system database: INSERT INTO settings (key, value) VALUES ('db_version', '%.0f') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
 		ErrRecordOfChangesMissing, strings.Join(missing.Missing, ", "), stamp, recordVersion-1)
+}
+
+// RecordOfChangesIncompleteEvent is the event of the line a start writes when the record of changes is there and incomplete.
+const RecordOfChangesIncompleteEvent = "setting_change_record_incomplete"
+
+// RecordOfChangesIncompleteCounter is the name of the row of setting_change_failures that counts the starts that found the record incomplete.
+const RecordOfChangesIncompleteCounter = "record_incomplete"
+
+// tellRecordIncomplete says, in one error line, that the server starts on a record of changes that lacks parts of itself, and counts it where the
+// keeper reads (setting_change_failures, when that table is there), so that it is told again by the alert on change and not only by a line that
+// scrolls away. Changes of the watched tables made now are not recorded until the record is made again.
+func (m *Manager) tellRecordIncomplete(ctx context.Context, db *sql.DB, missing *database.RecordOfChangesMissingError) {
+	m.logger.
+		WithField("event", RecordOfChangesIncompleteEvent).
+		WithField("missing", strings.Join(missing.Missing, ", ")).
+		Error("The record of changes is incomplete in the system database: the server starts, and changes of the sending settings are NOT recorded until it is made again (put the version before the migration that makes it and restart, or recreate the triggers)")
+	for _, part := range missing.Missing {
+		if part == "the table setting_change_failures" {
+			return // nowhere to count it: the line above is all there is
+		}
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO setting_change_failures (table_name, failures, last_failed_at, last_sqlstate, last_who_kind, last_who, last_which)
+		VALUES ($1, 1, now(), '', 'migration', 'start', left($2, 200))
+		ON CONFLICT (table_name) DO UPDATE SET failures = setting_change_failures.failures + 1, last_failed_at = now(), last_which = EXCLUDED.last_which`,
+		RecordOfChangesIncompleteCounter, strings.Join(missing.Missing, ", "))
+	if err != nil {
+		m.logger.WithField("error", err.Error()).Warn("The incomplete record of changes could not be counted")
+	}
 }
 
 // executeMigration runs a single migration

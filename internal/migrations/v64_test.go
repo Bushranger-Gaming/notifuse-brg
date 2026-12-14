@@ -358,16 +358,18 @@ func TestRecordMigration_AStartRefusesADatabaseThatLacksTheRecord(t *testing.T) 
 		assert.False(t, found, "the manager did not stamp a version over the hole")
 	})
 
-	t.Run("stamped, with the tables and without the triggers", func(t *testing.T) {
+	// The table is there and the triggers are not (Ops' first aid when the trigger misbehaves, while the version stays): the server starts, which is
+	// what P5 of the last round asks, and says so loudly (TestRecordMigration_AStartOnAnIncompleteRecordGoesOnAndSaysSo).
+	t.Run("stamped, with the tables and without the triggers: it starts", func(t *testing.T) {
 		db, manager := newDatabase(t)
 		for _, statement := range schema.SettingChangeDropTriggerDefinitions(schema.SettingChangeSystemTables) {
 			_, err := db.Exec(statement)
 			require.NoError(t, err)
 		}
 		require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version))
-		err := manager.RunMigrations(ctx, &config.Config{}, db)
-		require.ErrorIs(t, err, ErrRecordOfChangesMissing)
-		assert.ErrorContains(t, err, "the triggers of the table workspaces (0 of 3)")
+		require.NoError(t, manager.RunMigrations(ctx, &config.Config{}, db))
+		stamped, _ := versionOf(manager, db)
+		assert.Equal(t, version, stamped, "the version is not touched")
 	})
 
 	t.Run("stamped one below it: the migration makes the record, as it should", func(t *testing.T) {

@@ -14,9 +14,13 @@ import (
 // recordTriggerNames are the three triggers each watched table has.
 var recordTriggerNames = []string{"setting_change_made", "setting_change_changed", "setting_change_deleted"}
 
-// RecordOfChangesMissingError says which parts of the record of changes the system database lacks.
+// RecordOfChangesMissingError says which parts of the record of changes the system database lacks. TableMissing says that the table setting_changes
+// is not there at all: no record was ever made here (or it was dropped whole), and no migration will make it, so a start refuses. When the table is
+// there and something else is missing (the triggers taken off by Ops as first aid, the function), the record is incomplete and a start goes on,
+// loudly (RecordOfChangesIncompleteEvent in the migrations).
 type RecordOfChangesMissingError struct {
-	Missing []string
+	Missing      []string
+	TableMissing bool
 }
 
 func (e *RecordOfChangesMissingError) Error() string {
@@ -56,7 +60,7 @@ func CheckRecordOfChangesInSystemDatabase(ctx context.Context, db *sql.DB) error
 		missing = append(missing, fmt.Sprintf("the triggers of the table workspaces (%d of %d)", triggers, len(recordTriggerNames)))
 	}
 	if len(missing) > 0 {
-		return &RecordOfChangesMissingError{Missing: missing}
+		return &RecordOfChangesMissingError{Missing: missing, TableMissing: !changes}
 	}
 	return nil
 }
