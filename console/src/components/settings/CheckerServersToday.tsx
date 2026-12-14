@@ -82,9 +82,10 @@ export function CheckerServersToday({ workspaceId, timezone }: { workspaceId: st
 
   useEffect(() => {
     void fetchStatus()
+    // An answer that comes after the page is gone is nobody's.
+    const reads = latest
     return () => {
-      // An answer that comes after the page is gone is nobody's.
-      latest.current++
+      reads.current++
     }
   }, [fetchStatus])
 

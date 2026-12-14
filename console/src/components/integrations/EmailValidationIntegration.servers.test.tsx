@@ -157,6 +157,26 @@ describe('the servers card: what is shown', () => {
     expect(screen.getByTestId('servers-foot')).toHaveTextContent('2 of 3 servers are on: 8 checks a minute together.')
   })
 
+  it('says under a saved server what the checker says of it, and in the question how many wait for its second check', async () => {
+    const said = (id: number, patch = {}) => ({
+      id, on: true, can_ask: true, checks_today: 0, checks_per_minute: 4, noes_today: 0, waiting_for_second_check: 0, ...patch
+    })
+    statusCall.mockResolvedValue({
+      ...status(),
+      servers: [said(1), said(2, { waiting_for_second_check: 4, last_success_at: '2026-12-14T04:21:00Z' }), said(3, { on: false, can_ask: false, why_not: 'switched off' })]
+    })
+    const { user } = await open({ integration: stored(threeServers()) })
+    await waitFor(() => expect(screen.getByTestId('server-s1-state')).toHaveTextContent('On. No answer yet.'))
+    expect(screen.getByTestId('server-s2-state')).toHaveTextContent(/^Working\. Last answer Mon 14 Dec, \d\d:21\.$/)
+    expect(screen.getByTestId('server-s3-state')).toHaveTextContent('Off. It gets no new people.')
+
+    await user.click(within(row('s2')).getByRole('button', { name: 'Edit' }))
+    await user.click(within(row('s2')).getByRole('button', { name: 'Remove server' }))
+    expect(screen.getByTestId('remove-server-question')).toHaveTextContent(
+      '4 people wait for a second check by this server: another server asks them.'
+    )
+  })
+
   it('opens the server\'s fields in its row, with Close instead of Edit, and Remove server where it is allowed', async () => {
     const { user } = await open({ integration: stored(threeServers()) })
 
