@@ -1275,7 +1275,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			if len(stale) > 0 {
 				decisions = slices.Clone(decisions)
 				for i, d := range decisions {
-					if d.Refusal == nil {
+					if !judgedByAddress(d) {
 						continue
 					}
 					server := d.Server
@@ -1617,11 +1617,19 @@ func staleRefusals(ctx context.Context, tx *sql.Tx, servers []int, askedHost, si
 	return out, nil
 }
 
-// refusingServers are the servers (by id, once) whose refusal a decision of this transaction notes: the stop that may follow it is theirs.
+// judgedByAddress says a decision is one that the address a check was asked through must stand behind (B2): it notes a refusal of the mail-server
+// lane, or it rejects the person as invalid (from port 25 or the browser). What a check of the old address of a server answered is nobody's, once
+// another process has seen the new address and forgotten what the old one taught.
+func judgedByAddress(d domain.EmailValidationDecision) bool {
+	return d.Refusal != nil || (d.State == domain.EmailValidationRowRejected && d.ReasonCode == domain.EmailValidationReasonInvalid)
+}
+
+// refusingServers are the servers (by id, once) whose refusal, or reject as invalid, a decision of this transaction notes: the stop that may follow it
+// is theirs, and so is the address that is judged.
 func refusingServers(claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, sid string) []int {
 	var out []int
 	for _, d := range decisions {
-		if d.Refusal == nil {
+		if !judgedByAddress(d) {
 			continue
 		}
 		if _, ok := claimed[d.RowID]; !ok {
@@ -3359,6 +3367,12 @@ func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, l
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
+	// B2: the stop of a refusal of the old address stops nothing at the new one (a repository that was not bound to an address is never "stale").
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return result, err
+	} else if stale {
+		return result, tx.Commit()
+	}
 	var already bool
 	var since int64
 	var lastRest int
@@ -3611,6 +3625,16 @@ func (r *emailValidationRepository) NoteMailProofRefused(ctx context.Context, wo
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return err
+	}
+	// B2: a proof that was refused at the old address of the server (another process has seen the new one and forgotten what the old taught) takes
+	// back nothing at the new one, and is no first refusal.
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return err
+	} else if stale {
+		return tx.Commit()
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO email_validation_state (id, mail_proof_refused, mail_proof_refused_at, mail_proof_pending) VALUES (`+sid+`, $1, $2, TRUE)
 		ON CONFLICT (id) DO UPDATE SET mail_proof_refused = EXCLUDED.mail_proof_refused, mail_proof_refused_at = EXCLUDED.mail_proof_refused_at, mail_proof_pending = TRUE`,
