@@ -57,6 +57,10 @@
       or not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the
       automatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the
       default throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled.
+
+      Two rules have a switch of their own and are not saved here: the pause of all marketing (`marketing_pause`, `marketingPause.set`) and the
+      comparison of the send decision (`decision_shadow`, `sendDecision.setShadow`). Whatever a save carries for them, the stored word stays and
+      no error is raised, so a page that was opened before somebody used the switch cannot undo it; the answer shows the stored word.
     operationId: updateSendingRules
     tags: [Sending rules]
     security:

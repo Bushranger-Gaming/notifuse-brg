@@ -177,6 +177,38 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		}
 	})
 
+	t.Run("the comparison's switch is not the form's: a save that carries another word changes nothing of it, and the answer and the audit log show what is stored", func(t *testing.T) {
+		for _, stored := range []string{domain.DecisionShadowOn, domain.DecisionShadowOff} {
+			for _, sent := range []string{domain.DecisionShadowOn, domain.DecisionShadowOff} {
+				f := newWorkspaceAuditFixture(t)
+				ctx, record := auditContext()
+				rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+					return rulesOwner(ctx)
+				})
+				kept := domain.DefaultSendingRules()
+				kept.DecisionShadow = stored
+				f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &kept}}, nil)
+				var updated *domain.Workspace
+				f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+					updated = ws
+					return nil
+				})
+				rules := changed()
+				rules.DecisionShadow = sent
+
+				answer, err := f.service.UpdateSendingRules(ctx, sendingRulesWorkspaceID, rules)
+
+				require.NoError(t, err, "a different word is not an error")
+				assert.Equal(t, stored, updated.Settings.SendingRules.DecisionShadow, "stored %s, sent %s", stored, sent)
+				assert.Equal(t, stored, answer.DecisionShadow)
+				assert.Equal(t, 6.0, answer.BounceAlert.RatePct, "the rest of the rules is saved")
+				event, _ := record.Finalize(200)
+				assert.NotContains(t, event.Changes, "decision_shadow", "the audit log shows no change of the switch")
+				assert.Contains(t, event.Changes, "bounce_alert")
+			}
+		}
+	})
+
 	t.Run("saves the rules, keeps every other setting, and answers the rules in force", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		ctx, _ := auditContext()

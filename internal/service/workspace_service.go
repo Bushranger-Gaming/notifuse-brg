@@ -1439,8 +1439,11 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 		return nil, domain.NewValidationError(err.Error())
 	}
 	// The pause of all marketing has its own switch (marketingPause.set): a page that was opened before
-	// somebody used it must not undo it by saving a number.
+	// somebody used it must not undo it by saving a number. So has the comparison of the send decision
+	// (sendDecision.setShadow): the word that stands stays, whatever the document carries, and nothing is
+	// said of it, so that the answer and the audit log show what is stored.
 	saved.MarketingPause = before.MarketingPause
+	saved.DecisionShadow = before.DecisionShadow
 	existingWorkspace.Settings.SendingRules = &saved
 	if err := s.repo.Update(ctx, existingWorkspace); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to update sending rules")

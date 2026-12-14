@@ -24,7 +24,7 @@ First commit: the brief as docs/send-decision-shadow.md.
 4. Table send_decision_differences (workspace database): hour, moment, old_code, new_code, name, count, last_at, example_entry_id, example_facts JSONB; unique on (hour, moment, old_code, new_code, name); and
    send_decision_questions (hour, moment, asked, emails_sent). Migration with the next free number (look at internal/migrations, add to config VERSION, init.go for fresh workspaces, the tests that name the highest migration);
    the migration is your LAST commit, alone, so that its number can be changed at the merge. Rows older than 14 days are deleted by the flush, once an hour.
-5. Sending rule `decision_shadow`: "off" (default) or "on", validated, kept when a save leaves it out, in openapi yaml, in GET/UPDATE of the sending rules. Counts from the next round.
+5. Sending rule `decision_shadow`: "off" (default) or "on", validated, in openapi yaml, in GET/UPDATE of the sending rules, read only there: a save of the rules or of the workspace never changes it (the stored word stays, as the pause of all marketing does), and only `POST /api/sendDecision.setShadow` does. Counts from the next round.
 6. Route GET /api/sendDecision.differences (owner or API key with the right that reads sender domains): the last 14 days by hour, totals by name, the newest example of each unexplained kind, the hours with zero questions while emails were
    sent. openapi yaml. It reads two small tables; no work on the queue.
 7. One structured log line, level error, `event` `send_decision_unexplained`, the first time an unexplained kind appears in an hour after an hour without it; and `event` `send_decision_silent` when the shadow is on, emails were sent in a

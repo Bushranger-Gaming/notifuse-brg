@@ -222,11 +222,13 @@ SendingRules:
       enum: [off, on]
       default: off
       example: off
+      readOnly: true
       description: |
-        Switches the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,
+        The switch of the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,
         beside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the
         workspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next
-        round after the save, with no restart. Left out of an update, the stored value stays.
+        round after the switch, with no restart. Read only here: the one route that changes it is `sendDecision.setShadow`. A save of the rules that
+        carries another word changes nothing of it, with no error, and the answer shows the word that is stored.
     marketing_pause:
       type: object
       readOnly: true
