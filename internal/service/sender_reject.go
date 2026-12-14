@@ -106,9 +106,9 @@ func emailStepAlreadyRetriedForSenderReject(executionContext map[string]interfac
 
 // emailStepAlreadyHeldForNoSender says whether the email step's latest logged pass already
 // held the journey — with no other sender to send a sender-reject retry from, with every
-// sender's domain held or over its day cap, or with an integration the pool needs switched
-// off — so an hourly re-check that finds nothing changed is not written to the journey's
-// history.
+// sender's domain held or over its day cap, with a sticky recipient's own sender full or held,
+// or with an integration the pool needs switched off — so an hourly re-check that finds nothing
+// changed is not written to the journey's history.
 func emailStepAlreadyHeldForNoSender(executionContext map[string]interface{}, emailNodeID string) bool {
 	output, _ := executionContext[emailNodeID].(map[string]interface{})
 	if output == nil {
@@ -116,6 +116,8 @@ func emailStepAlreadyHeldForNoSender(executionContext map[string]interface{}, em
 	}
 	return output["skip_reason"] == "sender_reject_no_other_sender" ||
 		output["skip_reason"] == "sender_domain_not_eligible" ||
+		output["skip_reason"] == "sticky_sender_full" ||
+		output["skip_reason"] == "sticky_sender_held" ||
 		output["skip_reason"] == "integration_off"
 }
 

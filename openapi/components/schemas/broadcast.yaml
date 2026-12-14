@@ -242,6 +242,19 @@ BroadcastSenderPool:
             maximum: 100
             description: Percent of the volume. The weights of one pool add up to 100.
             example: 40
+    when_full:
+      type: string
+      enum:
+        - move
+        - wait
+      default: move
+      description: |
+        Only for a `sticky` pool on a flow's email step (a broadcast variation carrying `wait` is refused with a 400, and any other mode refuses the field). What happens to a recipient whose own sender cannot send now because its domain is held or its day cap is spent.
+        - `move` (the default, and what an absent field means): the recipient is placed among the other senders for this send, so a sticky recipient changes sender exactly on the busy days.
+        - `wait`: the recipient stays with their own sender. The step holds the journey and looks again every hour (`skip_reason` `sticky_sender_full` or `sticky_sender_held` in the step's output, so the held journeys can be counted), and sends through their own sender when it can. A sender that is out for any other reason (removed, switched off, not able to send marketing email) still places the recipient among the others, and so does the retry after a sender-side rejection.
+
+        What it costs: people on a full sender slip to the next free hour or day, so if the weights do not match the senders' day limits, one sender starves while another queues. Weights in proportion to the limits keep the throughput the same.
+      example: wait
 
 VariationMetrics:
   type: object

@@ -119,10 +119,10 @@ func sendRecheckIntervalAfter(waited time.Duration) time.Duration {
 }
 
 // heldStepRecheckInterval is how long an email step held for want of a sender to send with (every
-// sender of its pool held or over its day cap, or only the rejected one left) waits before it looks
-// again: an hour, always, the same hour the delay holds a sender-side rejection for. A hold or a
-// spent day does not end sooner than the next look can see it, and a journey that waits on one is
-// not worth a look every five minutes.
+// sender of its pool held or over its day cap, only the rejected one left, or a sticky person's own
+// sender held or full under when_full "wait") waits before it looks again: an hour, always, the same
+// hour the delay holds a sender-side rejection for. A hold or a spent day does not end sooner than
+// the next look can see it, and a journey that waits on one is not worth a look every five minutes.
 const heldStepRecheckInterval = time.Hour
 
 // DelayNodeExecutor executes delay nodes.
@@ -786,6 +786,14 @@ func senderPoolPickKey(nodeID string) string {
 // template's sender can sit on the same held domain the pool was held for, so it is no answer.
 // The caller then holds the journey for a later re-check, which never fails it.
 //
+// A sticky pool that says when_full "wait" does not move a recipient off their own sender for a
+// domain that cannot send now: the recipient's first sticky position is read against every configured
+// entry (ResolvedSenderPool.StickyOwner), and when that sender is out ONLY for its domain (held, or its
+// day cap spent), the pick answers sticky_sender_held or sticky_sender_full, though the pool has other
+// senders to send with, and the caller holds the journey for the hourly look. A sender that is out for
+// any other reason (gone, blocked for marketing, its integration switched off) places the recipient
+// among the others as it always did, and so does a sender-reject retry, whose point is another sender.
+//
 // A step whose email could not be queued is tried again, up to three times, and each try would take
 // another turn. So the turn is taken once for each contact's journey and step: the sender it picked is
 // kept in the journey's context, which the executor stores whether the step succeeds or fails, and a
@@ -862,6 +870,40 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 			resolved = otherDomain
 		}
 	}
+	// when_full "wait": a sticky recipient whose own sender is out only for its domain waits for
+	// it. A retry (excludeAddress, preferOtherDomain) wants another sender and moves as always.
+	stickyWait := excludeAddress == "" && !preferOtherDomain &&
+		limited.Mode == domain.SenderPoolModeSticky && limited.WhenFull == domain.SenderPoolWhenFullWait
+	if stickyWait {
+		// The recipient's own sender, out of the pick or not. Only a sender that can send
+		// marketing email through an integration that is on, and whose domain says no, is waited
+		// for: gone, blocked and switched off place the recipient among the others, as ever.
+		if owner := resolved.StickyOwner(params.WorkspaceID, params.ContactData.Email); owner >= 0 {
+			ownerID := limited.Senders[owner].SenderID
+			route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, ownerID, "")
+			if routeErr == nil && !route.Blocked && route.SendingEnabled {
+				// Said once for each automation, step and sender domain when the wait starts, and
+				// once when a recipient of that domain no longer waits, never for each contact.
+				ownerDomain := senderDomainOf(route.Sender.Email)
+				waitKey := key + "/sticky-wait/" + ownerDomain
+				if answer, known := eligibility[ownerID]; known && !answer.Eligible {
+					reason := "sticky_sender_full"
+					if answer.Held {
+						reason = "sticky_sender_held"
+					}
+					if e.blockedSenderWarned.First(waitKey) {
+						e.logger.WithFields(fields(map[string]interface{}{"sender_id": ownerID, "sender_domain": ownerDomain, "reason": answer.Reason, "skip_reason": reason})).
+							Warn("The sender of a sticky pool cannot send now, its domain is held or over its day cap; the people of that sender wait for it and the step looks again later")
+					}
+					return "", reason, nil
+				}
+				if e.blockedSenderWarned.Forget(waitKey) {
+					e.logger.WithFields(fields(map[string]interface{}{"sender_id": ownerID, "sender_domain": ownerDomain})).
+						Info("The sender of a sticky pool can send again; its people no longer wait for it")
+				}
+			}
+		}
+	}
 	// A sender-reject retry skips senders for a reason that is not the pool's
 	// configuration (the rejected address), so its skipping is not warned: the
 	// warning would say marketing email where the truth is a rejection.
@@ -870,8 +912,10 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 			// A sender skipped for its domain — held, or over its day cap — is said
 			// differently from one that cannot send marketing email: the pool carrying
 			// on around a held domain is the point of the hold, not a misconfiguration.
+			// A pool that waits for it carries on around nothing: its people wait, and
+			// the wait above says so.
 			if answer, known := eligibility[senderID]; known && !answer.Eligible {
-				if e.blockedSenderWarned.First(key + "/pool-domain-not-eligible/" + senderID) {
+				if !stickyWait && e.blockedSenderWarned.First(key+"/pool-domain-not-eligible/"+senderID) {
 					e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID, "reason": answer.Reason})).
 						Warn("Sender of the sender pool cannot send now, its domain is held or over its day cap; skipping it and sharing its volume among the others")
 				}
