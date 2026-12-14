@@ -166,3 +166,32 @@ func TestWorkspaceHandler_UpdateIntegration_AnEmptyProbeIPForServerOne(t *testin
 }
 
 // --- c12 end ---
+// Round 3, point 10: other_servers, last_server_id, server_name and server_off are the stored shape of the server list: the API never answers them and a
+// save that sends them is ignored in them, so the stored list and its secrets can not be replaced that way.
+func TestWorkspaceHandler_UpdateIntegration_TheStoredShapeOfTheListIsNeverTakenFromASave(t *testing.T) {
+	stored := storedChecker(t)
+	stored.ServerName = "Main"
+	s := newCheckerSwitchServer(t, stored)
+	body := settingsBody(`{"endpoint_url":"https://one.test","access_client_id":"id.one","daily_cap":900,"enabled":true,` +
+		`"other_servers":[{"id":2,"name":"Evil","endpoint_url":"https://evil.test","access_client_id":"evil.id","encrypted_access_client_secret":"deadbeef","probe_ip":"203.0.113.9","checks_per_minute":1}],` +
+		`"last_server_id":99,"server_name":"Hijacked","server_off":true}`)
+	rec := s.do("/api/workspaces.updateIntegration", body)
+	got := saved(t, s, rec)
+	require.Len(t, got.OtherServers, 2, "the stored list stays, entry for entry")
+	assert.Equal(t, "Two", got.OtherServers[0].Name)
+	assert.Equal(t, "https://two.test", got.OtherServers[0].EndpointURL)
+	assert.Equal(t, "token-two", got.OtherServers[0].AccessClientSecret, "and its secret")
+	assert.Equal(t, "Three", got.OtherServers[1].Name)
+	assert.Equal(t, "token-three", got.OtherServers[1].AccessClientSecret)
+	assert.Equal(t, 3, got.LastServerID, "the highest id ever used is the server's own")
+	assert.Equal(t, "Main", got.ServerName)
+	assert.False(t, got.ServerOff, "server 1 is not switched off by a key that is not a field of the API")
+	assert.Equal(t, "token-one", got.AccessClientSecret)
+
+	// Nothing of it is invalid enough to refuse the save: a list with no ids, said in these keys, is ignored too.
+	s = newCheckerSwitchServer(t, storedChecker(t))
+	rec = s.do("/api/workspaces.updateIntegration", settingsBody(`{"endpoint_url":"https://one.test","access_client_id":"id.one","other_servers":[{"name":"no id"}],"server_off":true}`))
+	got = saved(t, s, rec)
+	assert.Len(t, got.OtherServers, 2)
+	assert.False(t, got.ServerOff)
+}

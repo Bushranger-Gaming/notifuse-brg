@@ -84,3 +84,18 @@ func TestOpenAPIEmailValidationTestConnectionDocumentsNewServer(t *testing.T) {
 	assert.Contains(t, field["description"], "records nothing on any server's row")
 	assert.Contains(t, post["description"], "NOT SAVED YET")
 }
+
+// Round 3, point 10: the settings of openapi say nothing about the stored shape of the server list: the API never answers other_servers,
+// last_server_id, server_name or server_off, and a save that sends them is ignored in them.
+func TestOpenAPIEmailValidationSettingsHaveNoStoredShapeKeys(t *testing.T) {
+	spec := loadOpenAPIBundle(t)
+	settings := spec["components"].(map[string]interface{})["schemas"].(map[string]interface{})["EmailValidationSettings"].(map[string]interface{})
+	properties := settings["properties"].(map[string]interface{})
+	for _, key := range []string{"server_name", "server_off", "other_servers", "last_server_id"} {
+		assert.NotContains(t, properties, key, "%s is not a field of the API", key)
+	}
+	for _, key := range []string{"servers", "remove_servers"} {
+		assert.Contains(t, properties, key)
+	}
+	assert.Contains(t, settings["description"], "ignored in them")
+}

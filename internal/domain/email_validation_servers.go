@@ -716,6 +716,7 @@ func (s *EmailValidationSettings) validateServerSecretPairs() error {
 func (s *EmailValidationSettings) RedactServers() map[string]string {
 	hints := map[string]string{}
 	if len(s.OtherServers) == 0 && len(s.Servers) > 0 {
+		s.IgnoreStoredShape()
 		return hints // already answered: the list is made once
 	}
 	for _, e := range s.AllServers() {
@@ -727,8 +728,20 @@ func (s *EmailValidationSettings) RedactServers() map[string]string {
 	for i := range all {
 		all[i].AccessClientSecret, all[i].EncryptedAccessClientSecret = "", ""
 	}
-	s.Servers, s.OtherServers, s.RemoveServers = all, nil, nil
+	s.Servers, s.RemoveServers = all, nil
+	s.IgnoreStoredShape()
 	return hints
+}
+
+// IgnoreStoredShape drops the four keys the settings are STORED with and no client ever sees or sends: other_servers, last_server_id, server_name and
+// server_off. What the API answers is `servers` (every entry, no secret), and what a save sends is `servers` and `remove_servers`; the stored list is
+// the server's to keep, so a save that sends these keys is ignored in them, and the list and its secrets can not be replaced that way. The API's
+// answer never carries them.
+func (s *EmailValidationSettings) IgnoreStoredShape() {
+	if s == nil {
+		return
+	}
+	s.OtherServers, s.LastServerID, s.ServerName, s.ServerOff = nil, 0, "", false
 }
 
 // NamesServers says a save names servers (entries or removals).
