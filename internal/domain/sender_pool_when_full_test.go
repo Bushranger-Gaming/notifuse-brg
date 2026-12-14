@@ -11,24 +11,37 @@ import (
 
 // when_full: what a sticky pool does with a recipient whose own sender cannot send now.
 
-func stickyPoolWhenFull(mode SenderPoolMode, whenFull SenderPoolWhenFull) SenderPool {
+// whenFullOf is a when_full that is there, whatever it says.
+func whenFullOf(value SenderPoolWhenFull) *SenderPoolWhenFull { return &value }
+
+// stickyPoolWhenFull is the two-sender pool in the given mode with when_full as given (nil: the field is left out).
+func stickyPoolWhenFull(mode SenderPoolMode, whenFull *SenderPoolWhenFull) SenderPool {
 	pool := twoSenderPool(mode)
 	pool.WhenFull = whenFull
 	return *pool
 }
 
 func TestSenderPool_ValidateWhenFull(t *testing.T) {
-	t.Run("move and wait are valid on a sticky pool, and so is no value at all", func(t *testing.T) {
-		for _, whenFull := range []SenderPoolWhenFull{"", SenderPoolWhenFullMove, SenderPoolWhenFullWait} {
+	t.Run("move and wait are valid on a sticky pool, and so is a pool that leaves the field out", func(t *testing.T) {
+		for name, whenFull := range map[string]*SenderPoolWhenFull{
+			"left out": nil, "move": whenFullOf(SenderPoolWhenFullMove), "wait": whenFullOf(SenderPoolWhenFullWait),
+		} {
 			pool := stickyPoolWhenFull(SenderPoolModeSticky, whenFull)
-			assert.NoError(t, pool.Validate(), "when_full %q", whenFull)
+			assert.NoError(t, pool.Validate(), name)
+		}
+	})
+
+	t.Run("a pool of another mode that leaves the field out is as valid as ever", func(t *testing.T) {
+		for _, mode := range []SenderPoolMode{SenderPoolModeSequential, SenderPoolModeRandom} {
+			pool := stickyPoolWhenFull(mode, nil)
+			assert.NoError(t, pool.Validate(), string(mode))
 		}
 	})
 
 	t.Run("any value is refused with another mode, so a sequential or random pool never promises a wait", func(t *testing.T) {
 		for _, mode := range []SenderPoolMode{SenderPoolModeSequential, SenderPoolModeRandom} {
 			for _, whenFull := range []SenderPoolWhenFull{SenderPoolWhenFullMove, SenderPoolWhenFullWait} {
-				pool := stickyPoolWhenFull(mode, whenFull)
+				pool := stickyPoolWhenFull(mode, whenFullOf(whenFull))
 				err := pool.Validate()
 				require.Error(t, err, "%s with when_full %q", mode, whenFull)
 				assert.Contains(t, err.Error(), "sender_pool: when_full is only for a \"sticky\" pool")
@@ -39,7 +52,7 @@ func TestSenderPool_ValidateWhenFull(t *testing.T) {
 	t.Run("an unknown value is refused, whatever the mode", func(t *testing.T) {
 		for _, mode := range []SenderPoolMode{SenderPoolModeSticky, SenderPoolModeSequential} {
 			for _, whenFull := range []SenderPoolWhenFull{"stay", "Wait", "wait ", "never"} {
-				pool := stickyPoolWhenFull(mode, whenFull)
+				pool := stickyPoolWhenFull(mode, whenFullOf(whenFull))
 				err := pool.Validate()
 				require.Error(t, err, "%s with when_full %q", mode, whenFull)
 				assert.Contains(t, err.Error(), `sender_pool: when_full must be "move" or "wait"`)
@@ -47,8 +60,17 @@ func TestSenderPool_ValidateWhenFull(t *testing.T) {
 		}
 	})
 
+	t.Run("an empty string that is there is refused with every mode, it is not the same as leaving the field out", func(t *testing.T) {
+		for _, mode := range []SenderPoolMode{SenderPoolModeSticky, SenderPoolModeSequential, SenderPoolModeRandom} {
+			pool := stickyPoolWhenFull(mode, whenFullOf(""))
+			err := pool.Validate()
+			require.Error(t, err, string(mode))
+			assert.Contains(t, err.Error(), `sender_pool: when_full must be "move" or "wait", or left out`, string(mode))
+		}
+	})
+
 	t.Run("a flow's email step refuses it too, with a pool that is not sticky", func(t *testing.T) {
-		pool := stickyPoolWhenFull(SenderPoolModeRandom, SenderPoolWhenFullWait)
+		pool := stickyPoolWhenFull(SenderPoolModeRandom, whenFullOf(SenderPoolWhenFullWait))
 		err := EmailNodeConfig{TemplateID: "tpl", SenderPool: &pool}.Validate()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "when_full is only for")
@@ -58,14 +80,32 @@ func TestSenderPool_ValidateWhenFull(t *testing.T) {
 	})
 }
 
-func TestSenderPool_WhenFullJSONContract(t *testing.T) {
-	t.Run("the field is spelled when_full and carried through the step's config", func(t *testing.T) {
-		var config EmailNodeConfig
-		require.NoError(t, json.Unmarshal([]byte(`{"template_id":"tpl","sender_pool":{"mode":"sticky","when_full":"wait","senders":[{"sender_id":"a","weight":40},{"sender_id":"b","weight":60}]}}`), &config))
-		require.NotNil(t, config.SenderPool)
-		assert.Equal(t, SenderPoolWhenFullWait, config.SenderPool.WhenFull)
+func TestSenderPool_WaitsWhenFull(t *testing.T) {
+	assert.True(t, (&SenderPool{Mode: SenderPoolModeSticky, WhenFull: whenFullOf(SenderPoolWhenFullWait)}).WaitsWhenFull())
+	assert.False(t, (&SenderPool{Mode: SenderPoolModeSticky, WhenFull: whenFullOf(SenderPoolWhenFullMove)}).WaitsWhenFull())
+	assert.False(t, (&SenderPool{Mode: SenderPoolModeSticky}).WaitsWhenFull(), "a pool that leaves the field out moves")
+	assert.False(t, (&SenderPool{Mode: SenderPoolModeSticky, WhenFull: whenFullOf("")}).WaitsWhenFull())
+	assert.False(t, (&SenderPool{Mode: SenderPoolModeSequential, WhenFull: whenFullOf(SenderPoolWhenFullWait)}).WaitsWhenFull(), "only a sticky pool waits")
+	var none *SenderPool
+	assert.False(t, none.WaitsWhenFull())
+}
 
-		out, err := json.Marshal(config)
+func TestSenderPool_WhenFullJSONContract(t *testing.T) {
+	const senders = `"senders":[{"sender_id":"a","weight":40},{"sender_id":"b","weight":60}]`
+	read := func(t *testing.T, mode, whenFull string) *SenderPool {
+		t.Helper()
+		var config EmailNodeConfig
+		require.NoError(t, json.Unmarshal([]byte(`{"template_id":"tpl","sender_pool":{"mode":"`+mode+`",`+whenFull+senders+`}}`), &config))
+		require.NotNil(t, config.SenderPool)
+		return config.SenderPool
+	}
+
+	t.Run("the field is spelled when_full and carried through the step's config", func(t *testing.T) {
+		pool := read(t, "sticky", `"when_full":"wait",`)
+		require.NotNil(t, pool.WhenFull)
+		assert.Equal(t, SenderPoolWhenFullWait, *pool.WhenFull)
+
+		out, err := json.Marshal(EmailNodeConfig{TemplateID: "tpl", SenderPool: pool})
 		require.NoError(t, err)
 		assert.Contains(t, string(out), `"when_full":"wait"`)
 	})
@@ -75,11 +115,34 @@ func TestSenderPool_WhenFullJSONContract(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, string(out), "when_full")
 	})
+
+	t.Run("a null is the same as a field that is left out, with any mode", func(t *testing.T) {
+		for _, mode := range []string{"sticky", "sequential", "random"} {
+			pool := read(t, mode, `"when_full":null,`)
+			assert.Nil(t, pool.WhenFull, mode)
+			assert.NoError(t, pool.Validate(), mode)
+			assert.False(t, pool.WaitsWhenFull(), mode)
+
+			out, err := json.Marshal(pool)
+			require.NoError(t, err)
+			assert.NotContains(t, string(out), "when_full", "a null is not written back as a value: %s", mode)
+		}
+	})
+
+	t.Run("an empty string is a value, and is refused with every mode", func(t *testing.T) {
+		for _, mode := range []string{"sticky", "sequential", "random"} {
+			pool := read(t, mode, `"when_full":"",`)
+			require.NotNil(t, pool.WhenFull, mode)
+			err := pool.Validate()
+			require.Error(t, err, mode)
+			assert.Contains(t, err.Error(), "when_full must be", mode)
+		}
+	})
 }
 
 func TestValidateVariationPools_WhenFull(t *testing.T) {
 	t.Run("a broadcast variation refuses wait, which only a flow's email step can do", func(t *testing.T) {
-		pool := stickyPoolWhenFull(SenderPoolModeSticky, SenderPoolWhenFullWait)
+		pool := stickyPoolWhenFull(SenderPoolModeSticky, whenFullOf(SenderPoolWhenFullWait))
 		err := validateVariationPools([]BroadcastVariation{{TemplateID: "a"}, {TemplateID: "b", SenderPool: &pool}})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `variation 2: sender_pool: when_full "wait" applies to flow email steps only`)
@@ -88,17 +151,19 @@ func TestValidateVariationPools_WhenFull(t *testing.T) {
 	})
 
 	t.Run("move, which is what a broadcast does anyway, and no value are valid as before", func(t *testing.T) {
-		for _, whenFull := range []SenderPoolWhenFull{"", SenderPoolWhenFullMove} {
+		for name, whenFull := range map[string]*SenderPoolWhenFull{"left out": nil, "move": whenFullOf(SenderPoolWhenFullMove)} {
 			pool := stickyPoolWhenFull(SenderPoolModeSticky, whenFull)
-			require.NoError(t, validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: &pool}}), "when_full %q", whenFull)
+			require.NoError(t, validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: &pool}}), name)
 		}
 	})
 
-	t.Run("an unknown value in a broadcast variation is refused by the pool's own check", func(t *testing.T) {
-		pool := stickyPoolWhenFull(SenderPoolModeSticky, "stay")
-		err := validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: &pool}})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), `when_full must be "move" or "wait"`)
+	t.Run("an unknown or empty value in a broadcast variation is refused by the pool's own check", func(t *testing.T) {
+		for _, whenFull := range []SenderPoolWhenFull{"stay", ""} {
+			pool := stickyPoolWhenFull(SenderPoolModeSticky, whenFullOf(whenFull))
+			err := validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: &pool}})
+			require.Error(t, err, "%q", whenFull)
+			assert.Contains(t, err.Error(), `when_full must be "move" or "wait"`)
+		}
 	})
 }
 

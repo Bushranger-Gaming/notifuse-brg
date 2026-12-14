@@ -110,10 +110,20 @@ func (e *SenderPoolEntry) validateGroups() error {
 // senders as before. Waiting costs throughput: the people of a full sender slip to the next free hour
 // or day, so the weights should follow the senders' day limits, or one sender starves while another
 // queues.
+//
+// It is a pointer so that an absent field and an empty one differ. One rule: the field is optional,
+// and a missing key or a JSON null is the same as no field (move); once it is there, it must be "move"
+// or "wait" on a sticky pool, and an empty string is refused whatever the mode.
 type SenderPool struct {
-	Mode     SenderPoolMode     `json:"mode"`
-	Senders  []SenderPoolEntry  `json:"senders"`
-	WhenFull SenderPoolWhenFull `json:"when_full,omitempty"`
+	Mode     SenderPoolMode      `json:"mode"`
+	Senders  []SenderPoolEntry   `json:"senders"`
+	WhenFull *SenderPoolWhenFull `json:"when_full,omitempty"`
+}
+
+// WaitsWhenFull says whether a sticky pool keeps a recipient on their own sender when it is only held
+// or full (when_full "wait").
+func (p *SenderPool) WaitsWhenFull() bool {
+	return p != nil && p.Mode == SenderPoolModeSticky && p.WhenFull != nil && *p.WhenFull == SenderPoolWhenFullWait
 }
 
 // Validate checks the shape of the pool: a known mode, two to fifty distinct senders, each with
@@ -125,14 +135,15 @@ func (p *SenderPool) Validate() error {
 	default:
 		return fmt.Errorf("sender_pool: mode must be %q, %q or %q", SenderPoolModeSequential, SenderPoolModeRandom, SenderPoolModeSticky)
 	}
-	switch p.WhenFull {
-	case "":
-	case SenderPoolWhenFullMove, SenderPoolWhenFullWait:
-		if p.Mode != SenderPoolModeSticky {
-			return fmt.Errorf("sender_pool: when_full is only for a %q pool, this one is %q", SenderPoolModeSticky, p.Mode)
+	if p.WhenFull != nil {
+		switch *p.WhenFull {
+		case SenderPoolWhenFullMove, SenderPoolWhenFullWait:
+			if p.Mode != SenderPoolModeSticky {
+				return fmt.Errorf("sender_pool: when_full is only for a %q pool, this one is %q", SenderPoolModeSticky, p.Mode)
+			}
+		default:
+			return fmt.Errorf("sender_pool: when_full must be %q or %q, or left out", SenderPoolWhenFullMove, SenderPoolWhenFullWait)
 		}
-	default:
-		return fmt.Errorf("sender_pool: when_full must be %q or %q", SenderPoolWhenFullMove, SenderPoolWhenFullWait)
 	}
 	if len(p.Senders) < SenderPoolMinSenders || len(p.Senders) > SenderPoolMaxSenders {
 		return fmt.Errorf("sender_pool: it needs between %d and %d senders, got %d", SenderPoolMinSenders, SenderPoolMaxSenders, len(p.Senders))

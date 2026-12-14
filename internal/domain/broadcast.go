@@ -201,7 +201,7 @@ func validateVariationPools(variations []BroadcastVariation) error {
 				return NewValidationError(fmt.Sprintf("variation %d: sender_pool: sender %s has only_groups or except_groups; destination groups apply to flow email steps only", i+1, entry.SenderID))
 			}
 		}
-		if variations[i].SenderPool.WhenFull == SenderPoolWhenFullWait {
+		if variations[i].SenderPool.WaitsWhenFull() {
 			return NewValidationError(fmt.Sprintf("variation %d: sender_pool: when_full \"wait\" applies to flow email steps only", i+1))
 		}
 		if err := variations[i].SenderPool.Validate(); err != nil {

@@ -668,6 +668,11 @@ type EmailNodeExecutor struct {
 	// once per automation, template and sender instead of once per contact
 	blockedSenderWarned logger.Once
 
+	// stickyWaitDomains remembers, for each automation, step and sender, the sender domain a sticky wait
+	// was said for (the key is stickyOwnerKey), so that its end can still be said when the sender is no
+	// longer there to name its domain: removed, blocked for marketing, or its integration switched off.
+	stickyWaitDomains sync.Map
+
 	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool; the
 	// zero value uses math/rand
 	randIntn func(n int) int
@@ -872,34 +877,40 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	}
 	// when_full "wait": a sticky recipient whose own sender is out only for its domain waits for
 	// it. A retry (excludeAddress, preferOtherDomain) wants another sender and moves as always.
-	stickyWait := excludeAddress == "" && !preferOtherDomain &&
-		limited.Mode == domain.SenderPoolModeSticky && limited.WhenFull == domain.SenderPoolWhenFullWait
+	stickyWait := excludeAddress == "" && !preferOtherDomain && limited.WaitsWhenFull()
 	if stickyWait {
 		// The recipient's own sender, out of the pick or not. Only a sender that can send
 		// marketing email through an integration that is on, and whose domain says no, is waited
 		// for: gone, blocked and switched off place the recipient among the others, as ever.
 		if owner := resolved.StickyOwner(params.WorkspaceID, params.ContactData.Email); owner >= 0 {
 			ownerID := limited.Senders[owner].SenderID
+			ownerKey := stickyOwnerKey(key, ownerID)
 			route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, ownerID, "")
-			if routeErr == nil && !route.Blocked && route.SendingEnabled {
+			if routeErr != nil || route.Blocked || !route.SendingEnabled {
+				// The sender is not there to wait for, so its people move; a wait that was said
+				// for it is over, and the domain it was said for is the one remembered.
+				e.endStickyWait(fields, key, ownerKey, "", ownerID)
+			} else {
 				// Said once for each automation, step and sender domain when the wait starts, and
 				// once when a recipient of that domain no longer waits, never for each contact.
-				ownerDomain := senderDomainOf(route.Sender.Email)
-				waitKey := key + "/sticky-wait/" + ownerDomain
-				if answer, known := eligibility[ownerID]; known && !answer.Eligible {
+				ownerDomain := domain.SenderDomainOfEmail(route.Sender.Email)
+				answer, known := eligibility[ownerID]
+				if known && !answer.Eligible {
 					reason := "sticky_sender_full"
 					if answer.Held {
 						reason = "sticky_sender_held"
 					}
-					if e.blockedSenderWarned.First(waitKey) {
+					e.stickyWaitDomains.Store(ownerKey, ownerDomain)
+					if e.blockedSenderWarned.First(stickyWaitKey(key, ownerDomain)) {
 						e.logger.WithFields(fields(map[string]interface{}{"sender_id": ownerID, "sender_domain": ownerDomain, "reason": answer.Reason, "skip_reason": reason})).
 							Warn("The sender of a sticky pool cannot send now, its domain is held or over its day cap; the people of that sender wait for it and the step looks again later")
 					}
 					return "", reason, nil
 				}
-				if e.blockedSenderWarned.Forget(waitKey) {
-					e.logger.WithFields(fields(map[string]interface{}{"sender_id": ownerID, "sender_domain": ownerDomain})).
-						Info("The sender of a sticky pool can send again; its people no longer wait for it")
+				// A read that failed says nothing of the domain: it is not a recovery, and the wait
+				// stays said until a pick that could read the domain finds it free.
+				if reads.answered(ownerDomain) {
+					e.endStickyWait(fields, key, ownerKey, ownerDomain, ownerID)
 				}
 			}
 		}
@@ -1019,6 +1030,32 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		params.Contact.Context[pickKey] = picked
 	}
 	return picked, "", nil
+}
+
+// stickyOwnerKey and stickyWaitKey are the keys of a sticky wait: the first for a sender of a step, the
+// second for a sender domain of a step, which is what the wait is said for.
+func stickyOwnerKey(stepKey, senderID string) string { return stepKey + "/sticky-owner/" + senderID }
+
+func stickyWaitKey(stepKey, senderDomain string) string {
+	return stepKey + "/sticky-wait/" + senderDomain
+}
+
+// endStickyWait says, once, that the people of a sender no longer wait for it, when a wait was said for its
+// domain, and lets the next wait be said again. senderDomain is the domain the pick read from the sender's
+// route; it is empty when the sender has no route to read it from (removed, blocked for marketing, its
+// integration switched off) and the domain remembered for the sender when its wait was said stands in.
+func (e *EmailNodeExecutor) endStickyWait(fields func(map[string]interface{}) map[string]interface{}, stepKey, ownerKey, senderDomain, senderID string) {
+	remembered, wasWaiting := e.stickyWaitDomains.LoadAndDelete(ownerKey)
+	if senderDomain == "" {
+		if !wasWaiting {
+			return
+		}
+		senderDomain, _ = remembered.(string)
+	}
+	if e.blockedSenderWarned.Forget(stickyWaitKey(stepKey, senderDomain)) {
+		e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID, "sender_domain": senderDomain})).
+			Info("The sender of a sticky pool can send again; its people no longer wait for it")
+	}
 }
 
 // poolSenderEligibility answers the one eligibility question (domain.CheckSenderEligibility)
@@ -1517,15 +1554,15 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 			// sender it could send with is the rejected one (a sender-reject retry with
 			// no other sender) or its domain cannot send now (held, or over its day cap).
 			// The journey is held, never failed, and looked at again every hour; an hourly
-			// look that finds the step held exactly as it left it is not written to the
-			// history again.
+			// look that finds the step held for the same reason as it left it is not written
+			// to the history again, and one that finds another reason is.
 			self := params.Node.ID
 			recheckAt := time.Now().UTC().Add(heldStepRecheckInterval)
 			return &NodeExecutionResult{
 				NextNodeID:  &self,
 				ScheduledAt: &recheckAt,
 				Status:      domain.ContactAutomationStatusActive,
-				SuppressLog: emailStepAlreadyHeldForNoSender(params.ExecutionContext, params.Node.ID),
+				SuppressLog: emailStepAlreadyHeldFor(params.ExecutionContext, params.Node.ID, wait),
 				Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
 					"template_id": config.TemplateID,
 					"skipped":     true,
