@@ -343,6 +343,10 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 	if s == nil {
 		return nil
 	}
+	// An update has stored settings, a create has none. An update whose JSON does not name endpoint_url (left out, or null) is not about the first
+	// server's address: it keeps it, with its access id, its secret and its probe_ip, as stored, whatever else it names (a form of one provider's
+	// pace, the daily cap...). An endpoint_url sent as "" is named, and stays refused.
+	notAboutFirstServer := stored != nil && s.fromJSON.decoded && !s.fromJSON.endpointURL
 	if stored == nil {
 		stored = &EmailValidationSettings{}
 	}
@@ -368,7 +372,7 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 		if err := s.foldFirstServer(*first, stored); err != nil {
 			return err
 		}
-	} else if len(requested) > 0 || len(removals) > 0 {
+	} else if len(requested) > 0 || len(removals) > 0 || notAboutFirstServer {
 		// A save that names servers but not the first one (only another entry, or only remove_servers) says nothing about server 1: its address and
 		// token id stay as stored, and so do its secret (KeepAccessSecretsFrom) and every other field of today (KeepUnnamedFrom), without the save
 		// having to send them. It is the entry that names nothing.
