@@ -967,6 +967,7 @@ func TestWorkspaceRepository_Delete_Postgres(t *testing.T) {
 	// The rows go first, inside a transaction that stays open; the database is dropped before the commit.
 	expectRows := func(rowsDeleted int64) {
 		mock.ExpectBegin()
+		expectDeleteLockTimeout(mock)
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
 			WithArgs(workspaceID).
 			WillReturnResult(sqlmock.NewResult(0, 3))
@@ -1007,6 +1008,7 @@ func TestWorkspaceRepository_Delete_Postgres(t *testing.T) {
 
 	// Error on intermediate deletes: no drop at all
 	mock.ExpectBegin()
+	expectDeleteLockTimeout(mock)
 	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnError(fmt.Errorf("uw error"))
@@ -1018,6 +1020,7 @@ func TestWorkspaceRepository_Delete_Postgres(t *testing.T) {
 
 	// Next: fail invitations
 	mock.ExpectBegin()
+	expectDeleteLockTimeout(mock)
 	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -1032,6 +1035,7 @@ func TestWorkspaceRepository_Delete_Postgres(t *testing.T) {
 
 	// Next: fail workspace delete exec (a record that cannot be written refuses it here): the database is not dropped
 	mock.ExpectBegin()
+	expectDeleteLockTimeout(mock)
 	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnResult(sqlmock.NewResult(0, 1))

@@ -949,22 +949,39 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 	//
 	// The row deletions have to land together. Removing the memberships without removing the workspace row leaves a workspace its owner
 	// can no longer see, and therefore can no longer delete, with no way back short of direct database access.
+	//
+	// The rows stay locked for the length of the drop, which can be minutes on a busy server.
+	//
+	// The connection the drop runs on is taken from the pool before the transaction begins, so that the transaction never holds a connection
+	// while it waits for a second one: with the pool used up, the drop would wait for a connection the open transaction keeps from it.
+	dropConn, err := r.systemDB.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get a connection to drop the database of workspace %s: %w", id, err)
+	}
+	defer func() { _ = dropConn.Close() }()
 	tx, err := r.systemDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction deleting workspace %s: %w", id, err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// A lock somebody else holds on these rows (a migration that is making its triggers holds the workspaces table for as long as it runs,
+	// and waits for this workspace's name lock, which this deletion holds) is waited for a short while only: past it the deletion fails and
+	// says so, and the name lock goes with it, so neither side waits for the other until the end of its bound.
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", WorkspaceDeleteLockTimeout.Milliseconds())); err != nil {
+		return fmt.Errorf("failed to bound the wait for the rows of workspace %s: %w", id, err)
+	}
+
 	// Delete all user_workspaces entries for this workspace
 	deleteUserWorkspacesQuery := `DELETE FROM user_workspaces WHERE workspace_id = $1`
 	if _, err := tx.ExecContext(ctx, deleteUserWorkspacesQuery, id); err != nil {
-		return fmt.Errorf("failed to delete memberships of workspace %s: %w", id, err)
+		return deleteRowsError(fmt.Sprintf("failed to delete memberships of workspace %s", id), err)
 	}
 
 	// Delete all workspace invitations for this workspace
 	deleteInvitationsQuery := `DELETE FROM workspace_invitations WHERE workspace_id = $1`
 	if _, err := tx.ExecContext(ctx, deleteInvitationsQuery, id); err != nil {
-		return fmt.Errorf("failed to delete invitations of workspace %s: %w", id, err)
+		return deleteRowsError(fmt.Sprintf("failed to delete invitations of workspace %s", id), err)
 	}
 
 	// Then delete the workspace record, saying who does, for the record of changes
@@ -974,7 +991,7 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 	query := `DELETE FROM workspaces WHERE id = $1`
 	result, err := tx.ExecContext(ctx, query, id)
 	if err != nil {
-		return fmt.Errorf("failed to delete workspace %s: %w", id, err)
+		return deleteRowsError(fmt.Sprintf("failed to delete workspace %s", id), err)
 	}
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -983,7 +1000,7 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 
 	// The database goes while the transaction is open; if it cannot be dropped the transaction is rolled back and nothing has changed. A
 	// workspace with no row is still dropped (a database that an earlier, broken deletion left behind), and then reported as not found.
-	if err := r.dropWorkspaceDatabase(ctx, id); err != nil {
+	if err := r.dropWorkspaceDatabaseOn(ctx, dropConn, id); err != nil {
 		return err
 	}
 	if rows == 0 {
@@ -995,6 +1012,19 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 	}
 
 	return nil
+}
+
+// WorkspaceDeleteLockTimeout is how long a deletion waits for a lock on the rows it deletes. A variable so that a test can shorten it.
+var WorkspaceDeleteLockTimeout = 20 * time.Second
+
+// deleteRowsError is the error of a statement of the deletion. A lock held too long (SQLSTATE 55P03) is told for what it is, so the caller
+// knows to try again.
+func deleteRowsError(what string, err error) error {
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && pqErr.Code == "55P03" {
+		return fmt.Errorf("%s: its rows are locked by another transaction (a migration, probably) and were not released in %s; nothing was changed, try again later: %w", what, WorkspaceDeleteLockTimeout, err)
+	}
+	return fmt.Errorf("%s: %w", what, err)
 }
 
 // GetConnection returns a connection to the workspace database
@@ -1037,9 +1067,19 @@ func (r *workspaceRepository) WithWorkspaceTransaction(ctx context.Context, work
 	return nil
 }
 
-// dropWorkspaceDatabase drops a workspace's database, on the system database's
-// connection. The caller holds the workspace's name lock.
+// dropWorkspaceDatabase drops a workspace's database, on a connection of the system
+// database's pool. The caller holds the workspace's name lock.
 func (r *workspaceRepository) dropWorkspaceDatabase(ctx context.Context, workspaceID string) error {
+	return r.dropWorkspaceDatabaseOn(ctx, r.systemDB, workspaceID)
+}
+
+// databaseDropper is what the drop needs of a connection: the pool, or one connection taken from it.
+type databaseDropper interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// dropWorkspaceDatabaseOn is dropWorkspaceDatabase on the connection it is given.
+func (r *workspaceRepository) dropWorkspaceDatabaseOn(ctx context.Context, conn databaseDropper, workspaceID string) error {
 	// The name the database was created under, as written: it is created quoted.
 	dbName, err := database.WorkspaceDatabaseName(r.dbConfig.Prefix, workspaceID)
 	if err != nil {
@@ -1065,7 +1105,7 @@ func (r *workspaceRepository) dropWorkspaceDatabase(ctx context.Context, workspa
 	// operation, which closes the race where a connection is re-established between
 	// terminating backends and dropping.
 	dropQuery := fmt.Sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", quotedDBName)
-	_, err = r.systemDB.ExecContext(dropCtx, dropQuery)
+	_, err = conn.ExecContext(dropCtx, dropQuery)
 	if err == nil {
 		return nil
 	}
@@ -1074,7 +1114,7 @@ func (r *workspaceRepository) dropWorkspaceDatabase(ctx context.Context, workspa
 	// is safe to retry the pre-13 way.
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && string(pqErr.Code) == pgSyntaxErrorCode {
-		if fallbackErr := r.dropDatabaseWithoutForce(dropCtx, dbName, quotedDBName); fallbackErr != nil {
+		if fallbackErr := r.dropDatabaseWithoutForce(dropCtx, conn, dbName, quotedDBName); fallbackErr != nil {
 			return fmt.Errorf("failed to drop workspace database %s (server predates WITH (FORCE)): %w", dbName, fallbackErr)
 		}
 		return nil
@@ -1087,18 +1127,18 @@ func (r *workspaceRepository) dropWorkspaceDatabase(ctx context.Context, workspa
 // predate DROP DATABASE ... WITH (FORCE), by terminating the remaining backends
 // first. This leaves a window in which a new connection can block the drop; the
 // caller is expected to surface the resulting error.
-func (r *workspaceRepository) dropDatabaseWithoutForce(ctx context.Context, dbName, quotedDBName string) error {
+func (r *workspaceRepository) dropDatabaseWithoutForce(ctx context.Context, conn databaseDropper, dbName, quotedDBName string) error {
 	terminateQuery := `
 		SELECT pg_terminate_backend(pid)
 		FROM pg_stat_activity
 		WHERE datname = $1
 		AND pid <> pg_backend_pid()`
-	if _, err := r.systemDB.ExecContext(ctx, terminateQuery, dbName); err != nil {
+	if _, err := conn.ExecContext(ctx, terminateQuery, dbName); err != nil {
 		return err
 	}
 
 	dropQuery := fmt.Sprintf("DROP DATABASE IF EXISTS %s", quotedDBName)
-	if _, err := r.systemDB.ExecContext(ctx, dropQuery); err != nil {
+	if _, err := conn.ExecContext(ctx, dropQuery); err != nil {
 		return err
 	}
 

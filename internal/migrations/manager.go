@@ -496,7 +496,11 @@ func (m *Manager) executeMigration(ctx context.Context, cfg *config.Config, db *
 // of its own), until the deletion's 10-minute bound ends it. An instance
 // takes the name lock only from 42.2, and serves only once the database is at its own
 // version, past those migrations; a future system migration writing those rows would
-// bring the case back. The migration lock adds no such case: it is always taken before
+// bring the case back. The migration of the record of changes is one: its triggers on
+// workspaces hold that table until the transaction ends. The deletion therefore waits for
+// the rows a short while only (repository.WorkspaceDeleteLockTimeout), fails clean and lets
+// its name lock go, so the two never wait for each other until a bound.
+// The migration lock adds no such case: it is always taken before
 // a name lock, here (exclusively, by RunMigrations) as in InitializeEmptyWorkspaces
 // (shared). A workspace deletion, and the repair's look at a failed probe, take the name
 // lock alone, and neither holds row locks of the system database while waiting for it.

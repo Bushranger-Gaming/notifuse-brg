@@ -188,6 +188,7 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 		inLockAt := func() sqlmock.Argument { return lockedArg{rec} }
 
 		mock.ExpectBegin()
+		expectDeleteLockTimeout(mock)
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 0))
 		expectChangeWho(mock)
@@ -204,6 +205,7 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 		rec := &workspaceLockRecorder{}
 		repo, mock, _ := newRepo(t, rec)
 		mock.ExpectBegin()
+		expectDeleteLockTimeout(mock)
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WillReturnResult(sqlmock.NewResult(0, 0))
 		expectChangeWho(mock)
@@ -213,6 +215,40 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 
 		err := repo.Delete(context.Background(), workspaceID)
 		assert.ErrorContains(t, err, "being accessed")
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("rows that stay locked fail the deletion, which says so, before anything is dropped", func(t *testing.T) {
+		rec := &workspaceLockRecorder{}
+		repo, mock, _ := newRepo(t, rec)
+		mock.ExpectBegin()
+		expectDeleteLockTimeout(mock)
+		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
+		mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).WillReturnError(&pq.Error{Code: "55P03", Message: "canceling statement due to lock timeout"})
+		mock.ExpectRollback()
+
+		err := repo.Delete(context.Background(), workspaceID)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "locked by another transaction")
+		assert.ErrorContains(t, err, "try again")
+		var pqErr *pq.Error
+		assert.ErrorAs(t, err, &pqErr)
+		assert.NoError(t, mock.ExpectationsWereMet(), "the database was not dropped")
+	})
+
+	t.Run("the wait for the rows is bounded by the variable", func(t *testing.T) {
+		was := WorkspaceDeleteLockTimeout
+		WorkspaceDeleteLockTimeout = 1500 * time.Millisecond
+		defer func() { WorkspaceDeleteLockTimeout = was }()
+		rec := &workspaceLockRecorder{}
+		repo, mock, _ := newRepo(t, rec)
+		mock.ExpectBegin()
+		mock.ExpectExec(`SET LOCAL lock_timeout = '1500ms'`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec(`DELETE FROM user_workspaces`).WillReturnError(errors.New("stop here"))
+		mock.ExpectRollback()
+		assert.Error(t, repo.Delete(context.Background(), workspaceID))
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -246,6 +282,7 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 			return fn(expired, nil)
 		}
 		mock.ExpectBegin()
+		expectDeleteLockTimeout(mock)
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 0))
 		expectChangeWho(mock)
@@ -279,4 +316,9 @@ type lockedArg struct{ rec *workspaceLockRecorder }
 
 func (a lockedArg) Match(v driver.Value) bool {
 	return a.rec.inLock && v == "ws1"
+}
+
+// expectDeleteLockTimeout queues the statement a workspace deletion begins its transaction with: the bound on the wait for the rows it deletes.
+func expectDeleteLockTimeout(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(`SET LOCAL lock_timeout`).WillReturnResult(sqlmock.NewResult(0, 0))
 }

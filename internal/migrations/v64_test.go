@@ -20,6 +20,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/logger"
 )
 
 // recordMigration is the migration of the record of changes: the one place the tests name its type, so a change of its number touches this
@@ -260,4 +261,53 @@ func TestRecordMigration_DoesNotHangOnALockSomebodyHolds(t *testing.T) {
 	var pgErr *pq.Error
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, pq.ErrorCode("55P03"), pgErr.Code)
+}
+
+// The manager, on a database at the version before, under a lock somebody holds: it fails clean within the migration's timeout, names the
+// database, says that nothing was changed, and leaves the version where it was. Once the lock is let go, the same start migrates.
+func TestRecordMigration_TheManagerDoesNotHangOnALockSomebodyHolds(t *testing.T) {
+	db := settingChangeScratchDatabase(t)
+	require.NoError(t, database.InitializeDatabase(db, nil))
+	takeTheRecordOff(t, db)
+	manager := NewManager(logger.NewLoggerWithLevel("error"))
+	ctx := context.Background()
+	version := recordMigration().GetMajorVersion()
+	require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version-1))
+
+	holder, err := db.Begin()
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.Exec(`LOCK TABLE workspaces IN ROW EXCLUSIVE MODE`)
+	require.NoError(t, err)
+
+	was := recordMigrationLockTimeout
+	recordMigrationLockTimeout = "300ms"
+	defer func() { recordMigrationLockTimeout = was }()
+
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	started := time.Now()
+	err = manager.RunMigrations(runCtx, &config.Config{}, db)
+	require.Error(t, err)
+	assert.Less(t, time.Since(started), 5*time.Second, "the start stops at the migration's timeout and does not wait for the holder")
+	assert.ErrorContains(t, err, "the migration of the record of changes failed for the system database")
+	assert.ErrorContains(t, err, "nothing was changed")
+	stamped, err, _ := manager.GetCurrentDBVersion(ctx, db)
+	require.NoError(t, err)
+	assert.Equal(t, version-1, stamped, "the version was not moved")
+	tables, functions, triggers := recordObjects(t, db)
+	assert.Zero(t, tables+functions+triggers, "nothing of the record was made")
+
+	require.NoError(t, holder.Rollback())
+	err = manager.RunMigrations(ctx, &config.Config{}, db)
+	if err != nil {
+		require.ErrorIs(t, err, ErrRestartRequired)
+	}
+	stamped, err, _ = manager.GetCurrentDBVersion(ctx, db)
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, stamped, version)
+	tables, functions, triggers = recordObjects(t, db)
+	assert.Equal(t, 2, tables)
+	assert.Equal(t, len(schema.SettingChangeFunctionNames()), functions)
+	assert.Equal(t, 2+3*len(schema.SettingChangeSystemTables), triggers)
 }
