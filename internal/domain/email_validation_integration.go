@@ -260,6 +260,10 @@ type settingsJSONPresence struct {
 	dailyCap bool
 	// probeIP says the JSON named probe_ip with a value other than null, "" included: an empty one named is not the same as one left out.
 	probeIP bool
+	// endpointURL says the JSON named endpoint_url with a value other than null, "" included. An update that leaves it out (or sends null) is not about
+	// the first server's address: that, its access id, its secret and its probe_ip stay as stored whatever else it names (an empty one named is still
+	// refused, as is a create without one).
+	endpointURL bool
 }
 
 // DailyCapSpecified reports whether the JSON that built the settings named daily_cap with a value other than null (a struct built in Go names it).
@@ -294,7 +298,7 @@ func (s *EmailValidationSettings) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = EmailValidationSettings(in)
-	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled"), dailyCap: keyNamed(keys, "daily_cap"), probeIP: keyNamed(keys, "probe_ip")}
+	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled"), dailyCap: keyNamed(keys, "daily_cap"), probeIP: keyNamed(keys, "probe_ip"), endpointURL: keyNamed(keys, "endpoint_url")}
 	return nil
 }
 
@@ -1346,13 +1350,19 @@ func EmailValidationEndpointChanged(oldURL, newURL string) bool {
 }
 
 // validateShape checks everything about the settings that does not depend on the secret.
-func (s *EmailValidationSettings) validateShape() error {
+func (s *EmailValidationSettings) validateShape() error { return s.validateShapeOf(false) }
+
+// validateShapeOf is validateShape; forUpdate says the settings are an update request's, before the stored ones are put back: an update whose JSON
+// does not name endpoint_url (left out, or null) is not about the first server's address, and MergeServers keeps the stored one (B11). An address sent
+// as "" is named and refused here, as is a create without one.
+func (s *EmailValidationSettings) validateShapeOf(forUpdate bool) error {
 	if s.Provider != "" && s.Provider != EmailValidationProviderReacher {
 		return fmt.Errorf("unsupported email validation provider: %s", s.Provider)
 	}
 	// A save that names servers may leave the first server's address out (the entry names it, or it stays as stored): the merged settings
 	// are judged whole afterwards (ValidateMerged).
-	if strings.TrimSpace(s.EndpointURL) != "" || !s.namesServers() {
+	leftOut := forUpdate && s.fromJSON.decoded && !s.fromJSON.endpointURL
+	if strings.TrimSpace(s.EndpointURL) != "" || !(s.namesServers() || leftOut) {
 		if err := ValidateEmailValidationEndpoint(s.EndpointURL); err != nil {
 			return err
 		}
@@ -1460,7 +1470,7 @@ func (s *EmailValidationSettings) validateShape() error {
 // after the fields the body does not name are kept (see validatePairing), by ValidateMerged and
 // by the Validate the service runs on the merged settings.
 func (s *EmailValidationSettings) ValidateForUpdate() error {
-	return s.validateShape()
+	return s.validateShapeOf(true)
 }
 
 // ValidateMerged judges the settings as a whole once the fields a save does not name have been
