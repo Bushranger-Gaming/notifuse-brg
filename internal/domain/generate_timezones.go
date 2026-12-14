@@ -324,6 +324,6 @@ func extractTimezones() []string {
 
 // isValidTimezone checks if a timezone name is valid by attempting to load it
 func isValidTimezone(name string) bool {
-	_, err := loadZone(name)
+	_, err := time.LoadLocation(name)
 	return err == nil
 }
