@@ -902,6 +902,9 @@ func (h *WorkspaceHandler) handleCreateIntegration(w http.ResponseWriter, r *htt
 			return
 		}
 
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to create integration", http.StatusInternalServerError)
 		return
 	}
@@ -948,6 +951,9 @@ func (h *WorkspaceHandler) handleUpdateIntegration(w http.ResponseWriter, r *htt
 			return
 		}
 
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to update integration", http.StatusInternalServerError)
 		return
 	}
@@ -992,6 +998,9 @@ func (h *WorkspaceHandler) handleSetIntegrationEnabled(w http.ResponseWriter, r 
 		var validationErr domain.ValidationError
 		if errors.As(err, &validationErr) {
 			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
+			return
+		}
+		if writeRecordRefusal(w, err) {
 			return
 		}
 		WriteJSONError(w, "Failed to set the integration switch", http.StatusInternalServerError)
@@ -1070,6 +1079,9 @@ func (h *WorkspaceHandler) handleDeleteIntegration(w http.ResponseWriter, r *htt
 			return
 		}
 
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to delete integration", http.StatusInternalServerError)
 		return
 	}

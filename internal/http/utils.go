@@ -37,6 +37,17 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 // and the deployment is licensed but the caller lacks the grant.
 //
 // The revoked-key and licence mappings live here rather than one level up in
+// writeRecordRefusal answers a save the record of changes refused: the database could not write the row that says who made the change, so it made
+// none. It says so in a sentence the person can act on, and reports whether err was that.
+func writeRecordRefusal(w http.ResponseWriter, err error) bool {
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState {
+		WriteJSONError(w, "The change was not saved: it could not be recorded in the record of changes. Nothing was changed.", http.StatusInternalServerError)
+		return true
+	}
+	return false
+}
+
 // writeServiceError because most handlers reach for this helper and nothing else —
 // transactional notifications, custom events, broadcasts, automations, the contact
 // timeline, message history, blog themes and web analytics all do. Mapping the
@@ -170,10 +181,7 @@ func writeServiceError(w http.ResponseWriter, err error, fallback string) bool {
 	if writePermissionError(w, err) {
 		return true
 	}
-	// A save the record of changes refused: the database could not write the row that says who made the change, so it made none.
-	var pqErr *pq.Error
-	if errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState {
-		WriteJSONError(w, "The change was not saved: it could not be recorded in the record of changes. Nothing was changed.", http.StatusInternalServerError)
+	if writeRecordRefusal(w, err) {
 		return true
 	}
 	var notFound *domain.ErrWorkspaceNotFound

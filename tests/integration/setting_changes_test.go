@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -34,14 +35,40 @@ const settingChangesRootEmail = "test@example.com"
 
 // wantRow is one row a route must write, exactly: from which database, for which table, which operation, which row, and every field with its
 // entry, no more and no fewer. In Which and in the fields {ws} {integ} {created} {auto} {bcast} {list} {domain} {user} {newws} are the ids of
-// this run. An entry is JSON, and "~" in place of a value says "there, whatever it is" (a time, a name the factory drew); "~" as a whole entry
-// says the field is there with whatever entry.
+// this run, and {wsname} {integname} {username} {until} the names and the time it was made with. An entry is JSON, and "~" in place of a value
+// says "there, whatever it is": for a time or an id that the server draws, and for nothing else (TestSettingChanges_TildeIsOnlyForTimesAndIds).
 type wantRow struct {
 	Source, What, Operation, Which string
 	Fields                         map[string]string
 	// Group are fields that come in numbers the product decides, as the default filters of a new workspace do: every field that starts with it
-	// must hold an object with an id and a name (on the side the operation says), and there is at least one. The rest of the row is exact.
-	Group string
+	// is "<group><id>]", holds an object with that id and a name (on the side the operation says), and the names are exactly GroupNames. The rest
+	// of the row is exact.
+	Group      string
+	GroupNames []string
+}
+
+// defaultFilterNames are the names of the rules a new workspace starts with, as the product defines them.
+func defaultFilterNames() []string {
+	var names []string
+	for _, filter := range domain.DefaultWebFilters() {
+		names = append(names, filter.Name)
+	}
+	return names
+}
+
+// "~" in a wanted entry says "whatever is there", and is for times and ids only: the leaf of the path says which.
+var tildeLeaf = regexp.MustCompile(`(_at|since|until|filters_version)$`)
+
+func TestSettingChanges_TildeIsOnlyForTimesAndIds(t *testing.T) {
+	for route, rows := range settingChangeDriven {
+		for _, row := range rows {
+			for path, entry := range row.Fields {
+				if strings.Contains(entry, `"~"`) {
+					assert.Regexp(t, tildeLeaf, path, "%s: ~ stands for anything, and only a time or an id is anything", route)
+				}
+			}
+		}
+	}
 }
 
 // settingChangeDriven are the routes the first test drives, each with the rows it must write: all of them, exactly.
@@ -58,35 +85,35 @@ var settingChangeDriven = map[string][]wantRow{
 		"settings.web_analytics.filters_version": `{"new":"~"}`, "settings.web_analytics.geo_coordinates_precision": `{"new":2}`,
 		"settings.web_analytics.geo_enabled": `{"new":true}`, "settings.web_analytics.geo_store_city": `{"new":true}`,
 		"settings.web_analytics.geo_store_region": `{"new":true}`, "settings.web_analytics.identify_from_email_links": `{"new":false}`,
-	}, "settings.web_analytics.filters["}},
+	}, "settings.web_analytics.filters[", defaultFilterNames()}},
 	"workspaces.update": {{"system", "workspaces", "changed", "{ws}", map[string]string{
-		"name":                      `{"old":"~","new":"Renamed by the record test"}`,
+		"name":                      `{"old":"{wsname}","new":"Renamed by the record test"}`,
 		"settings.default_language": `{"old":"","new":"en"}`,
 		"settings.languages":        `{"new":["en"]}`,
 		"settings.timezone":         `{"old":"UTC","new":"Europe/Paris"}`,
-	}, ""}},
+	}, "", nil}},
 	"workspaces.updateSendingRules": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"settings.sending_rules.bounce_alert.rate_pct": `{"old":3,"new":4}`,
-	}, ""}},
+	}, "", nil}},
 	"marketingPause.set": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"settings.sending_rules.marketing_pause.by":      `{"changed":true}`,
-		"settings.sending_rules.marketing_pause.by_name": `{"new":"~"}`,
+		"settings.sending_rules.marketing_pause.by_name": `{"new":"{username}"}`,
 		"settings.sending_rules.marketing_pause.on":      `{"new":true}`,
 		"settings.sending_rules.marketing_pause.reason":  `{"new":"wrong price"}`,
 		"settings.sending_rules.marketing_pause.since":   `{"new":"~"}`,
-	}, ""}},
+	}, "", nil}},
 	"sendDecision.setShadow": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"settings.sending_rules.decision_shadow": `{"old":"off","new":"on"}`,
-	}, ""}},
+	}, "", nil}},
 	"workspaces.setIntegrationEnabled": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{integ}].disabled_at":     `{"new":"~"}`,
 		"integrations[{integ}].disabled_by":     `{"new":"{user}"}`,
 		"integrations[{integ}].disabled_reason": `{"new":"a quiet hour"}`,
 		"integrations[{integ}].enabled":         `{"new":false}`,
-	}, ""}},
+	}, "", nil}},
 	"workspaces.updateIntegration": {{"system", "workspaces", "changed", "{ws}", map[string]string{
-		"integrations[{integ}].name": `{"old":"~","new":"Renamed integration"}`,
-	}, ""}},
+		"integrations[{integ}].name": `{"old":"{integname}","new":"Renamed integration"}`,
+	}, "", nil}},
 	"workspaces.applyDefaultThrottle": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{integ}].email_provider.rate_limit_per_minute":           `{"old":25,"new":6}`,
 		"integrations[{integ}].email_provider.throttle.enabled":                `{"new":true}`,
@@ -99,25 +126,25 @@ var settingChangeDriven = map[string][]wantRow{
 		"integrations[{integ}].email_provider.throttle.per_destination":        `{"new":true}`,
 		"integrations[{integ}].email_provider.throttle.spread_randomly":        `{"new":true}`,
 		"integrations[{integ}].email_provider.throttle.window_seconds":         `{"new":300}`,
-	}, ""}},
+	}, "", nil}},
 	"integrations.setDestinationSlowdown": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].factor": `{"new":0.5}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].group":  `{"new":"gmail"}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"new":"421 4.7.28"}`,
-		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"new":"~"}`,
-	}, ""}},
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"new":"{until}"}`,
+	}, "", nil}},
 	"integrations.clearDestinationSlowdown": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].factor": `{"old":0.5}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].group":  `{"old":"gmail"}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"old":"421 4.7.28"}`,
-		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"old":"~"}`,
-	}, ""}},
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"old":"{until}"}`,
+	}, "", nil}},
 	"workspaces.createIntegration": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{created}]": `{"new":{"id":"{created}","type":"email_validation","name":"Probe"}}`,
-	}, ""}},
+	}, "", nil}},
 	"workspaces.deleteIntegration": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{created}]": `{"old":{"id":"{created}","type":"email_validation","name":"Probe"}}`,
-	}, ""}},
+	}, "", nil}},
 	"senderDomains.update": {
 		{"workspace", "sender_domains", "made", "{domain}", map[string]string{
 			"bounce_stop_threshold_pct": `{"new":5}`, "daily_cap": `{"new":480}`, "state": `{"new":"active"}`, "state_by": `{"new":""}`,
@@ -126,44 +153,50 @@ var settingChangeDriven = map[string][]wantRow{
 			"warmup_steps[#1].growth_pct": `{"new":15}`, "warmup_steps[#1].until_day": `{"new":10}`,
 			"warmup_steps[#2].growth_pct": `{"new":10}`, "warmup_steps[#2].until_day": `{"new":14}`,
 			"warmup_steps[#3].growth_pct": `{"new":3}`,
-		}, ""},
-		{"workspace", "sender_domains", "changed", "{domain}", map[string]string{"daily_cap": `{"old":480,"new":600}`}, ""},
+		}, "", nil},
+		{"workspace", "sender_domains", "changed", "{domain}", map[string]string{"daily_cap": `{"old":480,"new":600}`}, "", nil},
 	},
 	"nightPause.set": {{"workspace", "night_pauses", "made", "sender:{domain}", map[string]string{
 		"from_time": `{"new":"01:00"}`, "mode": `{"new":"hours"}`, "to_time": `{"new":"06:00"}`,
-	}, ""}},
+	}, "", nil}},
 	"automations.create": {{"workspace", "automations", "made", "{auto}", map[string]string{
 		"exit_on_reply": `{"new":false}`, "list_id": `{"new":"{list}"}`, "name": `{"new":"Flow"}`,
 		"nodes[n1]": `{"new":{"id":"n1","type":"delay"}}`, "root_node_id": `{"new":"n1"}`, "status": `{"new":"draft"}`, "tags": `{"new":[]}`,
 		"trigger_config.custom_event_name": `{"new":"signed_up"}`, "trigger_config.event_kind": `{"new":"custom_event"}`, "trigger_config.frequency": `{"new":"every_time"}`,
-	}, ""}},
+	}, "", nil}},
 	"automations.update": {{"workspace", "automations", "changed", "{auto}", map[string]string{
 		"name": `{"old":"Flow","new":"Flow renamed"}`,
-	}, ""}},
+	}, "", nil}},
 	"automations.activate": {{"workspace", "automations", "changed", "{auto}", map[string]string{
 		"status": `{"old":"draft","new":"live"}`,
-	}, ""}},
+	}, "", nil}},
 	"automations.pause": {{"workspace", "automations", "changed", "{auto}", map[string]string{
 		"status": `{"old":"live","new":"paused"}`,
-	}, ""}},
+	}, "", nil}},
 	"automations.delete": {{"workspace", "automations", "deleted", "{auto}", map[string]string{
 		"deleted_at": `{"new":"~"}`,
-	}, ""}},
+	}, "", nil}},
 	"broadcasts.create": {{"workspace", "broadcasts", "made", "{bcast}", map[string]string{
 		"audience.exclude_unsubscribed": `{"new":true}`, "audience.list": `{"new":"{list}"}`, "name": `{"new":"Broadcast"}`,
 		"schedule.is_scheduled": `{"new":false}`, "schedule.use_recipient_timezone": `{"new":false}`, "status": `{"new":"draft"}`, "tags": `{"new":[]}`,
 		"test_settings.auto_send_winner": `{"new":false}`, "test_settings.enabled": `{"new":false}`, "test_settings.sample_percentage": `{"new":0}`,
 		"test_settings.variations": `{"new":[]}`,
-	}, ""}},
+	}, "", nil}},
 	"broadcasts.update": {{"workspace", "broadcasts", "changed", "{bcast}", map[string]string{
 		"name": `{"old":"Broadcast","new":"Broadcast renamed"}`,
-	}, ""}},
+	}, "", nil}},
+	"broadcasts.pause": {{"workspace", "broadcasts", "changed", "{bcast}", map[string]string{
+		"status": `{"old":"processing","new":"paused"}`,
+	}, "", nil}},
+	"broadcasts.resume": {{"workspace", "broadcasts", "changed", "{bcast}", map[string]string{
+		"status": `{"old":"paused","new":"processing"}`,
+	}, "", nil}},
 	"broadcasts.delete": {{"workspace", "broadcasts", "deleted", "{bcast}", map[string]string{
 		"audience.exclude_unsubscribed": `{"old":true}`, "audience.list": `{"old":"{list}"}`, "name": `{"old":"Broadcast renamed"}`,
 		"schedule.is_scheduled": `{"old":false}`, "schedule.use_recipient_timezone": `{"old":false}`, "status": `{"old":"draft"}`, "tags": `{"old":[]}`,
 		"test_settings.auto_send_winner": `{"old":false}`, "test_settings.enabled": `{"old":false}`, "test_settings.sample_percentage": `{"old":0}`,
 		"test_settings.variations": `{"old":[]}`,
-	}, ""}},
+	}, "", nil}},
 	"workspaces.delete": {{"system", "workspaces", "deleted", "{newws}", map[string]string{
 		"integrations": `{"old":[]}`, "name": `{"old":"Made by the record test"}`,
 		"settings.blog_enabled": `{"old":false}`, "settings.default_language": `{"old":"en"}`,
@@ -176,7 +209,7 @@ var settingChangeDriven = map[string][]wantRow{
 		"settings.web_analytics.filters_version": `{"old":"~"}`, "settings.web_analytics.geo_coordinates_precision": `{"old":2}`,
 		"settings.web_analytics.geo_enabled": `{"old":true}`, "settings.web_analytics.geo_store_city": `{"old":true}`,
 		"settings.web_analytics.geo_store_region": `{"old":true}`, "settings.web_analytics.identify_from_email_links": `{"old":false}`,
-	}, "settings.web_analytics.filters["}},
+	}, "settings.web_analytics.filters[", defaultFilterNames()}},
 }
 
 // settingChangeNotDriven are routes that write a watched table and are not driven here, each with why. Every one of them reaches the table by a
@@ -187,8 +220,6 @@ var settingChangeNotDriven = map[string]string{
 	"workspaces.setWebAnalyticsSettings": "a field of the settings, saved by workspaceRepository.Update as workspaces.update is",
 	"workspaces.setAuditLogSettings":     "the switch of the licensed audit log, which needs a licence and which this record neither uses nor calls; saved by workspaceRepository.Update as workspaces.update is",
 	"broadcasts.schedule":                "needs a template and a sending integration; written by UpdateBroadcastTx as broadcasts.update is",
-	"broadcasts.pause":                   "needs a sending broadcast; written by UpdateBroadcastStatusUnless, which TestBroadcastRepository_UpdateBroadcastStatusUnless and the engine's pause go through",
-	"broadcasts.resume":                  "needs a paused broadcast; written by UpdateBroadcastStatusTx, as broadcasts.pause is",
 	"broadcasts.cancel":                  "needs a scheduled broadcast; written by UpdateBroadcastStatusTx, as broadcasts.pause is",
 	"broadcasts.selectWinner":            "needs an A/B test with results; written by UpdateBroadcastTx as broadcasts.update is",
 	"broadcasts.retryFailed":             "needs failed emails; it changes the broadcast's counts, which are not recorded",
@@ -362,12 +393,14 @@ func assertExactRows(t *testing.T, ids *strings.Replacer, want []wantRow, got []
 		}
 		for path, entry := range row.Changes {
 			if w.Group != "" && strings.HasPrefix(path, w.Group) {
-				group = append(group, path)
 				var sides map[string]map[string]interface{}
 				require.NoError(t, json.Unmarshal(entry, &sides), "row %d: %s", n, path)
+				require.Len(t, sides, 1, "row %d: %s is made or deleted whole, one side", n, path)
 				for _, object := range sides {
-					assert.NotEmpty(t, object["id"], "row %d: %s holds an object with an id\n%s", n, path, describe())
-					assert.NotEmpty(t, object["name"], "row %d: %s holds an object with a name", n, path)
+					assert.Equal(t, w.Group+fmt.Sprint(object["id"])+"]", path, "row %d: the field is named by the id of what it holds", n)
+					name, _ := object["name"].(string)
+					assert.NotEmpty(t, name, "row %d: %s holds an object with a name", n, path)
+					group = append(group, name)
 				}
 				continue
 			}
@@ -385,7 +418,11 @@ func assertExactRows(t *testing.T, ids *strings.Replacer, want []wantRow, got []
 			assert.True(t, ok, "row %d: the field %s is not in the row\n%s", n, path, describe())
 		}
 		if w.Group != "" {
+			sort.Strings(group)
+			wantNames := append([]string{}, w.GroupNames...)
+			sort.Strings(wantNames)
 			assert.NotEmpty(t, group, "row %d: no field starts with %s", n, w.Group)
+			assert.Equal(t, wantNames, group, "row %d: the names under %s are the product's own", n, w.Group)
 		}
 	}
 }
@@ -473,6 +510,8 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		ok int
 		// after reads what the route made, when a later route needs it
 		after func(raw string)
+		// prepare brings the data to the state the route needs (a broadcast that is sending), before the rows of the route are counted
+		prepare func()
 	}
 	until := time.Now().UTC().Add(12 * time.Hour).Format(time.RFC3339)
 	// a sender domain of the workspace: the domain of the integration's own sender
@@ -483,29 +522,29 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		{"workspaces.update", func() map[string]interface{} {
 			return map[string]interface{}{"id": workspace.ID, "name": "Renamed by the record test",
 				"settings": map[string]interface{}{"timezone": "Europe/Paris", "default_language": "en", "languages": []string{"en"}}}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"workspaces.updateSendingRules", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "sending_rules": map[string]interface{}{"bounce_alert": map[string]interface{}{"rate_pct": 4}}}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"marketingPause.set", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "on": true, "reason": "wrong price"}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"sendDecision.setShadow", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "decision_shadow": "on"}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"workspaces.setIntegrationEnabled", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "integration_id": integration.ID, "enabled": false, "reason": "a quiet hour"}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"workspaces.updateIntegration", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "integration_id": integration.ID, "name": "Renamed integration", "provider": stored()["email_provider"]}
-		}, http.StatusOK, nil},
-		{"workspaces.applyDefaultThrottle", func() map[string]interface{} { return map[string]interface{}{"workspace_id": workspace.ID} }, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
+		{"workspaces.applyDefaultThrottle", func() map[string]interface{} { return map[string]interface{}{"workspace_id": workspace.ID} }, http.StatusOK, nil, nil},
 		{"integrations.setDestinationSlowdown", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "integration_id": integration.ID, "group": "gmail", "factor": 0.5, "until": until, "reason": "421 4.7.28"}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"integrations.clearDestinationSlowdown", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "integration_id": integration.ID, "group": "gmail"}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"workspaces.createIntegration", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "name": "Probe", "type": string(domain.IntegrationTypeEmailValidation),
 				"email_validation_settings": map[string]interface{}{"endpoint_url": "https://validator-api.example.test/", "enabled": true}}
@@ -515,31 +554,31 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal([]byte(raw), &created))
 			e.createdIntegrationID = created.IntegrationID
-		}},
+		}, nil},
 		{"workspaces.deleteIntegration", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "integration_id": e.createdIntegrationID}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"senderDomains.update", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "domain": senderDomain, "daily_cap": 600}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"nightPause.set", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "kind": "sender", "id": senderDomain, "mode": "hours", "from": "01:00", "to": "06:00"}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"automations.create", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "automation": automation("Flow")}
-		}, http.StatusCreated, nil},
+		}, http.StatusCreated, nil, nil},
 		{"automations.update", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "automation": automation("Flow renamed")}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"automations.activate", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "automation_id": e.automationID}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"automations.pause", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "automation_id": e.automationID}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"automations.delete", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "automation_id": e.automationID}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
 		{"broadcasts.create", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "name": "Broadcast",
 				"audience":      map[string]interface{}{"list": list.ID, "exclude_unsubscribed": true},
@@ -553,21 +592,33 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal([]byte(raw), &created))
 			e.broadcastID = created.Broadcast.ID
-		}},
+		}, nil},
 		{"broadcasts.update", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "id": e.broadcastID, "name": "Broadcast renamed",
 				"audience":      map[string]interface{}{"list": list.ID, "exclude_unsubscribed": true},
 				"schedule":      map[string]interface{}{"is_scheduled": false},
 				"test_settings": map[string]interface{}{"enabled": false}}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, nil},
+		{"broadcasts.pause", func() map[string]interface{} {
+			return map[string]interface{}{"workspace_id": workspace.ID, "id": e.broadcastID}
+		}, http.StatusOK, nil, func() {
+			_, err := e.workspaceDB.Exec(`UPDATE broadcasts SET status = 'processing' WHERE id = $1`, e.broadcastID)
+			require.NoError(t, err)
+		}},
+		{"broadcasts.resume", func() map[string]interface{} {
+			return map[string]interface{}{"workspace_id": workspace.ID, "id": e.broadcastID}
+		}, http.StatusOK, nil, nil},
 		{"broadcasts.delete", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "id": e.broadcastID}
-		}, http.StatusOK, nil},
+		}, http.StatusOK, nil, func() {
+			_, err := e.workspaceDB.Exec(`UPDATE broadcasts SET status = 'draft' WHERE id = $1`, e.broadcastID)
+			require.NoError(t, err)
+		}},
 		{"workspaces.create", func() map[string]interface{} {
 			return map[string]interface{}{"id": e.newWorkspaceID, "name": "Made by the record test",
 				"settings": map[string]interface{}{"timezone": "UTC", "default_language": "en", "languages": []string{"en"}}}
-		}, http.StatusCreated, nil},
-		{"workspaces.delete", func() map[string]interface{} { return map[string]interface{}{"id": e.newWorkspaceID} }, http.StatusOK, nil},
+		}, http.StatusCreated, nil, nil},
+		{"workspaces.delete", func() map[string]interface{} { return map[string]interface{}{"id": e.newWorkspaceID} }, http.StatusOK, nil, nil},
 	}
 
 	// Only the root user makes or deletes a workspace.
@@ -600,6 +651,9 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 				who = rootUser.ID
 				e.client.SetToken(rootToken)
 			}
+			if s.prepare != nil {
+				s.prepare()
+			}
 			lastSystem, lastWorkspace := e.lastIDs()
 			status, raw := e.post(s.route, s.body())
 			require.Equal(t, s.ok, status, "%s: %s", s.route, raw)
@@ -615,7 +669,8 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 				assert.Equal(t, "/api/"+s.route, row.Route, "%+v", row)
 				assert.NotEmpty(t, row.RequestID, "%+v", row)
 			}
-			ids := strings.NewReplacer("{ws}", workspace.ID, "{integ}", integration.ID, "{created}", e.createdIntegrationID, "{auto}", e.automationID,
+			ids := strings.NewReplacer("{ws}", workspace.ID, "{wsname}", workspace.Name, "{integ}", integration.ID, "{integname}", integration.Name,
+				"{username}", user.Name, "{until}", until, "{created}", e.createdIntegrationID, "{auto}", e.automationID,
 				"{bcast}", e.broadcastID, "{list}", list.ID, "{domain}", senderDomain, "{user}", user.ID, "{newws}", e.newWorkspaceID)
 			assertExactRows(t, ids, settingChangeDriven[s.route], rows)
 		})
@@ -658,11 +713,13 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		status, raw := e.post("senderDomains.update", map[string]interface{}{"workspace_id": workspace.ID, "domain": senderDomain, "daily_cap": 650})
 		require.Equal(t, http.StatusOK, status, raw)
 		rows := e.rowsSince(lastSystem, lastWorkspace)
-		require.NotEmpty(t, rows)
+		assertExactRows(t, strings.NewReplacer("{domain}", senderDomain), []wantRow{{"workspace", "sender_domains", "changed", "{domain}",
+			map[string]string{"daily_cap": `{"old":600,"new":650}`}, "", nil}}, rows)
 		for _, row := range rows {
 			assert.Equal(t, "key", row.WhoKind)
 			assert.Equal(t, apiKey.ID, row.Who)
 			assert.Equal(t, "/api/senderDomains.update", row.Route)
+			assert.NotEmpty(t, row.RequestID)
 		}
 
 		// each question has one answer: a key that may read everything reads the changes of every table, a key that may only read the workspace
