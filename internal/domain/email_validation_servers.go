@@ -29,8 +29,13 @@ import (
 const (
 	// EmailValidationFirstServerID is the server there always was; its fields are the settings' own.
 	EmailValidationFirstServerID = 1
-	// EmailValidationMaxServerChecksPerMinute is the most any server may be asked a minute (the port-25 slot's ceiling, per server).
-	EmailValidationMaxServerChecksPerMinute = EmailValidationMaxMailLanePerMinute
+	// EmailValidationMaxServerChecksPerMinute is the most any server may be asked a minute once the list has more than one server: what one
+	// checker server holds, 4, however high the limit of ONE server (EmailValidationMaxMailLanePerMinute, 16: a router with two checkers may
+	// stand behind server 1's address) goes. A constant of its own, so that a change of that limit never changes this one unnoticed.
+	EmailValidationMaxServerChecksPerMinute = EmailValidationChecksPerMinutePerChecker
+	// EmailValidationPerServerLimitMessage is what a save that would leave the list with more than one server and one of them above that is
+	// refused with: whoever adds the second server lowers server 1's number in the same save.
+	EmailValidationPerServerLimitMessage = "With more than one server each may do at most 4 checks a minute"
 	// EmailValidationAtLeastOneServerMessage is what a save that would switch off or take out the last server on is refused with.
 	EmailValidationAtLeastOneServerMessage = "At least one server must stay on. To stop all checks, switch Enabled off instead."
 	// EmailValidationFirstServerStaysMessage is what a save that removes server 1 is refused with.
@@ -425,8 +430,10 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 		next++
 		e.ID = next
 		if e.ChecksPerMinute == 0 {
-			// The first server's number, as the save leaves it (a number the save does not name is the stored one, KeepUnnamedFrom).
-			e.ChecksPerMinute = s.firstChecksPerMinute(stored)
+			// The first server's number, as the save leaves it (a number the save does not name is the stored one, KeepUnnamedFrom), and never
+			// above what a server may do once there are two: the list is judged whole after it (validateNumbersPerServer), and that is where a
+			// first server above 4 is told to come down.
+			e.ChecksPerMinute = min(s.firstChecksPerMinute(stored), EmailValidationMaxServerChecksPerMinute)
 		}
 		e.decoded, e.named = false, nil
 		merged = append(merged, e)
@@ -490,6 +497,26 @@ func (s *EmailValidationSettings) foldFirstServer(e EmailValidationServer, store
 	}
 	if e.names("enabled") && e.Enabled != nil {
 		s.ServerOff = !*e.Enabled
+	}
+	return nil
+}
+
+// validateNumbersPerServer is the rule of the numbers a minute (round 3, point 4). With ONE server in the list every number means what it
+// meant before the list: server 1's may be 1 to 16 (a router with two checkers may stand behind its address), and nothing changes by the
+// release. With MORE THAN ONE every number is per server (a server's own checks_per_minute, a provider's pace, the Microsoft mail server's
+// checks a minute), because what is safe is a matter of one address: no server's checks_per_minute may be above 4 then, server 1's included. A
+// save that would leave such a list is refused, and so whoever adds the second server lowers server 1's 8 in the same save.
+func (s *EmailValidationSettings) validateNumbersPerServer() error {
+	if s.ServerCount() < 2 {
+		return nil
+	}
+	if s.MailLanePerMinuteOf() > EmailValidationMaxServerChecksPerMinute {
+		return fmt.Errorf("%s", EmailValidationPerServerLimitMessage)
+	}
+	for _, e := range s.OtherServers {
+		if e.ChecksPerMinute > EmailValidationMaxServerChecksPerMinute {
+			return fmt.Errorf("%s", EmailValidationPerServerLimitMessage)
+		}
 	}
 	return nil
 }

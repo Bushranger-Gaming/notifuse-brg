@@ -1354,6 +1354,11 @@ func (s *EmailValidationSettings) validateShape() error {
 		return fmt.Errorf("mail_lane_per_minute must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailLanePerMinute, EmailValidationMaxMailLanePerMinute, EmailValidationDefaultMailLanePerMinute)
 	}
+	// With more than one server every server's number is its own and at most 4 (judged on the merged list: a save that adds the second server
+	// leaves server 1's number as stored unless it names one).
+	if err := s.validateNumbersPerServer(); err != nil {
+		return err
+	}
 	if s.DailyCap < 0 || s.DailyCap > EmailValidationMaxDailyCap {
 		return fmt.Errorf("daily cap must be between 0 and %d", EmailValidationMaxDailyCap)
 	}
