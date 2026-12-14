@@ -277,9 +277,6 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 	if w.probeIPListed(ctx, workspaceID, vc, gate, now) {
 		return nil // a listed IP should be quiet: nothing new is asked
 	}
-	if !gate.MailProofPending && gate.ProofCatchAllWaits(now) {
-		return nil // the proof came back "risky, catch-all" a moment ago: asked again a minute after, at the next turn (C13)
-	}
 	waiting, err := w.repo.HasMailInvalidWaiting(ctx, workspaceID)
 	if err != nil || (!waiting && !gate.MailProofPending) {
 		return err
@@ -324,11 +321,6 @@ func (w *EmailValidationWorker) mailProof(ctx context.Context, workspaceID strin
 		}
 		if gate.MailConfirmAskedAt != nil && !newest.After(*gate.MailConfirmAskedAt) {
 			return false, nil
-		}
-		if gate.ProofCatchAllWaits(w.now()) {
-			// The proof came back "risky, catch-all" a moment ago and is owed again, a minute after: this turn of the lane goes to nobody, for the
-			// next person asked could be the refusal that stops the lane (C13).
-			return true, nil
 		}
 	}
 	email, need, err := w.provenMailbox(ctx, workspaceID, vc, gate)

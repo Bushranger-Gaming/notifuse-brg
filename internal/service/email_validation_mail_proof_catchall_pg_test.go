@@ -129,3 +129,34 @@ func TestMailProofCatchAll_APlainSafeAtOutlookIsOwedAgainToo(t *testing.T) {
 		assert.True(t, a.at.After(proofs[2].at), "nobody else was asked while the proof was owed")
 	}
 }
+
+// B1: while the proof waits its minute after a catch-all answer the mail lane is not ready, as while it rests, and port 25 goes on with the other
+// classes: Gmail people are asked during that minute (and nobody of the mail lane is). Before, mailProof answered "this turn goes to nobody" and the turns
+// went on choosing the mail lane (nobody of it had started, so it was the idle one): everybody else stood still for up to two minutes.
+func TestMailProofCatchAll_TheOtherClassesGoOnDuringTheMinute(t *testing.T) {
+	b, people, _ := proofBed(t, 20)
+	newest := people[19]
+	b.answerBy(newest, "mmrisky", "mmrisky", "mmsafe")
+	dead := refusedFile(1, 8)
+	gmail := mailFile("safe", "gmail.com", 1, 30)
+	res := b.upload("dead and gmail", append(append([]string{}, dead...), gmail...)...)
+	b.runRestarting(res.JobID, 600, 10*time.Second, func() bool { return len(b.asksAsProof(newest)) >= 1 })
+	require.Len(t, b.asksAsProof(newest), 1, "the proof was asked and said catch-all: %s", b.log.text())
+	// The mail lane is the idle class (it started nothing for five minutes) and Gmail started one two minutes ago: the turns go to the mail lane first.
+	b.exec(`DELETE FROM email_validation_pace_starts WHERE provider_group = $1`, domain.EmailValidationPaceMicrosoftMail)
+	b.exec(`INSERT INTO email_validation_pace_starts (started_at, lane, provider_group) VALUES ($1, 'port25', 'gmail')`, b.clock.Now().Add(-2*time.Minute))
+	from := b.clock.Now()
+	b.runRestarting(res.JobID, 2, 20*time.Second, nil) // inside the minute
+	require.Len(t, b.asksAsProof(newest), 1, "the proof waits its minute")
+	var gmailAsks, mailAsks int
+	for _, a := range b.asked(func(a evAsk) bool { return a.kind == "" && !a.at.Before(from) }) {
+		switch classOf(a.email) {
+		case "gmail":
+			gmailAsks++
+		case "microsoft_mail":
+			mailAsks++
+		}
+	}
+	assert.GreaterOrEqual(t, gmailAsks, 1, "Gmail people are asked while the proof waits its minute\n%s", b.log.text())
+	assert.Zero(t, mailAsks, "and nobody of the mail lane")
+}

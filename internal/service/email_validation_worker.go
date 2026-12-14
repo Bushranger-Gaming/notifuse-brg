@@ -786,6 +786,11 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 		}
 		logRestOver(logged, domain.EmailValidationLaneMicrosoftMail, gate)
 	}
+	if !gate.MailProofPending && gate.ProofCatchAllWaits(now) {
+		// B1: the proof of the lane came back "risky, catch-all" a moment ago and is owed again, a minute after (C13). The lane is not ready, as while it
+		// rests, and port 25 goes on with the other classes (Gmail, Apple and the rest): nobody of the mail lane is asked, and nobody else stands still.
+		return false, nil
+	}
 	return gate.ControlFailedUntil(now) == nil, nil
 }
 
