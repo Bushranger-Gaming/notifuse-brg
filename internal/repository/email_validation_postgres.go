@@ -4309,7 +4309,9 @@ func (r *emailValidationRepository) RecordCanary(ctx context.Context, workspaceI
 	}
 	// One statement, so nothing comes in between the look at the address and the write: an answer of the control inbox that was asked at the old
 	// address of the server says nothing about the new one.
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2, canary_wanted = FALSE
+	// B6: a safe control inbox ends the spell of failures (a server that answers its control is not one that has only failures), as a person's answer does.
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2, canary_wanted = FALSE,
+		failing_since = CASE WHEN $2::boolean THEN NULL ELSE failing_since END
 		WHERE id = `+sid+` AND ($3::text = '' OR asked_host IS NULL OR asked_host = '' OR asked_host = $3::text)`, at, ok, r.askedHost)
 	return err
 }
