@@ -15,10 +15,12 @@ import (
 // V64Migration prepares the email checker for several checker servers (any number) that check one upload at once (13 Dec 2026): the
 // check on email_validation_state allows the ids 1 and up (row 1 is the server there always was, the others are made by the code when a
 // server is used), and the pace starts, the checks of a lane and the rows carry the server they belong to (server, default 1), the rows
-// also the server whose refusal became the note ms_invalid_once (first_server, null). Version 63 belongs to another branch and is not used.
+// also the server whose refusal became the note ms_invalid_once (first_server, null). It also holds the numbers of a day per checker
+// server (the table email_validation_server_days: starts, answers and noes per server, day and provider group), the asking counts of a
+// person (rows.asked) and what a stop for refusals in a row came from (state.mail_refusal_people).
 //
 // No row is written and no table is rewritten: a column with a constant default is only kept in the catalog on this PostgreSQL. The way
-// back to v62 is in the changelog under [64.0]: the old build reads row 1 only, but has no server in its filters. Every statement is
+// back to v63 is in the changelog under [64.0]: the old build reads row 1 only, but has no server in its filters. Every statement is
 // idempotent. New workspaces get the same from internal/database/init.go.
 type V64Migration struct{}
 

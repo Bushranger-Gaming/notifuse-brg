@@ -137,8 +137,8 @@ func rejectedBeforeSaid(n int) string {
 // mailConfirm is what a good answer of the mail-server lane does: every "invalid" answer that waits for one is
 // confirmed, the rows become due at once and are decided without being asked again (decideConfirmed). askedAt is when
 // the check with the good answer began: an "invalid" that came in after it waits for the next one.
-func (w *EmailValidationWorker) mailConfirm(ctx context.Context, workspaceID string, askedAt time.Time) {
-	if _, err := w.repo.ConfirmMailInvalid(ctx, workspaceID, askedAt); err != nil {
+func (w *EmailValidationWorker) mailConfirm(ctx context.Context, workspaceID string, vc *validationContext, askedAt time.Time) {
+	if _, err := w.asked(vc).ConfirmMailInvalid(ctx, workspaceID, askedAt); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not confirm the answers that wait for a good one")
 	}
 }
@@ -277,6 +277,9 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 	if w.probeIPListed(ctx, workspaceID, vc, gate, now) {
 		return nil // a listed IP should be quiet: nothing new is asked
 	}
+	if !gate.MailProofPending && gate.ProofCatchAllWaits(now) {
+		return nil // the proof came back "risky, catch-all" a moment ago: asked again a minute after, at the next turn (C13)
+	}
 	waiting, err := w.repo.HasMailInvalidWaiting(ctx, workspaceID)
 	if err != nil || (!waiting && !gate.MailProofPending) {
 		return err
@@ -321,6 +324,11 @@ func (w *EmailValidationWorker) mailProof(ctx context.Context, workspaceID strin
 		}
 		if gate.MailConfirmAskedAt != nil && !newest.After(*gate.MailConfirmAskedAt) {
 			return false, nil
+		}
+		if gate.ProofCatchAllWaits(w.now()) {
+			// The proof came back "risky, catch-all" a moment ago and is owed again, a minute after: this turn of the lane goes to nobody, for the
+			// next person asked could be the refusal that stops the lane (C13).
+			return true, nil
 		}
 	}
 	email, need, err := w.provenMailbox(ctx, workspaceID, vc, gate)
@@ -380,8 +388,8 @@ func (w *EmailValidationWorker) askProof(ctx context.Context, workspaceID string
 // released as at a stop (a first refusal that waits is an ordinary waiting row, a second one a second check that keeps its note), the notes
 // younger than ask_again_hours are taken back as at a stop for refusals (takeBackYoungNotes), and the next proof is a normal one: the refused
 // mailbox is not asked again, so a mailbox that really died costs one extra round, once.
-func (w *EmailValidationWorker) releaseAfterProof(ctx context.Context, workspaceID string) error {
-	released, rejectedBefore, err := w.repo.ReleaseMailInvalidAfterProof(ctx, workspaceID, w.now())
+func (w *EmailValidationWorker) releaseAfterProof(ctx context.Context, workspaceID string, vc *validationContext) error {
+	released, rejectedBefore, err := w.asked(vc).ReleaseMailInvalidAfterProof(ctx, workspaceID, w.now())
 	if err != nil {
 		return err
 	}
@@ -431,6 +439,10 @@ func (w *EmailValidationWorker) askControl(ctx context.Context, workspaceID stri
 // ask it). While the special answer is distrusted or off nobody reads it, so the mailbox is the newest one at hotmail.com.
 func (w *EmailValidationWorker) provenMailbox(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) (email string, need controlKind, err error) {
 	special := vc.settings.SpecialAnswerOn() && !gate.MailControl.Distrusted(vc.settings) && !gate.MailControl.Unreliable(vc.settings, w.now())
+	// The mailbox that proves a server is read through the workspace's rows, not through this server's: it may be one that ANOTHER server passed. That is
+	// meant, and it is no fault: a mailbox that exists and is refused by THIS server shows just that, that this server is refused (its checks are
+	// not read, a refusal of the proof is its own first sign of a spell and goes the way of mail_proof_pending), whoever passed the mailbox before.
+	// (NewestMailSafe and NewestHotmailSafe take no server in their filter for that reason.)
 	newest := w.repo.NewestHotmailSafe
 	if special {
 		newest = w.repo.NewestMailSafe
@@ -472,6 +484,20 @@ func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceI
 	if err != nil || state == mailNotAsked {
 		return false, err
 	}
+	if state == mailAnswered && w.proofStaysOwed(gate, email, res) {
+		// C13: neither a good answer nor a refusal. The proof is not done for this round (the mark of the hour is not set): it is asked again at the
+		// lane's next turn, a minute later at the earliest, before the next person is asked, and no silent check is counted for it. The third such
+		// answer in a row goes on as before the rule: the round's proof is done and the answer counts as the answer it was (a silent check).
+		n, err := w.repo.NoteMailProofCatchAll(ctx, workspaceID, w.now())
+		if err != nil {
+			return false, err
+		}
+		if n < domain.EmailValidationMailProofCatchAllTries {
+			w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).WithField("answers", n).Info(
+				"Email validation: the mailbox that proves the lane came back risky with a catch-all server (Microsoft takes every address for a moment): the proof stays owed and is asked again a minute later, no silent check is counted")
+			return false, nil
+		}
+	}
 	if err := w.repo.SetMailConfirmAsked(ctx, workspaceID, w.now()); err != nil {
 		return false, err
 	}
@@ -481,12 +507,13 @@ func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceI
 	case w.mailGoodAnswer(vc.settings, gate, email, res):
 		if gate.MailProofPending {
 			// The mailbox before it was refused: the lane goes on, but this answer confirms nobody (see releaseAfterProof).
-			return false, w.releaseAfterProof(ctx, workspaceID)
+			return false, w.releaseAfterProof(ctx, workspaceID, vc)
 		}
-		w.mailConfirm(ctx, workspaceID, asked)
+		w.mailConfirm(ctx, workspaceID, vc, asked)
 		return false, nil
-	case res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == "" && domain.EmailValidationHotmailControlDomain(email):
-		// An answer, only not one that may be believed: the control at hotmail.com is not good and fresh. With a first refusal pending it counts as
+	case res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == "":
+		// An answer, only not one that may be believed: the control at hotmail.com is not good and fresh, or it is a plain "safe" at another Microsoft
+		// name (C9). With a first refusal pending it counts as
 		// one silent check, or the proof would take every turn of the lane for ever; with none pending it counts nowhere.
 		return false, w.mailSilentWhilePending(ctx, workspaceID, vc, gate, email)
 	case res.Outcome == reacher.OutcomeInvalid && res.ProberTrouble == "" && !res.Skipped(), mailRefusalInDisguise(res):
@@ -501,6 +528,23 @@ func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceI
 		}
 	}
 	return false, w.mailSilent(ctx, workspaceID, vc, email)
+}
+
+// proofStaysOwed says the answer of the mailbox that proves the lane (asked when one more refusal would stop the lane, or to confirm those who wait) is
+// neither a good answer nor a refusal, so the proof is still owed (C13): "risky" with a catch-all server, which Microsoft's mail server says for a
+// moment for every address, and, as C9 reads it, a plain "safe" at a name other than the three hotmail names. While a first refusal is pending
+// (MailProofPending) such an answer is what it was before the rule: one silent check.
+func (w *EmailValidationWorker) proofStaysOwed(gate domain.EmailValidationGate, email string, res reacher.Result) bool {
+	if gate.MailProofPending || res.ProberTrouble != "" || res.Skipped() {
+		return false
+	}
+	switch res.Outcome {
+	case reacher.OutcomeRisky:
+		return hasSubReason(res, reacher.SubCatchAll)
+	case reacher.OutcomeSafe:
+		return !domain.EmailValidationHotmailControlDomain(email)
+	}
+	return false
 }
 
 // mailSilentWhilePending is what an answer of the mailbox that proves the lane that cannot be read does when it is no refusal and no good answer
@@ -533,7 +577,10 @@ const (
 // or a dead address (it accepts everything for a moment now and then: catch-all), and for a role name it refused.
 func (w *EmailValidationWorker) mailGoodAnswer(settings *domain.EmailValidationSettings, gate domain.EmailValidationGate, email string, res reacher.Result) bool {
 	if res.Outcome == reacher.OutcomeSafe {
-		return res.ProberTrouble == "" && (!domain.EmailValidationHotmailControlDomain(email) || gate.HotmailControl.Fresh(settings, w.now()))
+		// Only at the three hotmail names, and only while their control is good and fresh. A plain "safe" anywhere else in this lane (outlook.com and the
+		// other Microsoft names) proves nothing: that is the reading "this mail server accepts every address", and a real mailbox there answers with the
+		// special answer (C9).
+		return res.ProberTrouble == "" && domain.EmailValidationHotmailControlDomain(email) && gate.HotmailControl.Fresh(settings, w.now())
 	}
 	return w.specialAnswerReads(settings, gate, email, res)
 }
@@ -666,7 +713,7 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 	case res.Outcome == reacher.OutcomeUnknown && vc.settings.SpecialAnswerShaped(res.ErrorText):
 		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
 			"Email validation: Microsoft's special answer came back for a made-up address, so it says nothing about a mailbox: it is read as unknown for everybody until special_answer_exists is switched off and on again")
-		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrusted, at)
+		return w.asked(vc).RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrusted, at)
 	case res.Outcome == reacher.OutcomeUnknown:
 		if marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText); marker != "" {
 			return w.stopMailLaneRefused(ctx, workspaceID, vc.settings, marker)
@@ -676,7 +723,7 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress) // the probe could not reach the server, or asked no mailbox
 	case res.Outcome == reacher.OutcomeInvalid:
 		special, _ := w.readingBegun(ctx, workspaceID, vc)
-		if err := w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at); err != nil {
+		if err := w.asked(vc).RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at); err != nil {
 			return err
 		}
 		w.logReadingOver(workspaceID, special, false, "the control was refused, as it should be")
@@ -732,7 +779,7 @@ func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspace
 		return w.mailSilent(ctx, workspaceID, vc, mailHotmailControlAddress)
 	case res.Outcome == reacher.OutcomeInvalid:
 		_, hotmail := w.readingBegun(ctx, workspaceID, vc)
-		if err := w.repo.RecordHotmailControlGood(ctx, workspaceID, w.now()); err != nil {
+		if err := w.asked(vc).RecordHotmailControlGood(ctx, workspaceID, w.now()); err != nil {
 			return err
 		}
 		w.logReadingOver(workspaceID, false, hotmail, "the control was refused, as it should be")
@@ -967,7 +1014,7 @@ func (w *EmailValidationWorker) mailSpecial(ctx context.Context, workspaceID str
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
 	}
 	w.noteLaneCheck(ctx, workspaceID, vc, domain.EmailValidationLaneMicrosoftMail, row, true)
-	w.mailConfirm(ctx, workspaceID, askedAt)
+	w.mailConfirm(ctx, workspaceID, vc, askedAt)
 	at := w.now()
 	d := domain.EmailValidationDecision{
 		Stage: domain.EmailValidationStageProbe, Detail: res.Detail(), Attempts: row.Attempts + 1, CheckedAt: at, Day: vc.day(at),

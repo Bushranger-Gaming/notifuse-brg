@@ -128,6 +128,11 @@ const hotmailSwitch = () => screen.getByRole('switch', { name: HOTMAIL })
 const othersSwitch = () => screen.getByRole('switch', { name: OTHERS })
 const checksField = () => screen.getByLabelText(CHECKS)
 const textField = () => screen.getByLabelText(TEXT)
+// A long text in one step: typed letter by letter, 200 of them take seconds.
+const pasteText = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+  await user.click(textField())
+  await user.paste(text)
+}
 const advancedButton = () => screen.getByTestId('mail-server-advanced')
 const part = () => screen.getByTestId('microsoft-mail-server')
 const hotmailRow = () => screen.getByTestId('mail-server-hotmail')
@@ -353,10 +358,10 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     expect(savedMailServer(save)).toMatchObject({ special_answer_text: 'a'.repeat(10) })
   })
 
-  it('says it under the field and stops Save when the text is over the bound: the edges 201 and 200', { timeout: 20000 }, async () => {
+  it('says it under the field and stops Save when the text is over the bound: the edges 201 and 200', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.click(othersSwitch())
-    await user.type(textField(), 'a'.repeat(201))
+    await pasteText(user, 'a'.repeat(201))
     expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
@@ -364,7 +369,7 @@ describe('Microsoft by its mail server: what a save refuses', () => {
 
     // The bound included.
     await user.clear(textField())
-    await user.type(textField(), 'a'.repeat(200))
+    await pasteText(user, 'a'.repeat(200))
     expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
@@ -427,7 +432,7 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     const { user, save } = await openAdvanced({
       integration: stored({ others: true, special_answer_exists: true, special_answer_text: 'abc' })
     })
-    await user.type(textField(), 'a'.repeat(201))
+    await pasteText(user, 'a'.repeat(201))
     expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
     await user.click(othersSwitch())
     expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()

@@ -214,6 +214,7 @@ func TestMailTurns_AClassWithNoWorkOrAtItsLimitIsSkipped(t *testing.T) {
 	settings := evMailSettings(true, false, 4)
 	settings.Groups[domain.EmailValidationGroupGmail] = &domain.EmailValidationGroupSettings{PacePerMinute: 1}
 	b := newEvBed(t, "UTC", settings)
+	b.probe.takes = 0 // the starts are counted in the minutes of the clock: a check takes none of it here
 	var file []string
 	for i := 1; i <= 30; i++ {
 		file = append(file, fmt.Sprintf("safe%d@gmail.com", i))

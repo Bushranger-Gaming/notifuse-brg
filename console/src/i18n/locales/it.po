@@ -1088,6 +1088,10 @@ msgstr "Inserisci l'ultimo giorno"
 msgid "For example: running a one-off test with a clean list."
 msgstr "Per esempio: un test singolo con una lista pulita."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Le risposte a flussi e broadcast arrivano a questo indirizzo, anche per le email già in attesa. Qualcuno deve leggere quella casella."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "Dal giorno"
@@ -8395,6 +8399,10 @@ msgstr "Inserisci URL logo o seleziona immagine"
 msgid "Enter number..."
 msgstr "Inserisci numero..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "Inserisci un solo indirizzo email, come name@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Inserisci testo anteprima che appare nei client email..."
@@ -14731,6 +14739,11 @@ msgstr "Ripeti Y"
 msgid "Replied"
 msgstr "Ha risposto"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "Le risposte vanno a"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "L'inoltro delle risposte è configurato. Le risposte in entrata richiedono inoltre che i record MX del tuo dominio puntino su {mxTarget}."
@@ -17019,10 +17032,6 @@ msgstr "Soppresso: reclamo"
 msgid "Suppressed: hard bounce"
 msgstr "Soppresso: hard bounce"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "Soppressione revocata"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Passa alla modalità Anteprima per vedere come apparirà la tua email ai destinatari. Questa mostra la versione finale renderizzata con tutti gli stili applicati."
@@ -17431,10 +17440,6 @@ msgstr "Il"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "L'indirizzo è cambiato: inserisci di nuovo il segreto di accesso"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "L'indirizzo tornerà a ricevere e-mail. Indica il motivo, così la persona successiva potrà vederlo."
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -18524,6 +18529,10 @@ msgstr "Transazionale"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Email transazionali"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Vuoto significa l'indirizzo di risposta del template. Le email transazionali e i flussi che si fermano quando qualcuno risponde usano sempre quello del template."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"
@@ -23424,3 +23433,27 @@ msgstr "Non contano per nessuno: tanti di fila di solito significano che Microso
 #: src/components/integrations/MicrosoftMailServer.tsx:404
 msgid "When Microsoft stops answering"
 msgstr "Quando Microsoft smette di rispondere"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "Blocco rimosso."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, one {Di nuovo in # lista.} other {Di nuovo in # liste.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+msgstr "{left, plural, one {# lista resta su respinto: nulla indica che fosse aperta prima, oppure la persona si è disiscritta da allora.} other {# liste restano su respinto: nulla indica che fossero aperte prima, oppure la persona si è disiscritta da allora.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "L'indirizzo riceverà di nuovo e-mail, sulle liste chiuse a causa del respingimento. Una disiscrizione o un reclamo resta. Scrivi il motivo, così la prossima persona può vederlo."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Bloccato a mano: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Qualcuno ha bloccato questo indirizzo di proposito. Rimuovi il blocco solo se era un errore."

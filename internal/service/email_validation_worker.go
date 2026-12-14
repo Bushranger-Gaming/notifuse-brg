@@ -114,8 +114,6 @@ type EmailValidationWorker struct {
 	// askingSince is, per workspace, server and provider, since when that server could ask that provider (R12): kept in the process, a restart
 	// begins every count anew, which holds nobody back.
 	askingSince map[string]time.Time
-	// failingSince is, per workspace and server, when this process first saw a server that has only failures and no success on record.
-	failingSince map[string]time.Time
 	// latest is, per workspace, the workspace as the list of workspaces last saw it (the loops of the servers read their settings from it).
 	latest map[string]*domain.Workspace
 }
@@ -206,7 +204,6 @@ func NewEmailValidationWorker(service *EmailValidationService, checker rulesChec
 		routed:       map[string]routedAs{},
 		flights:      map[string]*sync.Mutex{},
 		askingSince:  map[string]time.Time{},
-		failingSince: map[string]time.Time{},
 		latest:       map[string]*domain.Workspace{},
 	}
 }
@@ -1218,7 +1215,7 @@ func (w *EmailValidationWorker) probeLaneOnlyClaimed(ctx context.Context, worksp
 			return false, err
 		}
 	}
-	found, err := w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+	found, err := w.asked(vc).ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		d, err := w.probeRow(ctx, workspaceID, vc, lane, row)
 		if d.State != "" {
 			// The decision comes from a check of this server: it is the server that gave the row's last answer, and the check was an
@@ -1249,6 +1246,13 @@ func (w *EmailValidationWorker) logStopIfItHappened(ctx context.Context, workspa
 		return
 	}
 	w.logMailRefusals(workspaceID, vc.settings.MailRefusalsInARowOf(), gate.Mail.RestHours, *gate.Mail.RestUntil, gate.Mail.RejectedBefore, gate.Mail.RefusalPeople)
+}
+
+// asked is the repository for what a check asked through this pass's address learns (WithAskedHost): the address is the one of the settings the check
+// is made with, so an answer that comes in after another process has seen the server's new address and forgotten what the old one taught the row
+// (ForgetAddress) counts for nothing there. With an unchanged address nothing differs.
+func (w *EmailValidationWorker) asked(vc *validationContext) domain.EmailValidationRepository {
+	return w.repo.WithAskedHost(domain.EmailValidationEndpointKey(vc.settings.EndpointURL))
 }
 
 // probeIPListed reports whether zen.spamhaus.org lists the probe's IP, and keeps what it saw in
@@ -1338,6 +1342,11 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	res, probeErr := client.Check(ctx, row.Email, methods)
 	var statusErr *reacher.StatusError
 	if errors.As(probeErr, &statusErr) && statusErr.RateLimited() {
+		// What a 429 holds. The checker's gate (email-validator/gate/default.conf in brg-crm) is ONE bucket and one question at a time for the whole
+		// port-25 lane of one checker: every provider and Microsoft's mail server together; nothing in it is per provider. So a 429 of a checker's gate
+		// rightly holds that server's whole port-25 slot, for Retry-After as it named it, and only that server's: the other servers are other gates, and
+		// the browser lane has a bucket of its own. (Since the slot paces its starts as the gate counts them, AcquireProbeSlot, this is a fault of the
+		// gate, not a thing the pace causes.)
 		wait := emailValidationRateLimitWait
 		if statusErr.RetryAfter > 0 {
 			wait = statusErr.RetryAfter
@@ -1426,6 +1435,13 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			return d, err
 		}
 		acceptsAll = readAsAcceptsAll
+	} else if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe {
+		// C9: a plain "safe" at outlook.com and the other Microsoft names proves nothing (9 of 27 invented outlook.com addresses were taken for a moment on
+		// 13 December, on both checkers; a real mailbox there answers with the special answer, which is not "safe" and takes the path of mailErrorText
+		// above). It is read as "this mail server accepts every address": passed as risky, reason accepts_all, it confirms nobody who waits (no
+		// mailConfirm below), does not start the count of refusals over, and is no limit of the 50 a day (that is for the reading at hotmail.com). The
+		// three hotmail names, the special answer and the browser lane are as they were. It holds with one server as with several.
+		acceptsAll = true
 	}
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
@@ -1435,7 +1451,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// A good answer of the mail-server lane shows that Microsoft's server still answers us: the "invalid"
 		// answers that wait for one are confirmed. Only "safe" does (see mailGoodAnswer): a "risky" confirms nobody and
 		// does not start the count of refusals over, and it is no refusal either.
-		w.mailConfirm(ctx, workspaceID, now)
+		w.mailConfirm(ctx, workspaceID, vc, now)
 	}
 
 	at := w.now()
@@ -1603,17 +1619,33 @@ func (w *EmailValidationWorker) noAnswerDecision(settings *domain.EmailValidatio
 // time - no_answer (the default) goes on to the group's unknown policy, not_checked adds the
 // address as not checked.
 func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string, unknownPage bool) (domain.EmailValidationDecision, error) {
-	proof := w.control(ctx, workspaceID, vc)
-	if vc.settings.ServerCount() > 1 {
+	var proof controlAnswer
+	several := vc.settings.ServerCount() > 1
+	if several {
 		// R13: a server that is down never uses up a person's try. With several servers the control inbox is asked now, through the server that failed:
-		// an answer from minutes ago proves nothing about a server that may have gone down since (alone, the control inbox's fresh minutes stand, as
-		// they always did).
-		proof = w.askCanary(ctx, workspaceID, vc)
+		// an answer from minutes ago proves nothing about a server that may have gone down since. ONE question: askCanary alone (control() asks it
+		// itself when its answer is stale, and a second question right after it finds no slot and leaves the control owed). When the timeout of this
+		// person at THIS server was marked as owed a proof and the control inbox has answered safe since (C3), that is the proof: the next timeout is the
+		// person's try. Without it a server whose control can never get a slot right after a check (one a minute) would ask for a fresh control after
+		// every timeout for ever, and the person would never end.
+		if proven, err := w.owedProofHolds(ctx, workspaceID, vc, row); err != nil {
+			return domain.EmailValidationDecision{}, err
+		} else if proven {
+			proof = controlSafe
+		} else {
+			proof = w.askCanary(ctx, workspaceID, vc)
+		}
+	} else {
+		// Alone, the control inbox's fresh minutes stand, as they always did.
+		proof = w.control(ctx, workspaceID, vc)
 	}
 	switch proof {
 	case controlNotAsked:
 		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
 			return domain.EmailValidationDecision{}, err
+		}
+		if several {
+			return w.owedProof(), nil
 		}
 		return domain.EmailValidationDecision{LastError: what + "; the control inbox could not be asked just now"}, nil
 	case controlNotSafe:
@@ -1658,6 +1690,37 @@ func afterLaneRest(d domain.EmailValidationDecision, stop domain.EmailValidation
 // control inbox could not be asked for just now: the proof is owed, the row keeps its place.
 const emailValidationFaultOwed = "the checker failed on this address; the control inbox could not be asked just now"
 
+// faultOwedMarker is that last error as server `server` writes it: it names the server (for server 1 it is the text it always was). The marker says
+// whose proof is owed, and only the server it names may read it as its own proof (C2): a control inbox of another server that is "good, none owed"
+// proves nothing about this one's failure.
+func faultOwedMarker(server int) string {
+	if server <= domain.EmailValidationFirstServerID {
+		return emailValidationFaultOwed
+	}
+	return fmt.Sprintf("%s (server %d)", emailValidationFaultOwed, server)
+}
+
+// owedProof is the decision that leaves a row as it is with the proof of this server's failure owed: its marker names the server, and the server
+// and the moment are on the row (a person owed a proof is left to that server for a while).
+func (w *EmailValidationWorker) owedProof() domain.EmailValidationDecision {
+	return domain.EmailValidationDecision{LastError: faultOwedMarker(w.serverID()), OwedServer: w.serverID(), OwedAt: w.now()}
+}
+
+// owedProofHolds says the failure marked on this row was this server's and its proof has been given since: the control inbox of this server answered
+// safe after the marked failure and none is owed. The control inbox's state is the server's own, and the owed flag is set with the marker and
+// cleared only by an answer of the control inbox (RecordCanary), so "good and none owed" is an answer given AFTER the marked failure, never some
+// minutes before it. A marker of another server is nothing of this one's.
+func (w *EmailValidationWorker) owedProofHolds(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (bool, error) {
+	if row.LastError != faultOwedMarker(w.serverID()) {
+		return false, nil
+	}
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
+	if err != nil {
+		return false, err
+	}
+	return !gate.CanaryWanted && gate.CanaryOK != nil && *gate.CanaryOK, nil
+}
+
 // serverFault is what a 5xx of the checker (other than 524 and 504) comes to. It proves nothing
 // yet: one address can make the checker fail every time while every other address is answered.
 // The control inbox is asked afresh (an answer from before the fault proves nothing now), in its
@@ -1669,13 +1732,9 @@ const emailValidationFaultOwed = "the checker failed on this address; the contro
 //     control inbox was answered after its first failure, and the pace gives no slot right after
 //     a check, so asking it every time the row fails would never come to an end.
 func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, text string) (domain.EmailValidationDecision, error) {
-	proven := false
-	if row.LastError == emailValidationFaultOwed {
-		gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
-		if err != nil {
-			return domain.EmailValidationDecision{}, err
-		}
-		proven = !gate.CanaryWanted && gate.CanaryOK != nil && *gate.CanaryOK
+	proven, err := w.owedProofHolds(ctx, workspaceID, vc, row)
+	if err != nil {
+		return domain.EmailValidationDecision{}, err
 	}
 	if !proven {
 		switch w.askCanary(ctx, workspaceID, vc) {
@@ -1683,7 +1742,7 @@ func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID str
 			if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
 				return domain.EmailValidationDecision{}, err
 			}
-			return domain.EmailValidationDecision{LastError: emailValidationFaultOwed}, nil
+			return w.owedProof(), nil
 		case controlNotSafe:
 			if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), text); recordErr != nil {
 				w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
@@ -1910,7 +1969,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 		return controlNotSafe
 	}
 	ok := res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
-	if recordErr := w.repo.RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
+	if recordErr := w.asked(vc).RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the control inbox's answer")
 	}
 	if ok {

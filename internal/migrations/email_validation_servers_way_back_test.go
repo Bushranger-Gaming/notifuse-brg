@@ -99,7 +99,10 @@ func wayBackRows(t *testing.T, db *sql.DB) (string, map[string]int64) {
 		ids[r.key] = id
 		require.NoError(t, err, r.key)
 	}
-	_, err := db.Exec(`INSERT INTO email_validation_state (id) VALUES (2)`)
+	// The day's count: row 1 made 7 today and server 2 made 5.
+	_, err := db.Exec(`INSERT INTO email_validation_state (id, day, probes_today) VALUES (2, CURRENT_DATE, 5)`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_validation_state SET day = CURRENT_DATE, probes_today = 7 WHERE id = 1`)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO email_validation_pace_starts (started_at, lane, provider_group, server) VALUES ($1, 'ms_mail', 'microsoft', 1), ($1, 'port25', 'gmail', 2), ($1, 'port25', 'gmail', 2)`, at(0))
 	require.NoError(t, err)
@@ -243,6 +246,14 @@ func TestWayBack_GiveBackThenCheck(t *testing.T) {
 	assert.Equal(t, 1, starts)
 	assert.Equal(t, 1, checks)
 
+	// The daily cap does not open again by going back on the same day (C6): server 1's count of the day is now the probes of all servers.
+	var day1, day2 int
+	require.NoError(t, db.QueryRow(`SELECT probes_today FROM email_validation_state WHERE id = 1`).Scan(&day1))
+	require.NoError(t, db.QueryRow(`SELECT probes_today FROM email_validation_state WHERE id = 2`).Scan(&day2))
+	assert.Equal(t, 12, day1, "the 7 server 1 made and the 5 server 2 made")
+	assert.Zero(t, day2, "and the other server's count is not counted a second time")
+	assert.Contains(t, out, "probes of today of other servers added to server 1's count")
+
 	// After GIVE BACK the CHECK passes; twice is the same as once.
 	ok, out = runWayBack(t, dsn, false)
 	require.True(t, ok, out)
@@ -257,6 +268,8 @@ func TestWayBack_GiveBackThenCheck(t *testing.T) {
 	ok, out = runWayBack(t, dsn, true)
 	require.True(t, ok, out)
 	assert.Equal(t, afterOnce, snapshot(), "running it twice is the same as once")
+	require.NoError(t, db.QueryRow(`SELECT probes_today FROM email_validation_state WHERE id = 1`).Scan(&day1))
+	assert.Equal(t, 12, day1, "and the day's count is not added twice")
 
 	// The version before's confirmation, against the result: nobody who waited on server 2 is
 	// confirmed by a server 1 answer; server 1's own refusal is, as it always was.
@@ -309,4 +322,25 @@ func TestWayBack_CheckPassesOnOneServer(t *testing.T) {
 	ok, out := runWayBack(t, dsn, false)
 	require.True(t, ok, out)
 	assert.Contains(t, out, "safe to go back")
+}
+
+// The day's count of the other servers is added to server 1's only when it is of the same day; server 1's own count of an older day is not carried
+// over (the version before starts a day at 0, as it always did). Twice is the same as once.
+func TestWayBack_TheDaysCountIsThatOfTheLatestDay(t *testing.T) {
+	db, dsn := wayBackDatabase(t)
+	_, err := db.Exec(`UPDATE email_validation_state SET day = CURRENT_DATE - 1, probes_today = 90 WHERE id = 1`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO email_validation_state (id, day, probes_today) VALUES (2, CURRENT_DATE, 5), (3, CURRENT_DATE, 6), (4, CURRENT_DATE - 2, 70)`)
+	require.NoError(t, err)
+	ok, out := runWayBack(t, dsn, true)
+	require.True(t, ok, out)
+	var day string
+	var n int
+	require.NoError(t, db.QueryRow(`SELECT to_char(day, 'YYYY-MM-DD'), probes_today FROM email_validation_state WHERE id = 1`).Scan(&day, &n))
+	assert.Equal(t, 11, n, "server 1's 90 are of yesterday: today's count is the 5 and the 6 of the others")
+	assert.Equal(t, time.Now().UTC().Format("2006-01-02"), day, "the day is today's")
+	ok, out = runWayBack(t, dsn, true)
+	require.True(t, ok, out)
+	require.NoError(t, db.QueryRow(`SELECT probes_today FROM email_validation_state WHERE id = 1`).Scan(&n))
+	assert.Equal(t, 11, n, "twice is the same as once")
 }

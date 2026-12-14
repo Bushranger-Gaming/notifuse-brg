@@ -31,7 +31,7 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, COALESCE(blocked_reason, '') <> '', ip_listed_at, last_success_at, last_error_at, last_started_at, mail_stopped, web_stopped,
+		SELECT id, COALESCE(blocked_reason, '') <> '', ip_listed_at, failing_since, last_success_at, last_error_at, last_started_at, mail_stopped, web_stopped,
 			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, '')
 		FROM email_validation_state ORDER BY id`)
 	if err != nil {
@@ -41,12 +41,13 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	var out []domain.EmailValidationServerFact
 	for rows.Next() {
 		var f domain.EmailValidationServerFact
-		var listed, success, failed, started sql.NullTime
-		if err := rows.Scan(&f.Server, &f.Blocked, &listed, &success, &failed, &started, &f.MailStopped, &f.WebStopped,
+		var listed, failingSince, success, failed, started sql.NullTime
+		if err := rows.Scan(&f.Server, &f.Blocked, &listed, &failingSince, &success, &failed, &started, &f.MailStopped, &f.WebStopped,
 			&f.Day, &f.ProbesToday, &f.LastError); err != nil {
 			return nil, err
 		}
-		f.IPListedAt, f.LastSuccessAt, f.LastErrorAt, f.LastStartedAt = nullTimePtr(listed), nullTimePtr(success), nullTimePtr(failed), nullTimePtr(started)
+		f.IPListedAt, f.FailingSince = nullTimePtr(listed), nullTimePtr(failingSince)
+		f.LastSuccessAt, f.LastErrorAt, f.LastStartedAt = nullTimePtr(success), nullTimePtr(failed), nullTimePtr(started)
 		out = append(out, f)
 	}
 	return out, rows.Err()
@@ -268,7 +269,7 @@ func (r *emailValidationRepository) ForgetAddress(ctx context.Context, workspace
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET asked_host = $1,
-			canary_at = NULL, canary_ok = NULL, canary_wanted = FALSE, no_answer_streak = 0, ip_listed_at = NULL, blocked_reason = NULL, blocked_at = NULL,
+			canary_at = NULL, canary_ok = NULL, canary_wanted = FALSE, no_answer_streak = 0, ip_listed_at = NULL, failing_since = NULL, blocked_reason = NULL, blocked_at = NULL,
 			mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE,
 			mail_control_at = NULL, mail_control_state = '', mail_control_since = NULL, mail_control_wanted = FALSE,
 			mail_hotmail_control_at = NULL, mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE,

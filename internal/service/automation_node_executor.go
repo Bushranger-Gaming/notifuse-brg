@@ -650,6 +650,11 @@ type EmailNodeExecutor struct {
 	// was. Injected via SetSenderDomainRepo, the same way the queue worker's is.
 	senderDomainRepo domain.SenderDomainRepository
 
+	// sendDecisionShadow is optional; when set, and the workspace's comparison of the send decision is on, the pool pick
+	// tells it which senders it found free and which not (poolShadow). It changes nothing the pick does. Injected via
+	// SetSendDecisionShadow.
+	sendDecisionShadow domain.SendDecisionPoolShadow
+
 	// sendCounts keeps, for sendCountsTTL, how many sends each sender domain made in the day, by
 	// workspace and domain: the pick asks a count, never the day's rows, and a pool of senders
 	// asked once a contact would otherwise count the same day for every contact of a big
@@ -728,6 +733,12 @@ func (e *EmailNodeExecutor) SetSenderDomainRepo(repo domain.SenderDomainReposito
 	e.senderDomainRepo = repo
 }
 
+// SetSendDecisionShadow gives the pool pick the comparison of the send decision to tell its answers to. With none, or while the
+// workspace's rule is off, nothing is called beyond its Enabled.
+func (e *EmailNodeExecutor) SetSendDecisionShadow(shadow domain.SendDecisionPoolShadow) {
+	e.sendDecisionShadow = shadow
+}
+
 // senderPoolPickKey is the key, in the context of a contact's journey, under which the sender a
 // sequential pool took a turn for is kept until the step has queued its email.
 func senderPoolPickKey(nodeID string) string {
@@ -796,7 +807,8 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	// answer does not know is eligible: its domain has no record, or its answer could not
 	// be read, which the helper says its own way. The pick's usability below asks it
 	// after the route.
-	eligibility := e.poolSenderEligibility(ctx, params, emailProvider, integrationID, router, limited)
+	eligibility, reads := e.poolSenderEligibility(ctx, params, emailProvider, integrationID, router, limited)
+	e.poolShadow(params.WorkspaceID, emailProvider, integrationID, router, limited, eligibility, reads)
 	// The senders of a switched-off integration are left out of the pick as a held
 	// domain's are, and for the same reading of the route: the integration the route
 	// names says itself whether it may send now.
@@ -973,11 +985,12 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 // safety check that must fail closed, and the worker asks the state again before the provider
 // is called. The failure is said once for the automation and step, and the pick carries on
 // holding no sender back.
-func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool) map[string]domain.SenderEligibility {
+func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool) (map[string]domain.SenderEligibility, poolReads) {
 	answer := map[string]domain.SenderEligibility{}
 	if e.senderDomainRepo == nil {
-		return answer
+		return answer, poolReads{}
 	}
+	reads := poolReads{asked: true, records: true, counts: true}
 
 	// The domain each sender of the pool sends from, by its route — the same reading the
 	// worker counts a row's send under (domain.SenderDomainOfEmail of the sender's address).
@@ -994,7 +1007,7 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 		}
 	}
 	if len(domains) == 0 {
-		return answer
+		return answer, reads
 	}
 
 	records, err := e.senderDomainRepo.List(ctx, params.WorkspaceID)
@@ -1005,7 +1018,8 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 			"node_id":       params.Node.ID,
 			"error":         err.Error(),
 		}).Warn("Failed to read the sender domains of the pool; this pick holds no sender back")
-		return answer
+		reads.records = false
+		return answer, reads
 	}
 	byDomain := make(map[string]*domain.SenderDomain, len(domains))
 	for i := range records {
@@ -1035,6 +1049,7 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 			"error":         err.Error(),
 		}).Warn("Failed to read the day's sends of the pool's domains; this pick holds no capped sender back")
 		sends = nil
+		reads.counts = false
 	}
 
 	// The send's context, which today says only which campaign asked. The planned scope
@@ -1050,7 +1065,7 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 			answer[senderID] = domain.CheckSenderEligibility(record, sends[name], ctxt)
 		}
 	}
-	return answer
+	return answer, reads
 }
 
 // poolForRecipientGroup narrows a sender pool to the entries that may serve a recipient's

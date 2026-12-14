@@ -103,7 +103,8 @@ func TestServers_TheStatusOfAServerThatCanNotAsk(t *testing.T) {
 
 	// Only failures for an hour.
 	b3 := newMailBed(t, 2)
-	b3.exec(`UPDATE email_validation_state SET last_error = 'the checker refused the token', last_error_at = $1 WHERE id = 2`, b3.clock.Now().Add(-2*time.Hour))
+	// (recorded the way the worker records it: the first failure after the last success is what the hour is counted from)
+	require.NoError(t, b3.repo.ForServer(2).RecordProbeResult(b3.ctx, evWS, b3.clock.Now().Add(-2*time.Hour), "the checker refused the token"))
 	status, err = b3.svc.Status(b3.ctx, evWS)
 	require.NoError(t, err)
 	assert.False(t, status.Servers[1].CanAsk)

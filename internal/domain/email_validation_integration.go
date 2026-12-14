@@ -255,7 +255,20 @@ func keyNamed(keys map[string]json.RawMessage, key string) bool {
 type settingsJSONPresence struct {
 	decoded bool
 	enabled bool
+	// dailyCap says the JSON named daily_cap with a value other than null: a save that leaves it out keeps the stored cap (0 is a real cap, "none",
+	// so only the key tells a cap that was sent from one that was not), as the switches do it.
+	dailyCap bool
+	// probeIP says the JSON named probe_ip with a value other than null, "" included: an empty one named is not the same as one left out.
+	probeIP bool
 }
+
+// DailyCapSpecified reports whether the JSON that built the settings named daily_cap with a value other than null (a struct built in Go names it).
+func (s *EmailValidationSettings) DailyCapSpecified() bool {
+	return s == nil || !s.fromJSON.keepsDailyCap()
+}
+
+// keepsDailyCap says the JSON left daily_cap out (or sent null): a save keeps the stored cap. A struct built in Go names everything.
+func (p settingsJSONPresence) keepsDailyCap() bool { return p.decoded && !p.dailyCap }
 
 // keepsEnabled says the JSON left "enabled" out (or sent null): a save keeps the stored switch.
 func (p settingsJSONPresence) keepsEnabled() bool { return p.decoded && !p.enabled }
@@ -281,7 +294,7 @@ func (s *EmailValidationSettings) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = EmailValidationSettings(in)
-	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled")}
+	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled"), dailyCap: keyNamed(keys, "daily_cap"), probeIP: keyNamed(keys, "probe_ip")}
 	return nil
 }
 
@@ -985,6 +998,10 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	if s.fromJSON.keepsEnabled() {
 		s.Enabled = stored.Enabled
 	}
+	if s.fromJSON.keepsDailyCap() {
+		// Left out keeps the stored cap, 0 sent is "none" (a create, which has nothing stored, never gets here: left out is none).
+		s.DailyCap = stored.DailyCap
+	}
 	if s.PacePerMinute == 0 {
 		s.PacePerMinute = stored.PacePerMinute
 	}
@@ -1353,6 +1370,11 @@ func (s *EmailValidationSettings) validateShape() error {
 	if s.MailLanePerMinute != 0 && (s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute) {
 		return fmt.Errorf("mail_lane_per_minute must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailLanePerMinute, EmailValidationMaxMailLanePerMinute, EmailValidationDefaultMailLanePerMinute)
+	}
+	// With more than one server every server's number is its own and at most 4 (judged on the merged list: a save that adds the second server
+	// leaves server 1's number as stored unless it names one).
+	if err := s.validateNumbersPerServer(); err != nil {
+		return err
 	}
 	if s.DailyCap < 0 || s.DailyCap > EmailValidationMaxDailyCap {
 		return fmt.Errorf("daily cap must be between 0 and %d", EmailValidationMaxDailyCap)

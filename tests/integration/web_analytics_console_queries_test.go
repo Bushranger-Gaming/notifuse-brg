@@ -62,6 +62,11 @@ func TestWebAnalyticsConsoleQueryShapes(t *testing.T) {
 	// ingest path always stamps sessions with the current time, which cannot
 	// express a period boundary.
 	now := time.Now().UTC()
+	// The seeds sit one, two and three hours before now, and the checks below count them on the day of now. In
+	// the first hours of a UTC day they would fall on the day before, so the test looks from the end of that day.
+	if now.Hour() < 4 {
+		now = now.Truncate(24 * time.Hour).Add(-time.Second)
+	}
 	for _, month := range []time.Time{now, now.AddDate(0, 0, -7), now.AddDate(0, -1, 0)} {
 		for _, table := range schema.WebAnalyticsTableNames {
 			_, err := wsDB.Exec(schema.WebAnalyticsPartitionDDL(table, month))

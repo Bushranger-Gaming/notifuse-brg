@@ -1501,6 +1501,10 @@ type WorkspaceRepository interface {
 	// settings, under the lock of the workspace row. It answers the switch as it now stands: one that
 	// already stood that way stays as it was, with its first time, person and reason, and changed is false.
 	SetMarketingPause(ctx context.Context, workspaceID string, pause MarketingPause) (stands MarketingPause, changed bool, err error)
+
+	// SetDecisionShadow writes the sending rule decision_shadow ("on" or "off"), and nothing else of the settings, under the lock of
+	// the workspace row. It answers the word that stood before.
+	SetDecisionShadow(ctx context.Context, workspaceID, word string, at time.Time) (before string, err error)
 	Delete(ctx context.Context, id string) error
 
 	// User workspace management
@@ -1799,6 +1803,7 @@ func (r *CreateIntegrationRequest) Validate(passphrase string) error {
 		if r.EmailValidationSettings == nil {
 			return fmt.Errorf("email validation settings are required for email validation integration")
 		}
+		r.EmailValidationSettings.IgnoreStoredShape() // the stored shape of the server list is the server's, never a request's
 		if err := r.EmailValidationSettings.Validate(passphrase); err != nil {
 			return fmt.Errorf("invalid email validation settings: %w", err)
 		}
@@ -1911,6 +1916,9 @@ func (r *UpdateIntegrationRequest) Validate(passphrase string) error {
 			return fmt.Errorf("invalid firecrawl settings: %w", err)
 		}
 	} else if r.EmailValidationSettings != nil {
+		// What the request sends of the stored shape of the server list (other_servers, last_server_id, server_name, server_off) is ignored: the
+		// list is changed through `servers` and `remove_servers` only.
+		r.EmailValidationSettings.IgnoreStoredShape()
 		// A settings block that carries no secret (the console leaves it blank to keep the stored
 		// one) is checked as a whole after the service has put the stored secret back.
 		if err := r.EmailValidationSettings.ValidateForUpdate(); err != nil {

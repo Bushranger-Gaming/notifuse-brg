@@ -32,7 +32,9 @@ func (h *EmailSuppressionHandler) RegisterRoutes(mux *http.ServeMux) {
 }
 
 // handleLift deletes the address's suppression and answers with the audit row it wrote. An
-// address with no suppression is a 404, so a script that lifts twice can tell.
+// address with no suppression is a 404, so a script that lifts twice can tell. A block set by hand
+// is a 409 unless the request names its source (the field source), and so is a source that is not the
+// block's own.
 func (h *EmailSuppressionHandler) handleLift(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -52,10 +54,21 @@ func (h *EmailSuppressionHandler) handleLift(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	lift, err := h.service.Lift(r.Context(), workspaceID, email, reason)
+	lift, err := h.service.Lift(r.Context(), workspaceID, email, reason, req.Source)
 	if err != nil {
 		if errors.Is(err, domain.ErrEmailSuppressionNotFound) {
 			WriteJSONError(w, "This address has no suppression", http.StatusNotFound)
+			return
+		}
+		// A block set by hand, or a source that is not the block's: nothing was changed. The answer
+		// carries the stored source so a caller can show it and name it.
+		var wrongSource *domain.EmailSuppressionSourceError
+		if errors.As(err, &wrongSource) {
+			writeJSON(w, http.StatusConflict, map[string]interface{}{
+				"error":   wrongSource.Error(),
+				"source":  wrongSource.Source,
+				"by_hand": wrongSource.ByHand,
+			})
 			return
 		}
 		if writeServiceError(w, err, "You do not have access to this workspace") {

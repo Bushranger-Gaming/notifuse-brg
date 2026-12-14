@@ -455,7 +455,7 @@ func TestMailjetUnsubscribeWebhook(t *testing.T) {
 		assert.Equal(t, []string{"email.complained", "email.unsubscribed", "list.unsubscribed"}, queued(t, email))
 	})
 
-	t.Run("a contact whose address bounced since the email: the bounce is kept", func(t *testing.T) {
+	t.Run("a contact whose address bounced since the email: the opt-out is recorded on the bounced list", func(t *testing.T) {
 		email := recipient["bounced"]
 		messageID := edgeMessageIDs[email]
 		// A hard bounce on another email marks the address bounced
@@ -465,7 +465,8 @@ func TestMailjetUnsubscribeWebhook(t *testing.T) {
 
 		reportUnsub(t, messageID, email)
 
-		assert.Equal(t, &listRow{status: domain.ContactListStatusBounced}, rowOf(t, email, edgeList.ID))
+		assert.Equal(t, &listRow{status: domain.ContactListStatusUnsubscribed}, rowOf(t, email, edgeList.ID),
+			"the opt-out is kept, so lifting the block later cannot undo it")
 		assert.Equal(t, marks{unsubscribed: true}, marksOf(t, messageID))
 	})
 

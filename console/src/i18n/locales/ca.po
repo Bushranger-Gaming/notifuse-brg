@@ -1088,6 +1088,10 @@ msgstr "Introduïu l'últim dia"
 msgid "For example: running a one-off test with a clean list."
 msgstr "Per exemple: una prova puntual amb una llista neta."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Les respostes als fluxos i a les difusions arriben a aquesta adreça, també per als correus que ja estan en espera. Algú ha de llegir aquesta bústia."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "Des del dia"
@@ -8395,6 +8399,10 @@ msgstr "Introduïu URL del logotip o seleccioneu imatge"
 msgid "Enter number..."
 msgstr "Introduïu número..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "Introduïu una sola adreça de correu, com name@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Introduïu text de previsualització que apareix als clients de correu..."
@@ -14731,6 +14739,11 @@ msgstr "Repetir Y"
 msgid "Replied"
 msgstr "Ha respost"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "Les respostes van a"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "El reenviament de respostes està configurat. Les respostes entrants també requereixen que els registres MX del vostre domini apuntin a {mxTarget}."
@@ -17019,10 +17032,6 @@ msgstr "Suprimida: queixa"
 msgid "Suppressed: hard bounce"
 msgstr "Suprimida: rebot definitiu"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "Supressió aixecada"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Canvieu al mode de vista prèvia per veure com es veurà el vostre correu als destinataris. Això mostra la versió final renderitzada amb tots els estils aplicats."
@@ -17431,10 +17440,6 @@ msgstr "El/La"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "L'adreça ha canviat: torneu a introduir el secret d'accés"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "L'adreça tornarà a rebre correus. Indiqueu-ne el motiu perquè la persona següent el pugui veure."
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -18524,6 +18529,10 @@ msgstr "Transaccional"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Correus transaccionals"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Buit vol dir l'adreça de resposta de la plantilla. Els correus transaccionals i els fluxos que s'aturen quan algú respon sempre fan servir aquesta última."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"
@@ -23424,3 +23433,27 @@ msgstr "No compten per a ningú: tants de seguits solen voler dir que Microsoft 
 #: src/components/integrations/MicrosoftMailServer.tsx:404
 msgid "When Microsoft stops answering"
 msgstr "Quan Microsoft deixa de respondre"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "Bloqueig aixecat."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, one {De nou a # llista.} other {De nou a # llistes.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+msgstr "{left, plural, one {# llista continua com a rebotada: res no mostra que estigués oberta abans, o la persona s'ha donat de baixa des de llavors.} other {# llistes continuen com a rebotades: res no mostra que estiguessin obertes abans, o la persona s'ha donat de baixa des de llavors.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "L'adreça tornarà a rebre correus a les llistes que es van tancar perquè va rebotar. Una baixa o una queixa es manté. Digues per què, perquè la persona següent ho pugui veure."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Bloquejada a mà: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Algú ha bloquejat aquesta adreça a propòsit. Aixeca el bloqueig només si ha estat un error."

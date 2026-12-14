@@ -240,6 +240,18 @@ type evProbe struct {
 	allCut bool
 	// mailError is the error text of an address named mmerr*: what Microsoft's server said in its temporary error.
 	mailError func(local string) string
+	// gate, when set, is the checker's own gate in front of every request (nginx limit_req): it says whether the request of that lane (the
+	// X-Probe-Lane header, "" for port 25) is let through at that moment. A request it refuses is answered 429 with Retry-After: 30 and is not in asked;
+	// gated counts them, gatedAt says when.
+	gate    func(lane string, at time.Time) bool
+	gated   int
+	gatedAt []time.Time
+	// takes is how long a check takes (a real one takes 20 seconds and more): while it is set, every request moves the bed's clock on by it, after the
+	// question was noted and before the answer. The checker's own gate counts the starts as a bucket (two at once, then one at the rate), so a test
+	// whose control question follows its person's check in the same second needs the time that a real check takes between them. tick is how the
+	// clock is moved (the bed sets it).
+	takes time.Duration
+	tick  func(time.Duration)
 }
 
 // msAnswer is one of the real answers of Microsoft's mail server (13 Dec 2026, only the address masked),
@@ -335,6 +347,22 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			YahooVerifMethod      string `json:"yahoo_verif_method"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if p.gate != nil {
+			p.mu.Lock()
+			at := p.clock()
+			let := p.gate(r.Header.Get("X-Probe-Lane"), at)
+			if !let {
+				p.gated++
+				p.gatedAt = append(p.gatedAt, at)
+			}
+			p.mu.Unlock()
+			if !let {
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":"rate limited"}`))
+				return
+			}
+		}
 		live := atomic.AddInt32(&p.live, 1)
 		defer atomic.AddInt32(&p.live, -1)
 		for {
@@ -349,6 +377,9 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		p.headers = r.Header.Clone()
 		allFault, allCut := p.allFault, p.allCut
 		p.mu.Unlock()
+		if p.takes > 0 && p.tick != nil {
+			p.tick(p.takes)
+		}
 		if allCut {
 			w.WriteHeader(524)
 			return
@@ -641,6 +672,11 @@ func newEvBedBare(t *testing.T, tz string, settings domain.EmailValidationSettin
 
 	clock := &evClock{t: time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)}
 	probe := newEvProbe(t, clock.Now)
+	probe.tick = clock.Advance
+	// A real check takes longer than a second. The checker's gate counts the starts as a bucket (two at once, then one at the rate), so a control
+	// question that follows its person's check in the same instant would be refused by our own slot: the fake takes a second a check, as the real one
+	// takes 20 and more.
+	probe.takes = time.Second
 	if settings.EndpointURL == "" {
 		settings.EndpointURL = probe.server.URL
 	}

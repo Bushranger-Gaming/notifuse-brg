@@ -37,6 +37,7 @@ func sharesBed(t *testing.T) *evBed {
 	settings.Groups[domain.EmailValidationGroupGmail] = &domain.EmailValidationGroupSettings{PacePerMinute: 2}
 	settings.MailLanePerMinute = 4
 	b := newEvBed(t, "UTC", settings)
+	b.probe.takes = 0 // these tests count the starts in the minutes of the clock: a check takes none of it here
 	return b
 }
 
@@ -199,6 +200,7 @@ func TestMailShares_TheOneWithMorePeoplePerStartGoesFirstWhenNobodyIsIdle(t *tes
 		settings.Groups[group] = &domain.EmailValidationGroupSettings{PacePerMinute: 4}
 	}
 	b := newEvBed(t, "UTC", settings)
+	b.probe.takes = 0 // the starts are counted in the minutes of the clock: a check takes none of it here
 	file := append(append(mailFile("safe", "gmail.com", 1, 30), mailFile("safe", "icloud.com", 1, 10)...), mailFile("mmsafe", "hotmail.com", 1, 10)...)
 	b.upload("three", file...)
 	b.passesOf(20, 0)

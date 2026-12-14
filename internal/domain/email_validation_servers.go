@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Notifuse/notifuse/pkg/crypto"
 )
@@ -28,8 +29,16 @@ import (
 const (
 	// EmailValidationFirstServerID is the server there always was; its fields are the settings' own.
 	EmailValidationFirstServerID = 1
-	// EmailValidationMaxServerChecksPerMinute is the most any server may be asked a minute (the port-25 slot's ceiling, per server).
-	EmailValidationMaxServerChecksPerMinute = EmailValidationMaxMailLanePerMinute
+	// EmailValidationMaxServerChecksPerMinute is the most any server may be asked a minute once the list has more than one server: what one
+	// checker server holds, 4, however high the limit of ONE server (EmailValidationMaxMailLanePerMinute, 16: a router with two checkers may
+	// stand behind server 1's address) goes. A constant of its own, so that a change of that limit never changes this one unnoticed.
+	EmailValidationMaxServerChecksPerMinute = EmailValidationChecksPerMinutePerChecker
+	// EmailValidationFirstServerProbeIPMessage is what a save that sends an empty probe_ip for server 1 is refused with while the list has more than
+	// one server: each server's block-list look needs its own address, and the one that is stored is not given up in silence.
+	EmailValidationFirstServerProbeIPMessage = "server 1: the probe IP can not be emptied while there is more than one server"
+	// EmailValidationPerServerLimitMessage is what a save that would leave the list with more than one server and one of them above that is
+	// refused with: whoever adds the second server lowers server 1's number in the same save.
+	EmailValidationPerServerLimitMessage = "With more than one server each may do at most 4 checks a minute"
 	// EmailValidationAtLeastOneServerMessage is what a save that would switch off or take out the last server on is refused with.
 	EmailValidationAtLeastOneServerMessage = "At least one server must stay on. To stop all checks, switch Enabled off instead."
 	// EmailValidationFirstServerStaysMessage is what a save that removes server 1 is refused with.
@@ -37,6 +46,38 @@ const (
 	// EmailValidationServerNameMax bounds a server's name (in characters).
 	EmailValidationServerNameMax = 80
 )
+
+const (
+	// EmailValidationStrandedAfter is how long a server's address may be on the block list, or it may have only failures, before the people who
+	// wait on an answer of it are given back to a server that can ask (R10).
+	EmailValidationStrandedAfter = time.Hour
+	// The words the status says why a server can not ask for these two reasons.
+	EmailValidationStrandedListedWhy  = "its address has been on the block list for more than an hour"
+	EmailValidationStrandedFailingWhy = "only failures for over an hour"
+)
+
+// StrandedWhy says, in words, why a server counts as one that can not ask (R10), "" when it is not: its address has been on the block list for
+// more than an hour, or it has had only failures for more than an hour. THE ONE place that rule is written: the worker, the status, the waiting
+// reasons of a job and the rule of a start by hand all read it, so they can not disagree. Both are read from the moment the state BEGAN
+// (IPListedAt: the first look that found the address listed; FailingSince: the first failure after the last success), never from the moment
+// of the latest look or failure, which a pass every few seconds keeps seconds old.
+func (f EmailValidationServerFact) StrandedWhy(now time.Time) string {
+	if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > EmailValidationStrandedAfter {
+		return EmailValidationStrandedListedWhy
+	}
+	// A success at or after the first failure ended the failing (the row clears the moment with it; this reads the two moments too, so a
+	// success that was written without clearing it still ends it).
+	failing := f.FailingSince != nil && (f.LastSuccessAt == nil || f.LastSuccessAt.Before(*f.FailingSince))
+	if failing && now.Sub(*f.FailingSince) > EmailValidationStrandedAfter {
+		return EmailValidationStrandedFailingWhy
+	}
+	return ""
+}
+
+// EmailValidationOwedHold is how long a person whose timeout is owed a proof by one server is left to that server, so that two servers can not
+// take the person by turns for ever (each leaving the control inbox owed): after it any server takes the person, and a server that is gone strands
+// nobody for longer.
+const EmailValidationOwedHold = 10 * time.Minute
 
 // EmailValidationServer is one checker server. The same type is what the API answers, what a save names and what is stored for every
 // server but the first (whose fields live in the settings).
@@ -319,8 +360,19 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 		}
 	}
 	s.ServerName, s.ServerOff = stored.ServerName, stored.ServerOff
+	// An empty probe_ip sent for server 1 (named, with nothing in it): while the list has one server it reads as today, "keeps the stored one"; with
+	// more than one it is refused in words below, never ignored without a word.
+	emptiedProbeIP := (first != nil && first.names("probe_ip") && strings.TrimSpace(first.ProbeIP) == "") ||
+		(s.fromJSON.decoded && s.fromJSON.probeIP && strings.TrimSpace(s.ProbeIP) == "")
 	if first != nil {
 		if err := s.foldFirstServer(*first, stored); err != nil {
+			return err
+		}
+	} else if len(requested) > 0 || len(removals) > 0 {
+		// A save that names servers but not the first one (only another entry, or only remove_servers) says nothing about server 1: its address and
+		// token id stay as stored, and so do its secret (KeepAccessSecretsFrom) and every other field of today (KeepUnnamedFrom), without the save
+		// having to send them. It is the entry that names nothing.
+		if err := s.foldFirstServer(EmailValidationServer{ID: EmailValidationFirstServerID}, stored); err != nil {
 			return err
 		}
 	}
@@ -391,14 +443,19 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 		}
 		merged = slices.Delete(merged, index(id), index(id)+1)
 	}
+	if emptiedProbeIP && strings.TrimSpace(s.ProbeIP) == "" && len(merged)+len(added) > 0 {
+		return fmt.Errorf("%s", EmailValidationFirstServerProbeIPMessage)
+	}
 	next := max(stored.highestServerID(), highestStateID)
 	s.LastServerID = next
 	for _, e := range added {
 		next++
 		e.ID = next
 		if e.ChecksPerMinute == 0 {
-			// The first server's number, as the save leaves it (a number the save does not name is the stored one, KeepUnnamedFrom).
-			e.ChecksPerMinute = s.firstChecksPerMinute(stored)
+			// The first server's number, as the save leaves it (a number the save does not name is the stored one, KeepUnnamedFrom), and never
+			// above what a server may do once there are two: the list is judged whole after it (validateNumbersPerServer), and that is where a
+			// first server above 4 is told to come down.
+			e.ChecksPerMinute = min(s.firstChecksPerMinute(stored), EmailValidationMaxServerChecksPerMinute)
 		}
 		e.decoded, e.named = false, nil
 		merged = append(merged, e)
@@ -466,6 +523,26 @@ func (s *EmailValidationSettings) foldFirstServer(e EmailValidationServer, store
 	return nil
 }
 
+// validateNumbersPerServer is the rule of the numbers a minute (round 3, point 4). With ONE server in the list every number means what it
+// meant before the list: server 1's may be 1 to 16 (a router with two checkers may stand behind its address), and nothing changes by the
+// release. With MORE THAN ONE every number is per server (a server's own checks_per_minute, a provider's pace, the Microsoft mail server's
+// checks a minute), because what is safe is a matter of one address: no server's checks_per_minute may be above 4 then, server 1's included. A
+// save that would leave such a list is refused, and so whoever adds the second server lowers server 1's 8 in the same save.
+func (s *EmailValidationSettings) validateNumbersPerServer() error {
+	if s.ServerCount() < 2 {
+		return nil
+	}
+	if s.MailLanePerMinuteOf() > EmailValidationMaxServerChecksPerMinute {
+		return fmt.Errorf("%s", EmailValidationPerServerLimitMessage)
+	}
+	for _, e := range s.OtherServers {
+		if e.ChecksPerMinute > EmailValidationMaxServerChecksPerMinute {
+			return fmt.Errorf("%s", EmailValidationPerServerLimitMessage)
+		}
+	}
+	return nil
+}
+
 // validateServerList judges the stored list as a whole: every entry by the rules for an entry, no id twice, no address twice (the first
 // server's included), and at least one server on.
 func (s *EmailValidationSettings) validateServerList() error {
@@ -523,8 +600,15 @@ func (s *EmailValidationSettings) validateRequestedServers() error {
 		if e.names("probe_ip") && strings.TrimSpace(e.ProbeIP) != "" && net.ParseIP(strings.TrimSpace(e.ProbeIP)).To4() == nil {
 			return fmt.Errorf("server %d: probe IP must be an IPv4 address", e.ID)
 		}
-		if e.ChecksPerMinute != 0 && (e.ChecksPerMinute < EmailValidationMinMailLanePerMinute || e.ChecksPerMinute > EmailValidationMaxServerChecksPerMinute) {
-			return fmt.Errorf("server %d: checks_per_minute must be between %d and %d", e.ID, EmailValidationMinMailLanePerMinute, EmailValidationMaxServerChecksPerMinute)
+		// Server 1's number is the settings' own (1 to 16 with one server, as before the list); the others' is 1 to 4 whatever else the save says.
+		// What the list holds once it is merged is judged whole afterwards (validateNumbersPerServer): a server 1 above 4 with more than one server
+		// is refused there, whether the save sends it in `servers` or in the field of today, and whatever else the save names.
+		limit := EmailValidationMaxServerChecksPerMinute
+		if e.ID == EmailValidationFirstServerID {
+			limit = EmailValidationMaxMailLanePerMinute
+		}
+		if e.ChecksPerMinute != 0 && (e.ChecksPerMinute < EmailValidationMinMailLanePerMinute || e.ChecksPerMinute > limit) {
+			return fmt.Errorf("server %d: checks_per_minute must be between %d and %d", e.ID, EmailValidationMinMailLanePerMinute, limit)
 		}
 	}
 	for _, id := range s.RemoveServers {
@@ -627,6 +711,7 @@ func (s *EmailValidationSettings) validateServerSecretPairs() error {
 func (s *EmailValidationSettings) RedactServers() map[string]string {
 	hints := map[string]string{}
 	if len(s.OtherServers) == 0 && len(s.Servers) > 0 {
+		s.IgnoreStoredShape()
 		return hints // already answered: the list is made once
 	}
 	for _, e := range s.AllServers() {
@@ -638,8 +723,20 @@ func (s *EmailValidationSettings) RedactServers() map[string]string {
 	for i := range all {
 		all[i].AccessClientSecret, all[i].EncryptedAccessClientSecret = "", ""
 	}
-	s.Servers, s.OtherServers, s.RemoveServers = all, nil, nil
+	s.Servers, s.RemoveServers = all, nil
+	s.IgnoreStoredShape()
 	return hints
+}
+
+// IgnoreStoredShape drops the four keys the settings are STORED with and no client ever sees or sends: other_servers, last_server_id, server_name and
+// server_off. What the API answers is `servers` (every entry, no secret), and what a save sends is `servers` and `remove_servers`; the stored list is
+// the server's to keep, so a save that sends these keys is ignored in them, and the list and its secrets can not be replaced that way. The API's
+// answer never carries them.
+func (s *EmailValidationSettings) IgnoreStoredShape() {
+	if s == nil {
+		return
+	}
+	s.OtherServers, s.LastServerID, s.ServerName, s.ServerOff = nil, 0, "", false
 }
 
 // NamesServers says a save names servers (entries or removals).

@@ -210,17 +210,18 @@ func TestMailServerWay_EachDomainGroupGoesItsOwnWay(t *testing.T) {
 	})
 	t.Run("every other Microsoft domain by mail server, hotmail.com by browser", func(t *testing.T) {
 		b := newEvBed(t, "UTC", evMailSettings(false, true, 2))
-		// The special answer is read only after the made-up control was asked and refused; here every person
-		// gets a plain safe answer, which needs no control.
-		res := b.upload("others", "msbrowser1@hotmail.com", "mmsafe1@outlook.com", "mmsafe2@live.com", "mmsafe3@hotmail.com.au", "mmsafe4@msn.com")
+		// The special answer is read only after the made-up control was asked and refused (once, at outlook.com, for all the others). A plain
+		// safe at these names is read as "accepts every address" (round 3, C9), so the four are the real mailboxes' special answer.
+		res := b.upload("others", "msbrowser1@hotmail.com", "mmspecial1@outlook.com", "mmspecial2@live.com", "mmspecial3@hotmail.com.au", "mmspecial4@msn.com")
 		b.untilFinished(res.JobID, 800)
 		assert.Equal(t, domain.EmailValidationLaneWeb, b.detail(res.JobID, "msbrowser1@hotmail.com").Lane)
-		for _, other := range []string{"mmsafe1@outlook.com", "mmsafe2@live.com", "mmsafe3@hotmail.com.au", "mmsafe4@msn.com"} {
+		for _, other := range []string{"mmspecial1@outlook.com", "mmspecial2@live.com", "mmspecial3@hotmail.com.au", "mmspecial4@msn.com"} {
 			d := b.detail(res.JobID, other)
 			assert.Equal(t, domain.EmailValidationLaneMicrosoftMail, d.Lane, other)
 			assert.Equal(t, domain.EmailValidationResultSafe, d.Result, other)
 		}
-		assert.Len(t, b.asked(byMailServer), 4)
+		// The four, and the first of them once more: its special answer waited for the made-up control (asked and refused), and was asked again.
+		assert.Equal(t, []string{"mmspecial1@outlook.com", "mmspecial1@outlook.com", "mmspecial2@live.com", "mmspecial3@hotmail.com.au", "mmspecial4@msn.com"}, emailsOf(b.asked(byMailServer)))
 		assert.Equal(t, []string{"msbrowser1@hotmail.com"}, emailsOf(b.asked(byBrowser)))
 	})
 }
@@ -309,7 +310,7 @@ func TestMailServerWay_APersonMovesLaneWhenTheSettingChangesAndKeepsTriesAndPlac
 	b.mailSettings().DailyCap = 1
 	_, err := b.db.Exec(`INSERT INTO email_validation_state (id, day, probes_today) VALUES (1, $1, 5) ON CONFLICT (id) DO UPDATE SET day = $1, probes_today = 5`, b.clock.Now().Format("2006-01-02"))
 	require.NoError(t, err)
-	emails := append(mailFile("mmsafe", "hotmail.com", 1, 5), "mmsafe1@outlook.com", "mmsafe2@live.com")
+	emails := append(mailFile("mmsafe", "hotmail.com", 1, 5), "mmspecial1@outlook.com", "mmspecial2@live.com") // round 3, C9: a plain safe at these is not a safe
 	res := b.upload("move", emails...)
 	b.run(4, time.Second, nil)
 	for _, email := range emails {
@@ -372,7 +373,7 @@ func TestMailServerWay_APersonMovesLaneWhenTheSettingChangesAndKeepsTriesAndPlac
 	asked := emailsOf(b.asked(byMailServer))
 	order := make([]string, 0, len(asked))
 	for _, e := range asked {
-		if e != "mmsafe2@hotmail.com" { // its second check comes behind the first checks
+		if e != "mmsafe2@hotmail.com" && !slices.Contains(order, e) { // its second check comes behind the first checks; a special answer is asked again after its control
 			order = append(order, e)
 		}
 	}

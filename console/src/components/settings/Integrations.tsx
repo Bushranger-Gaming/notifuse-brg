@@ -77,6 +77,12 @@ import { EmailValidationTable } from './EmailValidationTable'
 import { EmailIntegrationDrawerSections } from './EmailIntegrationDrawerSections'
 import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderNotes'
 import {
+  isValidReplyTo,
+  replyToAtOpening,
+  sendersToSave,
+  type ReplyToAtOpening
+} from './senderReplyTo'
+import {
   MAIL_SERVICES,
   mailServiceAtOpening,
   mailServiceChanged,
@@ -167,14 +173,21 @@ const PACE_FIELDS: FieldName[] = [
 // `mailServiceAtOpening`: what the integration had when its form was opened. Given, an SMTP provider
 // names the mail service and the tracking only as far as the person changed them; left out (a new
 // integration, or a test, which sends the whole provider and saves nothing) it names both.
+//
+// `replyToAtOpening`: the reply address each sender had when the form was opened ({} for a new
+// integration). Given, a sender names its reply address only as far as the person changed it; left
+// out (a test) the senders go as the form holds them. The table in the drawer shows the form, so
+// the leaving-out is done here and not where a sender is edited.
 const constructProviderFromForm = (
   formValues: EmailProviderFormValues,
   hadThrottle = false,
-  mailServiceAtOpening?: MailServiceAtOpening
+  mailServiceAtOpening?: MailServiceAtOpening,
+  replyToAtOpening?: ReplyToAtOpening
 ): EmailProvider => {
+  const formSenders = formValues.senders || []
   const provider: EmailProvider = {
     kind: formValues.kind,
-    senders: formValues.senders || [],
+    senders: replyToAtOpening ? sendersToSave(formSenders, replyToAtOpening) : formSenders,
     rate_limit_per_minute: formValues.rate_limit_per_minute || 25
   }
 
@@ -249,6 +262,15 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
   const mailServiceAtOpeningOfForm =
     editingIntegrationId && openedMailService?.integrationId === editingIntegrationId
       ? openedMailService.value
+      : undefined
+  // The same for the reply address of each sender, by the sender's id.
+  const [openedReplyTo, setOpenedReplyTo] = useState<{
+    integrationId: string
+    value: ReplyToAtOpening
+  } | null>(null)
+  const replyToAtOpeningOfForm =
+    editingIntegrationId && openedReplyTo?.integrationId === editingIntegrationId
+      ? openedReplyTo.value
       : undefined
   // True while a save of the form runs, or its question is open: the form takes no other Save then.
   const saveRunning = React.useRef(false)
@@ -421,6 +443,10 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       integrationId: integration.id,
       value: mailServiceAtOpening(integration.email_provider)
     })
+    setOpenedReplyTo({
+      integrationId: integration.id,
+      value: replyToAtOpening(integration.email_provider.senders)
+    })
     setSelectedProviderType(integration.email_provider.kind)
 
     // Set senders
@@ -463,8 +489,8 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
   // Edit an existing sender
   const editSender = (index: number) => {
     const sender = senders[index]
-    // Cleared first: a sender without a route or a purpose has no such key, and setFieldsValue
-    // would leave the ones of the sender edited before it in the fields.
+    // Cleared first: a sender without a route, a purpose or a reply address has no such key, and
+    // setFieldsValue would leave the ones of the sender edited before it in the fields.
     senderForm.resetFields()
     senderForm.setFieldsValue(sender)
     setEditingSenderIndex(index)
@@ -501,9 +527,14 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       const needsDefault =
         newSenders.length === 0 || !newSenders.some((sender) => sender.is_default)
 
-      // The route and purpose are trimmed and left out when empty, as the server stores them.
-      const { route, purpose, ...required } = values
-      const notes = senderNotesToSave({ route, purpose })
+      // The route and purpose are trimmed and left out when empty, as the server stores them. The
+      // reply address is kept the same way; whether a save sends it is decided when the provider
+      // is built, from what the sender had at opening.
+      const { route, purpose, reply_to, ...required } = values
+      const notes = {
+        ...senderNotesToSave({ route, purpose }),
+        ...((reply_to ?? '').trim() ? { reply_to: reply_to.trim() } : {})
+      }
 
       if (editingSenderIndex !== null) {
         // Update existing sender
@@ -526,6 +557,8 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       setSenders(newSenders)
       emailProviderForm.setFieldsValue({ senders: newSenders })
       setSenderFormVisible(false)
+    }).catch(() => {
+      // The form shows what is wrong under each field; the rejection says nothing more.
     })
   }
 
@@ -954,7 +987,9 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
           editingIntegrationId &&
             getIntegrationById(editingIntegrationId)?.email_provider?.throttle
         ),
-        mailServiceAtOpeningOfForm
+        mailServiceAtOpeningOfForm,
+        // A new integration has no opening: all its senders are new.
+        editingIntegrationId ? replyToAtOpeningOfForm : {}
       )
       const name = values.name || provider.kind
       const type: IntegrationType = 'email'
@@ -2400,11 +2435,15 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         key: 'email',
         render: (email: string, record: Sender) => {
           const { route, purpose } = senderNotesToSave(record)
+          const replyTo = (record.reply_to ?? '').trim()
           return (
             <>
               <div className="break-all">{email}</div>
               {route && <div className="text-xs text-gray-500">{t`Leaves through`}: {route}</div>}
               {purpose && <div className="text-xs text-gray-500">{t`Used for`}: {purpose}</div>}
+              {replyTo && (
+                <div className="text-xs text-gray-500 break-all">{t`Replies go to`}: {replyTo}</div>
+              )}
             </>
           )
         }
@@ -2928,6 +2967,31 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
             rules={[{ required: true, message: 'Name is required' }]}
           >
             <Input placeholder="Sender Name" disabled={!isOwner} />
+          </Form.Item>
+          <Form.Item
+            name="reply_to"
+            label={t`Replies go to`}
+            // Checked here so the server's refusal is never the first answer.
+            rules={[
+              {
+                validator: (_, value) =>
+                  isValidReplyTo(value)
+                    ? Promise.resolve()
+                    : Promise.reject(new Error(t`Enter one email address, like name@example.com`))
+              }
+            ]}
+            extra={
+              <>
+                <div>
+                  {t`Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox.`}
+                </div>
+                <div>
+                  {t`Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one.`}
+                </div>
+              </>
+            }
+          >
+            <Input placeholder="name@example.com" disabled={!isOwner} />
           </Form.Item>
           <Form.Item
             name="route"

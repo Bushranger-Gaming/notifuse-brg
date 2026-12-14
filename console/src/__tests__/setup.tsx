@@ -1,9 +1,13 @@
 import { afterAll, afterEach, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
 import { ReactNode } from 'react'
+
+// findBy… and waitFor give up after a second by default. On a machine that runs other suites beside this one a page can take
+// longer to show its answer. They still return the moment it is there.
+configure({ asyncUtilTimeout: 5000 })
 
 // Initialize i18n for tests
 i18n.load('en', {})

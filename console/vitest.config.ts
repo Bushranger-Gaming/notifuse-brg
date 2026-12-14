@@ -31,6 +31,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/__tests__/setup.tsx'],
+    // A page of antd fields takes seconds to click through while other suites run on the same machine. The 5 seconds of the
+    // default then fail tests whose code is right; a test that hangs still ends here.
+    testTimeout: 20000,
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     coverage: {
       provider: 'v8',

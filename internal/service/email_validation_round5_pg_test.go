@@ -130,6 +130,7 @@ func TestEmailValidation_TheWorkerAsksAgainAtTheIntegrationsPaceAndItsSuccessCle
 // its first try, and the feed reads newest activity first.
 func TestEmailValidation_TheLiveFeedHoldsRowsWaitingForTheirRetry(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.probe.takes = 0 // the row is stamped with the time of its try: the check takes none of the clock here
 	res := b.upload("retrying", "safe1@example.test", "unknown1@example.test", "safe2@example.test")
 	b.run(20, 20*time.Second, func() bool {
 		return b.rowState(res.JobID, "safe2@example.test").State == domain.EmailValidationRowPassed

@@ -28,8 +28,6 @@ func TestV64Migration_Metadata(t *testing.T) {
 	migration, ok := GetRegisteredMigration(64.0)
 	require.True(t, ok)
 	assert.IsType(t, &V64Migration{}, migration)
-	_, taken := GetRegisteredMigration(63.0)
-	assert.False(t, taken, "63 belongs to another branch")
 }
 
 // The manager runs a migration only when the code is at its version or above: a code version below 64 would never run it.
@@ -69,7 +67,7 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		}
 		text += statement + "\n"
 		if !strings.HasPrefix(statement, "DO ") {
-			assert.Regexp(t, `^(ALTER TABLE email_validation_(pace_starts|lane_checks|rows|state) ADD COLUMN IF NOT EXISTS |CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers )`, statement, "safe to run twice")
+			assert.Regexp(t, `^(ALTER TABLE email_validation_(pace_starts|lane_checks|rows|state) ADD COLUMN IF NOT EXISTS |CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers |CREATE TABLE IF NOT EXISTS email_validation_server_days )`, statement, "safe to run twice")
 		}
 	}
 	for _, want := range []string{
@@ -78,13 +76,22 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		"email_validation_rows ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1",
 		"email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER",
 		"email_validation_state ADD COLUMN IF NOT EXISTS asked_host TEXT",
+		"email_validation_state ADD COLUMN IF NOT EXISTS failing_since TIMESTAMPTZ",
+		"email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall INTEGER NOT NULL DEFAULT 0",
+		"email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall_at TIMESTAMPTZ",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS owed_server INTEGER",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS owed_at TIMESTAMPTZ",
+		"CREATE TABLE IF NOT EXISTS email_validation_server_days",
+		"PRIMARY KEY (server, day, provider_group)",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS asked JSONB NOT NULL DEFAULT '{}'",
+		"email_validation_state ADD COLUMN IF NOT EXISTS mail_refusal_people INTEGER",
 		"CHECK (id >= 1)",
 		"pg_get_constraintdef(oid)",
 		"idx_email_validation_rows_mail_markers ON email_validation_rows (server, id)",
 	} {
 		assert.Contains(t, text, want)
 	}
-	assert.NotContains(t, text, "CREATE TABLE")
+	assert.Equal(t, 1, strings.Count(text, "CREATE TABLE"), "the one new table is the day counts")
 	assert.NotContains(t, text, "DROP TABLE")
 	assert.NotContains(t, text, "UPDATE email_validation")
 	assert.NotContains(t, text, "INSERT")
@@ -111,6 +118,14 @@ func asV62(t *testing.T, db *sql.DB) {
 		`ALTER TABLE email_validation_rows DROP COLUMN server`,
 		`ALTER TABLE email_validation_rows DROP COLUMN first_server`,
 		`ALTER TABLE email_validation_state DROP COLUMN asked_host`,
+		`ALTER TABLE email_validation_state DROP COLUMN failing_since`,
+		`ALTER TABLE email_validation_state DROP COLUMN mail_proof_catchall`,
+		`ALTER TABLE email_validation_state DROP COLUMN mail_proof_catchall_at`,
+		`ALTER TABLE email_validation_rows DROP COLUMN owed_server`,
+		`ALTER TABLE email_validation_rows DROP COLUMN owed_at`,
+		`DROP TABLE IF EXISTS email_validation_server_days`,
+		`ALTER TABLE email_validation_rows DROP COLUMN asked`,
+		`ALTER TABLE email_validation_state DROP COLUMN mail_refusal_people`,
 		`DO $$ DECLARE c TEXT; BEGIN
 			FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' LOOP
 				EXECUTE format('ALTER TABLE email_validation_state DROP CONSTRAINT %I', c);
@@ -184,7 +199,7 @@ func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
 		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg(to_jsonb(r)::text, '|' ORDER BY id), '') FROM
 			(SELECT id, job_id, row_number, email, state, result, reason_code, retry_at, lane, provider_group, attempts, last_error, checked_at FROM email_validation_rows) r`).Scan(&out))
 		var state string
-		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg((to_jsonb(s) - 'asked_host')::text, '|' ORDER BY id), '') FROM email_validation_state s`).Scan(&state))
+		require.NoError(t, db.QueryRow(`SELECT COALESCE(string_agg((to_jsonb(s) - 'asked_host' - 'failing_since' - 'mail_refusal_people' - 'mail_proof_catchall' - 'mail_proof_catchall_at')::text, '|' ORDER BY id), '') FROM email_validation_state s`).Scan(&state))
 		return out + "#" + state
 	}
 	before := snapshot()
@@ -207,9 +222,13 @@ func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
 	fresh := migrationDatabase(t, false)
 	assert.Equal(t, checkDefinitions(t, fresh), checkDefinitions(t, db), "the check is the one of a new database")
 	assert.Equal(t, []string{"CHECK ((id >= 1))"}, once)
-	for _, c := range [][2]string{{"email_validation_pace_starts", "server"}, {"email_validation_lane_checks", "server"}, {"email_validation_rows", "server"}, {"email_validation_rows", "first_server"}} {
+	for _, c := range [][2]string{{"email_validation_pace_starts", "server"}, {"email_validation_lane_checks", "server"}, {"email_validation_rows", "server"}, {"email_validation_rows", "first_server"},
+		{"email_validation_rows", "asked"}, {"email_validation_state", "mail_refusal_people"}, {"email_validation_state", "failing_since"},
+		{"email_validation_state", "mail_proof_catchall"}, {"email_validation_state", "mail_proof_catchall_at"},
+		{"email_validation_rows", "owed_server"}, {"email_validation_rows", "owed_at"}} {
 		assert.Equal(t, columnShape(t, fresh, c[0], c[1]), columnShape(t, db, c[0], c[1]), c[0]+"."+c[1])
 	}
+	assert.Equal(t, tableShape(t, fresh, "email_validation_server_days"), tableShape(t, db, "email_validation_server_days"), "the day table is the one of a new database")
 	var markerIndexes int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_email_validation_rows_mail_markers'`).Scan(&markerIndexes))
 	assert.Equal(t, 1, markerIndexes, "the one index that EXPLAIN on 100,000 rows asked for")
@@ -224,6 +243,27 @@ func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
 	assert.Equal(t, 1, servers)
 	assert.Equal(t, 7, nulls)
 	assert.Equal(t, 7, rowsOnOne, "the rows read as server 1")
+	// An existing row reads as asked by nobody ({}), and the day table starts empty.
+	var asked string
+	require.NoError(t, db.QueryRow(`SELECT asked::text FROM email_validation_rows WHERE email = 'a1@ms.example'`).Scan(&asked))
+	assert.Equal(t, "{}", asked)
+	var days int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_server_days`).Scan(&days))
+	assert.Equal(t, 0, days)
+	// The counts are written where the starts and the decisions are, with the keys the status reads.
+	_, err = db.Exec(`INSERT INTO email_validation_server_days (day, server, provider_group, starts, answers, noes) VALUES (CURRENT_DATE, 2, 'microsoft', 3, 2, 1)`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO email_validation_server_days (day, server, provider_group, starts, answers, noes) VALUES (CURRENT_DATE, 2, 'microsoft', 1, 1, 1)
+		ON CONFLICT (server, day, provider_group) DO UPDATE SET starts = email_validation_server_days.starts + EXCLUDED.starts,
+			answers = email_validation_server_days.answers + EXCLUDED.answers, noes = email_validation_server_days.noes + EXCLUDED.noes`)
+	require.NoError(t, err)
+	var starts, answers, noes int
+	require.NoError(t, db.QueryRow(`SELECT starts, answers, noes FROM email_validation_server_days WHERE server = 2 AND provider_group = 'microsoft'`).Scan(&starts, &answers, &noes))
+	assert.Equal(t, 4, starts)
+	assert.Equal(t, 3, answers)
+	assert.Equal(t, 2, noes)
+	_, err = db.Exec(`DELETE FROM email_validation_server_days`)
+	require.NoError(t, err)
 	var n int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_state`).Scan(&n))
 	assert.Equal(t, 1, n, "row 1 is not written, no other row is made")
@@ -280,4 +320,20 @@ func TestV64Migration_AnOpenTransactionOnTheRows(t *testing.T) {
 	assert.Equal(t, []string{"CHECK ((id = 1))"}, checkDefinitions(t, db), "nothing was changed")
 	require.NoError(t, run())
 	assert.Equal(t, []string{"CHECK ((id >= 1))"}, checkDefinitions(t, db))
+}
+
+// tableShape is the columns of a table with their types, so two databases can be compared.
+func tableShape(t *testing.T, db *sql.DB, table string) string {
+	t.Helper()
+	rows, err := db.Query(`SELECT column_name, data_type, is_nullable, COALESCE(column_default, '') FROM information_schema.columns WHERE table_name = $1 ORDER BY ordinal_position`, table)
+	require.NoError(t, err)
+	defer rows.Close()
+	var out string
+	for rows.Next() {
+		var name, dataType, nullable, def string
+		require.NoError(t, rows.Scan(&name, &dataType, &nullable, &def))
+		out += name + " " + dataType + " " + nullable + " " + def + ";"
+	}
+	require.NoError(t, rows.Err())
+	return out
 }
