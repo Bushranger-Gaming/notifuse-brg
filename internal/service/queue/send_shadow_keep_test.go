@@ -421,7 +421,7 @@ func TestShadow_TheStopWritesWhatTheRunningStepPutBack(t *testing.T) {
 	entered := make(chan struct{})
 	var once sync.Once
 	store.mu.Lock()
-	store.blockFlushOnce = true // the step's write waits for the database, and the stop cancels it
+	store.blockFlushOnce = true                // the step's write waits for the database, and the stop cancels it
 	store.cancelDelay = 300 * time.Millisecond // and the database takes its time to answer the cancel: the stop has to wait for the step, not race it
 	store.duringFlush = func() { once.Do(func() { close(entered) }) }
 	store.mu.Unlock()

@@ -122,11 +122,12 @@ type roundShadow struct {
 	workspace *domain.Workspace
 	reads     roundReads
 
-	// factsMu guards the two facts below, which are made when somebody first asks for them and not before: a round whose lanes make their own
-	// copy (processLane, pass) and that no pool asks about makes no other.
 	// halted says the comparison stopped running after this round was made (the gate of its cost, or the rule switched off): whatever still holds the round
 	// (a step, a pool's question) takes no copy of the live buckets from it any more.
-	halted  atomic.Bool
+	halted atomic.Bool
+
+	// factsMu guards the two facts below, which are made when somebody first asks for them and not before: a round whose lanes make their own
+	// copy (processLane, pass) and that no pool asks about makes no other.
 	factsMu sync.Mutex
 	// start are the workspace's own facts, with no lane asked, made from a copy taken at the first use in the round: the integrations the round
 	// did not run a lane for are answered from them, and the fifth number reads them.
