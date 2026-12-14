@@ -73,19 +73,19 @@ describe('the bounds of the checks a minute', () => {
     const rows = rowsOf(...THREE)
     expect(checksInForce({ ...rows[2], checks: 3 }, 4)).toBe(3)
     expect(checksInForce(rows[2], 4)).toBe(2)
-    expect(checksInForce(newServerRow(1), 4)).toBe(4)
+    expect(checksInForce(newServerRow([]), 4)).toBe(4)
     // A number above one box's bounds is not in force, whatever was typed.
     expect(checksInForce({ ...rows[0], checks: 90 }, 4)).toBe(4)
   })
 
   it('gives server 1\'s number as the one a new server takes over', () => {
     expect(firstChecksOf(rowsOf(...THREE))).toBe(4)
-    expect(firstChecksOf([newServerRow(1)])).toBe(4)
+    expect(firstChecksOf([newServerRow([])])).toBe(4)
   })
 
   it('holds a group\'s number against the largest of the servers in the list', () => {
     expect(laneChecksOf(rowsOf(...THREE))).toBe(4)
-    expect(laneChecksOf([...rowsOf(...THREE), { ...newServerRow(1), checks: 2 }])).toBe(4)
+    expect(laneChecksOf([...rowsOf(...THREE), { ...newServerRow([]), checks: 2 }])).toBe(4)
     expect(laneChecksOf(rowsOf(entry({ checks_per_minute: 3 })))).toBe(3)
   })
 })
@@ -137,7 +137,7 @@ describe('what stops a save in a row', () => {
 
   it('refuses an access id without a secret where no stored one belongs to it', () => {
     // A new row: no stored secret exists for its id.
-    const fresh = newServerRow(1)
+    const fresh = newServerRow([])
     const typed = { ...fresh, endpointUrl: 'https://checker-d.example.test', probeIp: '203.0.113.13', accessClientId: 'cf-d' }
     expect(rowErrors(typed, 1, noSecret(typed))).toEqual([{ field: 'secret', kind: 'secretMissing' }])
     // A stored row whose id was changed: the stored secret belongs to the old id.
@@ -159,6 +159,21 @@ describe('what stops a save in a row', () => {
     expect(rowErrors({ ...rows[1], checks: 5 }, 3, hasSecret(rows[1]))).toEqual([{ field: 'checks', kind: 'checksRange' }])
     expect(rowErrors({ ...rows[0], checks: 5 }, 1, hasSecret(rows[0]))).toEqual([])
     expect(rowErrors(rows[1], 3, hasSecret(rows[1]))).toEqual([])
+  })
+
+  it('refuses a stored number that was fine for one server alone as soon as the list has more', () => {
+    const alone = rowsOf(entry({ checks_per_minute: 8 }))[0]
+    expect(rowErrors(alone, 1, hasSecret(alone))).toEqual([])
+    expect(rowErrors(alone, 2, hasSecret(alone))).toEqual([{ field: 'checks', kind: 'checksRange' }])
+    expect(rowErrors({ ...alone, checks: null }, 2, hasSecret(alone))).toEqual([{ field: 'checks', kind: 'checksRange' }])
+    expect(rowErrors({ ...alone, checks: 4 }, 2, hasSecret(alone))).toEqual([])
+  })
+
+  it('gives a new row a key no other row has, also after one was cancelled', () => {
+    const first = newServerRow([])
+    const second = newServerRow([...rowsOf(...THREE), first])
+    expect([first.key, second.key]).toEqual(['new1', 'new2'])
+    expect(newServerRow([second]).key).toBe('new3')
   })
 
   it('stops on the first row in the server\'s order, and skips one marked removed', () => {
@@ -204,14 +219,14 @@ describe('what a save sends', () => {
   })
 
   it('sends a new server without an id, with what was typed into it', () => {
-    const rows = [...rowsOf(entry()), { ...newServerRow(1), name: 'Second', endpointUrl: 'https://checker-b.example.test', probeIp: '203.0.113.11', accessClientId: 'cf-b', accessSecret: 's', checks: 2 }]
+    const rows = [...rowsOf(entry()), { ...newServerRow([]), name: 'Second', endpointUrl: 'https://checker-b.example.test', probeIp: '203.0.113.11', accessClientId: 'cf-b', accessSecret: 's', checks: 2 }]
     expect(rowsToSave(rows)).toEqual({
       servers: [
         { name: 'Second', endpoint_url: 'https://checker-b.example.test', access_client_id: 'cf-b', access_client_secret: 's', probe_ip: '203.0.113.11', checks_per_minute: 2 }
       ]
     })
     // A number left out takes server 1's on the server, so it is left out here too.
-    const bare = [...rowsOf(entry()), { ...newServerRow(1), endpointUrl: 'https://checker-b.example.test', probeIp: '203.0.113.11' }]
+    const bare = [...rowsOf(entry()), { ...newServerRow([]), endpointUrl: 'https://checker-b.example.test', probeIp: '203.0.113.11' }]
     expect(rowsToSave(bare)).toEqual({
       servers: [{ endpoint_url: 'https://checker-b.example.test', probe_ip: '203.0.113.11' }]
     })
@@ -265,7 +280,7 @@ describe('where a refusal of the server stands', () => {
   })
 
   it('belongs to the one new row when the sentence names the id the server gave it', () => {
-    const rows = [...rowsOf(...THREE), { ...newServerRow(1), endpointUrl: 'https://checker-d.example.test', probeIp: '203.0.113.13' }]
+    const rows = [...rowsOf(...THREE), { ...newServerRow([]), endpointUrl: 'https://checker-d.example.test', probeIp: '203.0.113.13' }]
     expect(serverRefusalOf(new Error('server 5: the probe IP is required'), rows)).toEqual({
       kind: 'row', key: 'new1', field: 'probe', sentence: 'server 5: the probe IP is required'
     })
@@ -281,13 +296,13 @@ describe('the notice of the providers\' numbers', () => {
   it('says each server while a new row makes the list more than one, until Save', () => {
     const one = rowsOf(entry())
     expect(serversNotice(one, 1)).toBeNull()
-    expect(serversNotice([...one, newServerRow(1)], 1)).toEqual({ kind: 'each' })
+    expect(serversNotice([...one, newServerRow([])], 1)).toEqual({ kind: 'each' })
     expect(serversNotice(one, 3)).toEqual({ kind: 'together' })
     expect(serversNotice(rowsOf(...THREE), 3)).toBeNull()
   })
 
   it('counts a new row and not one marked removed', () => {
-    const rows = [...rowsOf(entry()), newServerRow(1)]
+    const rows = [...rowsOf(entry()), newServerRow([])]
     expect(listRows(rows)).toHaveLength(2)
     expect(serversNotice(rows.map((row, index) => (index === 0 ? { ...row, removed: true } : row)), 1)).toBeNull()
   })
@@ -306,14 +321,14 @@ describe('what a row\'s Test connection asks for', () => {
   })
 
   it('names a new server by the flag, never by server 1\'s id', () => {
-    const row = { ...newServerRow(1), endpointUrl: 'https://checker-d.example.test', accessClientId: 'cf-d', accessSecret: 's' }
+    const row = { ...newServerRow([]), endpointUrl: 'https://checker-d.example.test', accessClientId: 'cf-d', accessSecret: 's' }
     expect(rowTestRequest(row)).toEqual({
       new_server: true,
       endpoint_url: 'https://checker-d.example.test',
       access_client_id: 'cf-d',
       access_client_secret: 's'
     })
-    const bare = { ...newServerRow(1), endpointUrl: 'https://checker-d.example.test' }
+    const bare = { ...newServerRow([]), endpointUrl: 'https://checker-d.example.test' }
     expect(rowTestRequest(bare)).toEqual({ new_server: true, endpoint_url: 'https://checker-d.example.test' })
   })
 })

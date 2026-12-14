@@ -184,8 +184,10 @@ describe('the servers card: what Save sends', () => {
     const settings = save.mock.calls[0][0].email_validation_settings!
     expect(settings).not.toHaveProperty('servers')
     expect(settings).not.toHaveProperty('remove_servers')
-    // The save names no server, so the stored endpoint still goes out, the way it always did.
-    expect(settings.endpoint_url).toBe('https://checker-a.example.test')
+    // Server 1's fields of today neither: as this form opened with them they would put back what another owner changed.
+    for (const key of ['endpoint_url', 'access_client_id', 'access_client_secret', 'mail_lane_per_minute']) {
+      expect(settings).not.toHaveProperty(key)
+    }
   })
 
   it('sends one changed field of the third server as exactly that server and that field', async () => {
@@ -258,6 +260,38 @@ describe('the servers card: what Save sends', () => {
     expect(settings.servers).toEqual([
       { name: 'Fourth', endpoint_url: 'https://checker-d.example.test', probe_ip: '203.0.113.13' }
     ])
+  })
+
+  it('stops the save that adds a server while server 1 still does more than 4, and takes it once that is lowered', async () => {
+    const { user, save } = await open({ integration: stored({ servers: [{ ...SERVER_A, checks_per_minute: 8 }] }) })
+    await user.click(screen.getByTestId('servers-add'))
+    await user.type(fieldOf('Address'), 'https://checker-d.example.test')
+    await user.type(fieldOf('Checks from'), '203.0.113.13')
+    await user.click(saveButton())
+
+    expect(await screen.findByTestId('server-s1-checks-error')).toHaveTextContent('Enter a whole number from 1 to 4')
+    expect(save).not.toHaveBeenCalled()
+
+    await user.clear(fieldOf('Checks a minute'))
+    await user.type(fieldOf('Checks a minute'), '4')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0][0].email_validation_settings!.servers).toEqual([
+      { id: 1, checks_per_minute: 4 },
+      { endpoint_url: 'https://checker-d.example.test', probe_ip: '203.0.113.13' }
+    ])
+  })
+
+  it('stops a save with no server on, when the new one that was counted on is cancelled', async () => {
+    const { user, save } = await open({ integration: stored({ servers: [SERVER_A] }) })
+    await user.click(screen.getByTestId('servers-add'))
+    await user.click(within(row('s1')).getByRole('switch'))
+    expect(within(row('s1')).getByRole('switch')).not.toBeChecked()
+    await user.click(within(row('new1')).getByRole('button', { name: 'Cancel' }))
+    await user.click(saveButton())
+
+    expect(await screen.findByTestId('servers-list-message')).toHaveTextContent('At least one server must stay on.')
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('keeps a new row in sight while another row is edited, and opens it again', async () => {

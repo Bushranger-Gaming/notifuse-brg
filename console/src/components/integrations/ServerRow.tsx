@@ -292,8 +292,8 @@ export function ServerRow({
           </div>
           {/* The buttons wrap under the text on a narrow screen; nothing scrolls sideways. */}
           <div className="flex shrink-0 gap-2">
-            <Button size="small" onClick={() => void runTest()} disabled={!isOwner || row.removed}>
-              {testing ? t`Testing the connection: a probe can take up to 90 seconds` : t`Test`}
+            <Button size="small" onClick={() => void runTest()} loading={testing} disabled={!isOwner || row.removed}>
+              {t`Test`}
             </Button>
             {editing ? (
               <Button size="small" onClick={onClose}>
@@ -445,7 +445,6 @@ export function ServerRow({
               disabled={!isOwner}
               // No min and no max: a number outside the list's bounds is kept as typed and
               // refused under the field, never silently corrected.
-              precision={0}
               step={1}
               style={{ width: 120 }}
               aria-describedby={checksHelpId}
@@ -486,7 +485,9 @@ export function ServerRow({
         </div>
       ) : null}
 
-      <div aria-live="polite">{testOutcome()}</div>
+      <div aria-live="polite">
+        {testing ? <p className={LINE}>{t`Testing the connection: a probe can take up to 90 seconds`}</p> : testOutcome()}
+      </div>
     </div>
   )
 }

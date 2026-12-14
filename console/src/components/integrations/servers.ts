@@ -118,9 +118,9 @@ export function readServerRows(answer: EmailValidationServer[] | undefined): Ser
   })
 }
 
-/** A new row, empty, as "Add server" opens it. */
-export const newServerRow = (n: number): ServerRow => ({
-  key: `new${n}`,
+/** A new row, empty, as "Add server" opens it, with a key no row of the form has: a cancelled one leaves a gap, so counting would give one twice. */
+export const newServerRow = (rows: readonly ServerRow[]): ServerRow => ({
+  key: `new${Math.max(0, ...rows.filter((row) => row.stored === undefined).map((row) => Number(row.key.slice(3)))) + 1}`,
   name: '',
   endpointUrl: '',
   accessClientId: '',
@@ -219,7 +219,10 @@ export function rowErrors(row: ServerRow, listCount: number, storedSecret: boole
   } else if (row.accessSecret !== '' && clientId === '') {
     errors.push({ field: 'secret', kind: 'clientIdMissing' })
   }
-  if (row.checks != null && !checksInRange(row.checks, listCount)) {
+  // The stored number counts as well: what one server alone may do (up to 16) is too much for each of several, so it has to
+  // be lowered in the save that adds the next one.
+  const checks = row.checks ?? row.stored?.checks
+  if (checks !== undefined && !checksInRange(checks, listCount)) {
     errors.push({ field: 'checks', kind: 'checksRange' })
   }
   return errors

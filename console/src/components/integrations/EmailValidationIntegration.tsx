@@ -288,15 +288,17 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     setServerListMessage(null)
   }
 
+  const oneStaysOn = (): { kind: 'blocked'; sentence: string } => ({
+    kind: 'blocked',
+    sentence: t`At least one server must stay on. To stop all checks, switch Enabled off instead.`
+  })
+
   const toggleServer = (key: string, on: boolean) => {
     const row = serverRows.find((candidate) => candidate.key === key)
     if (row === undefined) return
     // The last server that is on stays on: to stop all checks the integration's own switch is the way.
     if (!on && serverRows.filter((candidate) => !candidate.removed && candidate.on).length === 1) {
-      setServerListMessage({
-        kind: 'blocked',
-        sentence: t`At least one server must stay on. To stop all checks, switch Enabled off instead.`
-      })
+      setServerListMessage(oneStaysOn())
       return
     }
     clearServerMarks(key)
@@ -329,8 +331,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
 
   const addServer = () => {
     setServerListMessage(null)
-    const n = serverRows.filter((row) => row.stored === undefined).length + 1
-    const row = newServerRow(n)
+    const row = newServerRow(serverRows)
     setServerRows((current) => [...current, row])
     setEditingServer(row.key)
   }
@@ -340,10 +341,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     if (row === undefined) return
     // Taking out the last server that is on would stop every check: stopped at once, like the switch.
     if (row.on && serverRows.filter((candidate) => !candidate.removed && candidate.on).length === 1) {
-      setServerListMessage({
-        kind: 'blocked',
-        sentence: t`At least one server must stay on. To stop all checks, switch Enabled off instead.`
-      })
+      setServerListMessage(oneStaysOn())
       return
     }
     setRemoveKey(key)
@@ -389,12 +387,10 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const enabledChanged = !integration || enabled !== (stored?.enabled !== false)
 
       // The servers card holds server 1's fields, entry by entry: only the changed entries and
-      // their changed fields go out, and a save that names server 1's entry leaves the fields of
-      // today (endpoint_url, access_*, mail_lane_per_minute) out. A save that names no server at
-      // all still sends the stored endpoint: the server asks for one, and the value it holds is
-      // the one this form opened with, the way it always was.
+      // their changed fields go out, and the fields of today (endpoint_url, access_*,
+      // mail_lane_per_minute) never: they are server 1's, and sent as this form opened with them they
+      // would put back what another owner changed meanwhile.
       const serverSave = serversAnswered ? rowsToSave(serverRows) : undefined
-      const namesFirstServer = serverSave?.servers?.some((entry) => entry.id === 1) ?? false
       const clientId = filled(values.access_client_id)
       const secret = filled(values.access_client_secret)
       const mailLane = laneToSave(stored?.mail_lane_per_minute, values.mail_lane_per_minute)
@@ -402,9 +398,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const settings: EmailValidationSettings = {
         ...(stored?.provider ? { provider: stored.provider } : {}),
         ...(serversAnswered
-          ? namesFirstServer
-            ? {}
-            : { endpoint_url: storedServers![0]?.endpoint_url ?? stored?.endpoint_url ?? '' }
+          ? {}
           : {
               endpoint_url: (values.endpoint_url ?? '').trim(),
               ...(clientId ? { access_client_id: clientId } : {}),
@@ -510,6 +504,11 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     // without a secret, or a number outside the list's bounds. Said under the row's field, which
     // is put in focus with its edit form open, and never corrected silently.
     if (serversAnswered) {
+      // Each step is stopped on its own, but a new server that was counted on can be cancelled after the others went off.
+      if (!serverRows.some((row) => !row.removed && row.on)) {
+        setServerListMessage(oneStaysOn())
+        return
+      }
       const wrongServer = firstServerError(serverRows, (row) => secretOf(row).stored)
       if (wrongServer !== null) {
         setServerStop((current) => ({
