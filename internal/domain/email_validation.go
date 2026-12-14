@@ -1693,6 +1693,11 @@ type EmailValidationRepository interface {
 	// WithPeers says, for the repository it returns, that another server can ask right now: a stop, a resume and a start by hand then do not
 	// move the second checks.
 	WithPeers(othersCanAsk bool) EmailValidationRepository
+	// WithAbleServers says, for the repository it returns, which servers can ask right now (in the settings, on, not blocked, not at rest, not stranded):
+	// the person whose timeout a server is owed the proof of (owed_server) is left to that server for EmailValidationOwedHold only while it is one of
+	// them. When it can not ask any more any other server takes the person at once (B10). A repository never told is one that leaves the person
+	// to its server for the whole hold.
+	WithAbleServers(ids []int) EmailValidationRepository
 	// WithAskedHost says, for the repository it returns, that what it writes is what a check ASKED THROUGH THIS ADDRESS (scheme, host and port, see
 	// EmailValidationEndpointKey) learned. Another address is another sender: when another process has seen the server's new address and forgotten
 	// what the row learned (ForgetAddress), an answer of a check that was in flight at the old address counts for nothing on the row. So a refusal

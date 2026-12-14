@@ -28,6 +28,9 @@ type emailValidationRepository struct {
 	peers  bool
 	// askedHost is the address (scheme, host and port) what this repository writes was asked through; see WithAskedHost.
 	askedHost string
+	// ableSet says able (the servers that can ask now) was told; see WithAbleServers.
+	ableSet bool
+	able    []int
 }
 
 // The rules of several checker servers (the owner, 13 Dec 2026: any number of them; nothing here knows how many). Written once, here, before the
@@ -78,6 +81,13 @@ func (r *emailValidationRepository) ForServer(n int) domain.EmailValidationRepos
 func (r *emailValidationRepository) WithPeers(othersCanAsk bool) domain.EmailValidationRepository {
 	c := *r
 	c.peers = othersCanAsk
+	return &c
+}
+
+// WithAbleServers says which servers can ask right now: see the interface.
+func (r *emailValidationRepository) WithAbleServers(ids []int) domain.EmailValidationRepository {
+	c := *r
+	c.ableSet, c.able = true, slices.Clone(ids)
 	return &c
 }
 
@@ -2194,8 +2204,18 @@ func (r *emailValidationRepository) emailValidationProbeCondition(now time.Time,
 // timed out while that server's control inbox could not be asked is that server's to ask again once it has asked its control inbox, or two servers
 // would take the person by turns for ever, each leaving its control owed. With one server every such mark is its own, and nothing is left aside.
 func (r *emailValidationRepository) notOwedByOthers(alias string) string {
+	// B10: the hold ends at once when the server it is owed to can not ask any more (off, taken out, blocked, at rest, stranded): any other server may
+	// take the person. Told which servers can ask, the repository leaves the person aside only while its owner is one of them.
+	ownerGone := ""
+	if r.ableSet {
+		list := make([]string, len(r.able))
+		for i, id := range r.able {
+			list[i] = strconv.Itoa(id)
+		}
+		ownerGone = ` OR NOT (` + alias + `.owed_server = ANY(ARRAY[` + strings.Join(list, ",") + `]::int[]))`
+	}
 	return ` AND (` + alias + `.owed_at IS NULL OR ` + alias + `.owed_server = ` + r.sid() + ` OR ` + alias + `.owed_at <= $1::timestamptz - INTERVAL '` +
-		strconv.Itoa(int(domain.EmailValidationOwedHold/time.Second)) + ` seconds')`
+		strconv.Itoa(int(domain.EmailValidationOwedHold/time.Second)) + ` seconds'` + ownerGone + `)`
 }
 
 // ownRows leaves the rows whose last answer another server gave to that server: with server 1 only, every row reads as its own (R11: the

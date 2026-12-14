@@ -1323,6 +1323,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) WaitingOnServers(arg0, arg1
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitingOnServers", reflect.TypeOf((*MockEmailValidationRepository)(nil).WaitingOnServers), arg0, arg1)
 }
 
+// WithAbleServers mocks base method.
+func (m *MockEmailValidationRepository) WithAbleServers(arg0 []int) domain.EmailValidationRepository {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithAbleServers", arg0)
+	ret0, _ := ret[0].(domain.EmailValidationRepository)
+	return ret0
+}
+
+// WithAbleServers indicates an expected call of WithAbleServers.
+func (mr *MockEmailValidationRepositoryMockRecorder) WithAbleServers(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithAbleServers", reflect.TypeOf((*MockEmailValidationRepository)(nil).WithAbleServers), arg0)
+}
+
 // WithAskedHost mocks base method.
 func (m *MockEmailValidationRepository) WithAskedHost(arg0 string) domain.EmailValidationRepository {
 	m.ctrl.T.Helper()

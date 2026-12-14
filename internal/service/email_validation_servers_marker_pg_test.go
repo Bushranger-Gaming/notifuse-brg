@@ -103,6 +103,40 @@ func (p *evProbe) firstAskAt(email string) time.Time {
 	return time.Time{}
 }
 
+// B10: the hold of an owed proof (the person is left to the server that is owed it for ten minutes) ends at once when that server can not ask any more
+// (switched off, taken out, blocked by a fault, at rest, stranded): any other server may take the person, and does, in its next pass.
+func TestServers_TheHoldOfAnOwedProofEndsAtOnceWhenItsServerCanNotAskAnyMore(t *testing.T) {
+	for name, stop := range map[string]func(b *multiBed){
+		"switched off":       func(b *multiBed) { b.switchServer(2, false) },
+		"taken out":          func(b *multiBed) { b.removeServer(2) },
+		"blocked by a fault": func(b *multiBed) { b.exec(`UPDATE email_validation_state SET blocked_reason = 'a fault', blocked_at = $1 WHERE id = 2`, b.clock.Now()) },
+		"at rest":            func(b *multiBed) { b.restNow(2) },
+		"stranded":           func(b *multiBed) { b.exec(`UPDATE email_validation_state SET ip_listed_at = $1 WHERE id = 2`, b.clock.Now().Add(-2*time.Hour)) },
+		"still able (control)": func(b *multiBed) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newMultiBed(t, 2, defaultEvSettings())
+			b.controlsGood()
+			person := "person1@gmail.com"
+			res := b.upload("owed", person)
+			b.worker.ProcessWorkspaceServers(b.ctx, b.ws) // the stages only: the person is a waiting row
+			b.exec(`UPDATE email_validation_rows SET last_error = $2, owed_server = 2, owed_at = $3 WHERE job_id = $1`,
+				res.JobID, owedTextOfServerOne+" (server 2)", b.clock.Now().Add(-time.Minute))
+
+			b.runOn([]int{1}, 1, 20*time.Second, nil)
+			require.Zero(t, b.probes[1].askedFor(person), "while server 2 can ask the person is left to it for ten minutes\n%s", b.log.text())
+
+			stop(b)
+			b.runOn([]int{1}, 1, 20*time.Second, nil)
+			if name == "still able (control)" {
+				assert.Zero(t, b.probes[1].askedFor(person), "the hold is still in force")
+				return
+			}
+			assert.Equal(t, 1, b.probes[1].askedFor(person), "server 2 can not ask any more: server 1 takes the person at once\n%s", b.log.text())
+		})
+	}
+}
+
 // B3: when a person's failure is marked owed, the safe control inbox that proves it must be YOUNGER than the mark (canary_at after owed_at), not only
 // "good and none owed": an answer from before the failure proves nothing about it. A control inbox that answered safe five minutes before the failure
 // does not make the next failure of the person his try; one that answered after it does.
