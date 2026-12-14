@@ -129,7 +129,7 @@ describe('today per server', () => {
 
   it.each([
     [{ can_ask: false, why_not: 'stopped by a fault: a successful Test connection clears it' }, 'Stopped by a fault. A successful Test starts it again.'],
-    [{ can_ask: false, why_not: 'port 25 stalls: rests until 04:30', resting_until: '2026-12-14T04:30:00Z' }, 'rests until Mon 14 Dec, 04:30. Then it tries again by itself.'],
+    [{ can_ask: false, why_not: 'port 25 stalls: rests until 04:30', resting_until: '2026-12-14T04:30:00Z' }, 'It got no answer in time from the mail servers and rests until Mon 14 Dec, 04:30. Then it tries again by itself.'],
     [{ can_ask: false, why_not: 'only failures for over an hour' }, 'No good answer for more than an hour.'],
     [{ on: true, can_ask: false, why_not: 'the validator is switched off' }, 'The whole checker is switched off.'],
     [{ on: false, can_ask: false, why_not: 'taken out of the settings; the people who waited on it were given back' }, 'Taken out. Its numbers of today stay here.'],

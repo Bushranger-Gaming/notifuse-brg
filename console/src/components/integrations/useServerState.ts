@@ -29,7 +29,7 @@ export function useServerState(timezone: string | null | undefined) {
     }
     if (!server.can_ask && server.resting_until) {
       const until = formatDayAndClock(server.resting_until, timezone)
-      return { tone: 'warn', line: t`It got no connection to the mail servers and rests until ${until}. Then it tries again by itself.` }
+      return { tone: 'warn', line: t`It got no answer in time from the mail servers and rests until ${until}. Then it tries again by itself.` }
     }
     if (server.listed_at) {
       const since = formatDayAndClock(server.listed_at, timezone)

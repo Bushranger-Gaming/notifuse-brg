@@ -1004,8 +1004,8 @@ msgid "Working. Last answer {0}."
 msgstr "Funziona. Ultima risposta {0}."
 
 #: src/components/integrations/useServerState.ts
-msgid "It got no connection to the mail servers and rests until {until}. Then it tries again by itself."
-msgstr "Non è riuscito a collegarsi ai server di posta e riposa fino a {until}. Poi riprova da solo."
+msgid "It got no answer in time from the mail servers and rests until {until}. Then it tries again by itself."
+msgstr "Non ha ricevuto risposta in tempo dai server di posta e riposa fino alle {until}. Poi riprova da solo."
 
 #: src/components/integrations/useServerState.ts
 msgid "On. No answer yet."
@@ -23471,8 +23471,8 @@ msgid "Waiting: the checker's servers are resting"
 msgstr "In attesa: i server del verificatore sono a riposo"
 
 #: src/components/import_validation/job/JobNotices.tsx
-msgid "The servers that are on got no connection to the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
-msgstr "I server accesi non hanno ottenuto alcuna connessione ai server di posta, quindi riposano per un po' e poi riprovano da soli. Nessuno di nuovo viene interpellato finché uno di loro non può. Nessuno viene rifiutato per questo."
+msgid "The servers that are on got no answer in time from the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
+msgstr "I server accesi non hanno ricevuto risposta in tempo dai server di posta, quindi riposano per un po' e poi riprovano da soli. Nessuno di nuovo viene interpellato finché uno di loro non può. Nessuno viene rifiutato per questo."
 
 #: src/components/import_validation/job/JobNotices.tsx
 msgid "The results so far stay."

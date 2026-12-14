@@ -1004,8 +1004,8 @@ msgid "Working. Last answer {0}."
 msgstr "稼働中。最後の応答: {0}"
 
 #: src/components/integrations/useServerState.ts
-msgid "It got no connection to the mail servers and rests until {until}. Then it tries again by itself."
-msgstr "メールサーバーに接続できなかったため、{until} まで休止します。その後、自動的に再試行します。"
+msgid "It got no answer in time from the mail servers and rests until {until}. Then it tries again by itself."
+msgstr "メールサーバーから時間内に応答がなかったため、{until} まで休止します。その後、自動で再試行します。"
 
 #: src/components/integrations/useServerState.ts
 msgid "On. No answer yet."
@@ -23471,8 +23471,8 @@ msgid "Waiting: the checker's servers are resting"
 msgstr "待機中: チェッカーのサーバーが休止しています"
 
 #: src/components/import_validation/job/JobNotices.tsx
-msgid "The servers that are on got no connection to the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
-msgstr "オンのサーバーがメールサーバーに接続できなかったため、しばらく休止してから自動で再試行します。いずれかが接続できるまで、新しい確認は行いません。これを理由に拒否される人はいません。"
+msgid "The servers that are on got no answer in time from the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
+msgstr "オンのサーバーがメールサーバーから時間内に応答を得られなかったため、しばらく休止してから自動で再試行します。いずれかが確認できるまで、新しい確認は行いません。これを理由に拒否される人はいません。"
 
 #: src/components/import_validation/job/JobNotices.tsx
 msgid "The results so far stay."
