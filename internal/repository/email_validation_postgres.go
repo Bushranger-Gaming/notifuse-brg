@@ -2623,6 +2623,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if lane == domain.EmailValidationLanePort25 && laneStarts >= domain.EmailValidationLaneCeiling(req.LanePace) {
 		return slot, nil
 	}
+	startAt := req.Now
 	// The checker's own gate is a bucket (two at once, then one at the rate), not a count of any sixty seconds: the starts of the last minutes of this
 	// server's port-25 slot (the controls included, as everybody) go through the same bucket, in the one place it is written
 	// (domain.EmailValidationBucketAllows). The rolling count above stays as the hard ceiling.
@@ -2631,7 +2632,11 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 		if err != nil {
 			return slot, err
 		}
-		if !domain.EmailValidationBucketAllows(starts, req.LanePace, req.Now) {
+		// The start is never earlier than the last one: a request that waited for the lock is counted from the moment of the start in front of it.
+		if n := len(starts); n > 0 && starts[n-1].After(startAt) {
+			startAt = starts[n-1]
+		}
+		if !domain.EmailValidationBucketAllows(starts, req.LanePace, startAt) {
 			return slot, nil
 		}
 	}
@@ -2654,7 +2659,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	}
 	until := req.Now.Add(req.Lease)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_pace_starts (started_at, lane, provider_group, server) VALUES ($1, $2, $3, `+sid+`)`,
-		req.Now, lane, req.Group); err != nil {
+		startAt, lane, req.Group); err != nil {
 		return slot, err
 	}
 	// The day's starts per server and provider (the status shows the split of the checks of today on STARTS, not answers: a server that asks
@@ -2740,13 +2745,15 @@ func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspace
 
 // ---- the pace windows and the trust guard --------------------------------------------------------
 
-// bucketStarts are the starts of one server's port-25 slot in the last EmailValidationBucketLookback, oldest first, as the bucket replays them.
+// bucketStarts are the starts of one server's port-25 slot in the last EmailValidationBucketLookback, oldest first, as the bucket replays them: EVERY
+// start the slot holds, also one stamped a little later than the moment of the request that asks (B9: a request that waited for the state row's lock
+// carries a moment from before the start the request in front of it wrote).
 func bucketStarts(ctx context.Context, q interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }, sid string, now time.Time) ([]time.Time, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT started_at FROM email_validation_pace_starts WHERE server = `+sid+` AND lane = $1 AND started_at > $2 AND started_at <= $3 ORDER BY started_at`,
-		domain.EmailValidationLanePort25, now.Add(-domain.EmailValidationBucketLookback), now)
+		SELECT started_at FROM email_validation_pace_starts WHERE server = `+sid+` AND lane = $1 AND started_at > $2 ORDER BY started_at`,
+		domain.EmailValidationLanePort25, now.Add(-domain.EmailValidationBucketLookback))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the starts the bucket is replayed over: %w", err)
 	}
