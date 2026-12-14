@@ -335,8 +335,6 @@ func EmailValidationMailLimitsDefinitions() []string {
 //     25, when its rest ends, and how many tries after a rest were not good in a row.
 //   - down_until TIMESTAMPTZ on email_validation_state (G4): the end of the 60-second wait of a server that was found down (R13); while it is in force the
 //     server is out of the equal split of the providers (R12), as one at rest is.
-//   - proxy_servers INTEGER[] on email_validation_rows (P1): the servers whose question about the person came back as a proxy's fault (502, 503, 504, 530);
-//     when every server that can ask has drawn one, the control inbox decides as it does with one server. Cleared when the person is decided.
 //   - rest_row_id BIGINT and rest_row_tries INTEGER on email_validation_state (F4): the person whose check began the rest (when that check was no answer
 //     about him), and how many tries he had then; he is charged that check as one try when the first question after the rest proves port 25 good. And
 //     stalled_at TIMESTAMPTZ on email_validation_rows (G1): the row whose check stalled goes to the back of its line until it is decided.
@@ -404,8 +402,6 @@ $v64$`
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_id BIGINT`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_tries INTEGER`,
 		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS stalled_at TIMESTAMPTZ`,
-		// P1: the servers whose question about the person came back as a proxy's fault (502, 503, 504, 530) with several servers; null for everybody else.
-		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS proxy_servers INTEGER[]`,
 		// A person whose check of a server timed out or failed while that server's control inbox could not be asked is owed a proof: the server whose
 		// proof it is (owed_server) and since when (owed_at). Only that server reads it as its own, and other servers leave the person to it for a
 		// while (a ten-minute hold), so two servers can not take the person by turns for ever. Null for everybody else.

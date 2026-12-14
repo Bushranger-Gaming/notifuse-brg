@@ -1282,8 +1282,6 @@ type EmailValidationClaimedRow struct {
 	// OwedAt is when the proof of this row's timeout was marked as owed (nil: it is not): the control inbox's safe answer that is its proof must be
 	// younger than that (B3).
 	OwedAt *time.Time
-	// ProxyServers are the servers whose question about the person came back as a proxy's fault (P1); empty for nearly everybody.
-	ProxyServers []int
 }
 
 // Outcomes of the insert of an approved row, other than "written".
@@ -1357,11 +1355,6 @@ type EmailValidationDecision struct {
 	// server takes the person. Both are cleared by any other decision of the row.
 	OwedServer int
 	OwedAt     time.Time
-	// ProxyServer, on a decision that leaves the row as it is (no State), is the server whose question about the person came back as a proxy's fault (502,
-	// 503, 504, 530): it is added to the servers kept on the row (P1). ProxyReset clears them (the control inbox decided, and the checker was not good).
-	// Any decision with a State clears them as well.
-	ProxyServer int
-	ProxyReset  bool
 	// StalledAt, on a decision that leaves the row as it is (no State), says the check of the row stalled (R14, G1): the row goes to the back of its line until
 	// it is decided, so that one address whose check always stalls is never the first again right after a rest. Any decision with a State clears it.
 	StalledAt time.Time

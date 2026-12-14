@@ -1110,18 +1110,14 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at, COALESCE(r.detail, ''), r.server, COALESCE(r.first_server, 0), r.owed_at, r.proxy_servers`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at, COALESCE(r.detail, ''), r.server, COALESCE(r.first_server, 0), r.owed_at`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
 	var checkedAt, owedAt sql.NullTime
-	var proxy pq.Int64Array
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt, &c.Detail, &c.Server, &c.FirstServer, &owedAt, &proxy); err != nil {
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt, &c.Detail, &c.Server, &c.FirstServer, &owedAt); err != nil {
 		return c, err
-	}
-	for _, id := range proxy {
-		c.ProxyServers = append(c.ProxyServers, int(id))
 	}
 	c.OwedAt = nullTimePtr(owedAt)
 	c.Contact = contact
@@ -1383,12 +1379,9 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 					owed_server = CASE WHEN $3::int > 0 THEN $3::int WHEN $2::text IS NOT DISTINCT FROM last_error THEN owed_server ELSE NULL END,
 					owed_at = CASE WHEN $3::int > 0 THEN $4::timestamptz WHEN $2::text IS NOT DISTINCT FROM last_error THEN owed_at ELSE NULL END,
 					stalled_at = COALESCE($5::timestamptz, stalled_at),
-					proxy_servers = CASE WHEN $7::boolean THEN NULL
-						WHEN $6::int > 0 AND NOT ($6::int = ANY(COALESCE(proxy_servers, '{}'::int[]))) THEN array_append(COALESCE(proxy_servers, '{}'::int[]), $6::int)
-						ELSE proxy_servers END,
 					last_error = $2
 				WHERE id = $1`,
-				d.RowID, nullable(d.LastError), owedServer, owedAt, stalledAt, d.ProxyServer, d.ProxyReset); err != nil {
+				d.RowID, nullable(d.LastError), owedServer, owedAt, stalledAt); err != nil {
 				return err
 			}
 			continue
@@ -1415,7 +1408,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
 				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at),
 				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane), doubts = $16,
-				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END, owed_server = NULL, owed_at = NULL, stalled_at = NULL, proxy_servers = NULL,
+				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END, owed_server = NULL, owed_at = NULL, stalled_at = NULL,
 				first_server = CASE WHEN (CASE WHEN $17::boolean THEN NULL WHEN NULLIF($4, '') IS NOT NULL THEN $4
 					WHEN $2 <> 'waiting' AND reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE reason_code END) IN (`+mailNoteFamily+`)
 					THEN COALESCE(NULLIF($19::int, 0), first_server) ELSE NULL END,

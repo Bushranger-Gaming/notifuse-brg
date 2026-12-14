@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -42,41 +41,6 @@ func stallDecides(lane string, res reacher.Result) bool {
 		return lane == domain.EmailValidationLaneMicrosoftMail && res.ErrorText != ""
 	}
 	return false
-}
-
-// proxyFault says a failed call is what stands in front of the checker saying it can not be reached (F5): a proxy that could not reach it (504, which is no
-// stall of port 25 either), or answered 502 or 503, or Cloudflare's 530. A 500 is the checker's own, and what a 524 or the call's deadline says is a
-// check that got no answer at all (a stall): neither is this.
-func proxyFault(err error) bool {
-	if errors.Is(err, reacher.ErrGatewayTimedOut) {
-		return true
-	}
-	var statusErr *reacher.StatusError
-	if errors.As(err, &statusErr) {
-		switch statusErr.Code {
-		case 502, 503, 530:
-			return true
-		}
-	}
-	return false
-}
-
-// withServer is the servers kept on a row with this one added once (P1).
-func withServer(kept []int, id int) []int {
-	if slices.Contains(kept, id) {
-		return kept
-	}
-	return append(slices.Clone(kept), id)
-}
-
-// coversServers says every server that can ask is among those kept (P1). With none told, none is missing.
-func coversServers(kept, able []int) bool {
-	for _, id := range able {
-		if !slices.Contains(kept, id) {
-			return false
-		}
-	}
-	return true
 }
 
 // slowRefusal says an answer that came back slowly is a refusal of the address (or of us): what it answered "invalid" in a check that was itself a stall
