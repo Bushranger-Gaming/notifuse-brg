@@ -35,7 +35,9 @@ func mailFirstChecksComeFirst(t *testing.T, b *evBed, resume time.Time, asked in
 	// The second checks come due: they have no answer at all, so each is 11 minutes after the one before it (R14: two stalls within ten minutes rest the
 	// server and the person whose check began the rest is asked again), not the 31 seconds of runTo.
 	b.clock.t = resume.Add(domain.EmailValidationLaneRetryAfterRest + time.Minute)
-	b.run(len(silent)+2, silentStep, nil)
+	// A person can no longer use the gate's burst: every silent check wants the control inbox, which is asked first in the pass (it uses the burst) and the
+	// person's start follows one pass later, so each second check takes two passes: 2 for each of them, and 2 to spare.
+	b.run(2*len(silent)+2, silentStep, nil)
 	for _, email := range silent {
 		assert.Equal(t, 2, b.probe.askedFor(email), "then the second checks: %s", email)
 	}

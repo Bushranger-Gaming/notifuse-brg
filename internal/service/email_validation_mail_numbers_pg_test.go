@@ -763,7 +763,9 @@ func TestMailLanePerMinute_UpToSixteenTheEstimateAndTheSlotFollow(t *testing.T) 
 
 // The slot really gives 8 starts in a minute and not 9 to the checks of everybody together, and 16 to the mail server's way.
 func TestMailLanePerMinute_UpToSixteenTheSlotActs(t *testing.T) {
-	for _, c := range []struct{ lane, most int }{{8, 8}, {16, 16}} {
+	// A person can no longer use the gate's burst: at 16 a minute each start is 3.75 s after the one before, which the bed's passes (a second and a check of a
+	// second) make 4 s, so 15 in the busiest minute; the 16th of the old count was the second start of the opening pair. At 8 it is still 8.
+	for _, c := range []struct{ lane, most int }{{8, 8}, {16, 15}} {
 		t.Run(fmt.Sprintf("%d", c.lane), func(t *testing.T) {
 			settings := fastProviders(evMailSettings(true, false, 16))
 			for _, g := range []string{domain.EmailValidationGroupGmail, domain.EmailValidationGroupApple, domain.EmailValidationGroupOther} {

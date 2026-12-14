@@ -333,14 +333,20 @@ func TestMailAskAgain_TheSecondRefusalWaitsAtMost24Hours(t *testing.T) {
 	b.clock.t = started.Add(24*time.Hour + time.Minute)
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
-	for _, email := range dead {
+	// A person can no longer use the gate's burst: the two passes are at one instant, so only the first of the two is asked in them (3 asks, the second round
+	// again) and the other, released in the first pass, waits an interval for its start (2 asks, still a second check with its note).
+	for i, email := range dead {
 		// The first pass released it (a second check again, one try used, the first refusal that was confirmed remembered), the
 		// second asked it as a second check (no first check is due) and it was refused: the second round again, since the
 		// first refusal is still true.
 		d := b.detail(res.JobID, email)
 		assert.Equal(t, 1, d.Attempts, "one try used: %s", email)
-		assert.Equal(t, 3, b.probe.askedFor(email), email)
-		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaitingAgain, d.Reason, "a row in the second round keeps the memory of its first refusal through the release: %s", email)
+		asks, reason := 3, domain.EmailValidationReasonMSInvalidWaitingAgain
+		if i > 0 {
+			asks, reason = 2, domain.EmailValidationReasonMSInvalidOnce
+		}
+		assert.Equal(t, asks, b.probe.askedFor(email), email)
+		assert.Equal(t, reason, d.Reason, "a row in the second round keeps the memory of its first refusal through the release: %s", email)
 	}
 	assert.Zero(t, b.job(res.JobID).Rejected)
 	b.countersAddUp(res.JobID)

@@ -453,6 +453,11 @@ func TestMailInvalid_WithNobodyToConfirmThemTheyAreOrdinaryAgainAfter24Hours(t *
 		b.clock.t = started.Add(24*time.Hour + time.Minute)
 		b.worker.ProcessWorkspace(b.ctx, b.ws)
 		b.worker.ProcessWorkspace(b.ctx, b.ws)
+		// A person can no longer use the gate's burst: the first person's check and the control that confirms his refusal leave the bucket full, so the second
+		// person's start comes 30.4 seconds on (only one of the two is asked in the two passes above, 2 asks and 1). One more pass 31 seconds on asks him, and
+		// what follows is as it was.
+		b.clock.Advance(31 * time.Second)
+		b.worker.ProcessWorkspace(b.ctx, b.ws)
 		for _, email := range refused {
 			d := b.detail(jobID, email)
 			assert.Equal(t, 1, d.Attempts, "one try used by the release, none by waiting again: %s", email)

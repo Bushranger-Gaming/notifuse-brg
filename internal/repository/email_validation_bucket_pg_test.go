@@ -60,10 +60,14 @@ func TestEmailValidationRepo_TheSlotPacesStartsAsTheGateCountsThem(t *testing.T)
 	require.Len(t, snapshot.Port25StartTimes, 4, "the starts the bucket is replayed over are in the snapshot, oldest first, for the status and the estimates")
 	assert.True(t, snapshot.Port25StartTimes[0].Equal(at(0)))
 	opens := domain.EmailValidationBucketOpensAt(snapshot.Port25StartTimes, 4, at(33))
-	assert.InDelta(t, 46.23, opens.Sub(base).Seconds(), 0.05, "the next start the bucket says")
-	// Four starts are in the last minute (0, 1, 16.2 and 32): the rolling count stays the hard ceiling, so the slot opens when the first leaves it.
-	assert.False(t, slotAt(t, repo, 1, port25, 4, opens, false), "the bucket would allow it, the rolling count of four in a minute does not")
+	// A person can no longer use the gate's burst: the estimate is the person's, when the bucket is empty again (60.62 s; it was 46.23 s when it said when a start
+	// that may use the burst could go). The starts above are made with the control's limit (no Person), which is as it was.
+	assert.InDelta(t, 60.62, opens.Sub(base).Seconds(), 0.05, "the next start the bucket says")
+	// Four starts are in the last minute (0, 1, 16.2 and 32): the rolling count stays the hard ceiling, so the slot opens when the first leaves it. At 59.9 s
+	// the bucket allows a start (its excess after it is 48, the margin is 950) and the rolling count of four in a minute does not.
+	assert.False(t, slotAt(t, repo, 1, port25, 4, at(59.9), false), "the bucket would allow it, the rolling count of four in a minute does not")
 	assert.True(t, slotAt(t, repo, 1, port25, 4, at(60.2), false), "the first start has left the minute: allowed")
+	assert.True(t, opens.After(at(60.2)), "and the person's estimate is after it: the bucket, not the count, is what he waits for")
 }
 
 func TestEmailValidationRepo_TheBucketIsPerServerAndForPort25Only(t *testing.T) {
