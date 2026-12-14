@@ -50,8 +50,10 @@ type emailValidationRepository struct {
 //	    and adds their counts of the day. R8 the same for the people passed because Microsoft accepts everything (PassAcceptsAll).
 //	R9  Never more than a server's own checks_per_minute in any 60 seconds on that server (its own pace starts).
 //
-// Order of locks, for every transaction that takes both: the state rows first (in the order of their id), then email rows with FOR UPDATE SKIP LOCKED,
-// never the other way round. A transaction that holds email rows (the claim of a check) takes no state row lock that waits for another transaction that
+// Order of locks, for every transaction that takes them: the state rows first (in the order of their id), then the jobs whose counters it moves (in the
+// order of their id: lockJobsInOrder), then email rows with FOR UPDATE SKIP LOCKED, never the other way round. The counters of the jobs are written
+// last, and only after the brake is refreshed and the rows are written. Two transactions that move the counters of the same jobs (two releases, a stop
+// and a decision, of different servers) so wait for each other in one direction only: the one that holds the lower job holds them all. A transaction that holds email rows (the claim of a check) takes no state row lock that waits for another transaction that
 // wants email rows: every statement that wants email rows after a state row skips locked ones and never waits for them. The one exception is the refusal
 // that rides with its row (noteMailInvalidWithRow, inside the claiming transaction): it locks its OWN server's state row while holding the claimed email
 // row, which cannot wait for a transaction that wants email rows (those skip locked ones), so the deadlock this order exists to prevent cannot form.
@@ -1225,6 +1227,17 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 	for _, c := range claimed {
 		jobIDs[c.JobID] = struct{}{}
 	}
+	// A refusal that reaches the limit stops the lane inside this transaction (noteMailInvalidWithRow), which moves the counters of other jobs. The
+	// order of locks is the state row of the server that refused, then the jobs by id (the claimed rows' jobs and the jobs the stop gives people back
+	// in), then the counters: taken here, before the stop moves anything, so a decision of one server and a stop of another can not cross.
+	if refusing := refusingServers(claimed, decisions, sid); len(refusing) > 0 {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM email_validation_state WHERE id = ANY($1) ORDER BY id FOR UPDATE`, pq.Array(refusing)); err != nil {
+			return fmt.Errorf("failed to lock the refusing servers' rows: %w", err)
+		}
+		if err := lockJobsInOrder(ctx, tx, sortedKeys(jobIDs), refusing); err != nil {
+			return err
+		}
+	}
 	if len(jobIDs) > 0 {
 		ids := make([]string, 0, len(jobIDs))
 		for id := range jobIDs {
@@ -1442,7 +1455,15 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 	}
 
 	// The day's answers and final noes per server and provider, with the decisions they came from.
-	for key, c := range dayAnswers {
+	dayKeys := make([]serverDayKey, 0, len(dayAnswers))
+	for key := range dayAnswers {
+		dayKeys = append(dayKeys, key)
+	}
+	slices.SortFunc(dayKeys, func(a, b serverDayKey) int {
+		return strings.Compare(a.server+"|"+a.day+"|"+a.group, b.server+"|"+b.day+"|"+b.group)
+	})
+	for _, key := range dayKeys {
+		c := dayAnswers[key]
 		if c.answers <= 0 && c.noes <= 0 {
 			continue
 		}
@@ -1454,7 +1475,13 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		}
 	}
 
-	for jobID, d := range deltas {
+	// The jobs' counters are written last, after the brake is refreshed, the jobs locked in the order of their id and written in it.
+	jobOrder := sortedKeys(deltas)
+	if err := lockJobsInOrder(ctx, tx, jobOrder, nil); err != nil {
+		return err
+	}
+	for _, jobID := range jobOrder {
+		d := deltas[jobID]
 		rejects, err := json.Marshal(d.rejects)
 		if err != nil {
 			return err
@@ -1475,7 +1502,15 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			return fmt.Errorf("failed to move the job counters: %w", err)
 		}
 	}
-	for key, n := range rollup {
+	rollupKeys := make([]rollupKey, 0, len(rollup))
+	for key := range rollup {
+		rollupKeys = append(rollupKeys, key)
+	}
+	slices.SortFunc(rollupKeys, func(a, b rollupKey) int {
+		return strings.Compare(a.day+"|"+a.kind+"|"+a.outcome+"|"+a.code, b.day+"|"+b.kind+"|"+b.outcome+"|"+b.code)
+	})
+	for _, key := range rollupKeys {
+		n := rollup[key]
 		if n == 0 || key.day == "" {
 			continue
 		}
@@ -1492,6 +1527,38 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 // mergeRejectsSQL4 is mergeRejectsSQL with the reason counts at $5 ($4 is taken by n_retry here
 // and the reason counts arrive at $5, so the text reads them from there).
 const mergeRejectsSQL4 = mergeRejectsSQL
+
+// refusingServers are the servers (by id, once) whose refusal a decision of this transaction notes: the stop that may follow it is theirs.
+func refusingServers(claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, sid string) []int {
+	var out []int
+	for _, d := range decisions {
+		if d.Refusal == nil {
+			continue
+		}
+		if _, ok := claimed[d.RowID]; !ok {
+			continue
+		}
+		server := d.Server
+		if server <= 0 {
+			server, _ = strconv.Atoi(sid)
+		}
+		if !slices.Contains(out, server) {
+			out = append(out, server)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// sortedKeys are the keys of a map in order.
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
 
 func groupOrOther(group string) string {
 	if group == "" {
@@ -2857,6 +2924,9 @@ func countRejectedBefore(ctx context.Context, tx *sql.Tx, sid string, at time.Ti
 // skipped, never waited for. dueBy leaves the rows whose wait was over by then to the worker, which ends it with a try used
 // (a paused job's are still there when the rest is over). Returns how many were released.
 func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, sid string, dueBy *time.Time, secondCheckAt time.Time) (int, error) {
+	if err := lockMailJobs(ctx, tx, sid); err != nil {
+		return 0, err
+	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = NULL, retry_at = NULL WHERE id IN (
 			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $3 AND r.server = `+sid+`
@@ -2893,6 +2963,49 @@ func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, sid string, dueB
 	return int(n) + second, nil
 }
 
+// lockJobsInOrder takes the locks of the jobs whose counters a transaction is about to move, all at once and in the order of their id (round 3, point 3
+// and C5): every transaction that changes the counters of more than one job (a release, a stop, a decision with its stop) calls it before the first
+// counter, so two of them can not wait for each other. Besides the jobs named, it locks the jobs that have second waits or second confirmations of
+// the servers named (the rows a release of those servers moves from waiting to retry, and so the only ones whose counters it moves). A job that has
+// nothing of the kind is not locked. The lock is the one the counters' own UPDATE takes (FOR NO KEY UPDATE: rows may still be inserted for the job),
+// so it is taken earlier and in order, never stronger. Locks held already are held again at no cost.
+func lockJobsInOrder(ctx context.Context, tx *sql.Tx, jobIDs []string, servers []int) error {
+	if len(jobIDs) == 0 && len(servers) == 0 {
+		return nil
+	}
+	ids := slices.Clone(jobIDs)
+	if ids == nil {
+		ids = []string{}
+	}
+	if len(servers) == 0 {
+		if _, err := tx.ExecContext(ctx, `SELECT j.id FROM email_validation_jobs j WHERE j.id = ANY($1) ORDER BY j.id FOR NO KEY UPDATE`, pq.Array(ids)); err != nil {
+			return fmt.Errorf("failed to lock the jobs in the order of their id: %w", err)
+		}
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+		SELECT j.id FROM email_validation_jobs j
+		WHERE j.id = ANY($1) OR j.id IN (
+			SELECT r.job_id FROM email_validation_rows r
+			WHERE r.lane = $2 AND r.state = 'waiting' AND r.server = ANY($3) AND r.reason_code IN ($4, $5))
+		ORDER BY j.id FOR NO KEY UPDATE OF j`,
+		pq.Array(ids), domain.EmailValidationLaneMicrosoftMail, pq.Array(servers),
+		domain.EmailValidationReasonMSInvalidWaitingAgain, domain.EmailValidationReasonMSInvalidConfirmedAgain)
+	if err != nil {
+		return fmt.Errorf("failed to lock the jobs in the order of their id: %w", err)
+	}
+	return nil
+}
+
+// lockMailJobs locks, in the order of their id, the jobs whose counters a release of server sid's waiting people moves.
+func lockMailJobs(ctx context.Context, tx *sql.Tx, sid string) error {
+	server, err := strconv.Atoi(sid)
+	if err != nil {
+		return err
+	}
+	return lockJobsInOrder(ctx, tx, nil, []int{server})
+}
+
 // takeBackYoungNotes is what a proven spell of refusals does to the confirmations made during it. It takes back the memory of a first refusal
 // (ms_invalid_once) from every second check whose time has not come at "at": it was
 // confirmed less than ask_again_hours ago, which may have been inside the spell of refusals that is now seen (a Microsoft that refuses most checks for
@@ -2913,6 +3026,9 @@ func releaseMailInvalidWaiting(ctx context.Context, tx *sql.Tx, sid string, dueB
 // It must run before the stop moves the times. On the open transaction, which holds the gate's row; rows held by a worker are skipped, never
 // waited for. Returns how many were taken back or made second checks again.
 func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, sid string, at, secondCheckAt time.Time) (int, error) {
+	if err := lockMailJobs(ctx, tx, sid); err != nil {
+		return 0, err
+	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = NULL, first_server = NULL WHERE id IN (
 			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'retry' AND r.reason_code = $2 AND r.retry_at > $3
@@ -2939,6 +3055,9 @@ func takeBackYoungNotes(ctx context.Context, tx *sql.Tx, sid string, at, secondC
 // check again with the first refusal remembered (state retry, ms_invalid_once, due at secondCheckAt), and its job's counters move with it. Rows held by
 // a worker are skipped, never waited for. Returns how many.
 func releaseConfirmedMail(ctx context.Context, tx *sql.Tx, sid string, secondCheckAt time.Time) (int, error) {
+	if err := lockMailJobs(ctx, tx, sid); err != nil {
+		return 0, err
+	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_rows SET reason_code = NULL, retry_at = NULL WHERE id IN (
 			SELECT r.id FROM email_validation_rows r WHERE r.lane = $1 AND r.state = 'waiting' AND r.reason_code = $2 AND r.server = `+sid+`
@@ -2985,6 +3104,13 @@ func releaseConfirmedMail(ctx context.Context, tx *sql.Tx, sid string, secondChe
 // same time (RestUntil): it is skipped here, never waited for.
 func stopLane(ctx context.Context, tx *sql.Tx, sid string, peers bool, lane string, at time.Time, window string, silent, of, lastRest int, since int64, why string, rests domain.EmailValidationLaneRests, notBefore time.Time) (laneStopped, error) {
 	prefix := lanePrefix(lane)
+	if lane == domain.EmailValidationLaneMicrosoftMail {
+		// The jobs of the people this stop gives back are locked before the first of them is moved, in the order of their id: the rule of the order
+		// of locks (the state row, which the caller holds, then the jobs by id, then the counters).
+		if err := lockMailJobs(ctx, tx, sid); err != nil {
+			return laneStopped{}, err
+		}
+	}
 	var made int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_validation_lane_checks WHERE lane = $1 AND server = `+sid+` AND id > $2`, lane, since).Scan(&made); err != nil {
 		return laneStopped{}, err
