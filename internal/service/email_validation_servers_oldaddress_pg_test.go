@@ -7,6 +7,7 @@ package service_test
 // worker, a fake checker per server.
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +29,31 @@ func (b *multiBed) addressChangesWhenAsked(id int, email, answer string) func() 
 		}
 		once.Do(func() {
 			done, err := b.repo.ForServer(id).ForgetAddress(b.ctx, evWS, domain.EmailValidationEndpointKey("http://new-checker.example:8080"), b.clock.Now())
+			mu.Lock()
+			forgotten = done && err == nil
+			mu.Unlock()
+		})
+		return answer
+	})
+	return func() bool { mu.Lock(); defer mu.Unlock(); return forgotten }
+}
+
+// addressChangesInTheSettingsWhenAsked is addressChangesWhenAsked, with the new address really in the settings (another host name for the same checker), so
+// that the passes that follow ask through it and forget nothing again: the first time the checker is asked about the address, another process saves the
+// server's new address and sees it (its row forgets what the old one taught it).
+func (b *multiBed) addressChangesInTheSettingsWhenAsked(id int, email, answer string) func() bool {
+	var once sync.Once
+	var forgotten bool
+	var mu sync.Mutex
+	b.answers(id, func(asked string) string {
+		if asked != email {
+			return ""
+		}
+		once.Do(func() {
+			entry, _ := b.mailSettings().ServerEntry(id)
+			moved := strings.Replace(entry.EndpointURL, "127.0.0.1", "localhost", 1)
+			b.setServer(id, func(e *domain.EmailValidationServer) { e.EndpointURL = moved })
+			done, err := b.repo.ForServer(id).ForgetAddress(b.ctx, evWS, domain.EmailValidationEndpointKey(moved), b.clock.Now())
 			mu.Lock()
 			forgotten = done && err == nil
 			mu.Unlock()
@@ -97,7 +123,7 @@ func TestServers_ALateStallOfTheOldAddressNeverRestsTheNewOne(t *testing.T) {
 	b := newMultiBed(t, 2, defaultEvSettings())
 	b.controlsGood()
 	late := "noanswer1@gmail.com"
-	changed := b.addressChangesWhenAsked(2, late, "noanswer")
+	changed := b.addressChangesInTheSettingsWhenAsked(2, late, "noanswer")
 	b.upload("late", late, "noanswer2@icloud.com")
 	b.runOn([]int{2}, 1, 20*time.Second, nil) // the in-flight check: its address changes, and it comes back with no answer
 	require.True(t, changed(), "the address changed while the check was in flight\n%s", b.log.text())
