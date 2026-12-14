@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	pkgmocks "github.com/Notifuse/notifuse/pkg/mocks"
@@ -2893,5 +2894,121 @@ func TestAutomationService_Update_LiveAutomationRecencyGate(t *testing.T) {
 		repo.EXPECT().UpdateIfStatus(ctx, workspaceID, gomock.Any(), domain.AutomationStatusLive).Return(true, nil)
 
 		require.NoError(t, svc.Update(ctx, workspaceID, withRecency(domain.AutomationStatusLive, complete)))
+	})
+}
+
+// What the server repairs by itself is the engine's (docs/setting-changes.md): the restore and the pause after a failed change of a live flow,
+// and the status put back after a failed activation, run with the owner's context in hand and must not be written in the owner's name. The
+// route and the request id of the request stay, so the row says which request led to it.
+func TestAutomationService_TheServersOwnRepairsAreTheEngines(t *testing.T) {
+	workspaceID := "workspace-123"
+	owner := domain.ChangeWho{ID: "user-123", Kind: domain.ChangeKindUser, Name: "owner@example.test", Route: "/api/automations.update", RequestID: "req-owner"}
+	ownerCtx := domain.WithChangeWho(context.Background(), owner)
+	userWorkspace := &domain.UserWorkspace{UserID: "user-123", WorkspaceID: workspaceID, Role: "admin", Permissions: domain.FullPermissions}
+
+	assertEngine := func(t *testing.T, ctx context.Context, what string) {
+		t.Helper()
+		who, ok := domain.ChangeWhoFromContext(ctx)
+		require.True(t, ok, what)
+		assert.Equal(t, domain.ChangeKindEngine, who.Kind, "%s: the engine's, not the owner's", what)
+		assert.Equal(t, domain.ChangePartFlowRestore, who.ID, what)
+		assert.Empty(t, who.Name, "%s: the owner's name is gone", what)
+		assert.Equal(t, owner.Route, who.Route, "%s: the route stays", what)
+		assert.Equal(t, owner.RequestID, who.RequestID, "%s: the request id stays", what)
+		// and what the database layer makes of it
+		named := database.ChangeWhoFor(ctx, domain.ChangePartAutomation)
+		assert.Equal(t, domain.ChangePartFlowRestore, named.ID)
+		assert.Equal(t, domain.ChangeKindEngine, named.Kind)
+	}
+
+	newService := func(t *testing.T) (*AutomationService, *mocks.MockAutomationRepository, *mocks.MockAuthService, *pkgmocks.MockLogger) {
+		ctrl := gomock.NewController(t)
+		t.Cleanup(ctrl.Finish)
+		repo := mocks.NewMockAutomationRepository(ctrl)
+		auth := mocks.NewMockAuthService(ctrl)
+		log := pkgmocks.NewMockLogger(ctrl)
+		return NewAutomationService(repo, auth, nil, log, false), repo, auth, log
+	}
+
+	t.Run("the restore of a live flow after a failed update", func(t *testing.T) {
+		service, repo, auth, _ := newService(t)
+		automation := createTestAutomationService("auto-123", workspaceID)
+		automation.Status = domain.AutomationStatusLive
+		automation.Trigger.EventKind = "email.clicked"
+		stored := createTestAutomationService("auto-123", workspaceID)
+		stored.Status = domain.AutomationStatusLive
+
+		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ownerCtx, &domain.User{}, userWorkspace, nil)
+		repo.EXPECT().GetByID(gomock.Any(), workspaceID, automation.ID).Return(stored, nil)
+		var restore context.Context
+		gomock.InOrder(
+			repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, automation, stored.Status).DoAndReturn(
+				func(ctx context.Context, _ string, _ *domain.Automation, _ domain.AutomationStatus) (bool, error) {
+					who, _ := domain.ChangeWhoFromContext(ctx)
+					assert.Equal(t, owner, who, "the owner's own save is the owner's")
+					return true, nil
+				}),
+			repo.EXPECT().CreateAutomationTrigger(gomock.Any(), workspaceID, automation).Return(errors.New("install failed")),
+			repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, stored, domain.AutomationStatusLive).DoAndReturn(
+				func(ctx context.Context, _ string, _ *domain.Automation, _ domain.AutomationStatus) (bool, error) {
+					restore = ctx
+					return true, nil
+				}),
+		)
+		require.Error(t, service.Update(ownerCtx, workspaceID, automation))
+		assertEngine(t, restore, "the restore")
+	})
+
+	t.Run("the emergency pause when the restore fails too", func(t *testing.T) {
+		service, repo, auth, log := newService(t)
+		automation := createTestAutomationService("auto-123", workspaceID)
+		automation.Status = domain.AutomationStatusLive
+		automation.Trigger.EventKind = "email.clicked"
+		stored := createTestAutomationService("auto-123", workspaceID)
+		stored.Status = domain.AutomationStatusLive
+
+		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ownerCtx, &domain.User{}, userWorkspace, nil)
+		repo.EXPECT().GetByID(gomock.Any(), workspaceID, automation.ID).Return(stored, nil)
+		var restore, pause context.Context
+		gomock.InOrder(
+			repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, automation, stored.Status).Return(true, nil),
+			repo.EXPECT().CreateAutomationTrigger(gomock.Any(), workspaceID, automation).Return(errors.New("install failed")),
+			repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, stored, domain.AutomationStatusLive).DoAndReturn(
+				func(ctx context.Context, _ string, _ *domain.Automation, _ domain.AutomationStatus) (bool, error) {
+					restore = ctx
+					return false, errors.New("a list is gone")
+				}),
+			repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, gomock.Not(gomock.Eq(stored)), domain.AutomationStatusLive).DoAndReturn(
+				func(ctx context.Context, _ string, a *domain.Automation, _ domain.AutomationStatus) (bool, error) {
+					assert.Equal(t, domain.AutomationStatusPaused, a.Status)
+					pause = ctx
+					return true, nil
+				}),
+			repo.EXPECT().DropAutomationTriggerWithLockTimeout(gomock.Any(), workspaceID, stored.ID).Return(nil),
+		)
+		log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+		log.EXPECT().Warn(gomock.Any()).AnyTimes()
+		require.Error(t, service.Update(ownerCtx, workspaceID, automation))
+		assertEngine(t, restore, "the restore")
+		assertEngine(t, pause, "the emergency pause")
+	})
+
+	t.Run("the status put back after an activation whose trigger failed", func(t *testing.T) {
+		service, repo, auth, log := newService(t)
+		existing := createTestAutomationService("auto-123", workspaceID)
+		existing.Status = domain.AutomationStatusDraft
+		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ownerCtx, &domain.User{}, userWorkspace, nil)
+		repo.EXPECT().GetByID(gomock.Any(), workspaceID, "auto-123").Return(existing, nil)
+		repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, gomock.Any(), domain.AutomationStatusDraft).Return(true, nil)
+		repo.EXPECT().CreateAutomationTrigger(gomock.Any(), workspaceID, gomock.Any()).Return(errors.New("install failed"))
+		var back context.Context
+		repo.EXPECT().Update(gomock.Any(), workspaceID, gomock.Any()).DoAndReturn(func(ctx context.Context, _ string, _ *domain.Automation) error {
+			back = ctx
+			return nil
+		})
+		log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+		log.EXPECT().Error(gomock.Any()).AnyTimes()
+		require.Error(t, service.Activate(ownerCtx, workspaceID, "auto-123"))
+		assertEngine(t, back, "the status put back")
 	})
 }

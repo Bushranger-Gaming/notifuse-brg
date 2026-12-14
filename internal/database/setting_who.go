@@ -29,16 +29,25 @@ const setChangeWhoSQL = `SELECT set_config('brg.who', $1, true), set_config('brg
 	set_config('brg.workspace_id', $7, true)`
 
 // ChangeWhoFor says who the next writes of the transaction are made by. A user or a key that the context carries is named as such; a write
-// with nobody behind it is the engine's, under the name of the part that makes it.
+// with nobody behind it is the engine's, under the name of the part that makes it, or under the name the context already gives it (AsEngine).
 func ChangeWhoFor(ctx context.Context, part string) domain.ChangeWho {
 	who, _ := domain.ChangeWhoFromContext(ctx)
-	if (who.Kind == domain.ChangeKindUser || who.Kind == domain.ChangeKindKey) && who.ID != "" {
+	if (who.Kind == domain.ChangeKindUser || who.Kind == domain.ChangeKindKey || who.Kind == domain.ChangeKindEngine) && who.ID != "" {
 		return who
 	}
 	if part == "" {
 		part = "unnamed"
 	}
 	return domain.ChangeWho{ID: part, Kind: domain.ChangeKindEngine, Route: who.Route, RequestID: who.RequestID, Reason: who.Reason}
+}
+
+// AsEngine returns a context for what the server does by itself with a request's context in its hand: the repair of a change that could not
+// be finished, which runs detached from the request but still carries its values. The writes made with it are the engine's, under the
+// name of the part, and not the person's or the key's whose request it was; the route and the request id stay, so the row still says which
+// request led to it. The person's name goes too: they did not make this change.
+func AsEngine(ctx context.Context, part string) context.Context {
+	who, _ := domain.ChangeWhoFromContext(ctx)
+	return domain.WithChangeWho(ctx, domain.ChangeWho{ID: part, Kind: domain.ChangeKindEngine, Route: who.Route, RequestID: who.RequestID})
 }
 
 // SetChangeWho names who makes the next writes of tx. part names the engine's part, for a write made with no user or key behind it.
