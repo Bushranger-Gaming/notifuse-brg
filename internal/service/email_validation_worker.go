@@ -1368,7 +1368,9 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// (chargeRestRow): the retry policy then ends him, and a person whose address always stalls ends, with every provider behind him decided.
 		if probeErr != nil || !stallDecides(lane, res) {
 			w.noteStallOf(ctx, workspaceID, vc, &row)
-			release(probeErr == nil)
+			// G2: the check reached a mail server (or waited on one): it keeps its place in the day's count. What is given back is what never reached one
+			// (a 429 of the checker's own gate, a checker that could not be reached), below.
+			release(false)
 			return domain.EmailValidationDecision{LastError: row.LastError, StalledAt: w.now()}, nil
 		}
 		w.noteStall(ctx, workspaceID, vc)
