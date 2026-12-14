@@ -551,6 +551,43 @@ func (s *EmailValidationSettings) foldFirstServer(e EmailValidationServer, store
 	return nil
 }
 
+// EmailValidationSentEncryptedSecretMessage is what a save that sends an encrypted_access_client_secret other than the stored one is refused with.
+const EmailValidationSentEncryptedSecretMessage = "encrypted_access_client_secret is the server's own and can not be sent: send access_client_secret to change a secret"
+
+// TakeSentEncryptedSecrets is the rule of a save that sends `encrypted_access_client_secret` (B5), for any server, server 1 too, in its fields and in
+// its entry of `servers`: the encrypted secret is never stored from outside. When it is exactly the stored one it counts as left out (a client that was
+// answered it and sends it back), so the rule of the changed address applies to it as to a secret that was left out; any other value is refused in words.
+// stored is nil on a create, where every value is another. It runs before MergeServers, on what the save sent.
+func (s *EmailValidationSettings) TakeSentEncryptedSecrets(stored *EmailValidationSettings) error {
+	if s == nil {
+		return nil
+	}
+	same := func(id int, sent string) bool {
+		if stored == nil || id < 1 {
+			return false
+		}
+		old, ok := stored.ServerEntry(id)
+		return ok && old.EncryptedAccessClientSecret != "" && old.EncryptedAccessClientSecret == sent
+	}
+	if s.EncryptedAccessClientSecret != "" {
+		if !same(EmailValidationFirstServerID, s.EncryptedAccessClientSecret) {
+			return fmt.Errorf("%s", EmailValidationSentEncryptedSecretMessage)
+		}
+		s.EncryptedAccessClientSecret = ""
+	}
+	for i := range s.Servers {
+		e := &s.Servers[i]
+		if e.EncryptedAccessClientSecret == "" {
+			continue
+		}
+		if !same(e.ID, e.EncryptedAccessClientSecret) {
+			return fmt.Errorf("%s", EmailValidationSentEncryptedSecretMessage)
+		}
+		e.EncryptedAccessClientSecret = ""
+	}
+	return nil
+}
+
 // validateNumbersPerServer is the rule of the numbers a minute (round 3, point 4). With ONE server in the list every number means what it
 // meant before the list: server 1's may be 1 to 16 (a router with two checkers may stand behind its address), and nothing changes by the
 // release. With MORE THAN ONE every number is per server (a server's own checks_per_minute, a provider's pace, the Microsoft mail server's

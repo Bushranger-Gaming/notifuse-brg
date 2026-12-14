@@ -43,3 +43,27 @@ func TestEmailValidationSettings_ValidateForUpdateLetsAnUnnamedEndpointPass(t *t
 	assert.EqualError(t, empty.ValidateForUpdate(), "endpoint URL is required")
 	assert.EqualError(t, create.Validate("pass"), "endpoint URL is required")
 }
+
+// B5: an encrypted secret that a save sends is the stored one (as left out) or refused; never stored from outside.
+func TestEmailValidationSettings_TakeSentEncryptedSecrets(t *testing.T) {
+	stored := &EmailValidationSettings{EndpointURL: "https://one.test", EncryptedAccessClientSecret: "seal-one", OtherServers: []EmailValidationServer{
+		{ID: 2, EndpointURL: "https://two.test", EncryptedAccessClientSecret: "seal-two"}}}
+	same := &EmailValidationSettings{EncryptedAccessClientSecret: "seal-one", Servers: []EmailValidationServer{{ID: 2, EncryptedAccessClientSecret: "seal-two"}, {ID: 1, EncryptedAccessClientSecret: "seal-one"}}}
+	require.NoError(t, same.TakeSentEncryptedSecrets(stored))
+	assert.Empty(t, same.EncryptedAccessClientSecret, "as left out")
+	for _, e := range same.Servers {
+		assert.Empty(t, e.EncryptedAccessClientSecret)
+	}
+	for name, s := range map[string]*EmailValidationSettings{
+		"another value for server 1":            {EncryptedAccessClientSecret: "x"},
+		"server 2's seal for server 1":          {EncryptedAccessClientSecret: "seal-two"},
+		"another value in server 2's entry":     {Servers: []EmailValidationServer{{ID: 2, EncryptedAccessClientSecret: "x"}}},
+		"server 1's seal in server 2's entry":   {Servers: []EmailValidationServer{{ID: 2, EncryptedAccessClientSecret: "seal-one"}}},
+		"a seal in an entry with no id":         {Servers: []EmailValidationServer{{EncryptedAccessClientSecret: "seal-two"}}},
+		"a seal in an entry of a server not in": {Servers: []EmailValidationServer{{ID: 9, EncryptedAccessClientSecret: "seal-two"}}},
+	} {
+		assert.EqualError(t, s.TakeSentEncryptedSecrets(stored), EmailValidationSentEncryptedSecretMessage, name)
+	}
+	assert.EqualError(t, (&EmailValidationSettings{EncryptedAccessClientSecret: "seal-one"}).TakeSentEncryptedSecrets(nil), EmailValidationSentEncryptedSecretMessage, "on a create every seal is another")
+	assert.NoError(t, (&EmailValidationSettings{AccessClientSecret: "plain"}).TakeSentEncryptedSecrets(nil), "a plain secret is the way to change it")
+}

@@ -2317,6 +2317,10 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		integration.FirecrawlSettings = req.FirecrawlSettings
 	case domain.IntegrationTypeEmailValidation:
 		integration.EmailValidationSettings = req.EmailValidationSettings
+		// An encrypted secret is never stored from outside (B5): on a create every one is another.
+		if err := integration.EmailValidationSettings.TakeSentEncryptedSecrets(nil); err != nil {
+			return "", domain.NewValidationError(err.Error())
+		}
 		// Servers named by a create are all new entries: ids from 2, one more than the last.
 		if integration.EmailValidationSettings != nil && integration.EmailValidationSettings.NamesServers() {
 			if err := integration.EmailValidationSettings.MergeServers(nil, 0); err != nil {
@@ -2890,6 +2894,10 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 				return domain.NewValidationError(domain.EmailValidationYahooNotCheckableMessage)
 			}
 			updatedIntegration.EmailValidationSettings = req.EmailValidationSettings
+			// An encrypted secret is never stored from outside (B5): the stored one sent back counts as left out, any other value is refused.
+			if err := req.EmailValidationSettings.TakeSentEncryptedSecrets(existingIntegration.EmailValidationSettings); err != nil {
+				return domain.NewValidationError(err.Error())
+			}
 			// The list of checker servers, entry by entry: what the save does not name stays as stored (a form that was open for long puts
 			// nothing back), an entry without an id is added with the next id, remove_servers takes one out. Before the fields of today are
 			// kept, because the first server's entry is those fields. The id of a new server is one more than the highest ever used, which
