@@ -51,6 +51,10 @@ func (t *DestinationThrottle) viewOf(workspaceID string, integrationIDs []string
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.copyHeld != nil {
+		began := time.Now()
+		defer func() { t.copyHeld(time.Since(began)) }()
+	}
 
 	v := &DestinationThrottle{
 		buckets: map[destBucketID]*destBucket{},

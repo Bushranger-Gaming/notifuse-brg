@@ -44,6 +44,8 @@ type shadowHooks struct {
 	loseHandles bool
 	// spent, when set, adds up the time the comparison takes inside the round.
 	spent *atomic.Int64
+	// copyHeld, when set, keeps the longest time one copy of the throttle's buckets held its mutex.
+	copyHeld *atomic.Int64
 }
 
 func noTimer() {}

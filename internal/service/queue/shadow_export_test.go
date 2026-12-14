@@ -61,6 +61,39 @@ func (w *EmailQueueWorker) shadowHooksCopy() *shadowHooks {
 	return hooks
 }
 
+// SeedDayForTests starts a sender domain's day in the live throttle from sends made at the moments given, as the worker's first read of a domain
+// does (its day, and the days of its classes, each send in the class of the group groupOf says): the buckets of a day with sends in them, with no
+// message_history of that size to write.
+func (w *EmailQueueWorker) SeedDayForTests(workspaceID, name string, sentAt []time.Time, groupOf func(i int) domain.DestinationGroup) {
+	byClass := map[domain.ShareClass][]time.Time{domain.ShareClassUncheckedFirst: nil}
+	for i, at := range sentAt {
+		class := domain.ShareClassOf(groupOf(i))
+		byClass[class] = append(byClass[class], at)
+	}
+	w.destThrottle.SeedDomain(workspaceID, name, sentAt)
+	w.destThrottle.SeedDomainClasses(workspaceID, name, shareClasses, byClass)
+}
+
+// ShadowCopyHeld answers the longest time one copy of the throttle's buckets held the throttle's mutex since it was last asked, and measures from
+// now on. The first call sets the measure up, and must come before the rounds it is to measure.
+func (w *EmailQueueWorker) ShadowCopyHeld() time.Duration {
+	hooks := w.shadowHooksCopy()
+	if hooks.copyHeld == nil {
+		longest := &atomic.Int64{}
+		hooks.copyHeld = longest
+		w.shadow.hooks.Store(hooks)
+		w.destThrottle.copyHeld = func(held time.Duration) {
+			for {
+				seen := longest.Load()
+				if int64(held) <= seen || longest.CompareAndSwap(seen, int64(held)) {
+					return
+				}
+			}
+		}
+	}
+	return time.Duration(hooks.copyHeld.Swap(0))
+}
+
 // ShadowWait waits for the minute's step to be done, if one is running.
 func (w *EmailQueueWorker) ShadowWait() { w.shadow.steps.Wait() }
 

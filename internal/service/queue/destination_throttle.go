@@ -564,6 +564,8 @@ type DestinationThrottle struct {
 	jitter func() float64
 	// sleep waits for d to pass and reports false when ctx ended first.
 	sleep func(ctx context.Context, d time.Duration) bool
+	// copyHeld, when a test sets it, is told how long a copy of the buckets (viewOf) held the mutex.
+	copyHeld func(time.Duration)
 }
 
 // sleepFor waits for d, or for ctx to end, and reports whether the wait was served.
