@@ -128,6 +128,11 @@ const hotmailSwitch = () => screen.getByRole('switch', { name: HOTMAIL })
 const othersSwitch = () => screen.getByRole('switch', { name: OTHERS })
 const checksField = () => screen.getByLabelText(CHECKS)
 const textField = () => screen.getByLabelText(TEXT)
+// A long text in one step: typed letter by letter, 200 of them take seconds.
+const pasteText = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+  await user.click(textField())
+  await user.paste(text)
+}
 const advancedButton = () => screen.getByTestId('mail-server-advanced')
 const part = () => screen.getByTestId('microsoft-mail-server')
 const hotmailRow = () => screen.getByTestId('mail-server-hotmail')
@@ -315,14 +320,14 @@ describe('Microsoft by its mail server: the closed Advanced line', () => {
 })
 
 describe('Microsoft by its mail server: what a save refuses', () => {
-  it('says it under the field and stops Save when the number is not a whole number from 1 to 4', async () => {
+  it('says it under the field and stops Save when the number is not a whole number from 1 to 16', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
-    for (const typed of ['9', '0', '2.5']) {
+    for (const typed of ['17', '0', '2.5']) {
       await user.clear(checksField())
       await user.type(checksField(), typed)
-      expect(screen.getByText('Enter a whole number from 1 to 4')).toBeInTheDocument()
+      expect(screen.getByText('Enter a whole number from 1 to 16')).toBeInTheDocument()
       await user.click(saveButton())
-      await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 4'))
+      await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 16'))
       expect(save).not.toHaveBeenCalled()
     }
 
@@ -330,7 +335,7 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     await user.clear(checksField())
     await user.type(checksField(), '3')
     await user.tab()
-    expect(screen.queryByText('Enter a whole number from 1 to 4')).not.toBeInTheDocument()
+    expect(screen.queryByText('Enter a whole number from 1 to 16')).not.toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
   })
@@ -353,10 +358,10 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     expect(savedMailServer(save)).toMatchObject({ special_answer_text: 'a'.repeat(10) })
   })
 
-  it('says it under the field and stops Save when the text is over the bound: the edges 201 and 200', { timeout: 20000 }, async () => {
+  it('says it under the field and stops Save when the text is over the bound: the edges 201 and 200', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.click(othersSwitch())
-    await user.type(textField(), 'a'.repeat(201))
+    await pasteText(user, 'a'.repeat(201))
     expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter 10 to 200 characters, or leave it empty'))
@@ -364,7 +369,7 @@ describe('Microsoft by its mail server: what a save refuses', () => {
 
     // The bound included.
     await user.clear(textField())
-    await user.type(textField(), 'a'.repeat(200))
+    await pasteText(user, 'a'.repeat(200))
     expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
@@ -414,10 +419,10 @@ describe('Microsoft by its mail server: what a save refuses', () => {
   it('refuses only what is shown: with both switches off a bad number saves, and the stored number is kept', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.clear(checksField())
-    await user.type(checksField(), '9')
-    expect(screen.getByText('Enter a whole number from 1 to 4')).toBeInTheDocument()
+    await user.type(checksField(), '17')
+    expect(screen.getByText('Enter a whole number from 1 to 16')).toBeInTheDocument()
     await user.click(hotmailSwitch())
-    expect(screen.queryByText('Enter a whole number from 1 to 4')).not.toBeInTheDocument()
+    expect(screen.queryByText('Enter a whole number from 1 to 16')).not.toBeInTheDocument()
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
     expect(savedMailServer(save)).toBeUndefined()
@@ -427,7 +432,7 @@ describe('Microsoft by its mail server: what a save refuses', () => {
     const { user, save } = await openAdvanced({
       integration: stored({ others: true, special_answer_exists: true, special_answer_text: 'abc' })
     })
-    await user.type(textField(), 'a'.repeat(201))
+    await pasteText(user, 'a'.repeat(201))
     expect(screen.getByText('Enter 10 to 200 characters, or leave it empty')).toBeInTheDocument()
     await user.click(othersSwitch())
     expect(screen.queryByText('Enter 10 to 200 characters, or leave it empty')).not.toBeInTheDocument()
@@ -444,7 +449,7 @@ describe('Microsoft by its mail server: the pace its texts promise', () => {
     expect(hotmailRow()).toHaveTextContent(hotmailHelp(2))
   })
 
-  it('follows the field while somebody types: 1 and 4 as typed, the fallback for an emptied field and for 9', async () => {
+  it('follows the field while somebody types: 1 and 4 as typed, the fallback for an emptied field and for 17', async () => {
     const { user } = await openAdvanced({ integration: stored({ hotmail: true, checks_per_minute: 3 }) })
     expect(hotmailRow()).toHaveTextContent(hotmailHelp(3))
 
@@ -462,8 +467,8 @@ describe('Microsoft by its mail server: the pace its texts promise', () => {
 
     // 9 is refused under the field; the text promises no more than the number that applies.
     await user.clear(checksField())
-    await user.type(checksField(), '9')
-    expect(screen.getByText('Enter a whole number from 1 to 4')).toBeInTheDocument()
+    await user.type(checksField(), '17')
+    expect(screen.getByText('Enter a whole number from 1 to 16')).toBeInTheDocument()
     expect(hotmailRow()).toHaveTextContent(hotmailHelp(3))
   })
 })
@@ -477,17 +482,17 @@ describe('Microsoft by its mail server: a refused save under a closed Advanced',
     try {
       const { user, save } = await openAdvanced({ integration: stored() })
       await user.clear(checksField())
-      await user.type(checksField(), '9')
+      await user.type(checksField(), '17')
       await user.click(advancedButton())
       expect(advancedButton()).toHaveAttribute('aria-expanded', 'false')
 
       await user.click(saveButton())
-      await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 4'))
+      await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 16'))
       expect(save).not.toHaveBeenCalled()
       expect(advancedButton()).toHaveAttribute('aria-expanded', 'true')
       expect(checksField()).toHaveFocus()
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
-      expect(screen.getByText('Enter a whole number from 1 to 4')).toBeInTheDocument()
+      expect(screen.getByText('Enter a whole number from 1 to 16')).toBeInTheDocument()
     } finally {
       // What jsdom never had is taken away again, and what it had is put back.
       if (before === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
@@ -498,7 +503,7 @@ describe('Microsoft by its mail server: a refused save under a closed Advanced',
   it('forgets a refusal when the part is shown anew: Pause and Check again opens nothing and takes no focus', async () => {
     const { user } = await openAdvanced({ integration: stored() })
     await user.clear(checksField())
-    await user.type(checksField(), '9')
+    await user.type(checksField(), '17')
     await user.click(saveButton())
     await waitFor(() => expect(checksField()).toHaveFocus())
 
@@ -523,12 +528,12 @@ describe('Microsoft by its mail server: a refused save under a closed Advanced',
   it('puts the number first when both are wrong, as today', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.clear(checksField())
-    await user.type(checksField(), '9')
+    await user.type(checksField(), '17')
     await user.click(othersSwitch())
     await user.type(textField(), 'a'.repeat(9))
     await user.click(advancedButton())
     await user.click(saveButton())
-    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 4'))
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Enter a whole number from 1 to 16'))
     expect(save).not.toHaveBeenCalled()
     expect(advancedButton()).toHaveAttribute('aria-expanded', 'true')
     expect(checksField()).toHaveFocus()
@@ -537,7 +542,7 @@ describe('Microsoft by its mail server: a refused save under a closed Advanced',
   it('opens it again on a second press after it was closed again', async () => {
     const { user, save } = await openAdvanced({ integration: stored() })
     await user.clear(checksField())
-    await user.type(checksField(), '9')
+    await user.type(checksField(), '17')
     await user.click(advancedButton())
     await user.click(saveButton())
     await waitFor(() => expect(advancedButton()).toHaveAttribute('aria-expanded', 'true'))
@@ -1068,7 +1073,7 @@ describe('The checks a minute in all', () => {
     expect(screen.queryByText(/Probes started per minute/)).not.toBeInTheDocument()
     expect(laneField()).toHaveDisplayValue('4')
     expect(
-      screen.getByText("All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4")
+      screen.getByText("All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16")
     ).toBeInTheDocument()
   })
 
@@ -1076,7 +1081,7 @@ describe('The checks a minute in all', () => {
     await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
     expect(laneField()).toHaveDisplayValue('2')
     cleanup()
-    for (const bad of [undefined, 0, 5, 2.5]) {
+    for (const bad of [undefined, 0, 17, 2.5]) {
       await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: bad }) })
       expect(laneField()).toHaveDisplayValue('4')
       cleanup()
@@ -1127,11 +1132,11 @@ describe('The checks a minute in all', () => {
     expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('microsoft_mail_server')
   })
 
-  it('stays inside 1 to 4 like its neighbours, and says what is missing when emptied', async () => {
+  it('stays inside 1 to 16 like its neighbours, and says what is missing when emptied', async () => {
     const { user, save } = await open({ integration: stored(undefined, undefined, { mail_lane_per_minute: 3 }) })
-    await typeNumber(user, LANE, '9')
+    await typeNumber(user, LANE, '17')
     await user.tab()
-    expect(laneField()).toHaveDisplayValue('4')
+    expect(laneField()).toHaveDisplayValue('16')
     // Emptied and sent with Enter before the field was left: nothing has put a number back yet.
     await user.clear(laneField())
     await user.keyboard('{Enter}')
@@ -1212,7 +1217,7 @@ describe('The checks a minute in all: what the line under Advanced says', () => 
 
   it('says the stored number while the typed number is wrong', async () => {
     const { user } = await openAdvanced({ integration: stored(undefined, undefined, { mail_lane_per_minute: 2 }) })
-    await typeNumber(user, LANE, '9')
+    await typeNumber(user, LANE, '0')
     expect(part()).toHaveTextContent(LINE('2 checks a minute'))
   })
 })

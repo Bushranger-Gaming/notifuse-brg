@@ -287,6 +287,8 @@ type evAsk struct {
 	lane    string
 	hotmail string
 	yahoo   string
+	// kind is the request's X-Check-Kind header: "" for a person, known-good or made-up for our own controls.
+	kind string
 }
 
 func evReply(t *testing.T, verdict string, mutate func(map[string]any)) []byte {
@@ -343,7 +345,7 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		}
 		p.mu.Lock()
 		p.asked = append(p.asked, evAsk{email: body.To, at: p.clock(), lane: r.Header.Get("X-Probe-Lane"),
-			hotmail: body.HotmailB2CVerifMethod, yahoo: body.YahooVerifMethod})
+			hotmail: body.HotmailB2CVerifMethod, yahoo: body.YahooVerifMethod, kind: r.Header.Get("X-Check-Kind")})
 		p.headers = r.Header.Clone()
 		allFault, allCut := p.allFault, p.allCut
 		p.mu.Unlock()

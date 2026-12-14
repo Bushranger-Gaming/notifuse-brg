@@ -146,6 +146,7 @@ func (s *queueMessageSender) resolvePoolOutsideHeldDomains(workspaceID, broadcas
 	// transactional for marketing owns) is said of the pool as the routes resolve it, before any
 	// hold: a held domain's sender is skipped for its own reason, said below.
 	warnSenderPool(s.logger, &s.blockedSenderWarned, workspaceID, broadcastID, templateID, resolved)
+	s.poolShadow(workspaceID, pool, router, provider, integrationID, held)
 	// The integration the route names says itself whether it may send now, so a
 	// switched-off integration's senders leave the pool without a second read.
 	routeOf := func(senderID string) (domain.SenderRoute, bool) {

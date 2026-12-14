@@ -34,6 +34,10 @@ type queueMessageSender struct {
 	// the factory (SetSenderDomainRepo).
 	senderDomainRepo domain.SenderDomainRepository
 
+	// sendDecisionShadow is optional; when set, and the workspace's comparison of the send decision is on, a sender pool tells it
+	// which senders it found free and which not (poolShadow). It changes nothing the pool does. Injected by the factory.
+	sendDecisionShadow domain.SendDecisionPoolShadow
+
 	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
 	// once per broadcast, template and sender instead of once per recipient
 	blockedSenderWarned logger.Once

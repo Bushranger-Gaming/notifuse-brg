@@ -94,7 +94,7 @@ test.describe('Email validation: the checker numbers', () => {
       await expect(drawer.getByLabel('Checks a minute in all')).toHaveValue('4')
       await expect(drawer.getByLabel('Pace per minute')).toHaveCount(0)
       await expect(
-        drawer.getByText("All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4")
+        drawer.getByText("All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16")
       ).toBeVisible()
       await expect(drawer.getByText('All mail servers together get at most 4 checks a minute, Gmail included.')).toBeVisible()
       const group = drawer.getByRole('group', { name: 'When Microsoft stops answering' })

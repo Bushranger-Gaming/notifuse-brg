@@ -92,6 +92,10 @@ type Block struct {
 	Full    bool
 	Until   *time.Time
 	DayFull bool
+	// FreeInWindow says the limit has no place at the moment of the round but one comes free inside the
+	// window the round looks ahead (two seconds), so it is not Full. It is what lets a comparison tell an
+	// answer that differs only by that window from one that differs for another reason.
+	FreeInWindow bool
 }
 
 // NightFacts is what the pause needs: the workspace's rule and the settings of the levels below
