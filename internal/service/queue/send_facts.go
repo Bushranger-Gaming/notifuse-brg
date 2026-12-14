@@ -24,6 +24,7 @@ type roundReads struct {
 	recordsOK     bool
 	caps          map[string]int
 	capsOK        bool
+	capsFresh     bool // this round's read of the limits succeeded: capsOK alone may be the last good read standing in for one that failed
 	night         *roundNight
 	nightOK       bool
 }
@@ -649,7 +650,7 @@ func (w *EmailQueueWorker) decideRound(workspace *domain.Workspace, waiting []*d
 	var reads roundReads
 	reads.records, reads.recordsReadAt, reads.recordsOK = w.senderDomainRecords(workspace)
 	reads.night, reads.nightOK = w.nightPauseRound(workspace, reads.records, reads.recordsReadAt)
-	reads.caps, reads.capsOK = w.senderDomainCaps(workspace)
+	reads.caps, reads.capsOK, reads.capsFresh = w.senderDomainCaps(workspace)
 
 	integrations := map[string]*domain.Integration{}
 	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {

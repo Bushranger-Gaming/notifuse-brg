@@ -234,6 +234,42 @@ func TestShadowTooMany_WhenTheLimitsCannotBeReadTheGateKeepsItsState(t *testing.
 	assert.Equal(t, []string{"warn"}, m.log.events("send_decision_not_run"))
 }
 
+// A read of the limits that failed is never a fresh one, even when the worker stands the last good read in for it: the gate resumes only on a read that
+// succeeded. Through the real path: DailyCaps fails, senderDomainCaps answers the cached limits (ok), and the places of the bucket have aged out meanwhile.
+func TestShadowTooMany_ALimitsReadThatFailedStandingInDoesNotResumeIt(t *testing.T) {
+	m := newTooManyWorld(t, func(w *tableWorld) {
+		w.setRecord("plain.example.com", func(r *domain.SenderDomain) { r.DailyCap = shadowMaxDay })
+	})
+	// 2,001 places that left 23 hours and 58 minutes ago: in the day, and over what the comparison copies.
+	ago := make([]time.Duration, shadowMaxDay+1)
+	for i := range ago {
+		ago[i] = 23*time.Hour + 58*time.Minute - time.Duration(i)*time.Millisecond
+	}
+	m.fillDay("plain.example.com", ago...)
+	require.Nil(t, m.begin(), "its day holds too many places")
+	require.Equal(t, shadowMaxDay+1, m.worker.destThrottle.dayPlaces(tableWorkspace, "plain.example.com"))
+
+	// Five minutes later the places have left the day, and the read of the limits fails: the worker stands in the limits of the last good read.
+	m.world.now = m.world.now.Add(5 * time.Minute)
+	m.world.failCaps = true
+	m.reads.caps, m.reads.capsOK, m.reads.capsFresh = m.worker.senderDomainCaps(m.world.workspace)
+	require.True(t, m.reads.capsOK, "the last good read stands in")
+	require.False(t, m.reads.capsFresh, "and it is not a read of today's limits")
+	require.Zero(t, m.worker.destThrottle.dayPlaces(tableWorkspace, "plain.example.com"), "the places have aged out of the day")
+	for round := 0; round < 3; round++ {
+		assert.Nil(t, m.begin(), "no resume on a read that failed")
+	}
+	assert.False(t, m.worker.shadow.Enabled(tableWorkspace))
+	assert.Empty(t, m.log.events("send_decision_not_run_back"))
+
+	// The read succeeds: it runs again, once.
+	m.world.failCaps = false
+	m.reads.caps, m.reads.capsOK, m.reads.capsFresh = m.worker.senderDomainCaps(m.world.workspace)
+	require.True(t, m.reads.capsFresh)
+	require.NotNil(t, m.begin())
+	assert.Equal(t, []string{"info"}, m.log.events("send_decision_not_run_back"))
+}
+
 // A stop clears the lanes of the rounds before it, so that a comparison that runs again waits for lanes of its own; and what still holds the round of before
 // the stop (a step, a pool's question) takes no copy of the live buckets from it.
 func TestShadowTooMany_AStopClearsTheLanesAndHaltsTheRoundThatWasCaptured(t *testing.T) {

@@ -291,7 +291,9 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 // shadowTooMany says why the comparison does not run for the workspace this round, and which domain made it so: a sender domain whose daily limit is
 // over shadowMaxDay, or whose day bucket holds more places than that within the last 24 hours (the places that have gone out of the day and are not trimmed
 // yet do not count). It is looked at once a round, from what the round has read (the daily limits) and the buckets in memory; a domain with no limit has no
-// number to look at. known is false when the round could not read the limits: there is nothing to judge by, and the caller keeps the state it had.
+// number to look at. known is false when the round could not read the limits, and when it has only the last good read standing in for one that failed (the
+// limits may have changed since): there is nothing to judge by, and the caller keeps the state it had. A stale read that does show a reason still stops the
+// comparison, which is the safe way to be wrong; it never lets a stopped one resume.
 func (w *EmailQueueWorker) shadowTooMany(workspace *domain.Workspace, reads roundReads) (reason, detail string, known bool) {
 	if !reads.capsOK {
 		return "", "", false
@@ -311,7 +313,7 @@ func (w *EmailQueueWorker) shadowTooMany(workspace *domain.Workspace, reads roun
 			return "places_in_day", name, true
 		}
 	}
-	return "", "", true
+	return "", "", reads.capsFresh
 }
 
 // stopped says the comparison did not run the round before.

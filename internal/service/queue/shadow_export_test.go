@@ -218,7 +218,7 @@ func (w *EmailQueueWorker) ShadowSyntheticPutBack(workspace *domain.Workspace, e
 	var reads roundReads
 	reads.records, reads.recordsReadAt, reads.recordsOK = w.senderDomainRecords(workspace)
 	reads.night, reads.nightOK = w.nightPauseRound(workspace, reads.records, reads.recordsReadAt)
-	reads.caps, reads.capsOK = w.senderDomainCaps(workspace)
+	reads.caps, reads.capsOK, reads.capsFresh = w.senderDomainCaps(workspace)
 	round := w.shadowBeginRound(workspace, reads)
 	if round == nil {
 		return

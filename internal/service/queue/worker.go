@@ -624,7 +624,7 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// The caps of the workspace's sender domains, read once a round and shared by its
 	// lanes: a domain's daily_cap, or the warm-up's point of the day for a domain whose
 	// warm-up is on (the same number the eligibility function answers from).
-	domainCaps, capsOK := w.senderDomainCaps(workspace)
+	domainCaps, capsOK, capsFresh := w.senderDomainCaps(workspace)
 
 	// What stops a domain or limits it could not be read, and no read from the last ten
 	// minutes stands in: the workspace's marketing waits out the round. A stopped domain, or
@@ -634,7 +634,7 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// The comparison of the send decision is handed the reads of this round, and nothing else of the round is asked of it:
 	// it reads nothing of its own (shadow is nil, and does nothing, while the sending rule is off).
 	shadow := w.shadowBeginRound(workspace, roundReads{records: domainRecords, recordsReadAt: recordsReadAt, recordsOK: recordsOK,
-		caps: domainCaps, capsOK: capsOK, night: night, nightOK: nightOK})
+		caps: domainCaps, capsOK: capsOK, capsFresh: capsFresh, night: night, nightOK: nightOK})
 	w.shadowStep(workspace)
 	var lanes sync.WaitGroup
 	if nightOK && recordsOK && capsOK {
@@ -674,15 +674,16 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 // recordsSnapshotMaxAge; with none that young the answer is false and the workspace's
 // marketing waits. A domain the throttle has not counted yet in this process starts its day
 // from the sends already made; while those cannot be read, that domain alone waits (a cap of
-// zero), rather than being counted from an empty day.
-func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[string]int, bool) {
+// zero), rather than being counted from an empty day. fresh says this read of the limits succeeded: ok with fresh false is the last good read standing in for
+// one that failed, which the comparison's gate does not take for a look at today's limits.
+func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (caps map[string]int, ok, fresh bool) {
 	if w.senderDomainRepo == nil {
-		return nil, true
+		return nil, true, true
 	}
 	caps, err := w.senderDomainRepo.DailyCaps(w.ctx, workspace.ID)
 	if err != nil {
 		if w.ctx.Err() != nil {
-			return nil, false
+			return nil, false, false
 		}
 		now := w.clock()
 		w.recordsMu.Lock()
@@ -690,7 +691,7 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		w.recordsMu.Unlock()
 		if !ok || now.Sub(last.at) >= recordsSnapshotMaxAge {
 			w.logUnreadable(workspace.ID, "limits", err)
-			return nil, false
+			return nil, false, false
 		}
 		w.logger.WithFields(map[string]interface{}{
 			"workspace_id": workspace.ID,
@@ -699,6 +700,7 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		}).Warn("Failed to read the limits of the sender domains: this round enforces the ones of the last good read")
 		caps = last.caps
 	} else {
+		fresh = true
 		w.recordsMu.Lock()
 		if w.capsSnapshot == nil {
 			w.capsSnapshot = make(map[string]capsSnapshot)
@@ -732,7 +734,7 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		}
 	}
 	if len(unseeded) == 0 {
-		return caps, true
+		return caps, true, fresh
 	}
 	sort.Strings(unseeded)
 	sends, err := w.senderDomainRepo.SendTimesSince(w.ctx, workspace.ID, unseeded, w.destThrottle.now().Add(-domain.SenderDomainCapWindow))
@@ -750,7 +752,7 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		for _, name := range unseeded {
 			held[name] = 0
 		}
-		return held, true
+		return held, true, fresh
 	}
 	for _, name := range unseeded {
 		// The day's sends, whichever group they went to, start the domain's day; the same
@@ -766,7 +768,7 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[st
 		w.destThrottle.SeedDomain(workspace.ID, name, day)
 		w.destThrottle.SeedDomainClasses(workspace.ID, name, shareClasses, byClass)
 	}
-	return caps, true
+	return caps, true, fresh
 }
 
 // uncheckedBaseTTL is how long what a sender domain with no cap sent in the last 24 hours, its
