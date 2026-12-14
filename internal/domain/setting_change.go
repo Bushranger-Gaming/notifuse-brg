@@ -232,11 +232,35 @@ type SettingChangePage struct {
 	NextCursor string          `json:"next_cursor,omitempty"`
 }
 
+// SettingChangeRefusal is what a refused save says of itself: the database refused a change of a watched table because it could not write the row
+// that says who made it, and rolled the change back. The trigger cannot count that inside the transaction it rolls back, so the server counts it,
+// from this, in a statement of its own after the rollback. Ids only: no name and no address.
+type SettingChangeRefusal struct {
+	Table       string `json:"table"`
+	WorkspaceID string `json:"workspace"`
+	SQLState    string `json:"sqlstate"`
+	WhoKind     string `json:"who_kind"`
+	Who         string `json:"who"`
+	Which       string `json:"which"`
+}
+
+// SettingChangeRefusalCounter counts a refused save in the database whose table refused it (setting_change_failures, in the row of its own that the
+// keeper reads and tells on change).
+type SettingChangeRefusalCounter interface {
+	CountRefusal(ctx context.Context, refusal SettingChangeRefusal) error
+}
+
+// SettingChangeRefusedPrefix is what the name of a table is given in setting_change_failures, in the row that counts the saves that were
+// refused: "refused:broadcasts". The row of the table itself counts the changes that went through without their record.
+const SettingChangeRefusedPrefix = "refused:"
+
 // SettingChangeFailure is how many changes the record of one database could not write for one table, as setting_change_failures counts them.
+// When Refused is true it is how many saves of the table were refused instead: nothing went through.
 type SettingChangeFailure struct {
 	Source       string
 	WorkspaceID  string
 	Table        string
+	Refused      bool
 	Failures     int64
 	LastFailedAt time.Time
 	LastSQLState string

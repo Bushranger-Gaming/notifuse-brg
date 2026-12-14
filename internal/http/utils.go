@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync/atomic"
+	"time"
 
 	"github.com/lib/pq"
 
@@ -41,11 +43,45 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 // none. It says so in a sentence the person can act on, and reports whether err was that.
 func writeRecordRefusal(w http.ResponseWriter, err error) bool {
 	var pqErr *pq.Error
-	if errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState || errors.Is(err, domain.ErrRecordOfChangesCannotWrite) {
+	refused := errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState
+	if refused || errors.Is(err, domain.ErrRecordOfChangesCannotWrite) {
+		if refused {
+			countRecordRefusal(pqErr)
+		}
 		WriteJSONError(w, "The change was not saved: it could not be recorded in the record of changes. Nothing was changed.", http.StatusInternalServerError)
 		return true
 	}
 	return false
+}
+
+// recordRefusalCounter counts the saves the record refused. It is set once, when the server is wired, and read by every handler.
+var recordRefusalCounter atomic.Pointer[domain.SettingChangeRefusalCounter]
+
+// SetRecordRefusalCounter says who counts a refused save: the server's wiring sets it once, before it serves.
+func SetRecordRefusalCounter(counter domain.SettingChangeRefusalCounter) {
+	if counter == nil {
+		recordRefusalCounter.Store(nil)
+		return
+	}
+	recordRefusalCounter.Store(&counter)
+}
+
+// countRecordRefusal counts one refused save, where its error is turned into the answer: in a statement of its own, after the save was rolled
+// back, from what the error says (its table, workspace, who and which row). A refusal that says nothing of itself (an error of an older database)
+// or that cannot be counted is left uncounted; the answer is the same.
+func countRecordRefusal(refusal *pq.Error) {
+	counter := recordRefusalCounter.Load()
+	if counter == nil || refusal == nil {
+		return
+	}
+	var said domain.SettingChangeRefusal
+	if err := json.Unmarshal([]byte(refusal.Detail), &said); err != nil || said.Table == "" {
+		return
+	}
+	// Detached from the request, which may be gone: the count has its own deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = (*counter).CountRefusal(ctx, said)
 }
 
 // writeServiceError because most handlers reach for this helper and nothing else —

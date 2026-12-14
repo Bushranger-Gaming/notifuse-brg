@@ -19,6 +19,9 @@ import (
 const (
 	// SettingChangeRecordFailedEvent is the event of the error line when a failure begins.
 	SettingChangeRecordFailedEvent = "setting_change_record_failed"
+	// SettingChangeSaveRefusedEvent is the event of the error line when saves begin to be refused: a person, a key or a direct change was
+	// turned back because the record could not write its row (nothing was changed, and the person was told).
+	SettingChangeSaveRefusedEvent = "setting_change_save_refused"
 	// SettingChangeRecordQuietEvent is the event of the line when no failure has been counted for an hour.
 	SettingChangeRecordQuietEvent = "setting_change_record_quiet"
 	// SettingChangeRecordUnreadableEvent is the event of the line when the set of databases whose count cannot be read changes.
@@ -111,6 +114,9 @@ func (k *SettingChangeKeeper) Check(ctx context.Context) {
 	defer k.mu.Unlock()
 	for _, failure := range look.Failures {
 		key := fmt.Sprintf("%s/%s/%s", failure.Source, failure.WorkspaceID, failure.Table)
+		if failure.Refused {
+			key = fmt.Sprintf("%s/%s/refused:%s", failure.Source, failure.WorkspaceID, failure.Table)
+		}
 		state, known := k.seen[key]
 		if !known {
 			state = &settingChangeFailState{database: failure.Source + "/" + failure.WorkspaceID}
@@ -128,7 +134,20 @@ func (k *SettingChangeKeeper) Check(ctx context.Context) {
 		state.count = failure.Failures
 		if grown {
 			state.lastGrown = now
-			if !state.failing {
+			if !state.failing && failure.Refused {
+				state.failing = true
+				k.logger.
+					WithField("event", SettingChangeSaveRefusedEvent).
+					WithField("database", failure.Source).
+					WithField("workspace_id", failure.WorkspaceID).
+					WithField("table", failure.Table).
+					WithField("who_kind", failure.LastWhoKind).
+					WithField("who", failure.LastWho).
+					WithField("refused", failure.Failures).
+					WithField("last_refused_at", failure.LastFailedAt).
+					WithField("sqlstate", failure.LastSQLState).
+					Error("A save was refused: the record of changes could not write its row, and nothing was changed")
+			} else if !state.failing {
 				state.failing = true
 				k.logger.
 					WithField("event", SettingChangeRecordFailedEvent).

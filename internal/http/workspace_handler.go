@@ -343,6 +343,11 @@ func (h *WorkspaceHandler) handleDelete(w http.ResponseWriter, r *http.Request) 
 		// changed" would be false.
 		var incomplete *domain.WorkspaceDeletionIncompleteError
 		if errors.As(err, &incomplete) {
+			// A drop the record refused is a refused save like the others, and is counted once, here.
+			var refused *pq.Error
+			if errors.As(incomplete.Err, &refused) && string(refused.Code) == schema.SettingChangeFailureState {
+				countRecordRefusal(refused)
+			}
 			next := "Delete the workspace again to finish."
 			if incomplete.NotFound() {
 				next = "Look at the list of workspaces: it may be gone already."

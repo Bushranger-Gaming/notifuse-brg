@@ -1494,6 +1494,8 @@ func (a *App) InitServices() error {
 		keepDays = schema.SettingChangeKeepDays
 	}
 	a.settingChangeKeeper = service.NewSettingChangeKeeper(settingChangeRepo, keepDays, a.logger)
+	// A save the record refused is counted, where the server turns the refusal into its answer.
+	httpHandler.SetRecordRefusalCounter(settingChangeRepo)
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)

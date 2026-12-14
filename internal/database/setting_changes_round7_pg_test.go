@@ -221,3 +221,27 @@ func TestSettingChanges_APersonalValueIsOnlyALength(t *testing.T) {
 	long := changes(system, "workspaces")
 	assert.JSONEq(t, `{"changed":true,"old_length":2,"new_length":240}`, long["settings.default_language"], "a text over the length of a setting is a length")
 }
+
+// P4. A refused save says what the server needs to count it: the table, the workspace, who and which row, as the detail of its error.
+func TestSettingChanges_ARefusalSaysWhatTheServerNeedsToCountIt(t *testing.T) {
+	db := settingChangeWorkspaceDB(t)
+	settingChangeBase(t, db, "broadcasts")
+	breakTheRecord(t, db, false)
+	defer mendTheRecord(t, db)
+
+	err := changeAs(db, stopWho{"a person", "user"}, `UPDATE broadcasts SET name = 'Renamed' WHERE id = 'b1'`)
+	require.Error(t, err)
+	var pgErr *pq.Error
+	require.True(t, errors.As(err, &pgErr), "%v", err)
+	assert.Equal(t, pq.ErrorCode(schema.SettingChangeFailureState), pgErr.Code)
+	assert.Equal(t, "broadcasts", pgErr.Table)
+	var said map[string]string
+	require.NoError(t, json.Unmarshal([]byte(pgErr.Detail), &said), pgErr.Detail)
+	assert.Equal(t, "broadcasts", said["table"])
+	assert.Equal(t, "wsA", said["workspace"])
+	assert.Equal(t, "user", said["who_kind"])
+	assert.Equal(t, "who-1", said["who"])
+	assert.Equal(t, "b1", said["which"])
+	assert.Equal(t, "42P01", said["sqlstate"])
+	assert.NotContains(t, pgErr.Detail, "Renamed", "the detail says nothing of the change")
+}

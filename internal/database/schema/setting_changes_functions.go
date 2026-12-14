@@ -807,8 +807,13 @@ BEGIN
 			END;
 			RETURN NULL;
 		END IF;
+		-- The refusal rolls the transaction back, and the count of failures with it, so the server counts a refusal itself, in a statement of its own
+		-- after the rollback, from what the error says: the table, the workspace, and who and which row (ids only: no name and no address).
 		RAISE EXCEPTION 'The change was not saved: it could not be recorded in setting_changes (table %, SQLSTATE %). Nothing was changed.', TG_TABLE_NAME, v_state
-			USING ERRCODE = 'BRG01', HINT = 'The record of changes is broken; ask whoever runs the server.';
+			USING ERRCODE = 'BRG01', HINT = 'The record of changes is broken; ask whoever runs the server.', TABLE = TG_TABLE_NAME,
+				DETAIL = jsonb_build_object('sqlstate', v_state, 'table', TG_TABLE_NAME,
+					'workspace', coalesce(nullif(CASE WHEN TG_ARGV[1] <> '' THEN coalesce(v_row ->> TG_ARGV[1], '') END, ''), nullif(current_setting('brg.workspace_id', true), ''), ''),
+					'who_kind', coalesce(v_kind, ''), 'who', left(coalesce(v_who, ''), 100), 'which', left(coalesce(v_which, ''), 200))::text;
 	END;
 	RETURN NULL;
 END

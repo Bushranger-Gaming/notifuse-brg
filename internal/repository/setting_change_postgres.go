@@ -27,6 +27,7 @@ func NewSettingChangeRepository(systemDB *sql.DB, workspaceRepo domain.Workspace
 }
 
 var _ domain.SettingChangeRepository = (*SettingChangeRepository)(nil)
+var _ domain.SettingChangeRefusalCounter = (*SettingChangeRepository)(nil)
 
 const settingChangeColumns = `id, at, workspace_id, what, which, operation, changes, fields_total, who, who_name, who_kind, route, request_id, reason`
 
@@ -273,10 +274,53 @@ func readSettingChangeFailures(ctx context.Context, db *sql.DB, source, workspac
 		if err := rows.Scan(&failure.Table, &failure.Failures, &at, &failure.LastSQLState, &failure.LastWhoKind, &failure.LastWho, &failure.LastWhich); err != nil {
 			return nil, err
 		}
+		// The saves that were refused are counted in a row of their own: "refused:broadcasts".
+		if table, refused := strings.CutPrefix(failure.Table, domain.SettingChangeRefusedPrefix); refused {
+			failure.Table, failure.Refused = table, true
+		}
 		failure.LastFailedAt = at.UTC()
 		failures = append(failures, failure)
 	}
 	return failures, rows.Err()
+}
+
+// CountRefusal counts a save the record refused, in the database whose table refused it: the system database for the workspaces table, the
+// workspace's own for the others. It is a statement of its own, made after the refused save was rolled back (the trigger's own count was rolled
+// back with it), with a deadline of its own. A table that is not watched, or a workspace the refusal does not name, is not counted.
+func (r *SettingChangeRepository) CountRefusal(ctx context.Context, refusal domain.SettingChangeRefusal) error {
+	ctx, cancel := context.WithTimeout(ctx, settingChangeReadTimeout)
+	defer cancel()
+	var db *sql.DB
+	switch {
+	case containsString(domain.SettingChangeSystemWhats, refusal.Table):
+		db = r.systemDB
+	case containsString(domain.SettingChangeWorkspaceWhats, refusal.Table) && refusal.WorkspaceID != "":
+		var err error
+		if db, err = r.workspaceRepo.GetConnection(ctx, refusal.WorkspaceID); err != nil {
+			return fmt.Errorf("failed to count a refused save: %w", err)
+		}
+	default:
+		return fmt.Errorf("a refused save of %q in workspace %q cannot be counted", refusal.Table, refusal.WorkspaceID)
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO setting_change_failures (table_name, failures, last_failed_at, last_sqlstate, last_who_kind, last_who, last_which)
+		VALUES ($1, 1, now(), $2, $3, left($4, 100), left($5, 200))
+		ON CONFLICT (table_name) DO UPDATE
+		SET failures = setting_change_failures.failures + 1, last_failed_at = now(), last_sqlstate = EXCLUDED.last_sqlstate,
+			last_who_kind = EXCLUDED.last_who_kind, last_who = EXCLUDED.last_who, last_which = EXCLUDED.last_which`,
+		domain.SettingChangeRefusedPrefix+refusal.Table, refusal.SQLState, refusal.WhoKind, refusal.Who, refusal.Which)
+	if err != nil {
+		return fmt.Errorf("failed to count a refused save: %w", err)
+	}
+	return nil
+}
+
+func containsString(list []string, name string) bool {
+	for _, item := range list {
+		if item == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Clean deletes the rows older than keepDays from the system database and from every workspace database, through the database's own
