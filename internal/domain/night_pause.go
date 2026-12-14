@@ -137,7 +137,7 @@ func NightPauseWindowHolds(rule NightPauseRule, now time.Time) (bool, time.Time)
 	if err != nil || rule.From == rule.To {
 		return false, time.Time{}
 	}
-	loc, err := time.LoadLocation(rule.TimeZone)
+	loc, err := loadZone(rule.TimeZone)
 	if err != nil {
 		return false, time.Time{}
 	}
@@ -271,7 +271,7 @@ func NightPauseOpenWindows(rule NightPauseRule) int {
 	if err != nil || rule.From == rule.To {
 		return SenderWarmupWindowsPerDay
 	}
-	loc, err := time.LoadLocation(rule.TimeZone)
+	loc, err := loadZone(rule.TimeZone)
 	if err != nil {
 		loc = time.UTC
 	}

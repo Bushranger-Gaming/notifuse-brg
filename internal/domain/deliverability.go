@@ -71,7 +71,7 @@ func (p DeliverabilityStatsParams) Zone() string {
 // Bounds are the first instant of From and the first instant after To, on the calendar of the
 // zone. A zone that cannot be loaded reads as UTC.
 func (p DeliverabilityStatsParams) Bounds() (time.Time, time.Time) {
-	loc, err := time.LoadLocation(p.Zone())
+	loc, err := loadZone(p.Zone())
 	if err != nil {
 		loc = time.UTC
 	}
