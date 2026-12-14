@@ -1664,6 +1664,13 @@ type EmailValidationRepository interface {
 	// WithPeers says, for the repository it returns, that another server can ask right now: a stop, a resume and a start by hand then do not
 	// move the second checks.
 	WithPeers(othersCanAsk bool) EmailValidationRepository
+	// WithAskedHost says, for the repository it returns, that what it writes is what a check ASKED THROUGH THIS ADDRESS (scheme, host and port, see
+	// EmailValidationEndpointKey) learned. Another address is another sender: when another process has seen the server's new address and forgotten
+	// what the row learned (ForgetAddress), an answer of a check that was in flight at the old address counts for nothing on the row. So a refusal
+	// carried by a decision writes no wait, no count and no confirmation (the row stays as it was, no try used), and ConfirmMailInvalid,
+	// ReleaseMailInvalidAfterProof, RecordMailControl, RecordHotmailControlGood and RecordCanary do nothing, when the row's asked_host is another. An
+	// empty host, and a row that never asked, are never "another".
+	WithAskedHost(host string) EmailValidationRepository
 	// EnsureServer makes the bound server's row of the gate when it is not there.
 	EnsureServer(ctx context.Context, workspaceID string) error
 	// ServerFacts is what every server's row says about whether it can ask (blocked, listed, last success and error, last start, stops).

@@ -137,8 +137,8 @@ func rejectedBeforeSaid(n int) string {
 // mailConfirm is what a good answer of the mail-server lane does: every "invalid" answer that waits for one is
 // confirmed, the rows become due at once and are decided without being asked again (decideConfirmed). askedAt is when
 // the check with the good answer began: an "invalid" that came in after it waits for the next one.
-func (w *EmailValidationWorker) mailConfirm(ctx context.Context, workspaceID string, askedAt time.Time) {
-	if _, err := w.repo.ConfirmMailInvalid(ctx, workspaceID, askedAt); err != nil {
+func (w *EmailValidationWorker) mailConfirm(ctx context.Context, workspaceID string, vc *validationContext, askedAt time.Time) {
+	if _, err := w.asked(vc).ConfirmMailInvalid(ctx, workspaceID, askedAt); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not confirm the answers that wait for a good one")
 	}
 }
@@ -380,8 +380,8 @@ func (w *EmailValidationWorker) askProof(ctx context.Context, workspaceID string
 // released as at a stop (a first refusal that waits is an ordinary waiting row, a second one a second check that keeps its note), the notes
 // younger than ask_again_hours are taken back as at a stop for refusals (takeBackYoungNotes), and the next proof is a normal one: the refused
 // mailbox is not asked again, so a mailbox that really died costs one extra round, once.
-func (w *EmailValidationWorker) releaseAfterProof(ctx context.Context, workspaceID string) error {
-	released, rejectedBefore, err := w.repo.ReleaseMailInvalidAfterProof(ctx, workspaceID, w.now())
+func (w *EmailValidationWorker) releaseAfterProof(ctx context.Context, workspaceID string, vc *validationContext) error {
+	released, rejectedBefore, err := w.asked(vc).ReleaseMailInvalidAfterProof(ctx, workspaceID, w.now())
 	if err != nil {
 		return err
 	}
@@ -666,7 +666,7 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 	case res.Outcome == reacher.OutcomeUnknown && vc.settings.SpecialAnswerShaped(res.ErrorText):
 		w.logger.WithField("workspace_id", workspaceID).WithField("lane", domain.EmailValidationLaneMicrosoftMail).Error(
 			"Email validation: Microsoft's special answer came back for a made-up address, so it says nothing about a mailbox: it is read as unknown for everybody until special_answer_exists is switched off and on again")
-		return w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrusted, at)
+		return w.asked(vc).RecordMailControl(ctx, workspaceID, domain.EmailValidationControlDistrusted, at)
 	case res.Outcome == reacher.OutcomeUnknown:
 		if marker := domain.EmailValidationRefusalMarkerIn(res.ErrorText); marker != "" {
 			return w.stopMailLaneRefused(ctx, workspaceID, vc.settings, marker)
@@ -676,7 +676,7 @@ func (w *EmailValidationWorker) askMailControl(ctx context.Context, workspaceID 
 		return w.mailSilent(ctx, workspaceID, vc, mailControlDomainAddress) // the probe could not reach the server, or asked no mailbox
 	case res.Outcome == reacher.OutcomeInvalid:
 		special, _ := w.readingBegun(ctx, workspaceID, vc)
-		if err := w.repo.RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at); err != nil {
+		if err := w.asked(vc).RecordMailControl(ctx, workspaceID, domain.EmailValidationControlGood, at); err != nil {
 			return err
 		}
 		w.logReadingOver(workspaceID, special, false, "the control was refused, as it should be")
@@ -732,7 +732,7 @@ func (w *EmailValidationWorker) askHotmailControl(ctx context.Context, workspace
 		return w.mailSilent(ctx, workspaceID, vc, mailHotmailControlAddress)
 	case res.Outcome == reacher.OutcomeInvalid:
 		_, hotmail := w.readingBegun(ctx, workspaceID, vc)
-		if err := w.repo.RecordHotmailControlGood(ctx, workspaceID, w.now()); err != nil {
+		if err := w.asked(vc).RecordHotmailControlGood(ctx, workspaceID, w.now()); err != nil {
 			return err
 		}
 		w.logReadingOver(workspaceID, false, hotmail, "the control was refused, as it should be")

@@ -1215,7 +1215,7 @@ func (w *EmailValidationWorker) probeLaneOnlyClaimed(ctx context.Context, worksp
 			return false, err
 		}
 	}
-	found, err := w.repo.ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+	found, err := w.asked(vc).ProcessNextProbe(ctx, workspaceID, now, lane, skip, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		d, err := w.probeRow(ctx, workspaceID, vc, lane, row)
 		if d.State != "" {
 			// The decision comes from a check of this server: it is the server that gave the row's last answer, and the check was an
@@ -1246,6 +1246,13 @@ func (w *EmailValidationWorker) logStopIfItHappened(ctx context.Context, workspa
 		return
 	}
 	w.logMailRefusals(workspaceID, vc.settings.MailRefusalsInARowOf(), gate.Mail.RestHours, *gate.Mail.RestUntil, gate.Mail.RejectedBefore, gate.Mail.RefusalPeople)
+}
+
+// asked is the repository for what a check asked through this pass's address learns (WithAskedHost): the address is the one of the settings the check
+// is made with, so an answer that comes in after another process has seen the server's new address and forgotten what the old one taught the row
+// (ForgetAddress) counts for nothing there. With an unchanged address nothing differs.
+func (w *EmailValidationWorker) asked(vc *validationContext) domain.EmailValidationRepository {
+	return w.repo.WithAskedHost(domain.EmailValidationEndpointKey(vc.settings.EndpointURL))
 }
 
 // probeIPListed reports whether zen.spamhaus.org lists the probe's IP, and keeps what it saw in
@@ -1432,7 +1439,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// A good answer of the mail-server lane shows that Microsoft's server still answers us: the "invalid"
 		// answers that wait for one are confirmed. Only "safe" does (see mailGoodAnswer): a "risky" confirms nobody and
 		// does not start the count of refusals over, and it is no refusal either.
-		w.mailConfirm(ctx, workspaceID, now)
+		w.mailConfirm(ctx, workspaceID, vc, now)
 	}
 
 	at := w.now()
@@ -1910,7 +1917,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 		return controlNotSafe
 	}
 	ok := res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
-	if recordErr := w.repo.RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
+	if recordErr := w.asked(vc).RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the control inbox's answer")
 	}
 	if ok {
