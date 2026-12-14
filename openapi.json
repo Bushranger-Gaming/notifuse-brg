@@ -2122,7 +2122,7 @@
     "/api/emailSuppressions.lift": {
       "post": {
         "summary": "Lift an address's suppression",
-        "description": "Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said \"suppressed\" goes back to `unchecked`. List memberships already marked `bounced` or `complained` are not changed: re-enable them per list afterwards.\n\nAn address with no suppression answers 404. **Requires:** write access to both lists and contacts.\n",
+        "description": "Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said \"suppressed\" goes back to `unchecked`. For a hard bounce, the lists it had set to `bounced` go back to what they were before it (`active` or `pending`), read from the person's timeline, and are answered in `restored_lists`. A list whose history does not say what it was stays `bounced` and is answered in `bounced_lists`. Lists closed by a complaint or an unsubscribe are never changed. A list is also left `bounced` (and named in `bounced_lists`) when a message of the address, on any list, was marked unsubscribed after the bounce, or an `unsubscribe` event was reported for it after the bounce: that opt-out was never recorded on the row.\n\nA block set by hand (a stored source that starts with `manual`, in any case) is lifted only when the request names that exact source in `source`; otherwise the answer is 409 and nothing is changed. The 409 carries the stored `source` and `by_hand`. For any other block `source` is optional, and when it is given it must be the block's own, else the answer is also 409.\n\nAn address with no suppression answers 404. **Requires:** write access to both lists and contacts.\n",
         "operationId": "liftEmailSuppression",
         "security": [
           {
@@ -2193,6 +2193,38 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The block was set by hand and the request did not name its source, or the source named is not the block's own. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "The stored source of the block."
+                    },
+                    "by_hand": {
+                      "type": "boolean",
+                      "description": "True when the block was set by hand (its source starts with `manual`)."
+                    }
+                  }
+                },
+                "examples": {
+                  "byHand": {
+                    "value": {
+                      "error": "This address was blocked by hand (manual-owner). Name that source to lift it.",
+                      "source": "manual-owner",
+                      "by_hand": true
+                    }
+                  }
                 }
               }
             }
@@ -16272,6 +16304,11 @@
             "maxLength": 500,
             "description": "Why the suppression is lifted. Recorded in the audit.",
             "example": "The player fixed their mailbox"
+          },
+          "source": {
+            "type": "string",
+            "description": "The source of the block being lifted. Optional, except for a block set by hand (a stored source that starts with `manual`, in any case), which is lifted only when this is exactly its stored source (409 otherwise, nothing changed). For any other block it is ignored unless it differs from the stored one, which is also a 409.",
+            "example": "manual-owner"
           }
         }
       },
@@ -16316,6 +16353,32 @@
               "lifted_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "restored_lists": {
+                "type": "array",
+                "description": "The lists the bounce had closed, with the status they have again. Not kept with the audit row.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "pending"
+                      ]
+                    }
+                  }
+                }
+              },
+              "bounced_lists": {
+                "type": "array",
+                "description": "Lists still bounced, because the person's history does not say what they were before. Not kept with the audit row.",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }

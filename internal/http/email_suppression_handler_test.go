@@ -43,7 +43,7 @@ func TestEmailSuppressionHandler_Lift(t *testing.T) {
 
 	t.Run("lifts and answers with the audit row", func(t *testing.T) {
 		service, handler := setupEmailSuppressionHandlerTest(t)
-		service.EXPECT().Lift(gomock.Any(), "ws1", "gone@example.com", "player fixed their mailbox").Return(&domain.EmailSuppressionLift{
+		service.EXPECT().Lift(gomock.Any(), "ws1", "gone@example.com", "player fixed their mailbox", "").Return(&domain.EmailSuppressionLift{
 			ID: "lift-1", Email: "gone@example.com", PriorCause: "bounced", PriorSource: "bounce_sync",
 			Reason: "player fixed their mailbox", LiftedBy: "tony@example.com", LiftedAt: liftedAt,
 		}, nil)
@@ -65,16 +65,44 @@ func TestEmailSuppressionHandler_Lift(t *testing.T) {
 
 	t.Run("an address with no suppression is a 404", func(t *testing.T) {
 		service, handler := setupEmailSuppressionHandlerTest(t)
-		service.EXPECT().Lift(gomock.Any(), "ws1", "fine@example.com", "why").Return(nil, domain.ErrEmailSuppressionNotFound)
+		service.EXPECT().Lift(gomock.Any(), "ws1", "fine@example.com", "why", "").Return(nil, domain.ErrEmailSuppressionNotFound)
 
 		rr := postJSON(t, handler.handleLift, "/api/emailSuppressions.lift", `{"workspace_id":"ws1","email":"fine@example.com","reason":"why"}`)
 
 		assert.Equal(t, http.StatusNotFound, rr.Code)
 	})
 
+	t.Run("the source in the request reaches the service", func(t *testing.T) {
+		service, handler := setupEmailSuppressionHandlerTest(t)
+		service.EXPECT().Lift(gomock.Any(), "ws1", "a@example.com", "why", "manual-owner").Return(&domain.EmailSuppressionLift{ID: "lift-2"}, nil)
+
+		rr := postJSON(t, handler.handleLift, "/api/emailSuppressions.lift", `{"workspace_id":"ws1","email":"a@example.com","reason":"why","source":"manual-owner"}`)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+	})
+
+	t.Run("a block set by hand, or another source than the block's, is a 409 that carries the stored source", func(t *testing.T) {
+		for _, wrong := range []*domain.EmailSuppressionSourceError{
+			{Source: "manual-owner", ByHand: true},
+			{Source: "bounce_sync", ByHand: false},
+		} {
+			service, handler := setupEmailSuppressionHandlerTest(t)
+			service.EXPECT().Lift(gomock.Any(), "ws1", "a@example.com", "why", "").Return(nil, wrong)
+
+			rr := postJSON(t, handler.handleLift, "/api/emailSuppressions.lift", `{"workspace_id":"ws1","email":"a@example.com","reason":"why"}`)
+
+			assert.Equal(t, http.StatusConflict, rr.Code)
+			var body map[string]interface{}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, wrong.Error(), body["error"])
+			assert.Equal(t, wrong.Source, body["source"])
+			assert.Equal(t, wrong.ByHand, body["by_hand"])
+		}
+	})
+
 	t.Run("a missing permission is a 403", func(t *testing.T) {
 		service, handler := setupEmailSuppressionHandlerTest(t)
-		service.EXPECT().Lift(gomock.Any(), "ws1", "a@example.com", "why").
+		service.EXPECT().Lift(gomock.Any(), "ws1", "a@example.com", "why", "").
 			Return(nil, domain.NewPermissionError(domain.PermissionResourceLists, domain.PermissionTypeWrite, "no"))
 
 		rr := postJSON(t, handler.handleLift, "/api/emailSuppressions.lift", `{"workspace_id":"ws1","email":"a@example.com","reason":"why"}`)
@@ -84,7 +112,7 @@ func TestEmailSuppressionHandler_Lift(t *testing.T) {
 
 	t.Run("a service failure is a 500 that names nothing", func(t *testing.T) {
 		service, handler := setupEmailSuppressionHandlerTest(t)
-		service.EXPECT().Lift(gomock.Any(), "ws1", "a@example.com", "why").Return(nil, errors.New("deadlock on a@example.com"))
+		service.EXPECT().Lift(gomock.Any(), "ws1", "a@example.com", "why", "").Return(nil, errors.New("deadlock on a@example.com"))
 
 		rr := postJSON(t, handler.handleLift, "/api/emailSuppressions.lift", `{"workspace_id":"ws1","email":"a@example.com","reason":"why"}`)
 

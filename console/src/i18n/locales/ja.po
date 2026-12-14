@@ -1012,6 +1012,10 @@ msgstr "最終日を入力してください"
 msgid "For example: running a one-off test with a clean list."
 msgstr "例: きれいなリストでの1回限りのテスト。"
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "フローとブロードキャストへの返信は、すでに待機中のメールも含めて、このアドレスに届きます。このメールボックスを確認する担当者が必要です。"
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "開始日"
@@ -8278,6 +8282,10 @@ msgstr "ロゴURLを入力または画像を選択"
 msgid "Enter number..."
 msgstr "数値を入力..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "メールアドレスを1つだけ入力してください(例: name@example.com)"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "メールクライアントに表示されるプレビューテキストを入力..."
@@ -14584,6 +14592,11 @@ msgstr "Y軸で繰り返し"
 msgid "Replied"
 msgstr "返信あり"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "返信の送り先"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "返信転送が設定されました。受信返信には、ドメインのMXレコードが{mxTarget}を指している必要もあります。"
@@ -16868,10 +16881,6 @@ msgstr "抑制: 苦情"
 msgid "Suppressed: hard bounce"
 msgstr "抑制: ハードバウンス"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "抑制を解除しました"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "プレビューモードに切り替えて、受信者にどのように表示されるかを確認できます。すべてのスタイルが適用された最終レンダリング版が表示されます。"
@@ -17280,10 +17289,6 @@ msgstr "The"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "アドレスが変更されました。アクセスシークレットをもう一度入力してください"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "このアドレスにはまたメールが送信されます。次の担当者が分かるよう、理由を記入してください。"
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -18373,6 +18378,10 @@ msgstr "トランザクション"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "トランザクションメール"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "空欄の場合はテンプレートの返信先が使われます。トランザクションメールと、返信があると停止するフローには、常にテンプレートの返信先が使われます。"
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"
@@ -23216,3 +23225,27 @@ msgstr "これらの人はカウントされません：連続してこれだけ
 #: src/components/integrations/MicrosoftMailServer.tsx:404
 msgid "When Microsoft stops answering"
 msgstr "Microsoftが応答しなくなったとき"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "ブロックを解除しました。"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, other {#件のリストに戻しました。}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+msgstr "{left, plural, other {以前に開いていたことがわからないか、その後に本人が配信停止したため、#件のリストはバウンスのままです。}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "バウンスで閉じられたリストで、このアドレスに再びメールが送られます。配信停止や苦情はそのままです。次の人のために理由を書いてください。"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "手動でブロック: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "このアドレスは誰かが意図的にブロックしました。誤りだった場合のみ解除してください。"

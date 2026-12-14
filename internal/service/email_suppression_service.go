@@ -24,7 +24,10 @@ func NewEmailSuppressionService(repo domain.EmailSuppressionRepository, authServ
 
 // Lift removes the address's suppression and records who did it and why. It needs what
 // contactLists.suppress needs, the permission to write lists and contacts: it undoes that call.
-func (s *EmailSuppressionService) Lift(ctx context.Context, workspaceID, email, reason string) (*domain.EmailSuppressionLift, error) {
+//
+// source is what the caller named of the block: a block set by hand is lifted only when it is exactly
+// the block's own source (see EmailSuppressionRepository.Lift).
+func (s *EmailSuppressionService) Lift(ctx context.Context, workspaceID, email, reason, source string) (*domain.EmailSuppressionLift, error) {
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to authenticate user: %w", err)
@@ -50,9 +53,13 @@ func (s *EmailSuppressionService) Lift(ctx context.Context, workspaceID, email, 
 		liftedBy = user.ID
 	}
 
-	lift, err := s.repo.Lift(ctx, workspaceID, email, reason, liftedBy)
+	lift, err := s.repo.Lift(ctx, workspaceID, email, reason, liftedBy, source)
 	if err != nil {
 		if errors.Is(err, domain.ErrEmailSuppressionNotFound) {
+			return nil, err
+		}
+		var wrongSource *domain.EmailSuppressionSourceError
+		if errors.As(err, &wrongSource) {
 			return nil, err
 		}
 		// No address in the log line: it is a player's.
@@ -62,6 +69,8 @@ func (s *EmailSuppressionService) Lift(ctx context.Context, workspaceID, email, 
 
 	if audit := domain.AuditFromContext(ctx); audit != nil {
 		audit.AddMetadata("prior_cause", lift.PriorCause)
+		audit.AddMetadata("lists_restored", len(lift.RestoredLists))
+		audit.AddMetadata("lists_left_bounced", len(lift.BouncedLists))
 	}
 	return lift, nil
 }

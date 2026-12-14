@@ -3,6 +3,7 @@ import { App, Button, Input, Modal, Tag, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
 import { ApiError } from '../../services/api/errors'
 import type { Contact, EmailCheckStatus } from '../../services/api/contacts'
 import { emailSuppressionsApi } from '../../services/api/contacts'
@@ -58,6 +59,9 @@ export function EmailCheckPanel({
   const [lifting, setLifting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [reason, setReason] = useState('')
+  // The source of a block an owner set by hand. The server refuses to lift such a block unless the
+  // request names its source, and says it in the refusal; the dialog then shows it and sends it.
+  const [handSource, setHandSource] = useState<string | null>(null)
 
   if (!contact) return null
 
@@ -68,6 +72,7 @@ export function EmailCheckPanel({
   const close = () => {
     setLifting(false)
     setReason('')
+    setHandSource(null)
   }
 
   const lift = async () => {
@@ -75,14 +80,40 @@ export function EmailCheckPanel({
     if (!trimmed) return
     setSaving(true)
     try {
-      await emailSuppressionsApi.lift({ workspace_id: workspaceId, email: contact.email, reason: trimmed })
-      message.success(t`Suppression lifted`)
+      const { lift: done } = await emailSuppressionsApi.lift({
+        workspace_id: workspaceId,
+        email: contact.email,
+        reason: trimmed,
+        ...(handSource !== null ? { source: handSource } : {})
+      })
+      const back = done?.restored_lists?.length ?? 0
+      const left = done?.bounced_lists?.length ?? 0
+      const words = [t`Suppression lifted.`]
+      if (back > 0) words.push(t`${plural(back, { one: 'Back on # list.', other: 'Back on # lists.' })}`)
+      if (left > 0) {
+        words.push(
+          t`${plural(left, {
+            one: '# list still says bounced: nothing shows that it was open before, or the person opted out since.',
+            other: '# lists still say bounced: nothing shows that they were open before, or the person opted out since.'
+          })}`
+        )
+      }
+      message.success(words.join(' '), left > 0 ? 8 : undefined)
       close()
       onLifted?.()
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         message.warning(t`This address has no suppression to lift`)
         close()
+      } else if (error instanceof ApiError && error.status === 409) {
+        // Nothing was changed. A block set by hand names its source: show it, and send it on the next try.
+        const data = error.data as { source?: unknown; by_hand?: unknown } | undefined
+        if (data?.by_hand === true && typeof data.source === 'string') {
+          setHandSource(data.source)
+        } else {
+          setHandSource(null)
+          message.warning(error.message)
+        }
       } else {
         message.error((error as Error)?.message || t`Failed to lift the suppression`)
       }
@@ -133,7 +164,15 @@ export function EmailCheckPanel({
         cancelButtonProps={{ disabled: saving }}
         destroyOnHidden
       >
-        <p>{t`The address will be mailed again. Say why, so the next person can see it.`}</p>
+        <p>{t`The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it.`}</p>
+        {handSource !== null && (
+          <>
+            <p className="font-semibold" data-testid="email-check-hand-source">
+              {t`Blocked by hand: ${handSource}`}
+            </p>
+            <p>{t`Someone blocked this address on purpose. Lift it only if that block was a mistake.`}</p>
+          </>
+        )}
         <Input.TextArea
           aria-label={t`Reason`}
           value={reason}

@@ -186,6 +186,10 @@ export interface LiftEmailSuppressionResponse {
     reason: string
     lifted_by: string
     lifted_at: string
+    /** The lists the block had closed and the lift opened again; a server from before does not say. */
+    restored_lists?: Array<{ list_id: string; status: string }>
+    /** Lists still bounced: nothing says what the person was on them before. */
+    bounced_lists?: string[]
   }
 }
 
@@ -308,6 +312,8 @@ export const emailSuppressionsApi = {
     workspace_id: string
     email: string
     reason: string
+    /** The source of a block set by hand, as the server named it in its refusal; absent for any other block. */
+    source?: string
   }): Promise<LiftEmailSuppressionResponse> => {
     return api.post('/api/emailSuppressions.lift', params)
   }
