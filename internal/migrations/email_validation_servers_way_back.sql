@@ -83,8 +83,8 @@ WITH gone AS (
 	DELETE FROM email_validation_lane_checks WHERE server <> 1 RETURNING 1
 )
 INSERT INTO way_back_counts SELECT 'lane checks of other servers deleted', COUNT(*) FROM gone;
--- The day counts of v65, when the database has them (going back from 65): the version before never
--- reads them, but they are not server 1's either.
+-- The day counts of v64, when the database has them: the version before never reads them, but they
+-- are not server 1's either.
 DO $$
 DECLARE gone INT;
 BEGIN

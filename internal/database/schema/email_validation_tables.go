@@ -331,6 +331,14 @@ func EmailValidationMailLimitsDefinitions() []string {
 //     ms_invalid_once, and is null when there is no note.
 //   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
 //   - one partial index on the rows that wait on a server's answer (see the statement), the only one EXPLAIN on 100,000 rows asked for.
+//   - email_validation_server_days: one row per server, day and provider group, with the counts the status shows: starts (the checks the server
+//     started that day: the equal split is judged on starts, not answers, for a server that asks and gets silence is not one that asks less),
+//     answers (the checks of that day that got an answer about the person), noes (the final noes, rejects for invalid, so that bounces can be
+//     split by server later).
+//   - email_validation_rows.asked: how often the person was asked, per server (e.g. {"1":2,"2":1}), counted with every answer or silence that
+//     was about this person and written with the decision. A server that is down never uses up a person's try (R13), and counts nowhere here.
+//   - email_validation_state.mail_refusal_people: at a stop for refusals in a row, how many different people the refusals came from ("5 refusals
+//     from 5 people"), for the stop's log line and the status.
 //
 // Every statement is idempotent.
 func EmailValidationServersDefinitions() []string {
@@ -363,24 +371,8 @@ $v64$`
 		// pace and answer windows need no index of their own for server (they read a few hundred rows by their time or their group), this does.
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers ON email_validation_rows (server, id)
 	WHERE state = 'waiting' AND reason_code IN ('ms_invalid_waiting', 'ms_invalid_confirmed', 'ms_invalid_waiting_again', 'ms_invalid_confirmed_again')`,
-	}
-}
-
-// EmailValidationServerDayDefinitions are what v65 added: the numbers of a day per checker server, and the asking counts of a person.
-//
-//   - email_validation_server_days: one row per server, day and provider group, with the counts the status shows: starts (the checks the server
-//     started that day: the equal split is judged on starts, not answers, for a server that asks and gets silence is not one that asks less),
-//     answers (the checks of that day that got an answer about the person), noes (the final noes, rejects for invalid, so that bounces can be
-//     split by server later). The pace starts are kept only for the pace window (an hour), so the counts of a day need their own place, written
-//     in the same transactions as the start and the decision they count.
-//   - email_validation_rows.asked: how often the person was asked, per server (e.g. {"1":2,"2":1}), counted with every answer or silence that
-//     was about this person and written with the decision. A server that is down never uses up a person's try (R13), and counts nowhere here.
-//   - email_validation_state.mail_refusal_people: at a stop for refusals in a row, how many different people the refusals came from ("5 refusals
-//     from 5 people"), for the stop's log line and the status.
-//
-// Every statement is idempotent; nothing is rewritten (a column with a constant default is kept in the catalog).
-func EmailValidationServerDayDefinitions() []string {
-	return []string{
+		// The numbers of a day per server and provider: the pace starts are kept only for the pace window (an hour), so the counts of a day need
+		// their own place, written in the same transactions as the start and the decision they count.
 		`CREATE TABLE IF NOT EXISTS email_validation_server_days (
 			day DATE NOT NULL,
 			server INTEGER NOT NULL,
@@ -390,7 +382,9 @@ func EmailValidationServerDayDefinitions() []string {
 			noes INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY (server, day, provider_group)
 		)`,
+		// How often a person was asked, per server, e.g. {"1":2,"2":1}.
 		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS asked JSONB NOT NULL DEFAULT '{}'`,
+		// At a stop for refusals in a row, how many different people they came from.
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_refusal_people INTEGER`,
 	}
 }
