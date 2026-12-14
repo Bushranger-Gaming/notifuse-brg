@@ -60,12 +60,12 @@ func TestSenderPool_ValidateWhenFull(t *testing.T) {
 		}
 	})
 
-	t.Run("an empty string that is there is refused with every mode, it is not the same as leaving the field out", func(t *testing.T) {
+	t.Run("an empty string that is there is read as none, with every mode: a stored one must never fail a journey", func(t *testing.T) {
 		for _, mode := range []SenderPoolMode{SenderPoolModeSticky, SenderPoolModeSequential, SenderPoolModeRandom} {
 			pool := stickyPoolWhenFull(mode, whenFullOf(""))
-			err := pool.Validate()
-			require.Error(t, err, string(mode))
-			assert.Contains(t, err.Error(), `sender_pool: when_full must be "move" or "wait", or left out`, string(mode))
+			assert.NoError(t, pool.Validate(), string(mode))
+			assert.False(t, pool.WaitsWhenFull(), "an empty value is move: %s", mode)
+			assert.NoError(t, EmailNodeConfig{TemplateID: "tpl", SenderPool: &pool}.Validate(), string(mode))
 		}
 	})
 
@@ -129,13 +129,11 @@ func TestSenderPool_WhenFullJSONContract(t *testing.T) {
 		}
 	})
 
-	t.Run("an empty string is a value, and is refused with every mode", func(t *testing.T) {
+	t.Run("an empty string is read as none too, with any mode", func(t *testing.T) {
 		for _, mode := range []string{"sticky", "sequential", "random"} {
 			pool := read(t, mode, `"when_full":"",`)
-			require.NotNil(t, pool.WhenFull, mode)
-			err := pool.Validate()
-			require.Error(t, err, mode)
-			assert.Contains(t, err.Error(), "when_full must be", mode)
+			assert.NoError(t, pool.Validate(), mode)
+			assert.False(t, pool.WaitsWhenFull(), mode)
 		}
 	})
 }
@@ -157,13 +155,14 @@ func TestValidateVariationPools_WhenFull(t *testing.T) {
 		}
 	})
 
-	t.Run("an unknown or empty value in a broadcast variation is refused by the pool's own check", func(t *testing.T) {
-		for _, whenFull := range []SenderPoolWhenFull{"stay", ""} {
-			pool := stickyPoolWhenFull(SenderPoolModeSticky, whenFullOf(whenFull))
-			err := validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: &pool}})
-			require.Error(t, err, "%q", whenFull)
-			assert.Contains(t, err.Error(), `when_full must be "move" or "wait"`)
-		}
+	t.Run("an unknown value in a broadcast variation is refused by the pool's own check, an empty one is read as none", func(t *testing.T) {
+		pool := stickyPoolWhenFull(SenderPoolModeSticky, whenFullOf("stay"))
+		err := validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: &pool}})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `when_full must be "move" or "wait"`)
+
+		empty := stickyPoolWhenFull(SenderPoolModeSticky, whenFullOf(""))
+		require.NoError(t, validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: &empty}}))
 	})
 }
 

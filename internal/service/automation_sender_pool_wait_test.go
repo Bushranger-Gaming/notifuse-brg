@@ -793,3 +793,66 @@ func TestEmailNodeExecutor_StickyWhenFull_TheEndOfAWaitIsSaid(t *testing.T) {
 		})
 	}
 }
+
+// A step's config keeps whatever was saved and is validated on every execution: a stored empty when_full is
+// move, with any mode, and never fails a journey.
+func TestEmailNodeExecutor_StickyWhenFull_AStoredEmptyValueIsMove(t *testing.T) {
+	entries := stickyWaitEntries()
+	canSend := map[string]bool{"sender-a": false, "sender-b": true, "sender-c": true}
+	for _, mode := range []domain.SenderPoolMode{domain.SenderPoolModeSticky, domain.SenderPoolModeSequential, domain.SenderPoolModeRandom} {
+		t.Run(string(mode), func(t *testing.T) {
+			h := newPoolExecutorHarness(t)
+			h.workspace = stickyWaitWorkspace()
+			executor := h.newExecutor()
+			stateRecord(t, executor, stickyWaitDomains(), map[string]int{"alpha.example": 480})
+			config := senderPoolConfig(poolOf(mode, entries...), nil)
+			config["sender_pool"].(map[string]interface{})["when_full"] = ""
+
+			for _, email := range stickyOwnedBy(entries, "sender-a", 20) {
+				sender, result := h.pass(executor, "email_node1", config, email, nil)
+				require.NotEmpty(t, sender, "%s: a stored empty value does not hold the person", email)
+				assert.Nil(t, result.ScheduledAt)
+				assert.NotEqual(t, "sender-a", sender, "sender-a is full, so the person is placed among the others")
+				if mode == domain.SenderPoolModeSticky {
+					assert.Equal(t, stickyExpected(entries, canSend, email), sender, "%s is placed as with no field", email)
+				}
+			}
+			assert.Zero(t, messagesStarting(h.warnings, waitWarning))
+		})
+	}
+}
+
+func TestStickyWaitMemory_IsBoundedAndForgetsWhenTheWaitEnds(t *testing.T) {
+	var memory stickyWaitMemory
+
+	memory.remember("ws/auto/step/sticky-owner/sender-a", "alpha.example")
+	senderDomain, ok := memory.forget("ws/auto/step/sticky-owner/sender-a")
+	assert.True(t, ok)
+	assert.Equal(t, "alpha.example", senderDomain)
+	_, ok = memory.forget("ws/auto/step/sticky-owner/sender-a")
+	assert.False(t, ok, "the entry went when the wait ended")
+	assert.Empty(t, memory.domains)
+
+	// the same key said again does not grow it
+	for i := 0; i < 3*maxStickyWaits; i++ {
+		memory.remember("one-key", "alpha.example")
+	}
+	assert.Len(t, memory.domains, 1)
+
+	// filling it to the bound keeps every entry; one more past the bound starts it afresh, so a stream of
+	// distinct waits never grows it without limit
+	memory = stickyWaitMemory{}
+	for i := 0; i < maxStickyWaits; i++ {
+		memory.remember(fmt.Sprintf("key-%d", i), "alpha.example")
+	}
+	require.Len(t, memory.domains, maxStickyWaits)
+	memory.remember("one-more", "bravo.example")
+	assert.Len(t, memory.domains, 1)
+	senderDomain, ok = memory.forget("one-more")
+	assert.True(t, ok)
+	assert.Equal(t, "bravo.example", senderDomain)
+	for i := 0; i < 5*maxStickyWaits; i++ {
+		memory.remember(fmt.Sprintf("later-%d", i), "alpha.example")
+		require.LessOrEqual(t, len(memory.domains), maxStickyWaits)
+	}
+}

@@ -111,9 +111,10 @@ func (e *SenderPoolEntry) validateGroups() error {
 // or day, so the weights should follow the senders' day limits, or one sender starves while another
 // queues.
 //
-// It is a pointer so that an absent field and an empty one differ. One rule: the field is optional,
-// and a missing key or a JSON null is the same as no field (move); once it is there, it must be "move"
-// or "wait" on a sticky pool, and an empty string is refused whatever the mode.
+// One rule: the field is optional, and a missing key, a JSON null and an empty string are all the same as
+// no field (move), valid with any mode: a pool is validated on every execution of a step, and the step's
+// stored config keeps whatever was saved, so a stored empty value must never fail a journey. A value that
+// says something must be "move" or "wait", and only a sticky pool may say it.
 type SenderPool struct {
 	Mode     SenderPoolMode      `json:"mode"`
 	Senders  []SenderPoolEntry   `json:"senders"`
@@ -137,6 +138,8 @@ func (p *SenderPool) Validate() error {
 	}
 	if p.WhenFull != nil {
 		switch *p.WhenFull {
+		case "":
+			// read as no field
 		case SenderPoolWhenFullMove, SenderPoolWhenFullWait:
 			if p.Mode != SenderPoolModeSticky {
 				return fmt.Errorf("sender_pool: when_full is only for a %q pool, this one is %q", SenderPoolModeSticky, p.Mode)

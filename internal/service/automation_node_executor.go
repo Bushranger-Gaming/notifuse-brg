@@ -668,10 +668,11 @@ type EmailNodeExecutor struct {
 	// once per automation, template and sender instead of once per contact
 	blockedSenderWarned logger.Once
 
-	// stickyWaitDomains remembers, for each automation, step and sender, the sender domain a sticky wait
-	// was said for (the key is stickyOwnerKey), so that its end can still be said when the sender is no
-	// longer there to name its domain: removed, blocked for marketing, or its integration switched off.
-	stickyWaitDomains sync.Map
+	// stickyWaits remembers, for each automation, step and sender, the sender domain a sticky wait was said
+	// for (the key is stickyOwnerKey), so that its end can still be said when the sender is no longer there to
+	// name its domain: blocked for marketing, or its integration switched off. It is bounded and its entry goes
+	// when the wait ends.
+	stickyWaits stickyWaitMemory
 
 	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool; the
 	// zero value uses math/rand
@@ -900,7 +901,7 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 					if answer.Held {
 						reason = "sticky_sender_held"
 					}
-					e.stickyWaitDomains.Store(ownerKey, ownerDomain)
+					e.stickyWaits.remember(ownerKey, ownerDomain)
 					if e.blockedSenderWarned.First(stickyWaitKey(key, ownerDomain)) {
 						e.logger.WithFields(fields(map[string]interface{}{"sender_id": ownerID, "sender_domain": ownerDomain, "reason": answer.Reason, "skip_reason": reason})).
 							Warn("The sender of a sticky pool cannot send now, its domain is held or over its day cap; the people of that sender wait for it and the step looks again later")
@@ -1032,6 +1033,39 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	return picked, "", nil
 }
 
+// maxStickyWaits bounds what stickyWaitMemory remembers, as logger.Once bounds its keys: past it the memory
+// forgets everything, which costs an end line that is not said, never memory.
+const maxStickyWaits = 4096
+
+// stickyWaitMemory is the sender domain each sticky wait was said for, by stickyOwnerKey. The zero value is
+// ready to use and safe for concurrent use.
+type stickyWaitMemory struct {
+	mu      sync.Mutex
+	domains map[string]string
+}
+
+// remember keeps the domain a wait was said for.
+func (m *stickyWaitMemory) remember(ownerKey, senderDomain string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, known := m.domains[ownerKey]; !known && len(m.domains) >= maxStickyWaits {
+		m.domains = nil
+	}
+	if m.domains == nil {
+		m.domains = make(map[string]string)
+	}
+	m.domains[ownerKey] = senderDomain
+}
+
+// forget drops the domain remembered for a wait, and says what it was and whether there was one.
+func (m *stickyWaitMemory) forget(ownerKey string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	senderDomain, ok := m.domains[ownerKey]
+	delete(m.domains, ownerKey)
+	return senderDomain, ok
+}
+
 // stickyOwnerKey and stickyWaitKey are the keys of a sticky wait: the first for a sender of a step, the
 // second for a sender domain of a step, which is what the wait is said for.
 func stickyOwnerKey(stepKey, senderID string) string { return stepKey + "/sticky-owner/" + senderID }
@@ -1045,12 +1079,12 @@ func stickyWaitKey(stepKey, senderDomain string) string {
 // route; it is empty when the sender has no route to read it from (removed, blocked for marketing, its
 // integration switched off) and the domain remembered for the sender when its wait was said stands in.
 func (e *EmailNodeExecutor) endStickyWait(fields func(map[string]interface{}) map[string]interface{}, stepKey, ownerKey, senderDomain, senderID string) {
-	remembered, wasWaiting := e.stickyWaitDomains.LoadAndDelete(ownerKey)
+	remembered, wasWaiting := e.stickyWaits.forget(ownerKey)
 	if senderDomain == "" {
 		if !wasWaiting {
 			return
 		}
-		senderDomain, _ = remembered.(string)
+		senderDomain = remembered
 	}
 	if e.blockedSenderWarned.Forget(stickyWaitKey(stepKey, senderDomain)) {
 		e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID, "sender_domain": senderDomain})).
