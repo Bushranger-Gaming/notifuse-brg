@@ -1684,6 +1684,9 @@ type EmailValidationServerFact struct {
 	RestingUntil            *time.Time
 	RestBadTries            int
 	MailStopped, WebStopped bool
+	// DownUntil is the end of the wait of a server that was found down (R13, G4): its next question waits until then. Set by HoldServer, never cleared (it
+	// is simply in the past once the wait is over).
+	DownUntil *time.Time
 	// Day and ProbesToday are the row's own count of the day (the day it counts, and how many probes it
 	// started then); LastError its last error's text (no address, no token).
 	Day         string

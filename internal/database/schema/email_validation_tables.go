@@ -333,6 +333,8 @@ func EmailValidationMailLimitsDefinitions() []string {
 //   - failing_since TIMESTAMPTZ on email_validation_state: since when the server has had only failures (null while it has none).
 //   - stalls_at TIMESTAMPTZ[], resting_until TIMESTAMPTZ and rest_bad_tries INTEGER on email_validation_state (R14): the last stalls of the server's port
 //     25, when its rest ends, and how many tries after a rest were not good in a row.
+//   - down_until TIMESTAMPTZ on email_validation_state (G4): the end of the 60-second wait of a server that was found down (R13); while it is in force the
+//     server is out of the equal split of the providers (R12), as one at rest is.
 //   - rest_row_id BIGINT and rest_row_tries INTEGER on email_validation_state (F4): the person whose check began the rest (when that check was no answer
 //     about him), and how many tries he had then; he is charged that check as one try when the first question after the rest proves port 25 good. And
 //     stalled_at TIMESTAMPTZ on email_validation_rows (G1): the row whose check stalled goes to the back of its line until it is decided.
@@ -395,6 +397,8 @@ $v64$`
 		// the first question after the rest, when port 25 answers it well, shows the check was his address's own, and charges him one try. Cleared when the
 		// rest ends, or begins again. G1: a row whose check stalled goes to the back of its line (stalled_at), so that one address is never first again
 		// right after a rest; any decision of the row clears it.
+		// G4: until when the server that was found down waits (R13). The split of the providers leaves it out while the wait is in force.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS down_until TIMESTAMPTZ`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_id BIGINT`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_tries INTEGER`,
 		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS stalled_at TIMESTAMPTZ`,

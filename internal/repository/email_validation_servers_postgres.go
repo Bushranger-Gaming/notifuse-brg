@@ -33,7 +33,7 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, COALESCE(blocked_reason, '') <> '', ip_listed_at, failing_since, last_success_at, last_error_at, last_started_at, mail_stopped, web_stopped,
-			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, ''), resting_until, rest_bad_tries
+			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, ''), resting_until, rest_bad_tries, down_until
 		FROM email_validation_state ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the servers' state: %w", err)
@@ -42,12 +42,12 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	var out []domain.EmailValidationServerFact
 	for rows.Next() {
 		var f domain.EmailValidationServerFact
-		var listed, failingSince, success, failed, started, resting sql.NullTime
+		var listed, failingSince, success, failed, started, resting, down sql.NullTime
 		if err := rows.Scan(&f.Server, &f.Blocked, &listed, &failingSince, &success, &failed, &started, &f.MailStopped, &f.WebStopped,
-			&f.Day, &f.ProbesToday, &f.LastError, &resting, &f.RestBadTries); err != nil {
+			&f.Day, &f.ProbesToday, &f.LastError, &resting, &f.RestBadTries, &down); err != nil {
 			return nil, err
 		}
-		f.IPListedAt, f.FailingSince, f.RestingUntil = nullTimePtr(listed), nullTimePtr(failingSince), nullTimePtr(resting)
+		f.IPListedAt, f.FailingSince, f.RestingUntil, f.DownUntil = nullTimePtr(listed), nullTimePtr(failingSince), nullTimePtr(resting), nullTimePtr(down)
 		f.LastSuccessAt, f.LastErrorAt, f.LastStartedAt = nullTimePtr(success), nullTimePtr(failed), nullTimePtr(started)
 		out = append(out, f)
 	}
@@ -211,7 +211,7 @@ func (r *emailValidationRepository) ReleaseServer(ctx context.Context, workspace
 }
 
 // HoldServer holds the bound server's own lease until the time (R13): its next question waits, whatever lane asks. Never earlier than a lease it
-// holds already.
+// holds already. The server is down until then (down_until, which the split of the providers reads: G4).
 func (r *emailValidationRepository) HoldServer(ctx context.Context, workspaceID string, until time.Time) error {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -220,7 +220,8 @@ func (r *emailValidationRepository) HoldServer(ctx context.Context, workspaceID 
 	_, err = db.ExecContext(ctx, `
 		UPDATE email_validation_state SET
 			in_flight_until = GREATEST(COALESCE(in_flight_until, $1::timestamptz), $1::timestamptz),
-			web_in_flight_until = GREATEST(COALESCE(web_in_flight_until, $1::timestamptz), $1::timestamptz)
+			web_in_flight_until = GREATEST(COALESCE(web_in_flight_until, $1::timestamptz), $1::timestamptz),
+			down_until = $1::timestamptz
 		WHERE id = `+r.sid(), until.UTC())
 	return err
 }

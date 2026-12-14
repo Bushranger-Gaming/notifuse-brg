@@ -145,15 +145,19 @@ func (v *serverView) ableServers() []int {
 	return out
 }
 
-// canAskProvider says server id can ask the provider (a pace key) now, for the split of R12: it can ask at all, its address is not listed, the
-// lane of the provider is not stopped, and, for a server other than the one asking, it started something in the last five minutes (a server that
-// started nothing for five minutes while it had work is not asking, and holds nobody back).
+// canAskProvider says server id can ask the provider (a pace key) now, for the split of R12: it can ask at all, its address is not listed, it is not
+// waiting after it was found down (G4: its 60 seconds of R13 are in force, as the rest of R14 is one too, and its tries in them are no asking), the lane
+// of the provider is not stopped, and, for a server other than the one asking, it started something in the last five minutes (a server that started
+// nothing for five minutes while it had work is not asking, and holds nobody back).
 func (v *serverView) canAskProvider(id int, key string, self int) bool {
 	if !v.able[id] {
 		return false
 	}
 	f := v.facts[id]
 	if f.IPListedAt != nil {
+		return false
+	}
+	if f.DownUntil != nil && v.now.Before(*f.DownUntil) {
 		return false
 	}
 	switch key {
