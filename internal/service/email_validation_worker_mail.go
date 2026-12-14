@@ -481,9 +481,9 @@ func (w *EmailValidationWorker) askProvenMailbox(ctx context.Context, workspaceI
 	case w.mailGoodAnswer(vc.settings, gate, email, res):
 		if gate.MailProofPending {
 			// The mailbox before it was refused: the lane goes on, but this answer confirms nobody (see releaseAfterProof).
-			return false, w.releaseAfterProof(ctx, workspaceID)
+			return false, w.releaseAfterProof(ctx, workspaceID, vc)
 		}
-		w.mailConfirm(ctx, workspaceID, asked)
+		w.mailConfirm(ctx, workspaceID, vc, asked)
 		return false, nil
 	case res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == "" && domain.EmailValidationHotmailControlDomain(email):
 		// An answer, only not one that may be believed: the control at hotmail.com is not good and fresh. With a first refusal pending it counts as
