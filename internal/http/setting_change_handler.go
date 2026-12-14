@@ -11,11 +11,6 @@ import (
 	"github.com/Notifuse/notifuse/pkg/logger"
 )
 
-// SettingChangesListRoute is the route that lists the record of changes (docs/setting-changes.md). It is a name of its own and not a literal in
-// the Handle call below: the catalogue that classifies the routes for the licensed audit log is that log's, and this record neither uses
-// nor changes it, so the route is not entered there.
-const SettingChangesListRoute = "/api/settingChanges.list"
-
 // SettingChangeHandler exposes the record of changes: who changed which sending setting, from what to what, newest first.
 type SettingChangeHandler struct {
 	service      domain.SettingChangeService
@@ -31,7 +26,7 @@ func NewSettingChangeHandler(service domain.SettingChangeService, getJWTSecret f
 // RegisterRoutes registers GET /api/settingChanges.list.
 func (h *SettingChangeHandler) RegisterRoutes(mux *http.ServeMux) {
 	requireAuth := middleware.NewAuthMiddleware(h.getJWTSecret).RequireAuth()
-	mux.Handle(SettingChangesListRoute, requireAuth(http.HandlerFunc(h.handleList)))
+	mux.Handle("/api/settingChanges.list", requireAuth(http.HandlerFunc(h.handleList)))
 }
 
 // GET /api/settingChanges.list?workspace_id=&what=&which=&who=&from=&to=&cursor=&limit= answers a page of the record, newest first. It

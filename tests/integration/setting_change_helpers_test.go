@@ -11,7 +11,7 @@ import (
 )
 
 // dropSettingChangeTriggers takes the triggers of the record of changes off a workspace database. A test that takes the database back to a
-// version below 64, by dropping the columns the triggers name, starts from the state of that version, which has none; the migration puts
+// version before the migration of the record of changes, by dropping the columns the triggers name, starts from the state of that version, which has none; the migration puts
 // them back.
 func dropSettingChangeTriggers(t *testing.T, ctx context.Context, db *sql.DB) {
 	t.Helper()

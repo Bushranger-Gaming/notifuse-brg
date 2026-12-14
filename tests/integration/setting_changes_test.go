@@ -32,31 +32,151 @@ import (
 // settingChangesRootEmail is the platform's root user of the harness (RootEmail in its configuration).
 const settingChangesRootEmail = "test@example.com"
 
-// settingChangeDriven are the routes the first test drives, each with the tables its change shows in.
-var settingChangeDriven = map[string][]string{
-	"workspaces.create":                     {"workspaces"},
-	"workspaces.update":                     {"workspaces"},
-	"workspaces.updateSendingRules":         {"workspaces"},
-	"workspaces.createIntegration":          {"workspaces"},
-	"workspaces.updateIntegration":          {"workspaces"},
-	"workspaces.setIntegrationEnabled":      {"workspaces"},
-	"workspaces.applyDefaultThrottle":       {"workspaces"},
-	"workspaces.deleteIntegration":          {"workspaces"},
-	"workspaces.delete":                     {"workspaces"},
-	"marketingPause.set":                    {"workspaces"},
-	"sendDecision.setShadow":                {"workspaces"},
-	"integrations.setDestinationSlowdown":   {"workspaces"},
-	"integrations.clearDestinationSlowdown": {"workspaces"},
-	"senderDomains.update":                  {"sender_domains"},
-	"nightPause.set":                        {"night_pauses"},
-	"automations.create":                    {"automations"},
-	"automations.update":                    {"automations"},
-	"automations.activate":                  {"automations"},
-	"automations.pause":                     {"automations"},
-	"automations.delete":                    {"automations"},
-	"broadcasts.create":                     {"broadcasts"},
-	"broadcasts.update":                     {"broadcasts"},
-	"broadcasts.delete":                     {"broadcasts"},
+// wantRow is one row a route must write, exactly: from which database, for which table, which operation, which row, and every field with its
+// entry, no more and no fewer. In Which and in the fields {ws} {integ} {created} {auto} {bcast} {list} {domain} {user} {newws} are the ids of
+// this run. An entry is JSON, and "~" in place of a value says "there, whatever it is" (a time, a name the factory drew); "~" as a whole entry
+// says the field is there with whatever entry.
+type wantRow struct {
+	Source, What, Operation, Which string
+	Fields                         map[string]string
+	// Group are fields that come in numbers the product decides, as the default filters of a new workspace do: every field that starts with it
+	// must hold an object with an id and a name (on the side the operation says), and there is at least one. The rest of the row is exact.
+	Group string
+}
+
+// settingChangeDriven are the routes the first test drives, each with the rows it must write: all of them, exactly.
+var settingChangeDriven = map[string][]wantRow{
+	"workspaces.create": {{"system", "workspaces", "made", "{newws}", map[string]string{
+		"integrations": `{"new":[]}`, "name": `{"new":"Made by the record test"}`,
+		"settings.blog_enabled": `{"new":false}`, "settings.default_language": `{"new":"en"}`,
+		"settings.email_tracking.clicks_enabled": `{"new":true}`, "settings.email_tracking.opens_enabled": `{"new":true}`,
+		"settings.email_tracking.unknown_consent": `{"new":"track"}`, "settings.email_tracking_enabled": `{"new":true}`,
+		"settings.file_manager.access_key": `{"changed":true}`, "settings.file_manager.bucket": `{"new":""}`,
+		"settings.file_manager.endpoint": `{"new":""}`, "settings.file_manager.force_path_style": `{"new":false}`,
+		"settings.languages": `{"new":["en"]}`, "settings.timezone": `{"new":"UTC"}`,
+		"settings.web_analytics.bounce_threshold_seconds": `{"new":10}`, "settings.web_analytics.enabled": `{"new":false}`,
+		"settings.web_analytics.filters_version": `{"new":"~"}`, "settings.web_analytics.geo_coordinates_precision": `{"new":2}`,
+		"settings.web_analytics.geo_enabled": `{"new":true}`, "settings.web_analytics.geo_store_city": `{"new":true}`,
+		"settings.web_analytics.geo_store_region": `{"new":true}`, "settings.web_analytics.identify_from_email_links": `{"new":false}`,
+	}, "settings.web_analytics.filters["}},
+	"workspaces.update": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"name":                      `{"old":"~","new":"Renamed by the record test"}`,
+		"settings.default_language": `{"old":"","new":"en"}`,
+		"settings.languages":        `{"new":["en"]}`,
+		"settings.timezone":         `{"old":"UTC","new":"Europe/Paris"}`,
+	}, ""}},
+	"workspaces.updateSendingRules": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"settings.sending_rules.bounce_alert.rate_pct": `{"old":3,"new":4}`,
+	}, ""}},
+	"marketingPause.set": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"settings.sending_rules.marketing_pause.by":      `{"changed":true}`,
+		"settings.sending_rules.marketing_pause.by_name": `{"new":"~"}`,
+		"settings.sending_rules.marketing_pause.on":      `{"new":true}`,
+		"settings.sending_rules.marketing_pause.reason":  `{"new":"wrong price"}`,
+		"settings.sending_rules.marketing_pause.since":   `{"new":"~"}`,
+	}, ""}},
+	"sendDecision.setShadow": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"settings.sending_rules.decision_shadow": `{"old":"off","new":"on"}`,
+	}, ""}},
+	"workspaces.setIntegrationEnabled": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"integrations[{integ}].disabled_at":     `{"new":"~"}`,
+		"integrations[{integ}].disabled_by":     `{"new":"{user}"}`,
+		"integrations[{integ}].disabled_reason": `{"new":"a quiet hour"}`,
+		"integrations[{integ}].enabled":         `{"new":false}`,
+	}, ""}},
+	"workspaces.updateIntegration": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"integrations[{integ}].name": `{"old":"~","new":"Renamed integration"}`,
+	}, ""}},
+	"workspaces.applyDefaultThrottle": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"integrations[{integ}].email_provider.rate_limit_per_minute":           `{"old":25,"new":6}`,
+		"integrations[{integ}].email_provider.throttle.enabled":                `{"new":true}`,
+		"integrations[{integ}].email_provider.throttle.group_limits.apple":     `{"new":20}`,
+		"integrations[{integ}].email_provider.throttle.group_limits.gmail":     `{"new":15}`,
+		"integrations[{integ}].email_provider.throttle.group_limits.microsoft": `{"new":20}`,
+		"integrations[{integ}].email_provider.throttle.group_limits.other":     `{"new":50}`,
+		"integrations[{integ}].email_provider.throttle.group_limits.yahoo":     `{"new":10}`,
+		"integrations[{integ}].email_provider.throttle.max_per_window":         `{"new":50}`,
+		"integrations[{integ}].email_provider.throttle.per_destination":        `{"new":true}`,
+		"integrations[{integ}].email_provider.throttle.spread_randomly":        `{"new":true}`,
+		"integrations[{integ}].email_provider.throttle.window_seconds":         `{"new":300}`,
+	}, ""}},
+	"integrations.setDestinationSlowdown": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].factor": `{"new":0.5}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].group":  `{"new":"gmail"}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"new":"421 4.7.28"}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"new":"~"}`,
+	}, ""}},
+	"integrations.clearDestinationSlowdown": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].factor": `{"old":0.5}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].group":  `{"old":"gmail"}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"old":"421 4.7.28"}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"old":"~"}`,
+	}, ""}},
+	"workspaces.createIntegration": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"integrations[{created}]": `{"new":{"id":"{created}","type":"email_validation","name":"Probe"}}`,
+	}, ""}},
+	"workspaces.deleteIntegration": {{"system", "workspaces", "changed", "{ws}", map[string]string{
+		"integrations[{created}]": `{"old":{"id":"{created}","type":"email_validation","name":"Probe"}}`,
+	}, ""}},
+	"senderDomains.update": {
+		{"workspace", "sender_domains", "made", "{domain}", map[string]string{
+			"bounce_stop_threshold_pct": `{"new":5}`, "daily_cap": `{"new":480}`, "state": `{"new":"active"}`, "state_by": `{"new":""}`,
+			"warmup_bad_day_cut_pct": `{"new":25}`, "warmup_enabled": `{"new":false}`, "warmup_min_use_pct": `{"new":50}`, "warmup_start_cap": `{"new":500}`,
+			"warmup_steps[#0].growth_pct": `{"new":25}`, "warmup_steps[#0].until_day": `{"new":5}`,
+			"warmup_steps[#1].growth_pct": `{"new":15}`, "warmup_steps[#1].until_day": `{"new":10}`,
+			"warmup_steps[#2].growth_pct": `{"new":10}`, "warmup_steps[#2].until_day": `{"new":14}`,
+			"warmup_steps[#3].growth_pct": `{"new":3}`,
+		}, ""},
+		{"workspace", "sender_domains", "changed", "{domain}", map[string]string{"daily_cap": `{"old":480,"new":600}`}, ""},
+	},
+	"nightPause.set": {{"workspace", "night_pauses", "made", "sender:{domain}", map[string]string{
+		"from_time": `{"new":"01:00"}`, "mode": `{"new":"hours"}`, "to_time": `{"new":"06:00"}`,
+	}, ""}},
+	"automations.create": {{"workspace", "automations", "made", "{auto}", map[string]string{
+		"exit_on_reply": `{"new":false}`, "list_id": `{"new":"{list}"}`, "name": `{"new":"Flow"}`,
+		"nodes[n1]": `{"new":{"id":"n1","type":"delay"}}`, "root_node_id": `{"new":"n1"}`, "status": `{"new":"draft"}`, "tags": `{"new":[]}`,
+		"trigger_config.custom_event_name": `{"new":"signed_up"}`, "trigger_config.event_kind": `{"new":"custom_event"}`, "trigger_config.frequency": `{"new":"every_time"}`,
+	}, ""}},
+	"automations.update": {{"workspace", "automations", "changed", "{auto}", map[string]string{
+		"name": `{"old":"Flow","new":"Flow renamed"}`,
+	}, ""}},
+	"automations.activate": {{"workspace", "automations", "changed", "{auto}", map[string]string{
+		"status": `{"old":"draft","new":"live"}`,
+	}, ""}},
+	"automations.pause": {{"workspace", "automations", "changed", "{auto}", map[string]string{
+		"status": `{"old":"live","new":"paused"}`,
+	}, ""}},
+	"automations.delete": {{"workspace", "automations", "deleted", "{auto}", map[string]string{
+		"deleted_at": `{"new":"~"}`,
+	}, ""}},
+	"broadcasts.create": {{"workspace", "broadcasts", "made", "{bcast}", map[string]string{
+		"audience.exclude_unsubscribed": `{"new":true}`, "audience.list": `{"new":"{list}"}`, "name": `{"new":"Broadcast"}`,
+		"schedule.is_scheduled": `{"new":false}`, "schedule.use_recipient_timezone": `{"new":false}`, "status": `{"new":"draft"}`, "tags": `{"new":[]}`,
+		"test_settings.auto_send_winner": `{"new":false}`, "test_settings.enabled": `{"new":false}`, "test_settings.sample_percentage": `{"new":0}`,
+		"test_settings.variations": `{"new":[]}`,
+	}, ""}},
+	"broadcasts.update": {{"workspace", "broadcasts", "changed", "{bcast}", map[string]string{
+		"name": `{"old":"Broadcast","new":"Broadcast renamed"}`,
+	}, ""}},
+	"broadcasts.delete": {{"workspace", "broadcasts", "deleted", "{bcast}", map[string]string{
+		"audience.exclude_unsubscribed": `{"old":true}`, "audience.list": `{"old":"{list}"}`, "name": `{"old":"Broadcast renamed"}`,
+		"schedule.is_scheduled": `{"old":false}`, "schedule.use_recipient_timezone": `{"old":false}`, "status": `{"old":"draft"}`, "tags": `{"old":[]}`,
+		"test_settings.auto_send_winner": `{"old":false}`, "test_settings.enabled": `{"old":false}`, "test_settings.sample_percentage": `{"old":0}`,
+		"test_settings.variations": `{"old":[]}`,
+	}, ""}},
+	"workspaces.delete": {{"system", "workspaces", "deleted", "{newws}", map[string]string{
+		"integrations": `{"old":[]}`, "name": `{"old":"Made by the record test"}`,
+		"settings.blog_enabled": `{"old":false}`, "settings.default_language": `{"old":"en"}`,
+		"settings.email_tracking.clicks_enabled": `{"old":true}`, "settings.email_tracking.opens_enabled": `{"old":true}`,
+		"settings.email_tracking.unknown_consent": `{"old":"track"}`, "settings.email_tracking_enabled": `{"old":true}`,
+		"settings.file_manager.access_key": `{"changed":true}`, "settings.file_manager.bucket": `{"old":""}`,
+		"settings.file_manager.endpoint": `{"old":""}`, "settings.file_manager.force_path_style": `{"old":false}`,
+		"settings.languages": `{"old":["en"]}`, "settings.timezone": `{"old":"UTC"}`,
+		"settings.web_analytics.bounce_threshold_seconds": `{"old":10}`, "settings.web_analytics.enabled": `{"old":false}`,
+		"settings.web_analytics.filters_version": `{"old":"~"}`, "settings.web_analytics.geo_coordinates_precision": `{"old":2}`,
+		"settings.web_analytics.geo_enabled": `{"old":true}`, "settings.web_analytics.geo_store_city": `{"old":true}`,
+		"settings.web_analytics.geo_store_region": `{"old":true}`, "settings.web_analytics.identify_from_email_links": `{"old":false}`,
+	}, "settings.web_analytics.filters["}},
 }
 
 // settingChangeNotDriven are routes that write a watched table and are not driven here, each with why. Every one of them reaches the table by a
@@ -100,7 +220,6 @@ var settingChangeNeverWrites = []string{
 func routesOfTheServer(t *testing.T) []string {
 	t.Helper()
 	literal := regexp.MustCompile(`\.Handle(?:Func)?\(\s*"/api/([A-Za-z0-9_.-]+)"`)
-	constant := regexp.MustCompile(`=\s*"/api/([A-Za-z0-9_.-]+)"`)
 	entries, err := os.ReadDir("../../internal/http")
 	require.NoError(t, err)
 	seen := map[string]bool{}
@@ -113,12 +232,6 @@ func routesOfTheServer(t *testing.T) []string {
 		require.NoError(t, err)
 		for _, match := range literal.FindAllStringSubmatch(string(source), -1) {
 			seen[match[1]] = true
-		}
-		// a route given a name of its own and handed to the mux by it
-		if strings.Contains(string(source), "mux.Handle(") {
-			for _, match := range constant.FindAllStringSubmatch(string(source), -1) {
-				seen[match[1]] = true
-			}
 		}
 	}
 	var routes []string
@@ -193,6 +306,8 @@ func (e *routeEnv) post(route string, body map[string]interface{}) (int, string)
 
 type recordedRow struct {
 	Source, What, Which, Operation, WhoKind, Who, Route, RequestID string
+	Changes                                                        map[string]json.RawMessage
+	FieldsTotal                                                    int
 }
 
 func (e *routeEnv) lastIDs() (system, workspace int64) {
@@ -205,19 +320,105 @@ func (e *routeEnv) lastIDs() (system, workspace int64) {
 func (e *routeEnv) rowsSince(system, workspace int64) []recordedRow {
 	e.t.Helper()
 	read := func(db *sql.DB, source string, after int64) []recordedRow {
-		rows, err := db.Query(`SELECT what, which, operation, who_kind, who, route, request_id FROM setting_changes WHERE id > $1 ORDER BY id`, after)
+		rows, err := db.Query(`SELECT what, which, operation, who_kind, who, route, request_id, changes, fields_total FROM setting_changes WHERE id > $1 ORDER BY id`, after)
 		require.NoError(e.t, err)
 		defer func() { _ = rows.Close() }()
 		var out []recordedRow
 		for rows.Next() {
 			r := recordedRow{Source: source}
-			require.NoError(e.t, rows.Scan(&r.What, &r.Which, &r.Operation, &r.WhoKind, &r.Who, &r.Route, &r.RequestID))
+			var changes []byte
+			require.NoError(e.t, rows.Scan(&r.What, &r.Which, &r.Operation, &r.WhoKind, &r.Who, &r.Route, &r.RequestID, &changes, &r.FieldsTotal))
+			require.NoError(e.t, json.Unmarshal(changes, &r.Changes))
 			out = append(out, r)
 		}
 		require.NoError(e.t, rows.Err())
 		return out
 	}
 	return append(read(e.system, "system", system), read(e.workspaceDB, "workspace", workspace)...)
+}
+
+// assertExactRows asks for exactly the rows a route must write: how many, in which database, which table, which operation, which row, and every
+// field of each with its old and new value. A row, a field or a value that is not in the wanted list fails it, and so does a wanted one that is not
+// there; the message holds both in full.
+func assertExactRows(t *testing.T, ids *strings.Replacer, want []wantRow, got []recordedRow) {
+	t.Helper()
+	describe := func() string {
+		dump, _ := json.MarshalIndent(got, "", " ")
+		return "rows written:\n" + string(dump)
+	}
+	require.Len(t, got, len(want), "the number of rows the route wrote\n%s", describe())
+	for n, w := range want {
+		row := got[n]
+		assert.Equal(t, w.Source, row.Source, "row %d: the database", n)
+		assert.Equal(t, w.What, row.What, "row %d: the table", n)
+		assert.Equal(t, w.Operation, row.Operation, "row %d: the operation", n)
+		assert.Equal(t, ids.Replace(w.Which), row.Which, "row %d: the row of the table", n)
+		assert.Equal(t, len(row.Changes), row.FieldsTotal, "row %d: fields_total says how many fields there are", n)
+
+		var group []string
+		wanted := map[string]string{}
+		for path, entry := range w.Fields {
+			wanted[ids.Replace(path)] = ids.Replace(entry)
+		}
+		for path, entry := range row.Changes {
+			if w.Group != "" && strings.HasPrefix(path, w.Group) {
+				group = append(group, path)
+				var sides map[string]map[string]interface{}
+				require.NoError(t, json.Unmarshal(entry, &sides), "row %d: %s", n, path)
+				for _, object := range sides {
+					assert.NotEmpty(t, object["id"], "row %d: %s holds an object with an id\n%s", n, path, describe())
+					assert.NotEmpty(t, object["name"], "row %d: %s holds an object with a name", n, path)
+				}
+				continue
+			}
+			want, ok := wanted[path]
+			if !assert.True(t, ok, "row %d: a field the route is not said to change: %s = %s\n%s", n, path, entry, describe()) {
+				continue
+			}
+			var wantEntry, gotEntry interface{}
+			require.NoError(t, json.Unmarshal([]byte(want), &wantEntry), "row %d: %s: the wanted entry is JSON", n, path)
+			require.NoError(t, json.Unmarshal(entry, &gotEntry))
+			assert.True(t, entryMatches(wantEntry, gotEntry), "row %d: %s is %s, wanted %s", n, path, entry, want)
+		}
+		for path := range wanted {
+			_, ok := row.Changes[path]
+			assert.True(t, ok, "row %d: the field %s is not in the row\n%s", n, path, describe())
+		}
+		if w.Group != "" {
+			assert.NotEmpty(t, group, "row %d: no field starts with %s", n, w.Group)
+		}
+	}
+}
+
+// entryMatches compares a wanted entry with the one in the row: equal, where "~" in the wanted one stands for any value that is there.
+func entryMatches(want, got interface{}) bool {
+	switch w := want.(type) {
+	case string:
+		return w == "~" && got != nil || got == want
+	case map[string]interface{}:
+		g, ok := got.(map[string]interface{})
+		if !ok || len(g) != len(w) {
+			return false
+		}
+		for key, value := range w {
+			if gotValue, present := g[key]; !present || !entryMatches(value, gotValue) {
+				return false
+			}
+		}
+		return true
+	case []interface{}:
+		g, ok := got.([]interface{})
+		if !ok || len(g) != len(w) {
+			return false
+		}
+		for i := range w {
+			if !entryMatches(w[i], g[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return want == got
 }
 
 // An owner makes the change of every driven route, in the order that lets each one find what it needs, through the server a real client uses.
@@ -284,7 +485,7 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 				"settings": map[string]interface{}{"timezone": "Europe/Paris", "default_language": "en", "languages": []string{"en"}}}
 		}, http.StatusOK, nil},
 		{"workspaces.updateSendingRules", func() map[string]interface{} {
-			return map[string]interface{}{"workspace_id": workspace.ID, "sending_rules": map[string]interface{}{"bounce_alert": map[string]interface{}{"rate_pct": 3}}}
+			return map[string]interface{}{"workspace_id": workspace.ID, "sending_rules": map[string]interface{}{"bounce_alert": map[string]interface{}{"rate_pct": 4}}}
 		}, http.StatusOK, nil},
 		{"marketingPause.set", func() map[string]interface{} {
 			return map[string]interface{}{"workspace_id": workspace.ID, "on": true, "reason": "wrong price"}
@@ -407,21 +608,16 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 			}
 
 			rows := e.rowsSince(lastSystem, lastWorkspace)
-			require.NotEmpty(t, rows, "the route changed a watched table and the record holds nothing")
-			wantTables := settingChangeDriven[s.route]
 			for _, row := range rows {
 				assert.NotEqual(t, "direct", row.WhoKind, "a change by the route that says nobody: %+v", row)
 				assert.Equal(t, "user", row.WhoKind, "%+v", row)
 				assert.Equal(t, who, row.Who, "%+v", row)
 				assert.Equal(t, "/api/"+s.route, row.Route, "%+v", row)
 				assert.NotEmpty(t, row.RequestID, "%+v", row)
-				assert.Contains(t, wantTables, row.What, "a change of a table the route is not said to change: %+v", row)
 			}
-			found := false
-			for _, row := range rows {
-				found = found || row.What == wantTables[0]
-			}
-			assert.True(t, found, "a row for %s in %+v", wantTables[0], rows)
+			ids := strings.NewReplacer("{ws}", workspace.ID, "{integ}", integration.ID, "{created}", e.createdIntegrationID, "{auto}", e.automationID,
+				"{bcast}", e.broadcastID, "{list}", list.ID, "{domain}", senderDomain, "{user}", user.ID, "{newws}", e.newWorkspaceID)
+			assertExactRows(t, ids, settingChangeDriven[s.route], rows)
 		})
 	}
 
@@ -469,15 +665,42 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 			assert.Equal(t, "/api/senderDomains.update", row.Route)
 		}
 
-		resp, err := e.client.Get("/api/settingChanges.list", map[string]string{"workspace_id": workspace.ID, "what": "sender_domains"})
+		// each question has one answer: a key that may read everything reads the changes of every table, a key that may only read the workspace
+		// reads the settings and not the flows or the broadcasts
+		listStatus := func(what string) int {
+			query := map[string]string{"workspace_id": workspace.ID}
+			if what != "" {
+				query["what"] = what
+			}
+			resp, err := e.client.Get("/api/settingChanges.list", query)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			return resp.StatusCode
+		}
+		for _, what := range []string{"", "workspaces", "sender_domains", "night_pauses", "automations", "broadcasts"} {
+			assert.Equal(t, http.StatusOK, listStatus(what), "a key that may read everything reads %q", what)
+		}
+		restrictedKey, err := suite.DataFactory.CreateAPIKey(workspace.ID, testutil.WithAPIKeyPermissions(domain.UserPermissions{
+			domain.PermissionResourceWorkspace: {Read: true},
+		}))
+		require.NoError(t, err)
+		e.client.SetToken(suite.ServerManager.GetApp().GetAuthService().(*service.AuthService).GenerateAPIAuthToken(restrictedKey))
+		for what, want := range map[string]int{"": http.StatusOK, "workspaces": http.StatusOK, "sender_domains": http.StatusOK, "night_pauses": http.StatusOK,
+			"automations": http.StatusForbidden, "broadcasts": http.StatusForbidden} {
+			assert.Equal(t, want, listStatus(what), "a key that may only read the workspace asks for %q", what)
+		}
+		resp, err := e.client.Get("/api/settingChanges.list", map[string]string{"workspace_id": workspace.ID})
 		require.NoError(t, err)
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		assert.Equal(t, http.StatusOK, resp.StatusCode, string(body))
-		resp, err = e.client.Get("/api/settingChanges.list", map[string]string{"workspace_id": workspace.ID, "what": "broadcasts"})
-		require.NoError(t, err)
-		_ = resp.Body.Close()
-		assert.Contains(t, []int{http.StatusOK, http.StatusForbidden}, resp.StatusCode, "a key sees the broadcasts' changes only when it may read broadcasts")
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+		var restricted domain.SettingChangePage
+		require.NoError(t, json.Unmarshal(body, &restricted))
+		require.NotEmpty(t, restricted.Changes)
+		for _, change := range restricted.Changes {
+			assert.NotContains(t, []string{"automations", "broadcasts"}, change.What, "no flow and no broadcast in what a key without those rights reads")
+		}
+		e.client.SetToken(keyToken)
 
 		member, err := suite.DataFactory.CreateUser()
 		require.NoError(t, err)
@@ -512,4 +735,76 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		assert.True(t, sawDeleted, "the flow's deletion is in the list")
 		assert.NotContains(t, string(raw), "password")
 	})
+}
+
+// Deleting a workspace with a record that cannot be written is refused and takes nothing: the workspace's row, its members and its database,
+// with the rows in it, are all there afterwards. The delete of its row is the one the record refuses, and it comes before the drop of the
+// database, which could not be undone. Mended, the same call deletes the workspace and drops its database.
+func TestSettingChanges_DeletingAWorkspaceWithABrokenRecordKeepsItsDatabase(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+	suite := testutil.NewIntegrationTestSuite(t, appFactory)
+	defer suite.Cleanup()
+
+	rootToken := performCompleteSignInFlow(t, suite.APIClient, settingChangesRootEmail)
+	suite.APIClient.SetToken(rootToken)
+	system := suite.DBManager.GetDB()
+
+	workspaceID := "wsbroken" + strings.ReplaceAll(uuid.New().String()[:8], "-", "")
+	post := func(route string, body map[string]interface{}) (int, string) {
+		resp, err := suite.APIClient.Post("/api/"+route, body)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(raw)
+	}
+	status, raw := post("workspaces.create", map[string]interface{}{"id": workspaceID, "name": "To be deleted",
+		"settings": map[string]interface{}{"timezone": "UTC", "default_language": "en", "languages": []string{"en"}}})
+	require.Equal(t, http.StatusCreated, status, raw)
+
+	workspaceDB, err := suite.DBManager.GetWorkspaceDB(workspaceID)
+	require.NoError(t, err)
+	var databaseName string
+	require.NoError(t, workspaceDB.QueryRow(`SELECT current_database()`).Scan(&databaseName))
+	_, err = workspaceDB.Exec(`INSERT INTO sender_domains (domain, daily_cap) VALUES ('kept.example.test', 700)`)
+	require.NoError(t, err)
+
+	rowsOf := func(query string, args ...interface{}) int {
+		var n int
+		require.NoError(t, system.QueryRow(query, args...).Scan(&n))
+		return n
+	}
+
+	// the record of the system database is broken
+	_, err = system.Exec(`ALTER TABLE setting_changes RENAME TO setting_changes_away`)
+	require.NoError(t, err)
+	mended := false
+	mend := func() {
+		if !mended {
+			mended = true
+			_, err := system.Exec(`ALTER TABLE setting_changes_away RENAME TO setting_changes`)
+			require.NoError(t, err)
+		}
+	}
+	defer mend()
+
+	status, raw = post("workspaces.delete", map[string]interface{}{"id": workspaceID})
+	assert.Equal(t, http.StatusInternalServerError, status, raw)
+	assert.Contains(t, raw, "The change was not saved")
+	assert.Equal(t, 1, rowsOf(`SELECT count(*) FROM workspaces WHERE id = $1`, workspaceID), "the workspace's row is there")
+	assert.Equal(t, 1, rowsOf(`SELECT count(*) FROM user_workspaces WHERE workspace_id = $1`, workspaceID), "its owner is still a member")
+	assert.Equal(t, 1, rowsOf(`SELECT count(*) FROM pg_database WHERE datname = $1`, databaseName), "its database is there")
+	var domains int
+	require.NoError(t, workspaceDB.QueryRow(`SELECT count(*) FROM sender_domains WHERE domain = 'kept.example.test'`).Scan(&domains))
+	assert.Equal(t, 1, domains, "and the rows in it")
+
+	// mended, the same call deletes the workspace and drops its database
+	mend()
+	status, raw = post("workspaces.delete", map[string]interface{}{"id": workspaceID})
+	require.Equal(t, http.StatusOK, status, raw)
+	assert.Equal(t, 0, rowsOf(`SELECT count(*) FROM workspaces WHERE id = $1`, workspaceID))
+	assert.Equal(t, 0, rowsOf(`SELECT count(*) FROM pg_database WHERE datname = $1`, databaseName))
+	assert.Equal(t, 1, rowsOf(`SELECT count(*) FROM setting_changes WHERE what = 'workspaces' AND which = $1 AND operation = 'deleted'`, workspaceID))
 }

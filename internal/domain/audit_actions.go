@@ -361,6 +361,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"segments.get":                     {},
 	"segments.list":                    {},
 	"senderDomains.list":               {},
+	"settingChanges.list":              {}, // the record of changes: a read of the record, which is no setting and no audit log
 	"sendDecision.differences":         {},
 	"nightPause.list":                  {},
 	"marketingPause.get":               {},
