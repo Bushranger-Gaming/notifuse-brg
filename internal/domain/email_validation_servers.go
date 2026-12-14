@@ -71,6 +71,11 @@ func (f EmailValidationServerFact) StrandedWhy(now time.Time) string {
 	return ""
 }
 
+// EmailValidationOwedHold is how long a person whose timeout is owed a proof by one server is left to that server, so that two servers can not
+// take the person by turns for ever (each leaving the control inbox owed): after it any server takes the person, and a server that is gone strands
+// nobody for longer.
+const EmailValidationOwedHold = 10 * time.Minute
+
 // EmailValidationServer is one checker server. The same type is what the API answers, what a save names and what is stored for every
 // server but the first (whose fields live in the settings).
 type EmailValidationServer struct {

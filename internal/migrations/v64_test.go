@@ -79,6 +79,8 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		"email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER",
 		"email_validation_state ADD COLUMN IF NOT EXISTS asked_host TEXT",
 		"email_validation_state ADD COLUMN IF NOT EXISTS failing_since TIMESTAMPTZ",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS owed_server INTEGER",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS owed_at TIMESTAMPTZ",
 		"CREATE TABLE IF NOT EXISTS email_validation_server_days",
 		"PRIMARY KEY (server, day, provider_group)",
 		"email_validation_rows ADD COLUMN IF NOT EXISTS asked JSONB NOT NULL DEFAULT '{}'",
@@ -117,6 +119,8 @@ func asV62(t *testing.T, db *sql.DB) {
 		`ALTER TABLE email_validation_rows DROP COLUMN first_server`,
 		`ALTER TABLE email_validation_state DROP COLUMN asked_host`,
 		`ALTER TABLE email_validation_state DROP COLUMN failing_since`,
+		`ALTER TABLE email_validation_rows DROP COLUMN owed_server`,
+		`ALTER TABLE email_validation_rows DROP COLUMN owed_at`,
 		`DROP TABLE IF EXISTS email_validation_server_days`,
 		`ALTER TABLE email_validation_rows DROP COLUMN asked`,
 		`ALTER TABLE email_validation_state DROP COLUMN mail_refusal_people`,
@@ -217,7 +221,8 @@ func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
 	assert.Equal(t, checkDefinitions(t, fresh), checkDefinitions(t, db), "the check is the one of a new database")
 	assert.Equal(t, []string{"CHECK ((id >= 1))"}, once)
 	for _, c := range [][2]string{{"email_validation_pace_starts", "server"}, {"email_validation_lane_checks", "server"}, {"email_validation_rows", "server"}, {"email_validation_rows", "first_server"},
-		{"email_validation_rows", "asked"}, {"email_validation_state", "mail_refusal_people"}, {"email_validation_state", "failing_since"}} {
+		{"email_validation_rows", "asked"}, {"email_validation_state", "mail_refusal_people"}, {"email_validation_state", "failing_since"},
+		{"email_validation_rows", "owed_server"}, {"email_validation_rows", "owed_at"}} {
 		assert.Equal(t, columnShape(t, fresh, c[0], c[1]), columnShape(t, db, c[0], c[1]), c[0]+"."+c[1])
 	}
 	assert.Equal(t, tableShape(t, fresh, "email_validation_server_days"), tableShape(t, db, "email_validation_server_days"), "the day table is the one of a new database")

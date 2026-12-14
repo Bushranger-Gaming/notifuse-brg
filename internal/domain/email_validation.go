@@ -1338,6 +1338,11 @@ type EmailValidationDecision struct {
 	// limit) is written in the SAME transaction as the row's own write, so the count never runs ahead of the rows — a refusal stored by a
 	// worker that died before its row was committed would make a stop out of nobody (a real case of the day-1 script, 13 Dec).
 	Refusal *EmailValidationDecisionRefusal
+	// OwedServer, with OwedAt, says the row is left as it is because a check of this server timed out or failed while that server's control inbox
+	// could not be asked: the proof is owed (C2, C3). Only that server reads it as its own, and for a while (EmailValidationOwedHold) no other
+	// server takes the person. Both are cleared by any other decision of the row.
+	OwedServer int
+	OwedAt     time.Time
 }
 
 // EmailValidationDecisionRefusal is what a decision that notes a refusal of the mail-server lane carries: the limit of refusals in a row the

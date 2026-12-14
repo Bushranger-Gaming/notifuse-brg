@@ -331,6 +331,8 @@ func EmailValidationMailLimitsDefinitions() []string {
 //     ms_invalid_once, and is null when there is no note.
 //   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
 //   - failing_since TIMESTAMPTZ on email_validation_state: since when the server has had only failures (null while it has none).
+//   - owed_server INTEGER and owed_at TIMESTAMPTZ on email_validation_rows: the server whose control inbox is owed as the proof that a person's
+//     timeout was the person's own, and since when (null for everybody else).
 //   - one partial index on the rows that wait on a server's answer (see the statement), the only one EXPLAIN on 100,000 rows asked for.
 //   - email_validation_server_days: one row per server, day and provider group, with the counts the status shows: starts (the checks the server
 //     started that day: the equal split is judged on starts, not answers, for a server that asks and gets silence is not one that asks less),
@@ -371,6 +373,11 @@ $v64$`
 		// "only failures" (R10) is read from here by the worker, the status and the rule of a start by hand alike, so a restart of the worker does
 		// not begin the hour again. Null while the server is not failing.
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS failing_since TIMESTAMPTZ`,
+		// A person whose check of a server timed out or failed while that server's control inbox could not be asked is owed a proof: the server whose
+		// proof it is (owed_server) and since when (owed_at). Only that server reads it as its own, and other servers leave the person to it for a
+		// while (a ten-minute hold), so two servers can not take the person by turns for ever. Null for everybody else.
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS owed_server INTEGER`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS owed_at TIMESTAMPTZ`,
 		// The people who wait on a server's answer are few among the rows that wait: every pass of every server asks whether there are any that wait on a
 		// server that can not ask (R10), which would read every waiting row of a large upload without this. Found with EXPLAIN on 100,000 rows: the
 		// pace and answer windows need no index of their own for server (they read a few hundred rows by their time or their group), this does.

@@ -1608,11 +1608,21 @@ func (w *EmailValidationWorker) noAnswerDecision(settings *domain.EmailValidatio
 // address as not checked.
 func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string, unknownPage bool) (domain.EmailValidationDecision, error) {
 	var proof controlAnswer
-	if vc.settings.ServerCount() > 1 {
+	several := vc.settings.ServerCount() > 1
+	if several {
 		// R13: a server that is down never uses up a person's try. With several servers the control inbox is asked now, through the server that failed:
 		// an answer from minutes ago proves nothing about a server that may have gone down since. ONE question: askCanary alone (control() asks it
-		// itself when its answer is stale, and a second question right after it finds no slot and leaves the control owed).
-		proof = w.askCanary(ctx, workspaceID, vc)
+		// itself when its answer is stale, and a second question right after it finds no slot and leaves the control owed). When the timeout of this
+		// person at THIS server was marked as owed a proof and the control inbox has answered safe since (C3), that is the proof: the next timeout is the
+		// person's try. Without it a server whose control can never get a slot right after a check (one a minute) would ask for a fresh control after
+		// every timeout for ever, and the person would never end.
+		if proven, err := w.owedProofHolds(ctx, workspaceID, vc, row); err != nil {
+			return domain.EmailValidationDecision{}, err
+		} else if proven {
+			proof = controlSafe
+		} else {
+			proof = w.askCanary(ctx, workspaceID, vc)
+		}
 	} else {
 		// Alone, the control inbox's fresh minutes stand, as they always did.
 		proof = w.control(ctx, workspaceID, vc)
@@ -1621,6 +1631,9 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 	case controlNotAsked:
 		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
 			return domain.EmailValidationDecision{}, err
+		}
+		if several {
+			return w.owedProof(), nil
 		}
 		return domain.EmailValidationDecision{LastError: what + "; the control inbox could not be asked just now"}, nil
 	case controlNotSafe:
@@ -1675,9 +1688,10 @@ func faultOwedMarker(server int) string {
 	return fmt.Sprintf("%s (server %d)", emailValidationFaultOwed, server)
 }
 
-// owedProof is the decision that leaves a row as it is with the proof of this server's failure owed: its marker names the server.
+// owedProof is the decision that leaves a row as it is with the proof of this server's failure owed: its marker names the server, and the server
+// and the moment are on the row (a person owed a proof is left to that server for a while).
 func (w *EmailValidationWorker) owedProof() domain.EmailValidationDecision {
-	return domain.EmailValidationDecision{LastError: faultOwedMarker(w.serverID())}
+	return domain.EmailValidationDecision{LastError: faultOwedMarker(w.serverID()), OwedServer: w.serverID(), OwedAt: w.now()}
 }
 
 // owedProofHolds says the failure marked on this row was this server's and its proof has been given since: the control inbox of this server answered

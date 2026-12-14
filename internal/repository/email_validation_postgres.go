@@ -1336,7 +1336,19 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 
 		if newState == "" {
 			// A failure that is not an answer about the address: the row stays as it is.
-			if _, err := tx.ExecContext(ctx, `UPDATE email_validation_rows SET last_error = $2 WHERE id = $1`, d.RowID, nullable(d.LastError)); err != nil {
+			// The proof of a timeout that is owed (OwedServer) is kept on the row with the server it is owed by and since when. A pass that leaves the
+			// row as it found it (no slot: "what its last check said stays on it") writes the same text and keeps the mark; a text that is another
+			// failure's replaces it and clears the mark.
+			var owedServer, owedAt interface{}
+			if d.OwedServer > 0 && !d.OwedAt.IsZero() {
+				owedServer, owedAt = d.OwedServer, d.OwedAt.UTC()
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE email_validation_rows SET
+					owed_server = CASE WHEN $3::int > 0 THEN $3::int WHEN $2::text IS NOT DISTINCT FROM last_error THEN owed_server ELSE NULL END,
+					owed_at = CASE WHEN $3::int > 0 THEN $4::timestamptz WHEN $2::text IS NOT DISTINCT FROM last_error THEN owed_at ELSE NULL END,
+					last_error = $2
+				WHERE id = $1`,
+				d.RowID, nullable(d.LastError), owedServer, owedAt); err != nil {
 				return err
 			}
 			continue
@@ -1363,7 +1375,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
 				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at),
 				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane), doubts = $16,
-				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END,
+				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END, owed_server = NULL, owed_at = NULL,
 				first_server = CASE WHEN (CASE WHEN $17::boolean THEN NULL WHEN NULLIF($4, '') IS NOT NULL THEN $4
 					WHEN $2 <> 'waiting' AND reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE reason_code END) IN (`+mailNoteFamily+`)
 					THEN COALESCE(NULLIF($19::int, 0), first_server) ELSE NULL END,
@@ -2130,7 +2142,7 @@ const emailValidationProbeRow = `((r.state = 'waiting' AND (r.retry_at IS NULL O
 // the two lanes of EmailValidationLaneMailConfirmed and ...Released), and is no first check due either.
 func (r *emailValidationRepository) emailValidationWebProbeRow(skipGroups []string, prefix string) string {
 	notMarked := func(alias string) string {
-		return ` AND COALESCE(` + alias + `.reason_code, '') NOT IN (` + mailMarkers + `)`
+		return ` AND COALESCE(` + alias + `.reason_code, '') NOT IN (` + mailMarkers + `)` + r.notOwedByOthers(alias)
 	}
 	// The proof of a second check counts the bound server's own checks only (R6). With another server able to ask a stop and a resume do not
 	// move the second checks (R6), so this server does not ask them before RetryAfterRest after it went on by itself or was started by hand.
@@ -2163,7 +2175,15 @@ func (r *emailValidationRepository) emailValidationProbeCondition(now time.Time,
 		since := now.Add(-domain.EmailValidationLaneRetryProofWindow).UTC()
 		return r.emailValidationWebProbeRow(skipGroups, lanePrefix(lane)), []any{now, lane, since, domain.EmailValidationLaneRetryProofChecks}
 	}
-	return emailValidationProbeRow, []any{now, lane}
+	return emailValidationProbeRow + r.notOwedByOthers("r"), []any{now, lane}
+}
+
+// notOwedByOthers leaves aside the people whose timeout another server is owed a proof for, for EmailValidationOwedHold (C3): a person whose check
+// timed out while that server's control inbox could not be asked is that server's to ask again once it has asked its control inbox, or two servers
+// would take the person by turns for ever, each leaving its control owed. With one server every such mark is its own, and nothing is left aside.
+func (r *emailValidationRepository) notOwedByOthers(alias string) string {
+	return ` AND (` + alias + `.owed_at IS NULL OR ` + alias + `.owed_server = ` + r.sid() + ` OR ` + alias + `.owed_at <= $1::timestamptz - INTERVAL '` +
+		strconv.Itoa(int(domain.EmailValidationOwedHold/time.Second)) + ` seconds')`
 }
 
 // ownRows leaves the rows whose last answer another server gave to that server: with server 1 only, every row reads as its own (R11: the
