@@ -730,3 +730,24 @@ describe('SendingRulesSettings: the night pause', () => {
     expect(await savedDocument()).not.toHaveProperty('night_pause')
   })
 })
+
+describe('SendingRulesSettings — a save whose switches could not be read back', () => {
+  it('shows the server\'s note to reload and not the plain "saved", and keeps what was saved in the form', async () => {
+    const { user } = await renderPage()
+    const saved = savedRules()
+    saved.bounce_alert.rate_pct = 9
+    vi.mocked(workspaceService.updateSendingRules).mockResolvedValue({
+      status: 'success',
+      read_back: false,
+      message: 'The sending rules are saved, but the pause and the comparison switches could not be read back: reload to see them',
+      sending_rules: saved
+    })
+    await typeInto(user, 'Alert at a bounce rate of', '9')
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText(/The sending rules are saved, but the pause and the comparison switches/)).toBeInTheDocument()
+    expect(screen.queryByText('Sending rules saved')).not.toBeInTheDocument()
+    expect(field('Alert at a bounce rate of')).toHaveValue('9')
+  })
+})

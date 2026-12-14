@@ -124,7 +124,12 @@ export function SendingRulesSettings({
         form.setFieldsValue(formValuesFromSendingRules(response.sending_rules))
         setDirtyIn(null)
       }
-      message.success(t`Sending rules saved`)
+      if (response.read_back === false && response.message) {
+        // Saved, but the pause and comparison switches could not be read back: the server's own words say to reload.
+        message.warning(response.message)
+      } else {
+        message.success(t`Sending rules saved`)
+      }
     } catch (error) {
       message.error(error instanceof Error ? error.message : t`Failed to save the sending rules`)
     } finally {

@@ -787,6 +787,9 @@ export interface UpdateSendingRulesRequest {
 
 export interface UpdateSendingRulesResponse {
   status: string
+  /** Present, and false, when the rules were saved and the pause and comparison switches could not be read back: `message` says so. */
+  read_back?: boolean
+  message?: string
   sending_rules: SendingRules
 }
 

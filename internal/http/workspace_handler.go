@@ -632,10 +632,16 @@ func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *ht
 			WriteJSONError(w, invalid.Message, http.StatusBadRequest)
 			return
 		}
-		// The rules were written and the switches could not be read back: say that, and not that the save failed.
+		// The rules were written and the switches could not be read back: the save did not fail, so the answer is a 200 that says the rules are saved and
+		// that the two switches are not known (read_back false, and no value for either: reading them is workspaces.getSendingRules).
 		var notReadBack *domain.ErrSendingRulesNotReadBack
-		if errors.As(err, &notReadBack) {
-			WriteJSONError(w, "The sending rules were saved, but the stored switches could not be read back: read them with workspaces.getSendingRules", http.StatusInternalServerError)
+		if errors.As(err, &notReadBack) && rules != nil {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"status":        "success",
+				"read_back":     false,
+				"message":       "The sending rules are saved, but the pause and the comparison switches could not be read back: reload to see them",
+				"sending_rules": sendingRulesWithoutSwitches(rules),
+			})
 			return
 		}
 		if writeServiceError(w, err, "Failed to update sending rules") {
@@ -650,6 +656,22 @@ func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *ht
 		"status":        "success",
 		"sending_rules": rules,
 	})
+}
+
+// sendingRulesWithoutSwitches is the rules as the answer of a save that could not read the two switches back: the document with no key for either, so that
+// nothing in it can be taken for what is stored.
+func sendingRulesWithoutSwitches(rules *domain.SendingRules) map[string]interface{} {
+	encoded, err := json.Marshal(rules)
+	if err != nil {
+		return map[string]interface{}{}
+	}
+	doc := map[string]interface{}{}
+	if err := json.Unmarshal(encoded, &doc); err != nil {
+		return map[string]interface{}{}
+	}
+	delete(doc, "marketing_pause")
+	delete(doc, "decision_shadow")
+	return doc
 }
 
 // POST /api/workspaces.applyDefaultThrottle writes the default integration throttle of the

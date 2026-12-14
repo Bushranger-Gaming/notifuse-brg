@@ -274,7 +274,10 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 
 				answer, err := f.service.UpdateSendingRules(ctx, sendingRulesWorkspaceID, changed())
 
-				assert.Nil(t, answer, "no rules are answered as if they were what is stored")
+				require.NotNil(t, answer, "the rules that were saved are answered")
+				assert.Equal(t, 6.0, answer.BounceAlert.RatePct, "the rules that were saved are in it")
+				assert.Nil(t, answer.MarketingPause, "and the switches are not: they are not known")
+				assert.Empty(t, answer.DecisionShadow)
 				var notReadBack *domain.ErrSendingRulesNotReadBack
 				require.ErrorAs(t, err, &notReadBack)
 				assert.Contains(t, err.Error(), "saved")

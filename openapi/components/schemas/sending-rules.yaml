@@ -355,10 +355,20 @@ UpdateSendingRulesResponse:
     status:
       type: string
       example: success
+    read_back:
+      type: boolean
+      description: >-
+        Present, and false, only when the rules were saved and the two switches with a route of their own (marketing_pause and decision_shadow) could not be
+        read back afterwards. The answer then carries no value for either, and the rules are read with workspaces.getSendingRules.
+      example: false
+    message:
+      type: string
+      description: Said with read_back false, to be shown to the person who saved.
     sending_rules:
       allOf:
         - $ref: '#/SendingRules'
-      description: The rules now in force.
+      description: >-
+        The rules now in force. With read_back false the document has no marketing_pause and no decision_shadow.
 
 ApplyDefaultThrottleRequest:
   type: object

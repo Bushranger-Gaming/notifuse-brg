@@ -139,16 +139,42 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "hard_bounce_red_pct must be greater than hard_bounce_amber_pct")
 	})
 
-	t.Run("rules that were saved and whose switches could not be read back are an error that says so, not a failed save", func(t *testing.T) {
+	t.Run("rules that were saved and whose switches could not be read back are a 200 that says so, with no switch in it", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
+		saved := domain.DefaultSendingRules()
+		saved.BounceStopScope = "all"
+		saved.MarketingPause, saved.DecisionShadow = nil, ""
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).
-			Return(nil, &domain.ErrSendingRulesNotReadBack{Err: errors.New("the database is away")})
+			Return(&saved, &domain.ErrSendingRulesNotReadBack{Err: errors.New("the database is away")})
 		rec := httptest.NewRecorder()
 		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"bounce_stop_scope": "all"}}`))
-		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-		assert.Contains(t, rec.Body.String(), "were saved")
-		assert.Contains(t, rec.Body.String(), "workspaces.getSendingRules")
+		require.Equal(t, http.StatusOK, rec.Code)
+		var answer map[string]interface{}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &answer))
+		assert.Equal(t, "success", answer["status"])
+		assert.Equal(t, false, answer["read_back"])
+		assert.Contains(t, answer["message"], "are saved")
+		assert.Contains(t, answer["message"], "reload")
+		rules, ok := answer["sending_rules"].(map[string]interface{})
+		require.True(t, ok)
+		assert.Equal(t, "all", rules["bounce_stop_scope"], "the rules that were saved are in the answer")
+		assert.NotContains(t, rules, "decision_shadow", "no value for the switches that could not be read")
+		assert.NotContains(t, rules, "marketing_pause")
 		assert.NotContains(t, rec.Body.String(), "the database is away", "no detail of the fault goes to the caller")
+	})
+
+	t.Run("a save that was read back says so, and carries the switches as stored", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		stored := domain.DefaultSendingRules()
+		stored.DecisionShadow = domain.DecisionShadowOn
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).Return(&stored, nil)
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"bounce_stop_scope": "all"}}`))
+		require.Equal(t, http.StatusOK, rec.Code)
+		var answer map[string]interface{}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &answer))
+		assert.NotContains(t, answer, "read_back", "the answer of an ordinary save is what it was")
+		assert.Equal(t, "on", answer["sending_rules"].(map[string]interface{})["decision_shadow"])
 	})
 
 	t.Run("where the 5% stop applies is listed or all: a good one reaches the service, a bad one is a 400", func(t *testing.T) {

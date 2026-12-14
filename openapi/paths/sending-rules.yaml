@@ -62,6 +62,10 @@
       comparison of the send decision (`decision_shadow`, `sendDecision.setShadow`). Whatever a save carries for them, the stored word stays and
       no error is raised, so a page that was opened before somebody used the switch cannot undo it; the answer shows the stored word. A word of
       `decision_shadow` that is neither `on` nor `off` is refused (400) like any rule that cannot work.
+
+      The answer takes the two switches from the stored row after the save. When that row cannot be read back the rules ARE saved, and the
+      answer is still 200: `read_back` is `false`, `message` says to reload, and `sending_rules` has no `marketing_pause` and no
+      `decision_shadow`. The switches are then read with `workspaces.getSendingRules`.
     operationId: updateSendingRules
     tags: [Sending rules]
     security:

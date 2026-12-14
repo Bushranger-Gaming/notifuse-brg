@@ -1476,7 +1476,10 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	}
 	if readBack != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", readBack.Error()).Error("The sending rules were saved, but the stored switches could not be read back")
-		return nil, &domain.ErrSendingRulesNotReadBack{Err: readBack}
+		// The rules are saved: they are answered, without the two switches, which are not known.
+		unread := saved.Clone()
+		unread.MarketingPause, unread.DecisionShadow = nil, ""
+		return &unread, &domain.ErrSendingRulesNotReadBack{Err: readBack}
 	}
 
 	result := saved.Clone()
