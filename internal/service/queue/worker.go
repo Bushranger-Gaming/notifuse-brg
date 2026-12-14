@@ -479,12 +479,18 @@ func (w *EmailQueueWorker) Start(ctx context.Context) error {
 		"round_window":          w.config.RoundWindow.String(),
 	}).Info("Starting email queue worker")
 
+	// The old hours of the comparison are deleted every day, whether its rule is on or not.
+	w.shadow.startKeeping(w.ctx)
+
 	// Start the main processing loop
 	go func() {
 		defer close(loopDone)
 		w.processLoop()
 		w.uncheckedRefreshes.Wait()
 		w.shadow.steps.Wait()
+		w.shadow.keeps.Wait()
+		// The sends of the last round are done: what the comparison holds in memory is written once.
+		w.shadow.writeAll()
 	}()
 
 	return nil

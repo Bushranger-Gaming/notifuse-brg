@@ -31,6 +31,14 @@ type memoryStore struct {
 	calls       int
 	flushes     int
 	groupReads  int
+
+	// the deletes of old hours: the workspaces asked, the newest moment asked, the error they answer with, and whether they take as long as the context allows
+	purges      []string
+	purgeBefore time.Time
+	purgeErr    error
+	blockPurge  bool
+	// duringFlush runs while a write is on its way, as the sends do.
+	duringFlush func()
 }
 
 func newMemoryStore() *memoryStore {
@@ -53,8 +61,11 @@ func (m *memoryStore) WaitingGroups(ctx context.Context, _ string) ([]domain.Wai
 func (m *memoryStore) Flush(ctx context.Context, _ string, batch domain.SendDecisionBatch) error {
 	m.mu.Lock()
 	m.calls++
-	block, err := m.blockFlush, m.flushErr
+	block, err, during := m.blockFlush, m.flushErr, m.duringFlush
 	m.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	if block {
 		<-ctx.Done()
 		return ctx.Err()
@@ -87,11 +98,24 @@ func (m *memoryStore) Flush(ctx context.Context, _ string, batch domain.SendDeci
 	return nil
 }
 
-func (m *memoryStore) DeleteBefore(_ context.Context, _ string, _ time.Time) error {
+func (m *memoryStore) DeleteBefore(ctx context.Context, workspaceID string, before time.Time) error {
 	m.mu.Lock()
 	m.calls++
+	m.purges = append(m.purges, workspaceID)
+	m.purgeBefore = before
+	block, err := m.blockPurge, m.purgeErr
 	m.mu.Unlock()
-	return nil
+	if block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return err
+}
+
+func (m *memoryStore) purged() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.purges...)
 }
 
 func (m *memoryStore) Differences(context.Context, string, time.Time) ([]domain.SendDecisionDifference, error) {

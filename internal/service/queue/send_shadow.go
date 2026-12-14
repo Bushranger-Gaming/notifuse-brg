@@ -20,16 +20,24 @@ import (
 // are kept in memory and written once a minute, in one statement. With the sending rule decision_shadow off (the default)
 // nothing is asked, kept or written.
 
-// shadowKeepCounts is how many different counts are kept in memory when the writes keep failing; beyond it new kinds are dropped.
+// shadowKeepCounts is how many different counts are kept in memory when the writes keep failing; beyond it new kinds are dropped, and
+// the number of counts dropped is written as the one count counts_dropped.
 const shadowKeepCounts = 20000
 
-// How long the comparison's own database work may take, and how often its step runs: the groups read of a minute is given up
-// after two seconds (the minute is skipped and counted), the write of the counts after five (the counts are kept for the next
-// minute). Variables so that the tests can make a slow database a short wait.
+// shadowCountsDropped is the new code of the row that says how many counts the comparison had to drop (a shadow_failed row).
+const shadowCountsDropped = "counts_dropped"
+
+// How long the comparison's own database work may take, and how often its step runs: the whole minute's step gets five seconds, of which
+// the groups read gets two (the minute is skipped and counted) and the write of the counts and the delete of the old hours what is left
+// (the counts are kept for the next minute); the delete of the old hours of a workspace with the rule off gets two, and so does the last
+// write at the server's stop. Variables so that the tests can make a slow database a short wait.
 var (
+	shadowStepTimeout   = 5 * time.Second
 	shadowGroupsTimeout = 2 * time.Second
 	shadowFlushTimeout  = 5 * time.Second
+	shadowKeepTimeout   = 2 * time.Second
 	shadowStepInterval  = time.Minute
+	shadowKeepInterval  = 24 * time.Hour
 )
 
 // shadowHooks are the knobs of the tests that prove the comparison honest: a function with a check taken out, a function
@@ -94,7 +102,9 @@ type shadowSpace struct {
 	stepLast    time.Time
 	purgeLast   time.Time
 	oneClock    map[string]time.Time
-	alerts      shadowAlerts
+	// dropped is how many counts were dropped for want of room, and not yet written.
+	dropped int64
+	alerts  shadowAlerts
 	// totals of the hours seen, for the alert on a silent hour (kept after a flush, pruned)
 	hours map[time.Time]*shadowHourTotals
 }
@@ -111,6 +121,8 @@ type sendShadow struct {
 	// (which know the email and not the round) find the round's facts.
 	sends sync.Map
 	steps sync.WaitGroup
+	// keeps is the loop that deletes the old hours of every workspace (send_shadow_keep.go), which the worker waits for when it stops.
+	keeps sync.WaitGroup
 	hooks atomic.Pointer[shadowHooks]
 }
 
@@ -176,6 +188,7 @@ func (sp *shadowSpace) recordN(hour time.Time, moment int, old, new, name string
 	entry := sp.diffs[key]
 	if entry == nil {
 		if len(sp.diffs) >= shadowKeepCounts {
+			sp.dropped += n
 			return
 		}
 		entry = &diffCount{}

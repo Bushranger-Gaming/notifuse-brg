@@ -50,7 +50,10 @@ func (s *sendShadow) runStep(ctx context.Context, space *shadowSpace, workspaceI
 	now := s.w.clock()
 	s.sampleOneClock(space, workspaceID, now)
 
-	groupsCtx, cancel := context.WithTimeout(ctx, shadowGroupsTimeout)
+	// The whole step holds a connection for five seconds at most, the groups' read two of them.
+	stepCtx, cancelStep := context.WithTimeout(ctx, shadowStepTimeout)
+	defer cancelStep()
+	groupsCtx, cancel := context.WithTimeout(stepCtx, shadowGroupsTimeout)
 	groups, err := s.store.WaitingGroups(groupsCtx, workspaceID)
 	tooSlow := groupsCtx.Err() != nil // before cancel, which sets it as well
 	cancel()
@@ -70,40 +73,16 @@ func (s *sendShadow) runStep(ctx context.Context, space *shadowSpace, workspaceI
 			s.compareGroups(space, workspaceID, groups, now)
 		}()
 	}
-	s.flush(ctx, space, workspaceID, now)
+	s.flush(ctx, stepCtx, space, workspaceID, now)
 }
 
 // flush takes the counts of memory and writes them, in one statement. A write that fails (or is not done in time) keeps them for
-// the next minute: they are added back, and the failure is counted. Once an hour it also deletes the hours older than 14 days.
-func (s *sendShadow) flush(ctx context.Context, space *shadowSpace, workspaceID string, now time.Time) {
-	space.mu.Lock()
-	if space.dead {
-		space.mu.Unlock()
+// the next minute: they are added back, and the failure is counted. Once an hour it also deletes the hours older than 14 days. ctx is
+// the worker's (it says the server is stopping), limit the one the step has: the database work is held to it.
+func (s *sendShadow) flush(ctx, limit context.Context, space *shadowSpace, workspaceID string, now time.Time) {
+	if !s.write(ctx, limit, space, workspaceID, now) {
 		return
 	}
-	diffs, asked, sent := space.diffs, space.asked, space.sent
-	space.diffs, space.asked, space.sent = map[diffKey]*diffCount{}, map[askKey]int64{}, map[time.Time]int64{}
-	space.mu.Unlock()
-
-	batch := shadowBatchOf(diffs, asked, sent)
-	s.alertOn(space, workspaceID, batch, now)
-
-	writeCtx, cancel := context.WithTimeout(ctx, shadowFlushTimeout)
-	err := s.store.Flush(writeCtx, workspaceID, batch)
-	cancel()
-	if err != nil && ctx.Err() == nil {
-		s.w.logger.WithFields(map[string]interface{}{
-			"event":        "send_decision_flush_failed",
-			"workspace_id": workspaceID,
-			"error":        err.Error(),
-		}).Warn("The counts of the send decision could not be written; they are kept for the next minute")
-		space.mu.Lock()
-		space.restore(diffs, asked, sent)
-		space.mu.Unlock()
-		space.record(hourOf(now), domain.SendMomentShadow, "-", "flush_failed", domain.SendDiffShadowFailed, "", nil, now)
-		return
-	}
-
 	space.mu.Lock()
 	due := space.purgeLast.IsZero() || now.Sub(space.purgeLast) >= time.Hour
 	if due {
@@ -112,7 +91,7 @@ func (s *sendShadow) flush(ctx context.Context, space *shadowSpace, workspaceID 
 	dead := space.dead
 	space.mu.Unlock()
 	if due && !dead {
-		purgeCtx, cancelPurge := context.WithTimeout(ctx, shadowFlushTimeout)
+		purgeCtx, cancelPurge := context.WithTimeout(limit, shadowFlushTimeout)
 		before := hourOf(now).Add(-domain.SendDecisionKeepDays * 24 * time.Hour)
 		if purgeErr := s.store.DeleteBefore(purgeCtx, workspaceID, before); purgeErr != nil && ctx.Err() == nil {
 			s.w.logger.WithFields(map[string]interface{}{
@@ -125,14 +104,53 @@ func (s *sendShadow) flush(ctx context.Context, space *shadowSpace, workspaceID 
 	}
 }
 
-// restore adds counts that were not written back to the ones of the minute that came after them.
+// write takes the counts of memory and writes them in one statement, and says whether it did (a workspace that is dead, or a write that
+// failed, did not). The counts that were dropped for want of room go with them as one count, counts_dropped, and are kept when the write fails.
+func (s *sendShadow) write(ctx, limit context.Context, space *shadowSpace, workspaceID string, now time.Time) bool {
+	space.mu.Lock()
+	if space.dead {
+		space.mu.Unlock()
+		return false
+	}
+	diffs, asked, sent, dropped := space.diffs, space.asked, space.sent, space.dropped
+	space.diffs, space.asked, space.sent, space.dropped = map[diffKey]*diffCount{}, map[askKey]int64{}, map[time.Time]int64{}, 0
+	space.mu.Unlock()
+
+	batch := shadowBatchOf(diffs, asked, sent)
+	if dropped > 0 {
+		batch.Differences = append(batch.Differences, domain.SendDecisionDifference{Hour: hourOf(now), Moment: domain.SendMomentShadow, OldCode: "-",
+			NewCode: shadowCountsDropped, Name: domain.SendDiffShadowFailed, Count: dropped, LastAt: now})
+	}
+	s.alertOn(space, workspaceID, batch, now)
+
+	writeCtx, cancel := context.WithTimeout(limit, shadowFlushTimeout)
+	err := s.store.Flush(writeCtx, workspaceID, batch)
+	cancel()
+	if err != nil && ctx.Err() == nil {
+		s.w.logger.WithFields(map[string]interface{}{
+			"event":        "send_decision_flush_failed",
+			"workspace_id": workspaceID,
+			"error":        err.Error(),
+		}).Warn("The counts of the send decision could not be written; they are kept for the next minute")
+		space.mu.Lock()
+		space.restore(diffs, asked, sent)
+		space.dropped += dropped
+		space.mu.Unlock()
+		space.record(hourOf(now), domain.SendMomentShadow, "-", "flush_failed", domain.SendDiffShadowFailed, "", nil, now)
+		return false
+	}
+	return err == nil
+}
+
+// restore adds counts that were not written back to the ones of the minute that came after them. A kind there is no room for is dropped, and counted.
 func (sp *shadowSpace) restore(diffs map[diffKey]*diffCount, asked map[askKey]int64, sent map[time.Time]int64) {
 	for key, back := range diffs {
-		if len(sp.diffs) >= shadowKeepCounts {
-			break
-		}
 		entry := sp.diffs[key]
 		if entry == nil {
+			if len(sp.diffs) >= shadowKeepCounts {
+				sp.dropped += back.count
+				continue
+			}
 			sp.diffs[key] = back
 			continue
 		}

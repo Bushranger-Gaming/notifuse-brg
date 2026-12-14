@@ -101,7 +101,7 @@ func (w *EmailQueueWorker) ShadowWait() { w.shadow.steps.Wait() }
 func (w *EmailQueueWorker) ShadowFlushNow(workspaceID string) {
 	w.shadow.steps.Wait()
 	if space := w.shadow.spaceOf(workspaceID); space != nil {
-		w.shadow.flush(context.Background(), space, workspaceID, w.clock())
+		w.shadow.flush(context.Background(), context.Background(), space, workspaceID, w.clock())
 	}
 }
 
@@ -127,6 +127,9 @@ func (w *EmailQueueWorker) ShadowCounts(workspaceID string) map[string]int64 {
 	}
 	for key, n := range space.asked {
 		out["asked:"+strconv.Itoa(key.moment)] += n
+	}
+	if space.dropped > 0 {
+		out[shadowCountsDropped] = space.dropped
 	}
 	return out
 }
