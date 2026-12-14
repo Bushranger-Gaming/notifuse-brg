@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -452,6 +453,40 @@ func TestClient_AGatewayTimeoutIsTheOneThatIsNotAStall(t *testing.T) {
 		assert.Equal(t, gateway, errors.Is(err, ErrGatewayTimedOut), status)
 		server.Close()
 	}
+}
+
+// timeoutError is a net.Error that is a timeout, as a dial that ran out of time returns.
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+// G5: a dial that timed out (no TCP connection to the checker) is a checker that can not be reached, not "no answer at all" of a check: it is no
+// ErrTimedOut, so it is no stall of the checker's port 25, and its words are those of every other connection that failed. A timeout after the
+// connection (the call's own deadline) is what it was.
+func TestClient_ADialTimeoutIsUnreachableNotATimeout(t *testing.T) {
+	dial := &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: timeoutError{}}
+	}}}
+	_, err := (&Client{BaseURL: "http://checker.example.test", HTTP: dial}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrTimedOut, "no connection is no timeout of a check")
+	assert.NotErrorIs(t, err, ErrGatewayTimedOut)
+	assert.Contains(t, err.Error(), "could not be reached")
+	assert.NotContains(t, err.Error(), "qa@example.test")
+
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	_, err = (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	assert.ErrorIs(t, err, ErrTimedOut, "a connection that got no answer is a check with no answer, as before")
 }
 
 // bytesOrDie returns the recorded reply with its verif method replaced.

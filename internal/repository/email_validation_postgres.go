@@ -55,7 +55,8 @@ type emailValidationRepository struct {
 //	    and adds their counts of the day. R8 the same for the people passed because Microsoft accepts everything (PassAcceptsAll).
 //	R9  Never more than a server's own checks_per_minute in any 60 seconds on that server (its own pace starts).
 //
-// Order of locks, for every transaction that takes them: the state rows first (in the order of their id), then the jobs whose counters it moves (in the
+// Order of locks, for every transaction that takes them: the addresses of the people it may block first (lockEmailAddresses, the one global order of every
+// writer of contact_lists), the state rows (in the order of their id), then the jobs whose counters it moves (in the
 // order of their id: lockJobsInOrder), then email rows with FOR UPDATE SKIP LOCKED, never the other way round. The counters of the jobs are written
 // after the brake is refreshed and the rows are written, and the day counts (email_validation_server_days) after them (B4); AcquireProbeSlot has no job,
 // so its write of the day's starts stays where it is. Two transactions that move the counters of the same jobs (two releases, a stop
@@ -1164,19 +1165,7 @@ func suppressedSourceOf(reasonCode string) string {
 // leaves its lists. The source names the reason, so they can be found and released later. A check
 // of a list decides the same and blocks nobody.
 func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
-	bySource := map[string][]string{}
-	var all []string
-	var seenAt time.Time
-	for _, d := range decisions {
-		row, ok := claimed[d.RowID]
-		if !ok || row.JobKind != domain.EmailValidationJobUpload || d.State != domain.EmailValidationRowRejected || d.Stage != domain.EmailValidationStageProbe {
-			continue
-		}
-		if source := suppressedSourceOf(d.ReasonCode); source != "" {
-			email := strings.ToLower(row.Email)
-			bySource[source], all, seenAt = append(bySource[source], email), append(all, email), d.CheckedAt.UTC()
-		}
-	}
+	bySource, all, seenAt := bouncingMailboxes(claimed, decisions)
 	if len(all) == 0 {
 		return nil
 	}
@@ -1193,6 +1182,23 @@ func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int6
 		}
 	}
 	return nil
+}
+
+// bouncingMailboxes are the addresses of the decisions of an upload that mail would bounce from (a mailbox that is full or does not exist), by the source
+// they are remembered under, all of them, and the moment of the last.
+func bouncingMailboxes(claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) (bySource map[string][]string, all []string, seenAt time.Time) {
+	bySource = map[string][]string{}
+	for _, d := range decisions {
+		row, ok := claimed[d.RowID]
+		if !ok || row.JobKind != domain.EmailValidationJobUpload || d.State != domain.EmailValidationRowRejected || d.Stage != domain.EmailValidationStageProbe {
+			continue
+		}
+		if source := suppressedSourceOf(d.ReasonCode); source != "" {
+			email := strings.ToLower(row.Email)
+			bySource[source], all, seenAt = append(bySource[source], email), append(all, email), d.CheckedAt.UTC()
+		}
+	}
+	return bySource, all, seenAt
 }
 
 // checkedListResult is what a decided row of a "check a list" job says about its address, as the result stored on the
@@ -1266,8 +1272,17 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 	for _, c := range claimed {
 		jobIDs[c.JobID] = struct{}{}
 	}
+	// F1: the addresses come first, in every decision path, as with every other writer of contact_lists (lockEmailAddresses, one global order): a final
+	// "invalid" locked the jobs (below) before the address of its person, while a "full mailbox" took the address before its job, so two uploads of one
+	// address, one of them with a second confirmation waiting on server 1 in the job of the other, waited for each other. Taken here for every decision
+	// that may block an address, before anything else; suppressBouncingMailboxes takes them again (the same transaction holds them already).
+	if _, bouncing, _ := bouncingMailboxes(claimed, decisions); len(bouncing) > 0 {
+		if err := lockEmailAddresses(ctx, tx, bouncing); err != nil {
+			return err
+		}
+	}
 	// A refusal that reaches the limit stops the lane inside this transaction (noteMailInvalidWithRow), which moves the counters of other jobs. The
-	// order of locks is the state row of the server that refused, then the jobs by id (the claimed rows' jobs and the jobs the stop gives people back
+	// order of locks is the address, the state row of the server that refused, then the jobs by id (the claimed rows' jobs and the jobs the stop gives people back
 	// in), then the counters: taken here, before the stop moves anything, so a decision of one server and a stop of another can not cross.
 	if refusing := refusingServers(claimed, decisions, sid); len(refusing) > 0 {
 		if _, err := tx.ExecContext(ctx, `SELECT id FROM email_validation_state WHERE id = ANY($1) ORDER BY id FOR UPDATE`, pq.Array(refusing)); err != nil {
@@ -1355,12 +1370,18 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			if d.OwedServer > 0 && !d.OwedAt.IsZero() {
 				owedServer, owedAt = d.OwedServer, d.OwedAt.UTC()
 			}
+			// G1: a row whose check stalled goes to the back of its line (stalled_at) and stays there until it is decided; another failure leaves the mark.
+			var stalledAt interface{}
+			if !d.StalledAt.IsZero() {
+				stalledAt = d.StalledAt.UTC()
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE email_validation_rows SET
 					owed_server = CASE WHEN $3::int > 0 THEN $3::int WHEN $2::text IS NOT DISTINCT FROM last_error THEN owed_server ELSE NULL END,
 					owed_at = CASE WHEN $3::int > 0 THEN $4::timestamptz WHEN $2::text IS NOT DISTINCT FROM last_error THEN owed_at ELSE NULL END,
+					stalled_at = COALESCE($5::timestamptz, stalled_at),
 					last_error = $2
 				WHERE id = $1`,
-				d.RowID, nullable(d.LastError), owedServer, owedAt); err != nil {
+				d.RowID, nullable(d.LastError), owedServer, owedAt, stalledAt); err != nil {
 				return err
 			}
 			continue
@@ -1387,7 +1408,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
 				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at),
 				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane), doubts = $16,
-				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END, owed_server = NULL, owed_at = NULL,
+				server = CASE WHEN $18::int > 0 THEN $18::int ELSE server END, owed_server = NULL, owed_at = NULL, stalled_at = NULL,
 				first_server = CASE WHEN (CASE WHEN $17::boolean THEN NULL WHEN NULLIF($4, '') IS NOT NULL THEN $4
 					WHEN $2 <> 'waiting' AND reason_code IN (`+mailMarkersAll+`) THEN NULL ELSE reason_code END) IN (`+mailNoteFamily+`)
 					THEN COALESCE(NULLIF($19::int, 0), first_server) ELSE NULL END,
@@ -1606,7 +1627,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 const mergeRejectsSQL4 = mergeRejectsSQL
 
 // staleAddressText is what the last error of a row says when the answer of a check that was asked at the old address of its server was not counted.
-const staleAddressText = "the checker server's address changed while this check was asked: its answer counts for nothing, the person is asked again"
+const staleAddressText = domain.EmailValidationStaleAddressText
 
 // staleRefusals says, per server, whether its row last asked through another address than the one the bound repository's writes were asked
 // through. Only the bound server (sid) is judged: a decision that names another is not this repository's to doubt. The rows are locked by the caller.
@@ -2244,8 +2265,8 @@ func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceI
 	return has, nil
 }
 
-// NextProbeOrder: see the interface. The order is the one ProcessNextProbe claims in: the jobs by their creation,
-// then the rows of a job by their line in the file.
+// NextProbeOrder: see the interface. The order is the one ProcessNextProbe claims in: the rows whose check never stalled first (G1), the jobs by
+// their creation, then the rows of a job by their line in the file.
 func (r *emailValidationRepository) NextProbeOrder(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (domain.EmailValidationProbeOrder, bool, error) {
 	var order domain.EmailValidationProbeOrder
 	db, err := r.db(ctx, workspaceID)
@@ -2256,7 +2277,7 @@ func (r *emailValidationRepository) NextProbeOrder(ctx context.Context, workspac
 	err = db.QueryRowContext(ctx, `
 		SELECT j.created_at, j.id, r.row_number, r.id FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
 		WHERE j.state = 'running' AND j.n_waiting + j.n_retry > 0 AND `+condition+emailValidationGroupClause(skipGroups)+`
-		ORDER BY j.created_at, j.id, r.row_number, r.id LIMIT 1`, args...).Scan(&order.JobCreatedAt, &order.JobID, &order.RowNumber, &order.RowID)
+		ORDER BY (r.stalled_at IS NOT NULL), j.created_at, j.id, r.row_number, r.id LIMIT 1`, args...).Scan(&order.JobCreatedAt, &order.JobID, &order.RowNumber, &order.RowID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return order, false, nil
 	}
@@ -2309,20 +2330,30 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 	condition, args := r.emailValidationProbeCondition(now, lane, skipGroups)
 	jobArg := fmt.Sprintf("$%d", len(args)+1)
 	var claimed *domain.EmailValidationClaimedRow
-	for _, jobID := range jobIDs {
-		row := tx.QueryRowContext(ctx, `
-			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE r.job_id = `+jobArg+` AND `+condition+groupClause+`
-			ORDER BY r.row_number, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, append(append([]any{}, args...), jobID)...)
-		c, err := scanClaimed(row)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
+	// G1: the rows whose check stalled (stalled_at) go to the back of the line: every job's other rows first, then those, the oldest stall first. So one
+	// address whose check always stalls is never the first one asked again right after a rest, and the people behind it are decided.
+	for _, pass := range []struct{ filter, order string }{
+		{` AND r.stalled_at IS NULL`, `r.row_number, r.id`},
+		{` AND r.stalled_at IS NOT NULL`, `r.stalled_at, r.row_number, r.id`},
+	} {
+		for _, jobID := range jobIDs {
+			row := tx.QueryRowContext(ctx, `
+				SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+				WHERE r.job_id = `+jobArg+` AND `+condition+groupClause+pass.filter+`
+				ORDER BY `+pass.order+` LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, append(append([]any{}, args...), jobID)...)
+			c, err := scanClaimed(row)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return false, fmt.Errorf("failed to claim a row to probe: %w", err)
+			}
+			claimed = &c
+			break
 		}
-		if err != nil {
-			return false, fmt.Errorf("failed to claim a row to probe: %w", err)
+		if claimed != nil {
+			break
 		}
-		claimed = &c
-		break
 	}
 	if claimed == nil {
 		return false, nil
@@ -2425,6 +2456,7 @@ func readGate(ctx context.Context, q interface {
 	var hotmailUnreliableChecks, controlUnreliableChecks sql.NullInt64
 	var acceptsAllDay, proofRefused sql.NullString
 	var proofRefusedAt sql.NullTime
+	var restRowID, restRowTries sql.NullInt64
 	var rejectedBefore int
 	var refusalPeople sql.NullInt64
 	var brakesJSON []byte
@@ -2450,7 +2482,7 @@ func readGate(ctx context.Context, q interface {
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
 		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before, mail_refusal_people,
-		mail_proof_catchall, mail_proof_catchall_at, resting_until, rest_bad_tries
+		mail_proof_catchall, mail_proof_catchall_at, resting_until, rest_bad_tries, rest_row_id, rest_row_tries, COALESCE(asked_host, '')
 		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
@@ -2464,7 +2496,7 @@ func readGate(ctx context.Context, q interface {
 		&g.HotmailControl.Rested, &hotmailUnreliableAt, &hotmailUnreliableChecks,
 		&g.MailControl.Rested, &g.MailControl.Failed, &controlUnreliableAt, &controlUnreliableChecks,
 		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore, &refusalPeople,
-		&g.MailProofCatchAll, &catchAllAt, &restingUntil, &g.RestBadTries)
+		&g.MailProofCatchAll, &catchAllAt, &restingUntil, &g.RestBadTries, &restRowID, &restRowTries, &g.AskedHost)
 	if err := q.QueryRowContext(ctx, query).Scan(dests...); err != nil {
 		return g, err
 	}
@@ -2516,6 +2548,7 @@ func readGate(ctx context.Context, q interface {
 		g.MailProofCatchAllAt = &t
 	}
 	g.RestingUntil = nullTimePtr(restingUntil)
+	g.RestRowID, g.RestRowTries = restRowID.Int64, int(restRowTries.Int64)
 	g.Brakes = parseBrakes(brakesJSON)
 	g.Day = day.String
 	if started.Valid {

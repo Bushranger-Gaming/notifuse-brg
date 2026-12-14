@@ -81,6 +81,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) CancelJob(arg0, arg1, arg2,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).CancelJob), arg0, arg1, arg2, arg3)
 }
 
+// ChargeRestRow mocks base method.
+func (m *MockEmailValidationRepository) ChargeRestRow(arg0 context.Context, arg1 string, arg2 int64, arg3 int, arg4 func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ChargeRestRow", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ChargeRestRow indicates an expected call of ChargeRestRow.
+func (mr *MockEmailValidationRepositoryMockRecorder) ChargeRestRow(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChargeRestRow", reflect.TypeOf((*MockEmailValidationRepository)(nil).ChargeRestRow), arg0, arg1, arg2, arg3, arg4)
+}
+
 // ConfirmMailInvalid mocks base method.
 func (m *MockEmailValidationRepository) ConfirmMailInvalid(arg0 context.Context, arg1 string, arg2 time.Time) (int, error) {
 	m.ctrl.T.Helper()
@@ -514,6 +529,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailControlFailed(arg0,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailControlFailed", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailControlFailed), arg0, arg1, arg2, arg3)
 }
 
+// NoteRestRow mocks base method.
+func (m *MockEmailValidationRepository) NoteRestRow(arg0 context.Context, arg1 string, arg2 time.Time, arg3 int64, arg4 int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteRestRow", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// NoteRestRow indicates an expected call of NoteRestRow.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteRestRow(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteRestRow", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteRestRow), arg0, arg1, arg2, arg3, arg4)
+}
+
 // NoteStall mocks base method.
 func (m *MockEmailValidationRepository) NoteStall(arg0 context.Context, arg1 string, arg2 time.Time) (bool, time.Time, error) {
 	m.ctrl.T.Helper()
@@ -531,18 +560,19 @@ func (mr *MockEmailValidationRepositoryMockRecorder) NoteStall(arg0, arg1, arg2 
 }
 
 // RestTried mocks base method.
-func (m *MockEmailValidationRepository) RestTried(arg0 context.Context, arg1 string, arg2 bool, arg3 time.Time) (int, error) {
+func (m *MockEmailValidationRepository) RestTried(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 time.Time) (int, bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RestTried", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "RestTried", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(int)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // RestTried indicates an expected call of RestTried.
-func (mr *MockEmailValidationRepositoryMockRecorder) RestTried(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+func (mr *MockEmailValidationRepositoryMockRecorder) RestTried(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestTried", reflect.TypeOf((*MockEmailValidationRepository)(nil).RestTried), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestTried", reflect.TypeOf((*MockEmailValidationRepository)(nil).RestTried), arg0, arg1, arg2, arg3, arg4)
 }
 
 // NoteMailProofCatchAll mocks base method.

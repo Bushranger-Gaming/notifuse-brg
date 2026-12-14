@@ -255,3 +255,75 @@ func TestServers_NoSecretOfAnyEntryIsInAnAPIAnswer(t *testing.T) {
 		assert.Empty(t, e.EncryptedAccessClientSecret)
 	}
 }
+
+// F10: a secret that is sent as an empty string, while one is stored, is left out: the stored one stays. For server 1's field at the top, for server 1's entry
+// and for the entry of another server alike, with the secret of every other server untouched.
+func TestServers_AnEmptySecretIsLeftOutAndTheStoredOneStays(t *testing.T) {
+	for name, body := range map[string]string{
+		"server 1, the field at the top":        `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":""}`,
+		"server 1, its entry":                   `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":1,"access_client_secret":""}]}`,
+		"server 1, its entry only":              `{"servers":[{"id":1,"access_client_secret":""}]}`,
+		"server 2, its entry":                   `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":2,"access_client_secret":""}]}`,
+		"server 2, its entry only":              `{"servers":[{"id":2,"access_client_secret":""}]}`,
+		"server 2, entry with the id":           `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":2,"access_client_id":"id.two","access_client_secret":""}]}`,
+		"every secret at once":                  `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":"","servers":[{"id":1,"access_client_secret":""},{"id":2,"access_client_secret":""},{"id":3,"access_client_secret":""}]}`,
+		"server 3, with the same address":       `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":3,"endpoint_url":"https://three.test","access_client_secret":""}]}`,
+		"server 2, every field but the secret":  `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":2,"name":"Two","endpoint_url":"https://two.test","access_client_id":"id.two","access_client_secret":"","probe_ip":"203.0.113.2","enabled":true,"checks_per_minute":2}]}`,
+		"a null is left out as well":            `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":null,"servers":[{"id":2,"access_client_secret":null}]}`,
+		"server 1, its entry with every field":  `{"servers":[{"id":1,"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":"","probe_ip":"203.0.113.1"}]}`,
+		"server 1, at the top and in its entry": `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":"","servers":[{"id":1,"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":""}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := saveBody(t, storedServers(t), body, 0)
+			require.NoError(t, err)
+			require.NoError(t, got.DecryptSecretKeys(serversPassphrase))
+			assert.Equal(t, "token-one", got.AccessClientSecret)
+			assert.Equal(t, "token-two", serverOf(t, got, 2).AccessClientSecret)
+			assert.Equal(t, "token-three", serverOf(t, got, 3).AccessClientSecret)
+		})
+	}
+}
+
+// createBody runs a create of the JSON body through CreateIntegration, with a state table whose highest id is `highest`, and answers the settings it stored.
+func createBody(t *testing.T, body string, highest int) (*domain.EmailValidationSettings, error) {
+	t.Helper()
+	svc, repo, auth := newWorkspaceServiceForEmailValidation(t)
+	asOwner(auth)
+	repo.EXPECT().GetByID(gomock.Any(), "ws1").Return(&domain.Workspace{ID: "ws1"}, nil)
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	mock.ExpectQuery(`SELECT COALESCE\(MAX\(id\), 0\) FROM email_validation_state`).WillReturnRows(sqlmock.NewRows([]string{"max"}).AddRow(highest))
+	repo.EXPECT().GetConnection(gomock.Any(), "ws1").Return(db, nil).AnyTimes()
+	var got *domain.EmailValidationSettings
+	repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+		got = ws.Integrations[0].EmailValidationSettings
+		return nil
+	}).AnyTimes()
+	var settings domain.EmailValidationSettings
+	require.NoError(t, json.Unmarshal([]byte(body), &settings))
+	_, err = svc.CreateIntegration(context.Background(), domain.CreateIntegrationRequest{
+		WorkspaceID: "ws1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation, EmailValidationSettings: &settings,
+	})
+	return got, err
+}
+
+// G6: a create that names `servers` gives its new servers ids above the highest the state table ever held, as an update does: an integration that was
+// deleted and made again never gives id 2 to a new server while the state row of the old server 2 (its stalls, its rest, its counts) is still there.
+func TestServers_ACreateNeverReusesAnIdOfAnOldStateRow(t *testing.T) {
+	const body = `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":"tok-one","servers":[` +
+		`{"name":"Two","endpoint_url":"https://two.test","probe_ip":"203.0.113.2"},{"name":"Three","endpoint_url":"https://three.test","probe_ip":"203.0.113.3"}]}`
+	fresh, err := createBody(t, body, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 2, serverOf(t, fresh, 2).ID, "no state row was ever made: the ids are from 2")
+	assert.Equal(t, "Three", serverOf(t, fresh, 3).Name)
+
+	again, err := createBody(t, body, 4)
+	require.NoError(t, err)
+	ids := []int{}
+	for _, e := range again.AllServers() {
+		ids = append(ids, e.ID)
+	}
+	assert.Equal(t, []int{1, 5, 6}, ids, "the old servers 2 to 4 left state rows behind: the new ones are 5 and 6")
+	assert.Equal(t, 6, again.LastServerID)
+}

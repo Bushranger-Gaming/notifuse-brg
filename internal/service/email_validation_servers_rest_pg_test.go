@@ -55,8 +55,8 @@ func (b *multiBed) restNow(id int) time.Time {
 	return until
 }
 
-// Two stalls at different providers, 9 minutes apart: the server rests, and the person whose check made it rest keeps his place and his tries. 11 minutes
-// apart: no rest, both are decided as before.
+// Two stalls at different providers, 9 minutes apart: the server rests, and nothing else changes for the people: a slow answer that decides (safe) decides,
+// the one that began the rest included (F4). 11 minutes apart: no rest, both are decided as before.
 func TestRest_TwoStallsWithinTenMinutesRestAndTheFirstOneDoesNot(t *testing.T) {
 	for name, c := range map[string]struct {
 		gap  time.Duration
@@ -91,8 +91,8 @@ func TestRest_TwoStallsWithinTenMinutesRestAndTheFirstOneDoesNot(t *testing.T) {
 			require.NotNil(t, rest, "%s", b.log.text())
 			assert.True(t, rest.Equal(b.clock.Now().Add(domain.EmailValidationStallRest)), "5 minutes from the second stall, which ended at this moment: %s", rest)
 			assert.Zero(t, bad)
-			assert.Equal(t, domain.EmailValidationRowWaiting, f.State, "the person whose check showed the stall loses no try")
-			assert.Zero(t, f.Attempts)
+			assert.Equal(t, domain.EmailValidationRowApproved, f.State, "a slow answer that decides decides, the stall that began the rest included (F4): no try is lost or charged")
+			assert.Equal(t, 1, f.Attempts, "it is the answer of his own check")
 			assert.Contains(t, b.log.text(), "stalled twice within 10 minutes")
 		})
 	}
@@ -149,7 +149,7 @@ func TestRest_TheTryAfterTheRest(t *testing.T) {
 		"good":      {"", false, true, 0, false},
 		"slow":      {"", true, false, 1, true},
 		"refused":   {"mmrefused", false, false, 1, true},
-		"no answer": {"noanswer", false, false, 1, true},
+		"no answer": {"timeout", false, false, 1, true},
 		"429":       {"ratelong", false, false, 0, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -249,8 +249,8 @@ func TestRest_ARestartInEveryState(t *testing.T) {
 	rest, _ = b.restOf(1)
 	require.NotNil(t, rest, "the stall that was counted before the restart is counted after it\n%s", b.log.text())
 	second := b.asksOf(1)[1].email
-	assert.Equal(t, domain.EmailValidationRowWaiting, b.facts(res.JobID, second).State, "the person whose check showed the stall keeps his place")
-	assert.Zero(t, b.facts(res.JobID, second).Attempts, "and his tries")
+	assert.Equal(t, domain.EmailValidationRowApproved, b.facts(res.JobID, second).State, "a slow answer that decides decides, the stall that began the rest included (F4)")
+	assert.Equal(t, 1, b.facts(res.JobID, second).Attempts, "as the answer of his own check")
 	asked := b.probes[1].count()
 
 	b.clock.Advance(time.Minute)
@@ -347,7 +347,7 @@ func TestRest_Only429AndUnreachableAreNoStalls(t *testing.T) {
 
 	b2 := newMultiBed(t, 1, defaultEvSettings())
 	b2.controlsGood()
-	b2.upload("cut", "noanswer1@gmail.com", "noanswer2@icloud.com", "other3@example.test")
+	b2.upload("cut", "timeout1@gmail.com", "timeout2@icloud.com", "other3@example.test")
 	b2.worker.ProcessWorkspace(b2.ctx, b2.ws)
 	b2.clock.Advance(2 * time.Minute)
 	b2.worker.ProcessWorkspace(b2.ctx, b2.ws)

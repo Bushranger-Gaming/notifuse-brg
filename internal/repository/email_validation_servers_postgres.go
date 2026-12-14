@@ -33,7 +33,7 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, COALESCE(blocked_reason, '') <> '', ip_listed_at, failing_since, last_success_at, last_error_at, last_started_at, mail_stopped, web_stopped,
-			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, ''), resting_until, rest_bad_tries
+			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, ''), resting_until, rest_bad_tries, down_until
 		FROM email_validation_state ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the servers' state: %w", err)
@@ -42,12 +42,12 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	var out []domain.EmailValidationServerFact
 	for rows.Next() {
 		var f domain.EmailValidationServerFact
-		var listed, failingSince, success, failed, started, resting sql.NullTime
+		var listed, failingSince, success, failed, started, resting, down sql.NullTime
 		if err := rows.Scan(&f.Server, &f.Blocked, &listed, &failingSince, &success, &failed, &started, &f.MailStopped, &f.WebStopped,
-			&f.Day, &f.ProbesToday, &f.LastError, &resting, &f.RestBadTries); err != nil {
+			&f.Day, &f.ProbesToday, &f.LastError, &resting, &f.RestBadTries, &down); err != nil {
 			return nil, err
 		}
-		f.IPListedAt, f.FailingSince, f.RestingUntil = nullTimePtr(listed), nullTimePtr(failingSince), nullTimePtr(resting)
+		f.IPListedAt, f.FailingSince, f.RestingUntil, f.DownUntil = nullTimePtr(listed), nullTimePtr(failingSince), nullTimePtr(resting), nullTimePtr(down)
 		f.LastSuccessAt, f.LastErrorAt, f.LastStartedAt = nullTimePtr(success), nullTimePtr(failed), nullTimePtr(started)
 		out = append(out, f)
 	}
@@ -211,7 +211,7 @@ func (r *emailValidationRepository) ReleaseServer(ctx context.Context, workspace
 }
 
 // HoldServer holds the bound server's own lease until the time (R13): its next question waits, whatever lane asks. Never earlier than a lease it
-// holds already.
+// holds already. The server is down until then (down_until, which the split of the providers reads: G4).
 func (r *emailValidationRepository) HoldServer(ctx context.Context, workspaceID string, until time.Time) error {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -220,7 +220,8 @@ func (r *emailValidationRepository) HoldServer(ctx context.Context, workspaceID 
 	_, err = db.ExecContext(ctx, `
 		UPDATE email_validation_state SET
 			in_flight_until = GREATEST(COALESCE(in_flight_until, $1::timestamptz), $1::timestamptz),
-			web_in_flight_until = GREATEST(COALESCE(web_in_flight_until, $1::timestamptz), $1::timestamptz)
+			web_in_flight_until = GREATEST(COALESCE(web_in_flight_until, $1::timestamptz), $1::timestamptz),
+			down_until = $1::timestamptz
 		WHERE id = `+r.sid(), until.UTC())
 	return err
 }
@@ -243,6 +244,12 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return false, time.Time{}, err
 	}
+	// F7: a stall of a check that was asked at the old address of the server is nobody's (the address changed, and what the row learned was forgotten).
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return false, time.Time{}, err
+	} else if stale {
+		return false, time.Time{}, tx.Commit()
+	}
 	var stalls string
 	var resting sql.NullTime
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(to_json(stalls_at)::text, '[]'), resting_until FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&stalls, &resting); err != nil {
@@ -264,7 +271,7 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 	kept = append(kept, at)
 	if len(kept) >= domain.EmailValidationStallsToRest {
 		until := at.Add(domain.EmailValidationStallRest)
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = $1, rest_bad_tries = 0 WHERE id = `+sid, until.UTC()); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = $1, rest_bad_tries = 0, rest_row_id = NULL, rest_row_tries = NULL WHERE id = `+sid, until.UTC()); err != nil {
 			return false, time.Time{}, err
 		}
 		return true, until, tx.Commit()
@@ -279,26 +286,106 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 	return false, time.Time{}, tx.Commit()
 }
 
+// NoteRestRow keeps with the rest that ends at until the person whose check began it, and his tries then (F4): see the interface. Compare and set on the
+// rest: a row that rests no more, or rests until another time, is not written, and nobody is kept for it.
+func (r *emailValidationRepository) NoteRestRow(ctx context.Context, workspaceID string, until time.Time, rowID int64, tries int) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET rest_row_id = $2, rest_row_tries = $3
+		WHERE id = `+r.sid()+` AND resting_until = $1::timestamptz AND rest_row_id IS NULL`, until.UTC(), rowID, tries)
+	return err
+}
+
+// ChargeRestRow charges the person whose check began a rest that ended well that check as one try (F4): see the interface. The row is claimed as a probe
+// claims it (locked, a row held by another worker is skipped) and decided in the same transaction as any probe's decision, so the addresses come first
+// in its locks, like everywhere.
+func (r *emailValidationRepository) ChargeRestRow(ctx context.Context, workspaceID string, rowID int64, tries int, charge func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	c, err := scanClaimed(tx.QueryRowContext(ctx, `
+		SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+		WHERE r.id = $1 AND j.state = 'running' AND r.state IN ('waiting', 'retry') AND r.attempts = $2
+			AND COALESCE(r.reason_code, '') NOT IN (`+mailMarkers+`)
+		FOR UPDATE OF r SKIP LOCKED`, rowID, tries))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to claim the row of a rest: %w", err)
+	}
+	decision, err := charge(c)
+	if err != nil {
+		return false, err
+	}
+	decision.RowID = c.ID
+	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{c.ID: c}, []domain.EmailValidationDecision{decision}, nil, r.sid(), r.peers, r.askedHost); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
 // RestTried is the end of the one question asked after a rest (R14): a good one ends the rest and the counts of it, a bad one rests the server again
-// EmailValidationStallRest from the time and counts one more bad try in a row. A row that does not rest (a late answer) is left as it is.
-func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID string, good bool, at time.Time) (int, error) {
+// EmailValidationStallRest from the time and counts one more bad try in a row. It is compare and set (F2): the write happens only when the rest of the
+// row is still the one the pass read (resting_until = readUntil), so a second process that read the same expired rest, or a result that comes late
+// after the rest was ended or moved, changes nothing and is no bad try (applied false). The control inbox's answer is written in the same transaction
+// (F3): "good" records it safe and ends the spell of failures with the rest; a safe answer that was too slow ("not safe") records the control as not
+// good, no fresh proof and failing_since as it was; no answer records nothing. So there is no "good" without its proof written, and no proof without
+// the rest it ended.
+func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID string, readUntil time.Time, answer string, at time.Time) (int, bool, error) {
 	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	if good {
-		_, err := db.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0 WHERE id = `+sid+` AND resting_until IS NOT NULL`)
-		return 0, err
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return 0, false, err
+	}
+	// An answer of a question that was asked at the old address of the server says nothing of the new one (the same test as every write of an answer).
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return 0, false, err
+	} else if stale {
+		return 0, false, tx.Commit()
+	}
+	var resting sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT resting_until FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&resting); err != nil {
+		return 0, false, err
+	}
+	if !resting.Valid || !resting.Time.Equal(readUntil) {
+		return 0, false, tx.Commit()
+	}
+	switch answer {
+	case domain.EmailValidationRestAnswerGood:
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = TRUE, canary_wanted = FALSE, failing_since = NULL,
+			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0, rest_row_id = NULL, rest_row_tries = NULL WHERE id = `+sid, at.UTC()); err != nil {
+			return 0, false, err
+		}
+		return 0, true, tx.Commit()
+	case domain.EmailValidationRestAnswerNotSafe:
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = FALSE, canary_wanted = FALSE WHERE id = `+sid, at.UTC()); err != nil {
+			return 0, false, err
+		}
 	}
 	var bad int
-	err = db.QueryRowContext(ctx, `
-		UPDATE email_validation_state SET resting_until = $1, rest_bad_tries = rest_bad_tries + 1 WHERE id = `+sid+` AND resting_until IS NOT NULL
-		RETURNING rest_bad_tries`, at.Add(domain.EmailValidationStallRest).UTC()).Scan(&bad)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+	if err := tx.QueryRowContext(ctx, `
+		UPDATE email_validation_state SET resting_until = $1, rest_bad_tries = rest_bad_tries + 1 WHERE id = `+sid+`
+		RETURNING rest_bad_tries`, at.Add(domain.EmailValidationStallRest).UTC()).Scan(&bad); err != nil {
+		return 0, false, err
 	}
-	return bad, err
+	return bad, true, tx.Commit()
 }
 
 // ForgetAddress is "another address is another sender" (13 Dec 2026): when the address the bound server asks through is not the one its row last asked
@@ -347,7 +434,7 @@ func (r *emailValidationRepository) ForgetAddress(ctx context.Context, workspace
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET asked_host = $1,
 			canary_at = NULL, canary_ok = NULL, canary_wanted = FALSE, no_answer_streak = 0, ip_listed_at = NULL, failing_since = NULL, blocked_reason = NULL, blocked_at = NULL,
-			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0,
+			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0, rest_row_id = NULL, rest_row_tries = NULL,
 			mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE,
 			mail_control_at = NULL, mail_control_state = '', mail_control_since = NULL, mail_control_wanted = FALSE,
 			mail_hotmail_control_at = NULL, mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE,

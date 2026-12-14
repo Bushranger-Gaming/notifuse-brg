@@ -1360,13 +1360,20 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	res, probeErr := client.Check(ctx, row.Email, methods)
 	var statusErr *reacher.StatusError
 	if lane != domain.EmailValidationLaneWeb && stalledCheck(w.now().Sub(started), probeErr) {
-		// R14: a port-25 check that took more than 12 seconds, or got no answer at all, is a stall of this server. The stall that makes it rest (the second
-		// within ten minutes) leaves its row as it was, whatever it answered: its place, its tries, no wait, no note and no count. A first stall goes on as
-		// before (a check with no answer is the control inbox's to judge, noAnswer), except that what it answered "invalid" slowly is no refusal either.
-		if w.noteStall(ctx, workspaceID) || (probeErr == nil && slowRefusal(lane, res)) {
-			release(true)
-			return domain.EmailValidationDecision{LastError: row.LastError}, nil
+		// R14: a port-25 check that took more than 12 seconds, or got no answer at all, is a stall of this server, noted whatever it answered; the second
+		// within ten minutes makes the server rest. F4, G1: a stall never costs a person a try. What it answered that decides (safe, risky: stallDecides)
+		// decides as any answer does, slow as it was; anything else (no answer, a refusal that came slowly, an unknown that says nothing) leaves its row
+		// exactly as it was, the first stall included: its place in the line is the back of it (StalledAt), its tries, no wait, no note and no count. When
+		// the first question after the rest shows port 25 good, the check that began the rest is that person's own, and he is charged it as one try
+		// (chargeRestRow): the retry policy then ends him, and a person whose address always stalls ends, with every provider behind him decided.
+		if probeErr != nil || !stallDecides(lane, res) {
+			w.noteStallOf(ctx, workspaceID, vc, &row)
+			// G2: the check reached a mail server (or waited on one): it keeps its place in the day's count. What is given back is what never reached one
+			// (a 429 of the checker's own gate, a checker that could not be reached), below.
+			release(false)
+			return domain.EmailValidationDecision{LastError: row.LastError, StalledAt: w.now()}, nil
 		}
+		w.noteStall(ctx, workspaceID, vc)
 	}
 	if errors.As(probeErr, &statusErr) && statusErr.RateLimited() {
 		// What a 429 holds. The checker's gate (email-validator/gate/default.conf in brg-crm) is ONE bucket and one question at a time for the whole
@@ -1398,6 +1405,16 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			logged := w.logger.WithField("workspace_id", workspaceID)
 			logged.Error("Email validation stopped: " + emailValidationBlockedMessage)
 			return domain.EmailValidationDecision{}, nil
+		}
+		if vc.settings.ServerCount() > 1 && proxyFault(probeErr) {
+			// F5, R13: with several servers a 502, 503, 504 or 530 is what stands in front of the checker saying it can not be reached: the server is found
+			// down, whatever the person's address. Its next question waits 60 seconds, the person is left as he was (no try, and nobody asks a control inbox
+			// for him: the control is the check of the checker, and the checker is not there), and another server takes him. With ONE server nothing
+			// changes (R11): the control inbox decides below, as it always did.
+			release(true)
+			_, text, _ := classifyProbeError(probeErr)
+			w.holdDown(ctx, workspaceID, vc, text)
+			return domain.EmailValidationDecision{LastError: text}, nil
 		}
 		if errors.Is(probeErr, reacher.ErrTimedOut) {
 			// This address's own check did not answer in time (the call's deadline, or 524/504
@@ -1546,6 +1563,16 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 // answer - it keeps its state and its tries and is asked again later, never rejected on a doubt. d is the
 // decision so far (what the check was), reason the words of the reject.
 func (w *EmailValidationWorker) invalidThroughGuard(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group, lane string, d domain.EmailValidationDecision, at time.Time, reason string) (domain.EmailValidationDecision, error) {
+	// F8: an "invalid" of a check that was asked at the old address of this server (another process has seen the new one, and the row forgot what the old
+	// one taught it) is nothing in the doubt path too, not only where it would reject its person (B2): it adds no doubt, delays nobody (no time he is not
+	// asked before) and rejects nobody. The same test the write makes, made first, so that the brake and the doubt never read an answer of the old address.
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(at))
+	if err != nil {
+		return domain.EmailValidationDecision{}, err
+	}
+	if gate.AskedHost != "" && gate.AskedHost != domain.EmailValidationEndpointKey(vc.settings.EndpointURL) {
+		return domain.EmailValidationDecision{LastError: domain.EmailValidationStaleAddressText}, nil
+	}
 	verdict, why, err := w.doubt(ctx, workspaceID, vc, group)
 	if err != nil {
 		return domain.EmailValidationDecision{}, err
@@ -1981,7 +2008,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	res, err := client.CheckAs(ctx, address, reacher.SMTPMethods(), reacher.CheckKindKnownGood)
 	var statusErr *reacher.StatusError
 	stalled := stalledCheck(w.now().Sub(started), err)
-	if stalled && w.noteStall(ctx, workspaceID) {
+	if stalled && w.noteStall(ctx, workspaceID, vc) {
 		// R14: this check was the stall that makes the server rest: the control inbox is not trusted just now, and nothing is recorded about it.
 		return controlNotSafe
 	}

@@ -7,6 +7,7 @@ package service_test
 // worker, a fake checker per server.
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +29,31 @@ func (b *multiBed) addressChangesWhenAsked(id int, email, answer string) func() 
 		}
 		once.Do(func() {
 			done, err := b.repo.ForServer(id).ForgetAddress(b.ctx, evWS, domain.EmailValidationEndpointKey("http://new-checker.example:8080"), b.clock.Now())
+			mu.Lock()
+			forgotten = done && err == nil
+			mu.Unlock()
+		})
+		return answer
+	})
+	return func() bool { mu.Lock(); defer mu.Unlock(); return forgotten }
+}
+
+// addressChangesInTheSettingsWhenAsked is addressChangesWhenAsked, with the new address really in the settings (another host name for the same checker), so
+// that the passes that follow ask through it and forget nothing again: the first time the checker is asked about the address, another process saves the
+// server's new address and sees it (its row forgets what the old one taught it).
+func (b *multiBed) addressChangesInTheSettingsWhenAsked(id int, email, answer string) func() bool {
+	var once sync.Once
+	var forgotten bool
+	var mu sync.Mutex
+	b.answers(id, func(asked string) string {
+		if asked != email {
+			return ""
+		}
+		once.Do(func() {
+			entry, _ := b.mailSettings().ServerEntry(id)
+			moved := strings.Replace(entry.EndpointURL, "127.0.0.1", "localhost", 1)
+			b.setServer(id, func(e *domain.EmailValidationServer) { e.EndpointURL = moved })
+			done, err := b.repo.ForServer(id).ForgetAddress(b.ctx, evWS, domain.EmailValidationEndpointKey(moved), b.clock.Now())
 			mu.Lock()
 			forgotten = done && err == nil
 			mu.Unlock()
@@ -88,4 +114,26 @@ func (b *multiBed) rowLastError(jobID, email string) string {
 		return ""
 	}
 	return *text
+}
+
+// F7: a late stall of the old address never rests the new one. A check is in flight at the server's address while another process sees the new address;
+// it comes back with no answer (a stall of the old address), and then one stall at the new address: two stalls, but only the second is the new address's,
+// so the server does not rest.
+func TestServers_ALateStallOfTheOldAddressNeverRestsTheNewOne(t *testing.T) {
+	b := newMultiBed(t, 2, defaultEvSettings())
+	b.controlsGood()
+	late := "timeout1@gmail.com"
+	changed := b.addressChangesInTheSettingsWhenAsked(2, late, "timeout")
+	b.upload("late", late, "timeout2@icloud.com")
+	b.runOn([]int{2}, 1, 20*time.Second, nil) // the in-flight check: its address changes, and it comes back with no answer
+	require.True(t, changed(), "the address changed while the check was in flight\n%s", b.log.text())
+	rest, _ := b.restOf(2)
+	assert.Nil(t, rest, "one stall, and it is the old address's")
+	b.runOn([]int{2}, 1, 20*time.Second, nil) // a stall at the new address
+	rest, _ = b.restOf(2)
+	assert.Nil(t, rest, "the late one counted for nothing: one stall at the new address rests nobody\n%s", b.log.text())
+	// A second stall at the new address does rest it (the rule itself is as it was).
+	b.runOn([]int{2}, 12, 20*time.Second, func() bool { r, _ := b.restOf(2); return r != nil })
+	rest, _ = b.restOf(2)
+	assert.NotNil(t, rest, "a second stall at the new address rests it\n%s", b.log.text())
 }

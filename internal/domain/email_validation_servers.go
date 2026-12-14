@@ -62,6 +62,10 @@ const (
 	EmailValidationStallRest = 5 * time.Minute
 	// EmailValidationRestBadTriesLogged is the number of bad tries in a row after which one line is logged, once.
 	EmailValidationRestBadTriesLogged = 3
+	// The ends of the one question after a rest (RestTried).
+	EmailValidationRestAnswerGood    = "good"
+	EmailValidationRestAnswerNotSafe = "not_safe"
+	EmailValidationRestAnswerNone    = "none"
 )
 
 const (
@@ -819,6 +823,10 @@ func EmailValidationSettingsAddServers(s *EmailValidationSettings) bool {
 	}
 	return false
 }
+
+// EmailValidationStaleAddressText is what the last error of a row says when the answer of a check that was asked at the old address of its server was not
+// counted (B2, F8).
+const EmailValidationStaleAddressText = "the checker server's address changed while this check was asked: its answer counts for nothing, the person is asked again"
 
 // EmailValidationEndpointKey is the address a server is asked through, as far as it makes it another sender: scheme, host and port, in lower case (a
 // difference in the path alone is the same server, as EmailValidationEndpointChanged reads it). "" for an address that can not be read.

@@ -231,7 +231,9 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, timeo
 	if err != nil {
 		// url.Error carries the URL (no credential: the token is a header) and the cause; the
 		// address is in the body and never in either.
-		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+		// G5: no TCP connection to the checker (a dial that timed out) is a checker that can not be reached, never "no answer at all" of a check: the probe
+		// was not asked, so there is no stall of its port 25 to speak of.
+		if !notConnected(err) && (errors.Is(err, context.DeadlineExceeded) || isTimeout(err)) {
 			return 0, nil, ErrTimedOut
 		}
 		return 0, nil, fmt.Errorf("the probe could not be reached: %w", sanitize(err))
@@ -257,6 +259,13 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, timeo
 		return resp.StatusCode, nil, &StatusError{Code: resp.StatusCode, RetryAfter: retryAfter(resp)}
 	}
 	return resp.StatusCode, data, nil
+}
+
+// notConnected says the call never got a connection to the checker: the dial failed, whatever it failed with, a timeout included. Nothing was sent, so
+// nothing waited on a mail server.
+func notConnected(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // isTimeout reports a transport error that is a timeout at heart (net.Error with Timeout).

@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -218,7 +219,7 @@ type evProbe struct {
 	clock   func() time.Time
 	pings   int32
 	headers http.Header
-	// kind, when set, answers for a request the way its return value names ("msnoanswer": cut by
+	// kind, when set, answers for a request the way its return value names ("msnoanswer": the probe could not reach the mail server, "timeout": cut by
 	// Cloudflare, "mspage": a page the checker does not know); "" leaves the address's own answer.
 	kind func(email string) string
 	// madeUp is how Microsoft's mail server answers the made-up control address (20 random letters and digits
@@ -499,10 +500,23 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 				v["smtp"].(map[string]any)["is_catch_all"] = strings.HasPrefix(local, "fullcatchall")
 			}))
 		case strings.HasPrefix(local, "noanswer"), strings.HasPrefix(local, "msnoanswer"):
-			// Cloudflare cut this address's check while the probe waited on its mail server.
+			if r.Header.Get("X-Probe-Lane") == "web" {
+				// The browser's check was cut by Cloudflare: a timeout of the browser lane, which has no stalls (R14 is port 25's).
+				w.WriteHeader(524)
+				break
+			}
+			// The checker answered, with no answer about this address: the probe could not reach its mail server (a check that gives no answer about the
+			// address, and is no stall of port 25 (R14): the row's try after a fresh safe control, as a timeout was before R14).
+			w.Write(evReply(t, "unknown", func(v map[string]any) { v["smtp"].(map[string]any)["can_connect_smtp"] = false }))
+		case strings.HasPrefix(local, "timeout"):
+			// Cloudflare cut this address's check while the probe waited on its mail server: no answer at all, a stall of port 25 (R14).
 			w.WriteHeader(524)
 		case strings.HasPrefix(local, "forbidden"):
 			w.WriteHeader(http.StatusForbidden)
+		case strings.HasPrefix(local, "status"):
+			// A proxy, or Cloudflare, in front of the checker answers this status instead of the checker ("status502", "status530").
+			code, _ := strconv.Atoi(strings.TrimPrefix(local, "status"))
+			w.WriteHeader(code)
 		case strings.HasPrefix(local, "fault"):
 			// The checker fails on this one address every time and answers every other.
 			w.WriteHeader(http.StatusInternalServerError)

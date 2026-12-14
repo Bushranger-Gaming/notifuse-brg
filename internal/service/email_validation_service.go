@@ -213,6 +213,10 @@ func (s *EmailValidationService) authorize(ctx context.Context, workspaceID stri
 // TestConnection checks the fixed test address through the endpoint and token it is given. It
 // needs the owner of the workspace, as the integration itself does: it may use the stored secret.
 // It takes a probe slot like every other probe, so it too keeps the pace of the one gate.
+//
+// R14, F2: the owner's own click is allowed while a server rests (it asks the checker through the typed or stored address whatever the worker
+// does), and it changes nothing of the rest: the stalls, the end of the rest, the bad tries and the one question after the rest are the worker's,
+// written only by NoteStall and RestTried. A stall that a test shows is not noted, and a good answer of a test does not end a rest.
 func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.TestEmailValidationRequest) (*domain.TestEmailValidationResult, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -871,8 +875,9 @@ type validatorView struct {
 	// probesAll is the probes of today over ALL the servers' rows (the daily cap is one number over
 	// all of them, R7); meaningful only with several servers.
 	probesAll int
-	// allResting says, with several servers, that every server that is switched on rests because its port 25 stalled (R14), and restUntil is the
-	// earliest end of their rests (nil once a try after a rest is due). With one server the gate says it.
+	// allResting says, with several servers, that none of the servers that are switched on can ask and at least one of them rests because its port 25
+	// stalled (R14: the others may be blocked, listed or failing: the rest is what the job is waiting for, and the one thing that ends by itself), and
+	// restUntil is the earliest end of the rests (nil once a try after a rest is due). With one server the gate says it.
 	allResting bool
 	restUntil  *time.Time
 }
@@ -931,11 +936,10 @@ func (s *EmailValidationService) readAbleServers(ctx context.Context, vc *valida
 	for _, f := range facts {
 		byID[f.Server] = f
 	}
-	on, resting := 0, 0
+	resting, able := 0, 0
 	var earliest *time.Time
 	for _, id := range settings.ServerIDs() {
 		if settings.Enabled && settings.ServerOn(id) {
-			on++
 			if r := byID[id].RestingUntil; r != nil {
 				resting++
 				if r.After(now) && (earliest == nil || r.Before(*earliest)) {
@@ -944,7 +948,6 @@ func (s *EmailValidationService) readAbleServers(ctx context.Context, vc *valida
 			}
 		}
 	}
-	view.allResting, view.restUntil = on > 0 && resting == on, earliest
 	for _, id := range settings.ServerIDs() {
 		if !settings.Enabled || !settings.ServerOn(id) {
 			continue
@@ -953,6 +956,7 @@ func (s *EmailValidationService) readAbleServers(ctx context.Context, vc *valida
 		if f.Blocked || f.StrandedWhy(now) != "" {
 			continue
 		}
+		able++
 		bound := settings.ForServer(id)
 		gate, err := s.repo.ForServer(id).GateState(ctx, vc.workspace.ID, day)
 		if err != nil {
@@ -971,6 +975,9 @@ func (s *EmailValidationService) readAbleServers(ctx context.Context, vc *valida
 		s.cacheMu.Unlock()
 		view.servers = append(view.servers, st)
 	}
+	// F9: the job waits for a rest when no server that is switched on can ask and at least one of them rests, not only when every one of them does: a
+	// server that is blocked next to one at rest is not one that can go on, and saying "stopped" for it would hide the wait that ends by itself.
+	view.allResting, view.restUntil = resting > 0 && able == 0, earliest
 }
 
 func reachKey(workspaceID string, settings *domain.EmailValidationSettings) string {

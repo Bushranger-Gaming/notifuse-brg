@@ -1355,6 +1355,9 @@ type EmailValidationDecision struct {
 	// server takes the person. Both are cleared by any other decision of the row.
 	OwedServer int
 	OwedAt     time.Time
+	// StalledAt, on a decision that leaves the row as it is (no State), says the check of the row stalled (R14, G1): the row goes to the back of its line until
+	// it is decided, so that one address whose check always stalls is never the first again right after a rest. Any decision with a State clears it.
+	StalledAt time.Time
 }
 
 // EmailValidationDecisionRefusal is what a decision that notes a refusal of the mail-server lane carries: the limit of refusals in a row the
@@ -1487,6 +1490,13 @@ type EmailValidationGate struct {
 	// and RestBadTries how many tries after a rest were not good in a row.
 	RestingUntil *time.Time
 	RestBadTries int
+	// RestRowID and RestRowTries (F4) are the person whose check began the rest, when that check was no answer about him, and his tries then; zero
+	// when there is none. The first question after the rest, when port 25 answers it well, charges him that check as one try (ChargeRestRow).
+	RestRowID    int64
+	RestRowTries int
+	// AskedHost is the address (EmailValidationEndpointKey) the server's row last asked through: an answer of a check that was asked through another one is
+	// from the old address, and counts for nothing (F8, B2).
+	AskedHost string
 	// AcceptsAllDay (the day of the gate, YYYY-MM-DD, "" when nobody was passed so yet) and AcceptsAllPassed are how many people the
 	// reading "Microsoft accepts every address at hotmail.com" passed on that day (EmailValidationAcceptsAllPerDay is the most).
 	AcceptsAllDay    string
@@ -1674,6 +1684,9 @@ type EmailValidationServerFact struct {
 	RestingUntil            *time.Time
 	RestBadTries            int
 	MailStopped, WebStopped bool
+	// DownUntil is the end of the wait of a server that was found down (R13, G4): its next question waits until then. Set by HoldServer, never cleared (it
+	// is simply in the past once the wait is over).
+	DownUntil *time.Time
 	// Day and ProbesToday are the row's own count of the day (the day it counts, and how many probes it
 	// started then); LastError its last error's text (no address, no token).
 	Day         string
@@ -1905,9 +1918,24 @@ type EmailValidationRepository interface {
 	// EmailValidationStallsToRest-th within EmailValidationStallWithin the server rests EmailValidationStallRest from the time (rested says so, and
 	// the stalls are forgotten, the bad tries start at zero). A stall while it rests changes nothing.
 	NoteStall(ctx context.Context, workspaceID string, at time.Time) (rested bool, until time.Time, err error)
+	// NoteRestRow (F4) keeps with the rest that ends at until (the one NoteStall has just begun) the person whose check began it, and his tries then,
+	// when that check was no answer about him. It writes only while that rest is the row's (compare and set on resting_until); the person it names
+	// is charged by ChargeRestRow when the first question after the rest is good, and forgotten when the rest ends any other way.
+	NoteRestRow(ctx context.Context, workspaceID string, until time.Time, rowID int64, tries int) error
+	// ChargeRestRow (F4) charges the person whose check began a rest that has ended well (the first question after it was good) that check as one try:
+	// charge is given the person's row, claimed and locked as a probe claims it (a row that is held by another worker, that is not waiting or retrying
+	// any more, or whose tries are not the ones it had then, is nobody's to charge: it changes nothing and false is returned), and returns the decision
+	// the person's try comes to.
+	ChargeRestRow(ctx context.Context, workspaceID string, rowID int64, tries int, charge func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
 	// RestTried is the end of the one question asked after a rest: good (safe within 12 seconds) ends the rest and every count of it; not good
-	// rests it again EmailValidationStallRest from the time. It answers the bad tries in a row.
-	RestTried(ctx context.Context, workspaceID string, good bool, at time.Time) (badTries int, err error)
+	// rests it again EmailValidationStallRest from the time. It answers the bad tries in a row. It is compare and set (F2): it writes only when the rest
+	// of the row is still the one the pass read (readUntil); a second process, or a late result, changes nothing and is no bad try (applied false).
+	//
+	// answer says what the question came to (F3): EmailValidationRestAnswerGood is a safe answer within 12 seconds: the control inbox is recorded safe
+	// (a fresh proof, the spell of failures ended) and the rest ends, all in the one write; EmailValidationRestAnswerNotSafe is an answer that was not safe, or
+	// was safe but slower than 12 seconds: the control inbox is recorded as not good (no fresh proof, failing_since unchanged) and the server rests
+	// again; EmailValidationRestAnswerNone is no answer at all (or an error on our side): it rests again and records nothing about the control inbox.
+	RestTried(ctx context.Context, workspaceID string, readUntil time.Time, answer string, at time.Time) (badTries int, applied bool, err error)
 	// NoteMailProofCatchAll counts one more answer of the mailbox that proves the lane that proved nothing and refused nothing ("risky, catch-all", or
 	// a plain "safe" at a name that proves nothing) and says how many there are in a row now: the count starts at one when the last was older than
 	// EmailValidationMailProofCatchAllStale. SetMailConfirmAsked (any other answer, or the third of these) starts it over. Round 3, C13.
