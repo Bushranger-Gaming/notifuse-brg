@@ -240,6 +240,8 @@ type shadowAlerts struct {
 	lastUnexplained   time.Time
 	silentActive      bool
 	silentChecked     time.Time
+	// prevWrite is when the write before the one that is being said was made: an hour is checked for silence from the second write after its end.
+	prevWrite time.Time
 }
 
 // alertOn says, in the log at error level, what a person has to look at, once each:
@@ -331,12 +333,15 @@ func (s *sendShadow) alertParts(space *shadowSpace, workspaceID string, batch do
 		}
 		totals.sent += q.EmailsSent
 	}
-	// Every hour that has ended since the last look, which the comparison was on for the whole of.
+	// Every hour that has ended since the last look, which the comparison was on for the whole of, and which has no counts in flight: an hour is looked at
+	// only when the write before this one was made after the hour ended too, so that the counts the sends were still making for it when the first write
+	// after its end took what was in memory have been written by now.
 	first := alerts.silentChecked.Add(time.Hour)
 	if alerts.silentChecked.IsZero() {
 		first = hourOf(space.onSince).Add(time.Hour)
 	}
-	for h := first; h.Before(hour); h = h.Add(time.Hour) {
+	defer func() { alerts.prevWrite = now }()
+	for h := first; h.Before(hour) && !alerts.prevWrite.Before(h.Add(time.Hour)); h = h.Add(time.Hour) {
 		alerts.silentChecked = h
 		if space.onSince.After(h) {
 			continue
