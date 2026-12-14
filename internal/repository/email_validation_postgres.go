@@ -2689,7 +2689,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 		if n := len(starts); n > 0 && starts[n-1].After(startAt) {
 			startAt = starts[n-1]
 		}
-		if !domain.EmailValidationBucketAllows(starts, req.LanePace, startAt) {
+		if !domain.EmailValidationBucketAllows(starts, req.LanePace, startAt) && !(req.Borrow && domain.EmailValidationBucketAllowsAtTheGate(starts, req.LanePace, startAt)) {
 			return slot, nil
 		}
 	}

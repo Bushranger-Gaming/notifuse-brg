@@ -1657,7 +1657,10 @@ type EmailValidationSlotRequest struct {
 	DailyCap int
 	// DontCount leaves the day's count alone (the control inbox's own check: paced, not counted).
 	DontCount bool
-	Token     string
+	// Borrow lets the start be made when the bucket refuses it only for the margin kept back for the way to the gate (the gate's own limit still holds): the
+	// control inbox asked after a person's "invalid" (EmailValidationBucketAllowsAtTheGate).
+	Borrow bool
+	Token  string
 }
 
 // EmailValidationSlot is the answer to a slot request.

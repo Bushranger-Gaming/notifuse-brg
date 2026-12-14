@@ -1914,7 +1914,7 @@ func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, v
 	case verdict.CantTell || verdict.Listed == nil:
 		return doubtInDoubt, "the block list gave no usable answer for the probe's IP", nil
 	}
-	switch w.control(ctx, workspaceID, vc) {
+	switch w.controlBy(ctx, workspaceID, vc, true) {
 	case controlNotAsked:
 		return doubtControlNotAsked, "the control inbox could not be asked just now", nil
 	case controlNotSafe:
@@ -1948,6 +1948,12 @@ const (
 // lane (whatever lane the caller works for: that lane's single flight and pace hold), and only an
 // answer that came back is recorded.
 func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
+	return w.controlBy(ctx, workspaceID, vc, false)
+}
+
+// controlBy is control, asked after a person's "invalid" when borrow is true: the question may take the start that the bucket refuses only for the margin it keeps
+// back (see askCanaryBy), so the control follows a fast "invalid" at once instead of the person being asked a second time.
+func (w *EmailValidationWorker) controlBy(ctx context.Context, workspaceID string, vc *validationContext, borrow bool) controlAnswer {
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
 	if err != nil {
 		return controlNotAsked
@@ -1955,7 +1961,7 @@ func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string,
 	if gate.CanaryOK != nil && *gate.CanaryOK && gate.CanaryAt != nil && w.now().Sub(*gate.CanaryAt) <= emailValidationCanaryFresh {
 		return controlSafe
 	}
-	return w.askCanary(ctx, workspaceID, vc)
+	return w.askCanaryBy(ctx, workspaceID, vc, borrow)
 }
 
 // askCanary asks the probe about the control inbox (the workspace's known-good address), paced
@@ -1965,6 +1971,13 @@ func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string,
 // back, and every lane with it), and it is always asked by the method of its group's DEFAULT
 // (SMTP over port 25), never the browser or "off" the group is set to.
 func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
+	return w.askCanaryBy(ctx, workspaceID, vc, false)
+}
+
+// askCanaryBy is askCanary. With borrow (only the control that follows a person's "invalid", from doubt) the slot may be taken when the bucket refuses it only
+// for the margin it keeps back: never beyond the gate's own limit, so the gate does not answer 429 for it by design. A 429 all the same (another caller used
+// the gate's extra, e.g. through the router) is handled as before: the lane waits the Retry-After, the control is "not asked" and the person is asked again later.
+func (w *EmailValidationWorker) askCanaryBy(ctx context.Context, workspaceID string, vc *validationContext, borrow bool) controlAnswer {
 	settings := vc.settings
 	if w.restBegun.Load() {
 		return controlNotAsked // R14: this server rests: nothing is asked of it, controls included
@@ -1981,7 +1994,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
 		Now: now, Lane: canaryLane, LanePace: settings.MailLanePerMinuteOf(), Group: settings.ControlPaceGroup(group), GroupPace: pace,
-		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
+		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true, Borrow: borrow,
 	})
 	if err != nil || !slot.Acquired {
 		return controlNotAsked
