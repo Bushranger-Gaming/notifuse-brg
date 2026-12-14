@@ -143,3 +143,27 @@ func TestRest_ARealStallOfPort25ChargesNobody(t *testing.T) {
 	rest, _ = b.restOf(1)
 	assert.Nil(t, rest)
 }
+
+// The same through Microsoft's mail server: a person whose check there never answers ends as "no answer" after his two tries, each charged when a rest was over
+// and port 25 answered well, and each charge is one silent check of the lane (the window of its address), as a check without an answer was before.
+func TestRest_APersonOfTheMailLaneWhoseCheckAlwaysStallsEndsAsNoAnswer(t *testing.T) {
+	b := newMailBed(t, 1)
+	person := "timeout1@hotmail.com"
+	queue := mailFile("mmsafe", "hotmail.com", 1, 6)
+	res := b.upload("mail stalls", append([]string{person}, queue...)...)
+	// The first try is charged when the rest that his second stall began is over; his second check waits the lane's own wait (12 hours), and the queue is
+	// decided meanwhile.
+	b.runAll(res.JobID, 300, 20*time.Second, func() bool { return b.facts(res.JobID, person).Attempts == 1 })
+	require.Equal(t, 1, b.facts(res.JobID, person).Attempts, "the first stall that began a rest and the good question after it: one try\n%s", b.log.text())
+	b.clock.Advance(13 * time.Hour)
+	b.runAll(res.JobID, 600, 20*time.Second, b.finished(res.JobID))
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+	f := b.facts(res.JobID, person)
+	assert.Equal(t, 2, f.Attempts, "after his two tries")
+	assert.Contains(t, []string{domain.EmailValidationRowRejected, domain.EmailValidationRowPassed}, f.State, "he ends, as the policy of his group says: %+v", f)
+	for _, e := range queue {
+		assert.Equal(t, 1, b.facts(res.JobID, e).Attempts, "nobody of the queue is charged: %s", e)
+	}
+	gate := b.gateOf(1)
+	assert.Equal(t, 2, gate.Mail.ASilent+gate.Mail.BSilent, "each charge is a silent check of the lane: %+v", gate.Mail)
+}
