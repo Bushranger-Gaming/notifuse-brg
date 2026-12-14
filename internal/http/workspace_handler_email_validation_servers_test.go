@@ -132,3 +132,23 @@ func TestWorkspaceHandler_UpdateIntegration_TheDailyCapLeftOutIsKept(t *testing.
 }
 
 // --- c10 end ---
+// --- c11 begin ---
+// Round 3, C11 through the handler: the limit of 4 is judged on the merged list (with one server server 1's entry may be 8, with two 16 is refused,
+// whatever else the save names).
+func TestWorkspaceHandler_UpdateIntegration_TheLimitOfFourIsJudgedOnTheMergedList(t *testing.T) {
+	s := newCheckerSwitchServer(t, oneChecker(t))
+	got := saved(t, s, s.do("/api/workspaces.updateIntegration", settingsBody(`{"servers":[{"id":1,"checks_per_minute":8}]}`)))
+	assert.Equal(t, 8, got.MailLanePerMinute, "one server: server 1's entry may be 8, as its field was")
+	for name, body := range map[string]string{
+		"server 1's entry": `{"servers":[{"id":1,"checks_per_minute":16}]}`,
+		"today's field":    `{"endpoint_url":"https://one.test","access_client_id":"id.one","mail_lane_per_minute":16}`,
+	} {
+		s = newCheckerSwitchServer(t, storedChecker(t))
+		rec := s.do("/api/workspaces.updateIntegration", settingsBody(body))
+		assert.Equal(t, http.StatusBadRequest, rec.Code, name)
+		assert.Contains(t, rec.Body.String(), domain.EmailValidationPerServerLimitMessage, name)
+		assert.Zero(t, *s.writes, name)
+	}
+}
+
+// --- c11 end ---

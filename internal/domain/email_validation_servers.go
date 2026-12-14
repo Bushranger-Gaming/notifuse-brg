@@ -595,8 +595,15 @@ func (s *EmailValidationSettings) validateRequestedServers() error {
 		if e.names("probe_ip") && strings.TrimSpace(e.ProbeIP) != "" && net.ParseIP(strings.TrimSpace(e.ProbeIP)).To4() == nil {
 			return fmt.Errorf("server %d: probe IP must be an IPv4 address", e.ID)
 		}
-		if e.ChecksPerMinute != 0 && (e.ChecksPerMinute < EmailValidationMinMailLanePerMinute || e.ChecksPerMinute > EmailValidationMaxServerChecksPerMinute) {
-			return fmt.Errorf("server %d: checks_per_minute must be between %d and %d", e.ID, EmailValidationMinMailLanePerMinute, EmailValidationMaxServerChecksPerMinute)
+		// Server 1's number is the settings' own (1 to 16 with one server, as before the list); the others' is 1 to 4 whatever else the save says.
+		// What the list holds once it is merged is judged whole afterwards (validateNumbersPerServer): a server 1 above 4 with more than one server
+		// is refused there, whether the save sends it in `servers` or in the field of today, and whatever else the save names.
+		limit := EmailValidationMaxServerChecksPerMinute
+		if e.ID == EmailValidationFirstServerID {
+			limit = EmailValidationMaxMailLanePerMinute
+		}
+		if e.ChecksPerMinute != 0 && (e.ChecksPerMinute < EmailValidationMinMailLanePerMinute || e.ChecksPerMinute > limit) {
+			return fmt.Errorf("server %d: checks_per_minute must be between %d and %d", e.ID, EmailValidationMinMailLanePerMinute, limit)
 		}
 	}
 	for _, id := range s.RemoveServers {
