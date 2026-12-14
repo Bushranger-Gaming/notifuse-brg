@@ -84,6 +84,17 @@ func (w *EmailQueueWorker) SeedDayForTests(workspaceID, name string, sentAt []ti
 	w.destThrottle.SeedDomainClasses(workspaceID, name, shareClasses, byClass)
 }
 
+// ShadowLongestPass answers the longest time one pass of a lane took since it was last asked (the first call sets the measure up, and must come before the
+// rounds it is to measure), and measures from now on.
+func (w *EmailQueueWorker) ShadowLongestPass() time.Duration {
+	hooks := w.shadowHooksCopy()
+	if hooks.passLongest == nil {
+		hooks.passLongest = &atomic.Int64{}
+		w.shadow.hooks.Store(hooks)
+	}
+	return time.Duration(hooks.passLongest.Swap(0))
+}
+
 // ShadowMaxDayForTests sets the largest day the comparison runs for (shadowMaxDay), and answers what puts it back.
 func ShadowMaxDayForTests(n int) func() {
 	old := shadowMaxDay

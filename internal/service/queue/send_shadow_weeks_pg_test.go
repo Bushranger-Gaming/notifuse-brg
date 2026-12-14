@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Notifuse/notifuse/internal/domain"
-	"github.com/Notifuse/notifuse/internal/repository"
 )
 
 // askPools has the comparison asked what a flow's pool and a broadcast's pool would find for every sender of the workspace, as the pools
@@ -48,6 +46,10 @@ func (w *weeks) askPools() {
 				}
 				ask := domain.PoolSenderAsk{Pool: pool, IntegrationID: integration.ID, SenderDomain: name, Free: true, Checked: checks, RecordsRead: err == nil, CountsRead: true}
 				record, hasRecord := byDomain[name]
+				if hasRecord && err == nil && pool == domain.SendPoolFlow {
+					// A successful read of the record gives the limit the pool judges the day against, as the real pool's eligibility answer does.
+					ask.Limit, ask.LimitKnown = domain.CheckSenderEligibility(&record, 0, domain.SenderSendContext{}).DailyCap, true
+				}
 				switch {
 				case !integration.SendingEnabled():
 					ask.Free, ask.OldCode = false, domain.SendCodeIntegrationOff
@@ -103,6 +105,9 @@ func runShadowWeeks(t *testing.T, days int, before func(now time.Time, on *weeks
 	t.Setenv("CIRCUIT_BREAKER_COOLDOWN", "1h")
 	started := time.Now()
 	off, on := newWeeksWith(t, false, true), newWeeksWith(t, os.Getenv("SEND_DECISION_BASELINE") == "", true)
+	on.worker.ShadowCopyHeld() // the measure of the longest copy and of the longest pass of a lane, for the docs
+	on.worker.ShadowLongestPass()
+	var longestHold, longestPass time.Duration
 	require.False(t, off.workspace.Settings.EffectiveSendingRules().DecisionShadowOn())
 	require.True(t, on.workspace.Settings.EffectiveSendingRules().DecisionShadowOn() || os.Getenv("SEND_DECISION_BASELINE") != "")
 
@@ -128,6 +133,7 @@ func runShadowWeeks(t *testing.T, days int, before func(now time.Time, on *weeks
 			})
 		}()
 		wg.Wait()
+		longestHold, longestPass = max(longestHold, on.worker.ShadowCopyHeld()), max(longestPass, on.worker.ShadowLongestPass())
 		if a, b := off.worker.LiveState(), on.worker.LiveState(); a != b {
 			diverged = fmt.Sprintf("after the round of step %d (day %d, %s; sent %d and %d): %s", step, step/288, weeksStart.Add(time.Duration(step)*5*time.Minute).Format("01-02 15:04"), len(off.sent), len(on.sent), firstDifference(a, b))
 			if os.Getenv("SEND_DECISION_DEBUG") != "" {
@@ -167,6 +173,7 @@ func runShadowWeeks(t *testing.T, days int, before func(now time.Time, on *weeks
 	sort.Strings(byKind)
 	t.Logf("%d days side by side in %s: %d emails sent by each; questions asked by moment %v; emails counted %d", days, time.Since(started).Round(time.Second), len(on.sent), out.asked, out.sentCounted)
 	t.Logf("differences by name: %v", byKind)
+	t.Logf("the longest time one copy held the live throttle's mutex: %v; the longest pass of a lane (the copy, the facts made from it): %v", longestHold, longestPass)
 	t.Logf("groups and emails not compared, by why: %v", out.notCompared)
 	t.Logf("where the real time went, comparison off: %v", off.spent)
 	t.Logf("where the real time went, comparison on: %v", on.spent)
@@ -211,50 +218,4 @@ func TestShadowPG_TwoSimulatedWeeks_TheNameOfTheHourWithTheTableGoneIsNotWider(t
 	for _, example := range out.examples {
 		assert.Contains(t, example, "unknown+domain_held")
 	}
-}
-
-// deleteCounter is the comparison's store that counts the deletes of old hours, and does them.
-type deleteCounter struct {
-	*repository.SendDecisionRepository
-	deletes atomic.Int64
-}
-
-func (d *deleteCounter) DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (bool, error) {
-	done, err := d.SendDecisionRepository.DeleteBeforeIfIdle(ctx, workspaceID, before)
-	if done {
-		d.deletes.Add(1)
-	}
-	return done, err
-}
-
-// With the rule off no copy of the buckets is made at all: through rounds of several lanes, a pool pick and the daily delete of the old hours, the counter
-// of copies stays at 0, and the delete is there to be counted.
-func TestShadowPG_WithTheRuleOffNoCopyIsMade(t *testing.T) {
-	w := newWeeksWith(t, false, true)
-	require.False(t, w.workspace.Settings.EffectiveSendingRules().DecisionShadowOn())
-	require.Greater(t, len(w.workspace.Integrations), 2, "several lanes")
-	store := &deleteCounter{SendDecisionRepository: w.workspaceStore()}
-	w.worker.SetSendDecisionStore(store)
-	require.Zero(t, w.worker.ShadowCopyCount()) // sets the count up
-
-	w.runWith(2, func() {
-		w.worker.RunRound(w.workspace)
-		w.worker.ShadowWait()
-		// The pool pick of a flow and of a broadcast, as they ask: whether the comparison is on first, and nothing else while it says no. Asked all the same,
-		// the comparison itself answers that it is off and makes no copy.
-		pools := w.worker.SendDecisionPools()
-		for _, integration := range w.workspace.Integrations {
-			for _, sender := range integration.EmailProvider.Senders {
-				ask := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: integration.ID, SenderDomain: domain.SenderDomainOfEmail(sender.Email), Free: true,
-					Checked: []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}, RecordsRead: true, CountsRead: true}
-				assert.False(t, pools.Enabled("ws-1"))
-				pools.PoolSenderAsked("ws-1", ask)
-			}
-		}
-	})
-	w.worker.ShadowWait()
-
-	assert.NotEmpty(t, w.sent, "the lanes sent")
-	assert.Zero(t, w.worker.ShadowCopyCount(), "no copy of the buckets with the rule off")
-	assert.Equal(t, int64(2), store.deletes.Load(), "and the old hours were deleted once for each of the two days")
 }

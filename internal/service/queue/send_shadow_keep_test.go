@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -386,4 +387,54 @@ func TestShadowWrite_AFailedWriteIsNotCountedTwiceByTheAlerts(t *testing.T) {
 	assert.Equal(t, int64(4), asked, "once")
 	assert.Equal(t, int64(4), sent)
 	assert.Equal(t, int64(4), store.askedAt(domain.SendMomentLeaves))
+}
+
+// The stop of the worker joins what is running before it writes: the step that was in the middle of a write when the stop came puts its counts back when
+// the write is cancelled, and the last write, which the worker makes itself after the step has ended, writes them. Driven through the real Start and Stop
+// of the worker, with its real rounds and no wait of the test's own before the last write: a join that is missing loses the counts, because the last write
+// would find memory empty (the step took the counts) and the step would put them back after it.
+func TestShadow_TheStopWritesWhatTheRunningStepPutBack(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	repo := mocks.NewMockWorkspaceRepository(ctrl)
+	workspace := workspaceWith("ws-1", domain.DecisionShadowOn)
+	repo.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{workspace}, nil).AnyTimes()
+	queueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+	queueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	queueRepo.EXPECT().DeleteTerminallyFailedOlderThan(gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
+	cfg := DefaultWorkerConfig()
+	cfg.PollInterval = 5 * time.Millisecond
+	worker := NewEmailQueueWorker(queueRepo, repo, nil, nil, cfg, quietLogger(ctrl))
+	store := newMemoryStore()
+	worker.SetSendDecisionStore(store)
+
+	now := time.Now()
+	space := worker.shadow.newSpace(now)
+	worker.shadow.mu.Lock()
+	worker.shadow.spaces["ws-1"] = space
+	worker.shadow.mu.Unlock()
+	for i := 0; i < 5; i++ {
+		space.askedOnce(hourOf(now), domain.SendMomentLeaves)
+	}
+	space.record(hourOf(now), domain.SendMomentLeaves, "sent", "domain_held", domain.SendDiffUnexplained, "e-1", nil, now)
+
+	entered := make(chan struct{})
+	var once sync.Once
+	store.mu.Lock()
+	store.blockFlushOnce = true // the step's write waits for the database, and the stop cancels it
+	store.duringFlush = func() { once.Do(func() { close(entered) }) }
+	store.mu.Unlock()
+
+	require.NoError(t, worker.Start(context.Background()))
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the step never reached its write")
+	}
+	within(t, 10*time.Second, worker.Stop)
+
+	assert.Equal(t, int64(5), store.askedAt(domain.SendMomentLeaves), "the counts the step took out of memory are written by the stop")
+	assert.Equal(t, []string{"1 sent -> domain_held x1"}, store.named(domain.SendDiffUnexplained))
+	assert.Equal(t, 1, store.flushes, "in one write")
+	assert.Empty(t, worker.ShadowCounts("ws-1")["asked:1"], "and nothing is left in memory")
 }

@@ -63,9 +63,22 @@ type shadowHooks struct {
 	// copyHeld, when set, keeps the longest time one copy of the throttle's buckets held its mutex, and copies how many were made.
 	copyHeld *atomic.Int64
 	copies   *atomic.Int64
+	// passLongest, when set, keeps the longest time one pass of a lane took (the copy of the buckets, the facts made from it and the rules the throttle
+	// refuses by), which is the time a lane's first reservation is later by with the comparison on.
+	passLongest *atomic.Int64
 }
 
 func noTimer() {}
+
+// raiseTo makes the counter at least n.
+func raiseTo(counter *atomic.Int64, n int64) {
+	for {
+		seen := counter.Load()
+		if n <= seen || counter.CompareAndSwap(seen, n) {
+			return
+		}
+	}
+}
 
 // timed is deferred at the top of what the round calls; it measures only for the test of the cost.
 func (s *sendShadow) timed() func() {

@@ -376,6 +376,10 @@ func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
 	}
 	defer l.r.s.timed()()
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentLeaves, "pass")
+	if hooks := l.r.s.hooks.Load(); hooks != nil && hooks.passLongest != nil {
+		began := time.Now()
+		defer func() { raiseTo(hooks.passLongest, int64(time.Since(began))) }()
+	}
 	provider := &l.integration.EmailProvider
 	var asked []askedLane
 	seen := map[askedLane]struct{}{}
