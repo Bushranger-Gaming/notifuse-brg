@@ -280,25 +280,31 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 }
 
 // RestTried is the end of the one question asked after a rest (R14): a good one ends the rest and the counts of it, a bad one rests the server again
-// EmailValidationStallRest from the time and counts one more bad try in a row. A row that does not rest (a late answer) is left as it is.
-func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID string, good bool, at time.Time) (int, error) {
+// EmailValidationStallRest from the time and counts one more bad try in a row. It is compare and set (F2): the write happens only when the rest of the
+// row is still the one the pass read (resting_until = readUntil), so a second process that read the same expired rest, or a result that comes late
+// after the rest was ended or moved, changes nothing and is no bad try (applied false).
+func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID string, readUntil time.Time, good bool, at time.Time) (int, bool, error) {
 	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if good {
-		_, err := db.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0 WHERE id = `+sid+` AND resting_until IS NOT NULL`)
-		return 0, err
+		res, err := db.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0 WHERE id = `+sid+` AND resting_until = $1`, readUntil.UTC())
+		if err != nil {
+			return 0, false, err
+		}
+		n, err := res.RowsAffected()
+		return 0, n > 0, err
 	}
 	var bad int
 	err = db.QueryRowContext(ctx, `
-		UPDATE email_validation_state SET resting_until = $1, rest_bad_tries = rest_bad_tries + 1 WHERE id = `+sid+` AND resting_until IS NOT NULL
-		RETURNING rest_bad_tries`, at.Add(domain.EmailValidationStallRest).UTC()).Scan(&bad)
+		UPDATE email_validation_state SET resting_until = $2, rest_bad_tries = rest_bad_tries + 1 WHERE id = `+sid+` AND resting_until = $1
+		RETURNING rest_bad_tries`, readUntil.UTC(), at.Add(domain.EmailValidationStallRest).UTC()).Scan(&bad)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return 0, false, nil
 	}
-	return bad, err
+	return bad, err == nil, err
 }
 
 // ForgetAddress is "another address is another sender" (13 Dec 2026): when the address the bound server asks through is not the one its row last asked

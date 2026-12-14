@@ -1906,8 +1906,9 @@ type EmailValidationRepository interface {
 	// the stalls are forgotten, the bad tries start at zero). A stall while it rests changes nothing.
 	NoteStall(ctx context.Context, workspaceID string, at time.Time) (rested bool, until time.Time, err error)
 	// RestTried is the end of the one question asked after a rest: good (safe within 12 seconds) ends the rest and every count of it; not good
-	// rests it again EmailValidationStallRest from the time. It answers the bad tries in a row.
-	RestTried(ctx context.Context, workspaceID string, good bool, at time.Time) (badTries int, err error)
+	// rests it again EmailValidationStallRest from the time. It answers the bad tries in a row. It is compare and set (F2): it writes only when the rest
+	// of the row is still the one the pass read (readUntil); a second process, or a late result, changes nothing and is no bad try (applied false).
+	RestTried(ctx context.Context, workspaceID string, readUntil time.Time, good bool, at time.Time) (badTries int, applied bool, err error)
 	// NoteMailProofCatchAll counts one more answer of the mailbox that proves the lane that proved nothing and refused nothing ("risky, catch-all", or
 	// a plain "safe" at a name that proves nothing) and says how many there are in a row now: the count starts at one when the last was older than
 	// EmailValidationMailProofCatchAllStale. SetMailConfirmAsked (any other answer, or the third of these) starts it over. Round 3, C13.

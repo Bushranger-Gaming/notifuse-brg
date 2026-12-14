@@ -213,6 +213,10 @@ func (s *EmailValidationService) authorize(ctx context.Context, workspaceID stri
 // TestConnection checks the fixed test address through the endpoint and token it is given. It
 // needs the owner of the workspace, as the integration itself does: it may use the stored secret.
 // It takes a probe slot like every other probe, so it too keeps the pace of the one gate.
+//
+// R14, F2: the owner's own click is allowed while a server rests (it asks the checker through the typed or stored address whatever the worker
+// does), and it changes nothing of the rest: the stalls, the end of the rest, the bad tries and the one question after the rest are the worker's,
+// written only by NoteStall and RestTried. A stall that a test shows is not noted, and a good answer of a test does not end a rest.
 func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.TestEmailValidationRequest) (*domain.TestEmailValidationResult, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err

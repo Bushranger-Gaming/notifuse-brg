@@ -62,22 +62,25 @@ func TestEmailValidationRepo_TheTryAfterTheRestEndsItOrRestsAgain(t *testing.T) 
 	server := repo.ForServer(1)
 	_, _, err := server.NoteStall(ctx, evWorkspace, t0)
 	require.NoError(t, err)
-	_, _, err = server.NoteStall(ctx, evWorkspace, t0.Add(time.Minute))
+	_, readUntil, err := server.NoteStall(ctx, evWorkspace, t0.Add(time.Minute))
 	require.NoError(t, err)
 
 	for want := 1; want <= 3; want++ {
 		at := t0.Add(time.Duration(want) * 10 * time.Minute)
-		bad, err := server.RestTried(ctx, evWorkspace, false, at)
+		bad, applied, err := server.RestTried(ctx, evWorkspace, readUntil, false, at)
 		require.NoError(t, err)
+		assert.True(t, applied)
 		assert.Equal(t, want, bad, "bad tries in a row")
 		g, err := server.GateState(ctx, evWorkspace, day)
 		require.NoError(t, err)
 		require.NotNil(t, g.RestingUntil)
 		assert.True(t, g.RestingUntil.Equal(at.Add(domain.EmailValidationStallRest)), "5 minutes more, from the try")
 		assert.Equal(t, want, g.RestBadTries)
+		readUntil = *g.RestingUntil
 	}
-	bad, err := server.RestTried(ctx, evWorkspace, true, t0.Add(time.Hour))
+	bad, applied, err := server.RestTried(ctx, evWorkspace, readUntil, true, t0.Add(time.Hour))
 	require.NoError(t, err)
+	assert.True(t, applied)
 	assert.Zero(t, bad)
 	g, err := server.GateState(ctx, evWorkspace, day)
 	require.NoError(t, err)
@@ -89,11 +92,52 @@ func TestEmailValidationRepo_TheTryAfterTheRestEndsItOrRestsAgain(t *testing.T) 
 	require.NoError(t, err)
 	assert.False(t, began)
 
-	// A try of a row that does not rest (a late answer) leaves it as it is.
-	bad, err = server.RestTried(ctx, evWorkspace, false, t0.Add(2*time.Hour))
+	// A try of a row that does not rest (a late answer) is left as it is, and is no bad try.
+	bad, applied, err = server.RestTried(ctx, evWorkspace, readUntil, false, t0.Add(2*time.Hour))
 	require.NoError(t, err)
+	assert.False(t, applied)
 	assert.Zero(t, bad)
 	g, err = server.GateState(ctx, evWorkspace, day)
 	require.NoError(t, err)
 	assert.Nil(t, g.RestingUntil)
+	assert.Zero(t, g.RestBadTries)
+}
+
+// F2: two workers read the same expired rest and each asks its recovery question. One of the two results is written; the other's changes nothing and is
+// no bad try, whichever kind it is: a late "bad" never rests a server that the first one has put to work, a late "good" never ends a rest that the
+// first one has moved, and the second of two bad ones is not counted a second time.
+func TestEmailValidationRepo_TwoWorkersThatReadTheSameExpiredRestRecordOneRecovery(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	day := t0.Format("2006-01-02")
+	for name, c := range map[string]struct {
+		first, second bool // good?
+		restsAfter    bool
+		badAfter      int
+	}{
+		"bad, then bad":   {false, false, true, 1},
+		"bad, then good":  {false, true, true, 1},
+		"good, then bad":  {true, false, false, 0},
+		"good, then good": {true, true, false, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := newEmailValidationPG(t)
+			server := repo.ForServer(1)
+			_, _, err := server.NoteStall(ctx, evWorkspace, t0)
+			require.NoError(t, err)
+			_, read, err := server.NoteStall(ctx, evWorkspace, t0.Add(time.Minute))
+			require.NoError(t, err)
+			_, firstApplied, err := server.RestTried(ctx, evWorkspace, read, c.first, t0.Add(10*time.Minute))
+			require.NoError(t, err)
+			require.True(t, firstApplied, "the first result is written")
+			bad, secondApplied, err := server.RestTried(ctx, evWorkspace, read, c.second, t0.Add(10*time.Minute+time.Second))
+			require.NoError(t, err)
+			assert.False(t, secondApplied, "the second read the same rest: its result changes nothing")
+			assert.Zero(t, bad, "and is no bad try")
+			g, err := server.GateState(ctx, evWorkspace, day)
+			require.NoError(t, err)
+			assert.Equal(t, c.restsAfter, g.RestingUntil != nil)
+			assert.Equal(t, c.badAfter, g.RestBadTries, "one recovery is recorded")
+		})
+	}
 }

@@ -75,24 +75,31 @@ func (w *EmailValidationWorker) resting(ctx context.Context, workspaceID string,
 		w.restBegun.Store(true)
 		return true
 	}
+	readUntil := *gate.RestingUntil
 	good, asked, err := w.restTry(ctx, workspaceID, vc)
 	switch {
 	case !asked:
 		w.restBegun.Store(true)
 		return true // no slot just now, or the gate was busy: the next pass
 	case good:
-		if _, err := w.repo.RestTried(ctx, workspaceID, true, w.now()); err != nil {
+		_, applied, err := w.repo.RestTried(ctx, workspaceID, readUntil, true, w.now())
+		if err != nil {
 			logged.WithField("error", err.Error()).Warn("Email validation could not end the rest of its server")
+			w.restBegun.Store(true)
+			return true
+		}
+		if !applied {
+			// Another process ended or moved this rest while the question was asked: its result stands, this one changes nothing.
 			w.restBegun.Store(true)
 			return true
 		}
 		logged.Info("Email validation: port 25 of the checker answered the control inbox in time after its rest: it goes on")
 		return false
 	}
-	bad, recordErr := w.repo.RestTried(ctx, workspaceID, false, w.now())
+	bad, applied, recordErr := w.repo.RestTried(ctx, workspaceID, readUntil, false, w.now())
 	if recordErr != nil {
 		logged.WithField("error", recordErr.Error()).Warn("Email validation could not rest its server again")
-	} else if bad == domain.EmailValidationRestBadTriesLogged {
+	} else if applied && bad == domain.EmailValidationRestBadTriesLogged {
 		logged.WithField("bad_tries", bad).Warn("Email validation: port 25 of the checker is still not good after its rest; it rests 5 minutes at a time and is tried again, without end")
 	}
 	w.restBegun.Store(true)
