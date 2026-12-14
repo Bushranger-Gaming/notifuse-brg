@@ -255,3 +255,31 @@ func TestServers_NoSecretOfAnyEntryIsInAnAPIAnswer(t *testing.T) {
 		assert.Empty(t, e.EncryptedAccessClientSecret)
 	}
 }
+
+// F10: a secret that is sent as an empty string, while one is stored, is left out: the stored one stays. For server 1's field at the top, for server 1's entry
+// and for the entry of another server alike, with the secret of every other server untouched.
+func TestServers_AnEmptySecretIsLeftOutAndTheStoredOneStays(t *testing.T) {
+	for name, body := range map[string]string{
+		"server 1, the field at the top":        `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":""}`,
+		"server 1, its entry":                   `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":1,"access_client_secret":""}]}`,
+		"server 1, its entry only":              `{"servers":[{"id":1,"access_client_secret":""}]}`,
+		"server 2, its entry":                   `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":2,"access_client_secret":""}]}`,
+		"server 2, its entry only":              `{"servers":[{"id":2,"access_client_secret":""}]}`,
+		"server 2, entry with the id":           `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":2,"access_client_id":"id.two","access_client_secret":""}]}`,
+		"every secret at once":                  `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":"","servers":[{"id":1,"access_client_secret":""},{"id":2,"access_client_secret":""},{"id":3,"access_client_secret":""}]}`,
+		"server 3, with the same address":       `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":3,"endpoint_url":"https://three.test","access_client_secret":""}]}`,
+		"server 2, every field but the secret":  `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":2,"name":"Two","endpoint_url":"https://two.test","access_client_id":"id.two","access_client_secret":"","probe_ip":"203.0.113.2","enabled":true,"checks_per_minute":2}]}`,
+		"a null is left out as well":            `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":null,"servers":[{"id":2,"access_client_secret":null}]}`,
+		"server 1, its entry with every field":  `{"servers":[{"id":1,"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":"","probe_ip":"203.0.113.1"}]}`,
+		"server 1, at the top and in its entry": `{"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":"","servers":[{"id":1,"endpoint_url":"https://one.test","access_client_id":"id.one","access_client_secret":""}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := saveBody(t, storedServers(t), body, 0)
+			require.NoError(t, err)
+			require.NoError(t, got.DecryptSecretKeys(serversPassphrase))
+			assert.Equal(t, "token-one", got.AccessClientSecret)
+			assert.Equal(t, "token-two", serverOf(t, got, 2).AccessClientSecret)
+			assert.Equal(t, "token-three", serverOf(t, got, 3).AccessClientSecret)
+		})
+	}
+}
