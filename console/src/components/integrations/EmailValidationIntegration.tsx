@@ -28,12 +28,15 @@ import {
 } from './providerChoices'
 import {
   firstWrongPace,
+  groupPaceInRange,
   paceRefusalOf,
   paceRows,
   pacesToSave,
+  readGroupPace,
   type PaceRefusal
 } from './providerPace'
 import {
+  checksInRange as mailChecksInRange,
   laneInRange,
   laneShown,
   laneToSave,
@@ -51,6 +54,23 @@ import {
   type NumberField
 } from './mailServer'
 import { useWaitingPeople, waitingAt } from './useWaitingPeople'
+import { ServersCard, type NoticeLine } from './ServersCard'
+import { RemoveServerQuestion } from './RemoveServerQuestion'
+import {
+  firstServerError,
+  hostOf,
+  laneChecksOf,
+  listRows,
+  newServerRow,
+  readServerRows,
+  rowsToSave,
+  serverRefusalOf,
+  serversNotice,
+  type ServerRow,
+  type ServerRowError,
+  type ServerRowField
+} from './servers'
+import { useProviderName } from '../import_validation/job/labels'
 
 interface EmailValidationIntegrationProps {
   integration?: Integration
@@ -128,6 +148,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   formRef
 }) => {
   const { t } = useLingui()
+  const nameOf = useProviderName()
   const [form] = Form.useForm<FormValues>()
   // The checks a minute in all, as typed: the line under Advanced says it while somebody types.
   const mailLaneTyped = Form.useWatch('mail_lane_per_minute', form)
@@ -150,6 +171,17 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   const [paceRefusal, setPaceRefusal] = useState<PaceRefusal | null>(null)
   // A number outside 1 to 60 stopped Save: its field is put in focus, again on every later press.
   const [paceStop, setPaceStop] = useState<{ n: number; group: string } | null>(null)
+  // The checker servers, when the server answers them: the rows as the form holds them, which row's
+  // edit is open, what a stopped save refused (per row and above the list), and the removal asked about.
+  const storedServers = integration?.email_validation_settings?.servers
+  const serversAnswered = Array.isArray(storedServers)
+  const [serverRows, setServerRows] = useState<ServerRow[]>(() => readServerRows(storedServers))
+  const [editingServer, setEditingServer] = useState<string | null>(null)
+  const [removeKey, setRemoveKey] = useState<string | null>(null)
+  const [serverStop, setServerStop] = useState<{ n: number; key: string; field: ServerRowField } | null>(null)
+  const [serverStopError, setServerStopError] = useState<{ key: string; error: ServerRowError } | null>(null)
+  const [serverRefusal, setServerRefusal] = useState<{ key: string; field: ServerRowField; sentence: string } | null>(null)
+  const [serverListMessage, setServerListMessage] = useState<{ kind: 'refusal' | 'blocked'; sentence: string } | null>(null)
   const { waiting, read } = useWaitingPeople(workspace.id, Boolean(integration))
   // The rows of the groups' own paces: every group the validator's status or the stored settings
   // names, joined with anything already typed. Read here so Save judges the same rows the form shows.
@@ -206,6 +238,13 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     setMailServer(readMailServer(settings?.microsoft_mail_server))
     setPaces({})
     setPaceRefusal(null)
+    setServerRows(readServerRows(settings?.servers))
+    setEditingServer(null)
+    setRemoveKey(null)
+    setServerStop(null)
+    setServerStopError(null)
+    setServerRefusal(null)
+    setServerListMessage(null)
   }, [integration, form])
 
   const storedClientId = integration?.email_validation_settings?.access_client_id?.trim() ?? ''
@@ -223,11 +262,122 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     hasStoredSecret && filled(endpoint) !== undefined && !filled(secret) &&
     endpointAddressChanged(storedEndpoint, endpoint)
 
+  // ---- The checker servers (an older server answers none: then this part is not shown at all) ----
+
+  const serverList = listRows(serverRows)
+  const serverListCount = serverList.length
+  // The numbers of the providers count for each server while the list holds more than one.
+  const perServer = serversAnswered ? serverListCount > 1 : undefined
+
+  // Whether a row's server has a secret stored: the credential hints name it (server 1 under
+  // today's key, the others under their own), and an access id is only ever stored with its secret.
+  const secretOf = (row: ServerRow): { stored: boolean; hint?: string } => {
+    if (row.stored === undefined) return { stored: false }
+    const hint =
+      row.stored.id === 1
+        ? integration?.credential_hints?.[SECRET_HINT_KEY]
+        : integration?.credential_hints?.[`email_validation.servers.${row.stored.id}.access_client_secret`]
+    return { stored: Boolean(hint) || row.stored.accessClientId !== '', hint }
+  }
+
+  // Typing in a row clears what it was refused or stopped for; anything in the card clears the
+  // sentence above the list.
+  const clearServerMarks = (key: string) => {
+    if (serverStopError?.key === key) setServerStopError(null)
+    if (serverRefusal?.key === key) setServerRefusal(null)
+    setServerListMessage(null)
+  }
+
+  const toggleServer = (key: string, on: boolean) => {
+    const row = serverRows.find((candidate) => candidate.key === key)
+    if (row === undefined) return
+    // The last server that is on stays on: to stop all checks the integration's own switch is the way.
+    if (!on && serverRows.filter((candidate) => !candidate.removed && candidate.on).length === 1) {
+      setServerListMessage({
+        kind: 'blocked',
+        sentence: t`At least one server must stay on. To stop all checks, switch Enabled off instead.`
+      })
+      return
+    }
+    clearServerMarks(key)
+    setServerRows((current) => current.map((candidate) => (candidate.key === key ? { ...candidate, on } : candidate)))
+  }
+
+  const patchServer = (
+    key: string,
+    patch: Partial<Pick<ServerRow, 'name' | 'endpointUrl' | 'accessClientId' | 'accessSecret' | 'probeIp'>>
+  ) => {
+    clearServerMarks(key)
+    setServerRows((current) =>
+      current.map((candidate) => (candidate.key === key ? { ...candidate, ...patch } : candidate))
+    )
+  }
+
+  const changeServerChecks = (key: string, value: number | null) => {
+    clearServerMarks(key)
+    setServerRows((current) =>
+      current.map((candidate) => (candidate.key === key ? { ...candidate, checks: value } : candidate))
+    )
+  }
+
+  // An emptied field goes back to the number in force when it is left: the untouched state, which sends nothing.
+  const settleServerChecks = (key: string) => {
+    setServerRows((current) =>
+      current.map((candidate) => (candidate.key === key && candidate.checks === null ? { ...candidate, checks: undefined } : candidate))
+    )
+  }
+
+  const addServer = () => {
+    setServerListMessage(null)
+    const n = serverRows.filter((row) => row.stored === undefined).length + 1
+    const row = newServerRow(n)
+    setServerRows((current) => [...current, row])
+    setEditingServer(row.key)
+  }
+
+  const askRemoveServer = (key: string) => {
+    const row = serverRows.find((candidate) => candidate.key === key)
+    if (row === undefined) return
+    // Taking out the last server that is on would stop every check: stopped at once, like the switch.
+    if (row.on && serverRows.filter((candidate) => !candidate.removed && candidate.on).length === 1) {
+      setServerListMessage({
+        kind: 'blocked',
+        sentence: t`At least one server must stay on. To stop all checks, switch Enabled off instead.`
+      })
+      return
+    }
+    setRemoveKey(key)
+  }
+
+  const removingServer = serverRows.find((row) => row.key === removeKey) ?? null
+
+  // The notice of the numbers of the providers: their checks a minute and Microsoft's checks by
+  // the mail server count for each server now, one line each with the sum over the servers in the list.
+  const notice: { kind: 'each'; lines: NoticeLine[] } | { kind: 'together' } | null = serversAnswered
+    ? (() => {
+        const kind = serversNotice(serverRows, storedServers!.length)
+        if (kind === null) return null
+        if (kind.kind === 'together') return { kind: 'together' }
+        const lines: NoticeLine[] = paceRowsList
+          .filter((row) => row.field)
+          .map((row) => {
+            const typed = paces[row.group]
+            const each = groupPaceInRange(typed) ? typed : readGroupPace(integration?.email_validation_settings?.groups?.[row.group])
+            return { label: nameOf(row.group), each, sum: each * serverListCount }
+          })
+        if (mailServersOn(mailServer) > 0) {
+          const base = readMailServer(storedMailServer)
+          const typed = mailServer.checksPerMinute ?? base.checksPerMinute
+          const each = mailChecksInRange(typed) ? typed : base.checksPerMinute
+          lines.push({ label: t`Microsoft's mail server`, each, sum: each * serverListCount })
+        }
+        return { kind: 'each' as const, lines }
+      })()
+    : null
+
   const save = async (values: FormValues, picked: Choices) => {
     try {
       const stored = integration?.email_validation_settings
-      const clientId = filled(values.access_client_id)
-      const secret = filled(values.access_client_secret)
       // With both mail server switches on the pace of the web page is not shown, so what was typed there is not sent.
       const choiceGroups = groupsToSave(stored?.groups, picked, mailServersOn(mailServer) === 2 ? null : paceMinutes)
       // Only the groups whose own pace was changed; joined with the choices over the same or other groups.
@@ -235,18 +385,33 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const groups = choiceGroups || paceGroups ? { ...paceGroups, ...choiceGroups } : undefined
       // The mail server part is shown only while Microsoft is on Check; with Pause or Off what was changed is not sent.
       const microsoftMailServer = picked.microsoft === 'check' ? mailServerToSave(stored?.microsoft_mail_server, mailServer) : undefined
-      // Only when it differs from the number in force: opening and saving a form sends nothing of it.
-      const mailLane = laneToSave(stored?.mail_lane_per_minute, values.mail_lane_per_minute)
       const enabled = values.enabled ?? true
       const enabledChanged = !integration || enabled !== (stored?.enabled !== false)
 
+      // The servers card holds server 1's fields, entry by entry: only the changed entries and
+      // their changed fields go out, and a save that names server 1's entry leaves the fields of
+      // today (endpoint_url, access_*, mail_lane_per_minute) out. A save that names no server at
+      // all still sends the stored endpoint: the server asks for one, and the value it holds is
+      // the one this form opened with, the way it always was.
+      const serverSave = serversAnswered ? rowsToSave(serverRows) : undefined
+      const namesFirstServer = serverSave?.servers?.some((entry) => entry.id === 1) ?? false
+      const clientId = filled(values.access_client_id)
+      const secret = filled(values.access_client_secret)
+      const mailLane = laneToSave(stored?.mail_lane_per_minute, values.mail_lane_per_minute)
+
       const settings: EmailValidationSettings = {
         ...(stored?.provider ? { provider: stored.provider } : {}),
-        endpoint_url: (values.endpoint_url ?? '').trim(),
-        ...(clientId ? { access_client_id: clientId } : {}),
-        // Only when typed. A blank secret on update is how the server is told to keep the stored
-        // one, and the console has nothing else to send in its place.
-        ...(secret ? { access_client_secret: secret } : {}),
+        ...(serversAnswered
+          ? namesFirstServer
+            ? {}
+            : { endpoint_url: storedServers![0]?.endpoint_url ?? stored?.endpoint_url ?? '' }
+          : {
+              endpoint_url: (values.endpoint_url ?? '').trim(),
+              ...(clientId ? { access_client_id: clientId } : {}),
+              // Only when typed. A blank secret on update is how the server is told to keep the stored
+              // one, and the console has nothing else to send in its place.
+              ...(secret ? { access_client_secret: secret } : {})
+            }),
         // On an update only when it differs from the stored switch (a missing one reads as on): the server keeps what a
         // save leaves out, so another owner's switch is not put back. A new integration always sends it.
         ...(enabledChanged ? { enabled } : {}),
@@ -257,7 +422,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         disposable_check: values.disposable_check ?? true,
         // Only the providers whose choice changed: the server keeps everything a save does not name.
         ...(groups ? { groups } : {}),
-        ...(mailLane !== undefined ? { mail_lane_per_minute: mailLane } : {}),
+        ...(serversAnswered ? {} : mailLane !== undefined ? { mail_lane_per_minute: mailLane } : {}),
+        ...(serverSave?.servers ? { servers: serverSave.servers } : {}),
+        ...(serverSave?.remove_servers ? { remove_servers: serverSave.remove_servers } : {}),
         // Only what changed in it (see mailServerToSave): the server keeps what a save leaves out.
         ...(microsoftMailServer ? { microsoft_mail_server: microsoftMailServer } : {})
       }
@@ -278,6 +445,25 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       if (refused && paceRowsList.some((row) => row.field && row.group === refused.group)) {
         setPaceRefusal(refused)
         return
+      }
+      // A refusal of the servers part stands where it belongs: in the row it is about when it can
+      // be told (its address, its IPv4, its checks a minute), else above the list. Never as a
+      // second message on top of that.
+      if (serversAnswered) {
+        const serverRefused = serverRefusalOf(error, serverRows)
+        if (serverRefused !== null) {
+          if (serverRefused.kind === 'row') {
+            setServerRefusal({
+              key: serverRefused.key,
+              field: serverRefused.field,
+              sentence: serverRefused.sentence
+            })
+            setEditingServer(serverRefused.key)
+          } else {
+            setServerListMessage({ kind: 'refusal', sentence: serverRefused.sentence })
+          }
+          return
+        }
       }
       console.error('Failed to save email validation integration:', error)
       message.error(
@@ -319,11 +505,30 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       setPaceStop((current) => ({ n: (current?.n ?? 0) + 1, group: wrongPace }))
       return
     }
+    // A row of the servers stops the save the same way: a name over 80 characters, an address that
+    // is no URL, a missing or wrong IPv4, a changed address without its secret, an access id
+    // without a secret, or a number outside the list's bounds. Said under the row's field, which
+    // is put in focus with its edit form open, and never corrected silently.
+    if (serversAnswered) {
+      const wrongServer = firstServerError(serverRows, (row) => secretOf(row).stored)
+      if (wrongServer !== null) {
+        setServerStop((current) => ({
+          n: (current?.n ?? 0) + 1,
+          key: wrongServer.row.key,
+          field: wrongServer.error.field
+        }))
+        setServerStopError({ key: wrongServer.row.key, error: wrongServer.error })
+        setEditingServer(wrongServer.row.key)
+        return
+      }
+    }
     // A second press while the first is still deciding or saving does nothing.
     if (busy.current) return
     busy.current = true
     // What the server refused last time is over: this save gets an answer of its own.
     setPaceRefusal(null)
+    setServerStopError(null)
+    setServerRefusal(null)
 
     const off = newlyOff(storedChoices, choices)
     if (off.length === 0) {
@@ -537,81 +742,135 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         <Input placeholder={t`Email validation`} />
       </Form.Item>
 
-      <Form.Item
-        label={t`Endpoint URL`}
-        name="endpoint_url"
-        rules={[
-          { required: true, whitespace: true, message: t`Please enter the endpoint URL` },
-          {
-            // Whitespace around it is allowed: it is trimmed on the way out, as the server does.
-            pattern: /^\s*https?:\/\/\S+\s*$/i,
-            message: t`The endpoint URL must start with http:// or https://`
-          }
-        ]}
-      >
-        <Input placeholder="https://validator-api.brgdesk.com" />
-      </Form.Item>
-
-      <Form.Item
-        label={t`Cloudflare Access client id`}
-        name="access_client_id"
-        rules={[
-          {
-            validator: (_rule, value?: string) => {
-              if (!filled(value) && filled(form.getFieldValue('access_client_secret'))) {
-                return Promise.reject(new Error(t`Enter the client id that goes with this secret`))
+      {serversAnswered ? (
+        <>
+          <ServersCard
+            isOwner={isOwner}
+            rows={serverRows}
+            editingKey={editingServer}
+            listMessage={serverListMessage}
+            notice={notice}
+            stop={serverStop}
+            rowRefusal={serverRefusal}
+            rowError={serverStopError}
+            testBase={{ workspaceId: workspace.id, ...(integration ? { integrationId: integration.id } : {}) }}
+            secretOf={secretOf}
+            onToggle={toggleServer}
+            onEdit={setEditingServer}
+            onClose={() => setEditingServer(null)}
+            onPatch={patchServer}
+            onChecks={changeServerChecks}
+            onSettleChecks={settleServerChecks}
+            onAdd={addServer}
+            onAskRemove={askRemoveServer}
+            onCancelNew={(key) => {
+              setServerRows((current) => current.filter((row) => row.key !== key))
+              setEditingServer(null)
+            }}
+            onUndoRemove={(key) => {
+              clearServerMarks(key)
+              setServerRows((current) =>
+                current.map((row) => (row.key === key ? { ...row, removed: false } : row))
+              )
+            }}
+          />
+          {removingServer !== null && isOwner ? (
+            <RemoveServerQuestion
+              name={
+                removingServer.name.trim() !== ''
+                  ? removingServer.name.trim()
+                  : hostOf(removingServer.endpointUrl)
               }
-              return Promise.resolve()
-            }
-          }
-        ]}
-      >
-        <Input autoComplete="off" />
-      </Form.Item>
-
-      <Form.Item
-        label={t`Cloudflare Access client secret`}
-        name="access_client_secret"
-        extra={
-          hasStoredSecret
-            ? t`Leave blank to keep the stored secret`
-            : t`Leave the client id and the secret blank if the endpoint is not behind Cloudflare Access`
-        }
-        rules={[
-          {
-            validator: (_rule, value?: string) => {
-              if (filled(value)) return Promise.resolve()
-              // A changed endpoint address never receives the stored token: the secret has to be
-              // typed again before anything is saved or sent.
-              if (secretRequiredByAddressChange(form.getFieldValue('endpoint_url'), value)) {
-                return Promise.reject(new Error(t`The address changed: enter the access secret again`))
+              onCancel={() => setRemoveKey(null)}
+              onRemove={() => {
+                setRemoveKey(null)
+                clearServerMarks(removingServer.key)
+                setServerRows((current) =>
+                  current.map((row) => (row.key === removingServer.key ? { ...row, removed: true } : row))
+                )
+              }}
+            />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Form.Item
+            label={t`Endpoint URL`}
+            name="endpoint_url"
+            rules={[
+              { required: true, whitespace: true, message: t`Please enter the endpoint URL` },
+              {
+                // Whitespace around it is allowed: it is trimmed on the way out, as the server does.
+                pattern: /^\s*https?:\/\/\S+\s*$/i,
+                message: t`The endpoint URL must start with http:// or https://`
               }
-              const id = filled(form.getFieldValue('access_client_id'))
-              if (!id) return Promise.resolve()
-              // Blank keeps the stored secret, which belongs to the stored client id only: a
-              // different id with no secret typed would go out with the old token's secret.
-              if (hasStoredSecret && id === storedClientId) return Promise.resolve()
-              return Promise.reject(new Error(t`Enter the secret that goes with this client id`))
-            }
-          }
-        ]}
-      >
-        <Input.Password
-          autoComplete="new-password"
-          // Which secret is in place is the owner's to know.
-          placeholder={isOwner && secretHint ? `••••••••${secretHint}` : undefined}
-        />
-      </Form.Item>
+            ]}
+          >
+            <Input placeholder="https://validator-api.brgdesk.com" />
+          </Form.Item>
 
-      {isOwner && (
-        <div className="mb-6">
-          <Button onClick={handleTestConnection} loading={testing}>
-            {testing
-              ? t`Testing the connection: a probe can take up to 90 seconds`
-              : t`Test connection`}
-          </Button>
-          <div aria-live="polite">{renderTestOutcome()}</div>
-        </div>
+          <Form.Item
+            label={t`Cloudflare Access client id`}
+            name="access_client_id"
+            rules={[
+              {
+                validator: (_rule, value?: string) => {
+                  if (!filled(value) && filled(form.getFieldValue('access_client_secret'))) {
+                    return Promise.reject(new Error(t`Enter the client id that goes with this secret`))
+                  }
+                  return Promise.resolve()
+                }
+              }
+            ]}
+          >
+            <Input autoComplete="off" />
+          </Form.Item>
+
+          <Form.Item
+            label={t`Cloudflare Access client secret`}
+            name="access_client_secret"
+            extra={
+              hasStoredSecret
+                ? t`Leave blank to keep the stored secret`
+                : t`Leave the client id and the secret blank if the endpoint is not behind Cloudflare Access`
+            }
+            rules={[
+              {
+                validator: (_rule, value?: string) => {
+                  if (filled(value)) return Promise.resolve()
+                  // A changed endpoint address never receives the stored token: the secret has to be
+                  // typed again before anything is saved or sent.
+                  if (secretRequiredByAddressChange(form.getFieldValue('endpoint_url'), value)) {
+                    return Promise.reject(new Error(t`The address changed: enter the access secret again`))
+                  }
+                  const id = filled(form.getFieldValue('access_client_id'))
+                  if (!id) return Promise.resolve()
+                  // Blank keeps the stored secret, which belongs to the stored client id only: a
+                  // different id with no secret typed would go out with the old token's secret.
+                  if (hasStoredSecret && id === storedClientId) return Promise.resolve()
+                  return Promise.reject(new Error(t`Enter the secret that goes with this client id`))
+                }
+              }
+            ]}
+          >
+            <Input.Password
+              autoComplete="new-password"
+              // Which secret is in place is the owner's to know.
+              placeholder={isOwner && secretHint ? `••••••••${secretHint}` : undefined}
+            />
+          </Form.Item>
+
+          {isOwner && (
+            <div className="mb-6">
+              <Button onClick={handleTestConnection} loading={testing}>
+                {testing
+                  ? t`Testing the connection: a probe can take up to 90 seconds`
+                  : t`Test connection`}
+              </Button>
+              <div aria-live="polite">{renderTestOutcome()}</div>
+            </div>
+          )}
+        </>
       )}
 
       <Form.Item label={t`Enabled`} name="enabled" valuePropName="checked">
@@ -638,7 +897,11 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
           onChange: (patch) => setMailServer((current) => ({ ...current, ...patch })),
           onSettle: settleMailServerNumber,
           fallbackChecks: readMailServer(storedMailServer).checksPerMinute,
-          laneChecks: laneShown(mailLaneTyped, readLane(integration?.email_validation_settings?.mail_lane_per_minute)),
+          laneChecks:
+            serversAnswered
+              ? laneChecksOf(serverRows)
+              : laneShown(mailLaneTyped, readLane(integration?.email_validation_settings?.mail_lane_per_minute)),
+          perServer,
           stored: storedMailServer,
           refusal: mailServerRefusal
         }}
@@ -653,29 +916,33 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         />
       ) : null}
 
-      <Form.Item
-        label={t`Checks a minute in all`}
-        name="mail_lane_per_minute"
-        extra={t`All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16`}
-        rules={[
-          { required: true, message: t`Please enter a number` },
-          {
-            // Typed and sent with Enter before the field was left, nothing has kept it inside the bounds yet.
-            validator: (_rule, value?: number | null) =>
-              value == null || laneInRange(value)
-                ? Promise.resolve()
-                : Promise.reject(new Error(t`Enter a whole number from 1 to 16`))
-          }
-        ]}
-      >
-        <InputNumber
-          min={MIN_MAIL_LANE_PER_MINUTE}
-          max={MAX_MAIL_LANE_PER_MINUTE}
-          precision={0}
-          style={{ width: 160 }}
-          onBlur={settleLane}
-        />
-      </Form.Item>
+      {/* The servers card holds each server's own checks a minute, server 1's among them, so the
+          field of today is not shown while it is answered. */}
+      {!serversAnswered ? (
+        <Form.Item
+          label={t`Checks a minute in all`}
+          name="mail_lane_per_minute"
+          extra={t`All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16`}
+          rules={[
+            { required: true, message: t`Please enter a number` },
+            {
+              // Typed and sent with Enter before the field was left, nothing has kept it inside the bounds yet.
+              validator: (_rule, value?: number | null) =>
+                value == null || laneInRange(value)
+                  ? Promise.resolve()
+                  : Promise.reject(new Error(t`Enter a whole number from 1 to 16`))
+            }
+          ]}
+        >
+          <InputNumber
+            min={MIN_MAIL_LANE_PER_MINUTE}
+            max={MAX_MAIL_LANE_PER_MINUTE}
+            precision={0}
+            style={{ width: 160 }}
+            onBlur={settleLane}
+          />
+        </Form.Item>
+      ) : null}
 
       <ProviderPace
         isOwner={isOwner}
@@ -684,7 +951,12 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         value={paces}
         onChange={changeGroupPace}
         onSettle={settleGroupPace}
-        laneChecks={laneShown(mailLaneTyped, readLane(integration?.email_validation_settings?.mail_lane_per_minute))}
+        laneChecks={
+          serversAnswered
+            ? laneChecksOf(serverRows)
+            : laneShown(mailLaneTyped, readLane(integration?.email_validation_settings?.mail_lane_per_minute))
+        }
+        perServer={perServer}
         refusal={paceRefusal}
         stop={paceStop}
       />

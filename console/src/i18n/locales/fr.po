@@ -216,6 +216,10 @@ msgstr "Libéré par le seuil de rebond, pas à la main"
 msgid "Starts again by itself at {local} ({utc} UTC)"
 msgstr "Reprend seul à {local} ({utc} UTC)"
 
+#: src/components/integrations/ServerRow.tsx:355
+msgid "Starts with https://"
+msgstr "Commence par https://"
+
 #: src/components/settings/SenderDomainStateControls.tsx:151
 msgid "The change was not saved"
 msgstr "La modification n'a pas été enregistrée"
@@ -963,6 +967,10 @@ msgstr "par jour"
 msgid "A sending day starts at {0} {1} time ({2} UTC) and ends at {3} the next day."
 msgstr "Une journée d'envoi commence à {0}, heure de {1} ({2} UTC), et se termine à {3} le lendemain."
 
+#: src/components/integrations/ServerRow.tsx:277
+msgid "A server without a name"
+msgstr "Un serveur sans nom"
+
 #: src/components/settings/WarmupPanel.tsx:323
 msgid "After a bad day: cut the next day's limit by"
 msgstr "Après un mauvais jour : réduire la limite du lendemain de"
@@ -1440,6 +1448,10 @@ msgstr "La liste n'a pas pu être créée : {reason}"
 msgid "The name a program uses to send this notification through the API"
 msgstr "Le nom qu'un programme utilise pour envoyer cette notification par l'API"
 
+#: src/components/integrations/ServerRow.tsx:129
+msgid "The name may be at most 80 characters"
+msgstr "Le nom peut contenir au maximum 80 caractères"
+
 #: src/components/analytics/LiveFlowsTable.tsx:191
 #: src/components/common/MessageStatTiles.tsx:95
 msgid "The sending service reported no bounces for these emails. Some services never do."
@@ -1627,6 +1639,10 @@ msgstr "C'est la nuit : les e-mails attendent jusqu'à {until}."
 msgid "Its emails go on at night, within the daily limit and the 5% stop of the sender."
 msgstr "Ses e-mails continuent la nuit, dans la limite du jour et l'arrêt à 5 % de l'expéditeur."
 
+#: src/components/integrations/RemoveServerQuestion.tsx:41
+msgid "Its results so far stay. Its access id and secret are deleted."
+msgstr "Ses résultats jusqu’ici sont conservés. Son ID et son secret d’accès sont supprimés."
+
 #: src/components/night_pause/NightPauseDrawer.tsx:87
 #: src/components/night_pause/NightPausePanel.tsx:36
 #: src/components/night_pause/NightPauseRuleCard.tsx:37
@@ -1732,6 +1748,10 @@ msgstr "Impossible de charger la pause de nuit."
 #: src/components/night_pause/NightPauseRuleCard.tsx:46
 msgid "The pause must end at another time than it starts."
 msgstr "La pause doit finir à une autre heure que son début."
+
+#: src/components/integrations/ServersCard.tsx:112
+msgid "The people of every mail provider are split evenly over the servers that are on."
+msgstr "Les personnes de chaque fournisseur de messagerie sont réparties également entre les serveurs activés."
 
 #. placeholder {0}: day.time
 #: src/components/night_pause/NightPauseRuleCard.tsx:61
@@ -1948,6 +1968,11 @@ msgstr "{0, plural, one {En attente de {name} : {left} personne, jusqu'à {at} e
 msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
 msgstr "{0, plural, one {En attente de {name} : {left} personne.} other {En attente de {name} : {left} personnes.}}"
 
+#. placeholder {0}: plural(on.length, { one: `# of ${list.length} servers is on: ${sum} checks a minute together.`, other: `# of ${list.length} servers are on: ${sum} checks a minute together.` })
+#: src/components/integrations/ServersCard.tsx:175
+msgid "{0}"
+msgstr "{0}"
+
 #: src/components/import_validation/job/WaitingProviders.tsx:41
 msgid "{each} a minute"
 msgstr "{each} par minute"
@@ -2020,6 +2045,10 @@ msgstr "Microsoft, vérifié d'une autre manière"
 #: src/components/import_validation/job/WaitingProviders.tsx:28
 msgid "Microsoft, through its web page"
 msgstr "Microsoft, via sa page web"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:372
+msgid "Microsoft's mail server"
+msgstr "Le serveur de messagerie de Microsoft"
 
 #. placeholder {0}: stopped.people
 #: src/components/import_validation/job/WaitingProviders.tsx:89
@@ -2456,6 +2485,13 @@ msgstr "{0}-{1} sur {total} automations"
 #: src/pages/BroadcastsPage.tsx:1894
 msgid "{0}-{1} of {total} broadcasts"
 msgstr "{0}-{1} sur {total} diffusions"
+
+#. placeholder {0}: line.label
+#. placeholder {1}: line.each
+#. placeholder {2}: line.sum
+#: src/components/integrations/ServersCard.tsx:157
+msgid "{0}: {1} a minute on each, {2} in all."
+msgstr "{0} : {1} par minute sur chacun, {2} au total."
 
 #: src/services/api/licenseErrors.ts:118
 msgid "{capability} requires a Notifuse {tier} licence."
@@ -3234,6 +3270,10 @@ msgstr "Ajouter un chemin"
 msgid "Add Sender"
 msgstr "Ajouter un expéditeur"
 
+#: src/components/integrations/ServersCard.tsx:170
+msgid "Add server"
+msgstr "Ajouter un serveur"
+
 #: src/components/email_builder/panels/TreePanel.tsx:142
 msgid "Add social element"
 msgstr "Ajouter un élément social"
@@ -3870,6 +3910,11 @@ msgstr "Au moins une opération est requise"
 #: src/components/settings/SystemSettingsDrawer.tsx:88
 msgid "At least one root email is required"
 msgstr "Au moins un email racine est requis"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:298
+#: src/components/integrations/EmailValidationIntegration.tsx:345
+msgid "At least one server must stay on. To stop all checks, switch Enabled off instead."
+msgstr "Au moins un serveur doit rester activé. Pour arrêter toutes les vérifications, désactivez plutôt « Activé »."
 
 #: src/components/segment/form_leaf.tsx:488
 #: src/components/segment/input.tsx:812
@@ -8162,6 +8207,10 @@ msgstr "Saisissez un nombre entier d'au moins 1"
 msgid "Enter an email address to receive a test email:"
 msgstr "Entrez une adresse email pour recevoir un email de test :"
 
+#: src/components/integrations/ServerRow.tsx:137
+msgid "Enter an IPv4 address, like 203.0.113.7"
+msgstr "Saisissez une adresse IPv4, par ex. 203.0.113.7"
+
 #: src/components/blog/AuthorsTable.tsx:146
 msgid "Enter author name"
 msgstr "Entrez le nom de l auteur"
@@ -8305,6 +8354,10 @@ msgstr "Entrez le nom de l événement personnalisé (ex. \"achat\", \"inscripti
 #: src/components/integrations/EmailValidationIntegration.tsx:322
 msgid "Enter the secret that goes with this client id"
 msgstr "Veuillez entrer le secret associé à cet ID client"
+
+#: src/components/integrations/ServerRow.tsx:135
+msgid "Enter the server's IPv4 address"
+msgstr "Saisissez l’adresse IPv4 du serveur"
 
 #: src/components/email_builder/ui/StringPopoverInput.tsx:26
 msgid "Enter value"
@@ -9480,6 +9533,11 @@ msgstr "Style de police"
 #: src/components/transactional/ApiCommandModal.tsx:1125
 msgid "for deduplication - notifications with the same external_id won't be sent twice."
 msgstr "pour la déduplication - les notifications avec le même external_id ne seront pas envoyées deux fois."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:431
+#: src/components/integrations/ProviderPace.tsx:100
+msgid "For each checker server."
+msgstr "Pour chaque serveur de vérification."
 
 #: src/components/transactional/ApiCommandModal.tsx:624
 msgid "for template variables"
@@ -11290,6 +11348,10 @@ msgstr "Faible"
 msgid "Lower precision = more privacy"
 msgstr "Moins de précision = plus de confidentialité"
 
+#: src/components/integrations/ServersCard.tsx:160
+msgid "Lower them under Providers if that is too much for one server."
+msgstr "Réduisez-les dans « Fournisseurs » si c’est trop pour un seul serveur."
+
 #: src/components/email_builder/ui/FontStyleInput.tsx:131
 msgid "lowercase"
 msgstr "minuscules"
@@ -12730,6 +12792,10 @@ msgstr "Une ligne par domaine d'envoi : le plafond auquel ses envois sont tenus 
 #: src/components/senders/SenderControl.tsx:230
 msgid "One sender"
 msgstr "Un seul expéditeur"
+
+#: src/components/integrations/ProviderPace.tsx:92
+msgid "Only {laneChecks, plural, one {# a minute can start on each server.} other {# a minute can start on each server.}}"
+msgstr "{laneChecks, plural, one {Seul # par minute peut démarrer sur chaque serveur.} other {Seuls # par minute peuvent démarrer sur chaque serveur.}}"
 
 #: src/components/settings/WebhookCard.tsx:342
 msgid "Only a workspace owner can view or rotate the signing secret"
@@ -14478,6 +14544,10 @@ msgstr "Retirer"
 msgid "Remove {label} from the pool"
 msgstr "Retirer {label} du pool"
 
+#: src/components/integrations/RemoveServerQuestion.tsx:22
+msgid "Remove {name}?"
+msgstr "Supprimer {name} ?"
+
 #: src/services/api/permissions.ts:355
 msgid "Remove a contact from a list (also needs Contacts write)"
 msgstr "Retirer un contact d'une liste (nécessite aussi l'écriture Contacts)"
@@ -14524,6 +14594,11 @@ msgstr "Supprimer le lien"
 msgid "Remove member"
 msgstr "Retirer le membre"
 
+#: src/components/integrations/RemoveServerQuestion.tsx:32
+#: src/components/integrations/ServerRow.tsx:468
+msgid "Remove server"
+msgstr "Supprimer le serveur"
+
 #: src/components/blog/AuthorsTable.tsx:103
 msgid "Remove this author?"
 msgstr "Retirer cet auteur ?"
@@ -14539,6 +14614,10 @@ msgstr "retiré"
 #: src/components/automations/config/TriggerConfigForm.tsx:84
 msgid "Removed"
 msgstr "Retiré"
+
+#: src/components/integrations/ServerRow.tsx:305
+msgid "Removed with your next Save. <0>Undo</0>"
+msgstr "Sera supprimé à votre prochain enregistrement. <0>Annuler</0>"
 
 #: src/services/api/permissions.ts:459
 msgid "Rename or re-slug a category"
@@ -15918,6 +15997,10 @@ msgstr "Serveur redémarré avec succès ! Vous pouvez maintenant vous connecter
 #: src/components/settings/Integrations.tsx:2448
 msgid "Server Token"
 msgstr "Jeton serveur"
+
+#: src/components/integrations/ServersCard.tsx:109
+msgid "Servers"
+msgstr "Serveurs"
 
 #: src/components/settings/Integrations.tsx:2592
 msgid "SES tenant"
@@ -19590,6 +19673,10 @@ msgstr "Métrique gagnante"
 msgid "with filters"
 msgstr "avec filtres"
 
+#: src/components/integrations/ServerRow.tsx:453
+msgid "With more than one server each may do at most 4 checks a minute"
+msgstr "Avec plusieurs serveurs, chacun peut faire au maximum 4 vérifications par minute"
+
 #: src/components/segment/form_leaf.tsx:998
 #: src/components/segment/input.tsx:732
 msgid "with properties"
@@ -20615,6 +20702,14 @@ msgstr "L'état du validateur n'a pas pu être lu."
 msgid "These live flows start for the people this import adds: {starts}. People will get emails because of it."
 msgstr "Ces automations en direct démarrent pour les personnes que cette importation ajoute : {starts}. Des personnes recevront des e-mails à cause d'elle."
 
+#: src/components/integrations/ServersCard.tsx:164
+msgid "These numbers now count for all checks together."
+msgstr "Ces chiffres comptent maintenant pour toutes les vérifications ensemble."
+
+#: src/components/integrations/ServersCard.tsx:154
+msgid "These numbers now count for each server"
+msgstr "Ces chiffres comptent maintenant pour chaque serveur"
+
 #: src/components/import_validation/ImportFileStep.tsx:91
 msgid "This file could not be read"
 msgstr "Ce fichier n'a pas pu être lu"
@@ -21021,6 +21116,10 @@ msgstr "Un nouvel essai a lieu bientôt."
 msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
 msgstr "Elle a peut-être été supprimée, ou le lien est incorrect. Retournez à Importations pour trouver celle que vous cherchez."
 
+#: src/components/integrations/ServerRow.tsx:475
+msgid "It starts with your next Save. New people are split over all servers that are on."
+msgstr "Cela commencera à votre prochain enregistrement. Les nouvelles personnes sont réparties sur tous les serveurs activés."
+
 #: src/components/import_validation/job/JobPage.tsx:203
 msgid "It tries again every few seconds."
 msgstr "Une nouvelle tentative a lieu toutes les quelques secondes."
@@ -21323,6 +21422,10 @@ msgstr "La suivante est interrogée le {at} ({timezone})."
 msgid "The other providers go on."
 msgstr "Les autres fournisseurs continuent."
 
+#: src/components/integrations/RemoveServerQuestion.tsx:39
+msgid "The other servers do its checks from now on. Nobody is skipped, and nobody is added without a check."
+msgstr "Les autres serveurs font ses vérifications à partir de maintenant. Personne n’est omis, et personne n’est ajouté sans vérification."
+
 #: src/components/import_validation/job/MicrosoftStop.tsx:79
 msgid "The reason needs at least {min} characters."
 msgstr "Le motif doit comporter au moins {min} caractères."
@@ -21342,6 +21445,10 @@ msgstr "Le serveur n'a pas répondu."
 #: src/components/import_validation/job/JobNotices.tsx:180
 msgid "The server reports this import as waiting."
 msgstr "Le serveur indique que cette importation est en attente."
+
+#: src/components/integrations/ServerRow.tsx:379
+msgid "The server's own address on the internet. Mail providers see this one."
+msgstr "L’adresse propre du serveur sur internet. Les fournisseurs de messagerie voient celle-ci."
 
 #: src/components/import_validation/job/JobNotices.tsx:126
 msgid "The validator answered by a method other than the one chosen in its settings"
@@ -21482,6 +21589,10 @@ msgstr "La vérification reprend d'elle-même dès que le validateur répond. Le
 #: src/components/import_validation/NewImportPage.tsx:365
 msgid "{inCrm, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 msgstr "{inCrm, plural, one {# personne est déjà dans le CRM.} other {# personnes sont déjà dans le CRM.}}"
+
+#: src/components/integrations/ServerRow.tsx:282
+msgid "{inForce, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{inForce, plural, one {# vérification par minute} other {# vérifications par minute}}"
 
 #: src/components/import_validation/NewImportPage.tsx:362
 msgid "{inJob, plural, one {# address is already in an import.} other {# addresses are already in an import.}}"
@@ -22617,6 +22728,13 @@ msgstr "{0, plural, one {# personne était déjà dans le CRM et a été ignoré
 msgid "{0, plural, one {# must not be mailed} other {# must not be mailed}}"
 msgstr "{0, plural, one {# ne doit pas recevoir d'e-mail} other {# ne doivent pas recevoir d'e-mail}}"
 
+#. placeholder {0}: on.length
+#. placeholder {1}: list.length
+#. placeholder {2}: list.length
+#: src/components/integrations/ServersCard.tsx:176
+msgid "{0, plural, one {# of {1} servers is on: {sum} checks a minute together.} other {# of {2} servers are on: {sum} checks a minute together.}}"
+msgstr "{0, plural, one {# sur {1} serveurs est activé : {sum} vérifications par minute au total.} other {# sur {2} serveurs sont activés : {sum} vérifications par minute au total.}}"
+
 #: src/components/import_validation/job/NobodyAdded.tsx:21
 msgid "{0, plural, one {# address was rejected} other {# addresses were rejected}}"
 msgstr "{0, plural, one {# adresse a été rejetée} other {# adresses ont été rejetées}}"
@@ -23152,14 +23270,31 @@ msgstr "Vérifications par minute au total"
 msgid "Checks / min"
 msgstr "Vérifications / min"
 
+#: src/components/integrations/ServerRow.tsx:429
+msgid "Checks a minute"
+msgstr "Vérifications par minute"
+
 #: src/components/integrations/MicrosoftMailServer.tsx:451
 msgid "Checks between two tests with an invented address"
 msgstr "Vérifications entre deux tests avec une adresse inventée"
+
+#: src/components/integrations/ServerRow.tsx:361
+msgid "Checks from"
+msgstr "Vérifications depuis"
+
+#. placeholder {0}: row.probeIp
+#: src/components/integrations/ServerRow.tsx:281
+msgid "checks from {0}"
+msgstr "vérifications depuis {0}"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:275
 #: src/components/integrations/MicrosoftMailServer.tsx:127
 msgid "Enter a whole number from {min} to {max}"
 msgstr "Saisissez un nombre entier de {min} à {max}"
+
+#: src/components/integrations/ServerRow.tsx:145
+msgid "Enter a whole number from 1 to {maxChecks}"
+msgstr "Saisissez un nombre entier de 1 à {maxChecks}"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:408
 msgid "First rest, in hours"
@@ -23168,6 +23303,11 @@ msgstr "Première pause, en heures"
 #: src/components/integrations/MicrosoftMailServer.tsx:430
 msgid "For a person whose first check got no answer."
 msgstr "Pour une personne dont la première vérification n'a reçu aucune réponse."
+
+#: src/components/integrations/MicrosoftMailServer.tsx:431
+#: src/components/integrations/ProviderPace.tsx:100
+msgid "For all checks together."
+msgstr "Pour toutes les vérifications ensemble."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:493
 msgid "Ask a person again after a \"no such mailbox\", in hours"

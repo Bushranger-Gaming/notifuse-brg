@@ -36,6 +36,12 @@ export interface MicrosoftMailServerProps {
   fallbackChecks: number
   /** The checks a minute in all, as the field of the form holds it (4 while it is empty or wrong): the number the Advanced line says. */
   laneChecks: number
+  /**
+   * What the checks by the mail server count for where the checker servers are answered: for each
+   * server while the list holds more than one, for all checks together with one. The line is left
+   * out on the older form (the fields of today), which always counts for all checks together.
+   */
+  perServer?: boolean
   /** What the server holds of this part: a stored switch decides what the notices under the switches say, and what a save leaves out. */
   stored?: EmailValidationMicrosoftMailServer
   /** What a refused save of this part has to show: the field it was refused for, and a number that grows with every refusal. */
@@ -240,6 +246,7 @@ export function MicrosoftMailServer({
   onSettle,
   fallbackChecks,
   laneChecks,
+  perServer,
   stored,
   refusal,
   mailLane,
@@ -419,6 +426,11 @@ export function MicrosoftMailServer({
                   <p id={checksHelpId} className={LINE}>
                     {t`All mail servers together get at most ${plural(laneChecks, { one: '# check a minute, Gmail included.', other: '# checks a minute, Gmail included.' })}`}
                   </p>
+                  {perServer !== undefined ? (
+                    <p className={LINE}>
+                      {perServer ? t`For each checker server.` : t`For all checks together.`}
+                    </p>
+                  ) : null}
                 </div>
 
                 {value.others ? (

@@ -48,6 +48,13 @@ export interface TestEmailValidationRequest {
   endpoint_url?: string
   access_client_id?: string
   access_client_secret?: string
+  /**
+   * The checker server of the list the test is for; 0 and 1 are the first. A successful test of a
+   * server clears the fault that blocked it, so a saved server other than the first names it.
+   */
+  server_id?: number
+  /** A server not saved yet: the result must not be noted on server 1, so the flag always goes with it. */
+  new_server?: boolean
 }
 
 /**

@@ -216,6 +216,10 @@ msgstr "バウンス基準により手動ではなく解除されました"
 msgid "Starts again by itself at {local} ({utc} UTC)"
 msgstr "{local}（{utc} UTC）に自動で再開します"
 
+#: src/components/integrations/ServerRow.tsx:355
+msgid "Starts with https://"
+msgstr "https:// で始まる必要があります"
+
 #: src/components/settings/SenderDomainStateControls.tsx:151
 msgid "The change was not saved"
 msgstr "変更は保存されませんでした"
@@ -963,6 +967,10 @@ msgstr "/ 日"
 msgid "A sending day starts at {0} {1} time ({2} UTC) and ends at {3} the next day."
 msgstr "送信日は {1} 時刻の {0}({2} UTC)に始まり、翌日の {3} に終わります。"
 
+#: src/components/integrations/ServerRow.tsx:277
+msgid "A server without a name"
+msgstr "名前のないサーバー"
+
 #: src/components/settings/WarmupPanel.tsx:323
 msgid "After a bad day: cut the next day's limit by"
 msgstr "問題のあった日の後: 翌日の上限を"
@@ -1440,6 +1448,10 @@ msgstr "リストを作成できませんでした:{reason}"
 msgid "The name a program uses to send this notification through the API"
 msgstr "プログラムが API からこの通知を送るときに使う名前"
 
+#: src/components/integrations/ServerRow.tsx:129
+msgid "The name may be at most 80 characters"
+msgstr "名前は最大80文字です"
+
 #: src/components/analytics/LiveFlowsTable.tsx:191
 #: src/components/common/MessageStatTiles.tsx:95
 msgid "The sending service reported no bounces for these emails. Some services never do."
@@ -1627,6 +1639,10 @@ msgstr "現在は夜間です。メールは{until}まで待機します。"
 msgid "Its emails go on at night, within the daily limit and the 5% stop of the sender."
 msgstr "送信元の1日の上限と5%停止の範囲内で、夜間もメールを送り続けます。"
 
+#: src/components/integrations/RemoveServerQuestion.tsx:41
+msgid "Its results so far stay. Its access id and secret are deleted."
+msgstr "これまでの結果は残ります。アクセスIDとアクセスシークレットは削除されます。"
+
 #: src/components/night_pause/NightPauseDrawer.tsx:87
 #: src/components/night_pause/NightPausePanel.tsx:36
 #: src/components/night_pause/NightPauseRuleCard.tsx:37
@@ -1732,6 +1748,10 @@ msgstr "夜間休止を読み込めませんでした。"
 #: src/components/night_pause/NightPauseRuleCard.tsx:46
 msgid "The pause must end at another time than it starts."
 msgstr "休止の終了時刻は開始時刻と別にしてください。"
+
+#: src/components/integrations/ServersCard.tsx:112
+msgid "The people of every mail provider are split evenly over the servers that are on."
+msgstr "すべてのメールプロバイダーの人は、稼働中のサーバーに均等に振り分けられます。"
 
 #. placeholder {0}: day.time
 #: src/components/night_pause/NightPauseRuleCard.tsx:61
@@ -1948,6 +1968,11 @@ msgstr "{0, plural, other {{name}を待っています：{left}人、{at}ごろ�
 msgid "{0, plural, one {Waiting for {name}: {left} person.} other {Waiting for {name}: {left} people.}}"
 msgstr "{0, plural, other {{name}を待っています：{left}人。}}"
 
+#. placeholder {0}: plural(on.length, { one: `# of ${list.length} servers is on: ${sum} checks a minute together.`, other: `# of ${list.length} servers are on: ${sum} checks a minute together.` })
+#: src/components/integrations/ServersCard.tsx:175
+msgid "{0}"
+msgstr "{0}"
+
 #: src/components/import_validation/job/WaitingProviders.tsx:41
 msgid "{each} a minute"
 msgstr "1分あたり{each}件"
@@ -2020,6 +2045,10 @@ msgstr "Microsoft（別の方法で）"
 #: src/components/import_validation/job/WaitingProviders.tsx:28
 msgid "Microsoft, through its web page"
 msgstr "Microsoft（ウェブページ経由）"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:372
+msgid "Microsoft's mail server"
+msgstr "Microsoftのメールサーバー"
 
 #. placeholder {0}: stopped.people
 #: src/components/import_validation/job/WaitingProviders.tsx:89
@@ -2456,6 +2485,13 @@ msgstr "{total}件のオートメーション中 {0}-{1}"
 #: src/pages/BroadcastsPage.tsx:1894
 msgid "{0}-{1} of {total} broadcasts"
 msgstr "{total}件のブロードキャスト中 {0}-{1}"
+
+#. placeholder {0}: line.label
+#. placeholder {1}: line.each
+#. placeholder {2}: line.sum
+#: src/components/integrations/ServersCard.tsx:157
+msgid "{0}: {1} a minute on each, {2} in all."
+msgstr "{0}:各サーバーで毎分{1}件、合計{2}件。"
 
 #: src/services/api/licenseErrors.ts:118
 msgid "{capability} requires a Notifuse {tier} licence."
@@ -3234,6 +3270,10 @@ msgstr "パスを追加"
 msgid "Add Sender"
 msgstr "送信者を追加"
 
+#: src/components/integrations/ServersCard.tsx:170
+msgid "Add server"
+msgstr "サーバーを追加"
+
 #: src/components/email_builder/panels/TreePanel.tsx:142
 msgid "Add social element"
 msgstr "ソーシャル要素を追加"
@@ -3870,6 +3910,11 @@ msgstr "少なくとも1つの操作が必要です"
 #: src/components/settings/SystemSettingsDrawer.tsx:88
 msgid "At least one root email is required"
 msgstr "少なくとも1つのルートメールアドレスが必要です"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:298
+#: src/components/integrations/EmailValidationIntegration.tsx:345
+msgid "At least one server must stay on. To stop all checks, switch Enabled off instead."
+msgstr "少なくとも1台のサーバーを稼働させたままにしてください。すべての検証を止めるには、代わりに「有効」をオフにしてください。"
 
 #: src/components/segment/form_leaf.tsx:488
 #: src/components/segment/input.tsx:812
@@ -8162,6 +8207,10 @@ msgstr "1以上の整数を入力してください"
 msgid "Enter an email address to receive a test email:"
 msgstr "テストメールを受け取るメールアドレスを入力:"
 
+#: src/components/integrations/ServerRow.tsx:137
+msgid "Enter an IPv4 address, like 203.0.113.7"
+msgstr "203.0.113.7 のようなIPv4アドレスを入力してください"
+
 #: src/components/blog/AuthorsTable.tsx:146
 msgid "Enter author name"
 msgstr "著者名を入力"
@@ -8305,6 +8354,10 @@ msgstr "カスタムイベント名を入力（例: 'purchase'、'signup'）"
 #: src/components/integrations/EmailValidationIntegration.tsx:322
 msgid "Enter the secret that goes with this client id"
 msgstr "このクライアントIDに対応するシークレットを入力してください"
+
+#: src/components/integrations/ServerRow.tsx:135
+msgid "Enter the server's IPv4 address"
+msgstr "サーバーのIPv4アドレスを入力してください"
 
 #: src/components/email_builder/ui/StringPopoverInput.tsx:26
 msgid "Enter value"
@@ -9480,6 +9533,11 @@ msgstr "フォントスタイリング"
 #: src/components/transactional/ApiCommandModal.tsx:1125
 msgid "for deduplication - notifications with the same external_id won't be sent twice."
 msgstr "重複排除用 - 同じexternal_idを持つ通知は2回送信されません。"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:431
+#: src/components/integrations/ProviderPace.tsx:100
+msgid "For each checker server."
+msgstr "チェックサーバーごとの数です。"
 
 #: src/components/transactional/ApiCommandModal.tsx:624
 msgid "for template variables"
@@ -11290,6 +11348,10 @@ msgstr "低"
 msgid "Lower precision = more privacy"
 msgstr "精度を下げるほどプライバシーが向上します"
 
+#: src/components/integrations/ServersCard.tsx:160
+msgid "Lower them under Providers if that is too much for one server."
+msgstr "1台のサーバーには多すぎる場合は、プロバイダー設定で下げてください。"
+
 #: src/components/email_builder/ui/FontStyleInput.tsx:131
 msgid "lowercase"
 msgstr "小文字"
@@ -12730,6 +12792,10 @@ msgstr "送信ドメインごとに 1 行：1 日の送信上限、ウォーム�
 #: src/components/senders/SenderControl.tsx:230
 msgid "One sender"
 msgstr "1 つの送信者"
+
+#: src/components/integrations/ProviderPace.tsx:92
+msgid "Only {laneChecks, plural, one {# a minute can start on each server.} other {# a minute can start on each server.}}"
+msgstr "{laneChecks, plural, one {各サーバーで開始できるのは毎分#件までです。} other {各サーバーで開始できるのは毎分#件までです。}}"
 
 #: src/components/settings/WebhookCard.tsx:342
 msgid "Only a workspace owner can view or rotate the signing secret"
@@ -14478,6 +14544,10 @@ msgstr "削除"
 msgid "Remove {label} from the pool"
 msgstr "{label} をプールから削除"
 
+#: src/components/integrations/RemoveServerQuestion.tsx:22
+msgid "Remove {name}?"
+msgstr "{name}を削除しますか?"
+
 #: src/services/api/permissions.ts:355
 msgid "Remove a contact from a list (also needs Contacts write)"
 msgstr "コンタクトをリストから削除する (コンタクトの書き込みも必要)"
@@ -14524,6 +14594,11 @@ msgstr "リンクを削除"
 msgid "Remove member"
 msgstr "メンバーを削除"
 
+#: src/components/integrations/RemoveServerQuestion.tsx:32
+#: src/components/integrations/ServerRow.tsx:468
+msgid "Remove server"
+msgstr "サーバーを削除"
+
 #: src/components/blog/AuthorsTable.tsx:103
 msgid "Remove this author?"
 msgstr "この著者を削除しますか？"
@@ -14539,6 +14614,10 @@ msgstr "削除済み"
 #: src/components/automations/config/TriggerConfigForm.tsx:84
 msgid "Removed"
 msgstr "削除済み"
+
+#: src/components/integrations/ServerRow.tsx:305
+msgid "Removed with your next Save. <0>Undo</0>"
+msgstr "次回の保存時に削除されます。<0>元に戻す</0>"
 
 #: src/services/api/permissions.ts:459
 msgid "Rename or re-slug a category"
@@ -15918,6 +15997,10 @@ msgstr "サーバーが正常に再起動されました！サインインでき
 #: src/components/settings/Integrations.tsx:2448
 msgid "Server Token"
 msgstr "サーバートークン"
+
+#: src/components/integrations/ServersCard.tsx:109
+msgid "Servers"
+msgstr "サーバー"
 
 #: src/components/settings/Integrations.tsx:2592
 msgid "SES tenant"
@@ -19590,6 +19673,10 @@ msgstr "勝利指標"
 msgid "with filters"
 msgstr "フィルター付き"
 
+#: src/components/integrations/ServerRow.tsx:453
+msgid "With more than one server each may do at most 4 checks a minute"
+msgstr "サーバーが複数ある場合、各サーバーは毎分最大4回の検証しか行えません"
+
 #: src/components/segment/form_leaf.tsx:998
 #: src/components/segment/input.tsx:732
 msgid "with properties"
@@ -20615,6 +20702,14 @@ msgstr "バリデーターの状態を読み取れませんでした。"
 msgid "These live flows start for the people this import adds: {starts}. People will get emails because of it."
 msgstr "このインポートで追加される人に対して、次のライブのオートメーションが開始されます：{starts}。そのため、メールを受け取る人が出ます。"
 
+#: src/components/integrations/ServersCard.tsx:164
+msgid "These numbers now count for all checks together."
+msgstr "これらの数値は今後、すべての検証の合計として扱われます。"
+
+#: src/components/integrations/ServersCard.tsx:154
+msgid "These numbers now count for each server"
+msgstr "これらの数値は今後、サーバーごとに適用されます"
+
 #: src/components/import_validation/ImportFileStep.tsx:91
 msgid "This file could not be read"
 msgstr "このファイルを読み込めませんでした"
@@ -21021,6 +21116,10 @@ msgstr "まもなく再試行します。"
 msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
 msgstr "削除されたか、リンクが正しくない可能性があります。インポート一覧に戻って目的のものを探してください。"
 
+#: src/components/integrations/ServerRow.tsx:475
+msgid "It starts with your next Save. New people are split over all servers that are on."
+msgstr "次回の保存時に適用されます。新しい人は、稼働中のすべてのサーバーに振り分けられます。"
+
 #: src/components/import_validation/job/JobPage.tsx:203
 msgid "It tries again every few seconds."
 msgstr "数秒ごとに再試行します。"
@@ -21323,6 +21422,10 @@ msgstr "次の確認は{at}（{timezone}）に行われます。"
 msgid "The other providers go on."
 msgstr "他のプロバイダーは続行されます。"
 
+#: src/components/integrations/RemoveServerQuestion.tsx:39
+msgid "The other servers do its checks from now on. Nobody is skipped, and nobody is added without a check."
+msgstr "今後の検証は他のサーバーが行います。誰もスキップされず、検証なしで追加されることもありません。"
+
 #: src/components/import_validation/job/MicrosoftStop.tsx:79
 msgid "The reason needs at least {min} characters."
 msgstr "理由は{min}文字以上で入力してください。"
@@ -21342,6 +21445,10 @@ msgstr "サーバーが応答しませんでした。"
 #: src/components/import_validation/job/JobNotices.tsx:180
 msgid "The server reports this import as waiting."
 msgstr "サーバーはこのインポートを待機中として報告しています。"
+
+#: src/components/integrations/ServerRow.tsx:379
+msgid "The server's own address on the internet. Mail providers see this one."
+msgstr "サーバー自身のインターネット上のアドレスです。メールプロバイダーにはこのアドレスが見えます。"
 
 #: src/components/import_validation/job/JobNotices.tsx:126
 msgid "The validator answered by a method other than the one chosen in its settings"
@@ -21482,6 +21589,10 @@ msgstr "バリデーターが応答すると、検証は自動的に続行され
 #: src/components/import_validation/NewImportPage.tsx:365
 msgid "{inCrm, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
 msgstr "{inCrm, plural, one {#人はすでにCRMにいます。} other {#人はすでにCRMにいます。}}"
+
+#: src/components/integrations/ServerRow.tsx:282
+msgid "{inForce, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{inForce, plural, one {毎分#回の検証} other {毎分#回の検証}}"
 
 #: src/components/import_validation/NewImportPage.tsx:362
 msgid "{inJob, plural, one {# address is already in an import.} other {# addresses are already in an import.}}"
@@ -22617,6 +22728,13 @@ msgstr "{0, plural, one {すでにCRMにいた#人はスキップされました
 msgid "{0, plural, one {# must not be mailed} other {# must not be mailed}}"
 msgstr "{0, plural, one {メールを送ってはいけない人が#人} other {メールを送ってはいけない人が#人}}"
 
+#. placeholder {0}: on.length
+#. placeholder {1}: list.length
+#. placeholder {2}: list.length
+#: src/components/integrations/ServersCard.tsx:176
+msgid "{0, plural, one {# of {1} servers is on: {sum} checks a minute together.} other {# of {2} servers are on: {sum} checks a minute together.}}"
+msgstr "{0, plural, one {#/{1}台のサーバーが稼働中:合計で毎分{sum}回の検証を行います。} other {#/{1}台のサーバーが稼働中:合計で毎分{sum}回の検証を行います。}}"
+
 #: src/components/import_validation/job/NobodyAdded.tsx:21
 msgid "{0, plural, one {# address was rejected} other {# addresses were rejected}}"
 msgstr "{0, plural, one {拒否されたアドレスが#件} other {拒否されたアドレスが#件}}"
@@ -23152,14 +23270,31 @@ msgstr "1分あたりの検証数(合計)"
 msgid "Checks / min"
 msgstr "検証 / 分"
 
+#: src/components/integrations/ServerRow.tsx:429
+msgid "Checks a minute"
+msgstr "1分あたりの検証数"
+
 #: src/components/integrations/MicrosoftMailServer.tsx:451
 msgid "Checks between two tests with an invented address"
 msgstr "架空のアドレスでテストする間隔(検証回数)"
+
+#: src/components/integrations/ServerRow.tsx:361
+msgid "Checks from"
+msgstr "検証の送信元"
+
+#. placeholder {0}: row.probeIp
+#: src/components/integrations/ServerRow.tsx:281
+msgid "checks from {0}"
+msgstr "{0}からの検証"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:275
 #: src/components/integrations/MicrosoftMailServer.tsx:127
 msgid "Enter a whole number from {min} to {max}"
 msgstr "{min}から{max}までの整数を入力してください"
+
+#: src/components/integrations/ServerRow.tsx:145
+msgid "Enter a whole number from 1 to {maxChecks}"
+msgstr "1から{maxChecks}までの整数を入力してください"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:408
 msgid "First rest, in hours"
@@ -23168,6 +23303,11 @@ msgstr "最初の休止時間(時間)"
 #: src/components/integrations/MicrosoftMailServer.tsx:430
 msgid "For a person whose first check got no answer."
 msgstr "最初の検証に応答がなかった人向けです。"
+
+#: src/components/integrations/MicrosoftMailServer.tsx:431
+#: src/components/integrations/ProviderPace.tsx:100
+msgid "For all checks together."
+msgstr "すべての検証を合計した数です。"
 
 #: src/components/integrations/MicrosoftMailServer.tsx:493
 msgid "Ask a person again after a \"no such mailbox\", in hours"

@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [62.3] - unreleased
+
+- **Change**: The number of mailbox checks a minute can go above 4. `email_validation_settings.mail_lane_per_minute` and `microsoft_mail_server.checks_per_minute` now take 1 to 16 (the defaults stay 4 and 2; nothing changes while they are unset). 4 for each checker server, so 4 times the number of servers behind the checker's address: each checker server's own gate still holds 4 a minute. The mail server's way never runs above `mail_lane_per_minute`; the day's capacity, the estimates and `seconds_per_probe` follow the number. A number above 16 is refused, naming the field. The console takes the same 1 to 16. The version before reads a stored number above 4 as 4 and can save its settings with it there.
+- **Change**: Our own control questions to the checker carry the header `X-Check-Kind`: `known-good` for the control inbox, Test connection's address and the mailbox that passed before, `made-up` for the invented addresses at outlook.com and hotmail.com. It is never sent for a person's check. A router in front of several checkers asks every one of them for a control and gives the worst answer back.
+- **Known until each checker server has its own state**: the block-list look (the probe IP listed) watches one address only, and the router must answer 429 with `Retry-After` (never 502) when a checker is down.
 ## [65.0] - unreleased
 
 - **Feature**: The status answers `servers`, one entry per checker server (the first one included, and one for a server that left the settings with its row still there): `id`, `name`, `on` (the switch of that server alone; `enabled` at the top stays the whole validator's), `can_ask` with `why_not` in words (switched off, taken out, blocked by a fault, its address on the block list for more than an hour, only failures for an hour), `checks_today`, `checks_per_minute`, `noes_today`, `last_success_at`, `last_error(_at)`, its stopped lanes with their until (`microsoft_lane`, `microsoft_mail_lane`), `controls`, `listed_at`, `probe_ip`, `avg_seconds_per_check_last_hour`, `waiting_for_second_check` (how many people wait for a second check by this server — they are given back when it is switched off or taken out; everybody else who waits belongs to no server), and `providers`: the numbers of today per provider and server. No secret and no endpoint path beyond the host is in an entry. The fields the status always had are what they were: overall numbers where they are numbers (`probes_today` over all servers, `daily_capacity` and `pace_per_minute` of the switched-on ones together, the `daily_cap` one number) and the first server's reading where they are one server's (the block lists, the reachability, the last test).
@@ -45,9 +50,6 @@ COMMIT;
 
 ## [62.3] - unreleased
 
-- **Change**: The number of mailbox checks a minute can go above 4. `email_validation_settings.mail_lane_per_minute` and `microsoft_mail_server.checks_per_minute` now take 1 to 16 (the defaults stay 4 and 2; nothing changes while they are unset). 4 for each checker server, so 4 times the number of servers behind the checker's address: each checker server's own gate still holds 4 a minute. The mail server's way never runs above `mail_lane_per_minute`; the day's capacity, the estimates and `seconds_per_probe` follow the number. A number above 16 is refused, naming the field. The console takes the same 1 to 16. The version before reads a stored number above 4 as 4 and can save its settings with it there.
-- **Change**: Our own control questions to the checker carry the header `X-Check-Kind`: `known-good` for the control inbox, Test connection's address and the mailbox that passed before, `made-up` for the invented addresses at outlook.com and hotmail.com. It is never sent for a person's check. A router in front of several checkers asks every one of them for a control and gives the worst answer back.
-- **Known until each checker server has its own state**: the block-list look (the probe IP listed) watches one address only, and the router must answer 429 with `Retry-After` (never 502) when a checker is down.
 
 ## [62.2] - unreleased
 
