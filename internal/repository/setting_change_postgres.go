@@ -195,7 +195,7 @@ func (r *SettingChangeRepository) Failures(ctx context.Context) (*domain.Setting
 	}
 	look.Failures = append(look.Failures, found...)
 
-	workspaces, err := r.workspaceRepo.List(ctx)
+	workspaces, err := r.listWorkspacesWithin(ctx)
 	if err != nil {
 		return look, fmt.Errorf("failed to list the workspaces: %w", err)
 	}
@@ -213,15 +213,51 @@ func (r *SettingChangeRepository) Failures(ctx context.Context) (*domain.Setting
 // settingChangeReadTimeout is how long the count of one database is waited for.
 const settingChangeReadTimeout = 2 * time.Second
 
-// readWorkspaceFailures reads the count of one workspace's database, connection included, within settingChangeReadTimeout.
+// readWorkspaceFailures reads the count of one workspace's database within settingChangeReadTimeout, the pool of its connections included: a pool
+// that cannot be had in that time (the connection manager makes it, and may wait on a database that does not answer) is skipped and listed as
+// unreadable, and the call that waits for it is left to finish by itself.
 func (r *SettingChangeRepository) readWorkspaceFailures(ctx context.Context, workspaceID string) ([]domain.SettingChangeFailure, error) {
 	readCtx, cancel := context.WithTimeout(ctx, settingChangeReadTimeout)
 	defer cancel()
-	db, err := r.workspaceRepo.GetConnection(readCtx, workspaceID)
-	if err != nil {
-		return nil, err
+	type pool struct {
+		db  *sql.DB
+		err error
 	}
-	return readSettingChangeFailures(readCtx, db, domain.SettingChangeSourceWorkspace, workspaceID)
+	got := make(chan pool, 1)
+	go func() {
+		db, err := r.workspaceRepo.GetConnection(readCtx, workspaceID)
+		got <- pool{db, err}
+	}()
+	select {
+	case p := <-got:
+		if p.err != nil {
+			return nil, p.err
+		}
+		return readSettingChangeFailures(readCtx, p.db, domain.SettingChangeSourceWorkspace, workspaceID)
+	case <-readCtx.Done():
+		return nil, fmt.Errorf("the connection to the workspace's database was not had in %s: %w", settingChangeReadTimeout, readCtx.Err())
+	}
+}
+
+// listWorkspacesWithin lists the workspaces within settingChangeReadTimeout, whether or not the call looks at its context.
+func (r *SettingChangeRepository) listWorkspacesWithin(ctx context.Context) ([]*domain.Workspace, error) {
+	listCtx, cancel := context.WithTimeout(ctx, settingChangeReadTimeout)
+	defer cancel()
+	type listed struct {
+		workspaces []*domain.Workspace
+		err        error
+	}
+	got := make(chan listed, 1)
+	go func() {
+		workspaces, err := r.workspaceRepo.List(listCtx)
+		got <- listed{workspaces, err}
+	}()
+	select {
+	case l := <-got:
+		return l.workspaces, l.err
+	case <-listCtx.Done():
+		return nil, fmt.Errorf("the list was not had in %s: %w", settingChangeReadTimeout, listCtx.Err())
+	}
 }
 
 func readSettingChangeFailures(ctx context.Context, db *sql.DB, source, workspaceID string) ([]domain.SettingChangeFailure, error) {

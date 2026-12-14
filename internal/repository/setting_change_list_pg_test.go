@@ -304,3 +304,54 @@ func TestSettingChanges_ALockedCounterDoesNotHoldUpTheOthers(t *testing.T) {
 	assert.Equal(t, "ws-locked", look.Unreadable[0].WorkspaceID)
 	assert.Regexp(t, `deadline|cancel`, look.Unreadable[0].Reason)
 }
+
+// F8. A pool that cannot be had in time is skipped and listed as unreadable, the others are read, and a list of workspaces that does not come in
+// time is an error of the look and not a wait: neither call looks at its context, as a connection manager that waits on a dead database does not.
+func TestSettingChanges_APoolThatBlocksOnCreationDoesNotHoldUpTheLook(t *testing.T) {
+	r := newSettingChangeRig(t)
+	ctx := context.Background()
+	_, err := r.workspace.Exec(`INSERT INTO setting_change_failures (table_name, failures, last_sqlstate) VALUES ('sender_domains', 2, '42P01')`)
+	require.NoError(t, err)
+
+	t.Run("a pool that blocks", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		release := make(chan struct{})
+		defer close(release)
+		workspaces := mocks.NewMockWorkspaceRepository(ctrl)
+		workspaces.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{{ID: "ws-blocked"}, {ID: senderDomainPGWorkspace}}, nil)
+		workspaces.EXPECT().GetConnection(gomock.Any(), "ws-blocked").DoAndReturn(func(context.Context, string) (*sql.DB, error) {
+			<-release
+			return nil, errors.New("too late")
+		})
+		workspaces.EXPECT().GetConnection(gomock.Any(), senderDomainPGWorkspace).Return(r.workspace, nil)
+
+		started := time.Now()
+		look, err := NewSettingChangeRepository(r.system, workspaces).Failures(ctx)
+		require.NoError(t, err)
+		assert.Less(t, time.Since(started), 6*time.Second)
+		require.Len(t, look.Failures, 1, "the other workspace is read")
+		assert.Equal(t, senderDomainPGWorkspace, look.Failures[0].WorkspaceID)
+		require.Len(t, look.Unreadable, 1)
+		assert.Equal(t, "ws-blocked", look.Unreadable[0].WorkspaceID)
+		assert.Contains(t, look.Unreadable[0].Reason, "was not had in")
+	})
+
+	t.Run("a list of workspaces that blocks", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		release := make(chan struct{})
+		defer close(release)
+		workspaces := mocks.NewMockWorkspaceRepository(ctrl)
+		workspaces.EXPECT().List(gomock.Any()).DoAndReturn(func(context.Context) ([]*domain.Workspace, error) {
+			<-release
+			return nil, errors.New("too late")
+		})
+		started := time.Now()
+		look, err := NewSettingChangeRepository(r.system, workspaces).Failures(ctx)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to list the workspaces")
+		assert.Less(t, time.Since(started), 6*time.Second)
+		require.NotNil(t, look, "what was read of the system database comes back")
+	})
+}
