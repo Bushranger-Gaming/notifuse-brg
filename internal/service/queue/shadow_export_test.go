@@ -94,6 +94,9 @@ func (w *EmailQueueWorker) ShadowCopyHeld() time.Duration {
 	return time.Duration(hooks.copyHeld.Swap(0))
 }
 
+// SetDayKeepForTests makes the live throttle keep a sender domain's day bucket as long as the time given: the 24 hours it kept before the kept minute.
+func (w *EmailQueueWorker) SetDayKeepForTests(keep time.Duration) { w.destThrottle.dayKeep = keep }
+
 // ShadowWait waits for the minute's step to be done, if one is running.
 func (w *EmailQueueWorker) ShadowWait() { w.shadow.steps.Wait() }
 

@@ -67,6 +67,8 @@ type weeks struct {
 	providerDown map[string]bool
 	// still says the test's clock stands still inside a step (newWeeksWith)
 	still bool
+	// sentFrom is the sender domain each address was sent from, under mu
+	sentFrom map[string]string
 
 	// what is counted
 	rounds, asked, edges, senderAsks int
@@ -182,7 +184,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	d.domains, d.night, d.workspaceRepo, d.log = domains, night, workspaceRepo, log
 	d.queue = repository.NewEmailQueueRepository(workspaceRepo)
 
-	wk := &weeks{realDay: d, stepBegan: time.Now(), providerDown: map[string]bool{}, spent: map[string]time.Duration{}, sentWith: map[string]int{}, left: map[string]int{}, differences: map[string]int{}, examples: map[string][]string{}}
+	wk := &weeks{realDay: d, stepBegan: time.Now(), sentFrom: map[string]string{}, providerDown: map[string]bool{}, spent: map[string]time.Duration{}, sentWith: map[string]int{}, left: map[string]int{}, differences: map[string]int{}, examples: map[string][]string{}}
 	wk.email = mocks.NewMockEmailServiceInterface(ctrl)
 	d.email = wk.email
 	wk.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).DoAndReturn(func(_ context.Context, request domain.SendEmailProviderRequest, _ bool) error {
@@ -195,6 +197,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 		}
 		require.NotContains(t, d.sent, request.To, "sent twice")
 		d.sent[request.To] = d.at
+		wk.sentFrom[request.To] = domain.SenderDomainOfEmail(request.FromAddress)
 		return nil
 	}).AnyTimes()
 	d.startWorker(200)
