@@ -2347,10 +2347,8 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		integration.FirecrawlSettings = req.FirecrawlSettings
 	case domain.IntegrationTypeEmailValidation:
 		integration.EmailValidationSettings = req.EmailValidationSettings
-		// An encrypted secret is never stored from outside (B5): on a create every one is another.
-		if err := integration.EmailValidationSettings.TakeSentEncryptedSecrets(nil); err != nil {
-			return "", domain.NewValidationError(err.Error())
-		}
+		// The encrypted secret that came with the request is the request's own: CreateIntegrationRequest.Validate refused any the caller sent, before it
+		// encrypted the plain one, so it is not asked here (after that Validate every encrypted secret is ours).
 		// Servers named by a create are all new entries: ids from 2, one more than the last, and one more than the highest id the state table ever held
 		// (G6, as an update reads it): an integration that was deleted and made again must not give id 2 to a new server while an old state row of the
 		// old server 2 is still there, with its stalls, its rest and its counts.

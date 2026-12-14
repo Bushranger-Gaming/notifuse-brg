@@ -1808,6 +1808,11 @@ func (r *CreateIntegrationRequest) Validate(passphrase string) error {
 			return fmt.Errorf("email validation settings are required for email validation integration")
 		}
 		r.EmailValidationSettings.IgnoreStoredShape() // the stored shape of the server list is the server's, never a request's
+		// An encrypted secret is never stored from outside (B5), and on a create every one is another: what the CALLER sent is refused here, before Validate
+		// encrypts the plain secret into that same field (the one it sends is the only one that is the caller's).
+		if err := r.EmailValidationSettings.TakeSentEncryptedSecrets(nil); err != nil {
+			return fmt.Errorf("invalid email validation settings: %w", err)
+		}
 		if err := r.EmailValidationSettings.Validate(passphrase); err != nil {
 			return fmt.Errorf("invalid email validation settings: %w", err)
 		}
