@@ -115,7 +115,14 @@ func (w *EmailValidationWorker) noteStallOf(ctx context.Context, workspaceID str
 func (w *EmailValidationWorker) resting(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) bool {
 	now := w.now()
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(now))
-	if err != nil || gate.RestingUntil == nil {
+	if err != nil {
+		// G3: a pass that can not tell whether its server rests must not ask a checker whose port 25 may be stalling: it rests for this pass (nothing is
+		// asked, controls included) and reads again at the next. Never "go on" on a read that failed.
+		logged.WithField("error", err.Error()).Warn("Email validation could not read whether its server rests: nothing is asked of it in this pass")
+		w.restBegun.Store(true)
+		return true
+	}
+	if gate.RestingUntil == nil {
 		return false
 	}
 	if now.Before(*gate.RestingUntil) {
