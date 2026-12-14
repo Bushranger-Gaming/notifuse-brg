@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -141,6 +143,49 @@ func TestRecordMigration_AStartOnAnIncompleteRecordGoesOnAndSaysSo(t *testing.T)
 		require.Len(t, log.withEvent(RecordOfChangesIncompleteEvent), 1)
 		_, _, found := manager.GetCurrentDBVersion(ctx, db)
 		assert.True(t, found)
+	})
+
+	// The start holds the migration lock while it counts the incomplete record, so a counter row that somebody else holds must not hold the start:
+	// the count has a bound of its own, and a count that fails is one error line, and the server starts.
+	t.Run("a counter row held by another connection does not hold up the start", func(t *testing.T) {
+		db, manager, log := newDatabase(t)
+		for _, statement := range schema.SettingChangeDropTriggerDefinitions(schema.SettingChangeSystemTables) {
+			_, err := db.Exec(statement)
+			require.NoError(t, err)
+		}
+		require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version))
+		_, err := db.Exec(`INSERT INTO setting_change_failures (table_name, failures) VALUES ($1, 1)`, RecordOfChangesIncompleteCounter)
+		require.NoError(t, err)
+		holder, err := db.Begin()
+		require.NoError(t, err)
+		defer func() { _ = holder.Rollback() }()
+		_, err = holder.Exec(`UPDATE setting_change_failures SET failures = failures WHERE table_name = $1`, RecordOfChangesIncompleteCounter)
+		require.NoError(t, err)
+
+		started := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- manager.RunMigrations(ctx, &config.Config{}, db) }()
+		select {
+		case err := <-done:
+			require.NoError(t, err, "the server starts")
+			assert.Less(t, time.Since(started), 8*time.Second, "within the bound of the count and not at the end of the other connection's lock")
+		case <-time.After(15 * time.Second):
+			_ = holder.Rollback() // let the start finish, so the test ends
+			<-done
+			t.Fatal("the start waited for the counter row that another connection holds")
+		}
+		require.Len(t, log.withEvent(RecordOfChangesIncompleteEvent), 1, "the loud line is written before the count")
+		var uncounted int
+		for _, line := range *log.lines {
+			if line["level"] == "error" && strings.Contains(fmt.Sprint(line["msg"]), "could not be counted") {
+				uncounted++
+			}
+		}
+		assert.Equal(t, 1, uncounted, "one error line says that it could not be counted")
+
+		require.NoError(t, holder.Rollback())
+		failures, _ := counter(t, db)
+		assert.Equal(t, 1, failures, "the held row was not counted")
 	})
 
 	t.Run("the table is not there at all: refused, as it was, and nothing is counted", func(t *testing.T) {

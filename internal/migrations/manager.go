@@ -479,13 +479,40 @@ func (m *Manager) tellRecordIncomplete(ctx context.Context, db *sql.DB, missing 
 			return // nowhere to count it: the line above is all there is
 		}
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO setting_change_failures (table_name, failures, last_failed_at, last_sqlstate, last_who_kind, last_who, last_which)
+	if err := countRecordIncomplete(ctx, db, strings.Join(missing.Missing, ", ")); err != nil {
+		// The start goes on: the count is the least of what it does, and it runs while the migration lock is held.
+		m.logger.WithField("event", RecordOfChangesIncompleteUncountedEvent).WithField("error", err.Error()).
+			Error("The incomplete record of changes could not be counted in setting_change_failures; the server starts all the same")
+	}
+}
+
+// RecordOfChangesIncompleteUncountedEvent is the event of the line a start writes when it could not count the incomplete record.
+const RecordOfChangesIncompleteUncountedEvent = "setting_change_record_incomplete_uncounted"
+
+// recordIncompleteCountWithin is how long the count of an incomplete record may take, as a whole and for each lock it waits for: the start holds
+// the migration lock while it counts, so a row somebody else holds must not hold the start.
+const recordIncompleteCountWithin = 2 * time.Second
+
+// countRecordIncomplete adds one to the counter of starts that found the record incomplete, in a transaction of its own that waits for a lock of
+// the counter's row for no longer than recordIncompleteCountWithin, and no longer than that in all.
+func countRecordIncomplete(ctx context.Context, db *sql.DB, which string) error {
+	ctx, cancel := context.WithTimeout(ctx, recordIncompleteCountWithin)
+	defer cancel()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = '%dms'`, recordIncompleteCountWithin.Milliseconds())); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO setting_change_failures (table_name, failures, last_failed_at, last_sqlstate, last_who_kind, last_who, last_which)
 		VALUES ($1, 1, now(), '', 'migration', 'start', left($2, 200))
 		ON CONFLICT (table_name) DO UPDATE SET failures = setting_change_failures.failures + 1, last_failed_at = now(), last_which = EXCLUDED.last_which`,
-		RecordOfChangesIncompleteCounter, strings.Join(missing.Missing, ", "))
-	if err != nil {
-		m.logger.WithField("error", err.Error()).Warn("The incomplete record of changes could not be counted")
+		RecordOfChangesIncompleteCounter, which); err != nil {
+		return err
 	}
+	return tx.Commit()
 }
 
 // executeMigration runs a single migration
