@@ -38,6 +38,8 @@ type memoryStore struct {
 	purgeErr    error
 	blockPurge  bool
 	purgesEnded int
+	// blockFlushOnce makes the next write take as long as the context allows, and no write after it
+	blockFlushOnce bool
 	// duringFlush runs while a write is on its way, as the sends do.
 	duringFlush func()
 }
@@ -62,7 +64,8 @@ func (m *memoryStore) WaitingGroups(ctx context.Context, _ string) ([]domain.Wai
 func (m *memoryStore) Flush(ctx context.Context, _ string, batch domain.SendDecisionBatch) error {
 	m.mu.Lock()
 	m.calls++
-	block, err, during := m.blockFlush, m.flushErr, m.duringFlush
+	block, err, during := m.blockFlush || m.blockFlushOnce, m.flushErr, m.duringFlush
+	m.blockFlushOnce = false
 	m.mu.Unlock()
 	if during != nil {
 		during()

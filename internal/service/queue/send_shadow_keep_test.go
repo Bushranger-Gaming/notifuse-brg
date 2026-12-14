@@ -248,3 +248,73 @@ func TestShadowStep_OneLimitForTheWholeStep(t *testing.T) {
 		assert.Less(t, took, 900*time.Millisecond)
 	})
 }
+
+// Counts taken out of memory for a write are put back on every error, the one that the stop of the server makes included; the last write comes after
+// the step that was running has ended and writes them.
+func TestShadowWrite_AWriteThatTheStopCancelsLosesNothing(t *testing.T) {
+	now := time.Now()
+	worker, store := keepingWorker(t)
+	space := worker.shadow.newSpace(now)
+	worker.shadow.mu.Lock()
+	worker.shadow.spaces["ws-1"] = space
+	worker.shadow.mu.Unlock()
+	for i := 0; i < 5; i++ {
+		space.askedOnce(hourOf(now), domain.SendMomentLeaves)
+	}
+	space.record(hourOf(now), domain.SendMomentLeaves, "sent", "domain_held", domain.SendDiffUnexplained, "e-1", nil, now)
+	store.blockFlushOnce = true
+
+	stopping, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		worker.shadow.flush(stopping, stopping, space, "ws-1", now) // the step's write, which waits for the database
+	}()
+	require.Eventually(t, func() bool { return store.callCount() == 1 }, 2*time.Second, time.Millisecond)
+	stop() // the server is stopping: the write is cancelled
+	within(t, 5*time.Second, func() { <-done })
+	assert.Zero(t, store.flushes)
+	assert.Equal(t, int64(5), worker.ShadowCounts("ws-1")["asked:1"], "what was taken out of memory for it is back")
+	assert.Equal(t, int64(1), worker.ShadowCounts("ws-1")[domain.SendDiffUnexplained])
+
+	worker.shadow.writeAll() // the last write, after the step has ended
+	assert.Equal(t, int64(5), store.askedAt(domain.SendMomentLeaves))
+	assert.Equal(t, []string{"1 sent -> domain_held x1"}, store.named(domain.SendDiffUnexplained))
+}
+
+// The totals of an hour that the alert for a silent hour reads are added for what was written. A write that failed and is made again does not count
+// the same questions twice.
+func TestShadowWrite_AFailedWriteIsNotCountedTwiceByTheAlerts(t *testing.T) {
+	now := time.Date(2026, 12, 14, 3, 30, 0, 0, time.UTC)
+	worker, store := keepingWorker(t)
+	space := worker.shadow.newSpace(now.Add(-6 * time.Hour))
+	worker.shadow.mu.Lock()
+	worker.shadow.spaces["ws-1"] = space
+	worker.shadow.mu.Unlock()
+	for i := 0; i < 4; i++ {
+		space.askedOnce(hourOf(now), domain.SendMomentLeaves)
+	}
+	space.sent[hourOf(now)] += 4
+	totals := func() (asked, sent int64) {
+		space.mu.Lock()
+		defer space.mu.Unlock()
+		if t := space.hours[hourOf(now)]; t != nil {
+			return t.asked, t.sent
+		}
+		return 0, 0
+	}
+
+	store.flushErr = errors.New("the database is away")
+	for i := 0; i < 3; i++ {
+		worker.shadow.write(context.Background(), context.Background(), space, "ws-1", now)
+	}
+	asked, sent := totals()
+	assert.Zero(t, asked+sent, "nothing was written, so nothing is added to the totals")
+
+	store.flushErr = nil
+	assert.True(t, worker.shadow.write(context.Background(), context.Background(), space, "ws-1", now))
+	asked, sent = totals()
+	assert.Equal(t, int64(4), asked, "once")
+	assert.Equal(t, int64(4), sent)
+	assert.Equal(t, int64(4), store.askedAt(domain.SendMomentLeaves))
+}

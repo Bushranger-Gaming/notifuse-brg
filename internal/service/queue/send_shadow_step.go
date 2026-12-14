@@ -121,25 +121,30 @@ func (s *sendShadow) write(ctx, limit context.Context, space *shadowSpace, works
 		batch.Differences = append(batch.Differences, domain.SendDecisionDifference{Hour: hourOf(now), Moment: domain.SendMomentShadow, OldCode: "-",
 			NewCode: shadowCountsDropped, Name: domain.SendDiffShadowFailed, Count: dropped, LastAt: now})
 	}
-	s.alertOn(space, workspaceID, batch, now)
+	s.alertParts(space, workspaceID, batch, now, alertDifferences)
 
 	writeCtx, cancel := context.WithTimeout(limit, shadowFlushTimeout)
 	err := s.store.Flush(writeCtx, workspaceID, batch)
 	cancel()
-	if err != nil && ctx.Err() == nil {
-		s.w.logger.WithFields(map[string]interface{}{
-			"event":        "send_decision_flush_failed",
-			"workspace_id": workspaceID,
-			"error":        err.Error(),
-		}).Warn("The counts of the send decision could not be written; they are kept for the next minute")
+	if err != nil {
+		// What was taken out of memory is put back whatever the error is, a write that the stop of the server cancelled as well: the last write of
+		// the worker comes after the step that was running has ended, and writes it.
 		space.mu.Lock()
 		space.restore(diffs, asked, sent)
 		space.dropped += dropped
 		space.mu.Unlock()
-		space.record(hourOf(now), domain.SendMomentShadow, "-", "flush_failed", domain.SendDiffShadowFailed, "", nil, now)
+		if ctx.Err() == nil {
+			s.w.logger.WithFields(map[string]interface{}{
+				"event":        "send_decision_flush_failed",
+				"workspace_id": workspaceID,
+				"error":        err.Error(),
+			}).Warn("The counts of the send decision could not be written; they are kept for the next minute")
+			space.record(hourOf(now), domain.SendMomentShadow, "-", "flush_failed", domain.SendDiffShadowFailed, "", nil, now)
+		}
 		return false
 	}
-	return err == nil
+	s.alertParts(space, workspaceID, batch, now, alertQuestions)
+	return true
 }
 
 // restore adds counts that were not written back to the ones of the minute that came after them. A kind there is no room for is dropped, and counted.
@@ -236,6 +241,20 @@ type shadowAlerts struct {
 //
 // and the same event with _back when it is over (a full hour without an unexplained difference; a full hour with questions).
 func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domain.SendDecisionBatch, now time.Time) {
+	s.alertParts(space, workspaceID, batch, now, alertDifferences|alertQuestions)
+}
+
+// alertParts is alertOn for the part of a batch given. The differences are seen when the counts are taken out of memory, once each however
+// often the write is tried again; the questions are added to the hours' totals only when they were written, so that a write that failed and is
+// made again does not count them twice.
+type alertPart int
+
+const (
+	alertDifferences alertPart = 1 << iota
+	alertQuestions
+)
+
+func (s *sendShadow) alertParts(space *shadowSpace, workspaceID string, batch domain.SendDecisionBatch, now time.Time, parts alertPart) {
 	hour := hourOf(now)
 	// The lines are written after the lock is given back: the sends of the lanes take it too, and must not wait for a log.
 	var say []func()
@@ -252,7 +271,7 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 	}
 
 	for _, d := range batch.Differences {
-		if d.Name != domain.SendDiffUnexplained {
+		if parts&alertDifferences == 0 || d.Name != domain.SendDiffUnexplained {
 			continue
 		}
 		kind := [3]string{strconv.Itoa(d.Moment), d.OldCode, d.NewCode}
@@ -279,7 +298,7 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 			alerts.lastUnexplained = d.Hour
 		}
 	}
-	if alerts.unexplainedActive && !alerts.lastUnexplained.IsZero() && !hour.Before(alerts.lastUnexplained.Add(2*time.Hour)) {
+	if parts&alertDifferences != 0 && alerts.unexplainedActive && !alerts.lastUnexplained.IsZero() && !hour.Before(alerts.lastUnexplained.Add(2*time.Hour)) {
 		alerts.unexplainedActive = false
 		line := s.w.logger.WithFields(map[string]interface{}{
 			"event":        "send_decision_unexplained_back",
@@ -288,6 +307,9 @@ func (s *sendShadow) alertOn(space *shadowSpace, workspaceID string, batch domai
 		say = append(say, func() { line.Info("The send decision has had a full hour without an unexplained difference") })
 	}
 
+	if parts&alertQuestions == 0 {
+		return
+	}
 	for _, q := range batch.Questions {
 		totals := space.hours[q.Hour]
 		if totals == nil {
@@ -388,11 +410,9 @@ func (s *sendShadow) sampleOneClock(space *shadowSpace, workspaceID string, now 
 	}
 }
 
-// oneClockCount is what one clock and the other say of a sender domain's day at one moment. booked and left are the two ends of the day
-// the pool's count can be behind by (dayEdge): the places taken in the last half minute, and the sends that left the 24 hours in it.
+// oneClockCount is what one clock and the other say of a sender domain's day at one moment.
 type oneClockCount struct {
 	limit, in24h, sinceReset, perHour int
-	booked, left                      int
 }
 
 // difference is how many emails of the next hour one clock allows more, and fewer, than the other: each clock's room is what the
@@ -423,7 +443,7 @@ func (b *factsBuilder) oneClockOf(name string) (oneClockCount, bool) {
 	if !capped {
 		return oneClockCount{}, false
 	}
-	count := oneClockCount{limit: spec.limit, booked: b.edges[name].booked, left: b.edges[name].left}
+	count := oneClockCount{limit: spec.limit}
 	if window, warming := policy.warming[name]; warming {
 		count.perHour = window.limit * int(time.Hour/domain.SenderWarmupWindow)
 	} else if spec.limit > 0 {
