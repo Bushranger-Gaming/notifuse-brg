@@ -163,7 +163,8 @@ func TestSettingChanges_AReasonIsAReasonOnlyAtTheKnownPaths(t *testing.T) {
 				assert.Contains(t, entry, "new_length", "%s: a free text is its length", path)
 			}
 			if path == "metadata.last_reason" {
-				assert.JSONEq(t, `{"changed":true}`, text, "a key that only ends in reason is an ordinary text, and an ordinary text with an address in it is only changed")
+				assert.Equal(t, true, entry["changed"], "a key that only ends in reason is an ordinary text, and an ordinary text is only its length")
+				assert.NotContains(t, entry, "new", path)
 			}
 		}
 	}

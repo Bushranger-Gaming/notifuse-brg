@@ -13,9 +13,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -97,7 +99,7 @@ var settingChangeDriven = map[string][]wantRow{
 	}, "", nil}},
 	"marketingPause.set": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"settings.sending_rules.marketing_pause.by":      `{"changed":true}`,
-		"settings.sending_rules.marketing_pause.by_name": `{"new":"{username}"}`,
+		"settings.sending_rules.marketing_pause.by_name": `{"changed":true,"new_length":{usernamelength}}`,
 		"settings.sending_rules.marketing_pause.on":      `{"new":true}`,
 		"settings.sending_rules.marketing_pause.reason":  `{"new":"wrong price"}`,
 		"settings.sending_rules.marketing_pause.since":   `{"new":"~"}`,
@@ -160,12 +162,12 @@ var settingChangeDriven = map[string][]wantRow{
 		"from_time": `{"new":"01:00"}`, "mode": `{"new":"hours"}`, "to_time": `{"new":"06:00"}`,
 	}, "", nil}},
 	"automations.create": {{"workspace", "automations", "made", "{auto}", map[string]string{
-		"exit_on_reply": `{"new":false}`, "list_id": `{"new":"{list}"}`, "name": `{"new":"Flow"}`,
+		"exit_on_reply": `{"new":false}`, "list_id": `{"new":"{list}"}`, "name": `{"changed":true,"new_length":4}`,
 		"nodes[n1]": `{"new":{"id":"n1","type":"delay"}}`, "root_node_id": `{"new":"n1"}`, "status": `{"new":"draft"}`, "tags": `{"new":[]}`,
 		"trigger_config.custom_event_name": `{"new":"signed_up"}`, "trigger_config.event_kind": `{"new":"custom_event"}`, "trigger_config.frequency": `{"new":"every_time"}`,
 	}, "", nil}},
 	"automations.update": {{"workspace", "automations", "changed", "{auto}", map[string]string{
-		"name": `{"old":"Flow","new":"Flow renamed"}`,
+		"name": `{"changed":true,"old_length":4,"new_length":12}`,
 	}, "", nil}},
 	"automations.activate": {{"workspace", "automations", "changed", "{auto}", map[string]string{
 		"status": `{"old":"draft","new":"live"}`,
@@ -177,13 +179,13 @@ var settingChangeDriven = map[string][]wantRow{
 		"deleted_at": `{"new":"~"}`,
 	}, "", nil}},
 	"broadcasts.create": {{"workspace", "broadcasts", "made", "{bcast}", map[string]string{
-		"audience.exclude_unsubscribed": `{"new":true}`, "audience.list": `{"new":"{list}"}`, "name": `{"new":"Broadcast"}`,
+		"audience.exclude_unsubscribed": `{"new":true}`, "audience.list": `{"new":"{list}"}`, "name": `{"changed":true,"new_length":9}`,
 		"schedule.is_scheduled": `{"new":false}`, "schedule.use_recipient_timezone": `{"new":false}`, "status": `{"new":"draft"}`, "tags": `{"new":[]}`,
 		"test_settings.auto_send_winner": `{"new":false}`, "test_settings.enabled": `{"new":false}`, "test_settings.sample_percentage": `{"new":0}`,
 		"test_settings.variations": `{"new":[]}`,
 	}, "", nil}},
 	"broadcasts.update": {{"workspace", "broadcasts", "changed", "{bcast}", map[string]string{
-		"name": `{"old":"Broadcast","new":"Broadcast renamed"}`,
+		"name": `{"changed":true,"old_length":9,"new_length":17}`,
 	}, "", nil}},
 	"broadcasts.pause": {{"workspace", "broadcasts", "changed", "{bcast}", map[string]string{
 		"status": `{"old":"processing","new":"paused"}`,
@@ -192,7 +194,7 @@ var settingChangeDriven = map[string][]wantRow{
 		"status": `{"old":"paused","new":"processing"}`,
 	}, "", nil}},
 	"broadcasts.delete": {{"workspace", "broadcasts", "deleted", "{bcast}", map[string]string{
-		"audience.exclude_unsubscribed": `{"old":true}`, "audience.list": `{"old":"{list}"}`, "name": `{"old":"Broadcast renamed"}`,
+		"audience.exclude_unsubscribed": `{"old":true}`, "audience.list": `{"old":"{list}"}`, "name": `{"changed":true,"old_length":17}`,
 		"schedule.is_scheduled": `{"old":false}`, "schedule.use_recipient_timezone": `{"old":false}`, "status": `{"old":"draft"}`, "tags": `{"old":[]}`,
 		"test_settings.auto_send_winner": `{"old":false}`, "test_settings.enabled": `{"old":false}`, "test_settings.sample_percentage": `{"old":0}`,
 		"test_settings.variations": `{"old":[]}`,
@@ -706,7 +708,7 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 				assert.NotEmpty(t, row.RequestID, "%+v", row)
 			}
 			ids := strings.NewReplacer("{ws}", workspace.ID, "{wsname}", workspace.Name, "{integ}", integration.ID, "{integname}", integration.Name,
-				"{username}", user.Name, "{until}", until, "{created}", e.createdIntegrationID, "{auto}", e.automationID,
+				"{username}", user.Name, "{usernamelength}", strconv.Itoa(utf8.RuneCountInString(user.Name)), "{until}", until, "{created}", e.createdIntegrationID, "{auto}", e.automationID,
 				"{bcast}", e.broadcastID, "{list}", list.ID, "{domain}", senderDomain, "{user}", user.ID, "{newws}", e.newWorkspaceID)
 			assertExactRows(t, ids, settingChangeDriven[s.route], rows, e.filters)
 		})

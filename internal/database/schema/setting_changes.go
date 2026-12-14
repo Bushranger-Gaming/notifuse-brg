@@ -47,6 +47,25 @@ const (
 	// node (template_id and subject_override: "subject" is here), the Novu message node (workflow_id, title, body: "title" was missing and is
 	// here now) and the webhook node (url and headers, no text of a message).
 	SettingChangeFreeTextNames = "subject|title|body|html|mjml|text|message|content|preview|description|caption|note|comment"
+	// SettingChangeReadableNames are the field names whose strings stay readable in a row, at any depth: the known setting fields, which hold an
+	// id, an enum, a time zone, a language, a time or a link (a link is cut to its scheme and host). THE RULE: a string is recorded with its text
+	// only at one of these, at the three paths of a reason and at a sender's own address; any other string is recorded as its length, so a
+	// text somebody typed (a prompt, a template's blocks, a display name, a phone number in a condition) is never in the table, and a field that
+	// is new is private until it is listed here. A number and a flag keep their values, except the values of a condition. A value over
+	// SettingChangeMaxPlainChars characters is a length whatever its name.
+	SettingChangeReadableNames = `id|[a-z0-9_]+_ids?|type|[a-z0-9_]+_type|kind|[a-z0-9_]+_kind|status|[a-z0-9_]+_status|state|mode|[a-z0-9_]+_mode|category|name|` +
+		`timezone|default_language|language|languages|provider|group|unit|operator|[a-z0-9_]+_operator|frequency|scope|[a-z0-9_]+_scope|source|[a-z0-9_]+_source|` +
+		`region|host|domain|url|[a-z0-9_]+_url|endpoint|[a-z0-9_]+_endpoint|from|to|until|since|date|[a-z0-9_]+_(at|date|time|since|until)|day|decision_shadow|tags|lists|segments|` +
+		`field_name|table|event_name|custom_event_name|goal_name|by|[a-z0-9_]+_by|template|[a-z0-9_]+_template|list|selection|direction|currency|locale|ref|version|[a-z0-9_]+_version|format|level|` +
+		`bucket|platform|[a-z0-9_]+_platforms|[a-z0-9_]+_categories|[a-z0-9_]+_domains|[a-z0-9_]+_provider|[a-z0-9_]+_stream|[a-z0-9_]+_consent|[a-z0-9_]+_hostname|hostname|[a-z0-9_]+_utc`
+	// SettingChangeMaxPlainChars is the longest string that is kept as its text, at a field that is readable: a longer one is free text.
+	SettingChangeMaxPlainChars = 120
+	// SettingChangePersonalNames are the names of fields that hold the name of a person, whatever else the rule says: who switched the pause of
+	// all marketing on.
+	SettingChangePersonalNames = "by_name"
+	// SettingChangeConditionValueNames are the names of the fields, inside a condition (the trigger of a flow, a filter or a branch step), that
+	// hold what a contact's data is compared with: a phone number, a surname, a number. Whatever type they are, they are recorded as a length.
+	SettingChangeConditionValueNames = "string_values|number_values|timeframe_values|value|value_2|json_path"
 	// SettingChangeSegmentPattern is what an object key or the id of a list entry must look like to be written into a path. Anything else
 	// is never written: a list entry is named by its position, and an object key is not told, only that its parent changed.
 	SettingChangeSegmentPattern = `^[A-Za-z0-9_.:-]{1,64}$`
@@ -88,6 +107,9 @@ type SettingChangeTable struct {
 	// NotRecordedPaths are fields inside a recorded document that change by themselves, as dotted paths from the column (data the server fetched
 	// is no setting, nor is a key encrypted again at every save), each with its reason.
 	NotRecordedPaths []SettingChangeColumn
+	// LengthOnly are the recorded columns that are a text somebody typed as a whole (the name of a broadcast or a flow): recorded as the length
+	// of what it was and what it is, never as the text.
+	LengthOnly []string
 	// StopMayDiffer is the stop rule's own short list (setting_change_only_stops, see the description above the lists of tables): the columns
 	// that may differ between the two rows of a change that only stops something, because the save stamps them. It is not the NotRecorded
 	// list, which holds what changes by itself all day: a column is on this one only when it is a time stamp or says who saved. Every other
@@ -180,6 +202,7 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 		Recorded: []string{
 			"name", "status", "list_id", "category", "tags", "exit_on_reply", "trigger_config", "root_node_id", "nodes", "deleted_at",
 		},
+		LengthOnly: []string{"name"},
 		NotRecorded: []SettingChangeColumn{
 			{"id", "the key of the row; it is never written after the row is made"},
 			{"workspace_id", "the key of the row; it is never written after the row is made"},
@@ -200,6 +223,7 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 			"name", "status", "category", "tags", "audience", "schedule", "test_settings", "utm_parameters", "metadata", "winning_template",
 			"pause_reason", "data_feed", "tracking_mode",
 		},
+		LengthOnly: []string{"name"},
 		NotRecorded: []SettingChangeColumn{
 			{"id", "the key of the row; it is never written after the row is made"},
 			{"workspace_id", "the key of the row; it is never written after the row is made"},
@@ -309,6 +333,10 @@ func SettingChangeFunctionDefinitions() []string {
 		"{{REASON_PATHS}}", SettingChangeReasonPaths,
 		"{{SLOWDOWN_MAX_DAYS}}", strconv.Itoa(SettingChangeSlowdownMaxDays),
 		"{{DEFAULT_RATE}}", strconv.Itoa(domain.DefaultEmailRatePerMinute),
+		"{{READABLE_NAMES}}", SettingChangeReadableNames,
+		"{{MAX_PLAIN_CHARS}}", strconv.Itoa(SettingChangeMaxPlainChars),
+		"{{PERSONAL_NAMES}}", SettingChangePersonalNames,
+		"{{CONDITION_VALUE_NAMES}}", SettingChangeConditionValueNames,
 		"{{SEED_DAILY_CAP}}", strconv.Itoa(domain.SenderDomainSeedDailyCap),
 		"{{SEGMENT_PATTERN}}", SettingChangeSegmentPattern,
 		"BRG01", SettingChangeFailureState,
@@ -366,6 +394,10 @@ func SettingChangeTriggerDefinitions(t SettingChangeTable) []string {
 	// The fields of a recorded document that change by themselves are named after the columns, with a dash: the function leaves them out.
 	for _, path := range t.NotRecordedPaths {
 		arguments = append(arguments, quoteSettingChangeLiteral("-"+path.Name))
+	}
+	// The columns that are a text as a whole are named with a "!": the function records their length and no text.
+	for _, column := range t.LengthOnly {
+		arguments = append(arguments, quoteSettingChangeLiteral("!"+column))
 	}
 	call := "EXECUTE FUNCTION record_setting_change(" + strings.Join(arguments, ", ") + ")"
 	// CREATE OR REPLACE takes a lock that lets the table be read, where DROP TRIGGER takes one that does not: the migration of the system

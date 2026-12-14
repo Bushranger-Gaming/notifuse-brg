@@ -255,7 +255,9 @@ func TestSettingChanges_APathHoldsOnlyWhatMayBeInAPath(t *testing.T) {
 	rows = settingChangeRows(t, system, `id > $1`, last)
 	require.Len(t, rows, 1)
 	assert.JSONEq(t, `{"old":"real.sender@example.test","new":"real.sender2@example.test"}`, mustJSON(t, rows[0].Changes["integrations[news].email_provider.senders[s1].email"]), "the sender's own address is kept")
-	assert.JSONEq(t, `{"changed":true}`, mustJSON(t, rows[0].Changes["integrations[news].email_provider%2Esenders[s1].email"]), "the address under a key that only looks like the sender's path is not")
+	forged := rows[0].Changes["integrations[news].email_provider%2Esenders[s1].email"]
+	assert.Equal(t, true, forged["changed"], "the address under a key that only looks like the sender's path is not kept")
+	assert.NotContains(t, forged, "new")
 	assert.NotContains(t, whole(system), "forged.person")
 }
 
@@ -396,8 +398,10 @@ func TestSettingChanges_NoStoredValueIsOver4KiB(t *testing.T) {
 	assert.Equal(t, true, made["changed"])
 	assert.Greater(t, made["length"], float64(schema.SettingChangeMaxFieldBytes))
 	both := rows[1].Changes["settings.note"]
-	assert.Equal(t, true, both["changed"], "two texts of 3,000 characters are over the size together")
-	assert.Greater(t, both["length"], float64(schema.SettingChangeMaxFieldBytes))
+	assert.Equal(t, true, both["changed"], "two texts of 3,000 characters are not recorded")
+	assert.EqualValues(t, 3000, both["old_length"], "a text that is not a known setting is its length")
+	assert.EqualValues(t, 3000, both["new_length"])
+	assert.NotContains(t, both, "new")
 
 	var biggest int
 	require.NoError(t, system.QueryRow(`SELECT coalesce(max(octet_length(v::text)), 0) FROM setting_changes, jsonb_each(changes) AS e(k, v)`).Scan(&biggest))
@@ -411,7 +415,7 @@ func TestSettingChanges_AScalarBelowTheDepthIsChanged(t *testing.T) {
 		VALUES ('b1', 'wsA', 'Broadcast', 'draft', '{}', '{}', '{}', '{}', now(), now())`)
 	// the column is depth 0 and each key one more: a leaf in the object at depth n is at depth n+1
 	nested := func(levels int, leaf string) string {
-		return strings.Repeat(`{"k":`, levels) + `"` + leaf + `"` + strings.Repeat(`}`, levels)
+		return strings.Repeat(`{"status":`, levels) + `"` + leaf + `"` + strings.Repeat(`}`, levels)
 	}
 	for levels, wantChanged := range map[int]bool{schema.SettingChangeMaxDepth - 1: false, schema.SettingChangeMaxDepth: false, schema.SettingChangeMaxDepth + 1: true} {
 		mustExec(t, db, `UPDATE broadcasts SET metadata = $1::jsonb WHERE id = 'b1'`, nested(levels, "first"))

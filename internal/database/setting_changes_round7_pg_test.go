@@ -103,3 +103,121 @@ func TestSettingChanges_ADomainWithNoRowYetIsMadeAndStoppedUnderABrokenRecord(t 
 	assert.False(t, goesThrough(t, system, stopWho{"a person", "user"}, `INSERT INTO workspaces (id, name, settings, integrations, created_at, updated_at) VALUES ('wsB', 'B', '{}', '[]', now(), now())`),
 		"a workspace made while the record is broken")
 }
+
+// S2-3. A value somebody typed is never in the table: what stays readable is the known setting fields, and any other string is a length.
+func TestSettingChanges_APersonalValueIsOnlyALength(t *testing.T) {
+	system := settingChangeSystemDB(t)
+	workspace := settingChangeWorkspaceDB(t)
+
+	changes := func(db *sql.DB, what string) map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		rows, err := db.Query(`SELECT path, entry::text FROM setting_changes c, jsonb_each(c.changes) AS e(path, entry) WHERE c.what = $1 ORDER BY c.id DESC`, what)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var path, entry string
+			require.NoError(t, rows.Scan(&path, &entry))
+			// compact, as the row is read by the list
+			var decoded any
+			require.NoError(t, json.Unmarshal([]byte(entry), &decoded))
+			compact, err := json.Marshal(decoded)
+			require.NoError(t, err)
+			if _, seen := out[path]; !seen {
+				out[path] = string(compact)
+			}
+		}
+		require.NoError(t, rows.Err())
+		return out
+	}
+	everything := func(db *sql.DB) string {
+		var all string
+		require.NoError(t, db.QueryRow(`SELECT coalesce(string_agg(changes::text, ' '), '') FROM setting_changes`).Scan(&all))
+		return all
+	}
+	personal := []string{"Smith", "Nguyen", "0400123456", "0400 123 456", "61400123456", "Jane", "Some One"}
+
+	// the conditions of a flow: a trigger and a filter step, with a surname and a phone number as string and as number values
+	settingChangeBase(t, workspace, "automations")
+	asChangeUser(t, workspace, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE automations SET name = 'Winback for Jane Smith', trigger_config = $1::jsonb, nodes = $2::jsonb WHERE id = 'f1'`,
+			`{"event_kind":"custom_event","conditions":{"kind":"branch","branch":{"operator":"and","leaves":[
+				{"kind":"leaf","leaf":{"table":"contacts","contact":{"filters":[
+					{"field_name":"last_name","field_type":"string","operator":"equals","string_values":["Smith","Nguyen"]},
+					{"field_name":"phone","field_type":"number","operator":"equals","number_values":[61400123456]}]}}},
+				{"kind":"leaf","leaf":{"table":"custom_events_goals","custom_events_goal":{"goal_type":"purchase","aggregate_operator":"sum","operator":"gte","value":50,"value_2":90}}}]}}}`,
+			`[{"id":"n1","type":"filter","config":{"conditions":{"kind":"leaf","leaf":{"table":"contacts","contact":{"filters":[
+				{"field_name":"phone","field_type":"string","operator":"equals","string_values":["0400123456","0400 123 456"]}]}}},"continue_node_id":"n2"},"position":{"x":1,"y":1}}]`)
+	})
+	flow := changes(workspace, "automations")
+	for path, entry := range flow {
+		for _, value := range personal {
+			assert.NotContains(t, entry, value, "%s", path)
+		}
+	}
+	assert.JSONEq(t, `{"changed":true,"old_length":4,"new_length":22}`, flow["name"], "a flow's name is a length")
+	assert.Contains(t, flow["trigger_config.conditions.branch.leaves[#0].leaf.contact.filters[#0].string_values"], `"changed":true`)
+	require.Contains(t, flow, "trigger_config.conditions.branch.leaves[#0].leaf.contact.filters[#1].number_values")
+	assert.Contains(t, flow["trigger_config.conditions.branch.leaves[#0].leaf.contact.filters[#1].number_values"], `"changed":true`)
+	assert.NotContains(t, flow["trigger_config.conditions.branch.leaves[#1].leaf.custom_events_goal.value"], "50", "a number a condition compares with is a length too")
+	// what is in the filter step is a length as well, and the setting around it stays readable
+	filterStep := false
+	for path, entry := range flow {
+		if strings.HasPrefix(path, "nodes[n1].config.conditions") && strings.HasSuffix(path, "string_values") {
+			filterStep = true
+			assert.Contains(t, entry, `"changed":true`, path)
+		}
+	}
+	assert.True(t, filterStep, "the filter step's values are in the row, as a length: %v", flow)
+
+	// a broadcast's name
+	settingChangeBase(t, workspace, "broadcasts")
+	asChangeUser(t, workspace, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE broadcasts SET name = 'For Jane Smith 0400123456', status = 'scheduled', tags = '{vip,winback}' WHERE id = 'b1'`)
+	})
+	broadcast := changes(workspace, "broadcasts")
+	assert.JSONEq(t, `{"changed":true,"old_length":9,"new_length":25}`, broadcast["name"], "a broadcast's name is a length")
+	assert.JSONEq(t, `{"old":"draft","new":"scheduled"}`, broadcast["status"], "an enum stays readable")
+
+	// the workspace's settings and integrations: a prompt, a text, a template's blocks and the name of the person who paused all marketing
+	settingChangeBase(t, system, "workspaces")
+	asChangeUser(t, system, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE workspaces SET
+			settings = jsonb_set(settings || jsonb_build_object(
+					'ai', jsonb_build_object('system_prompt', 'Always call Jane Smith on 0400123456', 'special_answer_text', 'Ask for Nguyen'),
+					'template_blocks', '[{"id":"b","name":"Footer","block":{"type":"text","content":"Smith"}}]'::jsonb),
+				'{sending_rules,marketing_pause}', '{"on":true,"since":"2026-12-14T00:00:00Z","by":"u1","by_name":"Some One","reason":"too many bounces"}'),
+			integrations = jsonb_set(jsonb_set(integrations, '{0,email_provider,senders}', '[{"id":"s1","name":"Support","email":"jane@example.test"}]'),
+				'{0,email_provider,rate_limit_per_minute}', '30')
+			WHERE id = 'wsA'`)
+	})
+	settings := changes(system, "workspaces")
+	for path, entry := range settings {
+		for _, value := range personal {
+			assert.NotContains(t, entry, value, "%s", path)
+		}
+	}
+	assert.Contains(t, settings["settings.ai.system_prompt"], `"changed":true`)
+	assert.Contains(t, settings["settings.ai.special_answer_text"], `"changed":true`)
+	assert.Contains(t, settings["settings.sending_rules.marketing_pause.by_name"], `"changed":true`, "the name of the person who paused")
+	assert.JSONEq(t, `{"new":"u1"}`, settings["settings.sending_rules.marketing_pause.by"], "the id of the person stays readable")
+	assert.JSONEq(t, `{"new":"too many bounces"}`, settings["settings.sending_rules.marketing_pause.reason"], "a reason stays readable, cleaned")
+	assert.JSONEq(t, `{"old":60,"new":30}`, settings["integrations[news].email_provider.rate_limit_per_minute"], "a number stays readable")
+	assert.Contains(t, everything(system), "too many bounces")
+	assert.NotContains(t, everything(system), "jane@example.test", "a sender added whole is an id, a type and a name: no address")
+
+	// a timezone, a language, an id and a flag are known fields and stay readable
+	asChangeUser(t, system, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE workspaces SET settings = jsonb_set(jsonb_set(settings, '{timezone}', '"Europe/Paris"'), '{default_language}', '"fr"') WHERE id = 'wsA'`)
+	})
+	readable := changes(system, "workspaces")
+	assert.JSONEq(t, `{"old":"UTC","new":"Europe/Paris"}`, readable["settings.timezone"])
+	assert.JSONEq(t, `{"new":"fr"}`, readable["settings.default_language"])
+
+	// a long text is a length, whatever the name of the field it is in
+	asChangeUser(t, system, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE workspaces SET settings = jsonb_set(settings, '{default_language}', to_jsonb(repeat('Smith ', 40))) WHERE id = 'wsA'`)
+	})
+	long := changes(system, "workspaces")
+	assert.JSONEq(t, `{"changed":true,"old_length":2,"new_length":240}`, long["settings.default_language"], "a text over the length of a setting is a length")
+}

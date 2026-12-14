@@ -41,6 +41,35 @@ LANGUAGE sql IMMUTABLE AS $$
 		OR (p_path ~ '^({{FREE_TEXT_COLUMNS}})([.\[]|$)' AND coalesce(p_key, '') ~* '({{FREE_TEXT_NAMES}})')
 		OR (p_key = 'reason' AND p_path !~ '{{REASON_PATHS}}')
 $$`,
+	// Whether a value holds a text: a string, or a list with one in it.
+	`CREATE OR REPLACE FUNCTION setting_changes_has_text(p_value jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+	SELECT CASE jsonb_typeof(p_value)
+		WHEN 'string' THEN true
+		WHEN 'array' THEN EXISTS (SELECT 1 FROM jsonb_array_elements(p_value) AS e WHERE jsonb_typeof(e) = 'string')
+		ELSE false END
+$$`,
+	// Whether a field may hold what a person typed, so that it is recorded as a length and never as its text. The rule is the one of
+	// SettingChangeReadableNames: a string is kept only at a known setting field, at a reason's path and at a sender's own address, and when it is
+	// short; every other string is a length. The names of a person, and the values a condition compares a contact's data with, are a length
+	// whatever their type. A number and a flag keep their values.
+	`CREATE OR REPLACE FUNCTION setting_changes_personal(p_path text, p_key text, p_old jsonb, p_new jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+	SELECT coalesce(p_key, '') ~ '^({{PERSONAL_NAMES}})$'
+		OR (p_path ~ '(^|[.\]])conditions([.\[]|$)' AND coalesce(p_key, '') ~ '^({{CONDITION_VALUE_NAMES}})$')
+		OR ((setting_changes_has_text(p_old) OR setting_changes_has_text(p_new))
+			AND NOT (coalesce(p_key, '') ~ '^({{READABLE_NAMES}})$' OR p_path ~ '{{REASON_PATHS}}' OR p_path ~ '{{SENDER_PATH}}'))
+		OR (jsonb_typeof(p_old) = 'string' AND char_length(p_old #>> '{}') > {{MAX_PLAIN_CHARS}} AND NOT (p_path ~ '{{REASON_PATHS}}'))
+		OR (jsonb_typeof(p_new) = 'string' AND char_length(p_new #>> '{}') > {{MAX_PLAIN_CHARS}} AND NOT (p_path ~ '{{REASON_PATHS}}'))
+$$`,
+	// What is recorded of a text that is not recorded: that it changed, and how long it was and is.
+	`CREATE OR REPLACE FUNCTION setting_changes_length_entry(p_old jsonb, p_new jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE AS $$
+	SELECT jsonb_strip_nulls(jsonb_build_object(
+		'changed', true,
+		'old_length', CASE WHEN jsonb_typeof(p_old) = 'string' THEN char_length(p_old #>> '{}') WHEN p_old IS NOT NULL THEN char_length(p_old::text) END,
+		'new_length', CASE WHEN jsonb_typeof(p_new) = 'string' THEN char_length(p_new #>> '{}') WHEN p_new IS NOT NULL THEN char_length(p_new::text) END))
+$$`,
 	// A text as it may be stored where it is kept as a text at all (the reasons of a pause, a hold or a switch off, and the columns that say who and
 	// how): a link is cut to its scheme and host, or is "[link]" when its authority is not one we trust (a backslash, a character a host does not
 	// have), and an email address is "[address]". The chr(1) holds the "://" of a link already cut while the rest is looked at. An address with a
@@ -148,11 +177,8 @@ BEGIN
 	IF setting_changes_hidden_key(p_key) THEN
 		RETURN '{"changed": true}'::jsonb;
 	END IF;
-	IF setting_changes_free_text(p_path, p_key) THEN
-		RETURN jsonb_strip_nulls(jsonb_build_object(
-			'changed', true,
-			'old_length', CASE WHEN jsonb_typeof(p_old) = 'string' THEN char_length(p_old #>> '{}') WHEN p_old IS NOT NULL THEN char_length(p_old::text) END,
-			'new_length', CASE WHEN jsonb_typeof(p_new) = 'string' THEN char_length(p_new #>> '{}') WHEN p_new IS NOT NULL THEN char_length(p_new::text) END));
+	IF setting_changes_free_text(p_path, p_key) OR setting_changes_personal(p_path, p_key, p_old, p_new) THEN
+		RETURN setting_changes_length_entry(p_old, p_new);
 	END IF;
 	v_old := setting_changes_value(p_path, p_old);
 	v_new := setting_changes_value(p_path, p_new);
@@ -344,7 +370,12 @@ BEGIN
 		END LOOP;
 	ELSE
 		path := p_path;
-		entry := setting_changes_entry(p_path, p_key, v_old, v_new);
+		-- a column that is a text somebody typed as a whole (the name of a broadcast or a flow) is a length
+		IF EXISTS (SELECT 1 FROM unnest(p_skip) AS s WHERE s = '!' || p_path) THEN
+			entry := setting_changes_length_entry(v_old, v_new);
+		ELSE
+			entry := setting_changes_entry(p_path, p_key, v_old, v_new);
+		END IF;
 		RETURN NEXT;
 	END IF;
 END
@@ -707,6 +738,8 @@ BEGIN
 			v_arg := TG_ARGV[i];
 			IF left(v_arg, 1) = '-' THEN
 				v_skip := v_skip || substr(v_arg, 2);
+			ELSIF left(v_arg, 1) = '!' THEN
+				v_skip := v_skip || v_arg;
 			ELSE
 				v_columns := v_columns || v_arg;
 			END IF;

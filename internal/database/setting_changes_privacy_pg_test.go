@@ -24,6 +24,9 @@ type privacyCase struct {
 	absent []string
 }
 
+// lengthOnly is the entry of a text that is not recorded: it says that it changed, and how long it was and is, and no word of it.
+const lengthOnly = "LENGTH ONLY"
+
 func privacyCases() []privacyCase {
 	return []privacyCase{
 		{name: "a token in the path of an address", table: "automations", column: "nodes",
@@ -42,7 +45,7 @@ func privacyCases() []privacyCase {
 		{name: "an address in the middle of a text", table: "automations", column: "nodes",
 			old:  `[{"id":"n1","type":"webhook","config":{"label":"call https://hooks.example.test/x?k=MARKEROLDMIDDLE now"}}]`,
 			new:  `[{"id":"n1","type":"webhook","config":{"label":"call https://hooks.example.test/x?k=MARKERMIDDLE then"}}]`,
-			want: map[string]string{"nodes[n1].config.label": `{"changed":true}`}},
+			want: map[string]string{"nodes[n1].config.label": lengthOnly}},
 		{name: "a token in a header", table: "automations", column: "nodes",
 			old:  `[{"id":"n1","type":"webhook","config":{"headers":[{"name":"X-Token","value":"MARKEROLDHEADER"}]}}]`,
 			new:  `[{"id":"n1","type":"webhook","config":{"headers":[{"name":"X-Token","value":"MARKERHEADER"}],"custom_header":"MARKERCUSTOM"}}]`,
@@ -54,19 +57,19 @@ func privacyCases() []privacyCase {
 		{name: "an object that becomes a text, and a text that becomes an object", table: "broadcasts", column: "metadata",
 			old:  `{"a":{"k":"MARKEROLDOBJECT"},"b":"plain"}`,
 			new:  `{"a":"text","b":{"k":"MARKEROBJECT"}}`,
-			want: map[string]string{"metadata.a": `{"changed":true}`, "metadata.b": `{"changed":true}`}},
+			want: map[string]string{"metadata.a": lengthOnly, "metadata.b": lengthOnly}},
 		{name: "a person's address in an error text", table: "broadcasts", column: "metadata",
 			old:  `{"last_error":"none"}`,
 			new:  `{"last_error":"could not deliver to alice.person@example.com: refused"}`,
-			want: map[string]string{"metadata.last_error": `{"changed":true}`}},
+			want: map[string]string{"metadata.last_error": lengthOnly}},
 		{name: "a person's address in a list of texts", table: "broadcasts", column: "metadata",
 			old:  `{"notify":["a"]}`,
 			new:  `{"notify":["bob.person@example.com","c"]}`,
-			want: map[string]string{"metadata.notify": `{"changed":true}`}},
+			want: map[string]string{"metadata.notify": lengthOnly}},
 		{name: "an address in a list of texts is cut like any other", table: "broadcasts", column: "metadata",
-			old:  `{"hooks":["https://a.example.test/MARKEROLDHOOK"]}`,
-			new:  `{"hooks":["https://b.example.test/MARKERHOOK"]}`,
-			want: map[string]string{"metadata.hooks": `{"old":["https://a.example.test/..."],"new":["https://b.example.test/..."]}`}},
+			old:  `{"callback_url":["https://a.example.test/MARKEROLDHOOK"]}`,
+			new:  `{"callback_url":["https://b.example.test/MARKERHOOK"]}`,
+			want: map[string]string{"metadata.callback_url": `{"old":["https://a.example.test/..."],"new":["https://b.example.test/..."]}`}},
 		{name: "the subject and the text of a flow's email are their length only", table: "automations", column: "nodes",
 			old: `[{"id":"n1","type":"email","config":{"subject":"Hello MARKEROLDSUBJECT","message":"abc"}}]`,
 			new: `[{"id":"n1","type":"email","config":{"subject":"Hello MARKERSUBJECT, a longer one","message":"a text MARKERMESSAGE"}}]`,
@@ -136,9 +139,16 @@ func TestSettingChanges_NothingThatCanHoldASecretOrAPersonIsStored(t *testing.T)
 				require.Len(t, rows, 1)
 				for path, want := range c.want {
 					got, ok := rows[0].Changes[path]
-					if assert.True(t, ok, "path %s in %v", path, rows[0].Changes) {
-						assert.JSONEq(t, want, mustJSON(t, got), path)
+					if !assert.True(t, ok, "path %s in %v", path, rows[0].Changes) {
+						continue
 					}
+					if want == lengthOnly {
+						assert.Equal(t, true, got["changed"], path)
+						assert.NotContains(t, got, "old", path)
+						assert.NotContains(t, got, "new", path)
+						continue
+					}
+					assert.JSONEq(t, want, mustJSON(t, got), path)
 				}
 				for _, path := range c.absent {
 					assert.NotContains(t, rows[0].Changes, path)
@@ -204,6 +214,8 @@ func TestSettingChanges_ASendersAddressIsKeptAndNoOtherAddressIs(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.JSONEq(t, `{"old":"news@example.test","new":"offers@example.test"}`, mustJSON(t, rows[0].Changes["integrations[news].email_provider.senders[s1].email"]))
 	assert.JSONEq(t, `{"old":"reply@example.test","new":"help@example.test"}`, mustJSON(t, rows[0].Changes["integrations[news].email_provider.senders[s1].reply_to"]))
-	assert.JSONEq(t, `{"changed":true}`, mustJSON(t, rows[0].Changes["integrations[news].email_provider.last_error"]), "an address that is no sender's is not kept")
+	lastError := rows[0].Changes["integrations[news].email_provider.last_error"]
+	assert.Equal(t, true, lastError["changed"], "an address that is no sender's is not kept, nor any word of the text around it")
+	assert.NotContains(t, lastError, "new")
 	assert.NotContains(t, mustJSON(t, rows[0].Changes), "carol")
 }

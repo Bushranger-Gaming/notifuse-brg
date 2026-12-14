@@ -135,10 +135,22 @@ func TestSettingChanges_TheSizeOfAFieldAndOfARow(t *testing.T) {
 	require.Len(t, rows, 1)
 	entry := rows[0].Changes["settings.note"]
 	assert.Equal(t, true, entry["changed"])
-	assert.EqualValues(t, 5000+2, entry["new_length"], "the length of the value, quotes included")
+	assert.EqualValues(t, 5000, entry["new_length"], "a text that is not a known setting is its length")
 	assert.NotContains(t, entry, "new")
-	assert.Equal(t, "short", entry["old"])
+	assert.EqualValues(t, 5, entry["old_length"])
 	assert.NotContains(t, mustJSON(t, rows[0].Changes), big)
+
+	// a long list of numbers at a field that may be told is over the size: its length, and "changed"
+	beforeCounts := settingChangeLastID(t, db)
+	asChangeUser(t, db, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE workspaces SET settings = settings || jsonb_build_object('counts', (SELECT jsonb_agg(g) FROM generate_series(1, 2000) AS g)) WHERE id = 'wsA'`)
+	})
+	rows = settingChangeRows(t, db, `id > $1`, beforeCounts)
+	require.Len(t, rows, 1)
+	counts := rows[0].Changes["settings.counts"]
+	assert.Equal(t, true, counts["changed"])
+	assert.Greater(t, counts["new_length"], float64(schema.SettingChangeMaxFieldBytes), "the length of the value")
+	assert.NotContains(t, counts, "new")
 
 	last := settingChangeLastID(t, db)
 	asChangeUser(t, db, func(tx *sql.Tx) {
