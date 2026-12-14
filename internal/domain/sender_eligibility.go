@@ -48,6 +48,8 @@ type SenderSendContext struct {
 // record's own words, not this answer's, tell which is which.
 type SenderEligibility struct {
 	Eligible bool
+	// Held says the sender is not eligible because its domain is held by its state, not because its day is spent.
+	Held bool
 	// Reason says, in plain words, why a sender that cannot send cannot: the hold on
 	// its domain and who made it, or its day cap spent. Empty when eligible.
 	Reason string
@@ -90,6 +92,7 @@ func CheckSenderEligibility(record *SenderDomain, sentToday int, ctxt SenderSend
 	dailyCap := record.EffectiveDailyCap()
 	answer := SenderEligibility{DailyCap: dailyCap, SentToday: sentToday}
 	if held := record.SenderDomainHeld(); held {
+		answer.Held = true
 		answer.Reason = fmt.Sprintf("sender domain held (%s): %s", record.State, stateReasonOf(record))
 		return answer
 	}
