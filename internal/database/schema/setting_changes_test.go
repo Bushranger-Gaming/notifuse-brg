@@ -71,8 +71,10 @@ func TestSettingChangeTriggerDefinitions(t *testing.T) {
 		for _, column := range table.Recorded {
 			assert.Contains(t, condition[1], "OLD."+column+" IS DISTINCT FROM NEW."+column)
 		}
+		fires := regexp.MustCompile(`AFTER UPDATE OF (.+) ON `).FindStringSubmatch(changed)
+		require.Len(t, fires, 2)
 		for _, column := range table.NotRecorded {
-			assert.NotContains(t, changed, column.Name+",", "%s.%s changes by itself and must not be named", table.Name, column.Name)
+			assert.NotContains(t, strings.Split(fires[1], ", "), column.Name, "%s.%s changes by itself and must not make the trigger fire", table.Name, column.Name)
 			assert.NotContains(t, condition[1], "OLD."+column.Name+" ", "%s.%s", table.Name, column.Name)
 		}
 		for _, statement := range statements {
