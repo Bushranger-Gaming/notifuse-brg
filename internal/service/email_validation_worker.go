@@ -1665,6 +1665,36 @@ func afterLaneRest(d domain.EmailValidationDecision, stop domain.EmailValidation
 // control inbox could not be asked for just now: the proof is owed, the row keeps its place.
 const emailValidationFaultOwed = "the checker failed on this address; the control inbox could not be asked just now"
 
+// faultOwedMarker is that last error as server `server` writes it: it names the server (for server 1 it is the text it always was). The marker says
+// whose proof is owed, and only the server it names may read it as its own proof (C2): a control inbox of another server that is "good, none owed"
+// proves nothing about this one's failure.
+func faultOwedMarker(server int) string {
+	if server <= domain.EmailValidationFirstServerID {
+		return emailValidationFaultOwed
+	}
+	return fmt.Sprintf("%s (server %d)", emailValidationFaultOwed, server)
+}
+
+// owedProof is the decision that leaves a row as it is with the proof of this server's failure owed: its marker names the server.
+func (w *EmailValidationWorker) owedProof() domain.EmailValidationDecision {
+	return domain.EmailValidationDecision{LastError: faultOwedMarker(w.serverID())}
+}
+
+// owedProofHolds says the failure marked on this row was this server's and its proof has been given since: the control inbox of this server answered
+// safe after the marked failure and none is owed. The control inbox's state is the server's own, and the owed flag is set with the marker and
+// cleared only by an answer of the control inbox (RecordCanary), so "good and none owed" is an answer given AFTER the marked failure, never some
+// minutes before it. A marker of another server is nothing of this one's.
+func (w *EmailValidationWorker) owedProofHolds(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow) (bool, error) {
+	if row.LastError != faultOwedMarker(w.serverID()) {
+		return false, nil
+	}
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
+	if err != nil {
+		return false, err
+	}
+	return !gate.CanaryWanted && gate.CanaryOK != nil && *gate.CanaryOK, nil
+}
+
 // serverFault is what a 5xx of the checker (other than 524 and 504) comes to. It proves nothing
 // yet: one address can make the checker fail every time while every other address is answered.
 // The control inbox is asked afresh (an answer from before the fault proves nothing now), in its
@@ -1676,13 +1706,9 @@ const emailValidationFaultOwed = "the checker failed on this address; the contro
 //     control inbox was answered after its first failure, and the pace gives no slot right after
 //     a check, so asking it every time the row fails would never come to an end.
 func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, text string) (domain.EmailValidationDecision, error) {
-	proven := false
-	if row.LastError == emailValidationFaultOwed {
-		gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
-		if err != nil {
-			return domain.EmailValidationDecision{}, err
-		}
-		proven = !gate.CanaryWanted && gate.CanaryOK != nil && *gate.CanaryOK
+	proven, err := w.owedProofHolds(ctx, workspaceID, vc, row)
+	if err != nil {
+		return domain.EmailValidationDecision{}, err
 	}
 	if !proven {
 		switch w.askCanary(ctx, workspaceID, vc) {
@@ -1690,7 +1716,7 @@ func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID str
 			if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
 				return domain.EmailValidationDecision{}, err
 			}
-			return domain.EmailValidationDecision{LastError: emailValidationFaultOwed}, nil
+			return w.owedProof(), nil
 		case controlNotSafe:
 			if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), text); recordErr != nil {
 				w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
