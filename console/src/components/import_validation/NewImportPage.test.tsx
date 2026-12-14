@@ -1655,7 +1655,10 @@ describe('NewImportPage: the people who must not be imported are left out', () =
 
     expect(await screen.findByTestId('left-out')).toHaveTextContent('5 of 5 people are left out before anything is sent.')
     expect(screen.getByTestId('start-import')).toBeDisabled()
-    expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
+    // The file is drawn once before its email column is matched, and until then the line asks for the file to be fixed.
+    await waitFor(() =>
+      expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
+    )
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
     expect(screen.getByTestId('start-import')).toBeDisabled()
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
