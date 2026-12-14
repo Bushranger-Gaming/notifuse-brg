@@ -55,7 +55,8 @@ type emailValidationRepository struct {
 //	    and adds their counts of the day. R8 the same for the people passed because Microsoft accepts everything (PassAcceptsAll).
 //	R9  Never more than a server's own checks_per_minute in any 60 seconds on that server (its own pace starts).
 //
-// Order of locks, for every transaction that takes them: the state rows first (in the order of their id), then the jobs whose counters it moves (in the
+// Order of locks, for every transaction that takes them: the addresses of the people it may block first (lockEmailAddresses, the one global order of every
+// writer of contact_lists), the state rows (in the order of their id), then the jobs whose counters it moves (in the
 // order of their id: lockJobsInOrder), then email rows with FOR UPDATE SKIP LOCKED, never the other way round. The counters of the jobs are written
 // after the brake is refreshed and the rows are written, and the day counts (email_validation_server_days) after them (B4); AcquireProbeSlot has no job,
 // so its write of the day's starts stays where it is. Two transactions that move the counters of the same jobs (two releases, a stop
@@ -1164,19 +1165,7 @@ func suppressedSourceOf(reasonCode string) string {
 // leaves its lists. The source names the reason, so they can be found and released later. A check
 // of a list decides the same and blocks nobody.
 func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
-	bySource := map[string][]string{}
-	var all []string
-	var seenAt time.Time
-	for _, d := range decisions {
-		row, ok := claimed[d.RowID]
-		if !ok || row.JobKind != domain.EmailValidationJobUpload || d.State != domain.EmailValidationRowRejected || d.Stage != domain.EmailValidationStageProbe {
-			continue
-		}
-		if source := suppressedSourceOf(d.ReasonCode); source != "" {
-			email := strings.ToLower(row.Email)
-			bySource[source], all, seenAt = append(bySource[source], email), append(all, email), d.CheckedAt.UTC()
-		}
-	}
+	bySource, all, seenAt := bouncingMailboxes(claimed, decisions)
 	if len(all) == 0 {
 		return nil
 	}
@@ -1193,6 +1182,23 @@ func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int6
 		}
 	}
 	return nil
+}
+
+// bouncingMailboxes are the addresses of the decisions of an upload that mail would bounce from (a mailbox that is full or does not exist), by the source
+// they are remembered under, all of them, and the moment of the last.
+func bouncingMailboxes(claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) (bySource map[string][]string, all []string, seenAt time.Time) {
+	bySource = map[string][]string{}
+	for _, d := range decisions {
+		row, ok := claimed[d.RowID]
+		if !ok || row.JobKind != domain.EmailValidationJobUpload || d.State != domain.EmailValidationRowRejected || d.Stage != domain.EmailValidationStageProbe {
+			continue
+		}
+		if source := suppressedSourceOf(d.ReasonCode); source != "" {
+			email := strings.ToLower(row.Email)
+			bySource[source], all, seenAt = append(bySource[source], email), append(all, email), d.CheckedAt.UTC()
+		}
+	}
+	return bySource, all, seenAt
 }
 
 // checkedListResult is what a decided row of a "check a list" job says about its address, as the result stored on the
@@ -1266,8 +1272,17 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 	for _, c := range claimed {
 		jobIDs[c.JobID] = struct{}{}
 	}
+	// F1: the addresses come first, in every decision path, as with every other writer of contact_lists (lockEmailAddresses, one global order): a final
+	// "invalid" locked the jobs (below) before the address of its person, while a "full mailbox" took the address before its job, so two uploads of one
+	// address, one of them with a second confirmation waiting on server 1 in the job of the other, waited for each other. Taken here for every decision
+	// that may block an address, before anything else; suppressBouncingMailboxes takes them again (the same transaction holds them already).
+	if _, bouncing, _ := bouncingMailboxes(claimed, decisions); len(bouncing) > 0 {
+		if err := lockEmailAddresses(ctx, tx, bouncing); err != nil {
+			return err
+		}
+	}
 	// A refusal that reaches the limit stops the lane inside this transaction (noteMailInvalidWithRow), which moves the counters of other jobs. The
-	// order of locks is the state row of the server that refused, then the jobs by id (the claimed rows' jobs and the jobs the stop gives people back
+	// order of locks is the address, the state row of the server that refused, then the jobs by id (the claimed rows' jobs and the jobs the stop gives people back
 	// in), then the counters: taken here, before the stop moves anything, so a decision of one server and a stop of another can not cross.
 	if refusing := refusingServers(claimed, decisions, sid); len(refusing) > 0 {
 		if _, err := tx.ExecContext(ctx, `SELECT id FROM email_validation_state WHERE id = ANY($1) ORDER BY id FOR UPDATE`, pq.Array(refusing)); err != nil {
