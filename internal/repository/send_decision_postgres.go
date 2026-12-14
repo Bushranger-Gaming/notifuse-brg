@@ -166,14 +166,16 @@ func (r *SendDecisionRepository) DeleteBefore(ctx context.Context, workspaceID s
 	return deleteSendDecisionBefore(ctx, db, before)
 }
 
-// DeleteBeforeIfIdle: see the interface. It reads the pool the connection manager already holds, and does nothing when there is none or none of its
-// connections is idle (the sending is using them): a delete that waits for a connection waits against the sending's own.
+// DeleteBeforeIfIdle: see the interface. It reads the pool the connection manager already holds, and does nothing when there is none or fewer than two of
+// its connections are idle: the delete never takes the last idle connection, because that is the one the sending would have asked for next. The count of
+// idle connections is a snapshot and can be stale by the time the delete asks, so a delete that loses that race waits for a connection for at most its own
+// time limit, once a day for a workspace.
 func (r *SendDecisionRepository) DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (bool, error) {
 	if r.workspaceRepo == nil {
 		return false, fmt.Errorf("send decision: no workspace repository")
 	}
 	db, open := r.workspaceRepo.GetOpenConnection(workspaceID)
-	if !open || db == nil || db.Stats().Idle == 0 {
+	if !open || db == nil || db.Stats().Idle < 2 {
 		return false, nil
 	}
 	if err := deleteSendDecisionBefore(ctx, db, before); err != nil {

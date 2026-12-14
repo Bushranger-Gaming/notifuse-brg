@@ -208,8 +208,25 @@ func TestSendDecisionRepository_ReadsOfEmptyTablesAreEmpty(t *testing.T) {
 	assert.Empty(t, groups)
 }
 
-// The daily delete of the old hours must never delay the live sending: it uses a pool of the workspace that is ALREADY open and has a connection idle,
-// and makes no pool of its own.
+// idleConnections leaves exactly n connections idle in the pool: n are opened at once and given back, and the pool is allowed to keep no more than n.
+func idleConnections(t *testing.T, db *sql.DB, n int) {
+	t.Helper()
+	db.SetMaxIdleConns(0) // closes the idle ones that are there
+	db.SetMaxIdleConns(n)
+	conns := make([]*sql.Conn, 0, n)
+	for i := 0; i < n; i++ {
+		c, err := db.Conn(context.Background())
+		require.NoError(t, err)
+		conns = append(conns, c)
+	}
+	for _, c := range conns {
+		require.NoError(t, c.Close())
+	}
+	require.Equal(t, n, db.Stats().Idle)
+}
+
+// The daily delete of the old hours must never delay the live sending: it uses a pool of the workspace that is ALREADY open and has at least two connections
+// idle (it never takes the last one), and makes no pool of its own.
 func TestSendDecisionRepository_DeleteBeforeIfIdle_OnlyThroughAnOpenPoolWithAnIdleConnection(t *testing.T) {
 	writer, db := sendDecisionWorld(t)
 	ctx := context.Background()
@@ -244,11 +261,19 @@ func TestSendDecisionRepository_DeleteBeforeIfIdle_OnlyThroughAnOpenPoolWithAnId
 		assert.Equal(t, 2, b)
 	})
 
-	t.Run("a pool that is open and has an idle connection: the old hours go, the new stay", func(t *testing.T) {
+	t.Run("a pool with exactly one idle connection is skipped: the delete does not take the last one", func(t *testing.T) {
 		manager.AddWorkspaceDB("ws-1", db)
-		db.SetMaxIdleConns(4)
-		require.NoError(t, db.Ping())
-		require.Positive(t, db.Stats().Idle)
+		idleConnections(t, db, 1)
+		done, err := repo.DeleteBeforeIfIdle(ctx, "ws-1", before)
+		require.NoError(t, err)
+		assert.False(t, done)
+		a, b := rows()
+		assert.Equal(t, 2, a)
+		assert.Equal(t, 2, b, "the old rows are still there")
+	})
+
+	t.Run("a pool that is open and has two idle connections: the old hours go, the new stay", func(t *testing.T) {
+		idleConnections(t, db, 2)
 		done, err := repo.DeleteBeforeIfIdle(ctx, "ws-1", before)
 		require.NoError(t, err)
 		assert.True(t, done)
