@@ -255,10 +255,18 @@ func keyNamed(keys map[string]json.RawMessage, key string) bool {
 type settingsJSONPresence struct {
 	decoded bool
 	enabled bool
-	// dailyCap says the JSON named daily_cap with a value other than null: a save that names servers and leaves it out keeps the stored cap (0 is a
-	// real cap, "none", so only the key tells a cap that was sent from one that was not).
+	// dailyCap says the JSON named daily_cap with a value other than null: a save that leaves it out keeps the stored cap (0 is a real cap, "none",
+	// so only the key tells a cap that was sent from one that was not), as the switches do it.
 	dailyCap bool
 }
+
+// DailyCapSpecified reports whether the JSON that built the settings named daily_cap with a value other than null (a struct built in Go names it).
+func (s *EmailValidationSettings) DailyCapSpecified() bool {
+	return s == nil || !s.fromJSON.keepsDailyCap()
+}
+
+// keepsDailyCap says the JSON left daily_cap out (or sent null): a save keeps the stored cap. A struct built in Go names everything.
+func (p settingsJSONPresence) keepsDailyCap() bool { return p.decoded && !p.dailyCap }
 
 // keepsEnabled says the JSON left "enabled" out (or sent null): a save keeps the stored switch.
 func (p settingsJSONPresence) keepsEnabled() bool { return p.decoded && !p.enabled }
@@ -987,6 +995,10 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	}
 	if s.fromJSON.keepsEnabled() {
 		s.Enabled = stored.Enabled
+	}
+	if s.fromJSON.keepsDailyCap() {
+		// Left out keeps the stored cap, 0 sent is "none" (a create, which has nothing stored, never gets here: left out is none).
+		s.DailyCap = stored.DailyCap
 	}
 	if s.PacePerMinute == 0 {
 		s.PacePerMinute = stored.PacePerMinute

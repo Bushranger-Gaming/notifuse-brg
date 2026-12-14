@@ -110,3 +110,25 @@ func TestWorkspaceHandler_UpdateIntegration_ASaveThatNamesNoServerOneKeepsTheFie
 	assert.Contains(t, rec.Body.String(), "there is no server 9")
 	assert.Zero(t, *s.writes)
 }
+
+// oneChecker is the stored integration with the first server alone.
+func oneChecker(t *testing.T) *domain.EmailValidationSettings {
+	t.Helper()
+	return &domain.EmailValidationSettings{
+		EndpointURL: "https://one.test", AccessClientID: "id.one", EncryptedAccessClientSecret: encrypted(t, "token-one"), Enabled: true,
+		ProbeIP: "203.0.113.1", MailLanePerMinute: 3, DailyCap: 900,
+	}
+}
+
+// --- c10 begin ---
+// Round 3, C10 through the handler: the daily cap left out of a save is kept, 0 sent is none.
+func TestWorkspaceHandler_UpdateIntegration_TheDailyCapLeftOutIsKept(t *testing.T) {
+	s := newCheckerSwitchServer(t, storedChecker(t))
+	got := saved(t, s, s.do("/api/workspaces.updateIntegration", settingsBody(`{"endpoint_url":"https://one.test","access_client_id":"id.one","enabled":true}`)))
+	assert.Equal(t, 900, got.DailyCap, "left out keeps the stored cap")
+	s = newCheckerSwitchServer(t, storedChecker(t))
+	got = saved(t, s, s.do("/api/workspaces.updateIntegration", settingsBody(`{"endpoint_url":"https://one.test","access_client_id":"id.one","enabled":true,"daily_cap":0}`)))
+	assert.Zero(t, got.DailyCap, "0 sent is none")
+}
+
+// --- c10 end ---
