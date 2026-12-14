@@ -20,7 +20,9 @@ type WebhookRegistrationService interface {
 
 	// DeleteIntegrationResources tears down everything the provider holds for this integration:
 	// its webhooks and any sending resources that deliberately outlive them, such as an SES
-	// configuration set and the tenant that bills monthly for as long as it exists.
+	// configuration set and the tenant that bills monthly for as long as it exists. Every step is tried whatever
+	// the others did, and what failed is returned, all of it together: the caller deletes the integration all the
+	// same, and uses the error to say which integrations left something behind at their provider.
 	DeleteIntegrationResources(ctx context.Context, workspaceID string, integrationID string) error
 }
 
