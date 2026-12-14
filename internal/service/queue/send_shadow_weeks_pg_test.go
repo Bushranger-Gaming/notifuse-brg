@@ -127,11 +127,15 @@ func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(
 	assert.NotEmpty(t, on.sent)
 
 	totals := map[string]int64{}
+	notCompared := map[string]int64{}
 	examples := map[string]string{}
 	all, err := on.workspaceStore().Differences(context.Background(), "ws-1", weeksStart.Add(-time.Hour))
 	require.NoError(t, err)
 	for _, d := range all {
 		totals[d.Name] += d.Count
+		if d.Name == domain.SendDiffNotCompared {
+			notCompared[fmt.Sprintf("m%d %s", d.Moment, d.OldCode)] += d.Count
+		}
 		if d.Name == domain.SendDiffUnexplained && examples[fmt.Sprint(d.Moment, d.OldCode, d.NewCode)] == "" {
 			examples[fmt.Sprint(d.Moment, d.OldCode, d.NewCode)] = fmt.Sprintf("m%d %s -> %s x%d e.g. %s %s", d.Moment, d.OldCode, d.NewCode, d.Count, d.ExampleEntryID, d.ExampleFacts)
 		}
@@ -151,6 +155,7 @@ func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(
 	sort.Strings(byKind)
 	t.Logf("%d days side by side in %s: %d emails sent by each; questions asked by moment %v; emails counted %d", days, time.Since(started).Round(time.Second), len(on.sent), asked, sentCounted)
 	t.Logf("differences by name: %v", byKind)
+	t.Logf("groups and emails not compared, by why: %v", notCompared)
 	t.Logf("where the real time went, comparison off: %v", off.spent)
 	t.Logf("where the real time went, comparison on: %v", on.spent)
 	for _, line := range examples {

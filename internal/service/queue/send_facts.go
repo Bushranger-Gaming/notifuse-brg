@@ -2,6 +2,7 @@ package queue
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -43,6 +44,58 @@ type askedLane struct {
 // The marks of the buckets that were started from the sends already made are copied with them, so that
 // "was it started" is answered at the moment of the copy and not at the moment of the question.
 func (t *DestinationThrottle) viewOf(workspaceID string, integrationIDs []string) *DestinationThrottle {
+	return t.viewWhere(workspaceID, integrationIDs, nil)
+}
+
+// copyFilter says which of the buckets of the workspace's scope a copy holds: the sender domains whose buckets are asked about (nil: every
+// one), and, of a sender domain's class buckets (its day and its pacing window for each class of destination), those anybody asks (nil: all).
+// The buckets of a copy are what the live throttle's mutex is held for, so a copy holds only what its facts will ask about.
+type copyFilter struct {
+	domains map[string]struct{}
+	classes func(name string) bool
+}
+
+// bucketIn says whether the copy holds the bucket of the workspace's scope, and markIn whether it holds the mark that the bucket was started.
+func (f *copyFilter) bucketIn(id destBucketID) bool {
+	name, class, ok := domainBucketOf(id.key)
+	if !ok {
+		return true
+	}
+	if _, in := f.domains[name]; f.domains != nil && !in {
+		return false
+	}
+	// Only the class of the first emails to people without a good check is asked of a domain that has no share by destination.
+	return class == "" || domain.ShareClass(class) == domain.ShareClassUncheckedFirst || f.classes == nil || f.classes(name)
+}
+
+func (f *copyFilter) markIn(id destBucketID) bool {
+	name, _, ok := domainBucketOf(id.key)
+	if !ok || f.domains == nil {
+		return true
+	}
+	_, in := f.domains[name]
+	return in
+}
+
+// domainBucketOf is the sender domain a bucket of the workspace's scope belongs to, and the class when it is one of the class buckets. A
+// domain's name holds no "/" and no class name holds one (classDayKey).
+func domainBucketOf(key string) (name, class string, ok bool) {
+	for _, prefix := range []string{senderDomainClassWindowPrefix, senderDomainClassPrefix} {
+		if rest, found := strings.CutPrefix(key, prefix); found {
+			name, class, _ = strings.Cut(rest, "/")
+			return name, class, true
+		}
+	}
+	for _, prefix := range []string{senderDomainWindowPrefix, senderDomainBucketPrefix} {
+		if rest, found := strings.CutPrefix(key, prefix); found {
+			return rest, "", true
+		}
+	}
+	return "", "", false
+}
+
+// viewWhere is viewOf with the buckets of the workspace's scope that the filter holds: nil holds all of them.
+func (t *DestinationThrottle) viewWhere(workspaceID string, integrationIDs []string, only *copyFilter) *DestinationThrottle {
 	scopes := make(map[string]struct{}, len(integrationIDs)+1)
 	scopes[workspaceID] = struct{}{}
 	for _, id := range integrationIDs {
@@ -65,14 +118,16 @@ func (t *DestinationThrottle) viewOf(workspaceID string, integrationIDs []string
 		sleep:   t.sleep,
 	}
 	for id, bucket := range t.buckets {
-		if _, ours := scopes[id.integrationID]; ours {
-			v.buckets[id] = &destBucket{slots: append([]destSlot(nil), bucket.slots...)}
+		if _, ours := scopes[id.integrationID]; !ours || (only != nil && id.integrationID == workspaceID && !only.bucketIn(id)) {
+			continue
 		}
+		v.buckets[id] = &destBucket{slots: append([]destSlot(nil), bucket.slots...)}
 	}
 	for id := range t.seeded {
-		if _, ours := scopes[id.integrationID]; ours {
-			v.seeded[id] = struct{}{}
+		if _, ours := scopes[id.integrationID]; !ours || (only != nil && id.integrationID == workspaceID && !only.markIn(id)) {
+			continue
 		}
+		v.seeded[id] = struct{}{}
 	}
 	return v
 }
@@ -212,6 +267,10 @@ type factsBuilder struct {
 	now          time.Time
 	deadline     time.Time
 	integrations []*domain.Integration
+	// scoped are the integrations the facts are made for: all of them, or the one lane's the copy was made for.
+	scoped []*domain.Integration
+	// copied are the sender domains whose buckets the copy holds, nil when it holds them all: a domain it does not hold is asked of nobody.
+	copied       map[string]struct{}
 	policies     map[string]*destinationPolicy
 	base         domain.SendFacts
 	domains      map[string]domain.DomainFacts
@@ -259,9 +318,23 @@ func dayEdgesOf(view *DestinationThrottle, workspaceID string, caps map[string]i
 	return edges
 }
 
-// newFactsBuilder takes the copy and makes the facts of the lanes asked about. It reads nothing but the
+// copyScope says what a copy of the buckets is made for. The zero value is the whole workspace: every integration, every sender domain.
+// A lane's copy holds its own integration's buckets, and the sender domains it can ask about: the ones its senders are on, the ones its
+// fetch left out, and the ones its first rows leave from. The buckets of the others are none of its business, and are what makes a copy
+// long when many sender domains have a day's sends in them.
+type copyScope struct {
+	integration *domain.Integration
+	domains     []string
+}
+
+// newFactsBuilder takes the copy and makes the facts of the lanes asked about, for the whole workspace. It reads nothing but the
 // worker's own memory (the clock, the breakers, the buckets): the reads are the round's.
 func (w *EmailQueueWorker) newFactsBuilder(workspace *domain.Workspace, reads roundReads, asked []askedLane) *factsBuilder {
+	return w.newFactsBuilderIn(workspace, reads, asked, copyScope{})
+}
+
+// newFactsBuilderIn is newFactsBuilder for the scope given.
+func (w *EmailQueueWorker) newFactsBuilderIn(workspace *domain.Workspace, reads roundReads, asked []askedLane, scope copyScope) *factsBuilder {
 	now := w.clock()
 	rules := workspace.Settings.EffectiveSendingRules()
 	b := &factsBuilder{
@@ -307,13 +380,28 @@ func (w *EmailQueueWorker) newFactsBuilder(workspace *domain.Workspace, reads ro
 	}
 
 	b.integrations = workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
-	ids := make([]string, len(b.integrations))
-	for i, integration := range b.integrations {
+	b.scoped = b.integrations
+	var only *copyFilter
+	if scope.integration != nil {
+		b.scoped = []*domain.Integration{scope.integration}
+		b.copied = map[string]struct{}{}
+		for _, name := range scope.domains {
+			b.copied[name] = struct{}{}
+		}
+		for _, lane := range asked {
+			if lane.senderDomain != "" {
+				b.copied[lane.senderDomain] = struct{}{}
+			}
+		}
+		only = &copyFilter{domains: b.copied, classes: func(name string) bool { return reads.records[name].WarmupEnabled }}
+	}
+	ids := make([]string, len(b.scoped))
+	for i, integration := range b.scoped {
 		ids[i] = integration.ID
 	}
-	b.view = w.destThrottle.viewOf(workspace.ID, ids)
+	b.view = w.destThrottle.viewWhere(workspace.ID, ids, only)
 	b.edges = dayEdgesOf(b.view, workspace.ID, reads.caps, now)
-	domainNames := factsDomainNames(b.integrations, reads, asked)
+	domainNames := b.domainNames(asked)
 	for _, integration := range b.integrations {
 		held, until := w.circuitBreaker.Holding(integration.ID)
 		breaker := domain.Block{Full: held}
@@ -321,13 +409,38 @@ func (w *EmailQueueWorker) newFactsBuilder(workspace *domain.Workspace, reads ro
 			breaker.Until = &until
 		}
 		b.base.Integrations[integration.ID] = domain.IntegrationFacts{Enabled: integration.SendingEnabled(), Breaker: breaker}
-		if reads.capsOK {
+	}
+	if reads.capsOK {
+		for _, integration := range b.scoped {
 			b.policies[integration.ID] = w.factsPolicyOf(b.view, workspace, integration, reads, domainNames, now)
 		}
 	}
-	b.capsAnswered = reads.capsOK && len(b.integrations) > 0
+	b.capsAnswered = reads.capsOK && len(b.scoped) > 0
 	b.ask(asked)
 	return b
+}
+
+// domainNames are the sender domains the facts speak of: for the whole workspace, factsDomainNames; for a lane, the ones its copy holds.
+func (b *factsBuilder) domainNames(asked []askedLane) []string {
+	if b.copied == nil {
+		return factsDomainNames(b.integrations, b.reads, asked)
+	}
+	names := make([]string, 0, len(b.copied))
+	for name := range b.copied {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// covers says whether the copy holds what the sender domain's facts are made from: a domain it does not hold would read as a day with
+// nothing in it, and is not asked about.
+func (b *factsBuilder) covers(name string) bool {
+	if name == "" || b.copied == nil {
+		return true
+	}
+	_, held := b.copied[name]
+	return held
 }
 
 // ask adds the domains and lanes given to the facts, from the copy the builder holds, and says whether anything was added.
@@ -337,8 +450,8 @@ func (b *factsBuilder) ask(asked []askedLane) bool {
 	}
 	changed := false
 	// The domains' own buckets are the same in every integration's policy: the first one answers.
-	domainPolicy := b.policies[b.integrations[0].ID]
-	for _, name := range factsDomainNames(b.integrations, b.reads, asked) {
+	domainPolicy := b.policies[b.scoped[0].ID]
+	for _, name := range b.domainNames(asked) {
 		if _, done := b.domains[name]; done {
 			continue
 		}
@@ -352,7 +465,7 @@ func (b *factsBuilder) ask(asked []askedLane) bool {
 	}
 	for _, lane := range asked {
 		key := domain.LaneKey{Integration: lane.integrationID, Domain: lane.senderDomain, Group: lane.group}
-		if _, done := b.lanes[key]; done {
+		if _, done := b.lanes[key]; done || !b.covers(lane.senderDomain) {
 			continue
 		}
 		if policy, ok := b.policies[key.Integration]; ok {

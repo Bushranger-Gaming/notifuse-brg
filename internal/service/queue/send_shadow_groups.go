@@ -120,6 +120,10 @@ func (s *sendShadow) compareGroups(space *shadowSpace, workspaceID string, group
 			continue
 		}
 		rec.facts.ask([]askedLane{{integrationID: g.IntegrationID, senderDomain: g.SenderDomain, group: g.Group, unchecked: g.UncheckedFirst}})
+		if !rec.facts.covers(g.SenderDomain) {
+			s.notCompared(space, hour, "sender_domain_not_in_the_copy", g, now)
+			continue
+		}
 		facts := rec.facts.get()
 		q := domain.SendQuestion{Scope: domain.ScopeGroup, Integration: g.IntegrationID, SenderDomain: g.SenderDomain, Group: g.Group,
 			SourceType: g.SourceType, SourceID: g.SourceID, UncheckedFirst: g.UncheckedFirst}

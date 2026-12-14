@@ -249,7 +249,11 @@ func (c copiesCost) String() string {
 
 func (s *shadowPG) measureCopies(domains, sends int) copiesCost {
 	t := s.t
-	const integrations, cycles = 3, 6
+	const integrations = 3
+	cycles := 6
+	if n := os.Getenv("SEND_DECISION_COST_CYCLES"); n != "" {
+		_, _ = fmt.Sscan(n, &cycles)
+	}
 	names := costNames(domains)
 	s.wide(integrations, names)
 	s.worker.ShadowCopyHeld() // sets the measure up

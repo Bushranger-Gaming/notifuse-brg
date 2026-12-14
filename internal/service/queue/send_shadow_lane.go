@@ -16,9 +16,18 @@ type shadowFacts struct {
 }
 
 func newShadowFacts(w *EmailQueueWorker, workspace *domain.Workspace, reads roundReads, asked []askedLane) *shadowFacts {
-	b := w.newFactsBuilder(workspace, reads, asked)
+	return newShadowFactsIn(w, workspace, reads, asked, copyScope{})
+}
+
+// newShadowFactsIn is newShadowFacts from a copy of the scope given: a lane's copy holds what the lane can ask about, and no more.
+func newShadowFactsIn(w *EmailQueueWorker, workspace *domain.Workspace, reads roundReads, asked []askedLane, scope copyScope) *shadowFacts {
+	b := w.newFactsBuilderIn(workspace, reads, asked, scope)
 	return &shadowFacts{builder: b, cur: b.facts()}
 }
+
+// covers says whether the copy the facts are made from holds the buckets of the sender domain (see copyScope). What a copy holds is
+// fixed when it is made, so no lock is taken.
+func (f *shadowFacts) covers(name string) bool { return f.builder.covers(name) }
 
 func (f *shadowFacts) get() domain.SendFacts {
 	f.mu.Lock()
@@ -46,6 +55,9 @@ func (f *shadowFacts) refusedBy(rec *laneRecord, lane askedLane) {
 		return
 	}
 	name := domain.NormalizeSenderDomain(lane.senderDomain)
+	if !b.covers(name) {
+		return
+	}
 	groupFull, domainFull, classFull, uncheckedFull := b.view.RefusedByFor(b.workspace.ID+"/"+lane.integrationID, b.workspace.ID, policy, lane.group, name, lane.unchecked, b.deadline)
 	var rules []string
 	if groupFull {
@@ -193,6 +205,29 @@ func (r *roundShadow) lane(integration *domain.Integration) *laneShadow {
 		reached: map[reachKey]struct{}{}, refused: map[reachKey][]string{}}}
 }
 
+// scopeOf is what the copy of a lane is made for: its own integration, and the sender domains it can ask about, which are the ones its senders
+// are on and the ones its fetch left out for a rule of their own (the day spent, held, not judged, a share used up). The domains of the
+// rows it fetches are added by the copy itself.
+func (r *roundShadow) scopeOf(integration *domain.Integration, rec *laneRecord) copyScope {
+	names := map[string]struct{}{}
+	for _, sender := range integration.EmailProvider.Senders {
+		if name := domain.SenderDomainOfEmail(sender.Email); name != "" {
+			names[name] = struct{}{}
+		}
+	}
+	for name := range rec.domains {
+		names[name] = struct{}{}
+	}
+	for pair := range rec.pairs {
+		names[pair.Domain] = struct{}{}
+	}
+	scope := copyScope{integration: integration, domains: make([]string, 0, len(names))}
+	for name := range names {
+		scope.domains = append(scope.domains, name)
+	}
+	return scope
+}
+
 // reachKey is a group of rows the lane's fetch brought: the domain, the destination group, the campaign and the mark.
 type reachKey struct {
 	domain    string
@@ -309,7 +344,7 @@ func (l *laneShadow) allOut(rule string) {
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "all out")
 	l.rec.allOut = rule
 	// The facts are the lane's own moment: the breaker's answer is the one the lane has just been given.
-	l.rec.facts = newShadowFacts(l.r.s.w, l.r.workspace, l.r.reads, nil)
+	l.rec.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, nil, l.r.scopeOf(l.integration, l.rec))
 	l.publish()
 }
 
@@ -335,7 +370,7 @@ func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
 		l.rec.reached[reachKey{domain.NormalizeSenderDomain(lane.senderDomain), lane.group, entry.SourceType, entry.SourceID, entry.UncheckedFirst}] = struct{}{}
 	}
 	if l.facts == nil {
-		l.facts = newShadowFacts(l.r.s.w, l.r.workspace, l.r.reads, asked)
+		l.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, asked, l.r.scopeOf(l.integration, l.rec))
 		l.rec.facts = l.facts
 	} else {
 		l.facts.ask(asked)
@@ -354,8 +389,9 @@ func (l *laneShadow) publish() {
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "publish")
 	l.published = true
 	if l.rec.facts == nil && !l.rec.notAsked {
-		// No row was reached, so no copy was made: what the lane left out is still an answer, and is asked of the round's own facts.
-		l.rec.facts = l.r.startFacts()
+		// No row was reached, so no copy was made: what the lane left out is still an answer, and is asked of facts made from a copy of what
+		// the lane can ask about.
+		l.rec.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, nil, l.r.scopeOf(l.integration, l.rec))
 	}
 	l.r.space.mu.Lock()
 	defer l.r.space.mu.Unlock()

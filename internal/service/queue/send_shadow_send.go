@@ -38,12 +38,16 @@ func (s *sendShadow) leaving(entry *domain.EmailQueueEntry) {
 	defer s.recoverIn(workspaceID, domain.SendMomentLeaves, "leaving")
 
 	now := s.w.clock()
+	q := shadowQuestion(lane.integration, entry)
+	if !lane.facts.covers(q.SenderDomain) {
+		s.notInTheCopy(lane.r.space, domain.SendMomentLeaves, entry, now)
+		return
+	}
 	facts := lane.facts.get()
 	if hooks := s.hooks.Load(); hooks != nil && hooks.askAfterPlace {
 		// The wrong way, for the test that shows the right way is right: the copy is made after the email took its place.
 		facts = newShadowFacts(s.w, lane.r.workspace, lane.r.reads, []askedLane{askedOf(lane.integration, entry)}).get()
 	}
-	q := shadowQuestion(lane.integration, entry)
 	waits := s.decide(facts, q)
 	hour := hourOf(now)
 	lane.r.space.askedOnce(hour, domain.SendMomentLeaves)
@@ -57,6 +61,13 @@ func (s *sendShadow) leaving(entry *domain.EmailQueueEntry) {
 		name = domain.SendDiffLastLookOnly
 	}
 	lane.r.space.record(hour, domain.SendMomentLeaves, "sent", joinCodes(waits), name, entry.ID, factsJSON(facts, q, waits, nil), now)
+}
+
+// notInTheCopy counts an email the comparison could not ask about: it leaves from a sender domain the lane's copy of the buckets does not hold (a
+// domain none of the lane's senders is on, that nothing of its fetch named, and that its first rows did not come from), whose day would read as one
+// with nothing in it. It is no difference, and it is said.
+func (s *sendShadow) notInTheCopy(space *shadowSpace, moment int, entry *domain.EmailQueueEntry, now time.Time) {
+	space.record(hourOf(now), moment, "sender_domain_not_in_the_copy", "-", domain.SendDiffNotCompared, entry.ID, nil, now)
 }
 
 // sentOK counts an email the provider took, in the hour it was sent: the number a silent hour is told by. It does not go
@@ -105,6 +116,10 @@ func (s *sendShadow) putBack(entry *domain.EmailQueueEntry, reason string) {
 		return
 	}
 
+	if !lane.facts.covers(q.SenderDomain) {
+		s.notInTheCopy(lane.r.space, domain.SendMomentPutBack, entry, now)
+		return
+	}
 	waits := s.decide(facts, q)
 	lane.r.space.askedOnce(hour, domain.SendMomentPutBack)
 	name, differs := s.classifyPutBack(lane, facts, q, kind.code, now, waits, send.probe)
@@ -132,6 +147,10 @@ func (s *sendShadow) lastLookOf(send *shadowSend, entry *domain.EmailQueueEntry,
 	hour := hourOf(now)
 	facts := lane.facts.get()
 	q := shadowQuestion(lane.integration, entry)
+	if !lane.facts.covers(q.SenderDomain) {
+		s.notInTheCopy(lane.r.space, domain.SendMomentPutBack, entry, now)
+		return
+	}
 	waits := s.decide(facts, q)
 	lane.r.space.askedOnce(hour, domain.SendMomentPutBack)
 	// The lane took this email to send it, so the function must say "may go" like for one that leaves: what only the last look knows

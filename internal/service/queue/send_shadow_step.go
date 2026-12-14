@@ -400,7 +400,7 @@ func (b *factsBuilder) oneClockOf(name string) (oneClockCount, bool) {
 	if !b.capsAnswered || !b.seeded[name] {
 		return oneClockCount{}, false
 	}
-	policy := b.policies[b.integrations[0].ID]
+	policy := b.policies[b.scoped[0].ID]
 	spec, capped := policy.domains[name]
 	if !capped {
 		return oneClockCount{}, false
@@ -415,14 +415,12 @@ func (b *factsBuilder) oneClockOf(name string) (oneClockCount, bool) {
 	b.view.mu.Lock()
 	defer b.view.mu.Unlock()
 	if bucket, ok := b.view.buckets[destBucketID{b.workspace.ID, senderDomainBucketPrefix + name}]; ok {
-		for _, slot := range bucket.slots {
-			if slot.at.After(b.now.Add(-domain.SenderDomainCapWindow)) {
-				count.in24h++
-			}
-			if !slot.at.Before(reset) {
-				count.sinceReset++
-			}
+		// The slots are in time order: each count is the places after a moment, found by a search.
+		after := func(at time.Time) int {
+			return len(bucket.slots) - sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(at) })
 		}
+		count.in24h = after(b.now.Add(-domain.SenderDomainCapWindow))
+		count.sinceReset = after(reset.Add(-time.Nanosecond))
 	}
 	return count, true
 }
