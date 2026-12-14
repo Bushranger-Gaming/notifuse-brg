@@ -372,6 +372,9 @@ func TestEmailNodeExecutor_StickyWhenFull_WaitsForDaysAndSendsThroughItsOwnSende
 	}
 	assert.Equal(t, map[interface{}]bool{"alpha.example": true, "bravo.example": true}, domains)
 	assert.Zero(t, messagesStarting(h.infos, waitInfo), "no end has been said while the hold lasts")
+	// The pool does not carry on around the held sender, its people wait for it: the line that says it shares the volume of a
+	// skipped sender among the others is not logged for a held domain, though people of sender-c passed the step all along
+	assert.Zero(t, messagesStarting(h.warnings, "Sender of the sender pool cannot send now"), "no sharing of the volume is claimed")
 
 	// The hold ends: the next look sends through their own sender, never another
 	records[0].State, records[0].StateReason, records[0].StateBy = domain.SenderDomainStateActive, nil, ""
