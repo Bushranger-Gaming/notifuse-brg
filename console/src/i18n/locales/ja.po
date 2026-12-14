@@ -967,6 +967,74 @@ msgstr "/ 日"
 msgid "A sending day starts at {0} {1} time ({2} UTC) and ends at {3} the next day."
 msgstr "送信日は {1} 時刻の {0}({2} UTC)に始まり、翌日の {3} に終わります。"
 
+#: src/components/integrations/useServerState.ts
+msgid "Taken out. Its numbers of today stay here."
+msgstr "削除済みです。今日の数値はここに残ります。"
+
+#: src/components/integrations/useServerState.ts
+msgid "The whole checker is switched off."
+msgstr "チェッカー全体がオフになっています。"
+
+#: src/components/integrations/useServerState.ts
+msgid "Off. It gets no new people."
+msgstr "オフ。新しい人は割り当てられません。"
+
+#: src/components/integrations/useServerState.ts
+msgid "Stopped by a fault. A successful Test starts it again."
+msgstr "エラーで停止しました。テストに成功すると再開します。"
+
+#: src/components/integrations/useServerState.ts
+msgid "Its address is on a block list since {since}."
+msgstr "このサーバーのアドレスは {since} からブロックリストに載っています。"
+
+#: src/components/integrations/useServerState.ts
+msgid "No good answer for more than an hour."
+msgstr "1時間以上、正常な応答がありません。"
+
+#: src/components/integrations/useServerState.ts
+msgid "It can't check now."
+msgstr "現在チェックできません。"
+
+#: src/components/integrations/useServerState.ts
+msgid "It can't check now: {why}."
+msgstr "現在チェックできません: {why}"
+
+#: src/components/integrations/useServerState.ts
+msgid "Working. Last answer {0}."
+msgstr "稼働中。最後の応答: {0}"
+
+#: src/components/integrations/useServerState.ts
+msgid "On. No answer yet."
+msgstr "オン。まだ応答はありません。"
+
+#: src/components/integrations/useServerState.ts
+msgid "Waits for the other servers at: {names}."
+msgstr "他のサーバーを待っています: {names}"
+
+#: src/components/settings/CheckerServersToday.tsx
+msgid "Server {0}"
+msgstr "サーバー {0}"
+
+#: src/components/settings/CheckerServersToday.tsx
+msgid "Since {since} ({timezone})"
+msgstr "{since} 以降({timezone})"
+
+#: src/components/settings/CheckerServersToday.tsx
+msgid "Server"
+msgstr "サーバー"
+
+#: src/components/settings/CheckerServersToday.tsx
+msgid "All servers"
+msgstr "すべてのサーバー"
+
+#: src/components/settings/CheckerServersToday.tsx
+msgid "{pace, plural, one {# check a minute} other {# checks a minute}}"
+msgstr "{pace, plural, other {1分あたり # 件のチェック}}"
+
+#: src/components/integrations/RemoveServerQuestion.tsx
+msgid "{waiting, plural, one {# person waits for a second check by this server: another server asks them.} other {# people wait for a second check by this server: another server asks them.}}"
+msgstr "{waiting, plural, other {# 人がこのサーバーによる2回目のチェックを待っています。別のサーバーが引き継ぎます。}}"
+
 #: src/components/integrations/ServerRow.tsx:277
 msgid "A server without a name"
 msgstr "名前のないサーバー"

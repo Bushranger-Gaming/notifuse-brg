@@ -13,6 +13,7 @@ import {
   type ServerRowField
 } from './servers'
 import { ServerRow as ServerRowView } from './ServerRow'
+import type { ServerState } from './useServerState'
 
 const LINE = '!m-0 text-xs leading-[18px] text-[#4b5563]'
 
@@ -46,6 +47,8 @@ export interface ServersCardProps {
   rowError: { key: string; error: ServerRowError } | null
   testBase: { workspaceId: string; integrationId?: string }
   secretOf: (row: ServerRow) => SecretOf
+  /** What a saved server does now, from the checker's status; undefined while nobody has said. */
+  stateOf: (row: ServerRow) => ServerState | undefined
   onToggle: (key: string, on: boolean) => void
   onEdit: (key: string) => void
   onClose: (key: string) => void
@@ -77,6 +80,7 @@ export function ServersCard({
   rowError,
   testBase,
   secretOf,
+  stateOf,
   onToggle,
   onEdit,
   onClose,
@@ -134,6 +138,7 @@ export function ServersCard({
           firstChecks={firstChecks}
           storedSecret={secretOf(row).stored}
           secretHint={secretOf(row).hint}
+          state={stateOf(row)}
           error={rowError?.key === row.key ? rowError.error : null}
           refusal={rowRefusal?.key === row.key ? { field: rowRefusal.field, sentence: rowRefusal.sentence } : null}
           stop={stop?.key === row.key ? { n: stop.n, field: stop.field } : null}

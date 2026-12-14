@@ -16,10 +16,13 @@ import {
   type ServerRowError,
   type ServerRowField
 } from './servers'
+import type { ServerState, ServerTone } from './useServerState'
 
 const LINE = '!m-0 text-xs leading-[18px] text-[#4b5563]'
 const ERROR = '!m-0 text-xs leading-[18px] text-[#cf1322]'
 const LABEL = 'text-sm leading-[22px] text-[#1e1e1e]'
+
+const DOT: Record<ServerTone, string> = { ok: 'bg-[#52c41a]', warn: 'bg-[#faad14]', off: 'bg-[#bfbfbf]' }
 
 type TestState =
   | { kind: 'idle' }
@@ -48,6 +51,8 @@ export interface ServerRowProps {
   storedSecret: boolean
   /** The last characters of the stored secret, for the field's placeholder. */
   secretHint?: string
+  /** What the server does now; undefined for a new row and while nobody has said. */
+  state?: ServerState
   /** What stopped Save in this row; typing in the row clears it. */
   error: ServerRowError | null
   /** The sentence of a save the server refused over this row; typing in the row clears it. */
@@ -86,6 +91,7 @@ export function ServerRow({
   firstChecks,
   storedSecret,
   secretHint,
+  state,
   error,
   refusal,
   stop,
@@ -289,6 +295,12 @@ export function ServerRow({
               {row.probeIp.trim() === '' ? '' : ` · ${t`checks from ${row.probeIp}`}`} ·{' '}
               {t`${plural(inForce, { one: '# check a minute', other: '# checks a minute' })}`}
             </p>
+            {state ? (
+              <p className={`${LINE} flex items-baseline gap-1.5`} data-testid={`server-${row.key}-state`}>
+                <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${DOT[state.tone]}`} />
+                <span>{state.line}</span>
+              </p>
+            ) : null}
           </div>
           {/* The buttons wrap under the text on a narrow screen; nothing scrolls sideways. */}
           <div className="flex shrink-0 gap-2">

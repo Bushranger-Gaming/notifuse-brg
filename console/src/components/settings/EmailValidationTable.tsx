@@ -15,7 +15,14 @@ import {
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { readLane } from '../integrations/mailServer'
+import { CheckerServersToday } from './CheckerServersToday'
 import { MUTED, PINNED, TABLE_LOOK, TwoLines } from './settingsTable'
+
+/** The checks a minute in all: of the servers that are on together, or today's one number where the server names none. */
+const checksAMinute = (settings: EmailValidationSettings | undefined): number =>
+  Array.isArray(settings?.servers)
+    ? settings.servers.reduce((sum, server) => sum + (server.enabled === false ? 0 : readLane(server.checks_per_minute)), 0)
+    : readLane(settings?.mail_lane_per_minute)
 
 /** What the last connection test said, kept until the next one; memory only. */
 type LastTest =
@@ -169,7 +176,7 @@ export function EmailValidationTable({
       width: 100,
       align: 'right',
       // The checks a minute in all providers: missing, 0 or out of range on the wire reads as 4.
-      render: (_, integration) => readLane(integration.email_validation_settings?.mail_lane_per_minute).toLocaleString()
+      render: (_, integration) => checksAMinute(integration.email_validation_settings).toLocaleString()
     },
     {
       title: t`Daily cap`,
@@ -295,6 +302,9 @@ export function EmailValidationTable({
           onRow={() => ({ style: { height: 48 } })}
         />
       )}
+      {integrations.some((integration) => Array.isArray(integration.email_validation_settings?.servers)) ? (
+        <CheckerServersToday workspaceId={workspace.id} timezone={timezone} />
+      ) : null}
     </div>
   )
 }
@@ -425,7 +435,7 @@ function ValidationCard({
         <EndpointHost integration={integration} />
       </div>
       <div className="mt-3 grid grid-cols-2 gap-3 border-t border-gray-100 pt-3">
-        {fact(t`Checks / min`, readLane(settings?.mail_lane_per_minute).toLocaleString())}
+        {fact(t`Checks / min`, checksAMinute(settings).toLocaleString())}
         {fact(
           t`Daily cap`,
           (settings?.daily_cap ?? 0) > 0 ? (settings?.daily_cap ?? 0).toLocaleString() : t`No daily cap`

@@ -71,6 +71,7 @@ import {
   type ServerRowField
 } from './servers'
 import { useProviderName } from '../import_validation/job/labels'
+import { useServerState } from './useServerState'
 
 interface EmailValidationIntegrationProps {
   integration?: Integration
@@ -346,6 +347,11 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     }
     setRemoveKey(key)
   }
+
+  // What the checker's status says of a saved server: it is about the settings as they are saved, not as they stand in the form.
+  const serverState = useServerState(resolveWorkspaceTimezone(workspace.settings?.timezone))
+  const serverStatusOf = (row: ServerRow) =>
+    waiting.kind === 'ready' ? waiting.servers?.find((server) => server.id === row.stored?.id) : undefined
 
   const removingServer = serverRows.find((row) => row.key === removeKey) ?? null
 
@@ -754,6 +760,10 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
             rowError={serverStopError}
             testBase={{ workspaceId: workspace.id, ...(integration ? { integrationId: integration.id } : {}) }}
             secretOf={secretOf}
+            stateOf={(row) => {
+              const said = serverStatusOf(row)
+              return said ? serverState(said) : undefined
+            }}
             onToggle={toggleServer}
             onEdit={setEditingServer}
             onClose={() => setEditingServer(null)}
@@ -780,6 +790,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
                   ? removingServer.name.trim()
                   : hostOf(removingServer.endpointUrl)
               }
+              waiting={serverStatusOf(removingServer)?.waiting_for_second_check ?? 0}
               onCancel={() => setRemoveKey(null)}
               onRemove={() => {
                 setRemoveKey(null)

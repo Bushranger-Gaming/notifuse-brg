@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getEmailValidationStatus,
   type EmailValidationHotmailAnswer,
+  type EmailValidationServerStatus,
   type EmailValidationSpecialAnswer
 } from '../../services/api/emailValidation'
 import type { EmailValidationLaneStop } from '../../services/api/emailValidationJob'
@@ -21,6 +22,8 @@ export type Waiting =
       specialAnswer?: EmailValidationSpecialAnswer
       /** How a yes from hotmail.com is read; absent when it is believed or the server does not say. */
       hotmailAnswer?: EmailValidationHotmailAnswer
+      /** What each checker server does now; absent when the server does not say. */
+      servers?: EmailValidationServerStatus[]
     }
 
 async function fetchWaiting(workspaceId: string): Promise<Waiting> {
@@ -33,7 +36,8 @@ async function fetchWaiting(workspaceId: string): Promise<Waiting> {
           lane: status.microsoft_lane,
           mailLane: status.microsoft_mail_lane,
           specialAnswer: status.special_answer,
-          hotmailAnswer: status.hotmail_answer
+          hotmailAnswer: status.hotmail_answer,
+          servers: status.servers
         }
       : { kind: 'failed' }
   } catch {

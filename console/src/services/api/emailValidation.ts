@@ -250,7 +250,45 @@ export interface EmailValidationDnsbl {
 }
 
 /** GET /api/emailValidation.status: the validator's status block. */
+/** What one checker server did today at one provider. */
+export interface EmailValidationServerProviderDay {
+  /** The checks it started: the even split over the servers goes by these. */
+  starts: number
+  /** The checks that got an answer about the person. */
+  answers: number
+  /** The final noes. */
+  noes?: number
+  /** The ids of the servers it lets catch up at this provider. */
+  waits_for?: number[]
+}
+
+/** One checker server in the status: whether it can check now, and its numbers of today. */
+export interface EmailValidationServerStatus {
+  id: number
+  name?: string
+  /** Its own switch; false as well for one that was taken out and still has numbers of today. */
+  on: boolean
+  can_ask: boolean
+  /** Why it can't check now, in the server's English, without an address or a token. */
+  why_not?: string
+  checks_today: number
+  checks_per_minute: number
+  noes_today: number
+  last_success_at?: string
+  last_error?: string
+  last_error_at?: string
+  listed_at?: string
+  probe_ip?: string
+  /** By provider: the groups, and microsoft_mail for Microsoft asked at its mail server. */
+  providers?: Record<string, EmailValidationServerProviderDay>
+  avg_seconds_per_check_last_hour?: number
+  /** The people who wait for a second check by exactly this server; everybody else belongs to no server. */
+  waiting_for_second_check: number
+}
+
 export interface EmailValidationStatusBlock {
+  /** The checker servers, one each; an older server does not send it. */
+  servers?: EmailValidationServerStatus[]
   /** The workspace has an email validation integration. */
   configured: boolean
   /** The integration is switched on. */
