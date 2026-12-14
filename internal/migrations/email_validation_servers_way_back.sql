@@ -8,9 +8,10 @@
 --   CHECK (the default), read-only:
 --     psql -v ON_ERROR_STOP=1 -f email_validation_servers_way_back.sql "$WORKSPACE_DB"
 --     Fine: it prints one line, "safe to go back: nothing belongs to a server other than 1", and psql exits 0.
---     Not fine: it lists what still belongs to a server other than 1 (counts: waiting or retry rows, pace starts, lane checks), names the missing
---     step ("not safe to go back yet: ..."; run GIVE BACK, or switch the servers off and wait), and psql exits 3. Decided rows do not count: their
---     server is only history. After GIVE BACK the CHECK passes.
+--     Not fine: it lists what still belongs to a server other than 1 (counts: waiting or retry rows, pace starts, lane checks, and the probes that
+--     another server made on the day of server 1's row, or on a later one, that server 1's count does not hold yet: the daily cap would open again
+--     in the version before), names the missing step ("not safe to go back yet: ..."; run GIVE BACK, or switch the servers off and wait), and psql
+--     exits 3. Decided rows do not count: their server is only history. After GIVE BACK the CHECK passes.
 --
 --   GIVE BACK, for every server but 1 at once:
 --     psql -v ON_ERROR_STOP=1 -v give_back=1 -f email_validation_servers_way_back.sql "$WORKSPACE_DB"
@@ -131,15 +132,20 @@ DECLARE
 	waiting_or_retry INT;
 	pace_starts INT;
 	lane_checks INT;
+	probes_not_held INT;
 BEGIN
 	SELECT COUNT(*) INTO waiting_or_retry FROM email_validation_rows
 	 WHERE state IN ('waiting', 'retry') AND (server <> 1 OR (first_server IS NOT NULL AND first_server <> 1));
 	SELECT COUNT(*) INTO pace_starts FROM email_validation_pace_starts WHERE server <> 1;
 	SELECT COUNT(*) INTO lane_checks FROM email_validation_lane_checks WHERE server <> 1;
-	IF waiting_or_retry > 0 OR pace_starts > 0 OR lane_checks > 0 THEN
+	-- The probes another server made on the day of row 1 (or a later one) that row 1 does not hold yet: GIVE BACK adds them to row 1 and makes their
+	-- own 0, so after it there are none. (An older day is no day of the daily cap that the version before reads.)
+	SELECT COALESCE(SUM(s.probes_today), 0) INTO probes_not_held FROM email_validation_state s
+	 WHERE s.id <> 1 AND s.probes_today > 0 AND s.day >= COALESCE((SELECT day FROM email_validation_state WHERE id = 1), DATE '0001-01-01');
+	IF waiting_or_retry > 0 OR pace_starts > 0 OR lane_checks > 0 OR probes_not_held > 0 THEN
 		RAISE EXCEPTION
-		  'not safe to go back yet: % waiting or retry row(s) and % pace start(s) and % lane check(s) still belong to a server other than 1. Run this file with -v give_back=1 (or switch every server but server 1 off in the settings and wait for the pass that lets its people go), then run the CHECK again',
-		  waiting_or_retry, pace_starts, lane_checks
+		  'not safe to go back yet: % waiting or retry row(s) and % pace start(s) and % lane check(s) still belong to a server other than 1, and % probe(s) of the day that another server made are not in server 1''s count of it. Run this file with -v give_back=1 (or switch every server but server 1 off in the settings and wait for the pass that lets its people go), then run the CHECK again',
+		  waiting_or_retry, pace_starts, lane_checks, probes_not_held
 		  USING ERRCODE = 'check_violation';
 	END IF;
 	RAISE NOTICE 'safe to go back: nothing belongs to a server other than 1';
