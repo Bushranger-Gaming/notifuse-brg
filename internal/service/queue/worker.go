@@ -19,7 +19,7 @@ import (
 )
 
 // defaultRatePerMinute is the rate of an email integration whose limit is not set.
-const defaultRatePerMinute = 60
+const defaultRatePerMinute = domain.DefaultEmailRatePerMinute
 
 // orphanBatchSize is how many rows of unknown integrations one orphan pass handles.
 const orphanBatchSize = 50

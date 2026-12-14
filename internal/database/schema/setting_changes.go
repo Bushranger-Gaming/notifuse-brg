@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Notifuse/notifuse/internal/domain"
 )
 
 // The record of changes (docs/setting-changes.md). The tables whose rows decide what is sent or checked have a trigger that writes one
@@ -27,9 +29,9 @@ const (
 	SettingChangeMaxFields = 200
 	// SettingChangeMaxDepth is how deep the walk goes into a document: what lies below is recorded as "changed" and no more.
 	SettingChangeMaxDepth = 12
-	// SettingChangeLockTimeout is how long the trigger waits for a lock on the record's tables. A locked table is a failure of the record like
-	// any other, and the 5% stop must not wait for it: the same limit holds for the count of failures, so a stop is held up by four seconds at
-	// the most.
+	// SettingChangeLockTimeout is how long the trigger waits for each lock on the record's tables. A locked table is a failure of the record
+	// like any other, and the 5% stop must not wait for it: every wait is bounded by this, and the count of failures has the same bound. A
+	// change that meets several locked things can wait this long for each of them; no total is promised.
 	SettingChangeLockTimeout = "2s"
 	// SettingChangeSecretNames are the words that make a field a secret by its name, at every depth, also inside lists and steps. A field
 	// with one of them in its name is recorded as "changed" and never with a value. "header" is there for the same reason: a header value
@@ -50,8 +52,17 @@ const (
 	SettingChangeSegmentPattern = `^[A-Za-z0-9_.:-]{1,64}$`
 	// SettingChangeFreeTextWhole are the columns that are a free text as a whole: a broadcast's pause reason can carry a recipient and an address.
 	SettingChangeFreeTextWhole = "pause_reason"
-	// SettingChangeSenderPath is where an email address may be kept as it is: a sender's own address and its reply address, in the integrations.
+	// SettingChangeSenderPath is where an email address may be kept as it is: a sender's own address and its reply address, in the integrations,
+	// and only when the whole value is one address.
 	SettingChangeSenderPath = `^integrations\[[^\]]*\]\.email_provider\.senders\[[^\]]*\]\.(email|reply_to)$`
+	// SettingChangeReasonPaths are the only paths of a reason that is kept as a text, cleaned of addresses and links: the integration's
+	// disabled_reason, the reason of the pause of all marketing and a sender domain's state_reason. A key named "reason" anywhere else is a free
+	// text (its length only), and nothing is a reason by the end of its name. A broadcast's pause_reason is a free text as a whole
+	// (SettingChangeFreeTextWhole).
+	SettingChangeReasonPaths = `^(integrations\[[^\]]*\]\.disabled_reason|settings\.sending_rules\.marketing_pause\.reason|state_reason)$`
+	// SettingChangeSlowdownMaxDays is how far ahead the end of a destination slowdown may be for the change to count as a stop: the sending
+	// writes 24 hours at most, and a value Go cannot read as a time would make the workspace unloadable.
+	SettingChangeSlowdownMaxDays = 400
 	// SettingChangeFailureState is the SQLSTATE a refused save carries, so the server can answer it with a clear sentence.
 	SettingChangeFailureState = "BRG01"
 )
@@ -293,6 +304,9 @@ func SettingChangeFunctionDefinitions() []string {
 		"{{FREE_TEXT_NAMES}}", SettingChangeFreeTextNames,
 		"{{FREE_TEXT_WHOLE}}", SettingChangeFreeTextWhole,
 		"{{SENDER_PATH}}", SettingChangeSenderPath,
+		"{{REASON_PATHS}}", SettingChangeReasonPaths,
+		"{{SLOWDOWN_MAX_DAYS}}", strconv.Itoa(SettingChangeSlowdownMaxDays),
+		"{{DEFAULT_RATE}}", strconv.Itoa(domain.DefaultEmailRatePerMinute),
 		"{{SEGMENT_PATTERN}}", SettingChangeSegmentPattern,
 		"BRG01", SettingChangeFailureState,
 	}

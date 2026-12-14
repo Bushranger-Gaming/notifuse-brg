@@ -130,13 +130,13 @@ var settingChangeDriven = map[string][]wantRow{
 	"integrations.setDestinationSlowdown": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].factor": `{"new":0.5}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].group":  `{"new":"gmail"}`,
-		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"new":"421 4.7.28"}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"changed":true,"new_length":10}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"new":"{until}"}`,
 	}, "", nil}},
 	"integrations.clearDestinationSlowdown": {{"system", "workspaces", "changed", "{ws}", map[string]string{
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].factor": `{"old":0.5}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].group":  `{"old":"gmail"}`,
-		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"old":"421 4.7.28"}`,
+		"integrations[{integ}].email_provider.destination_slowdowns[#0].reason": `{"changed":true,"old_length":10}`,
 		"integrations[{integ}].email_provider.destination_slowdowns[#0].until":  `{"old":"{until}"}`,
 	}, "", nil}},
 	"workspaces.createIntegration": {{"system", "workspaces", "changed", "{ws}", map[string]string{
@@ -319,6 +319,9 @@ type routeEnv struct {
 	system      *sql.DB
 	workspaceDB *sql.DB
 
+	// filters are the rules a new workspace starts with, id and name, read from the workspace's own row after it was made
+	filters map[string]string
+
 	createdIntegrationID string
 	newWorkspaceID       string
 	automationID         string
@@ -339,6 +342,24 @@ type recordedRow struct {
 	Source, What, Which, Operation, WhoKind, Who, Route, RequestID string
 	Changes                                                        map[string]json.RawMessage
 	FieldsTotal                                                    int
+}
+
+// storedFilters reads the web filters of a workspace from its row, the table the route wrote.
+func (e *routeEnv) storedFilters(workspaceID string) map[string]string {
+	e.t.Helper()
+	var raw []byte
+	require.NoError(e.t, e.system.QueryRow(`SELECT settings #> '{web_analytics,filters}' FROM workspaces WHERE id = $1`, workspaceID).Scan(&raw))
+	var filters []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	require.NoError(e.t, json.Unmarshal(raw, &filters))
+	made := map[string]string{}
+	for _, filter := range filters {
+		made[filter.ID] = filter.Name
+	}
+	require.NotEmpty(e.t, made)
+	return made
 }
 
 func (e *routeEnv) lastIDs() (system, workspace int64) {
@@ -371,7 +392,11 @@ func (e *routeEnv) rowsSince(system, workspace int64) []recordedRow {
 // assertExactRows asks for exactly the rows a route must write: how many, in which database, which table, which operation, which row, and every
 // field of each with its old and new value. A row, a field or a value that is not in the wanted list fails it, and so does a wanted one that is not
 // there; the message holds both in full.
-func assertExactRows(t *testing.T, ids *strings.Replacer, want []wantRow, got []recordedRow) {
+//
+// A grouped path (the default filters of a new workspace) is asserted against what the test itself made: made is the id and the name of each
+// thing under the group, read from the table the route wrote and not from the record, so the ids in the row are the exact ones and no id is
+// missing or extra.
+func assertExactRows(t *testing.T, ids *strings.Replacer, want []wantRow, got []recordedRow, made map[string]string) {
 	t.Helper()
 	describe := func() string {
 		dump, _ := json.MarshalIndent(got, "", " ")
@@ -397,10 +422,13 @@ func assertExactRows(t *testing.T, ids *strings.Replacer, want []wantRow, got []
 				require.NoError(t, json.Unmarshal(entry, &sides), "row %d: %s", n, path)
 				require.Len(t, sides, 1, "row %d: %s is made or deleted whole, one side", n, path)
 				for _, object := range sides {
-					assert.Equal(t, w.Group+fmt.Sprint(object["id"])+"]", path, "row %d: the field is named by the id of what it holds", n)
+					id := fmt.Sprint(object["id"])
+					assert.Equal(t, w.Group+id+"]", path, "row %d: the field is named by the id of what it holds", n)
 					name, _ := object["name"].(string)
-					assert.NotEmpty(t, name, "row %d: %s holds an object with a name", n, path)
-					group = append(group, name)
+					madeName, known := made[id]
+					assert.True(t, known, "row %d: %s is an id the test did not make", n, path)
+					assert.Equal(t, madeName, name, "row %d: %s holds the name of what was made", n, path)
+					group = append(group, id)
 				}
 				continue
 			}
@@ -418,11 +446,19 @@ func assertExactRows(t *testing.T, ids *strings.Replacer, want []wantRow, got []
 			assert.True(t, ok, "row %d: the field %s is not in the row\n%s", n, path, describe())
 		}
 		if w.Group != "" {
+			require.NotEmpty(t, made, "row %d: the test made nothing under %s", n, w.Group)
+			var madeIDs, madeNames []string
+			for id, name := range made {
+				madeIDs = append(madeIDs, id)
+				madeNames = append(madeNames, name)
+			}
 			sort.Strings(group)
+			sort.Strings(madeIDs)
+			assert.Equal(t, madeIDs, group, "row %d: the ids under %s are exactly the ones that were made", n, w.Group)
 			wantNames := append([]string{}, w.GroupNames...)
 			sort.Strings(wantNames)
-			assert.NotEmpty(t, group, "row %d: no field starts with %s", n, w.Group)
-			assert.Equal(t, wantNames, group, "row %d: the names under %s are the product's own", n, w.Group)
+			sort.Strings(madeNames)
+			assert.Equal(t, wantNames, madeNames, "row %d: what was made under %s is the product's own set of names", n, w.Group)
 		}
 	}
 }
@@ -617,7 +653,7 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		{"workspaces.create", func() map[string]interface{} {
 			return map[string]interface{}{"id": e.newWorkspaceID, "name": "Made by the record test",
 				"settings": map[string]interface{}{"timezone": "UTC", "default_language": "en", "languages": []string{"en"}}}
-		}, http.StatusCreated, nil, nil},
+		}, http.StatusCreated, func(string) { e.filters = e.storedFilters(e.newWorkspaceID) }, nil},
 		{"workspaces.delete", func() map[string]interface{} { return map[string]interface{}{"id": e.newWorkspaceID} }, http.StatusOK, nil, nil},
 	}
 
@@ -672,7 +708,7 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 			ids := strings.NewReplacer("{ws}", workspace.ID, "{wsname}", workspace.Name, "{integ}", integration.ID, "{integname}", integration.Name,
 				"{username}", user.Name, "{until}", until, "{created}", e.createdIntegrationID, "{auto}", e.automationID,
 				"{bcast}", e.broadcastID, "{list}", list.ID, "{domain}", senderDomain, "{user}", user.ID, "{newws}", e.newWorkspaceID)
-			assertExactRows(t, ids, settingChangeDriven[s.route], rows)
+			assertExactRows(t, ids, settingChangeDriven[s.route], rows, e.filters)
 		})
 	}
 
@@ -714,7 +750,7 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		require.Equal(t, http.StatusOK, status, raw)
 		rows := e.rowsSince(lastSystem, lastWorkspace)
 		assertExactRows(t, strings.NewReplacer("{domain}", senderDomain), []wantRow{{"workspace", "sender_domains", "changed", "{domain}",
-			map[string]string{"daily_cap": `{"old":600,"new":650}`}, "", nil}}, rows)
+			map[string]string{"daily_cap": `{"old":600,"new":650}`}, "", nil}}, rows, nil)
 		for _, row := range rows {
 			assert.Equal(t, "key", row.WhoKind)
 			assert.Equal(t, apiKey.ID, row.Who)

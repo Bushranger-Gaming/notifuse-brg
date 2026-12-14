@@ -39,6 +39,7 @@ $$`,
 LANGUAGE sql IMMUTABLE AS $$
 	SELECT p_path ~ '^({{FREE_TEXT_WHOLE}})$'
 		OR (p_path ~ '^({{FREE_TEXT_COLUMNS}})([.\[]|$)' AND coalesce(p_key, '') ~* '({{FREE_TEXT_NAMES}})')
+		OR (p_key = 'reason' AND p_path !~ '{{REASON_PATHS}}')
 $$`,
 	// A text as it may be stored where it is kept as a text at all (the reasons of a pause, a hold or a switch off, and the columns that say who and
 	// how): a link is cut to its scheme and host, or is "[link]" when its authority is not one we trust (a backslash, a character a host does not
@@ -48,15 +49,20 @@ LANGUAGE sql IMMUTABLE AS $$
 	SELECT replace(
 		regexp_replace(
 			regexp_replace(
-				regexp_replace(replace(coalesce(p_text, ''), chr(1), ''),
-					'([A-Za-z][A-Za-z0-9+.-]*)://(?:[^\s/?#@\\]*@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:[/?#][^\s]*)?(?=\s|$)', '\1' || chr(1) || '\2', 'g'),
-				'[A-Za-z][A-Za-z0-9+.-]*://[^\s]*', '[link]', 'g'),
+				regexp_replace(
+					regexp_replace(
+						regexp_replace(replace(coalesce(p_text, ''), chr(1), ''),
+							'([A-Za-z][A-Za-z0-9+.-]*)://(?:[^\s/?#@\\]*@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:[/?#][^\s]*)?(?=\s|$)', '\1' || chr(1) || '\2', 'g'),
+						'[A-Za-z][A-Za-z0-9+.-]*://[^\s]*', '[link]', 'g'),
+					'(^|[\s(<\["''])//[^\s]+', '\1[link]', 'g'),
+				'"[^"]*"@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
 			'[^\s@<>"'',;()\[\]]+@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
 		chr(1), '://')
 $$`,
 	// One text. An address (a text that is one address and nothing else) is kept as its scheme and host: a path can hold a token. A backslash in
 	// its authority, or a character a host does not have, makes it "changed". Any other text with "://" in it, and any text with an email address
-	// in it, is not kept, but a sender's or reply address in the integrations, and a reason, which is kept cleaned of both.
+	// in it, is not kept, but a sender's or reply address in the integrations when the whole value is one address, and a reason at the few paths
+	// of a reason (SettingChangeReasonPaths), which is kept cleaned of both.
 	`CREATE OR REPLACE FUNCTION setting_changes_text(p_path text, p_text text) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
@@ -64,7 +70,7 @@ DECLARE
 	v_authority text;
 	v_host text;
 BEGIN
-	IF substring(p_path from '([A-Za-z0-9_]+)\]?$') ~ '(^|_)reason$' THEN
+	IF p_path ~ '{{REASON_PATHS}}' THEN
 		RETURN to_jsonb(setting_changes_clean_text(p_text));
 	END IF;
 	IF p_text ~ '://' THEN
@@ -83,7 +89,7 @@ BEGIN
 		RETURN '{"changed": true}'::jsonb;
 	END IF;
 	IF p_text ~ '[^\s@]@[^\s@]' THEN
-		IF p_path ~ '{{SENDER_PATH}}' THEN
+		IF p_path ~ '{{SENDER_PATH}}' AND p_text ~ '^[^\s@<>"'',;()\[\]]+@[^\s@<>"'',;()\[\]]+$' THEN
 			RETURN to_jsonb(p_text);
 		END IF;
 		RETURN '{"changed": true}'::jsonb;
@@ -342,19 +348,36 @@ BEGIN
 	END IF;
 END
 $$`,
+	// Whether the record can write now, asked before something is done that cannot be undone (the deletion of a workspace tears down its
+	// integrations and its tasks first). A row is written and undone in a subtransaction of its own, so nothing stays but a number of the
+	// sequence skipped. It waits for a lock as long as the trigger does.
+	`CREATE OR REPLACE FUNCTION setting_changes_can_write() RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp SET lock_timeout = '{{LOCK_TIMEOUT}}' AS $$
+BEGIN
+	BEGIN
+		INSERT INTO setting_changes (what, which, operation, who_kind) VALUES ('probe', '', 'probe', 'engine');
+		RAISE EXCEPTION 'the probe is undone' USING ERRCODE = 'BRG02';
+	EXCEPTION
+		WHEN SQLSTATE 'BRG02' THEN
+			RETURN true;
+		WHEN OTHERS THEN
+			RETURN false;
+	END;
+END
+$$`,
 	// A daily limit lowered: a number, lower than it was and not under p_min (a sender domain's daily limit may go down to 0, which stops it).
 	`CREATE OR REPLACE FUNCTION setting_change_lowered(p_old jsonb, p_new jsonb, p_min numeric) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
 	SELECT coalesce(jsonb_typeof(p_old) = 'number' AND jsonb_typeof(p_new) = 'number'
 		AND (p_new #>> '{}')::numeric < (p_old #>> '{}')::numeric AND (p_new #>> '{}')::numeric >= p_min, false)
 $$`,
-	// A limit per minute lowered. The sending reads 0 as "no limit", so the new number is 1 or more, and a limit added where there was none (0,
-	// null or missing before) is a lowering as well.
+	// A limit per minute lowered. The queue reads a limit that is not set (0, null or missing) as the default rate, so that is what the old
+	// value is when it is not set: "lowered" is lower than that. The new number is 1 or more: 0 is not set, which is the default again.
 	`CREATE OR REPLACE FUNCTION setting_change_limit_lowered(p_old jsonb, p_new jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
-	SELECT coalesce(jsonb_typeof(p_new) = 'number' AND (p_new #>> '{}')::numeric >= 1 AND (
-		p_old IS NULL OR jsonb_typeof(p_old) = 'null'
-		OR (jsonb_typeof(p_old) = 'number' AND ((p_old #>> '{}')::numeric <= 0 OR (p_new #>> '{}')::numeric < (p_old #>> '{}')::numeric))), false)
+	SELECT coalesce(jsonb_typeof(p_new) = 'number' AND (p_new #>> '{}')::numeric >= 1 AND (p_new #>> '{}')::numeric < (
+		CASE WHEN p_old IS NULL OR jsonb_typeof(p_old) = 'null' OR (jsonb_typeof(p_old) = 'number' AND (p_old #>> '{}')::numeric <= 0) THEN {{DEFAULT_RATE}}
+			WHEN jsonb_typeof(p_old) = 'number' THEN (p_old #>> '{}')::numeric END), false)
 $$`,
 	// The destination slowdowns of an integration, as the list of the new row stands to the old, exactly. It is a stop only when: no group is on
 	// either side twice; every entry that is new or changed has a number for a factor with 0 < factor < 1 (0 is not "send nothing": the sending
@@ -391,7 +414,13 @@ BEGIN
 		IF jsonb_typeof(v_item -> 'factor') IS DISTINCT FROM 'number' OR (v_item ->> 'factor')::numeric <= 0 OR (v_item ->> 'factor')::numeric >= 1 THEN
 			RETURN false;
 		END IF;
-		IF jsonb_typeof(v_item -> 'until') IS DISTINCT FROM 'string' OR (v_item ->> 'until')::timestamptz <= v_now THEN
+		-- an end that Go can read back as a time (RFC 3339), that is finite, in the future and not further than the limit
+		IF jsonb_typeof(v_item -> 'until') IS DISTINCT FROM 'string'
+			OR (v_item ->> 'until') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' THEN
+			RETURN false;
+		END IF;
+		IF NOT isfinite((v_item ->> 'until')::timestamptz) OR (v_item ->> 'until')::timestamptz <= v_now
+			OR (v_item ->> 'until')::timestamptz > v_now + interval '{{SLOWDOWN_MAX_DAYS}} days' THEN
 			RETURN false;
 		END IF;
 	END LOOP;
@@ -430,6 +459,7 @@ DECLARE
 	v_n jsonb;
 	v_stopped boolean := false;
 	v_here boolean;
+	v_key text;
 	i integer;
 BEGIN
 	IF p_old IS NULL OR p_new IS NULL OR jsonb_typeof(p_old) IS DISTINCT FROM 'object' OR jsonb_typeof(p_new) IS DISTINCT FROM 'object' THEN
@@ -448,19 +478,29 @@ BEGIN
 	v_new := p_new - v_may;
 
 	IF p_table = 'workspaces' THEN
-		-- the pause of all marketing, switched on (its time, who and why go with it)
+		-- the pause of all marketing, switched on: only its own five fields go with it (its switch, its time, who, their name and why); any other
+		-- key in it, and any other rule, must be equal on both sides
 		IF coalesce((v_new #>> '{settings,sending_rules,marketing_pause,on}')::boolean, false)
 			AND NOT coalesce((v_old #>> '{settings,sending_rules,marketing_pause,on}')::boolean, false) THEN
-			v_old := v_old #- '{settings,sending_rules,marketing_pause}';
-			v_new := v_new #- '{settings,sending_rules,marketing_pause}';
+			FOREACH v_key IN ARRAY ARRAY['on', 'since', 'by', 'by_name', 'reason'] LOOP
+				v_old := v_old #- ARRAY['settings', 'sending_rules', 'marketing_pause', v_key];
+				v_new := v_new #- ARRAY['settings', 'sending_rules', 'marketing_pause', v_key];
+			END LOOP;
 			v_stopped := true;
-		END IF;
-		-- a workspace that never saved its rules has none, or null, or an empty object, and the pause makes one with the pause alone
-		IF v_old #> '{settings,sending_rules}' IS NULL OR v_old #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
-			v_old := v_old #- '{settings,sending_rules}';
-		END IF;
-		IF v_new #> '{settings,sending_rules}' IS NULL OR v_new #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
-			v_new := v_new #- '{settings,sending_rules}';
+			-- what is left of the pause is nothing, or the other keys that must be equal; a workspace that never saved its rules has none, or null,
+			-- or an empty object, and the pause makes one with the pause alone: those are the same when nothing else differs
+			IF v_old #> '{settings,sending_rules,marketing_pause}' IS NULL OR v_old #> '{settings,sending_rules,marketing_pause}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_old := v_old #- '{settings,sending_rules,marketing_pause}';
+			END IF;
+			IF v_new #> '{settings,sending_rules,marketing_pause}' IS NULL OR v_new #> '{settings,sending_rules,marketing_pause}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_new := v_new #- '{settings,sending_rules,marketing_pause}';
+			END IF;
+			IF v_old #> '{settings,sending_rules}' IS NULL OR v_old #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_old := v_old #- '{settings,sending_rules}';
+			END IF;
+			IF v_new #> '{settings,sending_rules}' IS NULL OR v_new #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_new := v_new #- '{settings,sending_rules}';
+			END IF;
 		END IF;
 		-- an integration: its sending switched off, its limit per minute lowered or added, a destination slowed
 		IF jsonb_typeof(v_old -> 'integrations') = 'array' AND jsonb_typeof(v_new -> 'integrations') = 'array'
@@ -604,6 +644,7 @@ BEGIN
 		IF v_kind NOT IN ('user', 'key') THEN
 			v_who := left(setting_changes_clean_text(v_who), 100);
 			v_name := left(setting_changes_clean_text(v_name), 200);
+			v_request := left(setting_changes_clean_text(v_request), 64);
 		END IF;
 
 		FOR i IN 2 .. TG_NARGS - 1 LOOP
