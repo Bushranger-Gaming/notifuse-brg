@@ -39,14 +39,18 @@ SettingChange:
       type: object
       description: |
         By field, with the path down inside a setting that holds a document: `settings.sending_rules.night_pause.from`,
-        `integrations[news].email_provider.throttle.max_per_window`, `nodes[step1].config.template_id`. A list is matched by `id` where its
-        entries have one, else by position (`warmup_steps[#2].growth_pct`). Each value is `{"old": ..., "new": ...}` (one side only for a field
-        made or removed), `{"changed": true}` for a field that may hold a secret, or `old_length`/`new_length` with `changed` for a value over 4 kB.
-        An entry made or deleted whole is one line with its `id`, `type` and `name`.
+        `integrations[news].email_provider.throttle.max_per_window`, `nodes[step1].config.template_id`. A list is matched by `id` when every
+        entry on both sides has one and none comes twice, else by position (`warmup_steps[#2].growth_pct`); when the entries that are on both
+        sides came in another order, `integrations[]` (the path of the list with `[]`) holds `{"old": [ids], "new": [ids]}`. Each value is
+        `{"old": ..., "new": ...}` (one side only for a field made or removed), `{"changed": true}` for a field that may hold a secret, for an
+        object or a list of objects, for a text with an address or an email address in it (an address that is the whole text is cut to its scheme
+        and host, `https://example.com/...`), and below 12 levels of depth, or `old_length`/`new_length` with `changed` for a value over 4 kB and
+        for the free texts of broadcasts and flows (a subject, a body, a message) and a pause reason. An entry made or deleted whole is one line
+        with its `id`, `type` and `name`.
       additionalProperties: true
     fields_total:
       type: integer
-      description: How many fields changed. `changes` holds the first 200 when there were more.
+      description: How many fields changed, counted up to 201; 201 means more than 200. `changes` holds the first 200 when there were more.
     who:
       type: string
       description: The id of the user or key; the name of the engine's part; the version of a migration; the database user for a change made directly.
