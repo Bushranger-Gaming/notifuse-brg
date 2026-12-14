@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -145,4 +146,152 @@ func poolAskedLater(t *testing.T, world *tableWorld, wait time.Duration, mutate 
 		return "", ""
 	}
 	return rows[0].Name, rows[0].OldCode + " -> " + rows[0].NewCode
+}
+
+// unreadWait is the `unknown` of an answer that could not read what it names, as DecideSend writes it.
+func unreadWait(names ...string) domain.Wait {
+	return domain.Wait{Code: domain.SendCodeUnknown, Detail: "could not be read: " + strings.Join(names, ", ")}
+}
+
+// A limit of 0 that is really a failed read of the sends already made is not_read, and only when the function's whole answer is that failed read.
+func TestShadowClassify_PutBack_NotReadOnlyWhenNothingElseIsInTheAnswer(t *testing.T) {
+	failed := func(change func(w *tableWorld)) *putBackWorld {
+		world := newTableWorld(t)
+		world.failSeed = map[string]bool{"plain.example.com": true}
+		if change != nil {
+			change(world)
+		}
+		return newPutBackWorld(t, world)
+	}
+	t.Run("the failed read alone", func(t *testing.T) {
+		p := failed(nil)
+		name, differs := p.classify("plain.example.com", shadowCampaign, domain.SendCodeDomainDaySpent, p.world.now)
+		assert.True(t, differs)
+		assert.Equal(t, domain.SendDiffNotRead, name)
+	})
+	t.Run("with the integration switched off beside it", func(t *testing.T) {
+		p := failed(func(w *tableWorld) { off := false; w.integration.Enabled = &off })
+		waits := p.worker.shadow.decide(p.facts, domain.SendQuestion{Scope: domain.ScopeEmail, Integration: tableIntegration, SenderDomain: "plain.example.com",
+			Group: domain.DestinationGroupOther, SourceType: domain.EmailQueueSourceBroadcast, SourceID: shadowCampaign.ID})
+		require.True(t, answerHas(waits, domain.SendCodeIntegrationOff) && answerHas(waits, domain.SendCodeUnknown), answerCodes(waits))
+		name, differs := p.classify("plain.example.com", shadowCampaign, domain.SendCodeDomainDaySpent, p.world.now)
+		assert.True(t, differs)
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+	})
+	t.Run("with the sender domain's records not read beside it", func(t *testing.T) {
+		p := failed(nil)
+		p.facts.Records = domain.Read[domain.SenderRecordsFacts]{}
+		name, differs := p.classify("plain.example.com", shadowCampaign, domain.SendCodeDomainDaySpent, p.world.now)
+		assert.True(t, differs)
+		assert.Equal(t, domain.SendDiffUnexplained, name, "an unknown of another read is another fact")
+	})
+	t.Run("with a pause that holds beside it", func(t *testing.T) {
+		p := failed(func(w *tableWorld) { w.paused = true })
+		name, _ := p.classify("plain.example.com", shadowCampaign, domain.SendCodeDomainDaySpent, p.world.now)
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+	})
+}
+
+// A pause or a new day that began between the round's reads and the last look is began_meanwhile, and only when the round's answer was empty and the
+// answer of the last look holds nothing but what the clock brings.
+func TestShadowClassify_PutBack_BeganMeanwhileOnlyWhenNothingElseIsInTheAnswer(t *testing.T) {
+	before := time.Date(2026, 12, 13, 14, 59, 50, 0, time.UTC) // the pause begins at 01:00 in Brisbane, 15:00 UTC
+	after := time.Date(2026, 12, 13, 15, 0, 5, 0, time.UTC)
+	classify := func(p *putBackWorld, old domain.SendCode, probe bool) (string, bool) {
+		q := domain.SendQuestion{Scope: domain.ScopeEmail, Integration: tableIntegration, SenderDomain: "plain.example.com", Group: domain.DestinationGroupOther,
+			SourceType: domain.EmailQueueSourceBroadcast, SourceID: shadowCampaign.ID}
+		waits := p.worker.shadow.decide(p.facts, q)
+		return p.worker.shadow.classifyPutBack(p.lane, p.facts, q, old, after, waits, probe)
+	}
+	t.Run("nothing else: the pause began", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.now = before
+		name, differs := classify(newPutBackWorld(t, world), domain.SendCodeNightPause, false)
+		assert.True(t, differs)
+		assert.Equal(t, domain.SendDiffBeganMeanwhile, name)
+	})
+	t.Run("the sender domain was held at the round as well", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.now = before
+		world.setRecord("plain.example.com", func(r *domain.SenderDomain) { r.State = domain.SenderDomainStateHeldManual })
+		name, differs := classify(newPutBackWorld(t, world), domain.SendCodeNightPause, false)
+		assert.True(t, differs)
+		assert.Equal(t, domain.SendDiffUnexplained, name, "the round's answer was not empty")
+	})
+	t.Run("the integration's circuit was open at the round: only the one test email may say so", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.now = before
+		world.breaker = true
+		p := newPutBackWorld(t, world)
+		name, _ := classify(p, domain.SendCodeNightPause, false)
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+		name, _ = classify(p, domain.SendCodeNightPause, true)
+		assert.Equal(t, domain.SendDiffBeganMeanwhile, name, "the test email after a pause for provider errors")
+	})
+	t.Run("a pause began and the sender domain's day is spent too, which the round knew", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.now = before
+		world.sent("plain.example.com", domain.DestinationGroupOther, 100, false, time.Hour)
+		name, _ := classify(newPutBackWorld(t, world), domain.SendCodeNightPause, false)
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+	})
+}
+
+// The pool went on when its own read failed: that explains what the read would have told, and nothing that comes from another fact.
+func TestShadowClassify_Pool_ReadFailedExplainsOnlyItsOwnRead(t *testing.T) {
+	t.Run("the records not read: the answer is that read, and the day's reason", func(t *testing.T) {
+		name, words := poolAsked(t, newTableWorld(t), func(a *domain.PoolSenderAsk) { a.RecordsRead = false })
+		assert.Equal(t, domain.SendDiffPoolReadFailed, name)
+		assert.Equal(t, "flow:free -> unknown", words)
+	})
+	t.Run("the records not read, and the daily limits not read either", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.failCaps = true
+		name, words := poolAsked(t, world, func(a *domain.PoolSenderAsk) { a.RecordsRead = false })
+		assert.Equal(t, domain.SendDiffUnexplained, name, "the second unknown comes from the round's own read")
+		assert.Equal(t, "flow:free -> unknown", words)
+	})
+	t.Run("the counts not read, and the daily limits not read either", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.failCaps = true
+		name, _ := poolAsked(t, world, func(a *domain.PoolSenderAsk) { a.CountsRead = false })
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+	})
+	t.Run("the counts not read and nothing else", func(t *testing.T) {
+		name, _ := poolAsked(t, newTableWorld(t), func(a *domain.PoolSenderAsk) { a.CountsRead = false })
+		assert.Equal(t, domain.SendDiffPoolReadFailed, name)
+	})
+}
+
+// not_read of a group: the answer's `unknown` is about the sends of the sender domain and about nothing else, and no reason stands beside it that
+// the lane's own rules do not name.
+func TestShadowClassify_Groups_NotReadOnlyWhenNothingElseIsInTheAnswer(t *testing.T) {
+	day := unreadWait(domain.UnreadDay, domain.UnreadQuarterHour, domain.UnreadProviderShare)
+	cases := []struct {
+		name    string
+		hits    []string
+		waits   []domain.Wait
+		partial bool
+		want    string
+	}{
+		{"the failed read alone", []string{ruleDomainSpent}, []domain.Wait{day}, false, domain.SendDiffNotRead},
+		{"beside a reason that another of the lane's rules names", []string{ruleDomainSpent, ruleGroupFull},
+			[]domain.Wait{{Code: domain.SendCodeProviderRoomFull}, day}, false, domain.SendDiffNotRead},
+		{"beside a slowdown that no rule of the lane names", []string{ruleDomainSpent}, []domain.Wait{{Code: domain.SendCodeProviderSlowdown}, day}, false, domain.SendDiffUnexplained},
+		{"beside a share that no rule of the lane names", []string{ruleDomainSpent}, []domain.Wait{{Code: domain.SendCodeProviderShareFull}, day}, false, domain.SendDiffUnexplained},
+		{"beside an integration that is off", []string{ruleDomainSpent}, []domain.Wait{{Code: domain.SendCodeIntegrationOff}, day}, false, domain.SendDiffUnexplained},
+		{"beside a hold, in a lane that wrote down only the rule it stopped at", []string{ruleDomainSpent}, []domain.Wait{{Code: domain.SendCodeDomainHeld}, day}, true, domain.SendDiffUnexplained},
+		{"an unknown of the records", []string{ruleDomainSpent}, []domain.Wait{unreadWait(domain.UnreadRecords)}, false, domain.SendDiffUnexplained},
+		{"an unknown of the records beside the sends'", []string{ruleDomainSpent}, []domain.Wait{unreadWait(domain.UnreadDay, domain.UnreadRecords)}, false, domain.SendDiffUnexplained},
+		{"an unknown with no word of what it could not read", []string{ruleDomainSpent}, []domain.Wait{{Code: domain.SendCodeUnknown}}, false, domain.SendDiffUnexplained},
+		{"a group's full window that a failed read of the day cannot explain", []string{ruleGroupFull}, []domain.Wait{day}, false, domain.SendDiffUnexplained},
+		{"the unchecked share that could not be counted", []string{rulePairUnchecked}, []domain.Wait{unreadWait(domain.UnreadUncheckedShare)}, false, domain.SendDiffNotRead},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			name, differs := classifyGroup(c.hits, c.waits, c.partial, true)
+			assert.True(t, differs)
+			assert.Equal(t, c.want, name)
+		})
+	}
 }

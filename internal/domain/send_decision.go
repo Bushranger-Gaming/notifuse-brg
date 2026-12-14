@@ -67,6 +67,36 @@ var SendCodes = []SendCode{
 	SendCodeUnknown,
 }
 
+// What an answer says it could not read, in the words of the detail of its `unknown` ("could not be read: " and these, in order, joined by ", "). A
+// comparison that wants to know which read an `unknown` comes from asks UnreadOf and does not look at the text.
+const (
+	UnreadIntegration       = "integration"
+	UnreadRecords           = "sender domain records"
+	UnreadNightPause        = "night pause settings"
+	UnreadDomainLimits      = "the daily limits of the sender domains"
+	UnreadDay               = "the sends of the sender domain's day"
+	UnreadIntegrationLimits = "the limits of the integration"
+	UnreadProviderShare     = "the sender domain's share for the provider"
+	UnreadUncheckedShare    = "the sends of the unchecked share"
+	UnreadQuarterHour       = "the sends of the sender domain's quarter hour"
+)
+
+const unreadDetailPrefix = "could not be read: "
+
+// UnreadOf is what the answer says it could not read: the reads named in the detail of its `unknown`, none when it holds none.
+func UnreadOf(waits []Wait) []string {
+	var unread []string
+	for _, wait := range waits {
+		if wait.Code != SendCodeUnknown {
+			continue
+		}
+		if names, ok := strings.CutPrefix(wait.Detail, unreadDetailPrefix); ok {
+			unread = append(unread, strings.Split(names, ", ")...)
+		}
+	}
+	return unread
+}
+
 // Wait is one reason an email waits, and until when it is known. Until is nil when nobody
 // knows (a person has to lift it). Detail is plain words for a screen and never names a person's address.
 type Wait struct {
@@ -290,7 +320,7 @@ func DecideSend(facts SendFacts, q SendQuestion) []Wait {
 func (d *decision) answer() []Wait {
 	if len(d.unknown) > 0 {
 		sort.Strings(d.unknown)
-		d.wait(SendCodeUnknown, nil, "could not be read: "+strings.Join(d.unknown, ", "))
+		d.wait(SendCodeUnknown, nil, unreadDetailPrefix+strings.Join(d.unknown, ", "))
 	}
 	return d.waits
 }
@@ -318,7 +348,7 @@ func (d *decision) holds() {
 func (d *decision) integrationOff() {
 	integration, ok := d.facts.Integrations[d.q.Integration]
 	if !ok {
-		d.cannotRead("integration")
+		d.cannotRead(UnreadIntegration)
 		return
 	}
 	if !integration.Enabled {
@@ -333,7 +363,7 @@ func (d *decision) integrationOff() {
 // sends nothing of the workspace in such a round.
 func (d *decision) domainHeld() {
 	if !d.facts.Records.OK {
-		d.cannotRead("sender domain records")
+		d.cannotRead(UnreadRecords)
 		return
 	}
 	if d.q.SenderDomain == "" {
@@ -371,7 +401,7 @@ func (d *decision) marketingPaused() {
 // marketing is its own reason, so the rule asked here is the pause's alone.
 func (d *decision) nightPause() {
 	if !d.facts.Night.OK {
-		d.cannotRead("night pause settings")
+		d.cannotRead(UnreadNightPause)
 		return
 	}
 	night := d.facts.Night.Value
@@ -392,7 +422,7 @@ func (d *decision) warmupNotJudged() {
 		return
 	}
 	if !d.facts.Records.OK {
-		d.cannotRead("sender domain records")
+		d.cannotRead(UnreadRecords)
 		return
 	}
 	if !d.facts.Records.Value.Unjudged[d.q.SenderDomain] {
@@ -406,7 +436,7 @@ func (d *decision) warmupNotJudged() {
 // email with no sender domain too.
 func (d *decision) domainFacts() (DomainFacts, bool) {
 	if !d.facts.Domains.OK {
-		d.cannotRead("the daily limits of the sender domains")
+		d.cannotRead(UnreadDomainLimits)
 		return DomainFacts{}, false
 	}
 	if d.q.SenderDomain == "" {
@@ -422,7 +452,7 @@ func (d *decision) domainDaySpent() {
 		return
 	}
 	if !known.Day.OK {
-		d.cannotRead("the sends of the sender domain's day")
+		d.cannotRead(UnreadDay)
 		return
 	}
 	if known.Day.Value.Full {
@@ -433,7 +463,7 @@ func (d *decision) domainDaySpent() {
 func (d *decision) lane() (LaneFacts, bool) {
 	lane, ok := d.facts.Lanes[LaneKey{Integration: d.q.Integration, Domain: d.q.SenderDomain, Group: d.q.Group}]
 	if !ok {
-		d.cannotRead("the limits of the integration")
+		d.cannotRead(UnreadIntegrationLimits)
 	}
 	return lane, ok
 }
@@ -447,7 +477,7 @@ func (d *decision) providerShareFull() {
 		return
 	}
 	if !lane.Share.OK {
-		d.cannotRead("the sender domain's share for the provider")
+		d.cannotRead(UnreadProviderShare)
 		return
 	}
 	if lane.Share.Value.Full {
@@ -465,11 +495,11 @@ func (d *decision) uncheckedShareFull() {
 	// hold is not one without a share, its sends were not counted.
 	known, ok := d.domainFacts()
 	if !ok {
-		d.cannotRead("the sends of the unchecked share")
+		d.cannotRead(UnreadUncheckedShare)
 		return
 	}
 	if !known.Unchecked.OK {
-		d.cannotRead("the sends of the unchecked share")
+		d.cannotRead(UnreadUncheckedShare)
 		return
 	}
 	if known.Unchecked.Value.Full {
@@ -487,7 +517,7 @@ func shareDetail(name string, block Block) string {
 func (d *decision) providerErrors() {
 	integration, ok := d.facts.Integrations[d.q.Integration]
 	if !ok {
-		d.cannotRead("integration")
+		d.cannotRead(UnreadIntegration)
 		return
 	}
 	if integration.Breaker.Full {
@@ -513,7 +543,7 @@ func (d *decision) domainRoomFull() {
 		return
 	}
 	if !known.Window.OK {
-		d.cannotRead("the sends of the sender domain's quarter hour")
+		d.cannotRead(UnreadQuarterHour)
 		return
 	}
 	if known.Window.Value.Full {

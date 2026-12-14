@@ -41,7 +41,7 @@ func (p *putBackWorld) classify(name string, campaign domain.CampaignRef, old do
 	q := domain.SendQuestion{Scope: domain.ScopeEmail, Integration: tableIntegration, SenderDomain: name, Group: domain.DestinationGroupOther,
 		SourceType: domain.EmailQueueSourceBroadcast, SourceID: campaign.ID}
 	waits := p.worker.shadow.decide(p.facts, q)
-	return p.worker.shadow.classifyPutBack(p.lane, p.facts, q, old, lookedAt, waits)
+	return p.worker.shadow.classifyPutBack(p.lane, p.facts, q, old, lookedAt, waits, false)
 }
 
 var shadowCampaign = domain.CampaignRef{Kind: domain.CampaignKindBroadcast, ID: "friday"}
@@ -63,9 +63,11 @@ func TestShadowClassify_PutBack_BeganMeanwhile(t *testing.T) {
 	})
 
 	t.Run("a day that turned: a warming domain's day is not judged yet after the reset", func(t *testing.T) {
-		// The sending day turns at 22:00 UTC. The round read at 21:59:50, when the domain's day was judged.
+		// The sending day turns at 22:00 UTC. The round read at 21:59:50, when the domain's day was judged. The workspace's pause ends at that moment too
+		// (08:00 in Brisbane), so the warming domain is one that never pauses: nothing else is in the round's answer.
 		world := newTableWorld(t)
 		world.now = time.Date(2026, 12, 13, 21, 59, 50, 0, time.UTC)
+		world.own(domain.NightPauseRow{Kind: domain.NightPauseKindSender, Ref: "warm.example.com", Mode: domain.NightPauseModeNever})
 		p := newPutBackWorld(t, world)
 		require.False(t, p.facts.Records.Value.Unjudged["warm.example.com"])
 
@@ -129,7 +131,12 @@ func TestShadowClassify_Groups(t *testing.T) {
 	wait := func(codes ...domain.SendCode) []domain.Wait {
 		var waits []domain.Wait
 		for _, code := range codes {
-			waits = append(waits, domain.Wait{Code: code})
+			item := domain.Wait{Code: code}
+			if code == domain.SendCodeUnknown {
+				// What a failed read of the sends of the sender domain's day says of itself.
+				item.Detail = "could not be read: " + domain.UnreadDay
+			}
+			waits = append(waits, item)
 		}
 		return waits
 	}

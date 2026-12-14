@@ -113,6 +113,26 @@ func poolCountOlder(ask domain.PoolSenderAsk, day oneClockCount) bool {
 	return ask.Counted-day.in24h <= day.left
 }
 
+// poolReadFailed says the pool's own failed read is the whole of why the function says the sender waits: a failed read explains only what that
+// read would have told. The records not read: an `unknown` of the records, and the day's reason, which the pool never asked. The counts not
+// read: an `unknown` of the day. An `unknown` that names another read, or any other reason, is something else.
+func poolReadFailed(ask domain.PoolSenderAsk, waits []domain.Wait) bool {
+	if ask.RecordsRead && ask.CountsRead {
+		return false
+	}
+	var unread []string
+	codes := []domain.SendCode{domain.SendCodeUnknown}
+	if !ask.RecordsRead {
+		unread = append(unread, domain.UnreadRecords)
+	}
+	if !ask.CountsRead {
+		unread = append(unread, domain.UnreadDay)
+	} else {
+		codes = append(codes, domain.SendCodeDomainDaySpent)
+	}
+	return onlyCodes(waits, codes...) && unreadWithin(waits, unread...)
+}
+
 // classifyPool says whether the pool's answer and the function's differ, and under which name. otherCount says the pool's
 // count of the day is older than the limit's own by no more than half a minute brings (poolCountOlder).
 func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.SendQuestion, waits []domain.Wait, otherCount bool) (string, bool) {
@@ -121,8 +141,7 @@ func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.Sen
 		return "", false
 	case !ask.Free && answerHas(waits, ask.OldCode):
 		return "", false
-	case ask.Free && (!ask.RecordsRead && onlyCodes(waits, domain.SendCodeUnknown, domain.SendCodeDomainDaySpent) ||
-		!ask.CountsRead && onlyCodes(waits, domain.SendCodeUnknown)):
+	case ask.Free && poolReadFailed(ask, waits):
 		// The pool went on when its read failed; the function says the sender waits.
 		return domain.SendDiffPoolReadFailed, true
 	case !ask.Free && ask.OldCode == domain.SendCodeDomainDaySpent:

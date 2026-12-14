@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -188,7 +189,7 @@ func classifyGroup(hits []string, waits []domain.Wait, partial, notReadable bool
 		}
 	}
 	unmet := false
-	notRead := notReadable && answerHas(waits, domain.SendCodeUnknown)
+	notRead := notReadable && onlyTheLimitsNotRead(hits, waits)
 	for _, rule := range hits {
 		met := false
 		for _, code := range ruleCodes[rule] {
@@ -201,7 +202,7 @@ func classifyGroup(hits []string, waits []domain.Wait, partial, notReadable bool
 			continue
 		}
 		unmet = true
-		// A failed read explains a missing limit, and nothing else that is missing.
+		// A failed read explains a missing limit of the sends, and nothing else that is missing.
 		notRead = notRead && limitRules[rule]
 	}
 	switch {
@@ -211,6 +212,32 @@ func classifyGroup(hits []string, waits []domain.Wait, partial, notReadable bool
 		return domain.SendDiffNotRead, true
 	}
 	return domain.SendDiffUnexplained, true
+}
+
+// onlyTheLimitsNotRead says the answer holds an `unknown` that comes from the reads of the limits and from no other, and no reason beside it
+// that the lane's rules (hits) do not name. A reason beside the `unknown` that no rule names is a second disagreement, and the failed read
+// would hide it: it is for the lane's own hits to say, whether the answer has the code or not. An `unknown` beside a reason a rule does
+// name stays: that rule is met, and the other is the missing limit.
+func onlyTheLimitsNotRead(hits []string, waits []domain.Wait) bool {
+	if !answerHas(waits, domain.SendCodeUnknown) || !unreadWithin(waits, limitReads...) {
+		return false
+	}
+	for _, wait := range waits {
+		if wait.Code == domain.SendCodeUnknown {
+			continue
+		}
+		named := false
+		for _, rule := range hits {
+			if slices.Contains(ruleCodes[rule], wait.Code) {
+				named = true
+				break
+			}
+		}
+		if !named {
+			return false
+		}
+	}
+	return true
 }
 
 func containsAny(list, any []string) bool {

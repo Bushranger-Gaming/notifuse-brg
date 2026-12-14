@@ -447,3 +447,17 @@ func TestDecideSend_TwoThousandGroups(t *testing.T) {
 	t.Logf("DecideSend for %d groups: %s", groups, best)
 	assert.Less(t, best, 100*time.Millisecond, "ten times the 10 ms asked for")
 }
+
+// What an answer could not read is told by name, so that a comparison does not read the words of a detail.
+func TestUnreadOf(t *testing.T) {
+	assert.Empty(t, UnreadOf(nil))
+	assert.Empty(t, UnreadOf([]Wait{{Code: SendCodeNightPause, Detail: "the hours of the workspace"}}))
+
+	// Nothing is known: every read an email's group asks fails.
+	waits := DecideSend(SendFacts{}, SendQuestion{Scope: ScopeGroup, Integration: "intg-1", SenderDomain: "a.example.com", Group: DestinationGroupOther})
+	assert.ElementsMatch(t, []string{UnreadIntegration, UnreadNightPause, UnreadRecords, UnreadDomainLimits, UnreadIntegrationLimits}, UnreadOf(waits))
+
+	// A sender's own question asks three of them.
+	waits = DecideSend(SendFacts{}, SendQuestion{Scope: ScopeSender, Integration: "intg-1", SenderDomain: "a.example.com"})
+	assert.ElementsMatch(t, []string{UnreadIntegration, UnreadRecords, UnreadDomainLimits}, UnreadOf(waits))
+}
