@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [63.1] - unreleased
+## [63.2] - unreleased
 
 No migration, and nothing changes in what is sent, held or delayed, or when. These are repairs to the comparison of the send decision (63.0, issue #172): a name is only worth having if it cannot swallow a difference nobody has explained.
 
@@ -12,6 +12,10 @@ No migration, and nothing changes in what is sent, held or delayed, or when. The
 - **Change**: The old hours of the comparison (older than 14 days) are deleted every day for every workspace, at the start of the server and then once a day, in the background and whatever the sending rule says, two seconds at most for a workspace; a failure is logged (`send_decision_purge_failed`) and nothing more. Counts the comparison had to drop (above the limit of kinds it keeps in memory, and when counts that could not be written are put back) are counted, and written as one `shadow_failed` row named `counts_dropped`. What the comparison holds in memory is written once when the server stops, after the sends in flight, two seconds at most. The minute's step has one limit of five seconds for all of its database work, the groups' read two of them (it could hold a connection for about 12 seconds on a slow database). The comment of the migration says what the changelog of 63.0 says: the version before does not start on a database stamped 63 until the stamp is lowered.
 
   **Ops, for this release**: no migration. **What to look at** besides 63.0's list: `shadow_failed` rows named `counts_dropped` (the comparison dropped counts), `not_compared` rows with `sender_domain_not_in_the_copy`, and that a known name with `unexplained` beside it is now `unexplained`: on the 14 simulated days of the tests (three integrations, seven sender domains), 154 differences that `pool_read_failed` used to name (an hour in which the sender domains' table cannot be read, so that the round's own read of the daily limits fails with the pool's read of the records) are now `unexplained`.
+
+## [63.1] - unreleased
+
+- **Console**: A sender's form has the field "Replies go to" (`reply_to`), under Settings, Integrations: the address the replies to its flow and broadcast emails go to instead of the template's. It is checked in the form, shown under the sender in the table, and sent only for a sender whose address the person changed, so a save never puts back one that another owner changed in the meantime; emptied, it is cleared.
 
 ## [63.0] - unreleased
 

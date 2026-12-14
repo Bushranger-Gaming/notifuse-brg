@@ -1012,6 +1012,10 @@ msgstr "Letzten Tag eingeben"
 msgid "For example: running a one-off test with a clean list."
 msgstr "Zum Beispiel: ein einmaliger Test mit einer sauberen Liste."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Antworten auf Flows und Kampagnen gehen an diese Adresse, auch bei E-Mails, die schon warten. Jemand muss dieses Postfach lesen."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "Ab Tag"
@@ -8278,6 +8282,10 @@ msgstr "Logo-URL eingeben oder Bild auswählen"
 msgid "Enter number..."
 msgstr "Zahl eingeben..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "Geben Sie genau eine E-Mail-Adresse ein, zum Beispiel name@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Vorschautext eingeben, der in E-Mail-Clients erscheint..."
@@ -14584,6 +14592,11 @@ msgstr "Y wiederholen"
 msgid "Replied"
 msgstr "Beantwortet"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "Antworten gehen an"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "Die Antwortweiterleitung ist eingerichtet. Für eingehende Antworten müssen zusätzlich die MX-Einträge Ihrer Domain auf {mxTarget} zeigen."
@@ -18373,6 +18386,10 @@ msgstr "Transaktional"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Transaktionale E-Mails"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Leer bedeutet die Antwortadresse der Vorlage. Transaktionale E-Mails und Flows, die bei einer Antwort enden, verwenden immer die der Vorlage."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"

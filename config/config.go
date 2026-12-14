@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-const VERSION = "63.1"
+const VERSION = "63.2"
 
 type Config struct {
 	Server     ServerConfig
