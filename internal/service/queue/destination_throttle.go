@@ -631,6 +631,27 @@ func (t *DestinationThrottle) earliestLocked(id destBucketID, spec bucketSpec, n
 	return earliest
 }
 
+// holdsLimitUntilLocked says the bucket is at its limit (limit places or more inside the window) and that the oldest of the
+// last limit places leaves the window after now and not after deadline: the one way a place "comes free inside the round's window".
+// A place that is only planned ahead (another lane's send of the same round) moves earliestLocked's answer as well, and is no
+// proof of that, so a comparison that wants the proof asks this. It reads and trims nothing: a place older than the bucket keeps
+// is counted from the end, so one that earliestLocked would have dropped does not change the one asked about. Callers hold the mutex.
+func (t *DestinationThrottle) holdsLimitUntilLocked(id destBucketID, spec bucketSpec, now, deadline time.Time) bool {
+	if spec.limit <= 0 {
+		return false
+	}
+	bucket, ok := t.buckets[id]
+	if !ok {
+		return false
+	}
+	n := len(bucket.slots)
+	if n < spec.limit {
+		return false
+	}
+	free := bucket.slots[n-spec.limit].at.Add(spec.window)
+	return free.After(now) && !free.After(deadline)
+}
+
 // spreadGap draws the wait after a send in a bucket that spreads its sends: the window
 // divided by the limit, between half and one and a half times over, and never longer than
 // the window.

@@ -84,6 +84,10 @@ func scopedID(integrationID, domainScope string, ref bucketRef) destBucketID {
 
 // blockOf says whether the chain of buckets has no place by deadline, and when it has one. A chain
 // with a bucket of no limit at all is full with no end. It is asked of a view.
+//
+// FreeInWindow is true only with a proof: a bucket of the chain holds its limit and its oldest counting send leaves inside the window
+// (holdsLimitUntilLocked). A place that comes later than now only because another send of the round has it planned ahead is a plan
+// and not a limit, and is not that.
 func (t *DestinationThrottle) blockOf(integrationID, domainScope string, chain []bucketRef, deadline time.Time) domain.Block {
 	if len(chain) == 0 {
 		return domain.Block{}
@@ -94,7 +98,14 @@ func (t *DestinationThrottle) blockOf(integrationID, domainScope string, chain [
 	now := t.now()
 	at := t.earliestOfChainLocked(integrationID, domainScope, chain, now)
 	if !at.After(deadline) {
-		return domain.Block{FreeInWindow: at.After(now)}
+		block := domain.Block{}
+		for _, ref := range chain {
+			if t.holdsLimitUntilLocked(scopedID(integrationID, domainScope, ref), ref.spec, now, deadline) {
+				block.FreeInWindow = true
+				break
+			}
+		}
+		return block
 	}
 	block := domain.Block{Full: true}
 	if at.Before(neverFree(now).Add(-24 * time.Hour)) {

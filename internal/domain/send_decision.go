@@ -92,9 +92,10 @@ type Block struct {
 	Full    bool
 	Until   *time.Time
 	DayFull bool
-	// FreeInWindow says the limit has no place at the moment of the round but one comes free inside the
-	// window the round looks ahead (two seconds), so it is not Full. It is what lets a comparison tell an
-	// answer that differs only by that window from one that differs for another reason.
+	// FreeInWindow says a limit of the chain is reached now and its oldest counting send leaves it inside the
+	// window the round looks ahead (two seconds), so it is not Full. It is proved by that limit alone: a place that
+	// is later than now only because another send has it planned ahead does not make it true. It is what lets a
+	// comparison tell an answer that differs only by that window from one that differs for another reason.
 	FreeInWindow bool
 }
 
