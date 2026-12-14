@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -45,6 +46,7 @@ func TestSettingChanges_ADeepDocumentIsChangedAndNoMore(t *testing.T) {
 	})
 	t.Logf("DEEP 50 levels: median %s, slowest %s", median, slowest)
 	assert.Less(t, median, 50*time.Millisecond)
+	assert.Less(t, slowest, 50*time.Millisecond, "the slowest of the saves, not only the middle one")
 
 	rows := settingChangeRows(t, db, `id > $1`, last)
 	require.Len(t, rows, 20, "a deep save does not fail")
@@ -62,13 +64,23 @@ func TestSettingChanges_AWideDocumentStopsAfterTheFieldsARowHolds(t *testing.T) 
 		VALUES ('b1', 'wsA', 'Broadcast', 'draft', '{}', '{}', '{}', '{}', now(), now())`)
 	last := settingChangeLastID(t, db)
 
-	median, slowest := timeSaves(t, db, 20, func(i int) {
+	// the documents are made before the clock starts: what is timed is the save and the record of it
+	documents := make([]string, 20)
+	for i := range documents {
+		fields := make([]string, 5000)
+		for k := range fields {
+			fields[k] = fmt.Sprintf(`"field_%d":%d`, k, k+i)
+		}
+		documents[i] = "{" + strings.Join(fields, ",") + "}"
+	}
+	median, slowest := timeSaves(t, db, len(documents), func(i int) {
 		asChangeUser(t, db, func(tx *sql.Tx) {
-			mustExec(t, tx, `UPDATE broadcasts SET metadata = (SELECT jsonb_object_agg('field_' || g, g + $1::int) FROM generate_series(1, 5000) AS g) WHERE id = 'b1'`, i)
+			mustExec(t, tx, `UPDATE broadcasts SET metadata = $1::jsonb WHERE id = 'b1'`, documents[i])
 		})
 	})
 	t.Logf("WIDE 5,000 changed fields: median %s, slowest %s", median, slowest)
 	assert.Less(t, median, 50*time.Millisecond)
+	assert.Less(t, slowest, 50*time.Millisecond, "the slowest of the saves, not only the middle one")
 
 	rows := settingChangeRows(t, db, `id > $1`, last)
 	require.Len(t, rows, 20)

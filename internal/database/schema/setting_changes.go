@@ -41,8 +41,13 @@ const (
 	// SettingChangeFreeTextColumns are the columns whose documents hold free texts (the steps of a flow, a broadcast's variations, its data
 	// feed, its metadata): there, a field named like a text is never recorded as its text, only as "changed" with its length.
 	SettingChangeFreeTextColumns = "nodes|test_settings|data_feed|metadata"
-	// SettingChangeFreeTextNames are the field names of free texts: subjects, bodies, messages.
-	SettingChangeFreeTextNames = "subject|body|html|mjml|text|message|content|preview|description|caption|note|comment"
+	// SettingChangeFreeTextNames are the field names of free texts: subjects, bodies, messages, titles. The message nodes of a flow are the email
+	// node (template_id and subject_override: "subject" is here), the Novu message node (workflow_id, title, body: "title" was missing and is
+	// here now) and the webhook node (url and headers, no text of a message).
+	SettingChangeFreeTextNames = "subject|title|body|html|mjml|text|message|content|preview|description|caption|note|comment"
+	// SettingChangeSegmentPattern is what an object key or the id of a list entry must look like to be written into a path. Anything else
+	// is never written: a list entry is named by its position, and an object key is not told, only that its parent changed.
+	SettingChangeSegmentPattern = `^[A-Za-z0-9_.:-]{1,64}$`
 	// SettingChangeFreeTextWhole are the columns that are a free text as a whole: a broadcast's pause reason can carry a recipient and an address.
 	SettingChangeFreeTextWhole = "pause_reason"
 	// SettingChangeSenderPath is where an email address may be kept as it is: a sender's own address and its reply address, in the integrations.
@@ -72,7 +77,28 @@ type SettingChangeTable struct {
 	// NotRecordedPaths are fields inside a recorded document that change by themselves, as dotted paths from the column (data the server fetched
 	// is no setting, nor is a key encrypted again at every save), each with its reason.
 	NotRecordedPaths []SettingChangeColumn
+	// StopMayDiffer is the stop rule's own short list (setting_change_only_stops, see the description above the lists of tables): the columns
+	// that may differ between the two rows of a change that only stops something, because the save stamps them. It is not the NotRecorded
+	// list, which holds what changes by itself all day: a column is on this one only when it is a time stamp or says who saved. Every other
+	// column of the row, the key, the ids and the data the server fetched included, must be equal on both sides.
+	StopMayDiffer []SettingChangeColumn
 }
+
+// The stop rule. When the record cannot be written, a change that only stops something goes through all the same, for a person, a key and a
+// change by hand (docs/setting-changes.md, "When the record itself fails"). The whole closed list lives in one SQL function,
+// setting_change_only_stops, which compares the two whole rows: the fields of a stop have the stopping value, the fields that go with it
+// may change (they are named in the function, beside the rule they belong to), the columns of StopMayDiffer may change, and no other field
+// of the row differs. What is a stop:
+//
+//	workspaces      the pause of all marketing switched on; an integration's sending switched off; an integration's limit per minute
+//	                lowered, or added where there was none; a destination slowdown added or made stronger, exactly (see the function)
+//	broadcasts      the status to paused or cancelled
+//	automations     the status to paused
+//	sender_domains  the state to a hold; the growth hold switched on; the daily limit lowered
+//
+// Not stops, and so refused while the record is broken: raising, resuming, releasing or switching on anything; the numbers of an
+// integration's throttle (lowering the window's total raises the share a destination inherits, and lowering a group's limit can change which
+// group is the exempt largest); the night pause going from "never" to "hours", which the settled list does not name.
 
 // SettingChangeSystemTables are the watched tables of the system database.
 var SettingChangeSystemTables = []SettingChangeTable{
@@ -88,6 +114,9 @@ var SettingChangeSystemTables = []SettingChangeTable{
 		},
 		NotRecordedPaths: []SettingChangeColumn{
 			{"settings.encrypted_secret_key", "encrypted again with a new nonce at every full save of the workspace, so it differs each time and the key it holds does not"},
+		},
+		StopMayDiffer: []SettingChangeColumn{
+			{"updated_at", "stamped by every save"},
 		},
 	},
 }
@@ -113,6 +142,11 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 			{"bounce_stop_today_rate", "today's bounce rate, written by the engine all day"},
 			{"updated_at", "changes with every save and says nothing about a setting"},
 			{"updated_by", "names who saved, which every record says itself"},
+		},
+		StopMayDiffer: []SettingChangeColumn{
+			{"updated_at", "stamped by every save"},
+			{"updated_by", "names who saved"},
+			{"state_since", "the time of a hold, which goes with the hold"},
 		},
 	},
 	{
@@ -141,6 +175,9 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 			{"created_at", "set once when the flow is made"},
 			{"updated_at", "changes with every save and says nothing about a setting"},
 		},
+		StopMayDiffer: []SettingChangeColumn{
+			{"updated_at", "stamped by every save"},
+		},
 	},
 	{
 		Name:            "broadcasts",
@@ -168,6 +205,11 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 		NotRecordedPaths: []SettingChangeColumn{
 			{"data_feed.global_feed_data", "what the server fetched from the feed is no setting; it is replaced with every fetch"},
 			{"data_feed.global_feed_fetched_at", "the time of the last fetch of the feed, which the server writes"},
+		},
+		StopMayDiffer: []SettingChangeColumn{
+			{"updated_at", "stamped by every save"},
+			{"paused_at", "the time of a pause, which goes with the pause"},
+			{"cancelled_at", "the time of a cancel, which goes with the cancel"},
 		},
 	},
 }
@@ -251,17 +293,15 @@ func SettingChangeFunctionDefinitions() []string {
 		"{{FREE_TEXT_NAMES}}", SettingChangeFreeTextNames,
 		"{{FREE_TEXT_WHOLE}}", SettingChangeFreeTextWhole,
 		"{{SENDER_PATH}}", SettingChangeSenderPath,
+		"{{SEGMENT_PATTERN}}", SettingChangeSegmentPattern,
 		"BRG01", SettingChangeFailureState,
 	}
 	for _, t := range allSettingChangeTables() {
-		var columns, paths []string
-		for _, c := range t.NotRecorded {
+		var columns []string
+		for _, c := range t.StopMayDiffer {
 			columns = append(columns, c.Name)
 		}
-		for _, c := range t.NotRecordedPaths {
-			paths = append(paths, c.Name)
-		}
-		arguments = append(arguments, "{{NOT_RECORDED:"+t.Name+"}}", settingChangeTextArray(columns), "{{NOT_RECORDED_PATHS:"+t.Name+"}}", settingChangeTextArray(paths))
+		arguments = append(arguments, "{{STOP_MAY_DIFFER:"+t.Name+"}}", settingChangeTextArray(columns))
 	}
 	replacer := strings.NewReplacer(arguments...)
 	definitions := make([]string, 0, len(settingChangeFunctionTemplates))

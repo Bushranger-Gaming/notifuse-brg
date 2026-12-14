@@ -36,9 +36,13 @@ type stopCase struct {
 	mixed string
 }
 
+// slowdownIn is a list of one slowdown of gmail with the factor, ending that long from now, as SQL.
+func slowdownIn(factor float64, in string) string {
+	return fmt.Sprintf(`jsonb_build_array(jsonb_build_object('group', 'gmail', 'factor', %v, 'until', to_char((now() + interval '%s') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'reason', 'deferrals'))`, factor, in)
+}
+
 func stopCases() []stopCase {
 	pause := `{"on":true,"since":"2026-12-14T00:00:00Z","by":"someone","by_name":"Some One","reason":"too many bounces"}`
-	throttle := `{"enabled":true,"per_destination":true,"max_per_window":100,"window_seconds":60,"group_limits":{"gmail":80,"yahoo":60}}`
 	return []stopCase{
 		// workspaces
 		{name: "the pause of all marketing switched on", table: "workspaces",
@@ -46,11 +50,6 @@ func stopCases() []stopCase {
 			stopped: `(settings #>> '{sending_rules,marketing_pause,on}')::boolean`,
 			resume:  `settings = jsonb_set(settings, '{sending_rules,marketing_pause,on}', 'false')`,
 			mixed:   `settings = jsonb_set(jsonb_set(settings, '{sending_rules,marketing_pause}', '` + pause + `'), '{timezone}', '"Europe/Paris"')`},
-		{name: "the pause of all marketing, with the workspace's secret key encrypted again", table: "workspaces",
-			stop:    `settings = jsonb_set(jsonb_set(settings, '{sending_rules,marketing_pause}', '` + pause + `'), '{encrypted_secret_key}', '"another ciphertext of the same key"'), updated_at = now()`,
-			stopped: `(settings #>> '{sending_rules,marketing_pause,on}')::boolean`,
-			resume:  `settings = jsonb_set(settings, '{sending_rules,marketing_pause,on}', 'false')`,
-			mixed:   `settings = jsonb_set(jsonb_set(settings, '{sending_rules,marketing_pause}', '` + pause + `'), '{blog_enabled}', 'true')`},
 		{name: "an integration's sending switched off", table: "workspaces",
 			stop:    `integrations = jsonb_set(jsonb_set(jsonb_set(jsonb_set(integrations, '{0,enabled}', 'false'), '{0,disabled_reason}', '"bounces"'), '{0,disabled_by}', '"someone"'), '{0,updated_at}', '"2026-12-14T00:00:00Z"'), updated_at = now()`,
 			stopped: `(integrations #>> '{0,enabled}') = 'false'`,
@@ -61,24 +60,11 @@ func stopCases() []stopCase {
 			stopped: `(integrations #>> '{0,email_provider,rate_limit_per_minute}')::int = 30`,
 			resume:  `integrations = jsonb_set(integrations, '{0,email_provider,rate_limit_per_minute}', '90')`,
 			mixed:   `integrations = jsonb_set(jsonb_set(integrations, '{0,email_provider,rate_limit_per_minute}', '30'), '{0,name}', '"Renamed"')`},
-		{name: "a throttle's number lowered", table: "workspaces",
-			pre:     `integrations = jsonb_set(integrations, '{0,email_provider,throttle}', '` + throttle + `')`,
-			stop:    `integrations = jsonb_set(integrations, '{0,email_provider,throttle,max_per_window}', '50')`,
-			stopped: `(integrations #>> '{0,email_provider,throttle,max_per_window}')::int = 50`,
-			resume:  `integrations = jsonb_set(integrations, '{0,email_provider,throttle,max_per_window}', '200')`,
-			mixed:   `integrations = jsonb_set(jsonb_set(integrations, '{0,email_provider,throttle,max_per_window}', '50'), '{0,email_provider,throttle,window_seconds}', '600')`},
-		{name: "a destination group's limit lowered", table: "workspaces",
-			pre:     `integrations = jsonb_set(integrations, '{0,email_provider,throttle}', '` + throttle + `')`,
-			stop:    `integrations = jsonb_set(integrations, '{0,email_provider,throttle,group_limits,gmail}', '40')`,
-			stopped: `(integrations #>> '{0,email_provider,throttle,group_limits,gmail}')::int = 40`,
-			resume:  `integrations = jsonb_set(integrations, '{0,email_provider,throttle,group_limits,gmail}', '120')`,
-			mixed:   `integrations = jsonb_set(jsonb_set(integrations, '{0,email_provider,throttle,group_limits,gmail}', '40'), '{0,email_provider,throttle,group_limits,yahoo}', '90')`},
 		{name: "a destination slowed down", table: "workspaces",
-			stop:    `integrations = jsonb_set(integrations, '{0,email_provider,destination_slowdowns}', '[{"group":"gmail","factor":0.5,"until":"2026-12-20T00:00:00Z","reason":"deferrals"}]')`,
-			stopped: `jsonb_array_length(integrations #> '{0,email_provider,destination_slowdowns}') = 1`,
-			pre:     ``,
-			resume:  `integrations = jsonb_set(integrations, '{0,email_provider,destination_slowdowns}', '[{"group":"gmail","factor":0.9,"until":"2026-12-14T00:00:00Z","reason":"deferrals"}]')`,
-			mixed:   `integrations = jsonb_set(jsonb_set(integrations, '{0,email_provider,destination_slowdowns}', '[{"group":"gmail","factor":0.5,"until":"2026-12-20T00:00:00Z","reason":"deferrals"}]'), '{0,email_provider,rate_limit_per_minute}', '90')`},
+			stop:    `integrations = jsonb_set(integrations, '{0,email_provider,destination_slowdowns}', ` + slowdownIn(0.5, "1 day") + `)`,
+			stopped: `(integrations #>> '{0,email_provider,destination_slowdowns,0,factor}')::numeric = 0.5 AND (integrations #>> '{0,email_provider,destination_slowdowns,0,until}')::timestamptz > now() AND integrations #>> '{0,email_provider,destination_slowdowns,0,group}' = 'gmail'`,
+			resume:  `integrations = jsonb_set(integrations, '{0,email_provider,destination_slowdowns}', ` + slowdownIn(0.9, "-1 day") + `)`,
+			mixed:   `integrations = jsonb_set(jsonb_set(integrations, '{0,email_provider,destination_slowdowns}', ` + slowdownIn(0.5, "1 day") + `), '{0,email_provider,rate_limit_per_minute}', '90')`},
 
 		// sender_domains
 		{name: "a sender domain held", table: "sender_domains",
@@ -277,14 +263,28 @@ func TestSettingChanges_TheListOfStopsIsClosed(t *testing.T) {
 	ok, err = only("sender_domains", `{"daily_cap":500}`, `{"daily_cap":0}`)
 	require.NoError(t, err)
 	assert.True(t, ok, "a daily limit of 0 stops the domain")
-	for _, path := range []string{`"email_provider":{"rate_limit_per_minute":%d}`, `"email_provider":{"throttle":{"max_per_window":%d}}`} {
-		ok, err = only("workspaces", `{"integrations":[{"id":"a",`+fmt.Sprintf(path, 30)+`}]}`, `{"integrations":[{"id":"a",`+fmt.Sprintf(path, 0)+`}]}`)
-		require.NoError(t, err)
-		assert.False(t, ok, "%s: set to 0 is no limit at all, which is no stop", path)
-		ok, err = only("workspaces", `{"integrations":[{"id":"a",`+fmt.Sprintf(path, 30)+`}]}`, `{"integrations":[{"id":"a",`+fmt.Sprintf(path, 10)+`}]}`)
-		require.NoError(t, err)
-		assert.True(t, ok, "%s: lowered but not to 0", path)
+	integrations := func(limit string) string {
+		return `{"integrations":[{"id":"a","email_provider":` + limit + `}]}`
 	}
+	ok, err = only("workspaces", integrations(`{"rate_limit_per_minute":30}`), integrations(`{"rate_limit_per_minute":0}`))
+	require.NoError(t, err)
+	assert.False(t, ok, "a limit set to 0 is no limit at all, which is no stop")
+	ok, err = only("workspaces", integrations(`{"rate_limit_per_minute":30}`), integrations(`{"rate_limit_per_minute":10}`))
+	require.NoError(t, err)
+	assert.True(t, ok, "lowered but not to 0")
+	// a limit added where there was none (0, null or missing) is a lowering
+	for _, before := range []string{`{"rate_limit_per_minute":0}`, `{"rate_limit_per_minute":null}`, `{}`} {
+		ok, err = only("workspaces", integrations(before), integrations(`{"rate_limit_per_minute":30}`))
+		require.NoError(t, err)
+		assert.True(t, ok, "a limit added to %s", before)
+	}
+	// and the numbers of a throttle are no stop at all (R1): lowering the window's total raises the share a destination inherits
+	ok, err = only("workspaces", integrations(`{"throttle":{"max_per_window":100}}`), integrations(`{"throttle":{"max_per_window":50}}`))
+	require.NoError(t, err)
+	assert.False(t, ok)
+	ok, err = only("workspaces", integrations(`{"throttle":{"group_limits":{"gmail":30}}}`), integrations(`{"throttle":{"group_limits":{"gmail":10}}}`))
+	require.NoError(t, err)
+	assert.False(t, ok)
 
 	// a table that is not on the list, no row, a row that is not what it should be
 	for _, args := range [][3]string{

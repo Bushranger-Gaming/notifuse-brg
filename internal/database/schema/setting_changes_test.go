@@ -92,6 +92,40 @@ func TestSettingChangeTables_PathsLeftOutAreInsideARecordedColumn(t *testing.T) 
 
 // The names of the functions are read from their definitions, one for each, none twice: the tests that take the record off or count its
 // objects use them, so a function added tomorrow is in them without anybody listing it by hand.
+// The stop rule's own short list: only time stamps and who saved, on columns the table has, each with a reason, and a list for every table the
+// stop function knows. It is not the list of what changes by itself (NotRecorded): the key and the data the server fetched are not on it.
+func TestSettingChangeTables_TheStopRulesOwnListIsShort(t *testing.T) {
+	stopTables := map[string]bool{"workspaces": true, "sender_domains": true, "automations": true, "broadcasts": true}
+	for _, table := range allSettingChangeTables() {
+		if !stopTables[table.Name] {
+			assert.Empty(t, table.StopMayDiffer, "%s has no stop, so no list", table.Name)
+			continue
+		}
+		assert.NotEmpty(t, table.StopMayDiffer, "%s: the stop rule needs its list", table.Name)
+		for _, column := range table.StopMayDiffer {
+			assert.Contains(t, table.AllColumns(), column.Name, "%s.%s is a column of the table", table.Name, column.Name)
+			assert.NotEmpty(t, column.Reason, "%s.%s", table.Name, column.Name)
+			assert.Regexp(t, `(_at|_by|_since)$`, column.Name, "%s.%s: only a time stamp or who saved may differ in a stop", table.Name, column.Name)
+		}
+		for _, notRecorded := range table.NotRecorded {
+			if notRecorded.Name == "id" || notRecorded.Name == "domain" || notRecorded.Name == "workspace_id" {
+				for _, may := range table.StopMayDiffer {
+					assert.NotEqual(t, notRecorded.Name, may.Name, "%s: the key may not differ in a stop", table.Name)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"updated_at", "state_since", "paused_at", "cancelled_at"} {
+		found := false
+		for _, table := range allSettingChangeTables() {
+			for _, column := range table.StopMayDiffer {
+				found = found || column.Name == name
+			}
+		}
+		assert.True(t, found, name)
+	}
+}
+
 func TestSettingChangeFunctionNames(t *testing.T) {
 	names := SettingChangeFunctionNames()
 	definitions := SettingChangeFunctionDefinitions()

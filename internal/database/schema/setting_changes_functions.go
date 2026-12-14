@@ -40,20 +40,45 @@ LANGUAGE sql IMMUTABLE AS $$
 	SELECT p_path ~ '^({{FREE_TEXT_WHOLE}})$'
 		OR (p_path ~ '^({{FREE_TEXT_COLUMNS}})([.\[]|$)' AND coalesce(p_key, '') ~* '({{FREE_TEXT_NAMES}})')
 $$`,
-	// One text. An address (a text that is one address and nothing else) is kept as its scheme and host: a path can hold a token. Any other
-	// text with "://" in it, and any text with an email address in it, is not kept, but a sender's or reply address in the integrations.
+	// A text as it may be stored where it is kept as a text at all (the reasons of a pause, a hold or a switch off, and the columns that say who and
+	// how): a link is cut to its scheme and host, or is "[link]" when its authority is not one we trust (a backslash, a character a host does not
+	// have), and an email address is "[address]". The chr(1) holds the "://" of a link already cut while the rest is looked at.
+	`CREATE OR REPLACE FUNCTION setting_changes_clean_text(p_text text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+	SELECT replace(
+		regexp_replace(
+			regexp_replace(
+				regexp_replace(replace(coalesce(p_text, ''), chr(1), ''),
+					'([A-Za-z][A-Za-z0-9+.-]*)://(?:[^\s/?#@\\]*@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:[/?#][^\s]*)?(?=\s|$)', '\1' || chr(1) || '\2', 'g'),
+				'[A-Za-z][A-Za-z0-9+.-]*://[^\s]*', '[link]', 'g'),
+			'[^\s@<>"'',;()\[\]]+@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
+		chr(1), '://')
+$$`,
+	// One text. An address (a text that is one address and nothing else) is kept as its scheme and host: a path can hold a token. A backslash in
+	// its authority, or a character a host does not have, makes it "changed". Any other text with "://" in it, and any text with an email address
+	// in it, is not kept, but a sender's or reply address in the integrations, and a reason, which is kept cleaned of both.
 	`CREATE OR REPLACE FUNCTION setting_changes_text(p_path text, p_text text) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
 	v_scheme text;
 	v_authority text;
+	v_host text;
 BEGIN
+	IF substring(p_path from '([A-Za-z0-9_]+)\]?$') ~ '(^|_)reason$' THEN
+		RETURN to_jsonb(setting_changes_clean_text(p_text));
+	END IF;
 	IF p_text ~ '://' THEN
 		IF p_text ~ '^[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#]+([/?#]\S*)?$' THEN
 			v_scheme := (regexp_match(p_text, '^([A-Za-z][A-Za-z0-9+.-]*)://'))[1];
 			v_authority := (regexp_match(p_text, '^[A-Za-z][A-Za-z0-9+.-]*://([^\s/?#]+)'))[1];
-			v_authority := regexp_replace(v_authority, '^.*@', '');
-			RETURN to_jsonb(v_scheme || '://' || v_authority || CASE WHEN p_text ~ '^[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#]+$' THEN '' ELSE '/...' END);
+			IF position(chr(92) in v_authority) > 0 THEN
+				RETURN '{"changed": true}'::jsonb;
+			END IF;
+			v_host := regexp_replace(regexp_replace(v_authority, '^.*@', ''), ':[0-9]*$', '');
+			IF v_host !~ '^[A-Za-z0-9.-]+$' THEN
+				RETURN '{"changed": true}'::jsonb;
+			END IF;
+			RETURN to_jsonb(v_scheme || '://' || v_host || CASE WHEN p_text ~ '^[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#]+$' THEN '' ELSE '/...' END);
 		END IF;
 		RETURN '{"changed": true}'::jsonb;
 	END IF;
@@ -150,18 +175,24 @@ BEGIN
 	RETURN v_entry;
 END
 $$`,
+	// What may be written into a path: an object key or the id of a list entry. Anything else (an address, a link, a bracket that would make a
+	// key look like a path) never is.
+	`CREATE OR REPLACE FUNCTION setting_changes_segment_ok(p_text text) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+	SELECT coalesce(p_text ~ '{{SEGMENT_PATTERN}}' AND position('@' in p_text) = 0, false)
+$$`,
 	// An entry made or deleted whole: its id, type and name, where they are plain values, cleaned like every value.
 	`CREATE OR REPLACE FUNCTION setting_changes_summary(p_path text, p_entry jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE AS $$
 	SELECT jsonb_strip_nulls(jsonb_build_object(
-		'id', setting_changes_plain(p_path || '.id', p_entry -> 'id'),
+		'id', CASE WHEN setting_changes_segment_ok(p_entry ->> 'id') THEN setting_changes_plain(p_path || '.id', p_entry -> 'id') END,
 		'type', setting_changes_plain(p_path || '.type', p_entry -> 'type'),
 		'name', setting_changes_plain(p_path || '.name', p_entry -> 'name')))
 $$`,
-	// A list is matched by id only when every entry on both sides has one and none comes twice.
+	// A list is matched by id only when every entry on both sides has one that may be written into a path, and none comes twice.
 	`CREATE OR REPLACE FUNCTION setting_changes_ids_ok(p_list jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
-	SELECT coalesce(bool_and(coalesce(jsonb_typeof(e) = 'object' AND jsonb_typeof(e -> 'id') IN ('string', 'number'), false)), true)
+	SELECT coalesce(bool_and(coalesce(jsonb_typeof(e) = 'object' AND jsonb_typeof(e -> 'id') IN ('string', 'number') AND setting_changes_segment_ok(e ->> 'id'), false)), true)
 		AND count(*) = count(DISTINCT e ->> 'id')
 	FROM jsonb_array_elements(coalesce(p_list, '[]'::jsonb)) AS e
 $$`,
@@ -170,8 +201,11 @@ LANGUAGE sql IMMUTABLE AS $$
 	SELECT CASE WHEN p_by_id THEN t.e ->> 'id' ELSE '#' || (t.ord - 1) END, t.e, t.ord
 	FROM jsonb_array_elements(coalesce(p_list, '[]'::jsonb)) WITH ORDINALITY AS t(e, ord)
 $$`,
-	// The walk: what differs between two documents, field by field. Below a depth of {{MAX_DEPTH}} a document is "changed" and no more, and the
-	// walk stops when p_budget rows are made, so a document that changes in thousands of places costs as much as one that changes in 200.
+	// The walk: what differs between two documents, field by field. Below a depth of {{MAX_DEPTH}} whatever differs, a scalar as well as a
+	// document, is "changed" and no more, and the walk stops when p_budget rows are made, so a document that changes in thousands of places costs
+	// as much as one that changes in 200. An object key or a list id is written into a path only when it may be (setting_changes_segment_ok):
+	// otherwise a list entry is named by its position, and the keys that may not are told by one "changed" at their parent. A dot inside a key is
+	// written %2E, so no key can look like a path of the schema.
 	`CREATE OR REPLACE FUNCTION setting_changes_walk(p_path text, p_key text, p_old jsonb, p_new jsonb, p_depth integer, p_budget integer, p_skip text[])
 RETURNS TABLE(path text, entry jsonb)
 LANGUAGE plpgsql AS $$
@@ -183,6 +217,7 @@ DECLARE
 	v_child text;
 	v_side jsonb;
 	v_emitted integer := 0;
+	v_unsafe boolean := false;
 	v_by_id boolean;
 	v_common_old text[];
 	v_common_new text[];
@@ -195,7 +230,7 @@ BEGIN
 	v_old_type := jsonb_typeof(v_old);
 	v_new_type := jsonb_typeof(v_new);
 
-	IF p_depth > {{MAX_DEPTH}} AND (v_old_type IN ('object', 'array') OR v_new_type IN ('object', 'array')) THEN
+	IF p_depth > {{MAX_DEPTH}} THEN
 		path := p_path;
 		entry := '{"changed": true}'::jsonb;
 		RETURN NEXT;
@@ -220,7 +255,11 @@ BEGIN
 				OR (p_path ~ '^integrations\[[^\]]*\]$' AND r.name IN ('created_at', 'updated_at')) THEN
 				CONTINUE;
 			END IF;
-			v_child := CASE WHEN p_path = '' THEN r.name ELSE p_path || '.' || r.name END;
+			IF NOT setting_changes_segment_ok(r.name) THEN
+				v_unsafe := true;
+				CONTINUE;
+			END IF;
+			v_child := CASE WHEN p_path = '' THEN replace(r.name, '.', '%2E') ELSE p_path || '.' || replace(r.name, '.', '%2E') END;
 			-- What the server fetched is no setting.
 			IF EXISTS (SELECT 1 FROM unnest(p_skip) AS s WHERE v_child = s OR v_child LIKE s || '.%') THEN
 				CONTINUE;
@@ -242,6 +281,11 @@ BEGIN
 				RETURN;
 			END IF;
 		END LOOP;
+		IF v_unsafe THEN
+			path := p_path;
+			entry := '{"changed": true}'::jsonb;
+			RETURN NEXT;
+		END IF;
 	ELSIF coalesce(v_old_type, 'array') = 'array' AND coalesce(v_new_type, 'array') = 'array'
 		AND (
 			EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(v_old, '[]'::jsonb)) AS e WHERE jsonb_typeof(e) = 'object')
@@ -298,71 +342,110 @@ BEGIN
 	END IF;
 END
 $$`,
-	// A number lowered: the new one is lower than the old one and not under p_min. The numbers of an integration are lowered only to 1 or more,
-	// because the sending reads 0 as "no limit", which is a raise; a sender domain's daily limit is lowered down to 0, which stops it.
+	// A daily limit lowered: a number, lower than it was and not under p_min (a sender domain's daily limit may go down to 0, which stops it).
 	`CREATE OR REPLACE FUNCTION setting_change_lowered(p_old jsonb, p_new jsonb, p_min numeric) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
 	SELECT coalesce(jsonb_typeof(p_old) = 'number' AND jsonb_typeof(p_new) = 'number'
 		AND (p_new #>> '{}')::numeric < (p_old #>> '{}')::numeric AND (p_new #>> '{}')::numeric >= p_min, false)
 $$`,
-	// The destination slowdowns of an integration, as the list of the new row stands to the old: every old entry is still there, with the same or
-	// a lower factor and not ending sooner, and every other entry is a new slowdown under 1.
-	`CREATE OR REPLACE FUNCTION setting_change_brakes(p_old jsonb, p_new jsonb) RETURNS boolean
+	// A limit per minute lowered. The sending reads 0 as "no limit", so the new number is 1 or more, and a limit added where there was none (0,
+	// null or missing before) is a lowering as well.
+	`CREATE OR REPLACE FUNCTION setting_change_limit_lowered(p_old jsonb, p_new jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
-	WITH o AS (SELECT e FROM jsonb_array_elements(coalesce(p_old, '[]'::jsonb)) AS e),
-		n AS (SELECT e FROM jsonb_array_elements(coalesce(p_new, '[]'::jsonb)) AS e)
-	SELECT NOT EXISTS (
-			SELECT 1 FROM o WHERE NOT EXISTS (
-				SELECT 1 FROM n WHERE n.e ->> 'group' = o.e ->> 'group'
-					AND ((n.e ->> 'factor')::numeric < (o.e ->> 'factor')::numeric
-						OR ((n.e ->> 'factor')::numeric = (o.e ->> 'factor')::numeric AND (n.e ->> 'until')::timestamptz >= (o.e ->> 'until')::timestamptz))))
-		AND NOT EXISTS (
-			SELECT 1 FROM n WHERE NOT EXISTS (SELECT 1 FROM o WHERE o.e ->> 'group' = n.e ->> 'group')
-				AND NOT ((n.e ->> 'factor')::numeric < 1))
+	SELECT coalesce(jsonb_typeof(p_new) = 'number' AND (p_new #>> '{}')::numeric >= 1 AND (
+		p_old IS NULL OR jsonb_typeof(p_old) = 'null'
+		OR (jsonb_typeof(p_old) = 'number' AND ((p_old #>> '{}')::numeric <= 0 OR (p_new #>> '{}')::numeric < (p_old #>> '{}')::numeric))), false)
 $$`,
-	// Whether a change of a row only stops something, decided from the two whole rows and nothing else: the fields of a stop have the stopping
-	// value, the fields that go with it may change, what changes by itself may change, and no other field differs. The closed list is here and
-	// nowhere else. It is asked only when the record cannot be written; a function that fails here is a refusal.
-	`CREATE OR REPLACE FUNCTION setting_change_only_stops(p_table text, p_old jsonb, p_new jsonb) RETURNS boolean
-LANGUAGE plpgsql IMMUTABLE AS $$
+	// The destination slowdowns of an integration, as the list of the new row stands to the old, exactly. It is a stop only when: no group is on
+	// either side twice; every entry that is new or changed has a number for a factor with 0 < factor < 1 (0 is not "send nothing": the sending
+	// scales a limit by it and never goes under 1) and an until in the future; every old entry that is still in force is still there, with the
+	// same or a lower factor and the same or a later until; an old entry that has expired may be gone (the save prunes them) or stay as it was.
+	// The lists must differ. It reads now(), so it is STABLE.
+	`CREATE OR REPLACE FUNCTION setting_change_slowdowns_stop(p_old jsonb, p_new jsonb) RETURNS boolean
+LANGUAGE plpgsql STABLE AS $$
 DECLARE
-	v_ignored text[];
-	v_paths text[];
-	v_skipped text;
+	v_now timestamptz := now();
+	v_old jsonb := coalesce(p_old, '[]'::jsonb);
+	v_new jsonb := coalesce(p_new, '[]'::jsonb);
+	v_item jsonb;
+	v_other jsonb;
+BEGIN
+	IF v_old = v_new OR jsonb_typeof(v_old) IS DISTINCT FROM 'array' OR jsonb_typeof(v_new) IS DISTINCT FROM 'array' THEN
+		RETURN false;
+	END IF;
+	IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_old) AS e WHERE jsonb_typeof(e) IS DISTINCT FROM 'object' OR jsonb_typeof(e -> 'group') IS DISTINCT FROM 'string')
+		OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_new) AS e WHERE jsonb_typeof(e) IS DISTINCT FROM 'object' OR jsonb_typeof(e -> 'group') IS DISTINCT FROM 'string') THEN
+		RETURN false;
+	END IF;
+	IF (SELECT count(*) <> count(DISTINCT e ->> 'group') FROM jsonb_array_elements(v_old) AS e)
+		OR (SELECT count(*) <> count(DISTINCT e ->> 'group') FROM jsonb_array_elements(v_new) AS e) THEN
+		RETURN false;
+	END IF;
+
+	-- what is new or changed must be a real slowdown that is in force
+	FOR v_item IN SELECT e FROM jsonb_array_elements(v_new) AS e LOOP
+		SELECT o INTO v_other FROM jsonb_array_elements(v_old) AS o WHERE o ->> 'group' = v_item ->> 'group';
+		IF v_other IS NOT DISTINCT FROM v_item THEN
+			CONTINUE;
+		END IF;
+		IF jsonb_typeof(v_item -> 'factor') IS DISTINCT FROM 'number' OR (v_item ->> 'factor')::numeric <= 0 OR (v_item ->> 'factor')::numeric >= 1 THEN
+			RETURN false;
+		END IF;
+		IF jsonb_typeof(v_item -> 'until') IS DISTINCT FROM 'string' OR (v_item ->> 'until')::timestamptz <= v_now THEN
+			RETURN false;
+		END IF;
+	END LOOP;
+
+	-- what is in force must still be there, no weaker and no shorter
+	FOR v_item IN SELECT e FROM jsonb_array_elements(v_old) AS e LOOP
+		SELECT n INTO v_other FROM jsonb_array_elements(v_new) AS n WHERE n ->> 'group' = v_item ->> 'group';
+		IF v_other IS NOT DISTINCT FROM v_item THEN
+			CONTINUE;
+		END IF;
+		IF jsonb_typeof(v_item -> 'until') = 'string' AND (v_item ->> 'until')::timestamptz <= v_now THEN
+			CONTINUE;
+		END IF;
+		IF v_other IS NULL OR jsonb_typeof(v_item -> 'factor') IS DISTINCT FROM 'number' OR jsonb_typeof(v_item -> 'until') IS DISTINCT FROM 'string' THEN
+			RETURN false;
+		END IF;
+		IF (v_other ->> 'factor')::numeric > (v_item ->> 'factor')::numeric OR (v_other ->> 'until')::timestamptz < (v_item ->> 'until')::timestamptz THEN
+			RETURN false;
+		END IF;
+	END LOOP;
+	RETURN true;
+END
+$$`,
+	// Whether a change of a row only stops something, decided from the two whole rows and nothing else. The closed list is here and nowhere else
+	// (the table of what is a stop is above the lists of tables in setting_changes.go). It compares the two whole rows: the fields of a stop
+	// have the stopping value; the fields that go with it may change (they are named below, beside their rule); the columns of the table's own
+	// short list StopMayDiffer (time stamps and who saved) may change; and no other field differs, the key, the ids and what the server fetched
+	// included. It is asked only when the record cannot be written; a function that fails here is a refusal. It reads now(): STABLE.
+	`CREATE OR REPLACE FUNCTION setting_change_only_stops(p_table text, p_old jsonb, p_new jsonb) RETURNS boolean
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+	v_may text[];
 	v_old jsonb;
 	v_new jsonb;
 	v_o jsonb;
 	v_n jsonb;
 	v_stopped boolean := false;
-	v_group text;
-	v_length integer;
+	v_here boolean;
 	i integer;
 BEGIN
-	IF p_old IS NULL OR p_new IS NULL THEN
+	IF p_old IS NULL OR p_new IS NULL OR jsonb_typeof(p_old) IS DISTINCT FROM 'object' OR jsonb_typeof(p_new) IS DISTINCT FROM 'object' THEN
 		RETURN false;
 	END IF;
-	v_ignored := CASE p_table
-		WHEN 'workspaces' THEN {{NOT_RECORDED:workspaces}}
-		WHEN 'sender_domains' THEN {{NOT_RECORDED:sender_domains}}
-		WHEN 'automations' THEN {{NOT_RECORDED:automations}}
-		WHEN 'broadcasts' THEN {{NOT_RECORDED:broadcasts}}
+	v_may := CASE p_table
+		WHEN 'workspaces' THEN {{STOP_MAY_DIFFER:workspaces}}
+		WHEN 'sender_domains' THEN {{STOP_MAY_DIFFER:sender_domains}}
+		WHEN 'automations' THEN {{STOP_MAY_DIFFER:automations}}
+		WHEN 'broadcasts' THEN {{STOP_MAY_DIFFER:broadcasts}}
 	END;
-	IF v_ignored IS NULL THEN
+	IF v_may IS NULL THEN
 		RETURN false;
 	END IF;
-	v_old := p_old - v_ignored;
-	v_new := p_new - v_ignored;
-	-- what changes by itself inside a recorded document is left out of the comparison as well
-	v_paths := CASE p_table
-		WHEN 'workspaces' THEN {{NOT_RECORDED_PATHS:workspaces}}
-		WHEN 'sender_domains' THEN {{NOT_RECORDED_PATHS:sender_domains}}
-		WHEN 'automations' THEN {{NOT_RECORDED_PATHS:automations}}
-		WHEN 'broadcasts' THEN {{NOT_RECORDED_PATHS:broadcasts}}
-	END;
-	FOREACH v_skipped IN ARRAY v_paths LOOP
-		v_old := v_old #- string_to_array(v_skipped, '.');
-		v_new := v_new #- string_to_array(v_skipped, '.');
-	END LOOP;
+	v_old := p_old - v_may;
+	v_new := p_new - v_may;
 
 	IF p_table = 'workspaces' THEN
 		-- the pause of all marketing, switched on (its time, who and why go with it)
@@ -370,12 +453,16 @@ BEGIN
 			AND NOT coalesce((v_old #>> '{settings,sending_rules,marketing_pause,on}')::boolean, false) THEN
 			v_old := v_old #- '{settings,sending_rules,marketing_pause}';
 			v_new := v_new #- '{settings,sending_rules,marketing_pause}';
-			-- a workspace that never saved its rules gets a sending_rules with this one key
-			IF v_old #> '{settings,sending_rules}' = '{}'::jsonb THEN v_old := v_old #- '{settings,sending_rules}'; END IF;
-			IF v_new #> '{settings,sending_rules}' = '{}'::jsonb THEN v_new := v_new #- '{settings,sending_rules}'; END IF;
 			v_stopped := true;
 		END IF;
-		-- an integration: its sending switched off, its limit per minute or its throttle's numbers lowered, a destination slowed
+		-- a workspace that never saved its rules has none, or null, or an empty object, and the pause makes one with the pause alone
+		IF v_old #> '{settings,sending_rules}' IS NULL OR v_old #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
+			v_old := v_old #- '{settings,sending_rules}';
+		END IF;
+		IF v_new #> '{settings,sending_rules}' IS NULL OR v_new #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
+			v_new := v_new #- '{settings,sending_rules}';
+		END IF;
+		-- an integration: its sending switched off, its limit per minute lowered or added, a destination slowed
 		IF jsonb_typeof(v_old -> 'integrations') = 'array' AND jsonb_typeof(v_new -> 'integrations') = 'array'
 			AND jsonb_array_length(v_old -> 'integrations') = jsonb_array_length(v_new -> 'integrations') THEN
 			FOR i IN 0 .. jsonb_array_length(v_old -> 'integrations') - 1 LOOP
@@ -387,34 +474,27 @@ BEGIN
 				IF v_o ->> 'id' IS DISTINCT FROM v_n ->> 'id' THEN
 					RETURN false;
 				END IF;
+				v_here := false;
 				IF coalesce((v_o ->> 'enabled')::boolean, true) AND (v_n ->> 'enabled') = 'false' THEN
-					v_o := v_o - ARRAY['enabled', 'disabled_reason', 'disabled_at', 'disabled_by', 'updated_at'];
-					v_n := v_n - ARRAY['enabled', 'disabled_reason', 'disabled_at', 'disabled_by', 'updated_at'];
-					v_stopped := true;
+					v_o := v_o - ARRAY['enabled', 'disabled_reason', 'disabled_at', 'disabled_by'];
+					v_n := v_n - ARRAY['enabled', 'disabled_reason', 'disabled_at', 'disabled_by'];
+					v_here := true;
 				END IF;
-				IF setting_change_lowered(v_o #> '{email_provider,rate_limit_per_minute}', v_n #> '{email_provider,rate_limit_per_minute}', 1) THEN
+				IF setting_change_limit_lowered(v_o #> '{email_provider,rate_limit_per_minute}', v_n #> '{email_provider,rate_limit_per_minute}') THEN
 					v_o := v_o #- '{email_provider,rate_limit_per_minute}';
 					v_n := v_n #- '{email_provider,rate_limit_per_minute}';
-					v_stopped := true;
-				END IF;
-				IF setting_change_lowered(v_o #> '{email_provider,throttle,max_per_window}', v_n #> '{email_provider,throttle,max_per_window}', 1) THEN
-					v_o := v_o #- '{email_provider,throttle,max_per_window}';
-					v_n := v_n #- '{email_provider,throttle,max_per_window}';
-					v_stopped := true;
-				END IF;
-				IF jsonb_typeof(v_n #> '{email_provider,throttle,group_limits}') = 'object' THEN
-					FOR v_group IN SELECT jsonb_object_keys(v_n #> '{email_provider,throttle,group_limits}') LOOP
-						IF setting_change_lowered(v_o #> ARRAY['email_provider', 'throttle', 'group_limits', v_group], v_n #> ARRAY['email_provider', 'throttle', 'group_limits', v_group], 1) THEN
-							v_o := v_o #- ARRAY['email_provider', 'throttle', 'group_limits', v_group];
-							v_n := v_n #- ARRAY['email_provider', 'throttle', 'group_limits', v_group];
-							v_stopped := true;
-						END IF;
-					END LOOP;
+					v_here := true;
 				END IF;
 				IF (v_o #> '{email_provider,destination_slowdowns}') IS DISTINCT FROM (v_n #> '{email_provider,destination_slowdowns}')
-					AND setting_change_brakes(v_o #> '{email_provider,destination_slowdowns}', v_n #> '{email_provider,destination_slowdowns}') THEN
+					AND setting_change_slowdowns_stop(v_o #> '{email_provider,destination_slowdowns}', v_n #> '{email_provider,destination_slowdowns}') THEN
 					v_o := v_o #- '{email_provider,destination_slowdowns}';
 					v_n := v_n #- '{email_provider,destination_slowdowns}';
+					v_here := true;
+				END IF;
+				IF v_here THEN
+					-- the integration's own time stamp goes with the stop
+					v_o := v_o - 'updated_at';
+					v_n := v_n - 'updated_at';
 					v_stopped := true;
 				END IF;
 				v_old := jsonb_set(v_old, ARRAY['integrations', i::text], v_o);
@@ -471,6 +551,7 @@ DECLARE
 	v_row jsonb;
 	v_op text;
 	v_changes jsonb := '{}'::jsonb;
+	v_entry jsonb;
 	v_total integer := 0;
 	v_which text;
 	v_workspace text;
@@ -516,6 +597,15 @@ BEGIN
 	FROM unnest(string_to_array(TG_ARGV[0], ',')) WITH ORDINALITY AS c(name, ord);
 
 	BEGIN
+		-- The columns that say who and how are text the server was handed (a reason, a route): an address in them is "[address]" and a link is cut
+		-- to its scheme and host, as every text of the record is. The email of a person or a key is what the record is for, and stays.
+		v_route := left(setting_changes_clean_text(v_route), 200);
+		v_reason := left(setting_changes_clean_text(v_reason), 500);
+		IF v_kind NOT IN ('user', 'key') THEN
+			v_who := left(setting_changes_clean_text(v_who), 100);
+			v_name := left(setting_changes_clean_text(v_name), 200);
+		END IF;
+
 		FOR i IN 2 .. TG_NARGS - 1 LOOP
 			v_arg := TG_ARGV[i];
 			IF left(v_arg, 1) = '-' THEN
@@ -530,7 +620,12 @@ BEGIN
 			FOR r IN SELECT * FROM setting_changes_walk(v_column, v_column, v_old -> v_column, v_new -> v_column, 0, {{MAX_FIELDS}} + 1 - v_total, v_skip) LOOP
 				v_total := v_total + 1;
 				IF v_total <= {{MAX_FIELDS}} THEN
-					v_changes := v_changes || jsonb_build_object(r.path, r.entry);
+					-- No value is stored over {{MAX_BYTES}} bytes: the reorder of a long list and the summary of an entry made whole included.
+					v_entry := r.entry;
+					IF octet_length(v_entry::text) > {{MAX_BYTES}} THEN
+						v_entry := jsonb_build_object('changed', true, 'length', octet_length(v_entry::text));
+					END IF;
+					v_changes := v_changes || jsonb_build_object(r.path, v_entry);
 				END IF;
 			END LOOP;
 		END LOOP;

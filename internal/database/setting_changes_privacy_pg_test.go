@@ -31,9 +31,10 @@ func privacyCases() []privacyCase {
 			new:  `[{"id":"n1","type":"webhook","config":{"url":"https://other.example.test/hook/MARKERPATH"}}]`,
 			want: map[string]string{"nodes[n1].config.url": `{"old":"https://hooks.example.test/...","new":"https://other.example.test/..."}`}},
 		{name: "a token in the query of an address", table: "automations", column: "nodes",
-			old:  `[{"id":"n1","type":"webhook","config":{"url":"https://hooks.example.test/a?token=MARKEROLDQUERY"}}]`,
-			new:  `[{"id":"n1","type":"webhook","config":{"url":"https://hooks.example.test:8443/a?token=MARKERQUERY"}}]`,
-			want: map[string]string{"nodes[n1].config.url": `{"old":"https://hooks.example.test/...","new":"https://hooks.example.test:8443/..."}`}},
+			old: `[{"id":"n1","type":"webhook","config":{"url":"https://hooks.example.test/a?token=MARKEROLDQUERY"}}]`,
+			new: `[{"id":"n1","type":"webhook","config":{"url":"https://hooks.example.test:8443/a?token=MARKERQUERY"}}]`,
+			// only the scheme and the host are kept, so the two read the same once cleaned, and the row says only that the value changed
+			want: map[string]string{"nodes[n1].config.url": `{"changed":true}`}},
 		{name: "a user name and a password before the host", table: "automations", column: "nodes",
 			old:  `[{"id":"n1","type":"webhook","config":{"url":"https://hooks.example.test"}}]`,
 			new:  `[{"id":"n1","type":"webhook","config":{"url":"https://user:MARKERPASS@hooks2.example.test"}}]`,
