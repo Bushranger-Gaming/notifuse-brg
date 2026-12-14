@@ -356,6 +356,18 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 		if err := s.foldFirstServer(*first, stored); err != nil {
 			return err
 		}
+	} else if len(requested) > 0 || len(removals) > 0 {
+		// A save that names servers but not the first one (only another entry, or only remove_servers) says nothing about server 1: its address and
+		// token id stay as stored, and so do its secret (KeepAccessSecretsFrom) and every other field of today (KeepUnnamedFrom), without the save
+		// having to send them. It is the entry that names nothing.
+		if err := s.foldFirstServer(EmailValidationServer{ID: EmailValidationFirstServerID}, stored); err != nil {
+			return err
+		}
+	}
+	if (len(requested) > 0 || len(removals) > 0) && s.fromJSON.decoded && !s.fromJSON.dailyCap {
+		// The daily cap is the caller's own (a save of the whole form sends it, and 0 is a real cap); a save that names servers and leaves it out
+		// is not that form, and must not take the cap away.
+		s.DailyCap = stored.DailyCap
 	}
 
 	// The others: the stored list, changed entry by entry.

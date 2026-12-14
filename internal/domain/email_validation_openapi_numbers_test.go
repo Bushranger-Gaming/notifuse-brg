@@ -71,3 +71,16 @@ func TestOpenAPIEmailValidationHasNoStaleAliasesAndEveryReferenceResolves(t *tes
 		assert.Contains(t, schemas, name, "a reference to %s resolves", name)
 	}
 }
+
+// Round 3, point 5: the request of Test connection has `new_server`, and says what it does not do.
+func TestOpenAPIEmailValidationTestConnectionDocumentsNewServer(t *testing.T) {
+	spec := loadOpenAPIBundle(t)
+	post := spec["paths"].(map[string]interface{})["/api/emailValidation.testConnection"].(map[string]interface{})["post"].(map[string]interface{})
+	schema := post["requestBody"].(map[string]interface{})["content"].(map[string]interface{})["application/json"].(map[string]interface{})["schema"].(map[string]interface{})
+	field, ok := schema["properties"].(map[string]interface{})["new_server"].(map[string]interface{})
+	require.True(t, ok, "the request has new_server")
+	assert.Equal(t, "boolean", field["type"])
+	assert.Contains(t, field["description"], "never sends a stored token")
+	assert.Contains(t, field["description"], "records nothing on any server's row")
+	assert.Contains(t, post["description"], "NOT SAVED YET")
+}

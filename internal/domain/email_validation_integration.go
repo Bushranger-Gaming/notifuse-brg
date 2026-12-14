@@ -255,6 +255,9 @@ func keyNamed(keys map[string]json.RawMessage, key string) bool {
 type settingsJSONPresence struct {
 	decoded bool
 	enabled bool
+	// dailyCap says the JSON named daily_cap with a value other than null: a save that names servers and leaves it out keeps the stored cap (0 is a
+	// real cap, "none", so only the key tells a cap that was sent from one that was not).
+	dailyCap bool
 }
 
 // keepsEnabled says the JSON left "enabled" out (or sent null): a save keeps the stored switch.
@@ -281,7 +284,7 @@ func (s *EmailValidationSettings) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = EmailValidationSettings(in)
-	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled")}
+	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled"), dailyCap: keyNamed(keys, "daily_cap")}
 	return nil
 }
 

@@ -4,7 +4,7 @@
     description: |
       Checks one fixed address (the operator's QA inbox) through the endpoint and Cloudflare Access service token in the body, or those of the stored
       integration named by `integration_id` (a blank secret falls back to the stored one, never together with another client id). Owners only. The test
-      takes a probe slot like any other probe, so it keeps the pace. A refused token, an unreachable endpoint and a verdict are all HTTP 200 with the
+      takes a probe slot like any other probe, so it keeps the pace (of the server it is for: `server_id`). A test of a server that is NOT SAVED YET (`new_server: true`, with `endpoint_url` and the access id and secret typed, and no `server_id`) is one check like any test through the typed address and token ONLY: it never sends a stored token, takes no slot and records nothing on any server's row (no last test, no fault cleared, no pace of server 1 or any other). A refused token, an unreachable endpoint and a verdict are all HTTP 200 with the
       outcome in the body: `reachable`, then `status` (safe, risky, invalid, unknown) or `error_code` (`access_rejected`, `unreachable`, `bad_endpoint`,
       `http_status`, `busy`) with `error` in words ("Access token rejected").
     operationId: testEmailValidationConnection
@@ -25,6 +25,7 @@
               access_client_id: {type: string}
               access_client_secret: {type: string}
               server_id: {type: integer, minimum: 1, description: 'The checker server the test is for: 1 (the default) is the first server, another number one of the list (refused when it is not in the settings). The test goes through that server, in its own slot of the pace, and its result is that server alone'}
+              new_server: {type: boolean, description: 'The test is for a server that is not saved yet (the form of a new entry): it asks through the typed `endpoint_url`, `access_client_id` and `access_client_secret` only (the id and the secret together, or neither), never sends a stored token, and records nothing on any server''s row. It has no `server_id` (both is refused)'}
     responses:
       '200':
         description: What the test found

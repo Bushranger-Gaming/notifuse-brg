@@ -67,6 +67,10 @@ type TestEmailValidationRequest struct {
 	// ServerID names the checker server the test is for (see EmailValidationServer); 0 or 1 is the first. A successful test of a server clears the
 	// fault that blocked it, as it always did for the first.
 	ServerID int `json:"server_id,omitempty"`
+	// NewServer says the test is for a server that is not saved yet (the form of a new entry): it asks through the typed address and token ONLY
+	// (endpoint_url, and access_client_id with access_client_secret), never sends a stored token, and records nothing on any server's row — no
+	// last test, no fault cleared, no slot or pace of any server. It has no server_id.
+	NewServer bool `json:"new_server,omitempty"`
 }
 
 // Validate checks the request is usable.
@@ -79,6 +83,18 @@ func (r *TestEmailValidationRequest) Validate() error {
 	}
 	if strings.TrimSpace(r.IntegrationID) == "" && strings.TrimSpace(r.EndpointURL) == "" {
 		return fmt.Errorf("endpoint_url or integration_id is required")
+	}
+	if r.NewServer {
+		// A server that is not saved has no id and nothing stored: everything it is asked through is typed.
+		if r.ServerID != 0 {
+			return fmt.Errorf("a new server has no server_id")
+		}
+		if err := ValidateEmailValidationEndpoint(r.EndpointURL); err != nil {
+			return err
+		}
+		if (strings.TrimSpace(r.AccessClientID) == "") != (r.AccessClientSecret == "") {
+			return fmt.Errorf("a new server needs its access client id and its access client secret together")
+		}
 	}
 	return nil
 }

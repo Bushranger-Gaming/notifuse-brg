@@ -230,6 +230,9 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	if err != nil {
 		return nil, err
 	}
+	if req.NewServer {
+		return s.testNewServer(ctx, req, vc)
+	}
 	settings := &domain.EmailValidationSettings{}
 	stored := vc.settings
 	if req.IntegrationID != "" {
@@ -367,6 +370,41 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	if recordErr := repo.RecordTest(ctx, req.WorkspaceID, test); recordErr != nil {
 		s.logger.WithField("workspace_id", req.WorkspaceID).Warn("Failed to record the connection test")
 	}
+	return result, nil
+}
+
+// testNewServer is Test connection for a server that is not saved yet (new_server): one check of the test address through the TYPED address and token
+// only, like any test. Nothing stored goes anywhere: no stored token is sent (the settings it asks through hold only what was typed), and nothing is
+// recorded on any server's row — no last test, no fault cleared, no slot of the gate and so no pace or lease of server 1 or of any other server, no
+// reachability noted. The shared settings (what a provider group is asked by) are read only to choose the method of the check.
+func (s *EmailValidationService) testNewServer(ctx context.Context, req domain.TestEmailValidationRequest, vc *validationContext) (*domain.TestEmailValidationResult, error) {
+	shared := vc.settings
+	if req.IntegrationID != "" {
+		integration := vc.workspace.GetIntegrationByID(req.IntegrationID)
+		if integration == nil || integration.Type != domain.IntegrationTypeEmailValidation || integration.EmailValidationSettings == nil {
+			return nil, fmt.Errorf("integration not found")
+		}
+		shared = integration.EmailValidationSettings
+	}
+	if shared == nil {
+		shared = &domain.EmailValidationSettings{}
+	}
+	typed := &domain.EmailValidationSettings{EndpointURL: req.EndpointURL, AccessClientID: req.AccessClientID, AccessClientSecret: req.AccessClientSecret}
+	result := &domain.TestEmailValidationResult{TestAddress: s.testAddress}
+	started := s.now()
+	testGroup := domain.EmailValidationGroupOf(s.testAddress, nil)
+	probed, err := s.reacherClient(typed).CheckAs(ctx, s.testAddress, reacherMethodsFor(shared, testGroup, domain.EmailValidationLanePort25), reacher.CheckKindKnownGood)
+	result.DurationMS = s.now().Sub(started).Milliseconds()
+	if err != nil {
+		result.ErrorCode, result.Error, result.HTTPStatus = classifyProbeError(err)
+		// No address and no token in the log line.
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("error_code", result.ErrorCode).Info("Email validation connection test of a new server failed")
+		return result, nil
+	}
+	result.Reachable = true
+	result.Status = string(probed.Outcome)
+	result.SubReasons = probed.SubReasons
+	result.ReacherVersion = probed.ReacherVersion
 	return result, nil
 }
 
