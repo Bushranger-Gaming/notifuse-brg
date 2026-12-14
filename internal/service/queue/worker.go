@@ -357,6 +357,11 @@ type EmailQueueWorker struct {
 	// health is told the outcome of every send that reached the provider, for
 	// workspaces.integrationHealth. Optional: without one nothing is recorded.
 	health domain.IntegrationHealthRecorder
+
+	// shadow is the comparison of the send decision beside the sending (send_shadow.go): it asks the new function
+	// the questions the old checks answer and counts where they differ. It sends, holds and delays nothing, and with the
+	// sending rule decision_shadow off (the default) it asks and writes nothing.
+	shadow *sendShadow
 }
 
 // NewEmailQueueWorker creates a new EmailQueueWorker
@@ -385,7 +390,7 @@ func NewEmailQueueWorker(
 		cbConfig.CooldownPeriod = getCircuitBreakerCooldown()
 	}
 
-	return &EmailQueueWorker{
+	w := &EmailQueueWorker{
 		queueRepo:          queueRepo,
 		workspaceRepo:      workspaceRepo,
 		emailService:       emailService,
@@ -409,6 +414,8 @@ func NewEmailQueueWorker(
 		config:           config,
 		logger:           log,
 	}
+	w.shadow = newSendShadow(w)
+	return w
 }
 
 // SetCallbacks sets callback functions for progress tracking. They are called from
@@ -477,6 +484,7 @@ func (w *EmailQueueWorker) Start(ctx context.Context) error {
 		defer close(loopDone)
 		w.processLoop()
 		w.uncheckedRefreshes.Wait()
+		w.shadow.steps.Wait()
 	}()
 
 	return nil
@@ -619,6 +627,12 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// minutes stands in: the workspace's marketing waits out the round. A stopped domain, or
 	// one that has spent its day, must not send because a read failed. Only flows and
 	// broadcasts pass through this queue: transactional mail goes on.
+	//
+	// The comparison of the send decision is handed the reads of this round, and nothing else of the round is asked of it:
+	// it reads nothing of its own (shadow is nil, and does nothing, while the sending rule is off).
+	shadow := w.shadowBeginRound(workspace, roundReads{records: domainRecords, recordsReadAt: recordsReadAt, recordsOK: recordsOK,
+		caps: domainCaps, capsOK: capsOK, night: night, nightOK: nightOK})
+	w.shadowStep(workspace)
 	var lanes sync.WaitGroup
 	if nightOK && recordsOK && capsOK {
 		for _, integration := range integrations {
@@ -627,14 +641,17 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 			// switched back on. A row the switch caught mid-claim is this lane's to finish:
 			// it is sent, or released by the checks below it, never failed for the switch.
 			if !integration.SendingEnabled() {
+				shadow.off(integration)
 				continue
 			}
 			lanes.Add(1)
 			go func(integration *domain.Integration) {
 				defer lanes.Done()
-				w.processLane(workspace, integration, domainCaps, domainRecords, night)
+				w.processLaneCompared(workspace, integration, domainCaps, domainRecords, night, shadow)
 			}(integration)
 		}
+	} else {
+		shadow.unreadable()
 	}
 
 	// The pass runs against every email integration of this round, switched off ones
@@ -643,6 +660,8 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	w.processOrphans(workspace, integrations)
 
 	lanes.Wait()
+	// The round's sends are done: the comparison takes its second copy of the buckets, for the pools that ask before the next round.
+	shadow.finish()
 }
 
 // senderDomainCaps reads the daily caps of the workspace's sender domains, or says that it
@@ -1134,10 +1153,19 @@ func warmupStartedBeforeDay(record *domain.SenderDomain, schedule domain.Sending
 // night is the round's night pause (nil when no repo is wired): the fetch leaves the paused
 // rows out, and the warming domains whose day has not been judged are held the same way.
 func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int, domainRecords map[string]domain.SenderDomain, night *roundNight) {
+	w.processLaneCompared(workspace, integration, domainCaps, domainRecords, night, nil)
+}
+
+// processLaneCompared is processLane with the comparison of the send decision's handle on the round (nil while its rule is off).
+func (w *EmailQueueWorker) processLaneCompared(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int, domainRecords map[string]domain.SenderDomain, night *roundNight, shadow *roundShadow) {
+	// The comparison's handle on this lane: what it leaves out of its fetch, and the facts its emails are asked against.
+	lane := shadow.lane(integration)
+	defer lane.publish()
 	ratePerMinute := integrationRate(integration)
 	// A lane whose next token falls after this round would fetch only to send nothing.
 	// Checked before Allow, so that no probe is taken for a round that cannot send it.
 	if !w.rateLimiter.TokenDueBy(integration.ID, ratePerMinute, time.Now().Add(w.config.RoundWindow)) {
+		lane.notFetched()
 		return
 	}
 
@@ -1205,6 +1233,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// group is full there is nothing to fetch.
 	fullGroups, allFull := w.destThrottle.Blocked(throttleKey, policy, roundEnd)
 	if allFull {
+		lane.everyGroupFull(fullGroups)
 		return
 	}
 	// The sender domains that have spent their day are left out of the fetch the same
@@ -1219,6 +1248,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// of a domain and the unchecked class: its first emails to people without a good check
 	// that have no place left, the marked rows, while the domain's checked mail goes on.
 	fullClassPairs := w.destThrottle.BlockedClassPairs(workspace.ID, policy, roundEnd)
+	spentDomains := append([]string(nil), fullDomains...)
 	// The sender domains held by their state — a person, the warm-up gate, a blocklist
 	// listing — are left out of the fetch the same way a spent domain's are: their rows
 	// can never go while the hold is on, and fetched they would be claimed and released
@@ -1226,20 +1256,25 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// released; the pre-send check below catches a hold that lands after this snapshot.
 	// A warming domain whose day has not been judged is held the same way: nothing
 	// marketing of it leaves after the reset until the daily step of its own domain is done.
+	var heldDomains, unjudgedDomains []string
 	for name, record := range domainRecords {
 		if record.SenderDomainHeld() {
 			fullDomains = append(fullDomains, name)
+			heldDomains = append(heldDomains, name)
 		}
 	}
 	if night != nil {
 		for name := range night.unjudged {
 			fullDomains = append(fullDomains, name)
+			unjudgedDomains = append(unjudgedDomains, name)
 		}
 	}
+	lane.leftOut(fullGroups, spentDomains, heldDomains, unjudgedDomains, fullClassPairs, night)
 
 	ticket, allowed := w.circuitBreaker.Allow(integration.ID)
 	if !allowed {
 		// Open within its cooldown, or a probe is already out: the rows stay as they are.
+		lane.allOut(ruleBreaker)
 		return
 	}
 
@@ -1267,6 +1302,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 				"error":          err.Error(),
 			}).Error("Failed to fetch pending emails")
 		}
+		lane.notFetched()
 		return
 	}
 	if len(entries) == 0 {
@@ -1337,6 +1373,8 @@ passes:
 		}
 		sort.Strings(unready)
 		w.readyUncheckedDomains(workspace, policy, unready, pcts)
+		// The comparison takes its copy of the buckets here, before the round takes a single place in them, and asks the lanes of the rows.
+		lane.pass(entries)
 
 		for _, entry := range entries {
 			if _, done := taken[entry.ID]; done {
@@ -1419,10 +1457,12 @@ passes:
 			room--
 			sends.Add(1)
 			w.inFlight.Add(1)
+			lane.attach(entry, probe != nil)
 			go func(entry *domain.EmailQueueEntry) {
 				defer sends.Done()
 				defer w.inFlight.Add(-1)
 				defer func() { <-slots }()
+				defer lane.detach(entry)
 
 				// A throttle while this send waited cut the pace: its token belongs to the
 				// old pace, so the row is left for the next round. The lane's own deferred
@@ -2061,6 +2101,10 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		return nil
 	}
 
+	// The first moment of the comparison of the send decision: the email is about to leave, and the new function is asked whether it
+	// may (send_shadow_send.go). It is a calculation on facts the round made, in a recover; it cannot hold the email.
+	w.shadow.leaving(entry)
+
 	// Send the email. The place in the destination window is dated from here, not from when
 	// it was taken: everything above waits on the database, and a window that counted from
 	// the earlier time would let the next email to the group follow this one too soon. The
@@ -2213,6 +2257,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	}
 
 	settled = true
+	w.shadow.sentOK(workspace.ID)
 	w.circuitBreaker.RecordSuccess(integration.ID, ticket)
 	w.rateLimiter.RecordAccepted(integration.ID, generation)
 	if w.health != nil {
@@ -2606,6 +2651,8 @@ func (w *EmailQueueWorker) checkUncheckedFirst(workspace *domain.Workspace, inte
 	if domain.IsUncheckedFirst(check, domain.HasDelivery(sends, w.clock()), false) {
 		return true
 	}
+	// A check or a delivery came in since the row was marked: only the last look knows, and the comparison counts it.
+	w.shadow.lastLook(entry, "check_changed")
 	entry.UncheckedFirst = false
 	*place = w.destThrottle.ReleaseClass(*place, domain.ShareClassUncheckedFirst)
 	if err := w.uncheckedStore.ClearUncheckedFirst(w.writeCtx, workspace.ID, entry.ID); err != nil {
@@ -2626,6 +2673,8 @@ func (w *EmailQueueWorker) checkUncheckedFirst(workspace *domain.Workspace, inte
 // the email node completed when the row was enqueued, so nothing here owes the journey
 // another step.
 func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry *domain.EmailQueueEntry, reason string) {
+	// Not put back but ended, and only the last look knows why: the comparison counts it under its own name.
+	w.shadow.putBack(entry, reason)
 	// The queue row and the message id name the email; the address is player data and is not
 	// logged (the reason, which says why, carries none either).
 	w.logger.WithFields(map[string]interface{}{
@@ -2651,6 +2700,7 @@ func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry 
 // returned, while it is still the claim of integrationID. A row someone else has moved or
 // claimed since is left alone by the update itself.
 func (w *EmailQueueWorker) releaseClaim(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string) {
+	w.shadow.putBack(entry, reason)
 	w.logReleaseFailure(integrationID, entry,
 		w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason))
 }
@@ -2658,6 +2708,7 @@ func (w *EmailQueueWorker) releaseClaim(workspaceID, integrationID string, entry
 // releaseClaimUntil is releaseClaim for a row that should wait before it is read again: it is
 // due at retryAt, not at once.
 func (w *EmailQueueWorker) releaseClaimUntil(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string, retryAt time.Time) {
+	w.shadow.putBack(entry, reason)
 	w.logReleaseFailure(integrationID, entry,
 		w.queueRepo.ReleaseClaimUntil(w.writeCtx, workspaceID, entry.ID, integrationID, reason, retryAt))
 }
@@ -2749,6 +2800,7 @@ func (w *EmailQueueWorker) releaseThrottled(workspace *domain.Workspace, integra
 		}
 	}
 
+	w.shadow.putBack(entry, "claim released: the provider refused the email for its pace")
 	if err := w.queueRepo.ReleaseThrottled(w.writeCtx, workspace.ID, entry.ID, sendErr.Error()); err != nil {
 		// The row stays processing and is reclaimed after two minutes, as a send cut
 		// by a crash is.
@@ -3039,6 +3091,7 @@ func (w *EmailQueueWorker) moveAside(workspace *domain.Workspace, integration *d
 	} else {
 		w.logger.WithFields(fields).Debug("A queued email that could not be sent or settled is put back again")
 	}
+	w.shadow.putBack(entry, "claim released: "+reason)
 	w.logReleaseFailure(integration.ID, entry,
 		w.queueRepo.MoveAside(w.writeCtx, workspace.ID, entry.ID, integration.ID, "claim released: "+reason, retryAt, times))
 }

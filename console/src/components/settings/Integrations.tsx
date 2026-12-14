@@ -791,7 +791,8 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
       message.success(t`Email validation integration saved successfully`)
     } catch (error) {
       console.error('Error saving email validation integration:', error)
-      message.error(t`Failed to save email validation integration`)
+      // No toast of its own: the error is thrown to the form, which says a refused save in its own
+      // words — under the field it was refused for — so it is not said twice over.
       throw error
     } finally {
       setEmailValidationSaving(false)

@@ -1,0 +1,269 @@
+package queue
+
+import (
+	"encoding/json"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+)
+
+// The comparison of the send decision, beside the live sending (docs/send-decision-shadow.md). The old checks send, as they
+// always did; the new function, domain.DecideSend, is asked the same questions at the same moments and every disagreement
+// is counted. It cannot send, hold or delay an email: what it is asked it answers into memory, and nothing it does is read
+// by the sending. Everything the send's path calls is wrapped in a recover, and a panic is counted as shadow_failed.
+//
+// It makes no read of its own. The worker's round hands it the reads it made (roundReads) and the facts are made from
+// them and from a copy of the workspace's own buckets of the throttle (send_facts.go); the only thing it reads itself is
+// the groups of the waiting emails, once a minute, in a goroutine beside the round with a limit of two seconds. The counts
+// are kept in memory and written once a minute, in one statement. With the sending rule decision_shadow off (the default)
+// nothing is asked, kept or written.
+
+// shadowKeepCounts is how many different counts are kept in memory when the writes keep failing; beyond it new kinds are dropped.
+const shadowKeepCounts = 20000
+
+// How long the comparison's own database work may take, and how often its step runs: the groups read of a minute is given up
+// after two seconds (the minute is skipped and counted), the write of the counts after five (the counts are kept for the next
+// minute). Variables so that the tests can make a slow database a short wait.
+var (
+	shadowGroupsTimeout = 2 * time.Second
+	shadowFlushTimeout  = 5 * time.Second
+	shadowStepInterval  = time.Minute
+)
+
+// shadowHooks are the knobs of the tests that prove the comparison honest: a function with a check taken out, a function
+// that panics, and a moment 1 that asks with the buckets as they are after the email's own place was taken.
+type shadowHooks struct {
+	drop          domain.SendCode
+	panicInDecide bool
+	// add is a reason the function invents: one that is too strict.
+	add           domain.SendCode
+	askAfterPlace bool
+	// loseHandles makes the lanes forget their emails: a comparison that has silently stopped.
+	loseHandles bool
+	// spent, when set, adds up the time the comparison takes inside the round.
+	spent *atomic.Int64
+}
+
+func noTimer() {}
+
+// timed is deferred at the top of what the round calls; it measures only for the test of the cost.
+func (s *sendShadow) timed() func() {
+	hooks := s.hooks.Load()
+	if hooks == nil || hooks.spent == nil {
+		return noTimer
+	}
+	began := time.Now()
+	return func() { hooks.spent.Add(int64(time.Since(began))) }
+}
+
+type diffKey struct {
+	hour   time.Time
+	moment int
+	old    string
+	new    string
+	name   string
+}
+
+type diffCount struct {
+	count     int64
+	lastAt    time.Time
+	exampleID string
+	facts     json.RawMessage
+}
+
+type askKey struct {
+	hour   time.Time
+	moment int
+}
+
+// shadowSpace is what the comparison keeps for one workspace while its rule is on.
+type shadowSpace struct {
+	mu          sync.Mutex
+	onSince     time.Time
+	dead        bool
+	diffs       map[diffKey]*diffCount
+	asked       map[askKey]int64
+	sent        map[time.Time]int64
+	round       *roundShadow
+	lanes       map[string]*laneRecord
+	stepRunning bool
+	stepLast    time.Time
+	purgeLast   time.Time
+	oneClock    map[string]time.Time
+	alerts      shadowAlerts
+	// totals of the hours seen, for the alert on a silent hour (kept after a flush, pruned)
+	hours map[time.Time]*shadowHourTotals
+}
+
+type shadowHourTotals struct{ asked, sent int64 }
+
+// sendShadow is the comparison of one worker.
+type sendShadow struct {
+	w      *EmailQueueWorker
+	mu     sync.Mutex
+	store  domain.SendDecisionStore
+	spaces map[string]*shadowSpace
+	// sends are the emails of the lanes that are being compared, by queue id, so that the places where a claim is given back
+	// (which know the email and not the round) find the round's facts.
+	sends sync.Map
+	steps sync.WaitGroup
+	hooks atomic.Pointer[shadowHooks]
+}
+
+func newSendShadow(w *EmailQueueWorker) *sendShadow {
+	return &sendShadow{w: w, spaces: map[string]*shadowSpace{}}
+}
+
+// SetSendDecisionStore gives the worker what the comparison reads the waiting groups through and writes its counts to.
+// Without it the comparison does nothing, whatever the rule says (a test harness).
+func (w *EmailQueueWorker) SetSendDecisionStore(store domain.SendDecisionStore) {
+	w.shadow.mu.Lock()
+	defer w.shadow.mu.Unlock()
+	w.shadow.store = store
+}
+
+// SendDecisionPools is what a flow's pool and a broadcast's pool are given to tell the comparison which senders they asked about.
+func (w *EmailQueueWorker) SendDecisionPools() domain.SendDecisionPoolShadow { return w.shadow }
+
+func (s *sendShadow) newSpace(now time.Time) *shadowSpace {
+	return &shadowSpace{onSince: now, diffs: map[diffKey]*diffCount{}, asked: map[askKey]int64{}, sent: map[time.Time]int64{},
+		lanes: map[string]*laneRecord{}, oneClock: map[string]time.Time{}, hours: map[time.Time]*shadowHourTotals{}}
+}
+
+// spaceOf is the workspace's space while its comparison is on, nil otherwise.
+func (s *sendShadow) spaceOf(workspaceID string) *shadowSpace {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.spaces[workspaceID]
+}
+
+func hourOf(at time.Time) time.Time { return at.UTC().Truncate(time.Hour) }
+
+// recoverIn counts a panic of the comparison and swallows it: the email it was asked about goes as it would have. Deferred at
+// the top of everything the send's path calls.
+func (s *sendShadow) recoverIn(workspaceID string, moment int, where string) {
+	if recovered := recover(); recovered != nil {
+		s.failed(workspaceID, moment, where)
+		s.w.logger.WithFields(map[string]interface{}{
+			"event":        "send_decision_shadow_failed",
+			"workspace_id": workspaceID,
+			"where":        where,
+			"panic":        recovered,
+		}).Warn("The comparison of the send decision failed; the sending is not touched")
+	}
+}
+
+// failed counts one failure of the comparison itself.
+func (s *sendShadow) failed(workspaceID string, moment int, where string) {
+	if space := s.spaceOf(workspaceID); space != nil {
+		space.record(hourOf(s.w.clock()), moment, "-", where, domain.SendDiffShadowFailed, "", nil, s.w.clock())
+	}
+}
+
+// record adds one to a kind of difference of an hour, with the example of the newest.
+func (sp *shadowSpace) record(hour time.Time, moment int, old, new, name, exampleID string, facts json.RawMessage, at time.Time) {
+	sp.recordN(hour, moment, old, new, name, 1, exampleID, facts, at)
+}
+
+func (sp *shadowSpace) recordN(hour time.Time, moment int, old, new, name string, n int64, exampleID string, facts json.RawMessage, at time.Time) {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	key := diffKey{hour, moment, old, new, name}
+	entry := sp.diffs[key]
+	if entry == nil {
+		if len(sp.diffs) >= shadowKeepCounts {
+			return
+		}
+		entry = &diffCount{}
+		sp.diffs[key] = entry
+	}
+	entry.count += n
+	if !at.Before(entry.lastAt) {
+		entry.lastAt = at
+		if exampleID != "" || facts != nil {
+			entry.exampleID, entry.facts = exampleID, facts
+		}
+	}
+}
+
+// askedOnce counts one question at a moment.
+func (sp *shadowSpace) askedOnce(hour time.Time, moment int) {
+	sp.mu.Lock()
+	sp.asked[askKey{hour, moment}]++
+	sp.mu.Unlock()
+}
+
+// beginRound is what a round does for the comparison once it has made its reads: it reads the rule, and when it is on keeps the
+// reads and a copy of the workspace's own buckets for the pool and the fifth number. It answers the round's handle, nil when
+// the comparison is off (every method of the handle is then a call of nothing). A workspace whose rule is off loses what it
+// had not written: nothing is written while it is off.
+func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads roundReads) *roundShadow {
+	s := w.shadow
+	defer s.timed()()
+	defer s.recoverIn(workspace.ID, domain.SendMomentShadow, "begin round")
+	on := workspace.Settings.EffectiveSendingRules().DecisionShadowOn()
+	s.mu.Lock()
+	if s.store == nil || !on {
+		if space, ok := s.spaces[workspace.ID]; ok {
+			space.mu.Lock()
+			space.dead = true
+			space.mu.Unlock()
+			delete(s.spaces, workspace.ID)
+		}
+		s.mu.Unlock()
+		return nil
+	}
+	space := s.spaces[workspace.ID]
+	if space == nil {
+		space = s.newSpace(w.clock())
+		s.spaces[workspace.ID] = space
+	}
+	s.mu.Unlock()
+
+	round := &roundShadow{s: s, space: space, workspace: workspace, reads: reads}
+	space.mu.Lock()
+	space.round = round
+	space.mu.Unlock()
+	return round
+}
+
+// decide is DecideSend as the comparison asks it, with the knobs of the tests.
+func (s *sendShadow) decide(facts domain.SendFacts, q domain.SendQuestion) []domain.Wait {
+	hooks := s.hooks.Load()
+	if hooks != nil && hooks.panicInDecide {
+		panic("the function was made to panic by a test")
+	}
+	waits := domain.DecideSend(facts, q)
+	if hooks != nil && hooks.add != "" {
+		waits = append(waits[:len(waits):len(waits)], domain.Wait{Code: hooks.add})
+	}
+	if hooks != nil && hooks.drop != "" {
+		kept := waits[:0:0]
+		for _, wait := range waits {
+			if wait.Code != hooks.drop {
+				kept = append(kept, wait)
+			}
+		}
+		waits = kept
+	}
+	return waits
+}
+
+func answerHas(waits []domain.Wait, code domain.SendCode) bool {
+	for _, wait := range waits {
+		if wait.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func answerCodes(waits []domain.Wait) []domain.SendCode {
+	codes := make([]domain.SendCode, len(waits))
+	for i, wait := range waits {
+		codes[i] = wait.Code
+	}
+	return codes
+}

@@ -71,6 +71,10 @@ type SendingRules struct {
 	// default is ["Welcome"]; an empty list is allowed and stays empty. A flow's category is read
 	// when its email is queued.
 	UncheckedShareSkipCategories []string `json:"unchecked_share_skip_categories"`
+	// DecisionShadow switches the comparison of the send decision (docs/send-decision-shadow.md): "off" (the
+	// default) asks and writes nothing, "on" makes the worker compare, beside its sending, what DecideSend says with
+	// what it does and count the differences. It changes no email. A round reads it, so it counts from the next one.
+	DecisionShadow string `json:"decision_shadow"`
 
 	// omittedKeys are the rules an update's body did not name (UpdateSendingRulesRequest), so the
 	// save can keep the stored ones. Nil for rules assembled in Go: they are applied whole.
@@ -241,6 +245,15 @@ const (
 	SendingRulesMaxSlowdownMinutes = int(DestinationSlowdownMaxAhead / time.Minute)
 )
 
+// The two values of the sending rule decision_shadow.
+const (
+	DecisionShadowOff = "off"
+	DecisionShadowOn  = "on"
+)
+
+// DecisionShadowOn says whether the comparison of the send decision is switched on.
+func (r SendingRules) DecisionShadowOn() bool { return r.DecisionShadow == DecisionShadowOn }
+
 // DefaultSendingRules returns the rules a workspace runs on until its owners change them. A
 // fresh value on every call: the group limits are a map, and nobody may share one.
 func DefaultSendingRules() SendingRules {
@@ -285,6 +298,8 @@ func DefaultSendingRules() SendingRules {
 		CancelOnRelease:         DefaultCancelOnReleaseRule(),
 		// The welcome flow is the one people just asked for: it is not held back by the share.
 		UncheckedShareSkipCategories: []string{"Welcome"},
+		// Ops switches the comparison on by the lead's word, after the release.
+		DecisionShadow: DecisionShadowOff,
 	}
 }
 
@@ -419,6 +434,9 @@ func (r *SendingRules) Validate() error {
 		if len([]rune(strings.TrimSpace(category))) > MaxCategoryLength {
 			return fmt.Errorf("unchecked_share_skip_categories: entry %d is longer than %d characters", i, MaxCategoryLength)
 		}
+	}
+	if r.DecisionShadow != DecisionShadowOff && r.DecisionShadow != DecisionShadowOn {
+		return fmt.Errorf("decision_shadow must be %q or %q", DecisionShadowOff, DecisionShadowOn)
 	}
 	seen := make(map[string]bool, len(r.BounceStopSkipPlatforms))
 	for _, platform := range r.BounceStopSkipPlatforms {

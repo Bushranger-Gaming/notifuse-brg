@@ -1,0 +1,107 @@
+/api/sendDecision.differences:
+  get:
+    summary: Where the new send decision and the sending disagree
+    description: |
+      The comparison of the send decision (sending rule `decision_shadow`) asks the new function `DecideSend` the questions the old checks answer and counts every
+      disagreement, by hour, in the workspace's database. This route reads those counts: the last 14 days by hour, the totals by name, the newest
+      example of every kind of unexplained difference, and the hours in which emails were sent and no question was asked (zero differences with
+      zero questions is not a pass). It reads two small tables and does no work on the queue.
+
+      For workspace owners and for an API key that may read the workspace (the key that reads the sender domains). An example holds the queue id
+      of one email and the facts of its question (limits, counts, states); it holds no address and no name.
+    operationId: getSendDecisionDifferences
+    tags: [Sender domains]
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+    responses:
+      '200':
+        description: The counts of the last 14 days. Empty lists while the rule has never been on.
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/send-decision.yaml#/SendDecisionDifferencesResponse'
+      '400':
+        description: workspace_id is missing
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller is not an owner or an API key that can read the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+
+/api/sendDecision.setShadow:
+  post:
+    summary: Switch the comparison of the send decision on or off
+    description: |
+      Sets the sending rule `decision_shadow` and nothing else. It counts from the next round of the queue, without a restart, and changes nothing about what is
+      sent. The body holds these two fields only: one with any other field is refused whole.
+
+      For callers with write access to broadcasts, the right that ends a destination slowdown, so also for an API key. The other sending rules stay with the
+      workspace owners (`workspaces.updateSendingRules`). Every use is in the audit log and the server's log, with who, and from what to what.
+    operationId: setSendDecisionShadow
+    tags: [Sender domains]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [workspace_id, decision_shadow]
+            properties:
+              workspace_id:
+                type: string
+              decision_shadow:
+                type: string
+                enum: ['on', 'off']
+    responses:
+      '200':
+        description: What the switch was and is. The same word twice when it already stood that way.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                before:
+                  type: string
+                  enum: ['on', 'off']
+                after:
+                  type: string
+                  enum: ['on', 'off']
+      '400':
+        description: A field is missing, wrong, or one too many
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller has no write access to broadcasts
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'

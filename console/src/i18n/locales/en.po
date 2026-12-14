@@ -770,6 +770,10 @@ msgstr "Not {names}"
 msgid "Not Microsoft"
 msgstr "Not Microsoft"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Only {laneChecks, plural, one {# a minute can start: the checks a minute in all.} other {# a minute can start: the checks a minute in all.}}"
+msgstr "Only {laneChecks, plural, one {# a minute can start: the checks a minute in all.} other {# a minute can start: the checks a minute in all.}}"
+
 #: src/components/senders/SenderControl.tsx:127
 msgid "Only {names}"
 msgstr "Only {names}"
@@ -9006,10 +9010,6 @@ msgstr "Failed to save contact"
 #: src/components/contacts/ContactUpsertDrawer.tsx:412
 msgid "Failed to save contact. Please try again."
 msgstr "Failed to save contact. Please try again."
-
-#: src/components/settings/Integrations.tsx:1157
-msgid "Failed to save email validation integration"
-msgstr "Failed to save email validation integration"
 
 #: src/components/contacts/InlineEditableField.tsx:121
 msgid "Failed to save field"
@@ -22995,10 +22995,27 @@ msgstr "Check hotmail.com addresses at their mail server"
 msgid "Checks a minute by the mail server"
 msgstr "Checks a minute by the mail server"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Checks a minute for each provider"
+msgstr "Checks a minute for each provider"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "2 for each checker server; with more than one, 2 times their number. All together never more than the checks a minute in all."
+msgstr "2 for each checker server; with more than one, 2 times their number. All together never more than the checks a minute in all."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:254
 #: src/components/integrations/MicrosoftMailServer.tsx:144
-msgid "Enter a whole number from 1 to 4"
-msgstr "Enter a whole number from 1 to 4"
+msgid "Enter a whole number from 1 to 16"
+msgstr "Enter a whole number from 1 to 16"
+
+#: src/components/integrations/ProviderPace.tsx
+#: src/components/integrations/EmailValidationIntegration.tsx
+msgid "Enter a whole number from 1 to 60"
+msgstr "Enter a whole number from 1 to 60"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "Microsoft has its own pace, above under Providers."
+msgstr "Microsoft has its own pace, above under Providers."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:84
 msgid "How Microsoft is asked"
@@ -23115,8 +23132,8 @@ msgid "All mail servers together get at most {laneChecks, plural, one {# check a
 msgstr "All mail servers together get at most {laneChecks, plural, one {# check a minute, Gmail included.} other {# checks a minute, Gmail included.}}"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:590
-msgid "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
-msgstr "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
+msgid "All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16"
+msgstr "All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:588
 msgid "Checks a minute in all"

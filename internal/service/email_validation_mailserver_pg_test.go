@@ -287,9 +287,9 @@ func TestMailServerWay_TheSameSlotAndItsOwnPace(t *testing.T) {
 	assert.Equal(t, 6, got["gmail/port25"], "%v", got)
 }
 
-// checks_per_minute 1 to 4 is the pace; an out-of-range value stored anyway runs at 2, never without a limit.
+// checks_per_minute 1 to 4 (to 16, see the test below) is the pace; an out-of-range value stored anyway runs at 2, never without a limit.
 func TestMailServerWay_ThePaceIsTheSettingAndABadOneReadsAsTwo(t *testing.T) {
-	for pace, want := range map[int]int{1: 1, 2: 2, 3: 3, 4: 4, 0: 2, 9: 2, -3: 2} {
+	for pace, want := range map[int]int{1: 1, 2: 2, 3: 3, 4: 4, 0: 2, 17: 2, -3: 2} {
 		t.Run(fmt.Sprintf("%d", pace), func(t *testing.T) {
 			b := newEvBed(t, "UTC", evMailSettings(true, false, pace))
 			res := b.upload("pace", mailFile("mmsafe", "hotmail.com", 1, 16)...)

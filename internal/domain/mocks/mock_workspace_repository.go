@@ -8,6 +8,7 @@ import (
 	context "context"
 	sql "database/sql"
 	reflect "reflect"
+	time "time"
 
 	domain "github.com/Notifuse/notifuse/internal/domain"
 	gomock "github.com/golang/mock/gomock"
@@ -458,6 +459,21 @@ func (m *MockWorkspaceRepository) WithWorkspaceTransaction(arg0 context.Context,
 func (mr *MockWorkspaceRepositoryMockRecorder) WithWorkspaceTransaction(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithWorkspaceTransaction", reflect.TypeOf((*MockWorkspaceRepository)(nil).WithWorkspaceTransaction), arg0, arg1, arg2)
+}
+
+// SetDecisionShadow mocks base method.
+func (m *MockWorkspaceRepository) SetDecisionShadow(arg0 context.Context, arg1, arg2 string, arg3 time.Time) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetDecisionShadow", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetDecisionShadow indicates an expected call of SetDecisionShadow.
+func (mr *MockWorkspaceRepositoryMockRecorder) SetDecisionShadow(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetDecisionShadow", reflect.TypeOf((*MockWorkspaceRepository)(nil).SetDecisionShadow), arg0, arg1, arg2, arg3)
 }
 
 // SetMarketingPause mocks base method.

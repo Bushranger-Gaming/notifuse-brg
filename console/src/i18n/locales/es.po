@@ -770,6 +770,10 @@ msgstr "Excepto {names}"
 msgid "Not Microsoft"
 msgstr "Excepto Microsoft"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Only {laneChecks, plural, one {# a minute can start: the checks a minute in all.} other {# a minute can start: the checks a minute in all.}}"
+msgstr "Solo {laneChecks, plural, one {# por minuto puede empezar: las comprobaciones por minuto en total.} other {# por minuto pueden empezar: las comprobaciones por minuto en total.}}"
+
 #: src/components/senders/SenderControl.tsx:127
 msgid "Only {names}"
 msgstr "Solo {names}"
@@ -9006,10 +9010,6 @@ msgstr "Error al guardar contacto"
 #: src/components/contacts/ContactUpsertDrawer.tsx:412
 msgid "Failed to save contact. Please try again."
 msgstr "Error al guardar contacto. Por favor, inténtalo de nuevo."
-
-#: src/components/settings/Integrations.tsx:1157
-msgid "Failed to save email validation integration"
-msgstr "Error al guardar la integración de validación de correo electrónico"
 
 #: src/components/contacts/InlineEditableField.tsx:121
 msgid "Failed to save field"
@@ -22995,10 +22995,27 @@ msgstr "Comprobar las direcciones hotmail.com en su servidor de correo"
 msgid "Checks a minute by the mail server"
 msgstr "Comprobaciones por minuto en el servidor de correo"
 
+#: src/components/integrations/ProviderPace.tsx
+msgid "Checks a minute for each provider"
+msgstr "Comprobaciones por minuto de cada proveedor"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "2 for each checker server; with more than one, 2 times their number. All together never more than the checks a minute in all."
+msgstr "2 por cada servidor de comprobación; con más de uno, 2 veces su número. Todos juntos nunca más que las comprobaciones por minuto en total."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:254
 #: src/components/integrations/MicrosoftMailServer.tsx:144
-msgid "Enter a whole number from 1 to 4"
-msgstr "Introduzca un número entero del 1 al 4"
+msgid "Enter a whole number from 1 to 16"
+msgstr "Introduzca un número entero del 1 al 16"
+
+#: src/components/integrations/ProviderPace.tsx
+#: src/components/integrations/EmailValidationIntegration.tsx
+msgid "Enter a whole number from 1 to 60"
+msgstr "Introduzca un número entero del 1 al 60"
+
+#: src/components/integrations/ProviderPace.tsx
+msgid "Microsoft has its own pace, above under Providers."
+msgstr "Microsoft tiene su propio ritmo, arriba en Proveedores."
 
 #: src/components/integrations/MicrosoftMailServer.tsx:84
 msgid "How Microsoft is asked"
@@ -23115,8 +23132,8 @@ msgid "All mail servers together get at most {laneChecks, plural, one {# check a
 msgstr "Todos los servidores de correo juntos tienen como máximo {laneChecks, plural, one {# comprobación por minuto, Gmail incluido.} other {# comprobaciones por minuto, Gmail incluido.}}"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:590
-msgid "All providers together, Gmail included. Microsoft's web page has its own pace. 1 to 4"
-msgstr "Todos los proveedores juntos, Gmail incluido. La página web de Microsoft tiene su propio ritmo. De 1 a 4"
+msgid "All providers together, Gmail included. 4 for each checker server; with more than one, 4 times their number. Microsoft's web page has its own pace. 1 to 16"
+msgstr "Todos los proveedores juntos, Gmail incluido. 4 por cada servidor de comprobación; con más de uno, 4 veces su número. La página web de Microsoft tiene su propio ritmo. De 1 a 16"
 
 #: src/components/integrations/EmailValidationIntegration.tsx:588
 msgid "Checks a minute in all"

@@ -307,6 +307,13 @@ const (
 	// is served beside the port-25 lane, and the checker tells them apart by this header. No
 	// header means the default (port-25) lane.
 	HeaderProbeLane = "X-Probe-Lane"
+	// HeaderCheckKind says that a check is one of our own control questions and what it should answer:
+	// CheckKindKnownGood (an address that exists) or CheckKindMadeUp (an invented one). It is sent only for
+	// our own controls, never for a person's address. A router in front of several checkers asks every one
+	// of them for a control and gives the worst answer back.
+	HeaderCheckKind    = "X-Check-Kind"
+	CheckKindKnownGood = "known-good"
+	CheckKindMadeUp    = "made-up"
 )
 
 // SMTPMethods is the plain port-25 request: both families by SMTP.
@@ -364,6 +371,12 @@ func newCheckRequest(email string, methods CheckMethods) checkRequest {
 // answer is judged against the method the request chose for this address. A browser check runs
 // in the web lane and carries its header. An error is not an answer about the address.
 func (c *Client) Check(ctx context.Context, email string, methods CheckMethods) (Result, error) {
+	return c.CheckAs(ctx, email, methods, "")
+}
+
+// CheckAs is Check for one of our own control questions: kind is CheckKindKnownGood or CheckKindMadeUp and goes out
+// as the header X-Check-Kind. An empty kind sends no header, which is what a person's check does.
+func (c *Client) CheckAs(ctx context.Context, email string, methods CheckMethods, kind string) (Result, error) {
 	request := newCheckRequest(email, methods)
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -386,6 +399,12 @@ func (c *Client) Check(ctx context.Context, email string, methods CheckMethods) 
 	}
 	if methods.Browser() {
 		headers = map[string]string{HeaderProbeLane: "web"}
+	}
+	if kind != "" {
+		if headers == nil {
+			headers = map[string]string{}
+		}
+		headers[HeaderCheckKind] = kind
 	}
 	_, data, err := c.do(ctx, http.MethodPost, "/v0/check_email", body, timeout, headers)
 	if err != nil {

@@ -374,7 +374,7 @@ export interface EmailValidationMicrosoftMailServer {
   special_answer_exists?: boolean
   /** The words that make an answer the special one, 10 to 200 characters; empty is the default. A save that leaves it out, or sends `null`, keeps the stored text; empty is the standard text. */
   special_answer_text?: string
-  /** Checks of this way started in a minute, 1 to 4. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. */
+  /** Checks of this way started in a minute, 1 to 16. A save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. */
   checks_per_minute?: number
   /** The first rest of a stopped lane in hours, 1 to 48. A save that sends 0, or leaves it out, keeps the stored number, and it is 12 where none is stored. The rests double up to `longest_rest_hours`. */
   first_rest_hours?: number
@@ -429,9 +429,9 @@ export interface EmailValidationSettings {
    */
   pace_per_minute: number
   /**
-   * How many checks may start in a minute on the port-25 slot, every provider and the control inbox together: 1 to 4;
-   * A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the
-   * checker box holds no more. A save with a number out of range is refused.
+   * How many checks may start in a minute on the port-25 slot, every provider and the control inbox together: 1 to 16 (4 for each checker server, so 4 times the number of servers).
+   * A save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 16.
+   * A save with a number out of range is refused.
    */
   mail_lane_per_minute?: number
   /** Probes started per UTC day; 0 means only the pace limits. */

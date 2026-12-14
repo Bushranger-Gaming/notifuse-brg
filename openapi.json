@@ -8445,7 +8445,7 @@
                     },
                     "pace_per_minute": {
                       "type": "integer",
-                      "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 4, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+                      "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 16, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                     },
                     "daily_cap": {
                       "type": "integer",
@@ -8761,7 +8761,7 @@
                         },
                         "pace_per_minute": {
                           "type": "integer",
-                          "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 4, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+                          "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 16, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                         }
                       }
                     }
@@ -9981,6 +9981,174 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sendDecision.differences": {
+      "get": {
+        "summary": "Where the new send decision and the sending disagree",
+        "description": "The comparison of the send decision (sending rule `decision_shadow`) asks the new function `DecideSend` the questions the old checks answer and counts every\ndisagreement, by hour, in the workspace's database. This route reads those counts: the last 14 days by hour, the totals by name, the newest\nexample of every kind of unexplained difference, and the hours in which emails were sent and no question was asked (zero differences with\nzero questions is not a pass). It reads two small tables and does no work on the queue.\n\nFor workspace owners and for an API key that may read the workspace (the key that reads the sender domains). An example holds the queue id\nof one email and the facts of its question (limits, counts, states); it holds no address and no name.\n",
+        "operationId": "getSendDecisionDifferences",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts of the last 14 days. Empty lists while the rule has never been on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendDecisionDifferencesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner or an API key that can read the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sendDecision.setShadow": {
+      "post": {
+        "summary": "Switch the comparison of the send decision on or off",
+        "description": "Sets the sending rule `decision_shadow` and nothing else. It counts from the next round of the queue, without a restart, and changes nothing about what is\nsent. The body holds these two fields only: one with any other field is refused whole.\n\nFor callers with write access to broadcasts, the right that ends a destination slowdown, so also for an API key. The other sending rules stay with the\nworkspace owners (`workspaces.updateSendingRules`). Every use is in the audit log and the server's log, with who, and from what to what.\n",
+        "operationId": "setSendDecisionShadow",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "workspace_id",
+                  "decision_shadow"
+                ],
+                "properties": {
+                  "workspace_id": {
+                    "type": "string"
+                  },
+                  "decision_shadow": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "off"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the switch was and is. The same word twice when it already stood that way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "before": {
+                      "type": "string",
+                      "enum": [
+                        "on",
+                        "off"
+                      ]
+                    },
+                    "after": {
+                      "type": "string",
+                      "enum": [
+                        "on",
+                        "off"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing, wrong, or one too many",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller has no write access to broadcasts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
                 }
               }
             }
@@ -17347,6 +17515,16 @@
               "maxLength": 64
             },
             "description": "The flow categories whose emails never count in a sender domain's share of its day for first emails to people without a good\nmailbox check (see `unchecked_share` of `senderDomains.list`). Names are compared trimmed and without capitals, like the night\npause's Welcome rule. The default is `[\"Welcome\"]`; an empty list is allowed and stays empty (every flow then counts). A flow's\ncategory is read when its email is queued. A broadcast has no category and always counts. Left out of an update, the stored list stays.\n"
+          },
+          "decision_shadow": {
+            "type": "string",
+            "enum": [
+              "off",
+              "on"
+            ],
+            "default": "off",
+            "example": "off",
+            "description": "Switches the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,\nbeside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the\nworkspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next\nround after the save, with no restart. Left out of an update, the stored value stays.\n"
           }
         }
       },
@@ -18516,9 +18694,9 @@
           "mail_lane_per_minute": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 4,
+            "maximum": 16,
             "default": 4,
-            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 4: the checker box holds no more (at 6 a minute real checks took 20 to 70 seconds). A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: `daily_capacity` and the status's `pace_per_minute` are 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 16, 4 for each checker server, so 4 times the number of servers; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 16. A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: the status's `pace_per_minute` is this number, and `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
           },
           "microsoft_mail_server": {
             "type": "object",
@@ -18549,9 +18727,9 @@
               "checks_per_minute": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 4,
+                "maximum": 16,
                 "default": 2,
-                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 4; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (4 a minute, one at a time) with everybody else, and its pace is kept apart from the browser's"
+                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 16; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (`mail_lane_per_minute`, one at a time) with everybody else and never runs above it, and its pace is kept apart from the browser's"
               },
               "first_rest_hours": {
                 "type": "integer",
@@ -19135,6 +19313,150 @@
             "default": "",
             "description": "Whether the email tells the platform not to track by itself. UniOne and Maileroo wrap every link again and add their own pixel\nunless the email says not to. Empty (the default): nothing is added, and the account's own setting stands. `off`: every email\nof the integration says so in the platform's header: `\"track_links\":0,\"track_read\":0` in `X-UNIONE` for `unione` (only after\nUniOne's support has allowed it for the account), `X-Maileroo-Track: no` for `maileroo`. `off` is only for an SMTP integration whose `platform` is `unione` or `maileroo`;\notherwise the save is refused with a 400 that says so, and so is clearing or changing the `platform` (or the provider kind)\nof an integration while `off` is set. The links and the pixel Notifuse itself writes are not affected.\n",
             "example": "off"
+          }
+        }
+      },
+      "SendDecisionHour": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "asked": {
+            "type": "object",
+            "description": "Questions asked in the hour, by moment (\"1\" an email leaves, \"2\" a claim is given back, \"3\" the groups of waiting emails, \"4\" a pool picks a sender).",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "emails_sent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Emails the provider took in the hour while the comparison was on."
+          },
+          "differences": {
+            "type": "object",
+            "description": "Differences of the hour, by name.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "SendDecisionExample": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "moment": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "old_code": {
+            "type": "string",
+            "description": "What the old way said (`sent`, a reason put back with, the rule that left a group out, or what a pool found)."
+          },
+          "new_code": {
+            "type": "string",
+            "description": "What the new function said, its codes in order joined by `+`, or `may_go`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "example_entry_id": {
+            "type": "string",
+            "description": "The queue id of one email of the kind."
+          },
+          "example_facts": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The limits, counts and states of the example's question. No address and no name."
+          }
+        }
+      },
+      "SendDecisionOneClockHour": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sender": {
+            "type": "string",
+            "description": "The sender domain."
+          },
+          "more": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fewer": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SendDecisionDifferencesResponse": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The start of the first hour the answer covers (14 days back)."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hours": {
+            "type": "array",
+            "description": "One entry per hour in which anything was asked, counted or sent, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionHour"
+            }
+          },
+          "totals_by_name": {
+            "type": "object",
+            "description": "Differences over all the hours, by name: `two_seconds`, `pool_read_failed`, `pool_count_older`, `not_compared`, `not_read`, `last_look_only`, `began_meanwhile` (the known ones),\n`unexplained`, and `shadow_failed` (the comparison itself failing: a panic, a read of the groups over two seconds, a write that failed). The fifth number is not here.\n",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "unexplained_examples": {
+            "type": "array",
+            "description": "The newest example of each kind of unexplained difference (moment, old answer, new answer).",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionExample"
+            }
+          },
+          "silent_hours": {
+            "type": "array",
+            "description": "Hours in which emails were sent and no question was asked about one that left (moment 1).",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "one_clock": {
+            "type": "array",
+            "description": "The fifth number, counted beside the differences and never mixed with them: per sender domain and hour, how many emails one clock for the daily limit\n(the limit counted from the last reset of the sending day instead of the last 24 hours, at the same pace) would have allowed more or fewer.\n",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionOneClockHour"
+            }
           }
         }
       }

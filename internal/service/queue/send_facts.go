@@ -10,8 +10,9 @@ import (
 // What a lane has at hand in a round, made into the facts domain.DecideSend reads. The rules of the
 // limits stay where they are, in the destination policy and the throttle: this file asks them and
 // writes down their answers (this bucket has room, that one is full until T), and copies none of
-// their arithmetic. Nothing calls it but the tests, and nothing here takes a place in the
-// throttle or changes it: the questions are put to a copy of its buckets.
+// their arithmetic. Nothing here takes a place in the throttle or changes it: the questions are put
+// to a copy of its buckets. It makes no read of its own: the reads of the round are handed to it
+// (roundReads), so it starts no day bucket and changes no snapshot or log mark of the worker.
 
 // roundReads is what a round reads before its lanes run, the three reads processWorkspace makes:
 // the sender domain records, the daily limits and the night pause. ok false is a read that failed
@@ -35,14 +36,24 @@ type askedLane struct {
 	unchecked     bool
 }
 
-// view copies the throttle's buckets, so that what is asked of the copy takes no place in the real
-// one and trims nothing of it (a read of a bucket drops the sends that are older than any window).
-func (t *DestinationThrottle) view() *DestinationThrottle {
+// viewOf copies the buckets of one workspace and its integrations, so that what is asked of the copy
+// takes no place in the real one and trims nothing of it (a read of a bucket drops the sends that are
+// older than any window). Only these are copied: a sender domain's buckets are in the workspace's scope
+// and an integration's in "workspace/integration", and the other workspaces' are none of its business.
+// The marks of the buckets that were started from the sends already made are copied with them, so that
+// "was it started" is answered at the moment of the copy and not at the moment of the question.
+func (t *DestinationThrottle) viewOf(workspaceID string, integrationIDs []string) *DestinationThrottle {
+	scopes := make(map[string]struct{}, len(integrationIDs)+1)
+	scopes[workspaceID] = struct{}{}
+	for _, id := range integrationIDs {
+		scopes[workspaceID+"/"+id] = struct{}{}
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	v := &DestinationThrottle{
-		buckets: make(map[destBucketID]*destBucket, len(t.buckets)),
+		buckets: map[destBucketID]*destBucket{},
 		seeded:  map[destBucketID]struct{}{},
 		seq:     t.seq,
 		now:     t.now,
@@ -50,7 +61,14 @@ func (t *DestinationThrottle) view() *DestinationThrottle {
 		sleep:   t.sleep,
 	}
 	for id, bucket := range t.buckets {
-		v.buckets[id] = &destBucket{slots: append([]destSlot(nil), bucket.slots...)}
+		if _, ours := scopes[id.integrationID]; ours {
+			v.buckets[id] = &destBucket{slots: append([]destSlot(nil), bucket.slots...)}
+		}
+	}
+	for id := range t.seeded {
+		if _, ours := scopes[id.integrationID]; ours {
+			v.seeded[id] = struct{}{}
+		}
 	}
 	return v
 }
@@ -76,7 +94,7 @@ func (t *DestinationThrottle) blockOf(integrationID, domainScope string, chain [
 	now := t.now()
 	at := t.earliestOfChainLocked(integrationID, domainScope, chain, now)
 	if !at.After(deadline) {
-		return domain.Block{}
+		return domain.Block{FreeInWindow: at.After(now)}
 	}
 	block := domain.Block{Full: true}
 	if at.Before(neverFree(now).Add(-24 * time.Hour)) {
@@ -91,6 +109,12 @@ func (t *DestinationThrottle) blockOf(integrationID, domainScope string, chain [
 // share cannot be counted yet (its class was not started from the sends already made, or what it
 // sent in the last 24 hours was never read) is left held, as the lane holds it.
 func (w *EmailQueueWorker) factsPolicy(workspace *domain.Workspace, integration *domain.Integration, reads roundReads, names []string, now time.Time) *destinationPolicy {
+	return w.factsPolicyOf(w.destThrottle, workspace, integration, reads, names, now)
+}
+
+// factsPolicyOf is factsPolicy with the marks of the started buckets read from throttle: the copy of a round
+// when the facts are made from one.
+func (w *EmailQueueWorker) factsPolicyOf(throttle *DestinationThrottle, workspace *domain.Workspace, integration *domain.Integration, reads roundReads, names []string, now time.Time) *destinationPolicy {
 	policy := destinationPolicyFor(&integration.EmailProvider, integrationRate(integration), reads.caps, now)
 	if policy == nil {
 		policy = emptyDestinationPolicy()
@@ -110,19 +134,25 @@ func (w *EmailQueueWorker) factsPolicy(workspace *domain.Workspace, integration 
 		policy.providerShare(name, record.ProviderShares)
 	}
 	for _, name := range names {
-		pct := domain.UncheckedFirstSharePctDefault
-		if record, ok := reads.records[name]; ok {
-			pct, _ = record.UncheckedShare()
-		}
-		held := false
-		if _, capped := reads.caps[name]; !capped {
-			base, read := w.uncheckedBaseOf(workspace.ID, name)
-			held = !read || !w.destThrottle.ClassSeeded(workspace.ID, name, domain.ShareClassUncheckedFirst)
-			policy.uncheckedBase[name] = base
-		}
-		policy.uncheckedShare(name, pct, held)
+		w.factsUncheckedShare(throttle, policy, workspace.ID, reads, name)
 	}
 	return policy
+}
+
+// factsUncheckedShare puts one sender domain's share of first emails to people without a good check in the
+// policy, as the lane does: the domain's own percent, else the default, held while it cannot be counted.
+func (w *EmailQueueWorker) factsUncheckedShare(throttle *DestinationThrottle, policy *destinationPolicy, workspaceID string, reads roundReads, name string) {
+	pct := domain.UncheckedFirstSharePctDefault
+	if record, ok := reads.records[name]; ok {
+		pct, _ = record.UncheckedShare()
+	}
+	held := false
+	if _, capped := reads.caps[name]; !capped {
+		base, read := w.uncheckedBaseOf(workspaceID, name)
+		held = !read || !throttle.ClassSeeded(workspaceID, name, domain.ShareClassUncheckedFirst)
+		policy.uncheckedBase[name] = base
+	}
+	policy.uncheckedShare(name, pct, held)
 }
 
 // uncheckedBaseOf is what a sender domain with no cap sent in the last 24 hours, as the worker last
@@ -136,13 +166,13 @@ func (w *EmailQueueWorker) uncheckedBaseOf(workspaceID, name string) (int, bool)
 
 // fullySeeded says whether a capped domain's day, and the day of each of its classes, were started
 // from the sends already made (senderDomainCaps does it once): a domain it could not start has no
-// day anybody can count.
-func (w *EmailQueueWorker) fullySeeded(workspaceID, name string) bool {
-	if !w.destThrottle.DomainSeeded(workspaceID, name) {
+// day anybody can count. It is asked of the throttle given, a copy when the facts are made from one.
+func fullySeeded(throttle *DestinationThrottle, workspaceID, name string) bool {
+	if !throttle.DomainSeeded(workspaceID, name) {
 		return false
 	}
 	for _, class := range shareClasses {
-		if !w.destThrottle.ClassSeeded(workspaceID, name, class) {
+		if !throttle.ClassSeeded(workspaceID, name, class) {
 			return false
 		}
 	}
@@ -153,14 +183,51 @@ func (w *EmailQueueWorker) fullySeeded(workspaceID, name string) bool {
 // breakers, the buckets of the sender domains and of every lane asked about. Domains are the sender
 // domains the emails asked about leave from, beside those the integrations and the records name.
 func (w *EmailQueueWorker) buildSendFacts(workspace *domain.Workspace, reads roundReads, asked []askedLane) domain.SendFacts {
+	return w.newFactsBuilder(workspace, reads, asked).facts()
+}
+
+// factsBuilder makes the facts of one round from one copy of the throttle's buckets, and makes them
+// again, with more lanes in them, from the same copy: the lanes of a later fetch of the round are
+// answered as of the moment the copy was made, before any place of the round was taken.
+type factsBuilder struct {
+	w            *EmailQueueWorker
+	workspace    *domain.Workspace
+	reads        roundReads
+	view         *DestinationThrottle
+	now          time.Time
+	deadline     time.Time
+	integrations []*domain.Integration
+	policies     map[string]*destinationPolicy
+	base         domain.SendFacts
+	domains      map[string]domain.DomainFacts
+	seeded       map[string]bool
+	lanes        map[domain.LaneKey]domain.LaneFacts
+	capsAnswered bool
+}
+
+// newFactsBuilder takes the copy and makes the facts of the lanes asked about. It reads nothing but the
+// worker's own memory (the clock, the breakers, the buckets): the reads are the round's.
+func (w *EmailQueueWorker) newFactsBuilder(workspace *domain.Workspace, reads roundReads, asked []askedLane) *factsBuilder {
 	now := w.clock()
 	rules := workspace.Settings.EffectiveSendingRules()
-	facts := domain.SendFacts{
-		Now:             now,
-		NextReset:       rules.SendingDay().NextDayStart(now),
-		MarketingPaused: rules.MarketingPaused(),
-		Integrations:    map[string]domain.IntegrationFacts{},
-		Lanes:           map[domain.LaneKey]domain.LaneFacts{},
+	b := &factsBuilder{
+		w:         w,
+		workspace: workspace,
+		reads:     reads,
+		now:       now,
+		// A place that falls due inside the round's window counts as a place, as the throttle's reservation
+		// counts it: the worker waits for it (the token's delay) before its last look.
+		deadline: now.Add(w.config.RoundWindow),
+		policies: map[string]*destinationPolicy{},
+		domains:  map[string]domain.DomainFacts{},
+		seeded:   map[string]bool{},
+		lanes:    map[domain.LaneKey]domain.LaneFacts{},
+		base: domain.SendFacts{
+			Now:             now,
+			NextReset:       rules.SendingDay().NextDayStart(now),
+			MarketingPaused: rules.MarketingPaused(),
+			Integrations:    map[string]domain.IntegrationFacts{},
+		},
 	}
 
 	if reads.nightOK {
@@ -171,7 +238,7 @@ func (w *EmailQueueWorker) buildSendFacts(workspace *domain.Workspace, reads rou
 		if reads.night != nil {
 			night = domain.NightFacts{Asked: true, Rule: rule, Rows: reads.night.own}
 		}
-		facts.Night = domain.Got(night)
+		b.base.Night = domain.Got(night)
 	}
 	if reads.recordsOK {
 		records := domain.SenderRecordsFacts{ByDomain: reads.records, Unjudged: map[string]bool{}}
@@ -182,64 +249,98 @@ func (w *EmailQueueWorker) buildSendFacts(workspace *domain.Workspace, reads rou
 				}
 			}
 		}
-		facts.Records = domain.Got(records)
+		b.base.Records = domain.Got(records)
 	}
 
-	integrations := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
-	domainNames := factsDomainNames(integrations, reads, asked)
-
-	view := w.destThrottle.view()
-	// A place that falls due inside the round's window counts as a place, as the throttle's reservation
-	// counts it: the worker waits for it (the token's delay) before its last look.
-	deadline := now.Add(w.config.RoundWindow)
-	policies := make(map[string]*destinationPolicy, len(integrations))
-	for _, integration := range integrations {
+	b.integrations = workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
+	ids := make([]string, len(b.integrations))
+	for i, integration := range b.integrations {
+		ids[i] = integration.ID
+	}
+	b.view = w.destThrottle.viewOf(workspace.ID, ids)
+	domainNames := factsDomainNames(b.integrations, reads, asked)
+	for _, integration := range b.integrations {
 		held, until := w.circuitBreaker.Holding(integration.ID)
 		breaker := domain.Block{Full: held}
 		if held && !until.IsZero() {
 			breaker.Until = &until
 		}
-		facts.Integrations[integration.ID] = domain.IntegrationFacts{Enabled: integration.SendingEnabled(), Breaker: breaker}
+		b.base.Integrations[integration.ID] = domain.IntegrationFacts{Enabled: integration.SendingEnabled(), Breaker: breaker}
 		if reads.capsOK {
-			policies[integration.ID] = w.factsPolicy(workspace, integration, reads, domainNames, now)
+			b.policies[integration.ID] = w.factsPolicyOf(b.view, workspace, integration, reads, domainNames, now)
 		}
 	}
-	if !reads.capsOK || len(integrations) == 0 {
-		return facts
-	}
+	b.capsAnswered = reads.capsOK && len(b.integrations) > 0
+	b.ask(asked)
+	return b
+}
 
+// ask adds the domains and lanes given to the facts, from the copy the builder holds, and says whether anything was added.
+func (b *factsBuilder) ask(asked []askedLane) bool {
+	if !b.capsAnswered {
+		return false
+	}
+	changed := false
 	// The domains' own buckets are the same in every integration's policy: the first one answers.
-	domainPolicy := policies[integrations[0].ID]
-	domains := make(map[string]domain.DomainFacts, len(domainNames))
-	seeded := make(map[string]bool, len(domainNames))
-	for _, name := range domainNames {
-		domains[name], seeded[name] = w.domainFactsOf(workspace.ID, view, domainPolicy, reads, name, deadline)
-	}
-	facts.Domains = domain.Got(domains)
-
-	lanes := map[domain.LaneKey]struct{}{}
-	for _, lane := range asked {
-		lanes[domain.LaneKey{Integration: lane.integrationID, Domain: lane.senderDomain, Group: lane.group}] = struct{}{}
-	}
-	for key := range lanes {
-		if policy, ok := policies[key.Integration]; ok {
-			facts.Lanes[key] = w.laneFactsOf(workspace.ID, view, policy, key, seeded[key.Domain] || key.Domain == "", deadline)
+	domainPolicy := b.policies[b.integrations[0].ID]
+	for _, name := range factsDomainNames(b.integrations, b.reads, asked) {
+		if _, done := b.domains[name]; done {
+			continue
 		}
+		changed = true
+		for _, policy := range b.policies {
+			if _, known := policy.unchecked[name]; !known {
+				b.w.factsUncheckedShare(b.view, policy, b.workspace.ID, b.reads, name)
+			}
+		}
+		b.domains[name], b.seeded[name] = b.w.domainFactsOf(b.view, b.workspace.ID, domainPolicy, b.reads, name, b.deadline)
+	}
+	for _, lane := range asked {
+		key := domain.LaneKey{Integration: lane.integrationID, Domain: lane.senderDomain, Group: lane.group}
+		if _, done := b.lanes[key]; done {
+			continue
+		}
+		if policy, ok := b.policies[key.Integration]; ok {
+			changed = true
+			b.lanes[key] = b.w.laneFactsOf(b.workspace.ID, b.view, policy, key, b.seeded[key.Domain] || key.Domain == "", b.deadline)
+		}
+	}
+	return changed
+}
+
+// facts is the facts as they stand: a value that shares no map with the builder, so that a later ask
+// changes nothing a question in flight is reading.
+func (b *factsBuilder) facts() domain.SendFacts {
+	facts := b.base
+	facts.Integrations = make(map[string]domain.IntegrationFacts, len(b.base.Integrations))
+	for id, integration := range b.base.Integrations {
+		facts.Integrations[id] = integration
+	}
+	facts.Lanes = make(map[domain.LaneKey]domain.LaneFacts, len(b.lanes))
+	for key, lane := range b.lanes {
+		facts.Lanes[key] = lane
+	}
+	if b.capsAnswered {
+		domains := make(map[string]domain.DomainFacts, len(b.domains))
+		for name, known := range b.domains {
+			domains[name] = known
+		}
+		facts.Domains = domain.Got(domains)
 	}
 	return facts
 }
 
 // domainFactsOf is what the buckets of one sender domain say, and whether they could be counted at all.
-func (w *EmailQueueWorker) domainFactsOf(workspaceID string, view *DestinationThrottle, policy *destinationPolicy, reads roundReads, name string, deadline time.Time) (domain.DomainFacts, bool) {
+func (w *EmailQueueWorker) domainFactsOf(view *DestinationThrottle, workspaceID string, policy *destinationPolicy, reads roundReads, name string, deadline time.Time) (domain.DomainFacts, bool) {
 	capped := false
 	if _, ok := reads.caps[name]; ok {
 		capped = true
 	}
 	// The unchecked share needs the domain's day: the cap, or what it sent in the last 24 hours.
 	uncheckedRefs := policy.uncheckedRefs(name)
-	uncheckedOK := w.destThrottle.ClassSeeded(workspaceID, name, domain.ShareClassUncheckedFirst)
+	uncheckedOK := view.ClassSeeded(workspaceID, name, domain.ShareClassUncheckedFirst)
 	if capped {
-		if !w.fullySeeded(workspaceID, name) {
+		if !fullySeeded(view, workspaceID, name) {
 			return domain.DomainFacts{}, false
 		}
 	} else if _, read := w.uncheckedBaseOf(workspaceID, name); !read {
@@ -421,7 +522,11 @@ func (w *EmailQueueWorker) decideRound(workspace *domain.Workspace, waiting []*d
 	}
 
 	// The walk: the places the emails before one have taken are in the copy, as the round reserves them.
-	view := w.destThrottle.view()
+	ids := make([]string, 0, len(integrations))
+	for id := range integrations {
+		ids = append(ids, id)
+	}
+	view := w.destThrottle.viewOf(workspace.ID, ids)
 	deadline := w.clock().Add(w.config.RoundWindow)
 	took := map[destBucketID][]int{}
 	for i := range waiting {

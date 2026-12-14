@@ -106,13 +106,13 @@ for (const width of [1440, 1728, 390]) {
   })
 }
 
-test('a pace of 5 is refused in the form, and nothing is saved', async ({ page }) => {
+test('a pace of 17 is refused in the form, and nothing is saved', async ({ page }) => {
   const before = await stored()
   const drawer = await openForm(page)
   await drawer.getByRole('switch', { name: HOTMAIL }).click()
   await drawer.getByTestId('mail-server-advanced').click()
-  await drawer.getByLabel('Checks a minute by the mail server').fill('5')
-  await expect(drawer.getByText('Enter a whole number from 1 to 4')).toBeVisible()
+  await drawer.getByLabel('Checks a minute by the mail server').fill('17')
+  await expect(drawer.getByText('Enter a whole number from 1 to 16')).toBeVisible()
   await save(page)
   await page.waitForTimeout(800)
   await expect(drawer).toBeVisible()

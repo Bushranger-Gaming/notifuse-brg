@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	"github.com/Notifuse/notifuse/internal/repository"
@@ -63,6 +64,8 @@ type weeks struct {
 	opened    map[string]bool // the integrations whose circuit the round opened
 	// providerDown are the integrations whose provider refuses every send, under mu
 	providerDown map[string]bool
+	// still says the test's clock stands still inside a step (newWeeksWith)
+	still bool
 
 	// what is counted
 	rounds, asked, edges, senderAsks int
@@ -77,10 +80,19 @@ func weeksAt(day int, hour, minute int) time.Time {
 	return weeksStart.Add(time.Duration(day)*24*time.Hour + time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
 }
 
-func newWeeks(t *testing.T) *weeks {
+func newWeeks(t *testing.T) *weeks { return newWeeksWith(t, false, false) }
+
+// newWeeksWith is newWeeks with the comparison of the send decision on (the sending rule decision_shadow and the store of its counts
+// wired), or off: the rest is the same world. still puts the worker on the test's clock, which stands still inside a step (a send that
+// waits for its turn lets the time pass on it): two such worlds do the same thing at the same moments, and can be compared field by field.
+func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	t.Helper()
 	ctx := context.Background()
 	db := realDayDatabase(t)
+	for _, statement := range schema.SendDecisionTableDefinitions() {
+		_, err := db.Exec(statement)
+		require.NoError(t, err)
+	}
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
@@ -89,17 +101,26 @@ func newWeeks(t *testing.T) *weeks {
 		return &domain.ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: 12, WindowSeconds: 900,
 			GroupLimits: map[domain.DestinationGroup]int{domain.DestinationGroupMicrosoft: 4}}
 	}
+	// The rate limiter's tokens run on the real clock: a lane whose next token falls after the round does not run, and two worlds on a clock that
+	// stands still would not agree on when that is. A rate no round can use up takes it out of the comparison.
+	rate := 60000
+	if still {
+		rate = 60_000_000
+	}
 	d := &realDay{t: t, db: db, at: weeksStart, sent: map[string]time.Time{}}
 	d.workspace = &domain.Workspace{ID: "ws-1", Integrations: domain.Integrations{
-		{ID: "intg-1", Name: "Mail", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 60000,
+		{ID: "intg-1", Name: "Mail", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: rate,
 			Throttle: throttle(), Senders: []domain.EmailSender{
 				{ID: "s1", Email: "news@w1.example.com", Name: "News", IsDefault: true}, {ID: "s2", Email: "news@w2.example.com", Name: "News"},
 				{ID: "s3", Email: "news@p1.example.com", Name: "News"}}}},
-		{ID: "intg-2", Name: "Mail 2", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 60000,
+		{ID: "intg-2", Name: "Mail 2", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: rate,
 			Throttle: throttle(), Senders: []domain.EmailSender{
 				{ID: "s4", Email: "news@w3.example.com", Name: "News", IsDefault: true}, {ID: "s5", Email: "news@p2.example.com", Name: "News"}}}},
 	}}
 	rules := domain.DefaultSendingRules()
+	if shadow {
+		rules.DecisionShadow = domain.DecisionShadowOn
+	}
 	d.workspace.Settings.SendingRules = &rules
 	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
 	workspaceRepo.EXPECT().GetByID(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
@@ -128,6 +149,16 @@ func newWeeks(t *testing.T) *weeks {
 	_, _, _, err := domains.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "p1.example.com", DailyCap: &limit, ByAPIKey: true},
 		domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
 	require.NoError(t, err)
+
+	if still {
+		// p2 has no record in B1a's weeks, so its unchecked share is a part of what it sent in the last 24 hours, which the lane reads again for its second
+		// fetch while the round's last sends are writing their history: a race in the live sending, with the comparison off as well (two worlds with it off
+		// part ways at day 4). A limit it never reaches takes the number out of the comparison of the two worlds.
+		reach := 1000
+		_, _, _, err := domains.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "p2.example.com", DailyCap: &reach, ByAPIKey: true},
+			domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
+		require.NoError(t, err)
+	}
 
 	night := repository.NewNightPauseRepository(workspaceRepo)
 	hours := func(kind, ref, from, to string) {
@@ -159,18 +190,30 @@ func newWeeks(t *testing.T) *weeks {
 		return nil
 	}).AnyTimes()
 	d.startWorker(200)
+	d.worker.SetSendDecisionStore(repository.NewSendDecisionRepository(workspaceRepo))
 	// The clock runs in real time inside a step, as a clock does: a send that waits for a place the
 	// throttle lent from the next two seconds is at its last look when the place is there. On a clock that
 	// stands still until the next step the worker would find the place not yet free, and the old way would
 	// refuse what it had reserved.
-	d.worker.RunOnClock(wk.clock, d.pass)
+	wk.still = still
+	if !still {
+		d.worker.RunOnClock(wk.clock, d.pass)
+	}
 	return wk
+}
+
+// workspaceStore is the comparison's store on this world's database.
+func (w *weeks) workspaceStore() *repository.SendDecisionRepository {
+	return repository.NewSendDecisionRepository(w.workspaceRepo)
 }
 
 // clock is the step's time and the real time that has passed since the step began.
 func (w *weeks) clock() time.Time {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.still {
+		return w.at
+	}
 	return w.at.Add(time.Since(w.stepBegan))
 }
 
@@ -471,40 +514,55 @@ func (w *weeks) events(now time.Time) {
 	}
 }
 
-func (w *weeks) run(days int) {
+func (w *weeks) run(days int) { w.runWith(days, w.round) }
+
+// runWith is the weeks with the round the test gives: B1a's compares what the worker did with what the function said before it;
+// the comparison of the send decision's tests let the worker make its round and look at what it counted.
+func (w *weeks) runWith(days int, round func()) {
+	w.t.Helper()
+	for step := 0; step < days*288; step++ {
+		w.step(step, days, round)
+	}
+}
+
+// step is one five minutes of the weeks: the events, the queue's clean-up and the hour's mail, the engine, and the round.
+func (w *weeks) step(step, days int, round func()) {
 	w.t.Helper()
 	ctx := context.Background()
 	engineAway := func(now time.Time) bool { // away at the reset of day 7 for two hours, and while the records it reads are away
 		return (!now.Before(weeksAt(7, 0, 0)) && now.Before(weeksAt(7, 2, 0))) || (!now.Before(weeksAt(1, 12, 0)) && now.Before(weeksAt(1, 13, 0)))
 	}
-	for step := 0; step < days*288; step++ {
-		now := weeksStart.Add(time.Duration(step) * 5 * time.Minute)
-		w.mu.Lock()
-		w.at, w.stepBegan = now, time.Now()
-		w.mu.Unlock()
-		w.events(now)
-		if step%288 == 0 {
-			// The queue's own clean-up, at each reset: what has waited for a day and a half is taken out, as
-			// a campaign that is stopped or an email that is cancelled is. Without it the queue of the weeks only
-			// grows (the unchecked share holds some for ever) and the run takes longer than it is worth.
-			_, err := w.db.Exec(`DELETE FROM email_queue WHERE created_at < $1`, now.Add(-36*time.Hour))
-			require.NoError(w.t, err)
-		}
-		if step%12 == 0 && step < (days*24-1)*12 {
-			began := time.Now()
-			w.enqueue(now, step/12)
-			w.spent["queueing"] += time.Since(began)
-		}
-		if !engineAway(now) && step%12 == 0 { // the engine looks every hour: it judges at the reset, which is on the hour
-			began := time.Now()
-			require.NoError(w.t, w.engine.RunWorkspace(ctx, "ws-1", now))
-			w.spent["the warm-up engine"] += time.Since(began)
-		}
-		w.round()
-		began := time.Now()
-		w.stamp(w.roundSent, now)
-		w.spent["history stamp"] += time.Since(began)
+	now := weeksStart.Add(time.Duration(step) * 5 * time.Minute)
+	w.mu.Lock()
+	w.at, w.stepBegan = now, time.Now()
+	w.mu.Unlock()
+	w.events(now)
+	if step%288 == 0 {
+		// The queue's own clean-up, at each reset: what has waited for a day and a half is taken out, as
+		// a campaign that is stopped or an email that is cancelled is. Without it the queue of the weeks only
+		// grows (the unchecked share holds some for ever) and the run takes longer than it is worth.
+		_, err := w.db.Exec(`DELETE FROM email_queue WHERE created_at < $1`, now.Add(-36*time.Hour))
+		require.NoError(w.t, err)
 	}
+	if step%12 == 0 && step < (days*24-1)*12 {
+		began := time.Now()
+		w.enqueue(now, step/12)
+		w.spent["queueing"] += time.Since(began)
+	}
+	if !engineAway(now) && step%12 == 0 { // the engine looks every hour: it judges at the reset, which is on the hour
+		began := time.Now()
+		require.NoError(w.t, w.engine.RunWorkspace(ctx, "ws-1", now))
+		w.spent["the warm-up engine"] += time.Since(began)
+	}
+	round()
+	if w.still {
+		// What the history says of the day is read for the domains that have no limit, and all have one in this world: the stamp is the third
+		// of the time the weeks take, for nothing the two worlds read.
+		return
+	}
+	began := time.Now()
+	w.stamp(w.roundSent, now)
+	w.spent["history stamp"] += time.Since(began)
 }
 
 func TestSendDecision_TwoSimulatedWeeks(t *testing.T) {
