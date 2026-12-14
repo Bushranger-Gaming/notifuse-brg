@@ -158,6 +158,9 @@ row's old code:
 - `no_sender_domain`: a row with no From address, which only the lane's own check settles.
 - `sender_domain_not_in_the_copy`: an email or a group whose sender domain is none of the lane's senders, was not left out by the lane's rules and was not among the first rows of its fetch: the lane's
   copy of the buckets does not hold that domain's day, and the comparison does not guess from a day with nothing in it. It stays `not_compared`: it is not a difference, and it is not a pass either.
+- `count_too_old` (a pool's row, with the reason in the example's details, `reason` and `count_age_seconds`): the flow's pool counted a sender domain's day more than a minute before the comparison, which is
+  more than a copy of the buckets can place (it keeps the sends that left the day for a minute before it), so the day is not compared and no name that rests on the count's age (`two_seconds`,
+  `pool_count_older`) is given. It happens when the clock moves a long way during the pool's grouped read.
 
 The names a difference can have, and what each needs to be given, are in the changelog; `unexplained` is an error in the new function until shown otherwise. `round_read_failed` and `pool_read_failed`
 are the flow's pool going on while a read failed: the pool's own (`pool_read_failed`, only what that read would have told), or the round's (`round_read_failed`, only for the pool's question, only
@@ -168,20 +171,27 @@ The comparison copies the buckets of the live throttle, and what a copy costs is
 domains has a daily limit over 2,000, or holds more than 2,000 places in its day bucket within the last 24 hours (a domain with no limit has no number to look at; places that have gone out of the day and that no
 read has trimmed yet are not counted). It is looked at once a round, from the limits the round has read and the buckets in memory. When the round cannot read the limits there is nothing to judge by: the
 gate keeps the state it had, so a workspace that was stopped stays stopped (no resume without a successful read), one that was running goes on, and nothing is said in the log for a round that only failed a read.
+A read that failed is never a successful one even when the worker stands the last good read in for it (it does for ten minutes, so the round can go on): the limits it answers are of the past, and the gate resumes only on a read
+that succeeded. A stale read that still shows a limit over 2,000 does stop the comparison, which is the safe way to be wrong.
 Ops then sees:
 - one log line, level warn, `event` `send_decision_not_run`, with the workspace, the reason (`daily_limit` or `places_in_day`) and the sender domain, when it stops, and none while it stays
   stopped; and `send_decision_not_run_back` (info) when it runs again;
 - one counted row for each round it did not run, name `not_run_too_many`, moment 0, new code the reason: it is no difference and no failure of the comparison;
 - no question asked, written or copied for that workspace in those rounds, so the hours of it have no questions in the table, and the emails that leave while it does not run are not counted
   as sent: the alert for a silent hour (`send_decision_silent`) and the route's `silent_hours` do not ring for them.
-A stop also forgets the groups the lanes of the rounds before it left, and halts the round they came from: a step or a pool's question that held that round before the stop takes no copy after it, and
-when the comparison runs again its minute's step waits for lanes of the new rounds (the groups it finds with none are `not_compared`).
+A stop also forgets the groups the lanes of the rounds before it left, and halts every round made up to it, the one they came from and the ones before it: a step or a pool's question that held a round before the
+stop takes no copy after it, even when a newer round was published meanwhile, because the copy asks again, once the live throttle's mutex is held, whether its round is halted and leaves at once when it is. When the comparison
+runs again its minute's step waits for lanes of the new rounds (the groups it finds with none are `not_compared`).
 
 ## The daily delete of the old hours
 Rows older than 14 days are deleted by the flush once an hour for a workspace whose rule is on, and by a daily delete for every workspace, rule on or off: once in 24 hours for each workspace, after a round of it has ended, in a
-goroutine of its own. It must never delay the live sending, so it uses only a pool of the workspace's database that is already open and has a connection idle, and opens none: when there is no such pool it does nothing and
-asks again after the next round. Two seconds at most cover all of it, and the stop of the worker waits for it that long and no longer. The worker forgets a workspace's mark of its last delete when no round has asked about the
-workspace for 48 hours.
+goroutine of its own. It must never delay the live sending, so it uses only a pool of the workspace's database that is already open and has at least two connections idle (it never takes the last idle one), and opens none:
+when there is no such pool it does nothing and asks again after the next round. Two seconds at most cover all of it, and the stop of the worker waits for it that long and no longer. The worker forgets a workspace's mark of
+its last delete when no round has asked about the workspace for 48 hours.
+
+Accepted: the count of idle connections is a snapshot and can be stale by the time the delete asks for one, so a delete that loses that race waits for a connection for at most its own two seconds. The cost is one DELETE of
+at most two seconds, once a day for each workspace. Also accepted: the forgetting of the marks scans a map of one entry per workspace once an hour; and when the stop's wait for a delete times out, the delete is left to finish
+within its own two-second context, not cancelled by the stop.
 
 ## Reading the names of the pool's differences
 - `pool_read_failed`: the flow's pool went on while a read of its own failed, and the function can only say what that read would have told.
@@ -195,9 +205,13 @@ workspace for 48 hours.
 emails that left in its last moments are still being recorded when the first write after its end takes what is in memory, so the first write would find emails sent and no question. The alert is one write later than the hour's end
 for that reason; the totals it looks at are added only for what was written.
 
+Accepted: after a long outage of the writes the alert can mark an hour without a completion signal from every producer of its questions (the emails still in flight, the minute's step), so at worst an alert comes a minute late
+or is missed for an hour that ended during the outage. The comparison's table is the record; the alert is a help.
+
 ## A little late, at the edge of a round
-With the comparison OFF no copy of the buckets is made at all: a test drives a real pool pick through the automation executor and real rounds on a real PostgreSQL, with the rule off, and counts the copies: 0. The 14
-simulated days with the comparison off send exactly what the trunk's own code sends (the same digest of every address, minute and sender domain, and the same count of each sender domain on each day).
+With the comparison OFF no copy of the buckets is made at all, and the pool makes nothing for it either (it keeps no map of the moments its counts were read at, and fills none under the lock of its count cache): a test drives a real pool pick through the automation executor and real rounds on a real PostgreSQL, with the rule off, and counts the copies: 0. The 14
+simulated days with the comparison off send exactly what the trunk's own code sends (the same digest of every address, minute and sender domain, and the same count of each sender domain on each day): the test pins the trunk's
+digests and fails when the off world differs.
 
 With it ON a lane takes its copy of the buckets after its fetch and before its first reservation. The lane's deadline (two seconds from the end of its fetch, for its places and for its rate limiter's tokens) is fixed
 before the copy, so the copy takes its time out of that deadline: one pass (the copy, the facts made from it, and the rules the throttle refuses by) is time the lane does not have for its emails, and its rows reach their
@@ -207,3 +221,8 @@ because of the copy; what moves is the order in which lanes reach a limit they s
 shared bucket, when the other lane reaches that place in the milliseconds the copy took: the row that loses is left in the queue as it is (not claimed, no attempt counted) and waits until that bucket frees a place:
 for a sender domain's quarter of an hour, until the window moves; for its day, until the oldest of the day's sends leaves the 24 hours. The place is used by the other email, so the volume of the day is the same: it is
 which email takes the place that changes. With the comparison off none of this exists.
+
+## Where the stop of the worker is guarded
+The stop waits for the step of the minute that is running, and then writes what the comparison holds in memory (and what the step put back when its own write was cut). A test guards that join
+(`TestShadow_TheStopWritesWhatTheRunningStepPutBack`): without it the stop would write before the step has put its counts back. The join was there before the last round of repairs; the test guards it and is not a repair.
+
