@@ -1,0 +1,67 @@
+SettingChangesPage:
+  type: object
+  required: [changes]
+  properties:
+    changes:
+      type: array
+      description: One page, newest first.
+      items:
+        $ref: '#/SettingChange'
+    next_cursor:
+      type: string
+      description: Send it back as `cursor` for the next page. Absent on the last page.
+SettingChange:
+  type: object
+  properties:
+    source:
+      type: string
+      enum: [system, workspace]
+      description: The database the row is kept in. An id is unique inside its source.
+    id:
+      type: integer
+      format: int64
+    at:
+      type: string
+      format: date-time
+    workspace_id:
+      type: string
+    what:
+      type: string
+      enum: [workspaces, sender_domains, night_pauses, automations, broadcasts]
+      description: The table that changed.
+    which:
+      type: string
+      description: The row of the table, by its key (a domain, a flow or broadcast id, `kind:ref` for a night pause, the workspace id).
+    operation:
+      type: string
+      enum: [made, changed, deleted]
+    changes:
+      type: object
+      description: |
+        By field, with the path down inside a setting that holds a document: `settings.sending_rules.night_pause.from`,
+        `integrations[news].email_provider.throttle.max_per_window`, `nodes[step1].config.template_id`. A list is matched by `id` where its
+        entries have one, else by position (`warmup_steps[#2].growth_pct`). Each value is `{"old": ..., "new": ...}` (one side only for a field
+        made or removed), `{"changed": true}` for a field that may hold a secret, or `old_length`/`new_length` with `changed` for a value over 4 kB.
+        An entry made or deleted whole is one line with its `id`, `type` and `name`.
+      additionalProperties: true
+    fields_total:
+      type: integer
+      description: How many fields changed. `changes` holds the first 200 when there were more.
+    who:
+      type: string
+      description: The id of the user or key; the name of the engine's part; the version of a migration; the database user for a change made directly.
+    who_name:
+      type: string
+      description: The email of the user or key, when the request had loaded it.
+    who_kind:
+      type: string
+      enum: [user, key, engine, migration, direct]
+    route:
+      type: string
+      description: The route of the request, for a user or a key.
+    request_id:
+      type: string
+      description: The `X-Request-ID` of the request, which the response carries too.
+    reason:
+      type: string
+      description: The reason the route was given for the change, when it has one.

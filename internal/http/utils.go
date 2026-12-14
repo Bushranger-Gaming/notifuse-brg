@@ -6,6 +6,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/lib/pq"
+
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
@@ -165,6 +168,12 @@ func writeLicenseRequired(w http.ResponseWriter, feature, requiredTier, message 
 // keeps its own mapping (usually a method-specific 500).
 func writeServiceError(w http.ResponseWriter, err error, fallback string) bool {
 	if writePermissionError(w, err) {
+		return true
+	}
+	// A save the record of changes refused: the database could not write the row that says who made the change, so it made none.
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState {
+		WriteJSONError(w, "The change was not saved: it could not be recorded in the record of changes. Nothing was changed.", http.StatusInternalServerError)
 		return true
 	}
 	var notFound *domain.ErrWorkspaceNotFound

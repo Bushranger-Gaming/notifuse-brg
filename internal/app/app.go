@@ -15,6 +15,7 @@ import (
 
 	"github.com/Notifuse/notifuse/config"
 	"github.com/Notifuse/notifuse/internal/database"
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 	httpHandler "github.com/Notifuse/notifuse/internal/http"
 	"github.com/Notifuse/notifuse/internal/http/middleware"
@@ -224,6 +225,9 @@ type App struct {
 	sendDecisionRepo    *repository.SendDecisionRepository
 	sendDecisionService *service.SendDecisionService
 	sendDecisionPools   *lateSendDecisionShadow
+	// settingChangeService answers the route that lists the record of changes; settingChangeKeeper cleans it and watches its failures.
+	settingChangeService *service.SettingChangeService
+	settingChangeKeeper  *service.SettingChangeKeeper
 	// senderWarmupEngine judges the warming domains once a sending day, stops a domain whose
 	// hard bounces of the day reach its threshold and sets it sending again when the day turns
 	senderWarmupEngine *service.SenderWarmupEngine
@@ -1482,6 +1486,14 @@ func (a *App) InitServices() error {
 	a.emailQueueWorker.SetSendDecisionStore(a.sendDecisionRepo)
 	a.sendDecisionPools.set(a.emailQueueWorker.SendDecisionPools())
 	a.sendDecisionService = service.NewSendDecisionService(a.authService, a.sendDecisionRepo, a.workspaceRepo, a.logger)
+	// The record of changes of the sending settings (docs/setting-changes.md): the database writes it; this reads, cleans and watches it.
+	settingChangeRepo := repository.NewSettingChangeRepository(a.db, a.workspaceRepo)
+	a.settingChangeService = service.NewSettingChangeService(a.authService, settingChangeRepo, a.logger)
+	keepDays := a.config.SettingChangesKeepDays
+	if keepDays < 1 {
+		keepDays = schema.SettingChangeKeepDays
+	}
+	a.settingChangeKeeper = service.NewSettingChangeKeeper(settingChangeRepo, keepDays, a.logger)
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
@@ -1798,6 +1810,7 @@ func (a *App) InitHandlers() error {
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
 	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
 	sendDecisionHandler := httpHandler.NewSendDecisionHandler(a.sendDecisionService, getJWTSecret, a.logger, a.config.IsDemo())
+	settingChangeHandler := httpHandler.NewSettingChangeHandler(a.settingChangeService, getJWTSecret, a.logger)
 	nightPauseHandler := httpHandler.NewNightPauseHandler(a.nightPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	marketingPauseHandler := httpHandler.NewMarketingPauseHandler(a.marketingPauseService, getJWTSecret, a.logger, a.config.IsDemo())
 	emailValidationHandler := httpHandler.NewEmailValidationHandler(a.emailValidationService, getJWTSecret, a.logger, a.config.IsDemo())
@@ -1903,6 +1916,7 @@ func (a *App) InitHandlers() error {
 	integrationSlowdownHandler.RegisterRoutes(a.mux)
 	senderDomainHandler.RegisterRoutes(a.mux)
 	sendDecisionHandler.RegisterRoutes(a.mux)
+	settingChangeHandler.RegisterRoutes(a.mux)
 	nightPauseHandler.RegisterRoutes(a.mux)
 	marketingPauseHandler.RegisterRoutes(a.mux)
 	emailValidationHandler.RegisterRoutes(a.mux)
@@ -1928,6 +1942,9 @@ func (a *App) InitHandlers() error {
 	// never runs Start(): what the tests record must be what production records.
 	// The mux itself stays a plain route table so pattern lookups keep working.
 	a.handler = middleware.NewAuditMiddleware(a.auditLogService)(a.mux)
+	// Outside it, so every request carries its route and request id for the record of changes, in the harness as in production; the
+	// request id is settled here first, so the response and the record name the same one.
+	a.handler = middleware.NewChangeWhoMiddleware()(a.handler)
 
 	return nil
 }
@@ -2021,6 +2038,12 @@ func (a *App) Start() error {
 	// consults the licence, so it runs in every licence state and in demo mode.
 	if a.auditLogPurgeWorker != nil {
 		go a.auditLogPurgeWorker.Start(a.GetShutdownContext())
+	}
+
+	// The record of changes: its cleaning and its look at the failures, after their own initial delay. Both only read and delete the
+	// record's own two tables, so they run in demo mode too.
+	if a.settingChangeKeeper != nil {
+		go a.settingChangeKeeper.Start(a.GetShutdownContext())
 	}
 
 	// The verified upload worker: staged rows are checked and inserted in the background, at the
