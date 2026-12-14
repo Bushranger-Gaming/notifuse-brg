@@ -531,7 +531,7 @@ func (mr *MockEmailValidationRepositoryMockRecorder) NoteStall(arg0, arg1, arg2 
 }
 
 // RestTried mocks base method.
-func (m *MockEmailValidationRepository) RestTried(arg0 context.Context, arg1 string, arg2 time.Time, arg3 bool, arg4 time.Time) (int, bool, error) {
+func (m *MockEmailValidationRepository) RestTried(arg0 context.Context, arg1 string, arg2 time.Time, arg3 string, arg4 time.Time) (int, bool, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "RestTried", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(int)

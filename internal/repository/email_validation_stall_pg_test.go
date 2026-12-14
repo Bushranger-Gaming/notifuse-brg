@@ -67,7 +67,7 @@ func TestEmailValidationRepo_TheTryAfterTheRestEndsItOrRestsAgain(t *testing.T) 
 
 	for want := 1; want <= 3; want++ {
 		at := t0.Add(time.Duration(want) * 10 * time.Minute)
-		bad, applied, err := server.RestTried(ctx, evWorkspace, readUntil, false, at)
+		bad, applied, err := server.RestTried(ctx, evWorkspace, readUntil, domain.EmailValidationRestAnswerNone, at)
 		require.NoError(t, err)
 		assert.True(t, applied)
 		assert.Equal(t, want, bad, "bad tries in a row")
@@ -78,7 +78,7 @@ func TestEmailValidationRepo_TheTryAfterTheRestEndsItOrRestsAgain(t *testing.T) 
 		assert.Equal(t, want, g.RestBadTries)
 		readUntil = *g.RestingUntil
 	}
-	bad, applied, err := server.RestTried(ctx, evWorkspace, readUntil, true, t0.Add(time.Hour))
+	bad, applied, err := server.RestTried(ctx, evWorkspace, readUntil, domain.EmailValidationRestAnswerGood, t0.Add(time.Hour))
 	require.NoError(t, err)
 	assert.True(t, applied)
 	assert.Zero(t, bad)
@@ -93,7 +93,7 @@ func TestEmailValidationRepo_TheTryAfterTheRestEndsItOrRestsAgain(t *testing.T) 
 	assert.False(t, began)
 
 	// A try of a row that does not rest (a late answer) is left as it is, and is no bad try.
-	bad, applied, err = server.RestTried(ctx, evWorkspace, readUntil, false, t0.Add(2*time.Hour))
+	bad, applied, err = server.RestTried(ctx, evWorkspace, readUntil, domain.EmailValidationRestAnswerNone, t0.Add(2*time.Hour))
 	require.NoError(t, err)
 	assert.False(t, applied)
 	assert.Zero(t, bad)
@@ -127,10 +127,10 @@ func TestEmailValidationRepo_TwoWorkersThatReadTheSameExpiredRestRecordOneRecove
 			require.NoError(t, err)
 			_, read, err := server.NoteStall(ctx, evWorkspace, t0.Add(time.Minute))
 			require.NoError(t, err)
-			_, firstApplied, err := server.RestTried(ctx, evWorkspace, read, c.first, t0.Add(10*time.Minute))
+			_, firstApplied, err := server.RestTried(ctx, evWorkspace, read, answerOf(c.first), t0.Add(10*time.Minute))
 			require.NoError(t, err)
 			require.True(t, firstApplied, "the first result is written")
-			bad, secondApplied, err := server.RestTried(ctx, evWorkspace, read, c.second, t0.Add(10*time.Minute+time.Second))
+			bad, secondApplied, err := server.RestTried(ctx, evWorkspace, read, answerOf(c.second), t0.Add(10*time.Minute+time.Second))
 			require.NoError(t, err)
 			assert.False(t, secondApplied, "the second read the same rest: its result changes nothing")
 			assert.Zero(t, bad, "and is no bad try")
@@ -141,3 +141,76 @@ func TestEmailValidationRepo_TwoWorkersThatReadTheSameExpiredRestRecordOneRecove
 		})
 	}
 }
+
+func answerOf(good bool) string {
+	if good {
+		return domain.EmailValidationRestAnswerGood
+	}
+	return domain.EmailValidationRestAnswerNone
+}
+
+// F3: the control inbox's answer is written with the end of the question after a rest, in the one transaction, and by what the question came to: good
+// records it safe and ends the spell of failures; a safe answer that was too slow ("not safe") records the control as not good, with no fresh proof and
+// failing_since as it was; no answer records nothing about it.
+func TestEmailValidationRepo_TheControlInboxIsRecordedByWhatTheQuestionAfterTheRestCameTo(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	day := t0.Format("2006-01-02")
+	for name, c := range map[string]struct {
+		answer     string
+		canaryOK   *bool
+		failing    bool // failing_since is still there
+		restsAfter bool
+	}{
+		"good":     {domain.EmailValidationRestAnswerGood, boolPtr(true), false, false},
+		"not safe": {domain.EmailValidationRestAnswerNotSafe, boolPtr(false), true, true},
+		"none":     {domain.EmailValidationRestAnswerNone, boolPtr(true), true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := newEmailValidationPG(t)
+			server := repo.ForServer(1)
+			require.NoError(t, server.RecordProbeResult(ctx, evWorkspace, t0.Add(-time.Hour), "the checker is down"))
+			require.NoError(t, server.RecordCanary(ctx, evWorkspace, t0.Add(-30*time.Minute), true))                       // an old safe answer, before the failures' end is wanted
+			require.NoError(t, server.RecordProbeResult(ctx, evWorkspace, t0.Add(-20*time.Minute), "the checker is down")) // the spell begins again after it
+			_, _, err := server.NoteStall(ctx, evWorkspace, t0)
+			require.NoError(t, err)
+			_, read, err := server.NoteStall(ctx, evWorkspace, t0.Add(time.Minute))
+			require.NoError(t, err)
+			before, err := server.GateState(ctx, evWorkspace, day)
+			require.NoError(t, err)
+			factsOf := func() domain.EmailValidationServerFact {
+				facts, err := repo.ServerFacts(ctx, evWorkspace)
+				require.NoError(t, err)
+				for _, f := range facts {
+					if f.Server == 1 {
+						return f
+					}
+				}
+				t.Fatal("no row")
+				return domain.EmailValidationServerFact{}
+			}
+			require.NotNil(t, factsOf().FailingSince)
+
+			_, applied, err := server.RestTried(ctx, evWorkspace, read, c.answer, t0.Add(10*time.Minute))
+			require.NoError(t, err)
+			require.True(t, applied)
+			g, err := server.GateState(ctx, evWorkspace, day)
+			require.NoError(t, err)
+			assert.Equal(t, c.restsAfter, g.RestingUntil != nil)
+			assert.Equal(t, c.failing, factsOf().FailingSince != nil, "failing_since")
+			require.NotNil(t, g.CanaryOK)
+			switch c.answer {
+			case domain.EmailValidationRestAnswerGood:
+				assert.True(t, *g.CanaryOK)
+				assert.True(t, g.CanaryAt.Equal(t0.Add(10*time.Minute)), "a fresh proof")
+			case domain.EmailValidationRestAnswerNotSafe:
+				assert.False(t, *g.CanaryOK, "the control is recorded as not good")
+				assert.True(t, g.CanaryAt.Equal(t0.Add(10*time.Minute)))
+			default:
+				assert.True(t, g.CanaryAt.Equal(*before.CanaryAt), "nothing is recorded about the control inbox")
+			}
+		})
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }

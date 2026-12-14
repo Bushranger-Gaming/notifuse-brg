@@ -282,29 +282,56 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 // RestTried is the end of the one question asked after a rest (R14): a good one ends the rest and the counts of it, a bad one rests the server again
 // EmailValidationStallRest from the time and counts one more bad try in a row. It is compare and set (F2): the write happens only when the rest of the
 // row is still the one the pass read (resting_until = readUntil), so a second process that read the same expired rest, or a result that comes late
-// after the rest was ended or moved, changes nothing and is no bad try (applied false).
-func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID string, readUntil time.Time, good bool, at time.Time) (int, bool, error) {
+// after the rest was ended or moved, changes nothing and is no bad try (applied false). The control inbox's answer is written in the same transaction
+// (F3): "good" records it safe and ends the spell of failures with the rest; a safe answer that was too slow ("not safe") records the control as not
+// good, no fresh proof and failing_since as it was; no answer records nothing. So there is no "good" without its proof written, and no proof without
+// the rest it ended.
+func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID string, readUntil time.Time, answer string, at time.Time) (int, bool, error) {
 	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, false, err
 	}
-	if good {
-		res, err := db.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0 WHERE id = `+sid+` AND resting_until = $1`, readUntil.UTC())
-		if err != nil {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return 0, false, err
+	}
+	// An answer of a question that was asked at the old address of the server says nothing of the new one (the same test as every write of an answer).
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return 0, false, err
+	} else if stale {
+		return 0, false, tx.Commit()
+	}
+	var resting sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT resting_until FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&resting); err != nil {
+		return 0, false, err
+	}
+	if !resting.Valid || !resting.Time.Equal(readUntil) {
+		return 0, false, tx.Commit()
+	}
+	switch answer {
+	case domain.EmailValidationRestAnswerGood:
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = TRUE, canary_wanted = FALSE, failing_since = NULL,
+			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0 WHERE id = `+sid, at.UTC()); err != nil {
 			return 0, false, err
 		}
-		n, err := res.RowsAffected()
-		return 0, n > 0, err
+		return 0, true, tx.Commit()
+	case domain.EmailValidationRestAnswerNotSafe:
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = FALSE, canary_wanted = FALSE WHERE id = `+sid, at.UTC()); err != nil {
+			return 0, false, err
+		}
 	}
 	var bad int
-	err = db.QueryRowContext(ctx, `
-		UPDATE email_validation_state SET resting_until = $2, rest_bad_tries = rest_bad_tries + 1 WHERE id = `+sid+` AND resting_until = $1
-		RETURNING rest_bad_tries`, readUntil.UTC(), at.Add(domain.EmailValidationStallRest).UTC()).Scan(&bad)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
+	if err := tx.QueryRowContext(ctx, `
+		UPDATE email_validation_state SET resting_until = $1, rest_bad_tries = rest_bad_tries + 1 WHERE id = `+sid+`
+		RETURNING rest_bad_tries`, at.Add(domain.EmailValidationStallRest).UTC()).Scan(&bad); err != nil {
+		return 0, false, err
 	}
-	return bad, err == nil, err
+	return bad, true, tx.Commit()
 }
 
 // ForgetAddress is "another address is another sender" (13 Dec 2026): when the address the bound server asks through is not the one its row last asked

@@ -1908,7 +1908,12 @@ type EmailValidationRepository interface {
 	// RestTried is the end of the one question asked after a rest: good (safe within 12 seconds) ends the rest and every count of it; not good
 	// rests it again EmailValidationStallRest from the time. It answers the bad tries in a row. It is compare and set (F2): it writes only when the rest
 	// of the row is still the one the pass read (readUntil); a second process, or a late result, changes nothing and is no bad try (applied false).
-	RestTried(ctx context.Context, workspaceID string, readUntil time.Time, good bool, at time.Time) (badTries int, applied bool, err error)
+	//
+	// answer says what the question came to (F3): EmailValidationRestAnswerGood is a safe answer within 12 seconds: the control inbox is recorded safe
+	// (a fresh proof, the spell of failures ended) and the rest ends, all in the one write; EmailValidationRestAnswerNotSafe is an answer that was not safe, or
+	// was safe but slower than 12 seconds: the control inbox is recorded as not good (no fresh proof, failing_since unchanged) and the server rests
+	// again; EmailValidationRestAnswerNone is no answer at all (or an error on our side): it rests again and records nothing about the control inbox.
+	RestTried(ctx context.Context, workspaceID string, readUntil time.Time, answer string, at time.Time) (badTries int, applied bool, err error)
 	// NoteMailProofCatchAll counts one more answer of the mailbox that proves the lane that proved nothing and refused nothing ("risky, catch-all", or
 	// a plain "safe" at a name that proves nothing) and says how many there are in a row now: the count starts at one when the last was older than
 	// EmailValidationMailProofCatchAllStale. SetMailConfirmAsked (any other answer, or the third of these) starts it over. Round 3, C13.

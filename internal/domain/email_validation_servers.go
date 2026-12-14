@@ -62,6 +62,10 @@ const (
 	EmailValidationStallRest = 5 * time.Minute
 	// EmailValidationRestBadTriesLogged is the number of bad tries in a row after which one line is logged, once.
 	EmailValidationRestBadTriesLogged = 3
+	// The ends of the one question after a rest (RestTried).
+	EmailValidationRestAnswerGood    = "good"
+	EmailValidationRestAnswerNotSafe = "not_safe"
+	EmailValidationRestAnswerNone    = "none"
 )
 
 const (

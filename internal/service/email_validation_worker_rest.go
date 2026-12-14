@@ -76,39 +76,39 @@ func (w *EmailValidationWorker) resting(ctx context.Context, workspaceID string,
 		return true
 	}
 	readUntil := *gate.RestingUntil
-	good, asked, err := w.restTry(ctx, workspaceID, vc)
-	switch {
-	case !asked:
+	answer, asked := w.restTry(ctx, workspaceID, vc)
+	if !asked {
 		w.restBegun.Store(true)
 		return true // no slot just now, or the gate was busy: the next pass
-	case good:
-		_, applied, err := w.repo.RestTried(ctx, workspaceID, readUntil, true, w.now())
-		if err != nil {
-			logged.WithField("error", err.Error()).Warn("Email validation could not end the rest of its server")
-			w.restBegun.Store(true)
-			return true
-		}
-		if !applied {
-			// Another process ended or moved this rest while the question was asked: its result stands, this one changes nothing.
-			w.restBegun.Store(true)
-			return true
-		}
+	}
+	bad, applied, err := w.asked(vc).RestTried(ctx, workspaceID, readUntil, answer, w.now())
+	if err != nil && answer == domain.EmailValidationRestAnswerGood {
+		// F3: no "good" without its proof written. The control inbox's answer is written with the end of the rest in one transaction, and it was not: the
+		// try is a bad one (the server rests again, and nothing is recorded about its control inbox).
+		logged.WithField("error", err.Error()).Warn("Email validation could not record the control inbox's answer after a rest: the try is a bad one")
+		answer = domain.EmailValidationRestAnswerNone
+		bad, applied, err = w.asked(vc).RestTried(ctx, workspaceID, readUntil, answer, w.now())
+	}
+	switch {
+	case err != nil:
+		logged.WithField("error", err.Error()).Warn("Email validation could not write the end of the question after the rest of its server")
+	case !applied:
+		// Another process ended or moved this rest while the question was asked: its result stands, this one changes nothing.
+	case answer == domain.EmailValidationRestAnswerGood:
 		logged.Info("Email validation: port 25 of the checker answered the control inbox in time after its rest: it goes on")
 		return false
-	}
-	bad, applied, recordErr := w.repo.RestTried(ctx, workspaceID, readUntil, false, w.now())
-	if recordErr != nil {
-		logged.WithField("error", recordErr.Error()).Warn("Email validation could not rest its server again")
-	} else if applied && bad == domain.EmailValidationRestBadTriesLogged {
+	case bad == domain.EmailValidationRestBadTriesLogged:
 		logged.WithField("bad_tries", bad).Warn("Email validation: port 25 of the checker is still not good after its rest; it rests 5 minutes at a time and is tried again, without end")
 	}
 	w.restBegun.Store(true)
 	return true
 }
 
-// restTry is the one question after a rest: the control inbox, in the server's own slot, by port 25. good says it answered safe within
-// EmailValidationStallAfter; asked says it was asked at all (no slot just now, and a gate that is busy, are not).
-func (w *EmailValidationWorker) restTry(ctx context.Context, workspaceID string, vc *validationContext) (good, asked bool, err error) {
+// restTry is the one question after a rest: the control inbox, in the server's own slot, by port 25. It says what the question came to (the answer
+// RestTried writes with the end of the rest: good only for a safe answer within EmailValidationStallAfter, checked here BEFORE anything is recorded,
+// not safe for any other answer, a safe one that was too slow included, none for no answer or an error on our side); asked says it was asked at all (no
+// slot just now, and a gate that is busy, are not).
+func (w *EmailValidationWorker) restTry(ctx context.Context, workspaceID string, vc *validationContext) (answer string, asked bool) {
 	settings := vc.settings
 	address := settings.ControlAddressOf()
 	group := domain.EmailValidationGroupOf(address, nil)
@@ -123,10 +123,10 @@ func (w *EmailValidationWorker) restTry(ctx context.Context, workspaceID string,
 		Lease: w.probeTimeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil {
-		return false, true, err // an error on our side is a bad try
+		return domain.EmailValidationRestAnswerNone, true // an error on our side is a bad try
 	}
 	if !slot.Acquired {
-		return false, false, nil
+		return "", false
 	}
 	held := false
 	defer func() {
@@ -148,14 +148,13 @@ func (w *EmailValidationWorker) restTry(ctx context.Context, workspaceID string,
 		if holdErr := w.repo.HoldProbeSlot(ctx, workspaceID, token, w.now().Add(wait), false); holdErr == nil {
 			held = true
 		}
-		return false, false, nil
+		return "", false
 	}
 	if checkErr != nil {
-		return false, true, nil
+		return domain.EmailValidationRestAnswerNone, true
 	}
-	ok := res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
-	if recordErr := w.asked(vc).RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
-		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the control inbox's answer")
+	if res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == "" && took <= domain.EmailValidationStallAfter {
+		return domain.EmailValidationRestAnswerGood, true
 	}
-	return ok && took <= domain.EmailValidationStallAfter, true, nil
+	return domain.EmailValidationRestAnswerNotSafe, true
 }
