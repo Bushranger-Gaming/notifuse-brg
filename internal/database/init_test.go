@@ -92,6 +92,7 @@ func TestInitializeDatabase(t *testing.T) {
 		defer func() { _ = db.Close() }()
 
 		// Mock the first table creation to fail
+		mock.ExpectQuery(`SELECT to_regclass\('workspaces'\) IS NULL`).WillReturnRows(sqlmock.NewRows([]string{"fresh"}).AddRow(true))
 		mock.ExpectExec(".+").WillReturnError(sql.ErrConnDone)
 
 		err = InitializeDatabase(db, []string{"test@example.com"})
@@ -303,6 +304,7 @@ func TestInitializeDatabase_Comprehensive(t *testing.T) {
 		defer func() { _ = db.Close() }()
 
 		// Mock all SQL statements to succeed - tables, migrations and the audit log
+		mock.ExpectQuery(`SELECT to_regclass\('workspaces'\) IS NULL`).WillReturnRows(sqlmock.NewRows([]string{"fresh"}).AddRow(true))
 		for i := 0; i < 80; i++ {
 			mock.ExpectExec(".+").WillReturnResult(sqlmock.NewResult(0, 0))
 		}
@@ -318,6 +320,7 @@ func TestInitializeDatabase_Comprehensive(t *testing.T) {
 		defer func() { _ = db.Close() }()
 
 		// Mock first SQL statement to fail
+		mock.ExpectQuery(`SELECT to_regclass\('workspaces'\) IS NULL`).WillReturnRows(sqlmock.NewRows([]string{"fresh"}).AddRow(true))
 		mock.ExpectExec(".+").WillReturnError(sql.ErrConnDone)
 
 		err = InitializeDatabase(db, nil)
@@ -328,13 +331,29 @@ func TestInitializeDatabase_Comprehensive(t *testing.T) {
 
 func TestInitializeDatabase_MultipleRootEmails(t *testing.T) {
 	// Number of table + migration statements run before any root user creation.
-	schemaStatements := len(schema.TableDefinitions) + len(schema.GetMigrationStatements()) + len(schema.AuditLogsTableDefinitions()) + len(schema.SettingChangeSystemDefinitions())
+	schemaStatements := len(schema.TableDefinitions) + len(schema.GetMigrationStatements()) + len(schema.AuditLogsTableDefinitions())
 
-	expectSchema := func(mock sqlmock.Sqlmock) {
-		for i := 0; i < schemaStatements; i++ {
+	// A fresh database also gets the record of changes; an existing one gets it from its migration alone.
+	expectSchemaOf := func(mock sqlmock.Sqlmock, fresh bool) {
+		mock.ExpectQuery(`SELECT to_regclass\('workspaces'\) IS NULL`).WillReturnRows(sqlmock.NewRows([]string{"fresh"}).AddRow(fresh))
+		count := schemaStatements
+		if fresh {
+			count += len(schema.SettingChangeSystemDefinitions())
+		}
+		for i := 0; i < count; i++ {
 			mock.ExpectExec(".+").WillReturnResult(sqlmock.NewResult(0, 0))
 		}
 	}
+	expectSchema := func(mock sqlmock.Sqlmock) { expectSchemaOf(mock, true) }
+
+	t.Run("an existing database does not get the record of changes at a start", func(t *testing.T) {
+		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+		expectSchemaOf(mock, false)
+		require.NoError(t, InitializeDatabase(db, nil))
+		assert.NoError(t, mock.ExpectationsWereMet(), "no statement of the record was run")
+	})
 
 	t.Run("creates a user row for each listed root that doesn't exist", func(t *testing.T) {
 		db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))

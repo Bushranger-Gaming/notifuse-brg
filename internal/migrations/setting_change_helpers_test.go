@@ -17,7 +17,7 @@ func expectMigrationWho(mock sqlmock.Sqlmock) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 }
 
-// dropSettingChangeTriggersForTest takes the triggers of the record of changes off a workspace database, the state of a database below 64.
+// dropSettingChangeTriggersForTest takes the triggers of the record of changes off a workspace database, the state of a database before the migration of the record of changes.
 func dropSettingChangeTriggersForTest(t testing.TB, db *sql.DB) {
 	t.Helper()
 	for _, statement := range schema.SettingChangeDropTriggerDefinitions(schema.SettingChangeWorkspaceTables) {
@@ -27,7 +27,7 @@ func dropSettingChangeTriggersForTest(t testing.TB, db *sql.DB) {
 	}
 }
 
-// expectLatestSystemUpdate queues the statements the system update of the latest migration (v64) runs on the migration's own transaction: the
+// expectLatestSystemUpdate queues the statements the system update of the latest migration runs on the migration's own transaction: the
 // lock timeout, each statement of the record of changes, and the timeout put back. A test that runs the real registry one version behind goes
 // through it.
 func expectLatestSystemUpdate(mock sqlmock.Sqlmock) {
