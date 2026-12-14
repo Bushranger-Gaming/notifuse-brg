@@ -19,6 +19,7 @@ import (
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/repository"
+	"github.com/Notifuse/notifuse/internal/service/queue"
 )
 
 // waitingEmails fills the queue with n due emails of about 10 kB each, from the three domains to the five providers, in four campaigns (60 groups
@@ -70,6 +71,7 @@ func meanOf(values []time.Duration) time.Duration {
 }
 
 func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
+	defer queue.ShadowMaxDayForTests(1 << 30)() // the world's limit is 100,000, over what the comparison runs for: this measures it all the same
 	sizes := []int{15000, 60000}
 	if os.Getenv("SEND_DECISION_COST_SHORT") != "" {
 		sizes = sizes[:1]
@@ -253,6 +255,7 @@ func (c copiesCost) String() string {
 
 func (s *shadowPG) measureCopies(domains, sends int) copiesCost {
 	t := s.t
+	defer queue.ShadowMaxDayForTests(1 << 30)() // the days here are over what the comparison runs for: this measures what it would cost
 	const integrations = 3
 	cycles := 6
 	if n := os.Getenv("SEND_DECISION_COST_CYCLES"); n != "" {
@@ -318,15 +321,17 @@ func (s *shadowPG) measureCopies(domains, sends int) copiesCost {
 	return cost
 }
 
-// The cost of the copies is judged from the numbers in the log, as the cost of the round is: the gate of the brief is 2% of a round, and the test fails over
-// 5%, which is a change that made the comparison cost more, whatever the machine. The normal run measures the smallest world, which takes a few seconds;
-// SEND_DECISION_COST_FULL=1 measures 3 and 10 sender domains with 2,000 and 10,000 sends of the day in each, and only logs the table.
+// The cost of the copies is judged from the numbers in the log, as the cost of the round is: the gate of the brief is 2% of a round, and the normal run, which
+// measures the smallest world (3 sender domains with 2,000 sends of the day each, a few seconds), fails over 3%, which is a change that made the comparison cost
+// more, whatever the machine. SEND_DECISION_COST_FULL=1 measures 3 and 10 sender domains with 2,000 and 10,000 sends of the day in each and only prints the
+// table: it asserts nothing of the share, and says so in its log.
 func TestShadowPG_Cost_TheCopiesWithADaysSendsInTheBuckets(t *testing.T) {
 	worlds := [][2]int{{3, 2000}}
-	failOver := 5.0
+	failOver := 3.0
 	if os.Getenv("SEND_DECISION_COST_FULL") != "" {
 		worlds = [][2]int{{3, 2000}, {3, 10000}, {10, 2000}, {10, 10000}}
 		failOver = 0
+		t.Log("the full table only prints: no share is asserted")
 	}
 	var lines []string
 	for _, w := range worlds {

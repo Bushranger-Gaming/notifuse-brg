@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/repository"
 )
 
 // askPools has the comparison asked what a flow's pool and a broadcast's pool would find for every sender of the workspace, as the pools
@@ -209,4 +211,47 @@ func TestShadowPG_TwoSimulatedWeeks_TheNameOfTheHourWithTheTableGoneIsNotWider(t
 	for _, example := range out.examples {
 		assert.Contains(t, example, "unknown+domain_held")
 	}
+}
+
+// deleteCounter is the comparison's store that counts the deletes of old hours, and does them.
+type deleteCounter struct {
+	*repository.SendDecisionRepository
+	deletes atomic.Int64
+}
+
+func (d *deleteCounter) DeleteBefore(ctx context.Context, workspaceID string, before time.Time) error {
+	d.deletes.Add(1)
+	return d.SendDecisionRepository.DeleteBefore(ctx, workspaceID, before)
+}
+
+// With the rule off no copy of the buckets is made at all: through rounds of several lanes, a pool pick and the daily delete of the old hours, the counter
+// of copies stays at 0, and the delete is there to be counted.
+func TestShadowPG_WithTheRuleOffNoCopyIsMade(t *testing.T) {
+	w := newWeeksWith(t, false, true)
+	require.False(t, w.workspace.Settings.EffectiveSendingRules().DecisionShadowOn())
+	require.Greater(t, len(w.workspace.Integrations), 2, "several lanes")
+	store := &deleteCounter{SendDecisionRepository: w.workspaceStore()}
+	w.worker.SetSendDecisionStore(store)
+	require.Zero(t, w.worker.ShadowCopyCount()) // sets the count up
+
+	w.runWith(2, func() {
+		w.worker.RunRound(w.workspace)
+		w.worker.ShadowWait()
+		// The pool pick of a flow and of a broadcast, as they ask: whether the comparison is on first, and nothing else while it says no. Asked all the same,
+		// the comparison itself answers that it is off and makes no copy.
+		pools := w.worker.SendDecisionPools()
+		for _, integration := range w.workspace.Integrations {
+			for _, sender := range integration.EmailProvider.Senders {
+				ask := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: integration.ID, SenderDomain: domain.SenderDomainOfEmail(sender.Email), Free: true,
+					Checked: []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}, RecordsRead: true, CountsRead: true}
+				assert.False(t, pools.Enabled("ws-1"))
+				pools.PoolSenderAsked("ws-1", ask)
+			}
+		}
+	})
+	w.worker.ShadowWait()
+
+	assert.NotEmpty(t, w.sent, "the lanes sent")
+	assert.Zero(t, w.worker.ShadowCopyCount(), "no copy of the buckets with the rule off")
+	assert.Equal(t, int64(2), store.deletes.Load(), "and the old hours were deleted once for each of the two days")
 }

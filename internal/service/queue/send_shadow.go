@@ -2,6 +2,7 @@ package queue
 
 import (
 	"encoding/json"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,11 @@ import (
 // shadowKeepCounts is how many different counts are kept in memory when the writes keep failing; beyond it new kinds are dropped, and
 // the number of counts dropped is written as the one count counts_dropped.
 const shadowKeepCounts = 20000
+
+// shadowMaxDay is the most a sender domain's day can hold for the comparison to run for its workspace: a daily limit over it, or more places than it in
+// the day bucket, and the copies of the buckets the comparison makes cost the sending more than the comparison is worth (measured: the changelog). A
+// domain with no limit has no number to look at. A variable so that the tests that measure the cost can lift it.
+var shadowMaxDay = 2000
 
 // shadowCountsDropped is the new code of the row that says how many counts the comparison had to drop (a shadow_failed row).
 const shadowCountsDropped = "counts_dropped"
@@ -54,8 +60,9 @@ type shadowHooks struct {
 	loseHandles bool
 	// spent, when set, adds up the time the comparison takes inside the round.
 	spent *atomic.Int64
-	// copyHeld, when set, keeps the longest time one copy of the throttle's buckets held its mutex.
+	// copyHeld, when set, keeps the longest time one copy of the throttle's buckets held its mutex, and copies how many were made.
 	copyHeld *atomic.Int64
+	copies   *atomic.Int64
 }
 
 func noTimer() {}
@@ -106,7 +113,10 @@ type shadowSpace struct {
 	oneClock    map[string]time.Time
 	// dropped is how many counts were dropped for want of room, and not yet written.
 	dropped int64
-	alerts  shadowAlerts
+	// notRun says the comparison does not run for the workspace this round (shadowTooMany): nothing is asked of its emails, and the emails it sends
+	// are not counted, so that no hour of it reads as an hour in which emails left and none was asked about.
+	notRun bool
+	alerts shadowAlerts
 	// totals of the hours seen, for the alert on a silent hour (kept after a flush, pruned)
 	hours map[time.Time]*shadowHourTotals
 }
@@ -241,11 +251,74 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 	}
 	s.mu.Unlock()
 
+	if reason, detail := w.shadowTooMany(workspace, reads); reason != "" {
+		s.stopFor(space, workspace.ID, reason, detail)
+		return nil
+	}
+	s.runAgain(space, workspace.ID)
 	round := &roundShadow{s: s, space: space, workspace: workspace, reads: reads}
 	space.mu.Lock()
 	space.round = round
 	space.mu.Unlock()
 	return round
+}
+
+// shadowTooMany says why the comparison does not run for the workspace this round, and which domain made it so: a sender domain whose daily limit is
+// over shadowMaxDay, or whose day bucket holds more places than that. It is looked at once a round, from what the round has read (the daily limits) and
+// the counts of the buckets in memory; a domain with no limit has no number to look at, and a round that could not read its limits has no limits to
+// judge by.
+func (w *EmailQueueWorker) shadowTooMany(workspace *domain.Workspace, reads roundReads) (reason, detail string) {
+	if !reads.capsOK {
+		return "", ""
+	}
+	names := make([]string, 0, len(reads.caps))
+	for name := range reads.caps {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if reads.caps[name] > shadowMaxDay {
+			return "daily_limit", name
+		}
+	}
+	for _, name := range names {
+		if w.destThrottle.dayPlaces(workspace.ID, name) > shadowMaxDay {
+			return "places_in_day", name
+		}
+	}
+	return "", ""
+}
+
+// stopFor says the comparison does not run this round: one counted row for the round, a log line when it stops (and none while it stays stopped), and
+// no handle for the round, so that nothing is asked, copied or counted of its emails. The step of the minute only writes what is in memory.
+func (s *sendShadow) stopFor(space *shadowSpace, workspaceID, reason, detail string) {
+	now := s.w.clock()
+	space.mu.Lock()
+	first := !space.notRun
+	space.notRun, space.round = true, nil
+	space.mu.Unlock()
+	space.record(hourOf(now), domain.SendMomentShadow, "-", reason, domain.SendDiffNotRunTooMany, "", nil, now)
+	if first {
+		s.w.logger.WithFields(map[string]interface{}{
+			"event":         "send_decision_not_run",
+			"workspace_id":  workspaceID,
+			"reason":        reason,
+			"sender_domain": detail,
+			"largest_day":   shadowMaxDay,
+		}).Warn("The comparison of the send decision does not run for this workspace: a sender domain's day is too large to copy at every round. It runs again when none is")
+	}
+}
+
+// runAgain says the comparison runs this round, and says so in the log when it did not run the round before.
+func (s *sendShadow) runAgain(space *shadowSpace, workspaceID string) {
+	space.mu.Lock()
+	was := space.notRun
+	space.notRun = false
+	space.mu.Unlock()
+	if was {
+		s.w.logger.WithFields(map[string]interface{}{"event": "send_decision_not_run_back", "workspace_id": workspaceID}).
+			Info("The comparison of the send decision runs again for this workspace")
+	}
 }
 
 // decide is DecideSend as the comparison asks it, with the knobs of the tests.

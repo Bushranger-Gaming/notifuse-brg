@@ -84,6 +84,20 @@ func (w *EmailQueueWorker) SeedDayForTests(workspaceID, name string, sentAt []ti
 	w.destThrottle.SeedDomainClasses(workspaceID, name, shareClasses, byClass)
 }
 
+// ShadowMaxDayForTests sets the largest day the comparison runs for (shadowMaxDay), and answers what puts it back.
+func ShadowMaxDayForTests(n int) func() {
+	old := shadowMaxDay
+	shadowMaxDay = n
+	return func() { shadowMaxDay = old }
+}
+
+// ShadowCopyCount answers how many copies of the throttle's buckets were made since the measure was set up (the first call of this or of ShadowCopyHeld,
+// which must come before the rounds it is to count).
+func (w *EmailQueueWorker) ShadowCopyCount() int64 {
+	w.ShadowCopyHeld()
+	return w.shadowHooksCopy().copies.Load()
+}
+
 // ShadowCopyHeld answers the longest time one copy of the throttle's buckets held the throttle's mutex since it was last asked, and measures from
 // now on. The first call sets the measure up, and must come before the rounds it is to measure.
 func (w *EmailQueueWorker) ShadowCopyHeld() time.Duration {
@@ -91,8 +105,11 @@ func (w *EmailQueueWorker) ShadowCopyHeld() time.Duration {
 	if hooks.copyHeld == nil {
 		longest := &atomic.Int64{}
 		hooks.copyHeld = longest
+		hooks.copies = &atomic.Int64{}
+		counted := hooks.copies
 		w.shadow.hooks.Store(hooks)
 		w.destThrottle.copyHeld = func(held time.Duration) {
+			counted.Add(1)
 			for {
 				seen := longest.Load()
 				if int64(held) <= seen || longest.CompareAndSwap(seen, int64(held)) {

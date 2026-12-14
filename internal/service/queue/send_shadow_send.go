@@ -81,7 +81,9 @@ func (s *sendShadow) sentOK(workspaceID string) {
 	defer s.timed()()
 	defer s.recoverIn(workspaceID, domain.SendMomentLeaves, "sent")
 	space.mu.Lock()
-	space.sent[hourOf(s.w.clock())]++
+	if !space.notRun {
+		space.sent[hourOf(s.w.clock())]++
+	}
 	space.mu.Unlock()
 }
 

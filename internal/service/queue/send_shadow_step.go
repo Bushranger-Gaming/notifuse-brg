@@ -53,6 +53,14 @@ func (s *sendShadow) runStep(ctx context.Context, space *shadowSpace, workspaceI
 	// The whole step holds a connection for five seconds at most, the groups' read two of them.
 	stepCtx, cancelStep := context.WithTimeout(ctx, shadowStepTimeout)
 	defer cancelStep()
+	space.mu.Lock()
+	stopped := space.notRun
+	space.mu.Unlock()
+	if stopped {
+		// The comparison does not run for this workspace: there is no round of it to compare the groups with. What is in memory is written.
+		s.flush(ctx, stepCtx, space, workspaceID, now)
+		return
+	}
 	groupsCtx, cancel := context.WithTimeout(stepCtx, shadowGroupsTimeout)
 	groups, err := s.store.WaitingGroups(groupsCtx, workspaceID)
 	tooSlow := groupsCtx.Err() != nil // before cancel, which sets it as well

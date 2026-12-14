@@ -56,6 +56,10 @@ const (
 	// SendDiffShadowFailed counts a question the comparison could not ask or a minute it could not do (a panic, a read that took
 	// over two seconds): it is the comparison failing, never a difference of the two answers.
 	SendDiffShadowFailed = "shadow_failed"
+	// SendDiffNotRunTooMany counts the rounds in which the comparison did not run for a workspace because one of its sender domains has a daily limit,
+	// or holds places in its day, over what the comparison can look at without costing the sending more than it is worth (the number is the comparison's
+	// own, not named here). It is no difference and no failure: it is the comparison saying that it has stopped, and why.
+	SendDiffNotRunTooMany = "not_run_too_many"
 	// SendDiffNotCompared counts the groups of waiting emails the minute could not compare, by why: it is no difference, but a comparison
 	// that skips most of its groups must say so.
 	SendDiffNotCompared = "not_compared"

@@ -1086,6 +1086,17 @@ func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *dest
 	return blocked
 }
 
+// dayPlaces is how many places a sender domain's day bucket holds, the ones that only wait for their send included: the number the comparison looks at
+// to judge whether a day is too large for it to copy.
+func (t *DestinationThrottle) dayPlaces(domainScope, name string) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]; ok {
+		return len(bucket.slots)
+	}
+	return 0
+}
+
 // DomainSentToday counts the sends a sender domain's day holds as made: the places in its
 // bucket that reached the provider within the cap window. It is the number the queue
 // worker asks the one eligibility question of (domain.CheckSenderEligibility) — how many
