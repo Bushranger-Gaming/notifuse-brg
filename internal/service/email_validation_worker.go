@@ -1745,6 +1745,11 @@ func (w *EmailValidationWorker) owedProofHolds(ctx context.Context, workspaceID 
 	if err != nil {
 		return false, err
 	}
+	// B3: the proof is a safe answer of the control inbox that is YOUNGER than the moment the proof was marked owed, and none is owed since: "good and
+	// none owed" is not enough, for an answer from before the failure proves nothing about it.
+	if row.OwedAt != nil && (gate.CanaryAt == nil || !gate.CanaryAt.After(*row.OwedAt)) {
+		return false, nil
+	}
 	return !gate.CanaryWanted && gate.CanaryOK != nil && *gate.CanaryOK, nil
 }
 

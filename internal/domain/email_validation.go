@@ -1279,6 +1279,9 @@ type EmailValidationClaimedRow struct {
 	// refusal became the note ms_invalid_once the row carries (0: none, or a note from before: server 1).
 	Server      int
 	FirstServer int
+	// OwedAt is when the proof of this row's timeout was marked as owed (nil: it is not): the control inbox's safe answer that is its proof must be
+	// younger than that (B3).
+	OwedAt *time.Time
 }
 
 // Outcomes of the insert of an approved row, other than "written".
