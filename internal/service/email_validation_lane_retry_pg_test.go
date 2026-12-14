@@ -55,8 +55,14 @@ func retryTimes(b *evBed, jobID string, emails []string) []time.Time {
 
 // untilAllRetry runs the worker until every one of the people is waiting for the second check.
 func (b *evBed) untilAllRetry(jobID string, emails []string) {
+	b.untilAllRetryBy(jobID, emails, 31*time.Second)
+}
+
+// untilAllRetryBy is untilAllRetry with the time between the passes the test says: silentStep when the checks have no answer at all (R14: two stalls
+// within ten minutes rest the server).
+func (b *evBed) untilAllRetryBy(jobID string, emails []string, step time.Duration) {
 	b.t.Helper()
-	b.run(80, 31*time.Second, func() bool {
+	b.run(80, step, func() bool {
 		for _, email := range emails {
 			if b.rowState(jobID, email).State != domain.EmailValidationRowRetry {
 				return false

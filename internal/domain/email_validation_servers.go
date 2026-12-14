@@ -47,6 +47,23 @@ const (
 	EmailValidationServerNameMax = 80
 )
 
+// R14 (the owner, 14 Dec 2026): a checker whose port 25 stalls rests and is tried again by itself. The same meaning as the router in front of the
+// checkers (brg-crm email-validator/router/router.py), so that the two never disagree. A stall is a port-25 check of the server (people, controls
+// and proofs, every provider together, not the browser lane) that took more than EmailValidationStallAfter or got no answer at all; a 429 of its
+// gate and a server that can not be reached (no connection, 502, 503, 504, 530, 403) are no stalls, they have their own wait of 60 seconds.
+const (
+	// EmailValidationStallAfter is how long a port-25 check may take before it is a stall.
+	EmailValidationStallAfter = 12 * time.Second
+	// EmailValidationStallsToRest is how many stalls within EmailValidationStallWithin, not necessarily in a row, make the server rest.
+	EmailValidationStallsToRest = 2
+	// EmailValidationStallWithin is the time the stalls must be within.
+	EmailValidationStallWithin = 10 * time.Minute
+	// EmailValidationStallRest is how long a server rests, and the wait between its tries that were not good.
+	EmailValidationStallRest = 5 * time.Minute
+	// EmailValidationRestBadTriesLogged is the number of bad tries in a row after which one line is logged, once.
+	EmailValidationRestBadTriesLogged = 3
+)
+
 const (
 	// EmailValidationStrandedAfter is how long a server's address may be on the block list, or it may have only failures, before the people who
 	// wait on an answer of it are given back to a server that can ask (R10).
@@ -62,6 +79,13 @@ const (
 // (IPListedAt: the first look that found the address listed; FailingSince: the first failure after the last success), never from the moment
 // of the latest look or failure, which a pass every few seconds keeps seconds old.
 func (f EmailValidationServerFact) StrandedWhy(now time.Time) string {
+	// R14: a server whose port 25 stalls rests, and stays one that can not ask until the try after the rest is good.
+	if f.RestingUntil != nil {
+		if now.Before(*f.RestingUntil) {
+			return "port 25 stalls: rests until " + f.RestingUntil.UTC().Format("15:04 UTC")
+		}
+		return "port 25 stalls: asked once more before it goes on"
+	}
 	if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > EmailValidationStrandedAfter {
 		return EmailValidationStrandedListedWhy
 	}

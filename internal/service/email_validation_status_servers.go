@@ -65,7 +65,7 @@ func (s *EmailValidationService) serverStatuses(ctx context.Context, vc *validat
 		entry := domain.EmailValidationServerStatus{
 			ID: e.ID, Name: e.Name, On: e.On() && inSettings[e.ID],
 			LastSuccessAt: f.LastSuccessAt, LastError: f.LastError, LastErrorAt: f.LastErrorAt,
-			ListedAt: f.IPListedAt, WaitingForSecondCheck: waiting[e.ID],
+			ListedAt: f.IPListedAt, WaitingForSecondCheck: waiting[e.ID], RestingUntil: f.RestingUntil, BadTries: f.RestBadTries,
 		}
 		if bound != nil {
 			entry.ChecksPerMinute = bound.MailLanePerMinuteOf()
@@ -149,7 +149,8 @@ func (s *EmailValidationService) serverStatuses(ctx context.Context, vc *validat
 // serverCanAsk says whether a server could ask now, and why not in words (no address, no token): it
 // is in the settings, the validator and its own switch are on, no fault blocks it, its address has
 // not been on the block list for more than an hour, and it has not had only failures for an hour
-// (R10; the worker reads the same rule, EmailValidationServerFact.StrandedWhy, from the same columns).
+// (R10; the worker reads the same rule, EmailValidationServerFact.StrandedWhy, from the same columns), and its port 25 does not stall (R14: it rests, and
+// is asked one question after the rest before it goes on).
 func serverCanAsk(settings *domain.EmailValidationSettings, e domain.EmailValidationServer, f domain.EmailValidationServerFact, inSettings bool, now time.Time) (bool, string) {
 	if !inSettings {
 		return false, "taken out of the settings; the people who waited on it were given back"

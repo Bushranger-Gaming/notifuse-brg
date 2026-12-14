@@ -615,6 +615,9 @@ func specialAnswerDomain(email string) bool {
 // of a control question (the caller knows what it asks: a known-good mailbox or a made-up address); a person is never asked here.
 func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string, vc *validationContext, email, kind string) (reacher.Result, mailAsk, error) {
 	settings := vc.settings
+	if w.restBegun.Load() {
+		return reacher.Result{}, mailNotAsked, nil // R14: this server rests: nothing is asked of it, controls and proofs included
+	}
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
@@ -632,8 +635,14 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 	}()
 	client := w.service.reacherClient(settings)
 	client.Timeout = w.probeTimeout
+	started := w.now()
 	res, err := client.CheckAs(ctx, email, reacher.SMTPMethods(), kind)
 	var statusErr *reacher.StatusError
+	if stalledCheck(w.now().Sub(started), err) && (w.noteStall(ctx, workspaceID) || (err == nil && slowRefusal(domain.EmailValidationLaneMicrosoftMail, res))) {
+		// R14: a check that was itself a stall of this server leaves nothing behind when the server rests because of it, and what it answered "invalid"
+		// slowly is no refusal: nobody was asked, as far as the lane's counts go.
+		return reacher.Result{}, mailNotAsked, nil
+	}
 	if errors.As(err, &statusErr) && statusErr.RateLimited() {
 		wait := emailValidationRateLimitWait
 		if statusErr.RetryAfter > 0 {

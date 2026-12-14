@@ -2385,7 +2385,7 @@ func readGate(ctx context.Context, q interface {
 }, forUpdate bool, sid string) (domain.EmailValidationGate, error) {
 	var g domain.EmailValidationGate
 	var day, lastErr, testStatus, testErr, blocked, controlState sql.NullString
-	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked, catchAllAt sql.NullTime
+	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked, catchAllAt, restingUntil sql.NullTime
 	var testOK, canaryOK sql.NullBool
 	var controlSinceChecks, hotmailChecks sql.NullInt64
 	var hotmailAt, hotmailUnreliableAt, controlUnreliableAt sql.NullTime
@@ -2418,7 +2418,7 @@ func readGate(ctx context.Context, q interface {
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
 		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before, mail_refusal_people,
-		mail_proof_catchall, mail_proof_catchall_at
+		mail_proof_catchall, mail_proof_catchall_at, resting_until, rest_bad_tries
 		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
@@ -2432,7 +2432,7 @@ func readGate(ctx context.Context, q interface {
 		&g.HotmailControl.Rested, &hotmailUnreliableAt, &hotmailUnreliableChecks,
 		&g.MailControl.Rested, &g.MailControl.Failed, &controlUnreliableAt, &controlUnreliableChecks,
 		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore, &refusalPeople,
-		&g.MailProofCatchAll, &catchAllAt)
+		&g.MailProofCatchAll, &catchAllAt, &restingUntil, &g.RestBadTries)
 	if err := q.QueryRowContext(ctx, query).Scan(dests...); err != nil {
 		return g, err
 	}
@@ -2483,6 +2483,7 @@ func readGate(ctx context.Context, q interface {
 		t := catchAllAt.Time
 		g.MailProofCatchAllAt = &t
 	}
+	g.RestingUntil = nullTimePtr(restingUntil)
 	g.Brakes = parseBrakes(brakesJSON)
 	g.Day = day.String
 	if started.Valid {

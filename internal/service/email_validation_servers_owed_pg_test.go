@@ -33,9 +33,12 @@ func TestServers_ATimeoutThatAlwaysComesEndsAfterTwoTries(t *testing.T) {
 	assert.Equal(t, domain.EmailValidationReasonNoAnswer, f.Reason, "no answer after two tries: never invalid")
 	asks := b.probes[1].askedFor(person) + b.probes[2].askedFor(person)
 	controls := len(b.controlAskTimes(1)) + len(b.controlAskTimes(2))
-	assert.LessOrEqual(t, asks, 4, "two tries, each of at most two questions (one that owed the proof, one that was proven)")
+	// Each timeout is a stall of its server's port 25 (R14): the second within ten minutes rests the server, and the person whose check made it rest keeps
+	// his tries (his check is dropped), so he is asked once or twice more than before: two tries, each of at most two questions (one that owed the proof,
+	// one that was proven), and one dropped check for every rest.
+	assert.LessOrEqual(t, asks, 8, "a bounded number of questions: two tries, and the checks that began a rest")
 	assert.GreaterOrEqual(t, asks, 2)
-	assert.LessOrEqual(t, controls, 8, "a bounded number of control questions")
+	assert.LessOrEqual(t, controls, 12, "a bounded number of control questions")
 	assert.Zero(t, b.count(`SELECT COUNT(*) FROM email_suppressions`), "nobody is blocked on it")
 	if t.Failed() {
 		for _, id := range []int{1, 2} {

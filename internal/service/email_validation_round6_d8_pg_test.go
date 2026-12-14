@@ -186,6 +186,19 @@ func (c *d8Checker) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// peopleTotal is the requests that were about a person: the control inbox (what a server that rested is asked once after its rest, R14) is not one.
+func (c *d8Checker) peopleTotal() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, r := range c.log {
+		if r.email != c.control {
+			n++
+		}
+	}
+	return n
+}
+
 func (c *d8Checker) total() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -418,12 +431,12 @@ func runD8(t *testing.T, seed int64) {
 		case !paused && total >= 650:
 			paused = true
 			require.NoError(t, b.svc.PauseJob(b.ctx, evWS, jobID))
-			before := si.total()
+			before := si.peopleTotal()
 			for i := 0; i < 20; i++ {
 				worker.ProcessWorkspace(b.ctx, b.ws)
 				b.clock.Advance(step)
 			}
-			assert.Equal(t, before, si.total(), "a paused job asks nothing")
+			assert.Equal(t, before, si.peopleTotal(), "a paused job asks nothing about a person")
 			require.NoError(t, b.svc.ResumeJob(b.ctx, evWS, jobID))
 			resumed = true
 		}

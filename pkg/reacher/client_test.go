@@ -3,6 +3,7 @@ package reacher
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -437,6 +438,18 @@ func TestClient_GatewayTimeoutsAreTimeouts(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
 		_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
 		assert.ErrorIs(t, err, ErrTimedOut, status)
+		server.Close()
+	}
+}
+
+// R14: only a 504 can be told apart from the rest of the timeouts. A proxy that answers 504 could not reach the checker (a server that can not be reached,
+// which is no stall of port 25), while a 524 and the call's own deadline are a check that got no answer at all. Both are timeouts, as before.
+func TestClient_AGatewayTimeoutIsTheOneThatIsNotAStall(t *testing.T) {
+	for status, gateway := range map[int]bool{524: false, http.StatusGatewayTimeout: true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
+		assert.ErrorIs(t, err, ErrTimedOut, status)
+		assert.Equal(t, gateway, errors.Is(err, ErrGatewayTimedOut), status)
 		server.Close()
 	}
 }

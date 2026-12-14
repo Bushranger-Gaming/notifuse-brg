@@ -8556,11 +8556,11 @@
                           },
                           "can_ask": {
                             "type": "boolean",
-                            "description": "Whether the server could ask now: in the settings, switched on, not blocked by a fault, its address not on the block list for more than an hour, and not only failures for an hour"
+                            "description": "Whether the server could ask now: in the settings, switched on, not blocked by a fault, its address not on the block list for more than an hour, and not only failures for an hour, and its port 25 does not stall (it rests 5 minutes after two stalls within 10 minutes)"
                           },
                           "why_not": {
                             "type": "string",
-                            "description": "Why it can not ask, in words (no address, no token)"
+                            "description": "Why it can not ask, in words (no address, no token); for a rest: \"port 25 stalls: rests until 09:03 UTC\", and after the rest until the question it is asked then is good \"port 25 stalls: asked once more before it goes on\""
                           },
                           "checks_today": {
                             "type": "integer",
@@ -8604,6 +8604,15 @@
                           "probe_ip": {
                             "type": "string",
                             "description": "The address the block lists are asked about for this server"
+                          },
+                          "resting_until": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "R14: when the rest of this server ends, because two port-25 checks of it stalled (took more than 12 seconds or got no answer) within 10 minutes; nothing is asked of it meanwhile, controls included. It stays (in the past) until the one question asked after the rest, the control inbox, is answered safe within 12 seconds. Absent while it does not rest"
+                          },
+                          "bad_tries": {
+                            "type": "integer",
+                            "description": "R14: how many tries after a rest were not good in a row (each rests it 5 minutes more); absent at zero"
                           },
                           "providers": {
                             "type": "object",
@@ -8694,7 +8703,7 @@
     "/api/emailValidation.jobs": {
       "get": {
         "summary": "The upload and check history",
-        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `provider_paused`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`, and while a paused group still has people it has no `finish_at` either (`paused_by_group` lists them).\n",
+        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `provider_paused`, `waiting_for_retry`, `port_25_stalls`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`, and while a paused group still has people it has no `finish_at` either (`paused_by_group` lists them).\n",
         "operationId": "listEmailValidationJobs",
         "tags": [
           "Email validation"
@@ -8821,14 +8830,15 @@
                           "type": "string",
                           "enum": [
                             "probe_ip_listed",
-                            "control_inbox_failed"
+                            "control_inbox_failed",
+                            "port_25_stalls"
                           ],
-                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, or the last control check failed less than five minutes ago"
+                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, the last control check failed less than five minutes ago, or every server that is on rests because its port 25 stalled"
                         },
                         "hold_until": {
                           "type": "string",
                           "format": "date-time",
-                          "description": "When the control inbox is tried again (control_inbox_failed)"
+                          "description": "When the control inbox is tried again (control_inbox_failed), or when the first server at rest is tried again (port_25_stalls; absent while that try is due)"
                         },
                         "microsoft_lane": {
                           "$ref": "#/components/schemas/EmailValidationLaneStop"
@@ -18032,9 +18042,10 @@
               "control_inbox_failed",
               "microsoft_stopped",
               "provider_paused",
-              "waiting_for_retry"
+              "waiting_for_retry",
+              "port_25_stalls"
             ],
-            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
+            "description": "Why a running job is not moving; absent when it is. port_25_stalls: every checker server that is on rests, or is asked one question again, because its port 25 stalled (R14), and nothing is asked until the first of them is tried again; a job says it only when no server can go on. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
           },
           "list_ids": {
             "type": "array",

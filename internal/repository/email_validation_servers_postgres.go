@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -32,7 +33,7 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, COALESCE(blocked_reason, '') <> '', ip_listed_at, failing_since, last_success_at, last_error_at, last_started_at, mail_stopped, web_stopped,
-			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, '')
+			COALESCE(to_char(day, 'YYYY-MM-DD'), ''), probes_today, COALESCE(last_error, ''), resting_until, rest_bad_tries
 		FROM email_validation_state ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the servers' state: %w", err)
@@ -41,12 +42,12 @@ func (r *emailValidationRepository) ServerFacts(ctx context.Context, workspaceID
 	var out []domain.EmailValidationServerFact
 	for rows.Next() {
 		var f domain.EmailValidationServerFact
-		var listed, failingSince, success, failed, started sql.NullTime
+		var listed, failingSince, success, failed, started, resting sql.NullTime
 		if err := rows.Scan(&f.Server, &f.Blocked, &listed, &failingSince, &success, &failed, &started, &f.MailStopped, &f.WebStopped,
-			&f.Day, &f.ProbesToday, &f.LastError); err != nil {
+			&f.Day, &f.ProbesToday, &f.LastError, &resting, &f.RestBadTries); err != nil {
 			return nil, err
 		}
-		f.IPListedAt, f.FailingSince = nullTimePtr(listed), nullTimePtr(failingSince)
+		f.IPListedAt, f.FailingSince, f.RestingUntil = nullTimePtr(listed), nullTimePtr(failingSince), nullTimePtr(resting)
 		f.LastSuccessAt, f.LastErrorAt, f.LastStartedAt = nullTimePtr(success), nullTimePtr(failed), nullTimePtr(started)
 		out = append(out, f)
 	}
@@ -224,6 +225,82 @@ func (r *emailValidationRepository) HoldServer(ctx context.Context, workspaceID 
 	return err
 }
 
+// NoteStall records a stall of the bound server's port 25 (R14). The stalls of the row are those within EmailValidationStallWithin of the newest;
+// when this one is the EmailValidationStallsToRest-th the server rests EmailValidationStallRest from it: the stalls are forgotten, the bad tries
+// start at zero. A stall that comes while the row rests (a check that was in flight when the rest began) changes nothing. One transaction on the row,
+// so two checks of a server that stall at once count once each.
+func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID string, at time.Time) (bool, time.Time, error) {
+	sid := r.sid()
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return false, time.Time{}, err
+	}
+	var stalls string
+	var resting sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(to_json(stalls_at)::text, '[]'), resting_until FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&stalls, &resting); err != nil {
+		return false, time.Time{}, err
+	}
+	if resting.Valid {
+		return false, resting.Time, tx.Commit()
+	}
+	var before []time.Time
+	if err := json.Unmarshal([]byte(stalls), &before); err != nil {
+		return false, time.Time{}, fmt.Errorf("failed to read the stalls of the server: %w", err)
+	}
+	kept := []time.Time{}
+	for _, t := range before {
+		if t.After(at.Add(-domain.EmailValidationStallWithin)) && !t.After(at) {
+			kept = append(kept, t)
+		}
+	}
+	kept = append(kept, at)
+	if len(kept) >= domain.EmailValidationStallsToRest {
+		until := at.Add(domain.EmailValidationStallRest)
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = $1, rest_bad_tries = 0 WHERE id = `+sid, until.UTC()); err != nil {
+			return false, time.Time{}, err
+		}
+		return true, until, tx.Commit()
+	}
+	text := make([]string, len(kept))
+	for i, t := range kept {
+		text[i] = t.UTC().Format(time.RFC3339Nano)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = $1::timestamptz[] WHERE id = `+sid, pq.Array(text)); err != nil {
+		return false, time.Time{}, err
+	}
+	return false, time.Time{}, tx.Commit()
+}
+
+// RestTried is the end of the one question asked after a rest (R14): a good one ends the rest and the counts of it, a bad one rests the server again
+// EmailValidationStallRest from the time and counts one more bad try in a row. A row that does not rest (a late answer) is left as it is.
+func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID string, good bool, at time.Time) (int, error) {
+	sid := r.sid()
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	if good {
+		_, err := db.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0 WHERE id = `+sid+` AND resting_until IS NOT NULL`)
+		return 0, err
+	}
+	var bad int
+	err = db.QueryRowContext(ctx, `
+		UPDATE email_validation_state SET resting_until = $1, rest_bad_tries = rest_bad_tries + 1 WHERE id = `+sid+` AND resting_until IS NOT NULL
+		RETURNING rest_bad_tries`, at.Add(domain.EmailValidationStallRest).UTC()).Scan(&bad)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return bad, err
+}
+
 // ForgetAddress is "another address is another sender" (13 Dec 2026): when the address the bound server asks through is not the one its row last asked
 // through (asked_host), what the row learned is from the old address, and is forgotten, once, before the server's next question. The same as a pause
 // does (InvalidateMailControl: the made-up controls and the refusals in a row start over, the answers that wait for a good one are ordinary again, the
@@ -270,6 +347,7 @@ func (r *emailValidationRepository) ForgetAddress(ctx context.Context, workspace
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET asked_host = $1,
 			canary_at = NULL, canary_ok = NULL, canary_wanted = FALSE, no_answer_streak = 0, ip_listed_at = NULL, failing_since = NULL, blocked_reason = NULL, blocked_at = NULL,
+			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0,
 			mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE,
 			mail_control_at = NULL, mail_control_state = '', mail_control_since = NULL, mail_control_wanted = FALSE,
 			mail_hotmail_control_at = NULL, mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE,
