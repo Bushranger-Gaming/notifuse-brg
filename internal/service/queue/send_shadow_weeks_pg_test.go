@@ -90,20 +90,13 @@ func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(
 	}
 	started := time.Now()
 	off, on := newWeeksWith(t, false, true), newWeeksWith(t, os.Getenv("SEND_DECISION_BASELINE") == "", true)
-	// A third world with the comparison off keeps a sender domain's day for the 24 hours the limiter kept before it kept a minute more.
-	old := newWeeksWith(t, false, true)
-	old.worker.SetDayKeepForTests(24 * time.Hour)
 	require.False(t, off.workspace.Settings.EffectiveSendingRules().DecisionShadowOn())
 	require.True(t, on.workspace.Settings.EffectiveSendingRules().DecisionShadowOn() || os.Getenv("SEND_DECISION_BASELINE") != "")
 
 	var diverged string
 	for step := 0; step < days*288 && diverged == ""; step++ {
 		var wg sync.WaitGroup
-		wg.Add(3)
-		go func() {
-			defer wg.Done()
-			old.step(step, days, func() { old.worker.RunRound(old.workspace) })
-		}()
+		wg.Add(2)
 		go func() {
 			defer wg.Done()
 			off.step(step, days, func() { off.worker.RunRound(off.workspace) })
@@ -131,16 +124,6 @@ func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(
 	on.worker.ShadowFlushNow("ws-1")
 	assert.Equal(t, len(off.sent), len(on.sent))
 	assert.Equal(t, off.sent, on.sent, "the same emails in the same minutes")
-	assert.Equal(t, old.sent, on.sent, "and the same with the limiter that keeps the day for the old 24 hours")
-	perDomainAndDay := func(w *weeks) map[string]int {
-		counts := map[string]int{}
-		for to, at := range w.sent {
-			counts[fmt.Sprintf("%s day %02d", w.sentFrom[to], int(at.Sub(weeksStart)/(24*time.Hour)))]++
-		}
-		return counts
-	}
-	assert.Equal(t, perDomainAndDay(old), perDomainAndDay(on), "the same emails from each sender domain on each day, not only in all")
-	assert.Equal(t, perDomainAndDay(off), perDomainAndDay(on))
 	assert.NotEmpty(t, on.sent)
 
 	totals := map[string]int64{}

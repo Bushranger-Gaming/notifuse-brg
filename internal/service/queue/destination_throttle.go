@@ -71,24 +71,15 @@ func longestThrottleWindow() time.Duration {
 	return time.Duration(longest) * time.Second
 }
 
-// domainDayWindow is the window a sender domain's day is counted over, exactly: every place that counts what the day holds (the limit's
-// own answer, the count the eligibility asks, the comparison's counts) counts the sends inside it, and no send outside it.
-const domainDayWindow = domain.SenderDomainCapWindow
+// retainedDomainHistory is how long the sends of a sender domain's bucket are kept: the day
+// its cap is counted over, which no setting changes. Only these buckets keep a day, so a busy
+// integration's buckets do not hold twenty-four times the sends they need.
+const retainedDomainHistory = domain.SenderDomainCapWindow
 
-// retainedDomainHistory is how long the sends of a sender domain's day bucket are kept: the day its cap is counted over, which no setting
-// changes, and one minute more. The minute is kept for the reading of the comparison, which looks at the sends that left the day in the half
-// minute before a question; nothing that counts looks at it (domainDayWindow is the edge of the count, and a send older than that is
-// before every place that decides: see earliestLocked). Only these buckets keep a day, so a busy integration's buckets do not hold
-// twenty-four times the sends they need.
-const retainedDomainHistory = domainDayWindow + time.Minute
-
-// retention is how long the sends of the bucket are kept in this throttle: the day buckets of a sender domain (its own and each pair's)
-// keep a day and a minute (dayKeep, a test's, when it is set), the others the longest window an integration can have.
-func (t *DestinationThrottle) retention(id destBucketID) time.Duration {
+// retentionOf is how long the sends of the bucket are kept.
+func retentionOf(id destBucketID) time.Duration {
 	if strings.HasPrefix(id.key, senderDomainBucketPrefix) || strings.HasPrefix(id.key, senderDomainClassPrefix) {
-		if t.dayKeep > 0 {
-			return t.dayKeep
-		}
+		// Both day buckets keep a day: the domain's own and each pair's.
 		return retainedDomainHistory
 	}
 	return retainedHistory
@@ -575,8 +566,6 @@ type DestinationThrottle struct {
 	sleep func(ctx context.Context, d time.Duration) bool
 	// copyHeld, when a test sets it, is told how long a copy of the buckets (viewOf) held the mutex.
 	copyHeld func(time.Duration)
-	// dayKeep, when a test sets it, is how long a sender domain's day bucket keeps a send: the old retention, to compare with the new.
-	dayKeep time.Duration
 }
 
 // sleepFor waits for d, or for ctx to end, and reports whether the wait was served.
@@ -615,7 +604,7 @@ func (t *DestinationThrottle) earliestLocked(id destBucketID, spec bucketSpec, n
 
 	// A send older than every window the bucket can have cannot be inside one that ends now or
 	// later.
-	cutoff := now.Add(-t.retention(id))
+	cutoff := now.Add(-retentionOf(id))
 	drop := 0
 	for drop < len(bucket.slots) && !bucket.slots[drop].at.After(cutoff) {
 		drop++
@@ -1111,7 +1100,7 @@ func (t *DestinationThrottle) DomainSentToday(domainScope, name string) int {
 	if !ok {
 		return 0
 	}
-	cutoff := t.now().Add(-domainDayWindow)
+	cutoff := t.now().Add(-retainedDomainHistory)
 	sent := 0
 	for _, slot := range bucket.slots {
 		if slot.sent && slot.at.After(cutoff) {
@@ -1197,7 +1186,7 @@ func (t *DestinationThrottle) Sweep() {
 	now := t.now()
 	for id, bucket := range t.buckets {
 		n := len(bucket.slots)
-		if n == 0 || !bucket.slots[n-1].at.Add(t.retention(id)).After(now) {
+		if n == 0 || !bucket.slots[n-1].at.Add(retentionOf(id)).After(now) {
 			delete(t.buckets, id)
 			delete(t.seeded, id)
 		}

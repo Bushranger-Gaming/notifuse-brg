@@ -116,7 +116,6 @@ func (t *DestinationThrottle) viewWhere(workspaceID string, integrationIDs []str
 		now:     t.now,
 		jitter:  t.jitter,
 		sleep:   t.sleep,
-		dayKeep: t.dayKeep,
 	}
 	for id, bucket := range t.buckets {
 		if _, ours := scopes[id.integrationID]; !ours || (only != nil && id.integrationID == workspaceID && !only.bucketIn(id)) {
