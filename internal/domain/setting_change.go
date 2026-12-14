@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -259,6 +260,33 @@ type SettingChangeFailureLook struct {
 	Failures   []SettingChangeFailure
 	Unreadable []SettingChangeUnreadable
 }
+
+// ErrRecordOfChangesCannotWrite says that the record of changes cannot be written now, asked before something is done that cannot be undone.
+// Nothing was changed when it is returned.
+var ErrRecordOfChangesCannotWrite = errors.New("the record of changes cannot be written")
+
+// RecordOfChangesChecker is what a repository offers that can say whether the record can be written (WorkspaceRepository's does). It is asked
+// through this small interface, not through WorkspaceRepository, which a great many tests stand in for.
+type RecordOfChangesChecker interface {
+	CheckRecordOfChanges(ctx context.Context) error
+}
+
+// WorkspaceDeletionIncompleteError says that a workspace was not deleted after the first part of its deletion was done: its integrations, with the
+// resources they own at their providers, and its tasks, are gone, and the workspace is not. Deleting it again finishes the work.
+type WorkspaceDeletionIncompleteError struct {
+	WorkspaceID string
+	// Integrations is how many integrations were removed before the deletion failed.
+	Integrations int
+	Err          error
+}
+
+func (e *WorkspaceDeletionIncompleteError) Error() string {
+	return fmt.Sprintf("workspace %s was not deleted: %v; its integrations (%d removed), with the resources they own at their providers, and its tasks were already removed, so delete the workspace again to finish",
+		e.WorkspaceID, e.Err, e.Integrations)
+}
+
+// Unwrap lets errors.Is and errors.As see the failure of the deletion itself.
+func (e *WorkspaceDeletionIncompleteError) Unwrap() error { return e.Err }
 
 // SettingChangeRepository reads the record. Nothing writes to it but the database's own trigger.
 type SettingChangeRepository interface {

@@ -41,7 +41,7 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 // none. It says so in a sentence the person can act on, and reports whether err was that.
 func writeRecordRefusal(w http.ResponseWriter, err error) bool {
 	var pqErr *pq.Error
-	if errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState {
+	if errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState || errors.Is(err, domain.ErrRecordOfChangesCannotWrite) {
 		WriteJSONError(w, "The change was not saved: it could not be recorded in the record of changes. Nothing was changed.", http.StatusInternalServerError)
 		return true
 	}

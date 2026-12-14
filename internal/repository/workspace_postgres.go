@@ -1014,6 +1014,21 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 	return nil
 }
 
+// CheckRecordOfChanges says whether the record of changes can be written now (a row is written and undone by the database's own function, which
+// waits for a lock as long as the trigger does). It returns domain.ErrRecordOfChangesCannotWrite when it cannot, and nothing was changed.
+func (r *workspaceRepository) CheckRecordOfChanges(ctx context.Context) error {
+	var ok bool
+	if err := r.systemDB.QueryRowContext(ctx, `SELECT setting_changes_can_write()`).Scan(&ok); err != nil {
+		return fmt.Errorf("%w: %v", domain.ErrRecordOfChangesCannotWrite, err)
+	}
+	if !ok {
+		return domain.ErrRecordOfChangesCannotWrite
+	}
+	return nil
+}
+
+var _ domain.RecordOfChangesChecker = (*workspaceRepository)(nil)
+
 // WorkspaceDeleteLockTimeout is how long a deletion waits for a lock on the rows it deletes. A variable so that a test can shorten it.
 var WorkspaceDeleteLockTimeout = 20 * time.Second
 
@@ -1022,7 +1037,7 @@ var WorkspaceDeleteLockTimeout = 20 * time.Second
 func deleteRowsError(what string, err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && pqErr.Code == "55P03" {
-		return fmt.Errorf("%s: its rows are locked by another transaction (a migration, probably) and were not released in %s; nothing was changed, try again later: %w", what, WorkspaceDeleteLockTimeout, err)
+		return fmt.Errorf("%s: its rows are locked by another transaction (a migration, probably) and were not released in %s; the workspace's rows were not deleted, try again later: %w", what, WorkspaceDeleteLockTimeout, err)
 	}
 	return fmt.Errorf("%s: %w", what, err)
 }

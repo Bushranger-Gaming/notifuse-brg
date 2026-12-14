@@ -663,13 +663,28 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, id string) error
 		return err
 	}
 
+	// The record of changes is asked first, whether it can be written: the deletion that follows is refused when it cannot, and what is torn
+	// down below (the integrations with the resources they own at their providers, their keys, the tasks) cannot be put back. A refusal here
+	// removes nothing, so "Nothing was changed" is true of it. The provider teardown stays where it was, before the deletion, because it reads
+	// the integrations' credentials from the workspace's row, which the deletion removes; a deletion that fails after this point says what it
+	// had already removed (WorkspaceDeletionIncompleteError).
+	if checker, ok := s.repo.(domain.RecordOfChangesChecker); ok {
+		if err := checker.CheckRecordOfChanges(ctx); err != nil {
+			s.logger.WithField("workspace_id", id).WithField("error", err.Error()).Error("The record of changes cannot be written: the workspace is not deleted, and nothing was removed")
+			return err
+		}
+	}
+
 	// Delete all integrations before deleting the workspace
+	removedIntegrations := 0
 	for _, integration := range workspace.Integrations {
 		err = s.DeleteIntegration(ctx, id, integration.ID)
 		if err != nil {
 			s.logger.WithField("workspace_id", id).WithField("integration_id", integration.ID).WithField("error", err.Error()).Warn("Failed to delete integration during workspace deletion")
 			// Continue with other integrations even if one fails
+			continue
 		}
+		removedIntegrations++
 	}
 
 	// Delete all tasks for this workspace (including the queue processing task)
@@ -684,7 +699,11 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, id string) error
 
 	if err := s.repo.Delete(ctx, id); err != nil {
 		s.logger.WithField("workspace_id", id).WithField("error", err.Error()).Error("Failed to delete workspace")
-		return err
+		var notFound *domain.ErrWorkspaceNotFound
+		if errors.As(err, &notFound) {
+			return err
+		}
+		return &domain.WorkspaceDeletionIncompleteError{WorkspaceID: id, Integrations: removedIntegrations, Err: err}
 	}
 
 	return nil

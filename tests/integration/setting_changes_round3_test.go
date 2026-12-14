@@ -94,59 +94,78 @@ func TestSettingChanges_ADeletionThatDroppedTheDatabaseCanBeRepeated(t *testing.
 	assert.NotEqual(t, http.StatusOK, status)
 }
 
-// R11. A deletion and the migration of the record at once: the migration holds the workspaces table while it makes its triggers, and then wants
-// the workspace's name lock, as the manager does; the deletion holds that name lock and wants the rows. PostgreSQL does not see this cycle (one
-// side waits for a lock of the table and the other for an advisory lock of a connection of its own). The deletion waits for the rows a short
-// while only and then fails, saying so, and its name lock goes with it: both finish.
+// R11. A deletion and the migration of the record at once. The migration holds the tables of the record and then the workspaces table while it
+// makes its triggers, and goes on to want the workspace's name lock, as the manager does; the deletion holds that name lock and wants the rows.
+// PostgreSQL does not see this cycle (one side waits for a lock of a table and the other for an advisory lock of a connection of its own).
+// The deletion now asks the record first, which is locked by the migration's tables: it waits 2 seconds, refuses, and its name lock goes. When
+// the record is free and only the rows are held (a later migration that writes the workspaces table), the deletion waits for them a short while
+// and then fails, saying so, and its name lock goes with it. Either way both finish.
 func TestSettingChanges_ADeletionAndTheMigrationAtOnceBothFinish(t *testing.T) {
-	rig := newRootRig(t)
-	id, databaseName := rig.workspace()
-	was := repository.WorkspaceDeleteLockTimeout
-	repository.WorkspaceDeleteLockTimeout = 2 * time.Second
-	defer func() { repository.WorkspaceDeleteLockTimeout = was }()
-
-	// the migration's own statements, in a transaction that stays open: it holds the workspaces table from the first trigger on
-	tx, err := rig.system.Begin()
-	require.NoError(t, err)
-	defer func() { _ = tx.Rollback() }()
-	for _, statement := range schema.SettingChangeSystemDefinitions() {
-		_, err := tx.Exec(statement)
-		require.NoError(t, err, statement)
+	cases := []struct {
+		name string
+		// statements are what the migration has done when it asks for the name lock
+		statements func() []string
+		// waitsFor is what the deletion is seen waiting for before the migration asks for the name lock
+		waitsFor string
+	}{
+		{"the migration of the record, tables and triggers", schema.SettingChangeSystemDefinitions, `SELECT setting_changes_can_write()`},
+		{"only the workspaces table is held", func() []string {
+			return schema.SettingChangeTriggerDefinitions(schema.SettingChangeSystemTables[0])
+		}, `DELETE FROM %`},
 	}
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			rig := newRootRig(t)
+			id, databaseName := rig.workspace()
+			was := repository.WorkspaceDeleteLockTimeout
+			repository.WorkspaceDeleteLockTimeout = 2 * time.Second
+			defer func() { repository.WorkspaceDeleteLockTimeout = was }()
 
-	deleted := make(chan int, 1)
-	go func() {
-		status, _ := rig.post("workspaces.delete", map[string]interface{}{"id": id})
-		deleted <- status
-	}()
-	// the deletion has the name lock and waits for the rows
-	require.Eventually(t, func() bool {
-		return rig.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'DELETE FROM %'`) > 0
-	}, 10*time.Second, 50*time.Millisecond, "the deletion waits for the rows the migration holds")
+			// the migration's own statements, in a transaction that stays open
+			tx, err := rig.system.Begin()
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			for _, statement := range c.statements() {
+				_, err := tx.Exec(statement)
+				require.NoError(t, err, statement)
+			}
 
-	// the migration goes on to the name lock of this workspace, which the deletion holds
-	locked := make(chan error, 1)
-	go func() {
-		locked <- database.WithWorkspaceDatabaseLock(context.Background(), &rig.suite.Config.Database, databaseName, func(ctx context.Context, admin *sql.DB) error { return nil })
-	}()
+			deleted := make(chan int, 1)
+			go func() {
+				status, _ := rig.post("workspaces.delete", map[string]interface{}{"id": id})
+				deleted <- status
+			}()
+			// the deletion has the name lock and waits
+			require.Eventually(t, func() bool {
+				return rig.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE $1`, c.waitsFor) > 0
+			}, 10*time.Second, 50*time.Millisecond, "the deletion waits for what the migration holds")
 
-	select {
-	case status := <-deleted:
-		assert.Equal(t, http.StatusInternalServerError, status, "the deletion fails clean")
-	case <-time.After(20 * time.Second):
-		_ = tx.Rollback()
-		t.Fatal("the deletion and the migration wait for each other")
+			// the migration goes on to the name lock of this workspace, which the deletion holds
+			locked := make(chan error, 1)
+			go func() {
+				locked <- database.WithWorkspaceDatabaseLock(context.Background(), &rig.suite.Config.Database, databaseName, func(ctx context.Context, admin *sql.DB) error { return nil })
+			}()
+
+			select {
+			case status := <-deleted:
+				assert.Equal(t, http.StatusInternalServerError, status, "the deletion fails clean")
+			case <-time.After(20 * time.Second):
+				_ = tx.Rollback()
+				t.Fatal("the deletion and the migration wait for each other")
+			}
+			select {
+			case err := <-locked:
+				require.NoError(t, err, "the migration gets the name lock once the deletion has let it go")
+			case <-time.After(20 * time.Second):
+				_ = tx.Rollback()
+				t.Fatal("the migration waits for the name lock of a deletion that has failed")
+			}
+			require.NoError(t, tx.Commit(), "the migration finishes")
+			assert.Equal(t, 1, rig.count(`SELECT count(*) FROM workspaces WHERE id = $1`, id), "the deletion changed nothing")
+			assert.Equal(t, 1, rig.count(`SELECT count(*) FROM pg_database WHERE datname = $1`, databaseName))
+		})
 	}
-	select {
-	case err := <-locked:
-		require.NoError(t, err, "the migration gets the name lock once the deletion has let it go")
-	case <-time.After(20 * time.Second):
-		_ = tx.Rollback()
-		t.Fatal("the migration waits for the name lock of a deletion that has failed")
-	}
-	require.NoError(t, tx.Commit(), "the migration finishes")
-	assert.Equal(t, 1, rig.count(`SELECT count(*) FROM workspaces WHERE id = $1`, id), "the deletion changed nothing")
-	assert.Equal(t, 1, rig.count(`SELECT count(*) FROM pg_database WHERE datname = $1`, databaseName))
 }
 
 // S, through the routes of the product. With the record broken (its table renamed away, in both databases), what a person does to stop sending
@@ -319,4 +338,55 @@ func jsonField(t *testing.T, raw string, path ...string) string {
 	text, ok := current.(string)
 	require.True(t, ok, "%v in %s", path, raw)
 	return text
+}
+
+// F5. A deletion asks the record whether it can write before it tears anything down. With the record broken it removes nothing: the integrations
+// are still on the workspace, the tasks are still there, the database is still there, and "Nothing was changed" is true.
+func TestSettingChanges_ABrokenRecordRemovesNothingOfAWorkspaceThatIsDeleted(t *testing.T) {
+	rig := newRootRig(t)
+	workspace, err := rig.suite.DataFactory.CreateWorkspace()
+	require.NoError(t, err)
+	integration, err := rig.suite.DataFactory.SetupWorkspaceWithSMTPProvider(workspace.ID)
+	require.NoError(t, err)
+	_, err = rig.suite.DataFactory.CreateTask(workspace.ID)
+	require.NoError(t, err)
+	workspaceDB, err := rig.suite.DBManager.GetWorkspaceDB(workspace.ID)
+	require.NoError(t, err)
+	var databaseName string
+	require.NoError(t, workspaceDB.QueryRow(`SELECT current_database()`).Scan(&databaseName))
+
+	integrationsOf := func() int {
+		return rig.count(`SELECT coalesce(jsonb_array_length(integrations), 0) FROM workspaces WHERE id = $1`, workspace.ID)
+	}
+	tasksOf := func() int { return rig.count(`SELECT count(*) FROM tasks WHERE workspace_id = $1`, workspace.ID) }
+	require.Equal(t, 1, integrationsOf())
+	require.Equal(t, 1, tasksOf())
+
+	_, err = rig.system.Exec(`ALTER TABLE setting_changes RENAME TO setting_changes_away`)
+	require.NoError(t, err)
+	mended := false
+	mend := func() {
+		if !mended {
+			mended = true
+			_, err := rig.system.Exec(`ALTER TABLE setting_changes_away RENAME TO setting_changes`)
+			require.NoError(t, err)
+		}
+	}
+	defer mend()
+
+	status, raw := rig.post("workspaces.delete", map[string]interface{}{"id": workspace.ID})
+	assert.Equal(t, http.StatusInternalServerError, status, raw)
+	assert.Contains(t, raw, "The change was not saved")
+	assert.Contains(t, raw, "Nothing was changed")
+	assert.Equal(t, 1, integrationsOf(), "the integration %s is still on the workspace", integration.ID)
+	assert.Equal(t, 1, tasksOf(), "its task is still there")
+	assert.Equal(t, 1, rig.count(`SELECT count(*) FROM pg_database WHERE datname = $1`, databaseName), "its database is still there")
+	assert.Equal(t, 1, rig.count(`SELECT count(*) FROM workspaces WHERE id = $1`, workspace.ID))
+
+	// mended, the same call deletes it all
+	mend()
+	status, raw = rig.post("workspaces.delete", map[string]interface{}{"id": workspace.ID})
+	require.Equal(t, http.StatusOK, status, raw)
+	assert.Equal(t, 0, tasksOf())
+	assert.Equal(t, 0, rig.count(`SELECT count(*) FROM workspaces WHERE id = $1`, workspace.ID))
 }
