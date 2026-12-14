@@ -381,7 +381,9 @@ func (w *EmailQueueWorker) newFactsBuilderIn(workspace *domain.Workspace, reads 
 
 	b.integrations = workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
 	b.scoped = b.integrations
-	var only *copyFilter
+	// Of a sender domain's class buckets only those of a domain that has a share by destination (a warming one) are asked, and the class of the
+	// first emails to people without a check: a copy holds no others, for the whole workspace as for a lane.
+	only := &copyFilter{classes: func(name string) bool { return reads.records[name].WarmupEnabled }}
 	if scope.integration != nil {
 		b.scoped = []*domain.Integration{scope.integration}
 		b.copied = map[string]struct{}{}
@@ -393,7 +395,7 @@ func (w *EmailQueueWorker) newFactsBuilderIn(workspace *domain.Workspace, reads 
 				b.copied[lane.senderDomain] = struct{}{}
 			}
 		}
-		only = &copyFilter{domains: b.copied, classes: func(name string) bool { return reads.records[name].WarmupEnabled }}
+		only.domains = b.copied
 	}
 	ids := make([]string, len(b.scoped))
 	for i, integration := range b.scoped {
