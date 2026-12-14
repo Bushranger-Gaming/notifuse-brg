@@ -563,10 +563,17 @@ BEGIN
 			v_stopped := true;
 		END IF;
 	ELSIF p_table = 'sender_domains' THEN
-		-- held, with its reason and who
-		IF (v_old ->> 'state') = 'active' AND (v_new ->> 'state') IN ('held_gate', 'held_blocklist', 'held_manual') THEN
+		-- held, with its reason and who: from active, and from one hold to another (a gate's hold made a person's, a listing's hold made a gate's);
+		-- a release, a hold to active, is no stop. A hold that a listing makes writes the verdict with it (its status, since, when it was checked
+		-- and what the vendor answered), and those go with the stop.
+		IF (v_old ->> 'state') IN ('active', 'held_gate', 'held_blocklist', 'held_manual') AND (v_new ->> 'state') IN ('held_gate', 'held_blocklist', 'held_manual')
+			AND (v_old ->> 'state') IS DISTINCT FROM (v_new ->> 'state') THEN
 			v_old := v_old - ARRAY['state', 'state_reason', 'state_by'];
 			v_new := v_new - ARRAY['state', 'state_reason', 'state_by'];
+			IF (p_new ->> 'state') = 'held_blocklist' THEN
+				v_old := v_old - ARRAY['blocklist_status', 'blocklist_since', 'blocklist_checked_at', 'vendor_info'];
+				v_new := v_new - ARRAY['blocklist_status', 'blocklist_since', 'blocklist_checked_at', 'vendor_info'];
+			END IF;
 			v_stopped := true;
 		END IF;
 		-- the growth hold, switched on
@@ -583,6 +590,47 @@ BEGIN
 		END IF;
 	END IF;
 	RETURN v_stopped AND v_old = v_new;
+END
+$$`,
+	// The row a table makes of itself when nothing is said: each column's own default (evaluated from the catalogue, so a column added later is
+	// in it without anybody doing anything), and null where a column has none.
+	`CREATE OR REPLACE FUNCTION setting_change_default_row(p_table text) RETURNS jsonb
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+	v_row jsonb := '{}'::jsonb;
+	v_column record;
+	v_value jsonb;
+BEGIN
+	FOR v_column IN
+		SELECT a.attname::text AS name, pg_get_expr(d.adbin, d.adrelid) AS expr
+		FROM pg_attribute a
+		LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+		WHERE a.attrelid = to_regclass(p_table) AND a.attnum > 0 AND NOT a.attisdropped
+	LOOP
+		IF v_column.expr IS NULL THEN
+			v_value := 'null'::jsonb;
+		ELSE
+			EXECUTE 'SELECT to_jsonb(' || v_column.expr || ')' INTO v_value;
+		END IF;
+		v_row := v_row || jsonb_build_object(v_column.name, v_value);
+	END LOOP;
+	RETURN v_row;
+END
+$$`,
+	// A row that is made, asked about when the record cannot be written (only a sender domain has one that matters: a domain with no row yet is made
+	// by an insert, and the hold, the growth hold or the lowering of its limit that the request is for follow it). It goes through when it is the
+	// row the product makes for a domain it sees first, the seed limit and the defaults of every column, or differs from it by stops only.
+	`CREATE OR REPLACE FUNCTION setting_change_fresh_row_only_stops(p_table text, p_new jsonb) RETURNS boolean
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+	v_may text[] := {{STOP_MAY_DIFFER:sender_domains}};
+	v_default jsonb;
+BEGIN
+	IF p_table IS DISTINCT FROM 'sender_domains' OR p_new IS NULL OR jsonb_typeof(p_new) IS DISTINCT FROM 'object' THEN
+		RETURN false;
+	END IF;
+	v_default := setting_change_default_row(p_table) || jsonb_build_object('domain', p_new -> 'domain', 'daily_cap', {{SEED_DAILY_CAP}});
+	RETURN (v_default - v_may) = (p_new - v_may) OR setting_change_only_stops(p_table, v_default, p_new);
 END
 $$`,
 	`CREATE OR REPLACE FUNCTION record_setting_change() RETURNS trigger
@@ -703,6 +751,12 @@ BEGIN
 		IF NOT v_goes_on AND TG_OP = 'UPDATE' THEN
 			BEGIN
 				v_goes_on := setting_change_only_stops(TG_TABLE_NAME, v_old, v_new);
+			EXCEPTION WHEN OTHERS THEN
+				v_goes_on := false;
+			END;
+		ELSIF NOT v_goes_on AND TG_OP = 'INSERT' THEN
+			BEGIN
+				v_goes_on := setting_change_fresh_row_only_stops(TG_TABLE_NAME, v_new);
 			EXCEPTION WHEN OTHERS THEN
 				v_goes_on := false;
 			END;

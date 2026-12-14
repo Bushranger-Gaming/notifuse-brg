@@ -103,9 +103,11 @@ type SettingChangeTable struct {
 //
 //	workspaces      the pause of all marketing switched on; an integration's sending switched off; an integration's limit per minute
 //	                lowered, or added where there was none; a destination slowdown added or made stronger, exactly (see the function)
-//	broadcasts      the status to paused or cancelled
+//	broadcasts      the status to paused (from scheduled, processing or processed, the ones the pause route takes) or to cancelled
 //	automations     the status to paused
-//	sender_domains  the state to a hold; the growth hold switched on; the daily limit lowered
+//	sender_domains  the state to a hold, from active or from another hold, with the block list verdict that comes with a listing's hold; the
+//	                growth hold switched on; the daily limit lowered. A domain with no row yet is made by an insert first: a row that is the
+//	                default row of the product, or only differs from it by stops, goes through (setting_change_fresh_row_only_stops)
 //
 // Not stops, and so refused while the record is broken: raising, resuming, releasing or switching on anything; the numbers of an
 // integration's throttle (lowering the window's total raises the share a destination inherits, and lowering a group's limit can change which
@@ -307,6 +309,7 @@ func SettingChangeFunctionDefinitions() []string {
 		"{{REASON_PATHS}}", SettingChangeReasonPaths,
 		"{{SLOWDOWN_MAX_DAYS}}", strconv.Itoa(SettingChangeSlowdownMaxDays),
 		"{{DEFAULT_RATE}}", strconv.Itoa(domain.DefaultEmailRatePerMinute),
+		"{{SEED_DAILY_CAP}}", strconv.Itoa(domain.SenderDomainSeedDailyCap),
 		"{{SEGMENT_PATTERN}}", SettingChangeSegmentPattern,
 		"BRG01", SettingChangeFailureState,
 	}
