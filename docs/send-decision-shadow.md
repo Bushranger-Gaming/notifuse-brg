@@ -165,20 +165,45 @@ when every reason of the answer is an `unknown` of a read that the round's own f
 
 ## When it does not run
 The comparison copies the buckets of the live throttle, and what a copy costs is in proportion to the places a sender domain's day holds. It does not run for a workspace while one of its sender
-domains has a daily limit over 2,000, or holds more than 2,000 places in its day bucket (a domain with no limit has no number to look at). It is looked at once a round, from the limits the round
-has read and the buckets in memory. Ops then sees:
+domains has a daily limit over 2,000, or holds more than 2,000 places in its day bucket within the last 24 hours (a domain with no limit has no number to look at; places that have gone out of the day and that no
+read has trimmed yet are not counted). It is looked at once a round, from the limits the round has read and the buckets in memory. When the round cannot read the limits there is nothing to judge by: the
+gate keeps the state it had, so a workspace that was stopped stays stopped (no resume without a successful read), one that was running goes on, and nothing is said in the log for a round that only failed a read.
+Ops then sees:
 - one log line, level warn, `event` `send_decision_not_run`, with the workspace, the reason (`daily_limit` or `places_in_day`) and the sender domain, when it stops, and none while it stays
   stopped; and `send_decision_not_run_back` (info) when it runs again;
 - one counted row for each round it did not run, name `not_run_too_many`, moment 0, new code the reason: it is no difference and no failure of the comparison;
 - no question asked, written or copied for that workspace in those rounds, so the hours of it have no questions in the table, and the emails that leave while it does not run are not counted
   as sent: the alert for a silent hour (`send_decision_silent`) and the route's `silent_hours` do not ring for them.
+A stop also forgets the groups the lanes of the rounds before it left, and halts the round they came from: a step or a pool's question that held that round before the stop takes no copy after it, and
+when the comparison runs again its minute's step waits for lanes of the new rounds (the groups it finds with none are `not_compared`).
+
+## The daily delete of the old hours
+Rows older than 14 days are deleted by the flush once an hour for a workspace whose rule is on, and by a daily delete for every workspace, rule on or off: once in 24 hours for each workspace, after a round of it has ended, in a
+goroutine of its own. It must never delay the live sending, so it uses only a pool of the workspace's database that is already open and has a connection idle, and opens none: when there is no such pool it does nothing and
+asks again after the next round. Two seconds at most cover all of it, and the stop of the worker waits for it that long and no longer. The worker forgets a workspace's mark of its last delete when no round has asked about the
+workspace for 48 hours.
+
+## Reading the names of the pool's differences
+- `pool_read_failed`: the flow's pool went on while a read of its own failed, and the function can only say what that read would have told.
+- `round_read_failed`: the pool read for itself and went on while the worker's round could not read what it reads. Given only when every reason of the answer is an `unknown` that says which reads it could not make,
+  and each of them is a read that the round's own facts show failed. One `unknown` that says nothing of what it could not read, or one that names a read that did not fail, makes the answer `unexplained`.
+- `integration_not_in_round`: the pool asked about an integration that the round's snapshot of the workspace does not have (it was added after the round read the workspace), and the whole answer is that one `unknown`.
+  No read failed. With any other reason beside it, or with a failed read beside it, the answer is `unexplained`.
+
+## The silent hour
+`send_decision_silent` is said for an hour in which emails left and no question was asked about one of them. An hour is looked at from the second write after its end, once nothing is in flight: the questions of the
+emails that left in its last moments are still being recorded when the first write after its end takes what is in memory, so the first write would find emails sent and no question. The alert is one write later than the hour's end
+for that reason; the totals it looks at are added only for what was written.
 
 ## A little late, at the edge of a round
-With the comparison OFF no copy of the buckets is made at all (a test counts the copies through rounds of several lanes, a pool pick and the daily delete: 0), and the live sending is the same to the
-email and the round as without the comparison. With it ON a lane takes its copy of the buckets after its fetch and before it reserves its first row, so it reaches its first reservation a little later:
-the copy of one lane took 0.2 to 0.4 ms on average and the longest time one copy held the live throttle's mutex was 0.04 to 2.5 ms in the worlds measured (3 and 10 sender domains with 2,000 and 10,000
-sends of the day each). The round's two seconds are counted from the end of the fetch and are absolute (the deadline of the places and of the rate limiter's tokens is fixed before the copy), and the due
-time of a place or a token is absolute too, so a row is not refused because of the copy; what moves is the order in which lanes reach a place that is shared. The one email that can be late is
-therefore this one: a row of a lane that copies, competing with a row of another lane of the same workspace for the LAST place of a limit the two share (a sender domain's day or its quarter of an hour),
-when the other lane gets there in the milliseconds that the copy took. The row that loses is left in the queue as it is and goes in the next round, one second later (the poll interval of the worker); no email is lost,
-doubled or held longer than that by the comparison.
+With the comparison OFF no copy of the buckets is made at all: a test drives a real pool pick through the automation executor and real rounds on a real PostgreSQL, with the rule off, and counts the copies: 0. The 14
+simulated days with the comparison off send exactly what the trunk's own code sends (the same digest of every address, minute and sender domain, and the same count of each sender domain on each day).
+
+With it ON a lane takes its copy of the buckets after its fetch and before its first reservation. The lane's deadline (two seconds from the end of its fetch, for its places and for its rate limiter's tokens) is fixed
+before the copy, so the copy takes its time out of that deadline: one pass (the copy, the facts made from it, and the rules the throttle refuses by) is time the lane does not have for its emails, and its rows reach their
+reservation that much later. Measured over the 14 simulated days (3 integrations, 7 sender domains): the longest pass of a lane took 2.0 ms and the longest time one copy held the live throttle's mutex 0.5 ms, which is
+0.1% of the two seconds. A pass that took all of the deadline would let the lane dispatch nothing that round, and all of its rows would go in the next. The due time of a place or a token is absolute, so a row is not refused
+because of the copy; what moves is the order in which lanes reach a limit they share. The email that can lose by it is a row that competes with a row of another lane of the same workspace for the LAST place of a
+shared bucket, when the other lane reaches that place in the milliseconds the copy took: the row that loses is left in the queue as it is (not claimed, no attempt counted) and waits until that bucket frees a place:
+for a sender domain's quarter of an hour, until the window moves; for its day, until the oldest of the day's sends leaves the 24 hours. The place is used by the other email, so the volume of the day is the same: it is
+which email takes the place that changes. With the comparison off none of this exists.
