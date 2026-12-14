@@ -156,11 +156,13 @@ func TestManager_EmptyWorkspaceMigration(t *testing.T) {
 		full, fullMock := workspaceDB(t)
 		expectWorkspaceHoldsTables(fullMock, true)
 		fullMock.ExpectBegin()
+		expectMigrationWho(fullMock)
 		fullMock.ExpectCommit()
 		fullMock.ExpectClose()
 		conn.script("full", connectorAnswer{db: full})
 
 		sysMock.ExpectBegin()
+		expectMigrationWho(sysMock)
 		expectWorkspaceRows(sysMock, "empty", "full")
 		expectRegisteredInTx(sysMock, "empty", true)
 		lock.expectDatabaseExists("notifuse_ws_empty", true)
@@ -191,11 +193,13 @@ func TestManager_EmptyWorkspaceMigration(t *testing.T) {
 		againMock.ExpectClose()
 		migrateDB, migrateMock := workspaceDB(t)
 		migrateMock.ExpectBegin()
+		expectMigrationWho(migrateMock)
 		migrateMock.ExpectCommit()
 		migrateMock.ExpectClose()
 		conn.script("ws", connectorAnswer{db: first}, connectorAnswer{db: again}, connectorAnswer{db: migrateDB})
 
 		sysMock.ExpectBegin()
+		expectMigrationWho(sysMock)
 		expectWorkspaceRows(sysMock, "ws")
 		expectRegisteredInTx(sysMock, "ws", true)
 		lock.expectDatabaseExists("notifuse_ws_ws", true)
@@ -221,6 +225,7 @@ func TestManager_EmptyWorkspaceMigration(t *testing.T) {
 		}
 
 		sysMock.ExpectBegin()
+		expectMigrationWho(sysMock)
 		expectWorkspaceRows(sysMock, "gone")
 		expectRegisteredInTx(sysMock, "gone", true)
 		lock.expectDatabaseExists("notifuse_ws_gone", false)
@@ -246,6 +251,7 @@ func TestManager_EmptyWorkspaceMigration(t *testing.T) {
 		manager.workspaceLock = lock.lock
 
 		sysMock.ExpectBegin()
+		expectMigrationWho(sysMock)
 		expectWorkspaceRows(sysMock, "gone")
 		expectRegisteredInTx(sysMock, "gone", false)
 		sysMock.ExpectCommit()
@@ -269,6 +275,7 @@ func TestManager_EmptyWorkspaceMigration(t *testing.T) {
 		manager.workspaceLock = lock.lock
 
 		sysMock.ExpectBegin()
+		expectMigrationWho(sysMock)
 		expectWorkspaceRows(sysMock, "ws")
 		sysMock.ExpectRollback()
 
@@ -287,6 +294,7 @@ func TestManager_EmptyWorkspaceMigration(t *testing.T) {
 		manager.connector = conn
 
 		sysMock.ExpectBegin()
+		expectMigrationWho(sysMock)
 		sysMock.ExpectCommit()
 
 		require.NoError(t, manager.executeMigration(ctx, emptyWorkspaceTestConfig(), sysDB, &mockMigration{version: 99, hasSystemUpdate: true}))
@@ -312,6 +320,8 @@ func TestManager_RunMigrations_SkipsAnEmptyWorkspaceAndStampsTheVersion(t *testi
 	conn.script("empty", connectorAnswer{db: first}, connectorAnswer{db: again})
 
 	mock.ExpectBegin()
+	expectMigrationWho(mock)
+	expectLatestSystemUpdate(mock)
 	expectWorkspaceRows(mock, "empty")
 	expectRegisteredInTx(mock, "empty", true)
 	lock.expectDatabaseExists("notifuse_ws_empty", true)

@@ -821,6 +821,7 @@ func TestAppInitSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(`FROM workspaces`).WillReturnRows(sqlmock.NewRows([]string{"id", "settings", "integrations"}))
 		mock.ExpectQuery(`FROM settings`).WillReturnRows(
 			sqlmock.NewRows([]string{"key", "value"}).AddRow("encrypted_smtp_password", old))
@@ -856,6 +857,7 @@ func TestAppInitSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(`FROM workspaces`).WillReturnRows(sqlmock.NewRows([]string{"id", "settings", "integrations"}))
 		mock.ExpectQuery(`FROM settings`).WillReturnRows(
 			sqlmock.NewRows([]string{"key", "value"}).
@@ -887,6 +889,7 @@ func TestAppInitSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(`FROM workspaces`).WillReturnRows(sqlmock.NewRows([]string{"id", "settings", "integrations"}))
 		mock.ExpectQuery(`FROM settings`).WillReturnRows(
 			sqlmock.NewRows([]string{"key", "value"}).AddRow("encrypted_smtp_password", stored))
@@ -924,6 +927,7 @@ func TestAppInitSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(`FROM workspaces`).WillReturnRows(sqlmock.NewRows([]string{"id", "settings", "integrations"}).
 			AddRow("ws-lost", []byte(`{"encrypted_secret_key": "`+lost+`"}`), nil))
 		mock.ExpectRollback()
@@ -946,6 +950,7 @@ func TestAppInitSecretKey(t *testing.T) {
 		require.NoError(t, err)
 		mock.ExpectBegin()
 		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(`FROM workspaces`).WillReturnRows(sqlmock.NewRows([]string{"id", "settings", "integrations"}).
 			AddRow("ws-1", []byte(`{"encrypted_secret_key": "`+quoted+`"}`), nil))
 		mock.ExpectRollback()

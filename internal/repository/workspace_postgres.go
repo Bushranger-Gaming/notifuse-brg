@@ -327,7 +327,13 @@ func (r *workspaceRepository) PatchIntegrationSESSettings(ctx context.Context, w
 		WHERE w.id = $1
 	`
 
-	result, err := r.systemDB.ExecContext(ctx, query, workspaceID, integrationID, encoded, time.Now().UTC())
+	// In a transaction that says who writes, for the record of changes.
+	var result sql.Result
+	err = database.InChangeTx(ctx, r.systemDB, workspaceID, domain.ChangePartSESSettings, func(tx *sql.Tx) error {
+		var execErr error
+		result, execErr = tx.ExecContext(ctx, query, workspaceID, integrationID, encoded, time.Now().UTC())
+		return execErr
+	})
 	if err != nil {
 		return fmt.Errorf("failed to patch SES settings: %w", err)
 	}
@@ -403,6 +409,9 @@ func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.
 		updated = []domain.DestinationSlowdown{}
 	}
 
+	if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartSlowdown); err != nil {
+		return nil, err
+	}
 	position := strconv.Itoa(index)
 	now := time.Now().UTC()
 	if len(updated) == 0 {
@@ -478,6 +487,10 @@ func (r *workspaceRepository) SetIntegrationSwitch(ctx context.Context, workspac
 		return false, nil
 	}
 
+	// The reason the person gave goes into the record of changes too.
+	if err := database.SetChangeWho(domain.WithChangeReason(ctx, change.Reason), tx, workspaceID, domain.ChangePartIntegrationSwitch); err != nil {
+		return false, err
+	}
 	keys := map[string]interface{}{"enabled": change.Enabled, "updated_at": change.At}
 	if !change.Enabled {
 		keys["disabled_reason"], keys["disabled_at"], keys["disabled_by"] = change.Reason, change.At, change.By
@@ -594,6 +607,10 @@ func (r *workspaceRepository) SetMarketingPause(ctx context.Context, workspaceID
 	if err != nil {
 		return domain.MarketingPause{}, false, fmt.Errorf("failed to encode the pause of all marketing: %w", err)
 	}
+	// The reason the person gave goes into the record of changes too.
+	if err := database.SetChangeWho(domain.WithChangeReason(ctx, pause.Reason), tx, workspaceID, domain.ChangePartMarketingPause); err != nil {
+		return domain.MarketingPause{}, false, err
+	}
 	// A workspace that never saved its rules gets a sending_rules with this one key: the others are read
 	// as their defaults, as before.
 	if _, err := tx.ExecContext(ctx, `
@@ -630,6 +647,9 @@ func (r *workspaceRepository) SetDecisionShadow(ctx context.Context, workspaceID
 	}
 	if before == word {
 		return before, nil
+	}
+	if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartDecisionShadow); err != nil {
+		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE workspaces
@@ -709,6 +729,7 @@ func (r *workspaceRepository) ApplyDefaultIntegrationThrottle(ctx context.Contex
 	result := &domain.ApplyDefaultThrottleResult{IntegrationIDs: []string{}}
 	rate := []byte(strconv.Itoa(defaults.RateLimitPerMinute))
 	now := time.Now().UTC()
+	saidWho := false
 	for index, integration := range integrations {
 		if integration.Type != string(domain.IntegrationTypeEmail) || integration.EmailProvider.Kind == "" {
 			continue
@@ -723,6 +744,12 @@ func (r *workspaceRepository) ApplyDefaultIntegrationThrottle(ctx context.Contex
 		encoded, err := json.Marshal(throttle)
 		if err != nil {
 			return nil, fmt.Errorf("failed to encode the throttle: %w", err)
+		}
+		if !saidWho {
+			if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartDefaultThrottle); err != nil {
+				return nil, err
+			}
+			saidWho = true
 		}
 		_, err = tx.ExecContext(ctx, `
 			UPDATE workspaces
@@ -843,6 +870,9 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 		}
 	}
 
+	if err := database.SetChangeWho(ctx, tx, workspace.ID, domain.ChangePartWorkspace); err != nil {
+		return err
+	}
 	// The pause of all marketing belongs to SetMarketingPause: the stored one stays, whatever the
 	// workspace carries. A save made from a workspace read a moment before somebody paused must not let
 	// the mail go again.
@@ -940,7 +970,10 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 		return fmt.Errorf("failed to delete invitations of workspace %s: %w", id, err)
 	}
 
-	// Then delete the workspace record
+	// Then delete the workspace record, saying who does, for the record of changes
+	if err := database.SetChangeWho(ctx, tx, id, domain.ChangePartWorkspace); err != nil {
+		return err
+	}
 	query := `DELETE FROM workspaces WHERE id = $1`
 	result, err := tx.ExecContext(ctx, query, id)
 	if err != nil {

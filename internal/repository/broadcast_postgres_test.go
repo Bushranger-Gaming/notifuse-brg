@@ -250,6 +250,7 @@ func TestBroadcastRepository_DeleteBroadcast_Success(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect DELETE query with the correct parameters and returning 1 row affected
 	mock.ExpectExec("DELETE FROM broadcasts").
@@ -287,6 +288,7 @@ func TestBroadcastRepository_DeleteBroadcast_NotFound(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect DELETE query with the correct parameters but no rows affected
 	mock.ExpectExec("DELETE FROM broadcasts").
@@ -327,6 +329,7 @@ func TestBroadcastRepository_DeleteBroadcast_ExecError(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect DELETE query but return an error
 	expectedErr := errors.New("database error")
@@ -366,6 +369,7 @@ func TestBroadcastRepository_DeleteBroadcast_RowsAffectedError(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Create a custom result that returns an error for RowsAffected
 	expectedErr := errors.New("rows affected error")
@@ -410,6 +414,7 @@ func TestBroadcastRepository_CreateBroadcast_Success(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Use AnyArg() matcher since the broadcast will have timestamps added
 	mock.ExpectExec("INSERT INTO broadcasts").
@@ -480,6 +485,7 @@ func TestBroadcastRepository_CreateBroadcast_ExecError(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect INSERT query but return an error
 	expectedErr := errors.New("database error")
@@ -777,6 +783,7 @@ func TestBroadcastRepository_UpdateBroadcast_Success(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect UPDATE query with the correct parameters
 	mock.ExpectExec("UPDATE broadcasts SET").
@@ -846,6 +853,7 @@ func TestBroadcastRepository_UpdateBroadcast_NotFound(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect UPDATE query with correct parameters but return that no rows were affected
 	mock.ExpectExec("UPDATE broadcasts SET").
@@ -889,6 +897,7 @@ func TestBroadcastRepository_UpdateBroadcast_ExecError(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect UPDATE query but return an error
 	expectedErr := errors.New("database error")
@@ -931,6 +940,7 @@ func TestBroadcastRepository_UpdateBroadcast_RowsAffectedError(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Return a result with an error for RowsAffected
 	expectedErr := errors.New("rows affected error")
@@ -976,6 +986,7 @@ func TestBroadcastRepository_UpdateBroadcast_CancelledBroadcast(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect UPDATE query with WHERE clause restrictions - should return 0 rows affected
 	// because the broadcast is cancelled and the WHERE clause prevents updating cancelled broadcasts
@@ -1655,6 +1666,7 @@ func TestBroadcastRepository_CreateBroadcast_WithDataFeed(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Use AnyArg() matcher since the broadcast will have timestamps added
 	mock.ExpectExec("INSERT INTO broadcasts").
@@ -1735,6 +1747,7 @@ func TestBroadcastRepository_UpdateBroadcast_WithDataFeed(t *testing.T) {
 
 	// Expect transaction begin
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 
 	// Expect UPDATE query with the correct parameters
 	mock.ExpectExec("UPDATE broadcasts SET").
@@ -1809,6 +1822,7 @@ func TestBroadcastRepository_UpdateBroadcastStatusUnless(t *testing.T) {
 	t.Run("writes the status fields in a transaction when the stored status is not excluded", func(t *testing.T) {
 		repo, _, mock := setup(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statusOnlyUpdate).
 			WithArgs("bc123", workspaceID, "paused", &pausedAt, &reason, sqlmock.AnyArg(),
 				pq.Array([]string{"cancelled", "paused", "processed"})).
@@ -1824,6 +1838,7 @@ func TestBroadcastRepository_UpdateBroadcastStatusUnless(t *testing.T) {
 	t.Run("reports no write when the stored status is excluded or the broadcast is gone", func(t *testing.T) {
 		repo, _, mock := setup(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statusOnlyUpdate).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectRollback()
@@ -1838,6 +1853,7 @@ func TestBroadcastRepository_UpdateBroadcastStatusUnless(t *testing.T) {
 		// status <> ALL(NULL) matches no row, so a nil list would never write.
 		repo, _, mock := setup(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statusOnlyUpdate).
 			WithArgs("bc123", workspaceID, "paused", &pausedAt, &reason, sqlmock.AnyArg(),
 				pq.Array([]string{})).
@@ -1853,6 +1869,7 @@ func TestBroadcastRepository_UpdateBroadcastStatusUnless(t *testing.T) {
 	t.Run("returns the error of a failed write and rolls back", func(t *testing.T) {
 		repo, _, mock := setup(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statusOnlyUpdate).
 			WillReturnError(errors.New("deadlock detected"))
 		mock.ExpectRollback()
@@ -1867,6 +1884,7 @@ func TestBroadcastRepository_UpdateBroadcastStatusUnless(t *testing.T) {
 	t.Run("returns the error of a failed row count and rolls back", func(t *testing.T) {
 		repo, _, mock := setup(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statusOnlyUpdate).
 			WillReturnResult(sqlmock.NewErrorResult(errors.New("driver lost the count")))
 		mock.ExpectRollback()
@@ -1892,6 +1910,7 @@ func TestBroadcastRepository_UpdateBroadcastStatusUnless(t *testing.T) {
 	t.Run("reports no write when the commit fails", func(t *testing.T) {
 		repo, _, mock := setup(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statusOnlyUpdate).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit().WillReturnError(errors.New("connection reset"))
@@ -1930,6 +1949,7 @@ func TestBroadcastRepository_TrackingModeRoundTrip(t *testing.T) {
 
 	t.Run("an empty mode is stored as NULL", func(t *testing.T) {
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(`NULLIF\(\$24, ''\)`).WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 		require.NoError(t, repo.CreateBroadcast(context.Background(), &domain.Broadcast{ID: "bc1", WorkspaceID: "ws123", Name: "n", Status: domain.BroadcastStatusDraft}))
@@ -1938,6 +1958,7 @@ func TestBroadcastRepository_TrackingModeRoundTrip(t *testing.T) {
 
 	t.Run("the update writes the mode", func(t *testing.T) {
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(`tracking_mode = NULLIF\(\$23, ''\)`).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),

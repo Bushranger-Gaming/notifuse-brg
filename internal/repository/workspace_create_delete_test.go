@@ -191,6 +191,7 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
@@ -242,6 +243,7 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 

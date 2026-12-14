@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/lib/pq"
 )
@@ -119,6 +120,11 @@ func (r *broadcastRepository) CreateBroadcastTx(ctx context.Context, tx *sql.Tx,
 	now := time.Now().UTC()
 	broadcast.CreatedAt = now
 	broadcast.UpdatedAt = now
+
+	// Say who writes, for the record of changes.
+	if err := database.SetChangeWho(ctx, tx, broadcast.WorkspaceID, domain.ChangePartBroadcast); err != nil {
+		return err
+	}
 
 	// Insert the broadcast
 	query := `
@@ -280,6 +286,11 @@ func (r *broadcastRepository) UpdateBroadcastTx(ctx context.Context, tx *sql.Tx,
 	// Update the timestamp
 	broadcast.UpdatedAt = time.Now().UTC()
 
+	// Say who writes, for the record of changes.
+	if err := database.SetChangeWho(ctx, tx, broadcast.WorkspaceID, domain.ChangePartBroadcast); err != nil {
+		return err
+	}
+
 	query := `
 		UPDATE broadcasts SET
 			name = $3,
@@ -358,6 +369,11 @@ func (r *broadcastRepository) UpdateBroadcastTx(ctx context.Context, tx *sql.Tx,
 func (r *broadcastRepository) UpdateBroadcastStatusTx(ctx context.Context, tx *sql.Tx, broadcast *domain.Broadcast) error {
 	broadcast.UpdatedAt = time.Now().UTC()
 
+	// Say who writes, for the record of changes.
+	if err := database.SetChangeWho(ctx, tx, broadcast.WorkspaceID, domain.ChangePartBroadcast); err != nil {
+		return err
+	}
+
 	query := `
 		UPDATE broadcasts SET
 			status = $3,
@@ -420,6 +436,11 @@ func (r *broadcastRepository) UpdateBroadcastStatusUnless(ctx context.Context, b
 		return false, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// Say who writes, for the record of changes.
+	if err := database.SetChangeWho(ctx, tx, broadcast.WorkspaceID, domain.ChangePartBroadcast); err != nil {
+		return false, err
+	}
 
 	query := `
 		UPDATE broadcasts SET status = $3, paused_at = $4, pause_reason = $5, updated_at = $6
@@ -704,6 +725,11 @@ func (r *broadcastRepository) DeleteBroadcast(ctx context.Context, workspaceID, 
 
 // DeleteBroadcastTx deletes a broadcast from the database within a transaction
 func (r *broadcastRepository) DeleteBroadcastTx(ctx context.Context, tx *sql.Tx, workspaceID, id string) error {
+	// Say who writes, for the record of changes.
+	if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartBroadcast); err != nil {
+		return err
+	}
+
 	query := `
 		DELETE FROM broadcasts
 		WHERE id = $1 AND workspace_id = $2

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/crypto"
 )
@@ -63,6 +64,11 @@ func RotateSecretKey(ctx context.Context, db *sql.DB, current string, previous [
 
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, secretKeyRotationLockID); err != nil {
 		return result, fmt.Errorf("failed to lock the rotation: %w", err)
+	}
+
+	// The rotation re-encrypts credentials: the record of changes names it, and writes "changed" for them without a value.
+	if err := database.SetChangeWho(ctx, tx, "", domain.ChangePartSecretRotation); err != nil {
+		return result, err
 	}
 
 	workspaces, err := lockWorkspaceDocuments(ctx, tx)

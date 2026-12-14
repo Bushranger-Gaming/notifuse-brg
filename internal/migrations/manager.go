@@ -400,6 +400,10 @@ func (m *Manager) executeMigration(ctx context.Context, cfg *config.Config, db *
 	defer func() {
 		_ = tx.Rollback()
 	}()
+	// What a migration writes to a watched table is the migration's, named with its version in the record of changes.
+	if err := database.SetMigrationWho(ctx, tx, version); err != nil {
+		return err
+	}
 
 	// Execute system migrations if needed
 	if migration.HasSystemUpdate() {
@@ -438,8 +442,11 @@ func (m *Manager) executeMigration(ctx context.Context, cfg *config.Config, db *
 				return fmt.Errorf("failed to start workspace transaction for %s: %w", workspace.ID, err)
 			}
 
-			// Execute the workspace migration
-			migrationErr := migration.UpdateWorkspace(ctx, cfg, &workspace, workspaceTx)
+			// Execute the workspace migration, as the migration in the record of changes
+			migrationErr := database.SetMigrationWho(ctx, workspaceTx, version)
+			if migrationErr == nil {
+				migrationErr = migration.UpdateWorkspace(ctx, cfg, &workspace, workspaceTx)
+			}
 
 			if migrationErr != nil {
 				// Rollback workspace transaction and close connection

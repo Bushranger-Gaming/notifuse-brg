@@ -258,14 +258,15 @@ func TestBroadcastRepository_WriteStatementsPlaceholdersMatchArgs(t *testing.T) 
 		// id, workspace_id, name, status, category, tags, then 18 more.
 		args := append([]driver.Value{"bc-1", "ws-1", "Promo", domain.BroadcastStatusDraft, "promo", pq.Array([]string{"q4"})}, anyArgs(18)...)
 		mockSQL.ExpectBegin()
+		expectChangeWhoAnyText(mockSQL)
 		mockSQL.ExpectExec("").WithArgs(args...).WillReturnResult(sqlmock.NewResult(1, 1))
 		mockSQL.ExpectCommit()
 
 		require.NoError(t, repo.CreateBroadcast(ctx, b))
 		require.NoError(t, mockSQL.ExpectationsWereMet())
-		recorder.requireArity(t, 0, len(args))
-		assert.Contains(t, collapseSpace(recorder.statements[0]), "$1, $2, $3, $4, NULLIF($5, ''), $6, $7")
-		assert.Contains(t, collapseSpace(recorder.statements[0]), "$23, NULLIF($24, '')")
+		recorder.requireArity(t, 1, len(args)) // the first statement says who writes
+		assert.Contains(t, collapseSpace(recorder.statements[1]), "$1, $2, $3, $4, NULLIF($5, ''), $6, $7")
+		assert.Contains(t, collapseSpace(recorder.statements[1]), "$23, NULLIF($24, '')")
 	})
 
 	t.Run("update", func(t *testing.T) {
@@ -276,14 +277,15 @@ func TestBroadcastRepository_WriteStatementsPlaceholdersMatchArgs(t *testing.T) 
 
 		args := append([]driver.Value{"bc-1", "ws-1", "Promo", domain.BroadcastStatusDraft, "promo", pq.Array([]string{"q4"})}, anyArgs(17)...)
 		mockSQL.ExpectBegin()
+		expectChangeWhoAnyText(mockSQL)
 		mockSQL.ExpectExec("").WithArgs(args...).WillReturnResult(sqlmock.NewResult(1, 1))
 		mockSQL.ExpectCommit()
 
 		require.NoError(t, repo.UpdateBroadcast(ctx, b))
 		require.NoError(t, mockSQL.ExpectationsWereMet())
-		recorder.requireArity(t, 0, len(args))
-		assert.Contains(t, collapseSpace(recorder.statements[0]), "category = NULLIF($5, ''), tags = $6, audience = $7")
-		assert.Contains(t, collapseSpace(recorder.statements[0]), "data_feed = $22, tracking_mode = NULLIF($23, '')")
+		recorder.requireArity(t, 1, len(args)) // the first statement says who writes
+		assert.Contains(t, collapseSpace(recorder.statements[1]), "category = NULLIF($5, ''), tags = $6, audience = $7")
+		assert.Contains(t, collapseSpace(recorder.statements[1]), "data_feed = $22, tracking_mode = NULLIF($23, '')")
 	})
 }
 
