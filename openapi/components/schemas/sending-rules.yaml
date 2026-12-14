@@ -222,11 +222,13 @@ SendingRules:
       enum: [off, on]
       default: off
       example: off
+      readOnly: true
       description: |
-        Switches the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,
+        The switch of the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,
         beside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the
         workspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next
-        round after the save, with no restart. Left out of an update, the stored value stays.
+        round after the switch, with no restart. Read only here: the one route that changes it is `sendDecision.setShadow`. A save of the rules that
+        carries the other of the two words changes nothing of it, with no error, and the answer shows the word that is stored; a word that is neither of the two is refused, as any rule that cannot work is.
     marketing_pause:
       type: object
       readOnly: true
@@ -353,10 +355,20 @@ UpdateSendingRulesResponse:
     status:
       type: string
       example: success
+    read_back:
+      type: boolean
+      description: >-
+        Present, and false, only when the rules were saved and the two switches with a route of their own (marketing_pause and decision_shadow) could not be
+        read back afterwards. The answer then carries no value for either, and the rules are read with workspaces.getSendingRules.
+      example: false
+    message:
+      type: string
+      description: Said with read_back false, to be shown to the person who saved.
     sending_rules:
       allOf:
         - $ref: '#/SendingRules'
-      description: The rules now in force.
+      description: >-
+        The rules now in force. With read_back false the document has no marketing_pause and no decision_shadow.
 
 ApplyDefaultThrottleRequest:
   type: object

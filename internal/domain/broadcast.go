@@ -330,7 +330,7 @@ func (s *ScheduleSettings) ParseScheduledDateTime() (time.Time, error) {
 			return time.Time{}, err
 		}
 	} else {
-		loc, err := time.LoadLocation(s.Timezone)
+		loc, err := loadZone(s.Timezone)
 		if err != nil {
 			return time.Time{}, fmt.Errorf("invalid timezone: %s", err)
 		}
@@ -355,7 +355,7 @@ func (s *ScheduleSettings) SetScheduledDateTime(t time.Time, timezone string) er
 
 	// If timezone is provided, convert time to that timezone
 	if timezone != "" {
-		loc, err := time.LoadLocation(timezone)
+		loc, err := loadZone(timezone)
 		if err != nil {
 			return fmt.Errorf("invalid timezone: %s", err)
 		}
@@ -573,7 +573,7 @@ func (b *Broadcast) Validate() error {
 
 		// If a timezone is specified, validate it
 		if b.Schedule.Timezone != "" {
-			_, err := time.LoadLocation(b.Schedule.Timezone)
+			_, err := loadZone(b.Schedule.Timezone)
 			if err != nil {
 				return fmt.Errorf("invalid timezone: %s", err)
 			}
@@ -973,7 +973,7 @@ func (r *ScheduleBroadcastRequest) Validate() error {
 
 		// If a timezone is specified, validate it
 		if r.Timezone != "" {
-			_, err := time.LoadLocation(r.Timezone)
+			_, err := loadZone(r.Timezone)
 			if err != nil {
 				return fmt.Errorf("invalid timezone: %s", err)
 			}

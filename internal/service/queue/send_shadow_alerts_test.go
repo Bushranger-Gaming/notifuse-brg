@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -124,30 +125,84 @@ func TestShadowAlerts_Silent(t *testing.T) {
 	s := worker.shadow
 	hour := func(h int) time.Time { return time.Date(2026, 12, 14, h, 0, 0, 0, time.UTC) }
 	space.onSince = hour(2).Add(30 * time.Minute) // on since 02:30: the hour 03 is its first full one
+	// An hour is looked at from the second write after its end (nothing is in flight by then): two writes with nothing to add.
+	settle := func(at time.Time) {
+		*now = at
+		s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, at)
+		s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, at.Add(time.Minute))
+	}
 
 	// hour 03: sent and no question
 	s.alertOn(space, "ws-1", domain.SendDecisionBatch{Questions: []domain.SendDecisionQuestions{{Hour: hour(3), Moment: 1, EmailsSent: 7}, {Hour: hour(3), Moment: 3, Asked: 600}}}, time.Date(2026, 12, 14, 3, 30, 0, 0, time.UTC))
 	assert.Empty(t, log.events("send_decision_silent"), "the hour is not over")
-	*now = time.Date(2026, 12, 14, 4, 1, 0, 0, time.UTC)
-	s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, *now)
+	s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, time.Date(2026, 12, 14, 4, 1, 0, 0, time.UTC))
+	assert.Empty(t, log.events("send_decision_silent"), "the first write after the hour's end does not look at it")
+	s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, time.Date(2026, 12, 14, 4, 2, 0, 0, time.UTC))
 	assert.Equal(t, []string{"error"}, log.events("send_decision_silent"))
 
 	// hour 04: still silent: not said again
 	s.alertOn(space, "ws-1", domain.SendDecisionBatch{Questions: []domain.SendDecisionQuestions{{Hour: hour(4), Moment: 1, EmailsSent: 3}}}, time.Date(2026, 12, 14, 4, 30, 0, 0, time.UTC))
-	*now = time.Date(2026, 12, 14, 5, 1, 0, 0, time.UTC)
-	s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, *now)
+	settle(time.Date(2026, 12, 14, 5, 1, 0, 0, time.UTC))
 	assert.Equal(t, []string{"error"}, log.events("send_decision_silent"), "once, not every hour")
 
 	// hour 05: it asks again
 	s.alertOn(space, "ws-1", domain.SendDecisionBatch{Questions: []domain.SendDecisionQuestions{{Hour: hour(5), Moment: 1, Asked: 40, EmailsSent: 40}}}, time.Date(2026, 12, 14, 5, 30, 0, 0, time.UTC))
-	*now = time.Date(2026, 12, 14, 6, 1, 0, 0, time.UTC)
-	s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, *now)
+	settle(time.Date(2026, 12, 14, 6, 1, 0, 0, time.UTC))
 	assert.Equal(t, []string{"info"}, log.events("send_decision_silent_back"))
 
 	// an hour with nothing sent and nothing asked is quiet, not silent
-	*now = time.Date(2026, 12, 14, 8, 1, 0, 0, time.UTC)
-	s.alertOn(space, "ws-1", domain.SendDecisionBatch{}, *now)
+	settle(time.Date(2026, 12, 14, 8, 1, 0, 0, time.UTC))
 	assert.Equal(t, []string{"error"}, log.events("send_decision_silent"))
+}
+
+// An hour is marked checked only once it has no counts in flight. The questions of the emails that left in the last moments of an hour are still being
+// recorded when the first write after its end takes what is in memory: looked at then, the hour has emails sent and no question, and the alert rings for
+// an hour in which the comparison asked every question.
+func TestShadowAlerts_Silent_WaitsForTheCountsInFlight(t *testing.T) {
+	hour := func(h int) time.Time { return time.Date(2026, 12, 14, h, 0, 0, 0, time.UTC) }
+	setup := func(t *testing.T) (*EmailQueueWorker, *shadowSpace, *fieldLog, *memoryStore) {
+		worker, space, log, now := alertWorker(t)
+		store := newMemoryStore()
+		worker.SetSendDecisionStore(store)
+		space.onSince = hour(2).Add(30 * time.Minute)
+		worker.shadow.mu.Lock()
+		worker.shadow.spaces["ws-1"] = space
+		worker.shadow.mu.Unlock()
+		for i := 0; i < 7; i++ { // seven emails left in hour 3 and were counted as sent; their questions were asked in the same hour
+			space.mu.Lock()
+			space.sent[hour(3)]++
+			space.mu.Unlock()
+		}
+		*now = hour(4).Add(5 * time.Second)
+		return worker, space, log, store
+	}
+	write := func(worker *EmailQueueWorker, space *shadowSpace, at time.Time) {
+		require.True(t, worker.shadow.write(context.Background(), context.Background(), space, "ws-1", at))
+	}
+
+	t.Run("the questions that are still being recorded when the first write takes the counts", func(t *testing.T) {
+		worker, space, log, store := setup(t)
+		store.duringFlush = func() { // in flight: recorded after the write took what was in memory
+			store.duringFlush = nil
+			for i := 0; i < 7; i++ {
+				space.askedOnce(hour(3), domain.SendMomentLeaves)
+			}
+		}
+		write(worker, space, hour(4).Add(5*time.Second))
+		assert.Empty(t, log.events("send_decision_silent"), "the hour is not looked at on the first write after its end")
+		write(worker, space, hour(4).Add(65*time.Second))
+		assert.Empty(t, log.events("send_decision_silent"), "and the second finds its questions written")
+		write(worker, space, hour(4).Add(125*time.Second))
+		assert.Empty(t, log.events("send_decision_silent"))
+	})
+
+	t.Run("an hour that really was silent is still said, one write later", func(t *testing.T) {
+		worker, space, log, _ := setup(t)
+		write(worker, space, hour(4).Add(5*time.Second))
+		assert.Empty(t, log.events("send_decision_silent"))
+		write(worker, space, hour(4).Add(65*time.Second))
+		assert.Equal(t, []string{"error"}, log.events("send_decision_silent"))
+	})
 }
 
 func TestShadowAlerts_TheLineHoldsNoAddress(t *testing.T) {

@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -91,6 +92,24 @@ var ruleCodes = map[string][]domain.SendCode{
 	ruleBreaker:        {domain.SendCodeProviderErrors},
 }
 
-// limitRules are the rules that stand on a count of sends, which a failed read of the sends already made turns into a
-// limit of 0: where the function says it cannot know, the difference is not_read.
-var limitRules = map[string]bool{ruleGroupFull: true, ruleDomainSpent: true, rulePairShare: true, rulePairUnchecked: true}
+// limitRules are the rules that stand on a count of the sends a sender domain has already made, which a failed read of them turns into a
+// limit of 0: where the function says it cannot know, the difference can be not_read. The integration's own group limits are not among them:
+// nothing is read for them, so no failed read can be why one is missing from the answer.
+var limitRules = map[string]bool{ruleDomainSpent: true, rulePairShare: true, rulePairUnchecked: true}
+
+// limitReads are the reads of DecideSend a failed read of a sender domain's sends comes out of: its day, its quarter hour, its share for a
+// provider and its unchecked share, and the daily limits of all of them. They fail together (the domain was never started from its sends), and
+// an `unknown` that names any other read (the records, the pause, the integration) is about something else.
+var limitReads = []string{domain.UnreadDomainLimits, domain.UnreadDay, domain.UnreadQuarterHour, domain.UnreadProviderShare, domain.UnreadUncheckedShare}
+
+// unreadWithin says the answer has an `unknown`, and that every read it names is one of those given: an `unknown` that comes from another
+// fact is no excuse for what the name is about.
+func unreadWithin(waits []domain.Wait, allowed ...string) bool {
+	unread := domain.UnreadOf(waits)
+	for _, name := range unread {
+		if !slices.Contains(allowed, name) {
+			return false
+		}
+	}
+	return len(unread) > 0
+}

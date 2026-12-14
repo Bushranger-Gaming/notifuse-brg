@@ -215,7 +215,7 @@ func (w *tableWorld) reads() (*EmailQueueWorker, roundReads) {
 	var reads roundReads
 	reads.records, reads.recordsReadAt, reads.recordsOK = worker.senderDomainRecords(w.workspace)
 	reads.night, reads.nightOK = worker.nightPauseRound(w.workspace, reads.records, reads.recordsReadAt)
-	reads.caps, reads.capsOK = worker.senderDomainCaps(w.workspace)
+	reads.caps, reads.capsOK, reads.capsFresh = worker.senderDomainCaps(w.workspace)
 
 	// The lane reads what a domain with no cap sent in the last 24 hours before it asks the unchecked share
 	// about it, when the domain has marked emails in hand: so does the round here.

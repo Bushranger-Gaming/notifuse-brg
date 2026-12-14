@@ -50,7 +50,8 @@
   post:
     summary: Switch the comparison of the send decision on or off
     description: |
-      Sets the sending rule `decision_shadow` and nothing else. It counts from the next round of the queue, without a restart, and changes nothing about what is
+      Sets the sending rule `decision_shadow` and nothing else. It is the only route that changes it: a save of the sending rules (`workspaces.updateSendingRules`)
+      or of the workspace keeps the stored word, whatever it carries. It counts from the next round of the queue, without a restart, and changes nothing about what is
       sent. The body holds these two fields only: one with any other field is refused whole.
 
       For callers with write access to broadcasts, the right that ends a destination slowdown, so also for an API key. The other sending rules stay with the

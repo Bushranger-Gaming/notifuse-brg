@@ -36,6 +36,21 @@ func (m *MockSendDecisionStore) EXPECT() *MockSendDecisionStoreMockRecorder {
 	return m.recorder
 }
 
+// DeleteBeforeIfIdle mocks base method.
+func (m *MockSendDecisionStore) DeleteBeforeIfIdle(arg0 context.Context, arg1 string, arg2 time.Time) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteBeforeIfIdle", arg0, arg1, arg2)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteBeforeIfIdle indicates an expected call of DeleteBeforeIfIdle.
+func (mr *MockSendDecisionStoreMockRecorder) DeleteBeforeIfIdle(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteBeforeIfIdle", reflect.TypeOf((*MockSendDecisionStore)(nil).DeleteBeforeIfIdle), arg0, arg1, arg2)
+}
+
 // DeleteBefore mocks base method.
 func (m *MockSendDecisionStore) DeleteBefore(arg0 context.Context, arg1 string, arg2 time.Time) error {
 	m.ctrl.T.Helper()

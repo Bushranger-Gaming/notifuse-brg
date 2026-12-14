@@ -2,6 +2,7 @@ package queue
 
 import (
 	"encoding/json"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,16 +21,29 @@ import (
 // are kept in memory and written once a minute, in one statement. With the sending rule decision_shadow off (the default)
 // nothing is asked, kept or written.
 
-// shadowKeepCounts is how many different counts are kept in memory when the writes keep failing; beyond it new kinds are dropped.
+// shadowKeepCounts is how many different counts are kept in memory when the writes keep failing; beyond it new kinds are dropped, and
+// the number of counts dropped is written as the one count counts_dropped.
 const shadowKeepCounts = 20000
 
-// How long the comparison's own database work may take, and how often its step runs: the groups read of a minute is given up
-// after two seconds (the minute is skipped and counted), the write of the counts after five (the counts are kept for the next
-// minute). Variables so that the tests can make a slow database a short wait.
+// shadowMaxDay is the most a sender domain's day can hold for the comparison to run for its workspace: a daily limit over it, or more places than it in
+// the day bucket, and the copies of the buckets the comparison makes cost the sending more than the comparison is worth (measured: the changelog). A
+// domain with no limit has no number to look at. A variable so that the tests that measure the cost can lift it.
+var shadowMaxDay = 2000
+
+// shadowCountsDropped is the new code of the row that says how many counts the comparison had to drop (a shadow_failed row).
+const shadowCountsDropped = "counts_dropped"
+
+// How long the comparison's own database work may take, and how often its step runs: the whole minute's step gets five seconds, of which
+// the groups read gets two (the minute is skipped and counted) and the write of the counts and the delete of the old hours what is left
+// (the counts are kept for the next minute); the delete of the old hours of a workspace with the rule off gets two, and so does the last
+// write at the server's stop. Variables so that the tests can make a slow database a short wait.
 var (
+	shadowStepTimeout   = 5 * time.Second
 	shadowGroupsTimeout = 2 * time.Second
 	shadowFlushTimeout  = 5 * time.Second
+	shadowKeepTimeout   = 2 * time.Second
 	shadowStepInterval  = time.Minute
+	shadowKeepInterval  = 24 * time.Hour
 )
 
 // shadowHooks are the knobs of the tests that prove the comparison honest: a function with a check taken out, a function
@@ -38,15 +52,36 @@ type shadowHooks struct {
 	drop          domain.SendCode
 	panicInDecide bool
 	// add is a reason the function invents: one that is too strict.
-	add           domain.SendCode
+	add domain.SendCode
+	// addOnce is a reason the function invents for the next question a pool asks, and for no other.
+	addOnce       *atomic.Pointer[domain.SendCode]
 	askAfterPlace bool
 	// loseHandles makes the lanes forget their emails: a comparison that has silently stopped.
 	loseHandles bool
 	// spent, when set, adds up the time the comparison takes inside the round.
 	spent *atomic.Int64
+	// copyHeld, when set, keeps the longest time one copy of the throttle's buckets held its mutex, and copies how many were made.
+	copyHeld *atomic.Int64
+	copies   *atomic.Int64
+	// passLongest, when set, keeps the longest time one pass of a lane took (the copy of the buckets, the facts made from it and the rules the throttle
+	// refuses by), which is the time a lane's first reservation is later by with the comparison on.
+	passLongest *atomic.Int64
+	// poolHolds, when set, is called by a pool's question once it holds the round and before it asks for the round's facts: a test publishes a newer round and
+	// stops the comparison there.
+	poolHolds func()
 }
 
 func noTimer() {}
+
+// raiseTo makes the counter at least n.
+func raiseTo(counter *atomic.Int64, n int64) {
+	for {
+		seen := counter.Load()
+		if n <= seen || counter.CompareAndSwap(seen, n) {
+			return
+		}
+	}
+}
 
 // timed is deferred at the top of what the round calls; it measures only for the test of the cost.
 func (s *sendShadow) timed() func() {
@@ -87,12 +122,21 @@ type shadowSpace struct {
 	asked       map[askKey]int64
 	sent        map[time.Time]int64
 	round       *roundShadow
+	roundSeq    uint64        // the number of the last round made, under mu
+	haltedSeq   atomic.Uint64 // every round up to this number is halted
 	lanes       map[string]*laneRecord
 	stepRunning bool
 	stepLast    time.Time
 	purgeLast   time.Time
 	oneClock    map[string]time.Time
-	alerts      shadowAlerts
+	// dropped is how many counts were dropped for want of room, and not yet written.
+	dropped int64
+	// notRun says the comparison does not run for the workspace this round (shadowTooMany): nothing is asked of its emails, and the emails it sends
+	// are not counted, so that no hour of it reads as an hour in which emails left and none was asked about.
+	notRun bool
+	// notRunWhy is why it did not run (the reason of the last round that judged), kept for the rounds that could not judge.
+	notRunWhy string
+	alerts    shadowAlerts
 	// totals of the hours seen, for the alert on a silent hour (kept after a flush, pruned)
 	hours map[time.Time]*shadowHourTotals
 }
@@ -109,7 +153,12 @@ type sendShadow struct {
 	// (which know the email and not the round) find the round's facts.
 	sends sync.Map
 	steps sync.WaitGroup
-	hooks atomic.Pointer[shadowHooks]
+	// keeps are the deletes of the old hours that are running (send_shadow_keep.go), which the worker waits for when it stops, and keptAt is
+	// when each workspace's was started last.
+	keeps        sync.WaitGroup
+	keptAt       map[string]time.Time
+	keptPrunedAt time.Time
+	hooks        atomic.Pointer[shadowHooks]
 }
 
 func newSendShadow(w *EmailQueueWorker) *sendShadow {
@@ -174,6 +223,7 @@ func (sp *shadowSpace) recordN(hour time.Time, moment int, old, new, name string
 	entry := sp.diffs[key]
 	if entry == nil {
 		if len(sp.diffs) >= shadowKeepCounts {
+			sp.dropped += n
 			return
 		}
 		entry = &diffCount{}
@@ -209,6 +259,7 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 		if space, ok := s.spaces[workspace.ID]; ok {
 			space.mu.Lock()
 			space.dead = true
+			space.halt()
 			space.mu.Unlock()
 			delete(s.spaces, workspace.ID)
 		}
@@ -222,11 +273,111 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 	}
 	s.mu.Unlock()
 
+	reason, detail, known := w.shadowTooMany(workspace, reads)
+	switch {
+	case known && reason != "":
+		s.stopFor(space, workspace.ID, reason, detail, true)
+		return nil
+	case !known && space.stopped():
+		// The limits could not be read this round: the gate keeps the state it had. A workspace that was stopped stays stopped, with no line in the log,
+		// and one that was running goes on running; neither changes without a successful read.
+		s.stopFor(space, workspace.ID, "", "", false)
+		return nil
+	case known:
+		s.runAgain(space, workspace.ID)
+	}
 	round := &roundShadow{s: s, space: space, workspace: workspace, reads: reads}
 	space.mu.Lock()
+	space.roundSeq++
+	round.seq = space.roundSeq
 	space.round = round
 	space.mu.Unlock()
 	return round
+}
+
+// shadowTooMany says why the comparison does not run for the workspace this round, and which domain made it so: a sender domain whose daily limit is
+// over shadowMaxDay, or whose day bucket holds more places than that within the last 24 hours (the places that have gone out of the day and are not trimmed
+// yet do not count). It is looked at once a round, from what the round has read (the daily limits) and the buckets in memory; a domain with no limit has no
+// number to look at. known is false when the round could not read the limits, and when it has only the last good read standing in for one that failed (the
+// limits may have changed since): there is nothing to judge by, and the caller keeps the state it had. A stale read that does show a reason still stops the
+// comparison, which is the safe way to be wrong; it never lets a stopped one resume.
+func (w *EmailQueueWorker) shadowTooMany(workspace *domain.Workspace, reads roundReads) (reason, detail string, known bool) {
+	if !reads.capsOK {
+		return "", "", false
+	}
+	names := make([]string, 0, len(reads.caps))
+	for name := range reads.caps {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if reads.caps[name] > shadowMaxDay {
+			return "daily_limit", name, true
+		}
+	}
+	for _, name := range names {
+		if w.destThrottle.dayPlaces(workspace.ID, name) > shadowMaxDay {
+			return "places_in_day", name, true
+		}
+	}
+	return "", "", reads.capsFresh
+}
+
+// stopped says the comparison did not run the round before.
+func (sp *shadowSpace) stopped() bool {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	return sp.notRun
+}
+
+// halt takes the comparison's rounds away from whatever still holds them: every round made so far is marked halted (the number of the last is remembered),
+// which stops it from copying anything (a step, or a pool's question, that captured it before the stop, the round before the current one included, must
+// not take a copy of the live buckets after it), and the lanes the round left are forgotten, so that
+// a comparison that runs again waits for lanes of its own and does not compare groups with the answers of the round before the stop. The caller holds
+// sp.mu.
+func (sp *shadowSpace) halt() {
+	sp.haltedSeq.Store(sp.roundSeq)
+	sp.round = nil
+	sp.lanes = map[string]*laneRecord{}
+}
+
+// stopFor says the comparison does not run this round: one counted row for the round, a log line when it stops (and none while it stays stopped), and
+// no handle for the round, so that nothing is asked, copied or counted of its emails. The step of the minute only writes what is in memory. fresh says the
+// round judged the limits and found them too large (reason and detail are theirs); not fresh, it keeps the state of the round before and its reason.
+func (s *sendShadow) stopFor(space *shadowSpace, workspaceID, reason, detail string, fresh bool) {
+	now := s.w.clock()
+	space.mu.Lock()
+	first := !space.notRun
+	if fresh {
+		space.notRunWhy = reason
+	} else {
+		reason = space.notRunWhy
+	}
+	space.notRun = true
+	space.halt()
+	space.mu.Unlock()
+	space.record(hourOf(now), domain.SendMomentShadow, "-", reason, domain.SendDiffNotRunTooMany, "", nil, now)
+	if first {
+		s.w.logger.WithFields(map[string]interface{}{
+			"event":         "send_decision_not_run",
+			"workspace_id":  workspaceID,
+			"reason":        reason,
+			"sender_domain": detail,
+			"largest_day":   shadowMaxDay,
+		}).Warn("The comparison of the send decision does not run for this workspace: a sender domain's day is too large to copy at every round. It runs again when none is")
+	}
+}
+
+// runAgain says the comparison runs this round, and says so in the log when it did not run the round before.
+func (s *sendShadow) runAgain(space *shadowSpace, workspaceID string) {
+	space.mu.Lock()
+	was := space.notRun
+	space.notRun = false
+	space.mu.Unlock()
+	if was {
+		s.w.logger.WithFields(map[string]interface{}{"event": "send_decision_not_run_back", "workspace_id": workspaceID}).
+			Info("The comparison of the send decision runs again for this workspace")
+	}
 }
 
 // decide is DecideSend as the comparison asks it, with the knobs of the tests.
@@ -238,6 +389,11 @@ func (s *sendShadow) decide(facts domain.SendFacts, q domain.SendQuestion) []dom
 	waits := domain.DecideSend(facts, q)
 	if hooks != nil && hooks.add != "" {
 		waits = append(waits[:len(waits):len(waits)], domain.Wait{Code: hooks.add})
+	}
+	if hooks != nil && hooks.addOnce != nil && q.Scope == domain.ScopeSender {
+		if code := hooks.addOnce.Swap(nil); code != nil {
+			waits = append(waits[:len(waits):len(waits)], domain.Wait{Code: *code})
+		}
 	}
 	if hooks != nil && hooks.drop != "" {
 		kept := waits[:0:0]

@@ -41,7 +41,7 @@ func (p *putBackWorld) classify(name string, campaign domain.CampaignRef, old do
 	q := domain.SendQuestion{Scope: domain.ScopeEmail, Integration: tableIntegration, SenderDomain: name, Group: domain.DestinationGroupOther,
 		SourceType: domain.EmailQueueSourceBroadcast, SourceID: campaign.ID}
 	waits := p.worker.shadow.decide(p.facts, q)
-	return p.worker.shadow.classifyPutBack(p.lane, p.facts, q, old, lookedAt, waits)
+	return p.worker.shadow.classifyPutBack(p.lane, p.facts, q, old, lookedAt, waits, false)
 }
 
 var shadowCampaign = domain.CampaignRef{Kind: domain.CampaignKindBroadcast, ID: "friday"}
@@ -63,9 +63,11 @@ func TestShadowClassify_PutBack_BeganMeanwhile(t *testing.T) {
 	})
 
 	t.Run("a day that turned: a warming domain's day is not judged yet after the reset", func(t *testing.T) {
-		// The sending day turns at 22:00 UTC. The round read at 21:59:50, when the domain's day was judged.
+		// The sending day turns at 22:00 UTC. The round read at 21:59:50, when the domain's day was judged. The workspace's pause ends at that moment too
+		// (08:00 in Brisbane), so the warming domain is one that never pauses: nothing else is in the round's answer.
 		world := newTableWorld(t)
 		world.now = time.Date(2026, 12, 13, 21, 59, 50, 0, time.UTC)
+		world.own(domain.NightPauseRow{Kind: domain.NightPauseKindSender, Ref: "warm.example.com", Mode: domain.NightPauseModeNever})
 		p := newPutBackWorld(t, world)
 		require.False(t, p.facts.Records.Value.Unjudged["warm.example.com"])
 
@@ -129,7 +131,12 @@ func TestShadowClassify_Groups(t *testing.T) {
 	wait := func(codes ...domain.SendCode) []domain.Wait {
 		var waits []domain.Wait
 		for _, code := range codes {
-			waits = append(waits, domain.Wait{Code: code})
+			item := domain.Wait{Code: code}
+			if code == domain.SendCodeUnknown {
+				// What a failed read of the sends of the sender domain's day says of itself.
+				item.Detail = "could not be read: " + domain.UnreadDay
+			}
+			waits = append(waits, item)
 		}
 		return waits
 	}
@@ -276,7 +283,8 @@ func TestShadowClassify_Pool(t *testing.T) {
 		world.workspace.Settings.SendingRules.DecisionShadow = domain.DecisionShadowOn
 		require.NotNil(t, worker.shadowBeginRound(world.workspace, reads))
 		require.True(t, worker.shadow.Enabled(tableWorkspace))
-		a := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true, Checked: flow, RecordsRead: true, CountsRead: true}
+		a := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true, Checked: flow, RecordsRead: true, CountsRead: true,
+			Limit: world.limitOf("plain.example.com"), LimitKnown: true}
 		mutate(&a)
 		worker.shadow.PoolSenderAsked(tableWorkspace, a)
 		worker.ShadowFlushNow(tableWorkspace)
@@ -316,16 +324,20 @@ func TestShadowClassify_Pool(t *testing.T) {
 		assert.Equal(t, domain.SendDiffPoolReadFailed, name)
 	})
 	t.Run("the flow's pool counted the day half a minute ago: pool_count_older, both ways", func(t *testing.T) {
+		// The day is 100. Its last three places were taken in the last twenty seconds: the pool's count, read before them, lacks them.
 		world := newTableWorld(t)
-		world.sent("plain.example.com", domain.DestinationGroupOther, 100, false, time.Hour) // the day of 100 is spent
+		world.sent("plain.example.com", domain.DestinationGroupOther, 97, false, time.Hour)
+		world.sentAt("plain.example.com", world.ago(5*time.Second), world.ago(10*time.Second), world.ago(20*time.Second))
 		name, words := ask(world, func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown = 97, true })
 		assert.Equal(t, domain.SendDiffPoolCountOlder, name)
 		assert.Equal(t, "flow:free -> domain_day_spent", words)
 		name, _ = ask(world, func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown = 100, true })
 		assert.Equal(t, domain.SendDiffUnexplained, name, "with the same count nothing explains it")
 
+		// The other way: two sends left the 24 hours in the last twenty seconds, and the pool, which read before, still has them.
 		world = newTableWorld(t)
 		world.sent("plain.example.com", domain.DestinationGroupOther, 98, false, time.Hour)
+		world.sentAt("plain.example.com", world.ago(domain.SenderDomainCapWindow+10*time.Second), world.ago(domain.SenderDomainCapWindow+20*time.Second))
 		spent := func(counted int) func(a *domain.PoolSenderAsk) {
 			return func(a *domain.PoolSenderAsk) {
 				a.Free, a.OldCode, a.Counted, a.CountKnown = false, domain.SendCodeDomainDaySpent, counted, true

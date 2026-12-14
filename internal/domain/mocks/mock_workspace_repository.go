@@ -196,6 +196,21 @@ func (mr *MockWorkspaceRepositoryMockRecorder) GetConnection(arg0, arg1 interfac
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetConnection", reflect.TypeOf((*MockWorkspaceRepository)(nil).GetConnection), arg0, arg1)
 }
 
+// GetOpenConnection mocks base method.
+func (m *MockWorkspaceRepository) GetOpenConnection(arg0 string) (*sql.DB, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetOpenConnection", arg0)
+	ret0, _ := ret[0].(*sql.DB)
+	ret1, _ := ret[1].(bool)
+	return ret0, ret1
+}
+
+// GetOpenConnection indicates an expected call of GetOpenConnection.
+func (mr *MockWorkspaceRepositoryMockRecorder) GetOpenConnection(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOpenConnection", reflect.TypeOf((*MockWorkspaceRepository)(nil).GetOpenConnection), arg0)
+}
+
 // GetInvitationByEmail mocks base method.
 func (m *MockWorkspaceRepository) GetInvitationByEmail(arg0 context.Context, arg1, arg2 string) (*domain.WorkspaceInvitation, error) {
 	m.ctrl.T.Helper()
