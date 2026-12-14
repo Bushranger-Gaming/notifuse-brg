@@ -174,7 +174,11 @@ has read and the buckets in memory. Ops then sees:
   as sent: the alert for a silent hour (`send_decision_silent`) and the route's `silent_hours` do not ring for them.
 
 ## A little late, at the edge of a round
-A lane takes its copy of the buckets before it reserves its first row, and its two seconds of looking ahead begin before that, when its fetch ends. With the comparison on, the rows it reserves are
-reserved by up to the time of that copy later: the longest time one copy held the live throttle's mutex was 0.1 to 0.8 ms in the worlds measured (3 and 10 sender domains with 2,000 sends of the day
-each). The one email that can be late is a row that the lane would have reserved in the last of those milliseconds before its two seconds end (a row that waited for a send in flight to free a place of
-the lane's concurrency): it is refused this round and goes in the next, one second later (the poll interval). With the comparison off no copy is made at all and nothing of this exists.
+With the comparison OFF no copy of the buckets is made at all (a test counts the copies through rounds of several lanes, a pool pick and the daily delete: 0), and the live sending is the same to the
+email and the round as without the comparison. With it ON a lane takes its copy of the buckets after its fetch and before it reserves its first row, so it reaches its first reservation a little later:
+the copy of one lane took 0.2 to 0.4 ms on average and the longest time one copy held the live throttle's mutex was 0.04 to 2.5 ms in the worlds measured (3 and 10 sender domains with 2,000 and 10,000
+sends of the day each). The round's two seconds are counted from the end of the fetch and are absolute (the deadline of the places and of the rate limiter's tokens is fixed before the copy), and the due
+time of a place or a token is absolute too, so a row is not refused because of the copy; what moves is the order in which lanes reach a place that is shared. The one email that can be late is
+therefore this one: a row of a lane that copies, competing with a row of another lane of the same workspace for the LAST place of a limit the two share (a sender domain's day or its quarter of an hour),
+when the other lane gets there in the milliseconds that the copy took. The row that loses is left in the queue as it is and goes in the next round, one second later (the poll interval of the worker); no email is lost,
+doubled or held longer than that by the comparison.
