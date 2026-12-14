@@ -86,6 +86,10 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 		readAt := ask.CountReadAt
 		if readAt.IsZero() {
 			readAt = now.Add(-domain.SenderPoolCountsTTL)
+		} else if now.Sub(readAt) > poolCountWindow {
+			// The copy keeps the sends that left the day only for that long before it, so the count can no longer be placed against it: no name that rests
+			// on the count's age is given, and the day is not compared (not_compared, with the reason in the details).
+			shown.countTooOld = true
 		}
 		booked, left := poolFacts.poolEdges(name, readAt)
 		shown.older = shown.sameLimit && poolCountOlder(ask, day, booked, left)
@@ -94,8 +98,12 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	if !differs {
 		return
 	}
-	space.record(hour, domain.SendMomentPool, ask.Pool+":"+oldWord, newCodeOf(waits), kind, "",
-		factsJSON(facts, q, waits, map[string]interface{}{"pool": ask.Pool, "pool_free": ask.Free, "pool_read_records": ask.RecordsRead, "pool_read_counts": ask.CountsRead}), now)
+	details := map[string]interface{}{"pool": ask.Pool, "pool_free": ask.Free, "pool_read_records": ask.RecordsRead, "pool_read_counts": ask.CountsRead}
+	if kind == domain.SendDiffNotCompared {
+		details["reason"] = poolCountTooOld
+		details["count_age_seconds"] = int(now.Sub(ask.CountReadAt).Seconds())
+	}
+	space.record(hour, domain.SendMomentPool, ask.Pool+":"+oldWord, newCodeOf(waits), kind, "", factsJSON(facts, q, waits, details), now)
 }
 
 // poolChecked keeps of an answer what the pool asks: its checks, and `unknown`, which a fact the pool could not read gives.
@@ -151,6 +159,9 @@ func poolReadFailed(ask domain.PoolSenderAsk, waits []domain.Wait) bool {
 	return onlyCodes(waits, codes...) && unreadWithin(waits, unread...)
 }
 
+// poolCountTooOld is the reason a pool's day is not compared: its count was read longer before the comparison than the copy of the buckets can place it.
+const poolCountTooOld = "count_too_old"
+
 // poolShown is what the pool's answer is judged against: the facts the function was asked with (without what the pool could not read), the round's
 // own facts (what the worker's round read), and whether the pool and the function judged the day against one limit and the pool's older count
 // can be why they differ (poolCountOlder, which holds only with one limit).
@@ -160,6 +171,8 @@ type poolShown struct {
 	older        bool
 	// snapshotHas says the workspace the round was made from has the integration of the question.
 	snapshotHas bool
+	// countTooOld says the pool's count was read more than poolCountWindow before the comparison: it cannot be placed against the copy.
+	countTooOld bool
 }
 
 // classifyPool says whether the pool's answer and the function's differ, and under which name. pool_read_failed is tried first, narrow as it is,
@@ -180,6 +193,9 @@ func classifyPool(ask domain.PoolSenderAsk, shown poolShown, q domain.SendQuesti
 	case integrationNotInRound(waits, shown.round, q, shown.snapshotHas):
 		// The integration was added after the round read the workspace: no read failed, the round simply has no fact of it.
 		return domain.SendDiffIntegrationNotInRound, true
+	case shown.countTooOld && ((!ask.Free && ask.OldCode == domain.SendCodeDomainDaySpent && len(waits) == 0) || (ask.Free && onlyCode(waits, domain.SendCodeDomainDaySpent))):
+		// The difference is the day's, and the count it rests on is older than the copy can place: it is not compared, whichever name it would have had.
+		return domain.SendDiffNotCompared, true
 	case !ask.Free && ask.OldCode == domain.SendCodeDomainDaySpent:
 		// The pool's count and the throttle's place two seconds apart.
 		if known, ok := facts.Domains.Value[q.SenderDomain]; shown.sameLimit && facts.Domains.OK && ok && len(waits) == 0 && known.Day.OK && known.Day.Value.FreeInWindow {

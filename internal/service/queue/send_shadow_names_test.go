@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,16 @@ func TestShadowClassify_Pool_CountOlderHasADirectionAndABound(t *testing.T) {
 // poolAskedLater is poolAsked with the question put the wait given after the copy of the round's buckets was made.
 func poolAskedLater(t *testing.T, world *tableWorld, wait time.Duration, mutate func(a *domain.PoolSenderAsk)) (string, string) {
 	t.Helper()
+	rows := poolAskedLaterRows(t, world, wait, mutate)
+	if len(rows) == 0 {
+		return "", ""
+	}
+	return rows[0].Name, rows[0].OldCode + " -> " + rows[0].NewCode
+}
+
+// poolAskedLaterRows is poolAskedLater with the rows the comparison wrote, which hold the details of the example.
+func poolAskedLaterRows(t *testing.T, world *tableWorld, wait time.Duration, mutate func(a *domain.PoolSenderAsk)) []domain.SendDecisionDifference {
+	t.Helper()
 	worker, reads := world.reads()
 	store := newMemoryStore()
 	worker.SetSendDecisionStore(store)
@@ -194,10 +205,7 @@ func poolAskedLater(t *testing.T, world *tableWorld, wait time.Duration, mutate 
 	worker.ShadowFlushNow(tableWorkspace)
 	rows := store.rows()
 	require.LessOrEqual(t, len(rows), 1)
-	if len(rows) == 0 {
-		return "", ""
-	}
-	return rows[0].Name, rows[0].OldCode + " -> " + rows[0].NewCode
+	return rows
 }
 
 // unreadWait is the `unknown` of an answer that could not read what it names, as DecideSend writes it.
@@ -465,4 +473,59 @@ func TestShadowClassify_Groups_NotReadOnlyWhenNothingElseIsInTheAnswer(t *testin
 			assert.Equal(t, c.want, name)
 		})
 	}
+}
+
+// A count read more than a minute before the comparison cannot be placed against the copy (it keeps the sends that left the day for a minute before it): the
+// day is not compared, whatever name its numbers would have had, and the reason is in the details. The clock moves on while the pool is reading.
+func TestShadowClassify_Pool_ACountOlderThanAMinuteIsNotCompared(t *testing.T) {
+	const limit = 480
+	readAt := func(secondsBeforeTheCopy int) func(a *domain.PoolSenderAsk) {
+		return func(a *domain.PoolSenderAsk) {
+			a.Counted, a.CountKnown = 478, true
+			a.CountReadAt = tableDay.Add(-time.Duration(secondsBeforeTheCopy) * time.Second)
+		}
+	}
+	places := []time.Time{tableDay.Add(-5 * time.Second), tableDay.Add(-20 * time.Second)}
+
+	t.Run("read 50 seconds before the comparison: it has its name, as before", func(t *testing.T) {
+		rows := poolAskedLaterRows(t, dayOf(t, limit-2, places...), 0, readAt(50))
+		require.Len(t, rows, 1)
+		assert.Equal(t, domain.SendDiffPoolCountOlder, rows[0].Name)
+	})
+	t.Run("the clock moves 20 seconds on before the comparison: read 70 seconds before it, it is not compared", func(t *testing.T) {
+		rows := poolAskedLaterRows(t, dayOf(t, limit-2, places...), 20*time.Second, readAt(50))
+		require.Len(t, rows, 1)
+		assert.Equal(t, domain.SendDiffNotCompared, rows[0].Name, "no name that rests on the count's age")
+		var facts map[string]interface{}
+		require.NoError(t, json.Unmarshal(rows[0].ExampleFacts, &facts))
+		assert.Equal(t, "count_too_old", facts["reason"], "the reason is in the details")
+		assert.EqualValues(t, 70, facts["count_age_seconds"])
+	})
+	t.Run("a count whose numbers no age explains is not compared either when it is too old, and is unexplained when it is not", func(t *testing.T) {
+		young := poolAskedLaterRows(t, dayOf(t, limit), 0, func(a *domain.PoolSenderAsk) {
+			a.Counted, a.CountKnown, a.CountReadAt = 400, true, tableDay.Add(-10*time.Second)
+		})
+		require.Len(t, young, 1)
+		assert.Equal(t, domain.SendDiffUnexplained, young[0].Name)
+		old := poolAskedLaterRows(t, dayOf(t, limit), 0, func(a *domain.PoolSenderAsk) {
+			a.Counted, a.CountKnown, a.CountReadAt = 400, true, tableDay.Add(-90*time.Second)
+		})
+		require.Len(t, old, 1)
+		assert.Equal(t, domain.SendDiffNotCompared, old[0].Name)
+	})
+	t.Run("the pool says the day is spent and the function says it is not: the same", func(t *testing.T) {
+		spent := func(secondsBefore int) func(a *domain.PoolSenderAsk) {
+			return func(a *domain.PoolSenderAsk) {
+				a.Free, a.OldCode, a.Counted, a.CountKnown = false, domain.SendCodeDomainDaySpent, limit, true
+				a.CountReadAt = tableDay.Add(-time.Duration(secondsBefore) * time.Second)
+			}
+		}
+		sent := []time.Time{tableDay.Add(-24*time.Hour - 5*time.Second), tableDay.Add(-24*time.Hour - 20*time.Second)}
+		rows := poolAskedLaterRows(t, dayOf(t, limit-2, sent...), 0, spent(50))
+		require.Len(t, rows, 1)
+		assert.Equal(t, domain.SendDiffPoolCountOlder, rows[0].Name)
+		rows = poolAskedLaterRows(t, dayOf(t, limit-2, sent...), 20*time.Second, spent(50))
+		require.Len(t, rows, 1)
+		assert.Equal(t, domain.SendDiffNotCompared, rows[0].Name)
+	})
 }

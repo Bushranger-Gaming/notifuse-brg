@@ -290,6 +290,11 @@ type factsBuilder struct {
 	edges map[string]dayEdge
 }
 
+// poolCountWindow is how far before the copy a pool's count can have been read and still be bounded by it: the half minute the pool keeps a count for
+// (domain.SenderPoolCountsTTL), and as much again for the time between the pool's check of its cache and its question. It is the window of the sends that
+// left the day which a copy keeps (dayEdgesOf), and the age past which a pool's count is not compared at all (PoolSenderAsked).
+const poolCountWindow = 2 * domain.SenderPoolCountsTTL
+
 // dayEdge is what the facts' own reads of a capped sender domain's day bucket would trim away from the copy, kept: the moments of the sends that left the
 // 24 hours in the minute before the copy (twice domain.SenderPoolCountsTTL, which is the half minute the pool keeps a count for and as much again for the
 // time between the pool's check of its cache and its question), which the flow's pool, that counted the day up to that long before its question, can
@@ -315,7 +320,7 @@ func dayEdgesOf(view *DestinationThrottle, workspaceID string, caps map[string]i
 			return sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(at) })
 		}
 		dayStart := now.Add(-domain.SenderDomainCapWindow)
-		from, to := after(dayStart.Add(-2*domain.SenderPoolCountsTTL)), after(dayStart)
+		from, to := after(dayStart.Add(-poolCountWindow)), after(dayStart)
 		if to > from {
 			edge := dayEdge{left: make([]time.Time, 0, to-from)}
 			for _, slot := range bucket.slots[from:to] {
