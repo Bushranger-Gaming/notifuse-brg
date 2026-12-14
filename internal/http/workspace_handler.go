@@ -632,6 +632,12 @@ func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *ht
 			WriteJSONError(w, invalid.Message, http.StatusBadRequest)
 			return
 		}
+		// The rules were written and the switches could not be read back: say that, and not that the save failed.
+		var notReadBack *domain.ErrSendingRulesNotReadBack
+		if errors.As(err, &notReadBack) {
+			WriteJSONError(w, "The sending rules were saved, but the stored switches could not be read back: read them with workspaces.getSendingRules", http.StatusInternalServerError)
+			return
+		}
 		if writeServiceError(w, err, "Failed to update sending rules") {
 			return
 		}

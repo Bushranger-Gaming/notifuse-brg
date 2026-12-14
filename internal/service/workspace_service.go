@@ -1451,10 +1451,16 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	}
 
 	// The repository keeps the two switches as they are stored whatever the save carried, and somebody can have used one between the read above and the
-	// write: the answer and the audit text take both from the stored row, and the audit shows what this save changed, which is not a switch.
-	if stored, err := s.repo.GetByID(ctx, workspaceID); err != nil {
-		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the stored switches after saving the sending rules; the answer shows the ones read before")
-	} else if stored != nil {
+	// write: the answer and the audit text take both from the stored row, and the audit shows what this save changed, which is not a switch. When the row
+	// cannot be read back the answer is an error that says so (the rules ARE saved), and never the switches read before as if they were what is stored.
+	var readBack error
+	stored, err := s.repo.GetByID(ctx, workspaceID)
+	switch {
+	case err != nil:
+		readBack = err
+	case stored == nil:
+		readBack = fmt.Errorf("the workspace was not found")
+	default:
 		now := stored.Settings.EffectiveSendingRules()
 		saved.MarketingPause, saved.DecisionShadow = now.MarketingPause, now.DecisionShadow
 	}
@@ -1464,6 +1470,13 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	if audit := domain.AuditFromContext(ctx); audit != nil {
 		audit.SetTarget(domain.AuditTargetWorkspace, workspaceID, existingWorkspace.Name)
 		audit.SetChanges(domain.AuditDiff(asBefore, saved))
+		if readBack != nil {
+			audit.AddMetadata("switches_read_back", false)
+		}
+	}
+	if readBack != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", readBack.Error()).Error("The sending rules were saved, but the stored switches could not be read back")
+		return nil, &domain.ErrSendingRulesNotReadBack{Err: readBack}
 	}
 
 	result := saved.Clone()

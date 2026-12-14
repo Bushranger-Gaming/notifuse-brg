@@ -249,6 +249,42 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		assert.Contains(t, event.Changes, "bounce_alert")
 	})
 
+	t.Run("a reread after the save that fails is an error that says the rules are saved, never the old switches as if they were stored", func(t *testing.T) {
+		for name, second := range map[string]func() (*domain.Workspace, error){
+			"the read fails":        func() (*domain.Workspace, error) { return nil, errors.New("the database is away") },
+			"the workspace is gone": func() (*domain.Workspace, error) { return nil, nil },
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newWorkspaceAuditFixture(t)
+				ctx, record := auditContext()
+				rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+					return rulesOwner(ctx)
+				})
+				before := domain.DefaultSendingRules()
+				reads := 0
+				f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
+					reads++
+					if reads == 1 {
+						rules := before
+						return &domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &rules}}, nil
+					}
+					return second()
+				}).Times(2)
+				f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+
+				answer, err := f.service.UpdateSendingRules(ctx, sendingRulesWorkspaceID, changed())
+
+				assert.Nil(t, answer, "no rules are answered as if they were what is stored")
+				var notReadBack *domain.ErrSendingRulesNotReadBack
+				require.ErrorAs(t, err, &notReadBack)
+				assert.Contains(t, err.Error(), "saved")
+				event, _ := record.Finalize(200)
+				assert.Contains(t, event.Changes, "bounce_alert", "the save is audited: it was made")
+				assert.Equal(t, false, event.Metadata["switches_read_back"])
+			})
+		}
+	})
+
 	t.Run("a word that is no valid word is refused, before anything is read", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		rulesAuthenticateAs(f, rulesOwner)

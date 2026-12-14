@@ -139,6 +139,18 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "hard_bounce_red_pct must be greater than hard_bounce_amber_pct")
 	})
 
+	t.Run("rules that were saved and whose switches could not be read back are an error that says so, not a failed save", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).
+			Return(nil, &domain.ErrSendingRulesNotReadBack{Err: errors.New("the database is away")})
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"bounce_stop_scope": "all"}}`))
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.Contains(t, rec.Body.String(), "were saved")
+		assert.Contains(t, rec.Body.String(), "workspaces.getSendingRules")
+		assert.NotContains(t, rec.Body.String(), "the database is away", "no detail of the fault goes to the caller")
+	})
+
 	t.Run("where the 5% stop applies is listed or all: a good one reaches the service, a bad one is a 400", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
