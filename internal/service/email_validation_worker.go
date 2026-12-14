@@ -1600,12 +1600,15 @@ func (w *EmailValidationWorker) noAnswerDecision(settings *domain.EmailValidatio
 // time - no_answer (the default) goes on to the group's unknown policy, not_checked adds the
 // address as not checked.
 func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string, unknownPage bool) (domain.EmailValidationDecision, error) {
-	proof := w.control(ctx, workspaceID, vc)
+	var proof controlAnswer
 	if vc.settings.ServerCount() > 1 {
 		// R13: a server that is down never uses up a person's try. With several servers the control inbox is asked now, through the server that failed:
-		// an answer from minutes ago proves nothing about a server that may have gone down since (alone, the control inbox's fresh minutes stand, as
-		// they always did).
+		// an answer from minutes ago proves nothing about a server that may have gone down since. ONE question: askCanary alone (control() asks it
+		// itself when its answer is stale, and a second question right after it finds no slot and leaves the control owed).
 		proof = w.askCanary(ctx, workspaceID, vc)
+	} else {
+		// Alone, the control inbox's fresh minutes stand, as they always did.
+		proof = w.control(ctx, workspaceID, vc)
 	}
 	switch proof {
 	case controlNotAsked:
