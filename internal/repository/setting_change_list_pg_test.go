@@ -134,6 +134,14 @@ func TestSettingChanges_TheListOf40000RowsIsFast(t *testing.T) {
 		_, err = db.Exec(`ANALYZE setting_changes`)
 		require.NoError(t, err)
 	}
+	// the name of the test says how many rows there are: this pins it
+	var rows int
+	for _, db := range []*sql.DB{r.workspace, r.system} {
+		var n int
+		require.NoError(t, db.QueryRow(`SELECT count(*) FROM setting_changes`).Scan(&n))
+		rows += n
+	}
+	require.Equal(t, 40000, rows)
 
 	measure := func(name string, req domain.ListSettingChangesRequest) {
 		req.WorkspaceID = senderDomainPGWorkspace
