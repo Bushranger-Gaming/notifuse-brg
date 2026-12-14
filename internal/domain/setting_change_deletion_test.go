@@ -64,3 +64,22 @@ func TestWorkspaceDeletionIncompleteError_NotFound(t *testing.T) {
 
 	assert.False(t, (&WorkspaceDeletionIncompleteError{WorkspaceID: "ws", Err: errors.New("the drop failed")}).NotFound())
 }
+
+// H3. A workspace that was gone when it was dropped has no integration left in it, so what stayed is not said to be "still in the workspace".
+func TestWorkspaceDeletionIncompleteError_AGoneWorkspaceHasNoIntegrationStillInIt(t *testing.T) {
+	gone := &ErrWorkspaceNotFound{WorkspaceID: "ws"}
+	one := WorkspaceDeletionIncompleteError{WorkspaceID: "ws", IntegrationsKept: []string{"Zap (z1)"}, TasksRemoved: true, Err: gone}
+	assert.Equal(t, "The integration Zap (z1) could not be removed before the workspace was deleted. Its tasks were removed.", one.WhatWasDone())
+
+	several := WorkspaceDeletionIncompleteError{WorkspaceID: "ws", IntegrationsRemoved: 1, IntegrationsKept: []string{"Zap (z1)", "Zap (z2)"}, TasksRemoved: true, Err: gone}
+	assert.Equal(t, "1 integration was removed. The integrations Zap (z1), Zap (z2) could not be removed before the workspace was deleted. Its tasks were removed.", several.WhatWasDone())
+
+	for _, e := range []WorkspaceDeletionIncompleteError{one, several} {
+		assert.NotContains(t, e.WhatWasDone(), "still in the workspace")
+		assert.NotContains(t, e.Error(), "still in the workspace")
+	}
+
+	// the same integrations, with a workspace that is still there, are still in it
+	there := WorkspaceDeletionIncompleteError{WorkspaceID: "ws", IntegrationsKept: []string{"Zap (z1)"}, TasksRemoved: true, Err: errors.New("the drop failed")}
+	assert.Contains(t, there.WhatWasDone(), "is still in the workspace")
+}

@@ -69,4 +69,12 @@ func TestWorkspaceHandler_Delete_SaysWhatWasRemoved(t *testing.T) {
 	assert.Contains(t, body, "Its tasks were removed")
 	assert.Contains(t, body, "it may be gone already")
 	assert.NotContains(t, body, "Delete the workspace again")
+
+	// H3. A workspace that is gone has no integration still in it.
+	status, body = call(&domain.WorkspaceDeletionIncompleteError{
+		WorkspaceID: "testid123", IntegrationsKept: []string{"Zap (z1)"}, TasksRemoved: true, Err: &domain.ErrWorkspaceNotFound{WorkspaceID: "testid123"},
+	})
+	assert.Equal(t, http.StatusInternalServerError, status)
+	assert.Contains(t, body, "The integration Zap (z1) could not be removed before the workspace was deleted")
+	assert.NotContains(t, body, "still in the workspace")
 }

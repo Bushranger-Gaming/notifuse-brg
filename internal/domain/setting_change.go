@@ -302,7 +302,12 @@ func (e *WorkspaceDeletionIncompleteError) WhatWasDone() string {
 	if len(e.ProviderResourcesLeft) > 0 {
 		sentences = append(sentences, "The resources at the provider of "+strings.Join(e.ProviderResourcesLeft, ", ")+" could not be removed and are still there.")
 	}
+	// A workspace that was gone when it was dropped has no integration left in it: what stayed is said as what was not removed in time.
 	switch {
+	case len(e.IntegrationsKept) == 1 && e.NotFound():
+		sentences = append(sentences, "The integration "+e.IntegrationsKept[0]+" could not be removed before the workspace was deleted.")
+	case len(e.IntegrationsKept) > 1 && e.NotFound():
+		sentences = append(sentences, "The integrations "+strings.Join(e.IntegrationsKept, ", ")+" could not be removed before the workspace was deleted.")
 	case len(e.IntegrationsKept) == 1:
 		sentences = append(sentences, "The integration "+e.IntegrationsKept[0]+" could not be removed and is still in the workspace.")
 	case len(e.IntegrationsKept) > 1:

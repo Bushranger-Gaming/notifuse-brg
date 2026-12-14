@@ -165,4 +165,101 @@ func TestWorkspaceService_DeleteWorkspace_AsksTheRecordBeforeTearingAnythingDown
 		var notFound *domain.ErrWorkspaceNotFound
 		assert.ErrorAs(t, err, &notFound, "the cause is still there to be read")
 	})
+
+	// H3. The workspace is gone when it is dropped and an integration could not be removed before: the answer does not say it is still in it.
+	t.Run("an integration that could not be removed from a workspace that is gone is not said to be still in it", func(t *testing.T) {
+		repo.canWrite, repo.asked = nil, 0
+		auth.EXPECT().AuthenticateUserForWorkspace(ctx, "ws").Return(ctx, &domain.User{ID: "u"}, owner, nil).Times(2)
+		repo.MockWorkspaceRepository.EXPECT().GetByID(ctx, "ws").DoAndReturn(func(context.Context, string) (*domain.Workspace, error) { return workspace(), nil }).Times(2)
+		webhooks.EXPECT().DeleteIntegrationResources(gomock.Any(), "ws", "ses").Return(nil)
+		repo.MockWorkspaceRepository.EXPECT().Update(gomock.Any(), gomock.Any()).Return(errors.New("the save failed"))
+		taskRepo.EXPECT().DeleteAll(ctx, "ws").Return(nil)
+		repo.MockWorkspaceRepository.EXPECT().Delete(ctx, "ws").Return(&domain.ErrWorkspaceNotFound{WorkspaceID: "ws"})
+
+		var incomplete *domain.WorkspaceDeletionIncompleteError
+		require.ErrorAs(t, service.DeleteWorkspace(ctx, "ws"), &incomplete)
+		assert.Equal(t, []string{"SES (ses)"}, incomplete.IntegrationsKept)
+		said := incomplete.WhatWasDone()
+		assert.Contains(t, said, "The integration SES (ses) could not be removed before the workspace was deleted")
+		assert.NotContains(t, said, "still in the workspace")
+	})
+}
+
+// H2. The answer of a deletion about the resources at a provider is what the REAL DeleteIntegrationResources found: the real service is wired in
+// and only the provider, which is the far side, is a stand-in. A failure of the provider's webhooks, or of its sending resources, reaches the
+// answer; with none the integration is not named.
+func TestWorkspaceService_DeleteWorkspace_NamesTheIntegrationsWhoseProviderResourcesStay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		unregister error
+		teardown   error
+		left       []string
+	}{
+		"nothing fails":                    {nil, nil, nil},
+		"the webhooks cannot be taken off": {errors.New("the provider refused the webhooks"), nil, []string{"SES (ses)"}},
+		"the sending resources stay":       {nil, errors.New("the tenant is still in use"), []string{"SES (ses)"}},
+		"both fail":                        {errors.New("the provider refused the webhooks"), errors.New("the tenant is still in use"), []string{"SES (ses)"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			repo := &checkedWorkspaceRepo{MockWorkspaceRepository: mocks.NewMockWorkspaceRepository(ctrl)}
+			taskRepo := mocks.NewMockTaskRepository(ctrl)
+			logger := pkgmocks.NewMockLogger(ctrl)
+			logger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(logger).AnyTimes()
+			logger.EXPECT().Error(gomock.Any()).AnyTimes()
+			logger.EXPECT().Warn(gomock.Any()).AnyTimes()
+			logger.EXPECT().Info(gomock.Any()).AnyTimes()
+			auth := mocks.NewMockAuthService(ctrl)
+
+			provider := &fakeProviderWithTeardown{MockWebhookProvider: mocks.NewMockWebhookProvider(ctrl), teardownErr: tc.teardown}
+			provider.EXPECT().UnregisterWebhooks(gomock.Any(), "ws", "ses", gomock.Any()).Return(tc.unregister)
+			realWebhooks := &WebhookRegistrationService{
+				workspaceRepo:    repo,
+				authService:      auth,
+				logger:           logger,
+				webhookProviders: map[domain.EmailProviderKind]domain.WebhookProvider{domain.EmailProviderKindSES: provider},
+			}
+			service := NewWorkspaceService(repo, mocks.NewMockUserRepository(ctrl), taskRepo, logger, mocks.NewMockUserServiceInterface(ctrl), auth,
+				pkgmocks.NewMockMailer(ctrl), &config.Config{Environment: "development"}, mocks.NewMockContactService(ctrl), mocks.NewMockListService(ctrl),
+				mocks.NewMockContactListService(ctrl), mocks.NewMockTemplateService(ctrl), realWebhooks, "secret_key", &SupabaseService{}, &DNSVerificationService{},
+				&BlogService{}, fullyLicensedProvider(ctrl))
+
+			ctx := context.Background()
+			owner := &domain.UserWorkspace{UserID: "u", WorkspaceID: "ws", Role: "owner"}
+			workspace := func() *domain.Workspace {
+				return &domain.Workspace{ID: "ws", Name: "W", Integrations: []domain.Integration{
+					{ID: "ses", Name: "SES", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES}},
+				}}
+			}
+			auth.EXPECT().AuthenticateUserForWorkspace(ctx, "ws").Return(ctx, &domain.User{ID: "u"}, owner, nil).Times(2)
+			// the deletion reads the workspace, the integration's removal reads it, and the real teardown reads the provider's settings from it
+			repo.MockWorkspaceRepository.EXPECT().GetByID(ctx, "ws").DoAndReturn(func(context.Context, string) (*domain.Workspace, error) { return workspace(), nil }).Times(3)
+			repo.MockWorkspaceRepository.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+			taskRepo.EXPECT().DeleteAll(ctx, "ws").Return(nil)
+			repo.MockWorkspaceRepository.EXPECT().Delete(ctx, "ws").Return(errors.New("the drop failed"))
+
+			var incomplete *domain.WorkspaceDeletionIncompleteError
+			require.ErrorAs(t, service.DeleteWorkspace(ctx, "ws"), &incomplete)
+			assert.Equal(t, 1, incomplete.IntegrationsRemoved, "the integration is taken out whatever the provider said")
+			assert.Equal(t, tc.left, incomplete.ProviderResourcesLeft)
+			assert.Equal(t, 1, provider.teardowns, "the sending resources are tried even when the webhooks failed")
+			if tc.left != nil {
+				assert.Contains(t, incomplete.WhatWasDone(), "The resources at the provider of SES (ses) could not be removed and are still there")
+			} else {
+				assert.NotContains(t, incomplete.WhatWasDone(), "provider")
+			}
+		})
+	}
+}
+
+// fakeProviderWithTeardown is an email provider that can also tear down its sending resources, as the SES one does.
+type fakeProviderWithTeardown struct {
+	*mocks.MockWebhookProvider
+	teardownErr error
+	teardowns   int
+}
+
+func (p *fakeProviderWithTeardown) DeleteSendingResources(context.Context, string, string, *domain.EmailProvider) error {
+	p.teardowns++
+	return p.teardownErr
 }
