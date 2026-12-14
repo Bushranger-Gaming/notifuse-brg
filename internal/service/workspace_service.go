@@ -2321,9 +2321,15 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		if err := integration.EmailValidationSettings.TakeSentEncryptedSecrets(nil); err != nil {
 			return "", domain.NewValidationError(err.Error())
 		}
-		// Servers named by a create are all new entries: ids from 2, one more than the last.
+		// Servers named by a create are all new entries: ids from 2, one more than the last, and one more than the highest id the state table ever held
+		// (G6, as an update reads it): an integration that was deleted and made again must not give id 2 to a new server while an old state row of the
+		// old server 2 is still there, with its stalls, its rest and its counts.
 		if integration.EmailValidationSettings != nil && integration.EmailValidationSettings.NamesServers() {
-			if err := integration.EmailValidationSettings.MergeServers(nil, 0); err != nil {
+			highest, err := s.highestEmailValidationServerID(ctx, req.WorkspaceID)
+			if err != nil {
+				return "", err
+			}
+			if err := integration.EmailValidationSettings.MergeServers(nil, highest); err != nil {
 				return "", domain.NewValidationError(err.Error())
 			}
 		}
