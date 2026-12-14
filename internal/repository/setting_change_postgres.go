@@ -182,9 +182,14 @@ func (r *SettingChangeRepository) query(ctx context.Context, db *sql.DB, source 
 // Failures returns the counts of changes the record could not write, from the system database and from every workspace database. A count
 // is only ever raised by the trigger, so a row that is there means a change went through without its record. A database that cannot be read
 // is listed as such and the others are read all the same: one broken count must not hide the rest.
+//
+// Every read has a deadline of its own (settingChangeReadTimeout): a counter that is locked, or a database that does not answer, is
+// unreadable after that, and the others are read all the same.
 func (r *SettingChangeRepository) Failures(ctx context.Context) (*domain.SettingChangeFailureLook, error) {
 	look := &domain.SettingChangeFailureLook{}
-	found, err := readSettingChangeFailures(ctx, r.systemDB, domain.SettingChangeSourceSystem, "")
+	systemCtx, cancelSystem := context.WithTimeout(ctx, settingChangeReadTimeout)
+	found, err := readSettingChangeFailures(systemCtx, r.systemDB, domain.SettingChangeSourceSystem, "")
+	cancelSystem()
 	if err != nil {
 		look.Unreadable = append(look.Unreadable, domain.SettingChangeUnreadable{Source: domain.SettingChangeSourceSystem, Reason: err.Error()})
 	}
@@ -195,12 +200,7 @@ func (r *SettingChangeRepository) Failures(ctx context.Context) (*domain.Setting
 		return look, fmt.Errorf("failed to list the workspaces: %w", err)
 	}
 	for _, workspace := range workspaces {
-		db, err := r.workspaceRepo.GetConnection(ctx, workspace.ID)
-		if err != nil {
-			look.Unreadable = append(look.Unreadable, domain.SettingChangeUnreadable{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: workspace.ID, Reason: err.Error()})
-			continue
-		}
-		found, err := readSettingChangeFailures(ctx, db, domain.SettingChangeSourceWorkspace, workspace.ID)
+		found, err := r.readWorkspaceFailures(ctx, workspace.ID)
 		if err != nil {
 			look.Unreadable = append(look.Unreadable, domain.SettingChangeUnreadable{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: workspace.ID, Reason: err.Error()})
 			continue
@@ -208,6 +208,20 @@ func (r *SettingChangeRepository) Failures(ctx context.Context) (*domain.Setting
 		look.Failures = append(look.Failures, found...)
 	}
 	return look, nil
+}
+
+// settingChangeReadTimeout is how long the count of one database is waited for.
+const settingChangeReadTimeout = 2 * time.Second
+
+// readWorkspaceFailures reads the count of one workspace's database, connection included, within settingChangeReadTimeout.
+func (r *SettingChangeRepository) readWorkspaceFailures(ctx context.Context, workspaceID string) ([]domain.SettingChangeFailure, error) {
+	readCtx, cancel := context.WithTimeout(ctx, settingChangeReadTimeout)
+	defer cancel()
+	db, err := r.workspaceRepo.GetConnection(readCtx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return readSettingChangeFailures(readCtx, db, domain.SettingChangeSourceWorkspace, workspaceID)
 }
 
 func readSettingChangeFailures(ctx context.Context, db *sql.DB, source, workspaceID string) ([]domain.SettingChangeFailure, error) {

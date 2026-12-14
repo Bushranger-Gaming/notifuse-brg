@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -45,6 +46,8 @@ type SettingChangeKeeper struct {
 // settingChangeFailState is what the keeper knows of one table of one database: the last count it saw, whether the failure has been told, and
 // when the count last grew.
 type settingChangeFailState struct {
+	// database is the source and the workspace the count is read from: "system/" or "workspace/<id>".
+	database  string
 	count     int64
 	failing   bool
 	lastGrown time.Time
@@ -110,7 +113,7 @@ func (k *SettingChangeKeeper) Check(ctx context.Context) {
 		key := fmt.Sprintf("%s/%s/%s", failure.Source, failure.WorkspaceID, failure.Table)
 		state, known := k.seen[key]
 		if !known {
-			state = &settingChangeFailState{}
+			state = &settingChangeFailState{database: failure.Source + "/" + failure.WorkspaceID}
 			k.seen[key] = state
 		}
 		grown := false
@@ -142,7 +145,17 @@ func (k *SettingChangeKeeper) Check(ctx context.Context) {
 			}
 		}
 	}
+	// A database that could not be read this time is not quiet: nobody knows. Its timer stays where it was, and when it is read again the hour
+	// it has been quiet since its last failure is counted from then.
+	cannotRead := map[string]bool{}
+	for _, db := range look.Unreadable {
+		cannotRead[db.Source+"/"+db.WorkspaceID] = true
+	}
 	for key, state := range k.seen {
+		// When the list of workspaces itself could not be read, none of the workspaces was.
+		if cannotRead[state.database] || (err != nil && !strings.HasPrefix(state.database, "system/")) {
+			continue
+		}
 		if state.failing && now.Sub(state.lastGrown) >= settingChangeQuietAfter {
 			state.failing = false
 			k.logger.WithField("event", SettingChangeRecordQuietEvent).WithField("key", key).Info("The record of changes has written every change for an hour")

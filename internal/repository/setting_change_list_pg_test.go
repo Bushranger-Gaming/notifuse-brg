@@ -272,3 +272,35 @@ func TestSettingChanges_OneBrokenCountDoesNotHideTheOthers(t *testing.T) {
 	assert.Equal(t, "ws-closed", look.Unreadable[0].WorkspaceID)
 	assert.Equal(t, "ws-no-connection", look.Unreadable[1].WorkspaceID)
 }
+
+// Every counter read has a deadline of its own: a counter that is locked is unreadable after it, and the others are read all the same.
+func TestSettingChanges_ALockedCounterDoesNotHoldUpTheOthers(t *testing.T) {
+	r := newSettingChangeRig(t)
+	ctx := context.Background()
+	_, err := r.workspace.Exec(`INSERT INTO setting_change_failures (table_name, failures, last_sqlstate) VALUES ('sender_domains', 2, '42P01')`)
+	require.NoError(t, err)
+
+	_, lockedDB := newSenderDomainPG(t)
+	holder, err := lockedDB.Begin()
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.Exec(`LOCK TABLE setting_change_failures IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	workspaces := mocks.NewMockWorkspaceRepository(ctrl)
+	workspaces.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{{ID: "ws-locked"}, {ID: senderDomainPGWorkspace}}, nil)
+	workspaces.EXPECT().GetConnection(gomock.Any(), "ws-locked").Return(lockedDB, nil)
+	workspaces.EXPECT().GetConnection(gomock.Any(), senderDomainPGWorkspace).Return(r.workspace, nil)
+
+	started := time.Now()
+	look, err := NewSettingChangeRepository(r.system, workspaces).Failures(ctx)
+	require.NoError(t, err)
+	assert.Less(t, time.Since(started), 6*time.Second, "the locked counter is waited for 2 seconds, not for as long as it is held")
+	require.Len(t, look.Failures, 1, "the other database is read")
+	assert.Equal(t, senderDomainPGWorkspace, look.Failures[0].WorkspaceID)
+	require.Len(t, look.Unreadable, 1)
+	assert.Equal(t, "ws-locked", look.Unreadable[0].WorkspaceID)
+	assert.Regexp(t, `deadline|cancel`, look.Unreadable[0].Reason)
+}

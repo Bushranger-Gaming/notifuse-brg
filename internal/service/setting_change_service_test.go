@@ -322,6 +322,43 @@ func TestSettingChangeKeeper_Check(t *testing.T) {
 		assert.Equal(t, "info", lines[2]["level"])
 	})
 
+	t.Run("a database that could not be read is never said to be quiet, and its quiet timer stays where it was", func(t *testing.T) {
+		keeper, repo, log, clock := newKeeper()
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 3, now)}
+		keeper.Check(context.Background())
+		require.Len(t, log.withEvent(SettingChangeRecordFailedEvent), 1)
+
+		// unreadable for three hours: it may well be failing, so nothing is said of it, however long it has been
+		repo.failures = nil
+		repo.unreadable = []domain.SettingChangeUnreadable{{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: "ws-1", Reason: "locked"}}
+		for _, later := range []time.Duration{30 * time.Minute, 90 * time.Minute, 3 * time.Hour} {
+			*clock = now.Add(later)
+			keeper.Check(context.Background())
+		}
+		assert.Empty(t, log.withEvent(SettingChangeRecordQuietEvent), "no quiet line for a database nobody could read")
+
+		// a database that was read and has not failed since is quiet: the timer counted from the last failure, not from this look
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 3, now)}
+		repo.unreadable = nil
+		*clock = now.Add(3*time.Hour + time.Minute)
+		keeper.Check(context.Background())
+		assert.Len(t, log.withEvent(SettingChangeRecordQuietEvent), 1, "readable again, and no failure for more than an hour")
+		assert.Len(t, log.withEvent(SettingChangeRecordFailedEvent), 1, "and no second failure line: the count did not grow")
+	})
+
+	t.Run("one database unreadable does not stop another from being quiet", func(t *testing.T) {
+		keeper, repo, log, clock := newKeeper()
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 1, now), failure("ws-2", 1, now)}
+		keeper.Check(context.Background())
+		repo.failures = []domain.SettingChangeFailure{failure("ws-2", 1, now)}
+		repo.unreadable = []domain.SettingChangeUnreadable{{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: "ws-1", Reason: "locked"}}
+		*clock = now.Add(2 * time.Hour)
+		keeper.Check(context.Background())
+		quiet := log.withEvent(SettingChangeRecordQuietEvent)
+		require.Len(t, quiet, 1)
+		assert.Equal(t, "workspace/ws-2/sender_domains", quiet[0]["key"])
+	})
+
 	t.Run("a read that fails is an error line of its own", func(t *testing.T) {
 		keeper, repo, log, _ := newKeeper()
 		repo.failuresErr = errors.New("no connection")

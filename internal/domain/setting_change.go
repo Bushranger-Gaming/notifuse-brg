@@ -264,8 +264,9 @@ type SettingChangeFailureLook struct {
 type SettingChangeRepository interface {
 	// List returns one page of the changes of the workspace's tables in both databases, restricted to the tables in allowedWhats.
 	List(ctx context.Context, req ListSettingChangesRequest, allowedWhats []string) (*SettingChangePage, error)
-	// Failures returns the failure counts of the system database and of every workspace database. A database it cannot read does not stop the
-	// others: it comes back in Unreadable. The error is only for what stops the whole look, the list of workspaces.
+	// Failures returns the failure counts of the system database and of every workspace database. Every read has a deadline of its own, and a
+	// database it cannot read in time does not stop the others: it comes back in Unreadable. The error is only for what stops the whole look, the
+	// list of workspaces.
 	Failures(ctx context.Context) (*SettingChangeFailureLook, error)
 	// Clean deletes the rows older than keepDays in the system database and in every workspace database, and answers how many.
 	Clean(ctx context.Context, keepDays int) (int64, error)
