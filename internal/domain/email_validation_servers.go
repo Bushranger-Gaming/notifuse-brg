@@ -376,11 +376,6 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 			return err
 		}
 	}
-	if (len(requested) > 0 || len(removals) > 0) && s.fromJSON.decoded && !s.fromJSON.dailyCap {
-		// The daily cap is the caller's own (a save of the whole form sends it, and 0 is a real cap); a save that names servers and leaves it out
-		// is not that form, and must not take the cap away.
-		s.DailyCap = stored.DailyCap
-	}
 
 	// The others: the stored list, changed entry by entry.
 	merged := slices.Clone(stored.OtherServers)
