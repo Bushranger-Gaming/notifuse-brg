@@ -187,3 +187,15 @@ func TestSettingChangeDefinitionsOrder(t *testing.T) {
 		assert.Regexp(t, `^DROP TRIGGER IF EXISTS setting_change_(made|changed|deleted) ON [a-z_]+$`, statement)
 	}
 }
+
+// The retention has a floor: a setting of none or less is the default, and one under the floor is the floor, so a mistaken value cannot wipe the
+// record of what changed in the last month.
+func TestSettingChangeKeepDaysFor(t *testing.T) {
+	for configured, want := range map[int]int{
+		-5: SettingChangeKeepDays, 0: SettingChangeKeepDays,
+		1: SettingChangeKeepDaysFloor, 7: SettingChangeKeepDaysFloor, SettingChangeKeepDaysFloor - 1: SettingChangeKeepDaysFloor,
+		SettingChangeKeepDaysFloor: SettingChangeKeepDaysFloor, SettingChangeKeepDaysFloor + 1: SettingChangeKeepDaysFloor + 1, 400: 400, 1000: 1000,
+	} {
+		assert.Equal(t, want, SettingChangeKeepDaysFor(configured), "configured %d", configured)
+	}
+}

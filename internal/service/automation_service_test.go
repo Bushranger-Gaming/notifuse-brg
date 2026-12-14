@@ -1599,7 +1599,7 @@ func TestAutomationService_Pause(t *testing.T) {
 
 		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
 		mockRepo.EXPECT().GetByID(ctx, workspaceID, automationID).Return(existingAutomation, nil)
-		mockRepo.EXPECT().UpdateIfStatus(ctx, workspaceID, gomock.Any(), domain.AutomationStatusLive).Return(true, nil)
+		mockRepo.EXPECT().PauseIfLive(ctx, workspaceID, automationID).Return(true, nil)
 		// Detached: the drop must not be cancelled by the disconnect it exists to survive.
 		mockRepo.EXPECT().DropAutomationTrigger(gomock.Not(gomock.Eq(ctx)), workspaceID, automationID).Return(nil)
 
@@ -1742,12 +1742,9 @@ func TestAutomationService_Pause_OrderingAndCompensation(t *testing.T) {
 			Return(ctx, &domain.User{}, automationTransitionUserWorkspace(workspaceID), nil)
 		repo.EXPECT().GetByID(ctx, workspaceID, automationID).Return(stored, nil)
 
-		statusWrite := repo.EXPECT().
-			UpdateIfStatus(gomock.Any(), workspaceID, gomock.Any(), domain.AutomationStatusLive).
-			DoAndReturn(func(_ context.Context, _ string, saved *domain.Automation, _ domain.AutomationStatus) (bool, error) {
-				assert.Equal(t, domain.AutomationStatusPaused, saved.Status)
-				return true, nil
-			})
+		// the status alone is written, by its own statement, and no other column of the row
+		statusWrite := repo.EXPECT().PauseIfLive(gomock.Any(), workspaceID, automationID).Return(true, nil)
+		repo.EXPECT().UpdateIfStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 		dropTrigger := repo.EXPECT().DropAutomationTrigger(gomock.Any(), workspaceID, automationID).Return(nil)
 		gomock.InOrder(statusWrite, dropTrigger)
 
@@ -1768,8 +1765,8 @@ func TestAutomationService_Pause_OrderingAndCompensation(t *testing.T) {
 		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).
 			Return(reqCtx, &domain.User{}, automationTransitionUserWorkspace(workspaceID), nil)
 		repo.EXPECT().GetByID(reqCtx, workspaceID, automationID).Return(stored, nil)
-		repo.EXPECT().UpdateIfStatus(reqCtx, workspaceID, gomock.Any(), domain.AutomationStatusLive).
-			DoAndReturn(func(_ context.Context, _ string, _ *domain.Automation, _ domain.AutomationStatus) (bool, error) {
+		repo.EXPECT().PauseIfLive(reqCtx, workspaceID, automationID).
+			DoAndReturn(func(_ context.Context, _, _ string) (bool, error) {
 				cancel() // the admin's browser gives up between the two writes
 				return true, nil
 			})
@@ -1795,7 +1792,7 @@ func TestAutomationService_Pause_OrderingAndCompensation(t *testing.T) {
 		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).
 			Return(ctx, &domain.User{}, automationTransitionUserWorkspace(workspaceID), nil)
 		repo.EXPECT().GetByID(ctx, workspaceID, automationID).Return(stored, nil)
-		repo.EXPECT().UpdateIfStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+		repo.EXPECT().PauseIfLive(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 		repo.EXPECT().DropAutomationTrigger(gomock.Any(), workspaceID, automationID).Return(nil)
 
 		assert.NoError(t, svc.Pause(ctx, workspaceID, automationID))
@@ -1831,7 +1828,7 @@ func TestAutomationService_Pause_OrderingAndCompensation(t *testing.T) {
 		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).
 			Return(ctx, &domain.User{}, automationTransitionUserWorkspace(workspaceID), nil)
 		repo.EXPECT().GetByID(ctx, workspaceID, automationID).Return(stored, nil)
-		repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, gomock.Any(), domain.AutomationStatusLive).
+		repo.EXPECT().PauseIfLive(gomock.Any(), workspaceID, automationID).
 			Return(true, nil)
 		repo.EXPECT().DropAutomationTrigger(gomock.Any(), workspaceID, automationID).
 			Return(errors.New("canceling statement due to lock timeout"))
@@ -1909,7 +1906,7 @@ func TestAutomationService_TransitionsRejectStaleStatus(t *testing.T) {
 		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).
 			Return(ctx, &domain.User{}, automationTransitionUserWorkspace(workspaceID), nil)
 		repo.EXPECT().GetByID(ctx, workspaceID, automationID).Return(stored, nil)
-		repo.EXPECT().UpdateIfStatus(gomock.Any(), workspaceID, gomock.Any(), domain.AutomationStatusLive).
+		repo.EXPECT().PauseIfLive(gomock.Any(), workspaceID, automationID).
 			Return(false, nil)
 		// Dropping here would disarm an automation another admin has just re-armed.
 		repo.EXPECT().DropAutomationTrigger(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)

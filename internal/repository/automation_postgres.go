@@ -654,6 +654,36 @@ func (r *AutomationRepository) UpdateIfStatus(ctx context.Context, workspaceID s
 	return true, nil
 }
 
+// PauseIfLive pauses a live automation with a write of its status and the time of the save, and of no other column: the whole row is not
+// written back from a read made earlier, which would differ from the stored row wherever Go and the database write a value differently (an
+// empty category read back as NULL, a key a struct does not know) and would then not be the pause alone. It answers false, with no error,
+// when the automation is no longer live.
+func (r *AutomationRepository) PauseIfLive(ctx context.Context, workspaceID, id string) (bool, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get database connection: %w", err)
+	}
+	updated := false
+	err = database.InChangeTx(ctx, db, workspaceID, domain.ChangePartAutomation, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx,
+			`UPDATE automations SET status = $1, updated_at = now() WHERE id = $2 AND workspace_id = $3 AND status = $4`,
+			domain.AutomationStatusPaused, id, workspaceID, domain.AutomationStatusLive)
+		if err != nil {
+			return fmt.Errorf("failed to pause automation: %w", err)
+		}
+		rowsAffected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to get rows affected: %w", err)
+		}
+		updated = rowsAffected > 0
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return updated, nil
+}
+
 // execUpdateIfStatus runs UpdateIfStatus's write and reports whether it matched the row.
 func execUpdateIfStatus(ctx context.Context, execer interface {
 	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)

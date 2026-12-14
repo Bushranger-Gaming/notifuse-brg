@@ -728,8 +728,9 @@ func (s *AutomationService) Pause(ctx context.Context, workspaceID, automationID
 	// which enrols nobody either, because automation_enroll_contact refuses to enrol for an
 	// automation that is not live, and which a retry of this same call repairs.
 	if automation.Status == domain.AutomationStatusLive {
-		automation.Status = domain.AutomationStatusPaused
-		updated, err := s.repo.UpdateIfStatus(ctx, workspaceID, automation, domain.AutomationStatusLive)
+		// The status alone is written (PauseIfLive), not the whole row read above: a pause is a stop, and the record of changes lets a write
+		// through that changes the status and nothing else when it cannot write its row.
+		updated, err := s.repo.PauseIfLive(ctx, workspaceID, automationID)
 		if err != nil {
 			return fmt.Errorf("failed to update automation status: %w", err)
 		}

@@ -85,10 +85,10 @@ func stopCases() []stopCase {
 
 		// broadcasts
 		{name: "a broadcast paused", table: "broadcasts",
-			pre:     `status = 'sending'`,
+			pre:     `status = 'processing'`,
 			stop:    `status = 'paused', pause_reason = 'circuit breaker', paused_at = now(), updated_at = now()`,
 			stopped: `status = 'paused'`,
-			resume:  `status = 'sending'`,
+			resume:  `status = 'processing'`,
 			mixed:   `status = 'paused', name = 'Renamed'`},
 		{name: "a broadcast cancelled", table: "broadcasts",
 			pre:     `status = 'scheduled'`,

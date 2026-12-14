@@ -19,8 +19,8 @@ LANGUAGE plpgsql AS $$
 DECLARE
 	v_deleted bigint;
 BEGIN
-	IF p_days IS NULL OR p_days < 1 THEN
-		RAISE EXCEPTION 'clean_setting_changes needs a number of days of at least 1';
+	IF p_days IS NULL OR p_days < {{MIN_KEEP_DAYS}} THEN
+		RAISE EXCEPTION 'clean_setting_changes needs a number of days of at least {{MIN_KEEP_DAYS}}';
 	END IF;
 	PERFORM set_config('brg.cleaning', 'on', true);
 	DELETE FROM setting_changes WHERE at < now() - make_interval(days => p_days);
@@ -581,8 +581,10 @@ BEGIN
 			END IF;
 		END IF;
 	ELSIF p_table = 'broadcasts' THEN
-		-- paused or cancelled (a cancelled one stays cancelled), with the reason
-		IF (v_new ->> 'status') IN ('paused', 'cancelled') AND (v_old ->> 'status') IS DISTINCT FROM (v_new ->> 'status') AND (v_old ->> 'status') IS DISTINCT FROM 'cancelled' THEN
+		-- paused, from the statuses the pause route takes (processing and processed) and from scheduled, or cancelled (a cancelled one stays
+		-- cancelled), with the reason: a draft, a finished or a failed broadcast is not paused, and a resume is no stop
+		IF ((v_new ->> 'status') = 'paused' AND (v_old ->> 'status') IN ('scheduled', 'processing', 'processed'))
+			OR ((v_new ->> 'status') = 'cancelled' AND (v_old ->> 'status') IS DISTINCT FROM 'cancelled') THEN
 			v_old := v_old - ARRAY['status', 'pause_reason'];
 			v_new := v_new - ARRAY['status', 'pause_reason'];
 			v_stopped := true;

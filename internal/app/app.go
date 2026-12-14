@@ -1489,9 +1489,10 @@ func (a *App) InitServices() error {
 	// The record of changes of the sending settings (docs/setting-changes.md): the database writes it; this reads, cleans and watches it.
 	settingChangeRepo := repository.NewSettingChangeRepository(a.db, a.workspaceRepo)
 	a.settingChangeService = service.NewSettingChangeService(a.authService, settingChangeRepo, a.logger)
-	keepDays := a.config.SettingChangesKeepDays
-	if keepDays < 1 {
-		keepDays = schema.SettingChangeKeepDays
+	keepDays := schema.SettingChangeKeepDaysFor(a.config.SettingChangesKeepDays)
+	if a.config.SettingChangesKeepDays > 0 && keepDays != a.config.SettingChangesKeepDays {
+		a.logger.WithField("configured", a.config.SettingChangesKeepDays).WithField("kept", keepDays).
+			Warn("SETTING_CHANGES_KEEP_DAYS is under the least the record of changes keeps: its rows are kept for the least")
 	}
 	a.settingChangeKeeper = service.NewSettingChangeKeeper(settingChangeRepo, keepDays, a.logger)
 	// A save the record refused is counted, where the server turns the refusal into its answer.

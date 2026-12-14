@@ -104,6 +104,39 @@ func TestSettingChanges_ADomainWithNoRowYetIsMadeAndStoppedUnderABrokenRecord(t 
 		"a workspace made while the record is broken")
 }
 
+// P1 and the S3 one-liner. A broadcast is paused from the statuses the pause route takes (processing, processed) and from scheduled; a draft, a
+// failed one or one that is paused already is not a pause, and a cancel is a stop from any status but cancelled.
+func TestSettingChanges_ABroadcastIsPausedOnlyFromWhatTheProductPauses(t *testing.T) {
+	db := settingChangeWorkspaceDB(t)
+	row := func(status string) string {
+		return `{"id":"b1","workspace_id":"wsA","name":"B","status":"` + status + `","paused_at":null,"cancelled_at":null}`
+	}
+	for status, stops := range map[string]bool{
+		"scheduled": true, "processing": true, "processed": true,
+		"draft": false, "failed": false, "testing": false, "test_completed": false, "winner_selected": false, "paused": false, "cancelled": false,
+	} {
+		assert.Equal(t, stops, onlyStops(t, db, "broadcasts", row(status), row("paused")), "%s to paused", status)
+	}
+	for status, stops := range map[string]bool{"draft": true, "scheduled": true, "processing": true, "paused": true, "processed": true, "failed": true, "cancelled": false} {
+		assert.Equal(t, stops, onlyStops(t, db, "broadcasts", row(status), row("cancelled")), "%s to cancelled", status)
+	}
+	assert.False(t, onlyStops(t, db, "broadcasts", row("paused"), row("processing")), "a resume is no stop")
+}
+
+// The retention has a floor: the function refuses to delete rows younger than it, and a setting below it is raised to it.
+func TestSettingChanges_TheRetentionHasAFloor(t *testing.T) {
+	db := settingChangeWorkspaceDB(t)
+	for _, days := range []int{0, 1, 7, schema.SettingChangeKeepDaysFloor - 1} {
+		_, err := db.Exec(`SELECT clean_setting_changes($1)`, days)
+		require.Error(t, err, "%d days", days)
+		assert.ErrorContains(t, err, "at least 30")
+	}
+	for _, days := range []int{schema.SettingChangeKeepDaysFloor, 400} {
+		var deleted int64
+		require.NoError(t, db.QueryRow(`SELECT clean_setting_changes($1)`, days).Scan(&deleted), "%d days", days)
+	}
+}
+
 // S2-3. A value somebody typed is never in the table: what stays readable is the known setting fields, and any other string is a length.
 func TestSettingChanges_APersonalValueIsOnlyALength(t *testing.T) {
 	system := settingChangeSystemDB(t)

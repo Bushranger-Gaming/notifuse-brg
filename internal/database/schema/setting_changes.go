@@ -22,6 +22,9 @@ const (
 	// SettingChangeKeepDays is how long rows are kept. The server's cleaning job reads the setting SETTING_CHANGES_KEEP_DAYS and falls
 	// back to this.
 	SettingChangeKeepDays = 400
+	// SettingChangeKeepDaysFloor is the fewest days rows are kept: a setting below it is raised to it, and clean_setting_changes refuses to
+	// delete rows younger than it, so a mistaken value cannot wipe the record of what changed in the last month.
+	SettingChangeKeepDaysFloor = 30
 	// SettingChangeMaxFieldBytes is the most one field may store: a longer value is recorded as its length and "changed".
 	SettingChangeMaxFieldBytes = 4096
 	// SettingChangeMaxFields is the most fields one row holds. The walk stops after that many: fields_total then says 201, which means "more
@@ -85,6 +88,18 @@ const (
 	// SettingChangeFailureState is the SQLSTATE a refused save carries, so the server can answer it with a clear sentence.
 	SettingChangeFailureState = "BRG01"
 )
+
+// SettingChangeKeepDaysFor is how many days rows are kept for a configured number: none or less is the default, and a number under the floor is
+// the floor.
+func SettingChangeKeepDaysFor(configured int) int {
+	switch {
+	case configured < 1:
+		return SettingChangeKeepDays
+	case configured < SettingChangeKeepDaysFloor:
+		return SettingChangeKeepDaysFloor
+	}
+	return configured
+}
 
 // SettingChangeColumn names a column that is not recorded, and why.
 type SettingChangeColumn struct {
@@ -338,6 +353,7 @@ func SettingChangeFunctionDefinitions() []string {
 		"{{PERSONAL_NAMES}}", SettingChangePersonalNames,
 		"{{CONDITION_VALUE_NAMES}}", SettingChangeConditionValueNames,
 		"{{SEED_DAILY_CAP}}", strconv.Itoa(domain.SenderDomainSeedDailyCap),
+		"{{MIN_KEEP_DAYS}}", strconv.Itoa(SettingChangeKeepDaysFloor),
 		"{{SEGMENT_PATTERN}}", SettingChangeSegmentPattern,
 		"BRG01", SettingChangeFailureState,
 	}
