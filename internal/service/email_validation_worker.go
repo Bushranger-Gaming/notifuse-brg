@@ -1404,6 +1404,16 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			logged.Error("Email validation stopped: " + emailValidationBlockedMessage)
 			return domain.EmailValidationDecision{}, nil
 		}
+		if vc.settings.ServerCount() > 1 && proxyFault(probeErr) {
+			// F5, R13: with several servers a 502, 503, 504 or 530 is what stands in front of the checker saying it can not be reached: the server is found
+			// down, whatever the person's address. Its next question waits 60 seconds, the person is left as he was (no try, and nobody asks a control inbox
+			// for him: the control is the check of the checker, and the checker is not there), and another server takes him. With ONE server nothing
+			// changes (R11): the control inbox decides below, as it always did.
+			release(true)
+			_, text, _ := classifyProbeError(probeErr)
+			w.holdDown(ctx, workspaceID, vc, text)
+			return domain.EmailValidationDecision{LastError: text}, nil
+		}
 		if errors.Is(probeErr, reacher.ErrTimedOut) {
 			// This address's own check did not answer in time (the call's deadline, or 524/504
 			// cut it): not proof the checker is down. The check counted: it reached a mail server.

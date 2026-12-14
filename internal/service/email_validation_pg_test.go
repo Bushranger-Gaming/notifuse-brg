@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -512,6 +513,10 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			w.WriteHeader(524)
 		case strings.HasPrefix(local, "forbidden"):
 			w.WriteHeader(http.StatusForbidden)
+		case strings.HasPrefix(local, "status"):
+			// A proxy, or Cloudflare, in front of the checker answers this status instead of the checker ("status502", "status530").
+			code, _ := strconv.Atoi(strings.TrimPrefix(local, "status"))
+			w.WriteHeader(code)
 		case strings.HasPrefix(local, "fault"):
 			// The checker fails on this one address every time and answers every other.
 			w.WriteHeader(http.StatusInternalServerError)
