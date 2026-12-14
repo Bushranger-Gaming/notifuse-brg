@@ -514,6 +514,37 @@ func (mr *MockEmailValidationRepositoryMockRecorder) NoteMailControlFailed(arg0,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteMailControlFailed", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteMailControlFailed), arg0, arg1, arg2, arg3)
 }
 
+// NoteStall mocks base method.
+func (m *MockEmailValidationRepository) NoteStall(arg0 context.Context, arg1 string, arg2 time.Time) (bool, time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NoteStall", arg0, arg1, arg2)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(time.Time)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// NoteStall indicates an expected call of NoteStall.
+func (mr *MockEmailValidationRepositoryMockRecorder) NoteStall(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NoteStall", reflect.TypeOf((*MockEmailValidationRepository)(nil).NoteStall), arg0, arg1, arg2)
+}
+
+// RestTried mocks base method.
+func (m *MockEmailValidationRepository) RestTried(arg0 context.Context, arg1 string, arg2 bool, arg3 time.Time) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestTried", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RestTried indicates an expected call of RestTried.
+func (mr *MockEmailValidationRepositoryMockRecorder) RestTried(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestTried", reflect.TypeOf((*MockEmailValidationRepository)(nil).RestTried), arg0, arg1, arg2, arg3)
+}
+
 // NoteMailProofCatchAll mocks base method.
 func (m *MockEmailValidationRepository) NoteMailProofCatchAll(arg0 context.Context, arg1 string, arg2 time.Time) (int, error) {
 	m.ctrl.T.Helper()
@@ -1290,6 +1321,20 @@ func (m *MockEmailValidationRepository) WaitingOnServers(arg0 context.Context, a
 func (mr *MockEmailValidationRepositoryMockRecorder) WaitingOnServers(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitingOnServers", reflect.TypeOf((*MockEmailValidationRepository)(nil).WaitingOnServers), arg0, arg1)
+}
+
+// WithAbleServers mocks base method.
+func (m *MockEmailValidationRepository) WithAbleServers(arg0 []int) domain.EmailValidationRepository {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithAbleServers", arg0)
+	ret0, _ := ret[0].(domain.EmailValidationRepository)
+	return ret0
+}
+
+// WithAbleServers indicates an expected call of WithAbleServers.
+func (mr *MockEmailValidationRepositoryMockRecorder) WithAbleServers(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithAbleServers", reflect.TypeOf((*MockEmailValidationRepository)(nil).WithAbleServers), arg0)
 }
 
 // WithAskedHost mocks base method.

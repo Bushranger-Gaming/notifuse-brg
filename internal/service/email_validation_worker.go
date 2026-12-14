@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -104,6 +105,9 @@ type EmailValidationWorker struct {
 	// transaction that carries the row and the count has committed, from what the database then says, so a stop that was lost with its
 	// transaction is never announced (a worker killed between the answer and the commit logs nothing).
 	stopToLog bool
+	// restBegun says this server rests (R14): it is set by the stall that begins the rest, or by a pass that finds the rest in force, and nothing is
+	// asked of the server for the rest of the pass, whichever lane is asking. Every pass of probeLanes begins by clearing it.
+	restBegun atomic.Bool
 
 	mu         sync.Mutex
 	purgedDays map[string]string
@@ -740,6 +744,10 @@ func reacherMethodsFor(settings *domain.EmailValidationSettings, group, lane str
 func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID string, vc *validationContext, logged logger.Logger) {
 	settings := vc.settings
 	w.forgetOldAddress(ctx, workspaceID, vc, logged)
+	w.restBegun.Store(false)
+	if w.resting(ctx, workspaceID, vc, logged) {
+		return // R14: this server rests; nothing is asked of it, controls included
+	}
 	steps := []func() error{func() error { return w.probePhysical(ctx, workspaceID, vc, logged) }}
 	if slices.Contains(settings.MicrosoftLanes(), domain.EmailValidationLaneWeb) {
 		steps = append(steps, func() error { return w.probeLane(ctx, workspaceID, vc, domain.EmailValidationLaneWeb, logged) })
@@ -777,6 +785,11 @@ func (w *EmailValidationWorker) mailLaneReady(ctx context.Context, workspaceID s
 			return false, err
 		}
 		logRestOver(logged, domain.EmailValidationLaneMicrosoftMail, gate)
+	}
+	if !gate.MailProofPending && gate.ProofCatchAllWaits(now) {
+		// B1: the proof of the lane came back "risky, catch-all" a moment ago and is owed again, a minute after (C13). The lane is not ready, as while it
+		// rests, and port 25 goes on with the other classes (Gmail, Apple and the rest): nobody of the mail lane is asked, and nobody else stands still.
+		return false, nil
 	}
 	return gate.ControlFailedUntil(now) == nil, nil
 }
@@ -1300,6 +1313,10 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	if group == "" {
 		group = domain.EmailValidationGroupOther
 	}
+	if w.restBegun.Load() {
+		// R14: this server began to rest in this pass (another check of it stalled): nothing more is asked of it, the row keeps its place and its tries.
+		return domain.EmailValidationDecision{LastError: row.LastError}, nil
+	}
 	now := w.now()
 	token := w.service.newToken()
 	timeout := w.probeTimeout
@@ -1339,8 +1356,18 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	// wait the checker named is over (30 seconds when it names none), the day's count is given
 	// back, the row keeps its place with nothing changed, and the pass ends. The same address is
 	// the next one asked, once the lane is free.
+	started := w.now()
 	res, probeErr := client.Check(ctx, row.Email, methods)
 	var statusErr *reacher.StatusError
+	if lane != domain.EmailValidationLaneWeb && stalledCheck(w.now().Sub(started), probeErr) {
+		// R14: a port-25 check that took more than 12 seconds, or got no answer at all, is a stall of this server. The stall that makes it rest (the second
+		// within ten minutes) leaves its row as it was, whatever it answered: its place, its tries, no wait, no note and no count. A first stall goes on as
+		// before (a check with no answer is the control inbox's to judge, noAnswer), except that what it answered "invalid" slowly is no refusal either.
+		if w.noteStall(ctx, workspaceID) || (probeErr == nil && slowRefusal(lane, res)) {
+			release(true)
+			return domain.EmailValidationDecision{LastError: row.LastError}, nil
+		}
+	}
 	if errors.As(probeErr, &statusErr) && statusErr.RateLimited() {
 		// What a 429 holds. The checker's gate (email-validator/gate/default.conf in brg-crm) is ONE bucket and one question at a time for the whole
 		// port-25 lane of one checker: every provider and Microsoft's mail server together; nothing in it is per provider. So a 429 of a checker's gate
@@ -1718,6 +1745,11 @@ func (w *EmailValidationWorker) owedProofHolds(ctx context.Context, workspaceID 
 	if err != nil {
 		return false, err
 	}
+	// B3: the proof is a safe answer of the control inbox that is YOUNGER than the moment the proof was marked owed, and none is owed since: "good and
+	// none owed" is not enough, for an answer from before the failure proves nothing about it.
+	if row.OwedAt != nil && (gate.CanaryAt == nil || !gate.CanaryAt.After(*row.OwedAt)) {
+		return false, nil
+	}
 	return !gate.CanaryWanted && gate.CanaryOK != nil && *gate.CanaryOK, nil
 }
 
@@ -1917,6 +1949,9 @@ func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string,
 // (SMTP over port 25), never the browser or "off" the group is set to.
 func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
 	settings := vc.settings
+	if w.restBegun.Load() {
+		return controlNotAsked // R14: this server rests: nothing is asked of it, controls included
+	}
 	address := settings.ControlAddressOf()
 	group := domain.EmailValidationGroupOf(address, nil)
 	canaryLane := domain.EmailValidationLanePort25
@@ -1942,8 +1977,14 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	}()
 	client := w.service.reacherClient(settings)
 	client.Timeout = timeout
+	started := w.now()
 	res, err := client.CheckAs(ctx, address, reacher.SMTPMethods(), reacher.CheckKindKnownGood)
 	var statusErr *reacher.StatusError
+	stalled := stalledCheck(w.now().Sub(started), err)
+	if stalled && w.noteStall(ctx, workspaceID) {
+		// R14: this check was the stall that makes the server rest: the control inbox is not trusted just now, and nothing is recorded about it.
+		return controlNotSafe
+	}
 	if errors.As(err, &statusErr) && statusErr.RateLimited() {
 		// The checker's own gate is full: the inbox was not asked about, so there is no answer
 		// to record. The lane is held for the wait it named, like any check.

@@ -22,3 +22,18 @@ func TestEmailValidationGate_TheProofsCatchAllAnswersWaitAMinute(t *testing.T) {
 	assert.False(t, gate.ProofCatchAllWaits(last.Add(11*time.Minute)))
 	assert.False(t, EmailValidationGate{}.ProofCatchAllWaits(last), "no answer, nothing owed")
 }
+
+// R14: a server that rests is one that can not ask, with its words in the status; after the rest, until the one question after it is good, it still is.
+func TestEmailValidationServerFact_ARestingServerCanNotAsk(t *testing.T) {
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	until := now.Add(3 * time.Minute)
+	assert.Equal(t, "", EmailValidationServerFact{}.StrandedWhy(now))
+	assert.Equal(t, "port 25 stalls: rests until 09:03 UTC", EmailValidationServerFact{RestingUntil: &until}.StrandedWhy(now))
+	assert.Equal(t, "port 25 stalls: asked once more before it goes on", EmailValidationServerFact{RestingUntil: &until}.StrandedWhy(until.Add(time.Second)),
+		"after its rest it is still one that can not ask until the try is good")
+	// The numbers of the rule are named, beside each other.
+	assert.Equal(t, 12*time.Second, EmailValidationStallAfter)
+	assert.Equal(t, 2, EmailValidationStallsToRest)
+	assert.Equal(t, 10*time.Minute, EmailValidationStallWithin)
+	assert.Equal(t, 5*time.Minute, EmailValidationStallRest)
+}

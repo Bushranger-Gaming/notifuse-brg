@@ -319,9 +319,60 @@ func TestWayBack_CheckPassesOnOneServer(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`DELETE FROM email_validation_lane_checks WHERE server <> 1`)
 	require.NoError(t, err)
+	// ... and the probes it made today are in server 1's count of the day (B8: the CHECK is red while they are not, see the test of it).
+	_, err = db.Exec(`UPDATE email_validation_state SET probes_today = 0 WHERE id <> 1`)
+	require.NoError(t, err)
 	ok, out := runWayBack(t, dsn, false)
 	require.True(t, ok, out)
 	assert.Contains(t, out, "safe to go back")
+}
+
+// B8: the CHECK goes red while another server has probes of the day of row 1 (or a later day) that row 1 does not hold yet, and names GIVE BACK as the
+// step; after GIVE BACK it is green. A count of an older day is no count of the daily cap and does not make it red.
+func TestWayBack_TheCheckIsRedWhileAnotherServersProbesOfTheDayAreNotInServerOnes(t *testing.T) {
+	db, dsn := wayBackDatabase(t)
+	// Nothing else belongs to server 2: only its count of today, and server 1's count of today, which does not hold it.
+	_, err := db.Exec(`UPDATE email_validation_state SET day = CURRENT_DATE, probes_today = 7 WHERE id = 1`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO email_validation_state (id, day, probes_today) VALUES (2, CURRENT_DATE, 5)`)
+	require.NoError(t, err)
+	ok, out := runWayBack(t, dsn, false)
+	require.False(t, ok, "the CHECK is red: %s", out)
+	assert.Contains(t, out, "not safe to go back yet")
+	assert.Contains(t, out, "give_back=1", "it names GIVE BACK as the step")
+	assert.Contains(t, out, "5 probe(s)", "and says how many")
+	assert.NotContains(t, out, "@", "counts only")
+
+	// The same on a LATER day than row 1's.
+	_, err = db.Exec(`UPDATE email_validation_state SET day = CURRENT_DATE + 1 WHERE id = 2`)
+	require.NoError(t, err)
+	ok, out = runWayBack(t, dsn, false)
+	require.False(t, ok, out)
+
+	// An older day is no day of the cap.
+	_, err = db.Exec(`UPDATE email_validation_state SET day = CURRENT_DATE - 1 WHERE id = 2`)
+	require.NoError(t, err)
+	ok, out = runWayBack(t, dsn, false)
+	require.True(t, ok, "an older day does not count: %s", out)
+
+	// GIVE BACK, then green.
+	_, err = db.Exec(`UPDATE email_validation_state SET day = CURRENT_DATE WHERE id = 2`)
+	require.NoError(t, err)
+	ok, out = runWayBack(t, dsn, true)
+	require.True(t, ok, out)
+	ok, out = runWayBack(t, dsn, false)
+	require.True(t, ok, "after GIVE BACK it is green: %s", out)
+	var n int
+	require.NoError(t, db.QueryRow(`SELECT probes_today FROM email_validation_state WHERE id = 1`).Scan(&n))
+	assert.Equal(t, 12, n, "7 and 5")
+
+	// Row 1 with no day at all (nothing counted yet): another server's count is not held by it either.
+	_, err = db.Exec(`UPDATE email_validation_state SET day = NULL, probes_today = 0 WHERE id = 1`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_validation_state SET day = CURRENT_DATE, probes_today = 3 WHERE id = 2`)
+	require.NoError(t, err)
+	ok, out = runWayBack(t, dsn, false)
+	require.False(t, ok, out)
 }
 
 // The day's count of the other servers is added to server 1's only when it is of the same day; server 1's own count of an older day is not carried

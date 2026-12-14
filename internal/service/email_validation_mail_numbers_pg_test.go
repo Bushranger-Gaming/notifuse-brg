@@ -86,6 +86,7 @@ func TestMailLanePerMinute_TheControlInboxIsOneOfTheStarts(t *testing.T) {
 	settings := fastProviders(evBrowserSettings())
 	settings.MailLanePerMinute = 1
 	b := newEvBed(t, "UTC", settings)
+	b.probe.takes = 0 // the starts are counted in the minutes of the clock, with the browser lane's check beside them: no check takes any of it here
 	b.upload("control", "msinvalid1@hotmail.com", "safe1@gmail.com", "safe2@gmail.com", "safe3@gmail.com")
 	b.run(300, time.Second, nil)
 	asks := slotStarts(b)

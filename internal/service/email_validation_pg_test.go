@@ -252,6 +252,9 @@ type evProbe struct {
 	// clock is moved (the bed sets it).
 	takes time.Duration
 	tick  func(time.Duration)
+	// slow, when set, says how much longer than takes the check of an address takes (the bed's clock moves on by it as well): R14's stalls are checks
+	// that take more than 12 seconds.
+	slow func(email string) time.Duration
 }
 
 // msAnswer is one of the real answers of Microsoft's mail server (13 Dec 2026, only the address masked),
@@ -379,6 +382,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		p.mu.Unlock()
 		if p.takes > 0 && p.tick != nil {
 			p.tick(p.takes)
+		}
+		if p.slow != nil && p.tick != nil {
+			p.mu.Lock()
+			extra := p.slow(body.To)
+			p.mu.Unlock()
+			if extra > 0 {
+				p.tick(extra)
+			}
 		}
 		if allCut {
 			w.WriteHeader(524)
@@ -1682,11 +1693,15 @@ func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testin
 		b := newEvBed(t, "UTC", defaultEvSettings())
 		dns := &evListedLater{}
 		b.svc.SetDNSBLResolver(dns)
+		// The list changes while the checker is asked: the answer comes from a listed IP, and what the service remembers of the list is old by then. Only
+		// the service's clock moves on for that: a check that took 11 minutes of the worker's would be a stall of the checker's port 25 (R14), and what a
+		// stalled check answered "invalid" is no refusal at all.
+		var skew atomic.Int64
+		b.svc.SetClock(func() time.Time { return b.clock.Now().Add(time.Duration(skew.Load())) })
 		b.probe.kind = func(email string) string {
 			if email == "invalid1@example.test" {
-				// The list changes while the checker is asked: the answer comes from a listed IP.
 				dns.listed.Store(true)
-				b.clock.Advance(11 * time.Minute)
+				skew.Add(int64(11 * time.Minute))
 			}
 			return ""
 		}

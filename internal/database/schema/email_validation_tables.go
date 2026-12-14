@@ -331,6 +331,8 @@ func EmailValidationMailLimitsDefinitions() []string {
 //     ms_invalid_once, and is null when there is no note.
 //   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
 //   - failing_since TIMESTAMPTZ on email_validation_state: since when the server has had only failures (null while it has none).
+//   - stalls_at TIMESTAMPTZ[], resting_until TIMESTAMPTZ and rest_bad_tries INTEGER on email_validation_state (R14): the last stalls of the server's port
+//     25, when its rest ends, and how many tries after a rest were not good in a row.
 //   - mail_proof_catchall INTEGER and mail_proof_catchall_at TIMESTAMPTZ on email_validation_state: how many answers "risky, catch-all" in a row the
 //     mailbox that proves the mail-server lane gave, and when the last came (the proof is asked again, at most three times, a minute apart).
 //   - owed_server INTEGER and owed_at TIMESTAMPTZ on email_validation_rows: the server whose control inbox is owed as the proof that a person's
@@ -380,6 +382,12 @@ $v64$`
 		// of them starts the count over (SetMailConfirmAsked); one older than ten minutes is not counted.
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall_at TIMESTAMPTZ`,
+		// R14, a server whose port 25 stalls rests and is tried again by itself: the times of its last stalls (stalls_at, those within ten minutes of
+		// the newest), until when it rests (resting_until, kept, in the past, until the try after the rest is good) and how many tries after a rest were
+		// not good in a row (rest_bad_tries). All of it is on the server's own row, so that a restart of the worker changes nothing.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS stalls_at TIMESTAMPTZ[]`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS resting_until TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_bad_tries INTEGER NOT NULL DEFAULT 0`,
 		// A person whose check of a server timed out or failed while that server's control inbox could not be asked is owed a proof: the server whose
 		// proof it is (owed_server) and since when (owed_at). Only that server reads it as its own, and other servers leave the person to it for a
 		// while (a ten-minute hold), so two servers can not take the person by turns for ever. Null for everybody else.

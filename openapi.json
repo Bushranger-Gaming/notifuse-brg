@@ -8556,11 +8556,11 @@
                           },
                           "can_ask": {
                             "type": "boolean",
-                            "description": "Whether the server could ask now: in the settings, switched on, not blocked by a fault, its address not on the block list for more than an hour, and not only failures for an hour"
+                            "description": "Whether the server could ask now: in the settings, switched on, not blocked by a fault, its address not on the block list for more than an hour, and not only failures for an hour, and its port 25 does not stall (it rests 5 minutes after two stalls within 10 minutes)"
                           },
                           "why_not": {
                             "type": "string",
-                            "description": "Why it can not ask, in words (no address, no token)"
+                            "description": "Why it can not ask, in words (no address, no token); for a rest: \"port 25 stalls: rests until 09:03 UTC\", and after the rest until the question it is asked then is good \"port 25 stalls: asked once more before it goes on\""
                           },
                           "checks_today": {
                             "type": "integer",
@@ -8604,6 +8604,15 @@
                           "probe_ip": {
                             "type": "string",
                             "description": "The address the block lists are asked about for this server"
+                          },
+                          "resting_until": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "R14: when the rest of this server ends, because two port-25 checks of it stalled (took more than 12 seconds or got no answer) within 10 minutes; nothing is asked of it meanwhile, controls included. It stays (in the past) until the one question asked after the rest, the control inbox, is answered safe within 12 seconds. Absent while it does not rest"
+                          },
+                          "bad_tries": {
+                            "type": "integer",
+                            "description": "R14: how many tries after a rest were not good in a row (each rests it 5 minutes more); absent at zero"
                           },
                           "providers": {
                             "type": "object",
@@ -8694,7 +8703,7 @@
     "/api/emailValidation.jobs": {
       "get": {
         "summary": "The upload and check history",
-        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `provider_paused`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`, and while a paused group still has people it has no `finish_at` either (`paused_by_group` lists them).\n",
+        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `provider_paused`, `waiting_for_retry`, `port_25_stalls`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`, and while a paused group still has people it has no `finish_at` either (`paused_by_group` lists them).\n",
         "operationId": "listEmailValidationJobs",
         "tags": [
           "Email validation"
@@ -8821,14 +8830,15 @@
                           "type": "string",
                           "enum": [
                             "probe_ip_listed",
-                            "control_inbox_failed"
+                            "control_inbox_failed",
+                            "port_25_stalls"
                           ],
-                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, or the last control check failed less than five minutes ago"
+                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, the last control check failed less than five minutes ago, or every server that is on rests because its port 25 stalled"
                         },
                         "hold_until": {
                           "type": "string",
                           "format": "date-time",
-                          "description": "When the control inbox is tried again (control_inbox_failed)"
+                          "description": "When the control inbox is tried again (control_inbox_failed), or when the first server at rest is tried again (port_25_stalls; absent while that try is due)"
                         },
                         "microsoft_lane": {
                           "$ref": "#/components/schemas/EmailValidationLaneStop"
@@ -18032,9 +18042,10 @@
               "control_inbox_failed",
               "microsoft_stopped",
               "provider_paused",
-              "waiting_for_retry"
+              "waiting_for_retry",
+              "port_25_stalls"
             ],
-            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
+            "description": "Why a running job is not moving; absent when it is. port_25_stalls: every checker server that is on rests, or is asked one question again, because its port 25 stalled (R14), and nothing is asked until the first of them is tried again; a job says it only when no server can go on. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
           },
           "list_ids": {
             "type": "array",
@@ -18780,7 +18791,7 @@
       },
       "EmailValidationSettings": {
         "type": "object",
-        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for the daily cap (`daily_cap`: left out, or `null`, keeps the stored cap, and `0` sent is \"none\"; on a create left out is none), and for `probe_ip` (an empty `probe_ip` sent for server 1, named with nothing in it, reads as \"keeps the stored one\" while the list has one server, and is refused in words, \"server 1: the probe IP can not be emptied while there is more than one server\", while it has more: never ignored without a word), `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`, and for the switches (`enabled`, and `hotmail`, `others`, `special_answer_exists` and `special_answer_text` of `microsoft_mail_server`; `null` counts as left out and `false` is a value that switches off): to go back to a default, send the default.\nThe checker servers are a LIST of any length (`servers`): one upload is checked by all of them at once, each with its own pace, controls, stops and block-list look, and adding one is this save and nothing else. Server 1 is the server there always was: its fields stay where they were (`endpoint_url`, `access_client_id` and its secret, `probe_ip`, `mail_lane_per_minute`); its name and its own switch are stored beside them, and the others as a list with the highest id ever used (`server_name`, `server_off`, `other_servers`, `last_server_id`). The API never answers those four keys and a save that sends them is ignored in them: what it answers and takes is `servers`, ALL entries, no secret of any of them (`remove_servers` takes one out). An update that does not name `endpoint_url` (left out, or `null`) is not about server 1's address: its address, access id, secret and `probe_ip` stay as stored whatever else it names (only `daily_cap`, a provider's pace, `enabled`...), and every other server stays as it is with its secret; an `endpoint_url` sent as `\"\"` is refused as it always was, and a create still needs one. THE TRAP OF THE WAY BACK, in words: a version BEFORE this one, saving the checker settings, DROPS THE SERVER LIST (it does not know `other_servers`, `server_name`, `server_off`, `last_server_id`) - every server but the first is lost from the settings, the first one keeps its fields. Going back to such a version means adding server 2 again afterwards, with its secret.",
+        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for the daily cap (`daily_cap`: left out, or `null`, keeps the stored cap, and `0` sent is \"none\"; on a create left out is none), and for `probe_ip` (an empty `probe_ip` sent for server 1, named with nothing in it, reads as \"keeps the stored one\" while the list has one server, and is refused in words, \"server 1: the probe IP can not be emptied while there is more than one server\", while it has more: never ignored without a word), `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`, and for the switches (`enabled`, and `hotmail`, `others`, `special_answer_exists` and `special_answer_text` of `microsoft_mail_server`; `null` counts as left out and `false` is a value that switches off): to go back to a default, send the default.\nThe checker servers are a LIST of any length (`servers`): one upload is checked by all of them at once, each with its own pace, controls, stops and block-list look, and adding one is this save and nothing else. Server 1 is the server there always was: its fields stay where they were (`endpoint_url`, `access_client_id` and its secret, `probe_ip`, `mail_lane_per_minute`); its name and its own switch are stored beside them, and the others as a list with the highest id ever used (`server_name`, `server_off`, `other_servers`, `last_server_id`). The API never answers those four keys and a save that sends them is ignored in them: what it answers and takes is `servers`, ALL entries, no secret of any of them (`remove_servers` takes one out). An update that does not name `endpoint_url` (left out, or `null`) is not about server 1's address: its address, access id, secret and `probe_ip` stay as stored whatever else it names (only `daily_cap`, a provider's pace, `enabled`...), and every other server stays as it is with its secret; an `endpoint_url` sent as `\"\"` is refused as it always was, and a create still needs one. A save that sends `encrypted_access_client_secret` (any server, server 1 too, at the top or in an entry of `servers`) is read so: the stored one counts as left out, so the rule of the changed address applies, and any other value is refused in words (\"encrypted_access_client_secret is the server's own and can not be sent: send access_client_secret to change a secret\"); it is never stored from outside. THE TRAP OF THE WAY BACK, in words: a version BEFORE this one, saving the checker settings, DROPS THE SERVER LIST (it does not know `other_servers`, `server_name`, `server_off`, `last_server_id`) - every server but the first is lost from the settings, the first one keeps its fields. Going back to such a version means adding server 2 again afterwards, with its secret.",
         "properties": {
           "enabled": {
             "type": "boolean",

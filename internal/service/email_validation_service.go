@@ -871,6 +871,10 @@ type validatorView struct {
 	// probesAll is the probes of today over ALL the servers' rows (the daily cap is one number over
 	// all of them, R7); meaningful only with several servers.
 	probesAll int
+	// allResting says, with several servers, that every server that is switched on rests because its port 25 stalled (R14), and restUntil is the
+	// earliest end of their rests (nil once a try after a rest is due). With one server the gate says it.
+	allResting bool
+	restUntil  *time.Time
 }
 
 // serverTiming is one able server's contribution to the timing of every job.
@@ -927,6 +931,20 @@ func (s *EmailValidationService) readAbleServers(ctx context.Context, vc *valida
 	for _, f := range facts {
 		byID[f.Server] = f
 	}
+	on, resting := 0, 0
+	var earliest *time.Time
+	for _, id := range settings.ServerIDs() {
+		if settings.Enabled && settings.ServerOn(id) {
+			on++
+			if r := byID[id].RestingUntil; r != nil {
+				resting++
+				if r.After(now) && (earliest == nil || r.Before(*earliest)) {
+					earliest = r
+				}
+			}
+		}
+	}
+	view.allResting, view.restUntil = on > 0 && resting == on, earliest
 	for _, id := range settings.ServerIDs() {
 		if !settings.Enabled || !settings.ServerOn(id) {
 			continue
@@ -1317,6 +1335,17 @@ func (v *validatorView) checkable(counts map[string]int) (map[string]int, int, m
 // probe's IP, or the last control check failed less than five minutes ago (until says when it is
 // tried again). Empty when neither holds.
 func (v *validatorView) hold() (reason string, until *time.Time) {
+	// R14: every server that is on rests because its port 25 stalled (with one server, the one there is). A job says it waits for this only then.
+	if v.vc.settings != nil && v.vc.settings.ServerCount() > 1 {
+		if v.allResting {
+			return domain.EmailValidationWaitingPort25Stalls, v.restUntil
+		}
+	} else if v.gate.RestingUntil != nil {
+		if v.gate.RestingUntil.After(v.now) {
+			return domain.EmailValidationWaitingPort25Stalls, v.gate.RestingUntil
+		}
+		return domain.EmailValidationWaitingPort25Stalls, nil
+	}
 	if len(v.servers) == 0 {
 		if v.gate.IPListedAt != nil {
 			return domain.EmailValidationWaitingProbeIPListed, nil

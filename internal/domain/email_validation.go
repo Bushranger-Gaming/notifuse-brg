@@ -342,6 +342,10 @@ const (
 	// EmailValidationWaitingControlInbox: the last control check failed less than five minutes ago;
 	// nothing new is asked until they have passed.
 	EmailValidationWaitingControlInbox = "control_inbox_failed"
+
+	// EmailValidationWaitingPort25Stalls: every server that is on rests, or is asked once more, because its port 25 stalled (R14); nothing is
+	// asked until the first of them is tried again.
+	EmailValidationWaitingPort25Stalls = "port_25_stalls"
 )
 
 // EmailValidationJob is a job as stored.
@@ -884,6 +888,11 @@ type EmailValidationServerStatus struct {
 	Controls *EmailValidationServerControls `json:"controls,omitempty"`
 	// ListedAt is since when the block lists have named this server's IP (the first look of this listing); absent while they do not.
 	ListedAt *time.Time `json:"listed_at,omitempty"`
+	// RestingUntil is when the rest of this server ends, because its port 25 stalled (R14); absent while it does not rest. It stays (in the past)
+	// until the one question asked after the rest, the control inbox, was answered safe within 12 seconds. BadTries is how many such tries in a
+	// row were not good.
+	RestingUntil *time.Time `json:"resting_until,omitempty"`
+	BadTries     int        `json:"bad_tries,omitempty"`
 	// ProbeIP is the address the block lists are asked about for this server.
 	ProbeIP string `json:"probe_ip,omitempty"`
 	// Providers are today's numbers per provider (the pace keys): starts, answers, noes, and the
@@ -1270,6 +1279,9 @@ type EmailValidationClaimedRow struct {
 	// refusal became the note ms_invalid_once the row carries (0: none, or a note from before: server 1).
 	Server      int
 	FirstServer int
+	// OwedAt is when the proof of this row's timeout was marked as owed (nil: it is not): the control inbox's safe answer that is its proof must be
+	// younger than that (B3).
+	OwedAt *time.Time
 }
 
 // Outcomes of the insert of an approved row, other than "written".
@@ -1471,6 +1483,10 @@ type EmailValidationGate struct {
 	// the lane gave, and MailProofCatchAllAt when the last came (C13: the proof stays owed, see ProofCatchAllWaits and ProofCatchAllCount).
 	MailProofCatchAll   int
 	MailProofCatchAllAt *time.Time
+	// RestingUntil is when the rest of this server ends (R14: its port 25 stalled; it stays set, in the past, until the try after the rest is good)
+	// and RestBadTries how many tries after a rest were not good in a row.
+	RestingUntil *time.Time
+	RestBadTries int
 	// AcceptsAllDay (the day of the gate, YYYY-MM-DD, "" when nobody was passed so yet) and AcceptsAllPassed are how many people the
 	// reading "Microsoft accepts every address at hotmail.com" passed on that day (EmailValidationAcceptsAllPerDay is the most).
 	AcceptsAllDay    string
@@ -1653,7 +1669,11 @@ type EmailValidationServerFact struct {
 	// or a failure that comes later never moves them, or "for more than an hour" would never be reached by a worker that looks every few seconds.
 	IPListedAt, FailingSince                  *time.Time
 	LastSuccessAt, LastErrorAt, LastStartedAt *time.Time
-	MailStopped, WebStopped                   bool
+	// RestingUntil is when the rest of a server whose port 25 stalled ends (R14): set from the second stall until a try after the rest is good,
+	// so it stays set (in the past) while the try is still to be made. RestBadTries is how many tries after a rest were not good in a row.
+	RestingUntil            *time.Time
+	RestBadTries            int
+	MailStopped, WebStopped bool
 	// Day and ProbesToday are the row's own count of the day (the day it counts, and how many probes it
 	// started then); LastError its last error's text (no address, no token).
 	Day         string
@@ -1673,6 +1693,11 @@ type EmailValidationRepository interface {
 	// WithPeers says, for the repository it returns, that another server can ask right now: a stop, a resume and a start by hand then do not
 	// move the second checks.
 	WithPeers(othersCanAsk bool) EmailValidationRepository
+	// WithAbleServers says, for the repository it returns, which servers can ask right now (in the settings, on, not blocked, not at rest, not stranded):
+	// the person whose timeout a server is owed the proof of (owed_server) is left to that server for EmailValidationOwedHold only while it is one of
+	// them. When it can not ask any more any other server takes the person at once (B10). A repository never told is one that leaves the person
+	// to its server for the whole hold.
+	WithAbleServers(ids []int) EmailValidationRepository
 	// WithAskedHost says, for the repository it returns, that what it writes is what a check ASKED THROUGH THIS ADDRESS (scheme, host and port, see
 	// EmailValidationEndpointKey) learned. Another address is another sender: when another process has seen the server's new address and forgotten
 	// what the row learned (ForgetAddress), an answer of a check that was in flight at the old address counts for nothing on the row. So a refusal
@@ -1876,6 +1901,13 @@ type EmailValidationRepository interface {
 	// NewestHotmailSafe is NewestMailSafe among the addresses at hotmail.com only: its "safe" is a real answer of
 	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
 	NewestHotmailSafe(ctx context.Context, workspaceID, skip string) (string, bool, error)
+	// NoteStall records a stall of the bound server's port 25 at the time (R14, EmailValidationStallAfter): when this is the
+	// EmailValidationStallsToRest-th within EmailValidationStallWithin the server rests EmailValidationStallRest from the time (rested says so, and
+	// the stalls are forgotten, the bad tries start at zero). A stall while it rests changes nothing.
+	NoteStall(ctx context.Context, workspaceID string, at time.Time) (rested bool, until time.Time, err error)
+	// RestTried is the end of the one question asked after a rest: good (safe within 12 seconds) ends the rest and every count of it; not good
+	// rests it again EmailValidationStallRest from the time. It answers the bad tries in a row.
+	RestTried(ctx context.Context, workspaceID string, good bool, at time.Time) (badTries int, err error)
 	// NoteMailProofCatchAll counts one more answer of the mailbox that proves the lane that proved nothing and refused nothing ("risky, catch-all", or
 	// a plain "safe" at a name that proves nothing) and says how many there are in a row now: the count starts at one when the last was older than
 	// EmailValidationMailProofCatchAllStale. SetMailConfirmAsked (any other answer, or the third of these) starts it over. Round 3, C13.

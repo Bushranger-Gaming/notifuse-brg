@@ -32,6 +32,15 @@ const (
 	emailValidationPeerIdle = 5 * time.Minute
 )
 
+// withAbleServers is this worker for the pass that tells which servers can ask: the same worker with a repository that leaves a person aside, for the
+// proof another server is owed, only while that server is one of them (B10). It shares what the root owns.
+func (w *EmailValidationWorker) withAbleServers(ids []int) *EmailValidationWorker {
+	return &EmailValidationWorker{
+		service: w.service, repo: w.repo.WithAbleServers(ids), checker: w.checker, importer: w.importer, logger: w.logger,
+		now: w.now, interval: w.interval, probeTimeout: w.probeTimeout, server: w.server, root: w.rootOf(),
+	}
+}
+
 // rootOf is the worker that owns the state the servers share.
 func (w *EmailValidationWorker) rootOf() *EmailValidationWorker {
 	if w.root != nil {
@@ -268,10 +277,14 @@ func (w *EmailValidationWorker) probeServers(ctx context.Context, workspaceID st
 	settings := vc.settings
 	if settings.ServerCount() == 1 {
 		if works(domain.EmailValidationFirstServerID) && settings.ServerOn(domain.EmailValidationFirstServerID) {
+			asking := w
 			if v, err := w.serverViewOf(ctx, workspaceID, settings); err == nil {
 				w.releaseStranded(ctx, workspaceID, v, logged)
+				// B10: a person owed a proof by a server that is not in the settings any more is nobody's hold: told which servers can ask, the claim
+				// leaves a person aside only while the server it is owed to is one of them.
+				asking = w.withAbleServers(v.ableServers())
 			}
-			w.probeLanes(ctx, workspaceID, vc, logged)
+			asking.probeLanes(ctx, workspaceID, vc, logged)
 		} else if v, err := w.serverViewOf(ctx, workspaceID, settings); err == nil {
 			w.releaseStranded(ctx, workspaceID, v, logged)
 		}
@@ -313,6 +326,9 @@ func (w *EmailValidationWorker) probeOneServer(ctx context.Context, workspaceID 
 		return
 	}
 	bound := root.forServer(id, v.othersAble(id), settings)
+	// B10: the people owed a proof by a server that can not ask any more are left to nobody: told which servers can ask, the claim leaves a person aside
+	// only while the server it is owed to is one of them.
+	bound.repo = bound.repo.WithAbleServers(v.ableServers())
 	boundSettings := settings.ForServer(id)
 	bvc := &validationContext{workspace: vc.workspace, settings: boundSettings, loc: vc.loc, held: root.heldProviders(workspaceID, v, id)}
 	boundLog := logged

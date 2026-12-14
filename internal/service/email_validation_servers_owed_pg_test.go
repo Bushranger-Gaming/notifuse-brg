@@ -5,19 +5,20 @@ package service_test
 // after every timeout for ever. Real PostgreSQL, the real worker, a fake checker per server.
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-// C3: two servers at one a minute, one address that always gets a timeout, both control inboxes safe: the person ends after two tries within a
-// bounded number of questions. A control that can not get a slot right after a check is owed, asked next, and the next timeout of that person at
-// that server is the person's try. (Before, each timeout asked for a fresh control, the person's own question took the slot again, and nothing
-// was ever counted.)
-func TestServers_ATimeoutThatAlwaysComesEndsAfterTwoTries(t *testing.T) {
+// C3, with R14 on top: two servers at one a minute, one address that always gets a timeout, both control inboxes safe. A timeout is a check with no answer
+// at all, which is a stall of its server's port 25 (R14): the second within ten minutes rests the server and leaves the person as he was (his check is
+// dropped, no try is used), and when the server that is owed his proof rests, the other takes him at once (B10). So such a person is not ended by two
+// timeouts as before the rest (that was C3's test: two tries, and an end): he is asked at the pace of the rests, never rejected for it, never blocked,
+// and what is asked stays bounded. (An address whose every check stalls rests the servers in turn for as long as it is in the file: said in the report.)
+func TestServers_ATimeoutThatAlwaysComesRestsTheServersInTurnAndRejectsNobody(t *testing.T) {
 	person := "noanswer1@gmail.com"
 	b := newMultiBed(t, 2, defaultEvSettings())
 	for _, id := range []int{1, 2} {
@@ -25,27 +26,16 @@ func TestServers_ATimeoutThatAlwaysComesEndsAfterTwoTries(t *testing.T) {
 	}
 	b.controlsGood()
 	res := b.upload("timeouts", person)
-	b.runAll(res.JobID, 700, 20*time.Second, b.finished(res.JobID))
-	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "the person ended\n%s", b.log.text())
+	b.runAll(res.JobID, 540, 20*time.Second, nil) // three hours of passes
 
 	f := b.facts(res.JobID, person)
-	assert.Equal(t, domain.EmailValidationRowRejected, f.State)
-	assert.Equal(t, domain.EmailValidationReasonNoAnswer, f.Reason, "no answer after two tries: never invalid")
+	assert.NotEqual(t, domain.EmailValidationRowRejected, f.State, "nobody is rejected on checks that were stalls\n%s", b.log.text())
+	assert.Zero(t, f.Attempts, "and no try is used on one")
 	asks := b.probes[1].askedFor(person) + b.probes[2].askedFor(person)
 	controls := len(b.controlAskTimes(1)) + len(b.controlAskTimes(2))
-	assert.LessOrEqual(t, asks, 4, "two tries, each of at most two questions (one that owed the proof, one that was proven)")
-	assert.GreaterOrEqual(t, asks, 2)
-	assert.LessOrEqual(t, controls, 8, "a bounded number of control questions")
+	assert.GreaterOrEqual(t, asks, 10, "it is asked again after every rest")
+	assert.LessOrEqual(t, asks, 100, "at the pace of the rests: in three hours each server asks him twice in 8 minutes at most (a hundred in all)")
+	assert.LessOrEqual(t, controls, 90, "a bounded number of control questions")
+	assert.GreaterOrEqual(t, strings.Count(b.log.text(), "stalled twice within 10 minutes"), 4, "the servers rest")
 	assert.Zero(t, b.count(`SELECT COUNT(*) FROM email_suppressions`), "nobody is blocked on it")
-	if t.Failed() {
-		for _, id := range []int{1, 2} {
-			for _, a := range b.probes[id].asked {
-				kind := "person"
-				if a.email == b.mailSettings().ControlAddressOf() {
-					kind = "control"
-				}
-				t.Logf("server %d %s at %s", id, kind, a.at.Format("15:04:05"))
-			}
-		}
-	}
 }

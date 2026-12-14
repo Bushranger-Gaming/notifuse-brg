@@ -28,6 +28,9 @@ type emailValidationRepository struct {
 	peers  bool
 	// askedHost is the address (scheme, host and port) what this repository writes was asked through; see WithAskedHost.
 	askedHost string
+	// ableSet says able (the servers that can ask now) was told; see WithAbleServers.
+	ableSet bool
+	able    []int
 }
 
 // The rules of several checker servers (the owner, 13 Dec 2026: any number of them; nothing here knows how many). Written once, here, before the
@@ -54,7 +57,8 @@ type emailValidationRepository struct {
 //
 // Order of locks, for every transaction that takes them: the state rows first (in the order of their id), then the jobs whose counters it moves (in the
 // order of their id: lockJobsInOrder), then email rows with FOR UPDATE SKIP LOCKED, never the other way round. The counters of the jobs are written
-// last, and only after the brake is refreshed and the rows are written. Two transactions that move the counters of the same jobs (two releases, a stop
+// after the brake is refreshed and the rows are written, and the day counts (email_validation_server_days) after them (B4); AcquireProbeSlot has no job,
+// so its write of the day's starts stays where it is. Two transactions that move the counters of the same jobs (two releases, a stop
 // and a decision, of different servers) so wait for each other in one direction only: the one that holds the lower job holds them all. A transaction that holds email rows (the claim of a check) takes no state row lock that waits for another transaction that
 // wants email rows: every statement that wants email rows after a state row skips locked ones and never waits for them. The one exception is the refusal
 // that rides with its row (noteMailInvalidWithRow, inside the claiming transaction): it locks its OWN server's state row while holding the claimed email
@@ -77,6 +81,13 @@ func (r *emailValidationRepository) ForServer(n int) domain.EmailValidationRepos
 func (r *emailValidationRepository) WithPeers(othersCanAsk bool) domain.EmailValidationRepository {
 	c := *r
 	c.peers = othersCanAsk
+	return &c
+}
+
+// WithAbleServers says which servers can ask right now: see the interface.
+func (r *emailValidationRepository) WithAbleServers(ids []int) domain.EmailValidationRepository {
+	c := *r
+	c.ableSet, c.able = true, slices.Clone(ids)
 	return &c
 }
 
@@ -1098,15 +1109,16 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at, COALESCE(r.detail, ''), r.server, COALESCE(r.first_server, 0)`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at, COALESCE(r.detail, ''), r.server, COALESCE(r.first_server, 0), r.owed_at`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
-	var checkedAt sql.NullTime
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt, &c.Detail, &c.Server, &c.FirstServer); err != nil {
+	var checkedAt, owedAt sql.NullTime
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt, &c.Detail, &c.Server, &c.FirstServer, &owedAt); err != nil {
 		return c, err
 	}
+	c.OwedAt = nullTimePtr(owedAt)
 	c.Contact = contact
 	if checkedAt.Valid {
 		t := checkedAt.Time
@@ -1275,7 +1287,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			if len(stale) > 0 {
 				decisions = slices.Clone(decisions)
 				for i, d := range decisions {
-					if d.Refusal == nil {
+					if !judgedByAddress(d) {
 						continue
 					}
 					server := d.Server
@@ -1517,27 +1529,6 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		}
 	}
 
-	// The day's answers and final noes per server and provider, with the decisions they came from.
-	dayKeys := make([]serverDayKey, 0, len(dayAnswers))
-	for key := range dayAnswers {
-		dayKeys = append(dayKeys, key)
-	}
-	slices.SortFunc(dayKeys, func(a, b serverDayKey) int {
-		return strings.Compare(a.server+"|"+a.day+"|"+a.group, b.server+"|"+b.day+"|"+b.group)
-	})
-	for _, key := range dayKeys {
-		c := dayAnswers[key]
-		if c.answers <= 0 && c.noes <= 0 {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO email_validation_server_days (day, server, provider_group, answers, noes) VALUES ($1::date, $2::int, $3, $4, $5)
-			ON CONFLICT (server, day, provider_group) DO UPDATE SET answers = email_validation_server_days.answers + EXCLUDED.answers,
-				noes = email_validation_server_days.noes + EXCLUDED.noes`, key.day, key.server, key.group, c.answers, c.noes); err != nil {
-			return fmt.Errorf("failed to count the day's answers: %w", err)
-		}
-	}
-
 	// The jobs' counters are written last, after the brake is refreshed, the jobs locked in the order of their id and written in it.
 	jobOrder := sortedKeys(deltas)
 	if err := lockJobsInOrder(ctx, tx, jobOrder, nil); err != nil {
@@ -1565,6 +1556,29 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			return fmt.Errorf("failed to move the job counters: %w", err)
 		}
 	}
+	// The day's answers and final noes per server and provider, with the decisions they came from. B4: written AFTER the jobs are locked and their counters
+	// moved, never before: the order of locks is the state rows, the jobs by id, the job counters, the day counts. (A decision that came back "invalid" locks
+	// the job first, for its refusal, and then wants the day's row; one that wrote the day's row first and the job after it waited for it in the other direction.)
+	dayKeys := make([]serverDayKey, 0, len(dayAnswers))
+	for key := range dayAnswers {
+		dayKeys = append(dayKeys, key)
+	}
+	slices.SortFunc(dayKeys, func(a, b serverDayKey) int {
+		return strings.Compare(a.server+"|"+a.day+"|"+a.group, b.server+"|"+b.day+"|"+b.group)
+	})
+	for _, key := range dayKeys {
+		c := dayAnswers[key]
+		if c.answers <= 0 && c.noes <= 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO email_validation_server_days (day, server, provider_group, answers, noes) VALUES ($1::date, $2::int, $3, $4, $5)
+			ON CONFLICT (server, day, provider_group) DO UPDATE SET answers = email_validation_server_days.answers + EXCLUDED.answers,
+				noes = email_validation_server_days.noes + EXCLUDED.noes`, key.day, key.server, key.group, c.answers, c.noes); err != nil {
+			return fmt.Errorf("failed to count the day's answers: %w", err)
+		}
+	}
+
 	rollupKeys := make([]rollupKey, 0, len(rollup))
 	for key := range rollup {
 		rollupKeys = append(rollupKeys, key)
@@ -1617,11 +1631,19 @@ func staleRefusals(ctx context.Context, tx *sql.Tx, servers []int, askedHost, si
 	return out, nil
 }
 
-// refusingServers are the servers (by id, once) whose refusal a decision of this transaction notes: the stop that may follow it is theirs.
+// judgedByAddress says a decision is one that the address a check was asked through must stand behind (B2): it notes a refusal of the mail-server
+// lane, or it rejects the person as invalid (from port 25 or the browser). What a check of the old address of a server answered is nobody's, once
+// another process has seen the new address and forgotten what the old one taught.
+func judgedByAddress(d domain.EmailValidationDecision) bool {
+	return d.Refusal != nil || (d.State == domain.EmailValidationRowRejected && d.ReasonCode == domain.EmailValidationReasonInvalid)
+}
+
+// refusingServers are the servers (by id, once) whose refusal, or reject as invalid, a decision of this transaction notes: the stop that may follow it
+// is theirs, and so is the address that is judged.
 func refusingServers(claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, sid string) []int {
 	var out []int
 	for _, d := range decisions {
-		if d.Refusal == nil {
+		if !judgedByAddress(d) {
 			continue
 		}
 		if _, ok := claimed[d.RowID]; !ok {
@@ -2182,8 +2204,18 @@ func (r *emailValidationRepository) emailValidationProbeCondition(now time.Time,
 // timed out while that server's control inbox could not be asked is that server's to ask again once it has asked its control inbox, or two servers
 // would take the person by turns for ever, each leaving its control owed. With one server every such mark is its own, and nothing is left aside.
 func (r *emailValidationRepository) notOwedByOthers(alias string) string {
+	// B10: the hold ends at once when the server it is owed to can not ask any more (off, taken out, blocked, at rest, stranded): any other server may
+	// take the person. Told which servers can ask, the repository leaves the person aside only while its owner is one of them.
+	ownerGone := ""
+	if r.ableSet {
+		list := make([]string, len(r.able))
+		for i, id := range r.able {
+			list[i] = strconv.Itoa(id)
+		}
+		ownerGone = ` OR NOT (` + alias + `.owed_server = ANY(ARRAY[` + strings.Join(list, ",") + `]::int[]))`
+	}
 	return ` AND (` + alias + `.owed_at IS NULL OR ` + alias + `.owed_server = ` + r.sid() + ` OR ` + alias + `.owed_at <= $1::timestamptz - INTERVAL '` +
-		strconv.Itoa(int(domain.EmailValidationOwedHold/time.Second)) + ` seconds')`
+		strconv.Itoa(int(domain.EmailValidationOwedHold/time.Second)) + ` seconds'` + ownerGone + `)`
 }
 
 // ownRows leaves the rows whose last answer another server gave to that server: with server 1 only, every row reads as its own (R11: the
@@ -2385,7 +2417,7 @@ func readGate(ctx context.Context, q interface {
 }, forUpdate bool, sid string) (domain.EmailValidationGate, error) {
 	var g domain.EmailValidationGate
 	var day, lastErr, testStatus, testErr, blocked, controlState sql.NullString
-	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked, catchAllAt sql.NullTime
+	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked, catchAllAt, restingUntil sql.NullTime
 	var testOK, canaryOK sql.NullBool
 	var controlSinceChecks, hotmailChecks sql.NullInt64
 	var hotmailAt, hotmailUnreliableAt, controlUnreliableAt sql.NullTime
@@ -2418,7 +2450,7 @@ func readGate(ctx context.Context, q interface {
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
 		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before, mail_refusal_people,
-		mail_proof_catchall, mail_proof_catchall_at
+		mail_proof_catchall, mail_proof_catchall_at, resting_until, rest_bad_tries
 		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
@@ -2432,7 +2464,7 @@ func readGate(ctx context.Context, q interface {
 		&g.HotmailControl.Rested, &hotmailUnreliableAt, &hotmailUnreliableChecks,
 		&g.MailControl.Rested, &g.MailControl.Failed, &controlUnreliableAt, &controlUnreliableChecks,
 		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore, &refusalPeople,
-		&g.MailProofCatchAll, &catchAllAt)
+		&g.MailProofCatchAll, &catchAllAt, &restingUntil, &g.RestBadTries)
 	if err := q.QueryRowContext(ctx, query).Scan(dests...); err != nil {
 		return g, err
 	}
@@ -2483,6 +2515,7 @@ func readGate(ctx context.Context, q interface {
 		t := catchAllAt.Time
 		g.MailProofCatchAllAt = &t
 	}
+	g.RestingUntil = nullTimePtr(restingUntil)
 	g.Brakes = parseBrakes(brakesJSON)
 	g.Day = day.String
 	if started.Valid {
@@ -2610,6 +2643,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if lane == domain.EmailValidationLanePort25 && laneStarts >= domain.EmailValidationLaneCeiling(req.LanePace) {
 		return slot, nil
 	}
+	startAt := req.Now
 	// The checker's own gate is a bucket (two at once, then one at the rate), not a count of any sixty seconds: the starts of the last minutes of this
 	// server's port-25 slot (the controls included, as everybody) go through the same bucket, in the one place it is written
 	// (domain.EmailValidationBucketAllows). The rolling count above stays as the hard ceiling.
@@ -2618,7 +2652,11 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 		if err != nil {
 			return slot, err
 		}
-		if !domain.EmailValidationBucketAllows(starts, req.LanePace, req.Now) {
+		// The start is never earlier than the last one: a request that waited for the lock is counted from the moment of the start in front of it.
+		if n := len(starts); n > 0 && starts[n-1].After(startAt) {
+			startAt = starts[n-1]
+		}
+		if !domain.EmailValidationBucketAllows(starts, req.LanePace, startAt) {
 			return slot, nil
 		}
 	}
@@ -2641,7 +2679,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	}
 	until := req.Now.Add(req.Lease)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_pace_starts (started_at, lane, provider_group, server) VALUES ($1, $2, $3, `+sid+`)`,
-		req.Now, lane, req.Group); err != nil {
+		startAt, lane, req.Group); err != nil {
 		return slot, err
 	}
 	// The day's starts per server and provider (the status shows the split of the checks of today on STARTS, not answers: a server that asks
@@ -2727,13 +2765,15 @@ func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspace
 
 // ---- the pace windows and the trust guard --------------------------------------------------------
 
-// bucketStarts are the starts of one server's port-25 slot in the last EmailValidationBucketLookback, oldest first, as the bucket replays them.
+// bucketStarts are the starts of one server's port-25 slot in the last EmailValidationBucketLookback, oldest first, as the bucket replays them: EVERY
+// start the slot holds, also one stamped a little later than the moment of the request that asks (B9: a request that waited for the state row's lock
+// carries a moment from before the start the request in front of it wrote).
 func bucketStarts(ctx context.Context, q interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }, sid string, now time.Time) ([]time.Time, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT started_at FROM email_validation_pace_starts WHERE server = `+sid+` AND lane = $1 AND started_at > $2 AND started_at <= $3 ORDER BY started_at`,
-		domain.EmailValidationLanePort25, now.Add(-domain.EmailValidationBucketLookback), now)
+		SELECT started_at FROM email_validation_pace_starts WHERE server = `+sid+` AND lane = $1 AND started_at > $2 ORDER BY started_at`,
+		domain.EmailValidationLanePort25, now.Add(-domain.EmailValidationBucketLookback))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the starts the bucket is replayed over: %w", err)
 	}
@@ -3358,6 +3398,12 @@ func (r *emailValidationRepository) StopLane(ctx context.Context, workspaceID, l
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return result, err
 	}
+	// B2: the stop of a refusal of the old address stops nothing at the new one (a repository that was not bound to an address is never "stale").
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return result, err
+	} else if stale {
+		return result, tx.Commit()
+	}
 	var already bool
 	var since int64
 	var lastRest int
@@ -3610,6 +3656,16 @@ func (r *emailValidationRepository) NoteMailProofRefused(ctx context.Context, wo
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return err
+	}
+	// B2: a proof that was refused at the old address of the server (another process has seen the new one and forgotten what the old taught) takes
+	// back nothing at the new one, and is no first refusal.
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return err
+	} else if stale {
+		return tx.Commit()
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO email_validation_state (id, mail_proof_refused, mail_proof_refused_at, mail_proof_pending) VALUES (`+sid+`, $1, $2, TRUE)
 		ON CONFLICT (id) DO UPDATE SET mail_proof_refused = EXCLUDED.mail_proof_refused, mail_proof_refused_at = EXCLUDED.mail_proof_refused_at, mail_proof_pending = TRUE`,
@@ -4280,7 +4336,9 @@ func (r *emailValidationRepository) RecordCanary(ctx context.Context, workspaceI
 	}
 	// One statement, so nothing comes in between the look at the address and the write: an answer of the control inbox that was asked at the old
 	// address of the server says nothing about the new one.
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2, canary_wanted = FALSE
+	// B6: a safe control inbox ends the spell of failures (a server that answers its control is not one that has only failures), as a person's answer does.
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2, canary_wanted = FALSE,
+		failing_since = CASE WHEN $2::boolean THEN NULL ELSE failing_since END
 		WHERE id = `+sid+` AND ($3::text = '' OR asked_host IS NULL OR asked_host = '' OR asked_host = $3::text)`, at, ok, r.askedHost)
 	return err
 }

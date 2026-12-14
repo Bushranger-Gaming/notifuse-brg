@@ -47,6 +47,23 @@ const (
 	EmailValidationServerNameMax = 80
 )
 
+// R14 (the owner, 14 Dec 2026): a checker whose port 25 stalls rests and is tried again by itself. The same meaning as the router in front of the
+// checkers (brg-crm email-validator/router/router.py), so that the two never disagree. A stall is a port-25 check of the server (people, controls
+// and proofs, every provider together, not the browser lane) that took more than EmailValidationStallAfter or got no answer at all; a 429 of its
+// gate and a server that can not be reached (no connection, 502, 503, 504, 530, 403) are no stalls, they have their own wait of 60 seconds.
+const (
+	// EmailValidationStallAfter is how long a port-25 check may take before it is a stall.
+	EmailValidationStallAfter = 12 * time.Second
+	// EmailValidationStallsToRest is how many stalls within EmailValidationStallWithin, not necessarily in a row, make the server rest.
+	EmailValidationStallsToRest = 2
+	// EmailValidationStallWithin is the time the stalls must be within.
+	EmailValidationStallWithin = 10 * time.Minute
+	// EmailValidationStallRest is how long a server rests, and the wait between its tries that were not good.
+	EmailValidationStallRest = 5 * time.Minute
+	// EmailValidationRestBadTriesLogged is the number of bad tries in a row after which one line is logged, once.
+	EmailValidationRestBadTriesLogged = 3
+)
+
 const (
 	// EmailValidationStrandedAfter is how long a server's address may be on the block list, or it may have only failures, before the people who
 	// wait on an answer of it are given back to a server that can ask (R10).
@@ -62,6 +79,13 @@ const (
 // (IPListedAt: the first look that found the address listed; FailingSince: the first failure after the last success), never from the moment
 // of the latest look or failure, which a pass every few seconds keeps seconds old.
 func (f EmailValidationServerFact) StrandedWhy(now time.Time) string {
+	// R14: a server whose port 25 stalls rests, and stays one that can not ask until the try after the rest is good.
+	if f.RestingUntil != nil {
+		if now.Before(*f.RestingUntil) {
+			return "port 25 stalls: rests until " + f.RestingUntil.UTC().Format("15:04 UTC")
+		}
+		return "port 25 stalls: asked once more before it goes on"
+	}
 	if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > EmailValidationStrandedAfter {
 		return EmailValidationStrandedListedWhy
 	}
@@ -523,6 +547,43 @@ func (s *EmailValidationSettings) foldFirstServer(e EmailValidationServer, store
 	}
 	if e.names("enabled") && e.Enabled != nil {
 		s.ServerOff = !*e.Enabled
+	}
+	return nil
+}
+
+// EmailValidationSentEncryptedSecretMessage is what a save that sends an encrypted_access_client_secret other than the stored one is refused with.
+const EmailValidationSentEncryptedSecretMessage = "encrypted_access_client_secret is the server's own and can not be sent: send access_client_secret to change a secret"
+
+// TakeSentEncryptedSecrets is the rule of a save that sends `encrypted_access_client_secret` (B5), for any server, server 1 too, in its fields and in
+// its entry of `servers`: the encrypted secret is never stored from outside. When it is exactly the stored one it counts as left out (a client that was
+// answered it and sends it back), so the rule of the changed address applies to it as to a secret that was left out; any other value is refused in words.
+// stored is nil on a create, where every value is another. It runs before MergeServers, on what the save sent.
+func (s *EmailValidationSettings) TakeSentEncryptedSecrets(stored *EmailValidationSettings) error {
+	if s == nil {
+		return nil
+	}
+	same := func(id int, sent string) bool {
+		if stored == nil || id < 1 {
+			return false
+		}
+		old, ok := stored.ServerEntry(id)
+		return ok && old.EncryptedAccessClientSecret != "" && old.EncryptedAccessClientSecret == sent
+	}
+	if s.EncryptedAccessClientSecret != "" {
+		if !same(EmailValidationFirstServerID, s.EncryptedAccessClientSecret) {
+			return fmt.Errorf("%s", EmailValidationSentEncryptedSecretMessage)
+		}
+		s.EncryptedAccessClientSecret = ""
+	}
+	for i := range s.Servers {
+		e := &s.Servers[i]
+		if e.EncryptedAccessClientSecret == "" {
+			continue
+		}
+		if !same(e.ID, e.EncryptedAccessClientSecret) {
+			return fmt.Errorf("%s", EmailValidationSentEncryptedSecretMessage)
+		}
+		e.EncryptedAccessClientSecret = ""
 	}
 	return nil
 }
