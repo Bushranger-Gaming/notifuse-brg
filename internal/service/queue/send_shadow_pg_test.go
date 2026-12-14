@@ -78,6 +78,7 @@ func newShadowPG(t *testing.T, at time.Time, throttle *domain.ThrottleSettings) 
 	rules.DecisionShadow = domain.DecisionShadowOn
 	s.workspace.Settings.SendingRules = &rules
 	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
+	workspaceRepo.EXPECT().GetOpenConnection(gomock.Any()).Return(db, true).AnyTimes()
 	workspaceRepo.EXPECT().GetByID(gomock.Any(), gomock.Any()).Return(s.workspace, nil).AnyTimes()
 
 	s.domains = repository.NewSenderDomainRepository(workspaceRepo)

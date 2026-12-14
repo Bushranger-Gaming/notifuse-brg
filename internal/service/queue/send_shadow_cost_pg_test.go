@@ -19,6 +19,7 @@ import (
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/repository"
+	"github.com/Notifuse/notifuse/internal/service/queue"
 )
 
 // waitingEmails fills the queue with n due emails of about 10 kB each, from the three domains to the five providers, in four campaigns (60 groups
@@ -70,6 +71,7 @@ func meanOf(values []time.Duration) time.Duration {
 }
 
 func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
+	defer queue.ShadowMaxDayForTests(1 << 30)() // the world's limit is 100,000, over what the comparison runs for: this measures it all the same
 	sizes := []int{15000, 60000}
 	if os.Getenv("SEND_DECISION_COST_SHORT") != "" {
 		sizes = sizes[:1]
@@ -168,4 +170,182 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 		})
 	}
 	t.Logf("cost:\n%s", strings.Join(report, "\n"))
+}
+
+// What the copies of the throttle's buckets cost when a day's sends are in them. The facts of a lane are made from a copy of the workspace's buckets, which
+// is made under the live throttle's own mutex: once for each lane of a round, and up to three more times (the round's own facts, the pools', the fifth
+// number's). A sender domain's day holds one place for each send of the last 24 hours, in its own bucket and in the bucket of the class the send went to.
+// Here every sender domain of the workspace has that many sends in the last 24 hours, the sender domains are spread over three integrations, and the real
+// worker makes its rounds with the comparison off and on: the comparison's own time as a share of a round, and the longest time one copy held the
+// throttle's mutex.
+
+// costNames are the sender domains of a workspace of n.
+func costNames(n int) []string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = fmt.Sprintf("d%02d.example.com", i)
+	}
+	return names
+}
+
+// wide gives the workspace its integrations and its sender domains: the domain i sends from integration i mod the number of integrations, and has a
+// daily limit no day of the world reaches.
+func (s *shadowPG) wide(integrations int, names []string) {
+	s.t.Helper()
+	s.workspace.Integrations = nil
+	for k := 0; k < integrations; k++ {
+		provider := domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 60000}
+		for i, name := range names {
+			if i%integrations == k {
+				provider.Senders = append(provider.Senders, domain.EmailSender{ID: fmt.Sprintf("s%d", i), Email: "news@" + name, Name: "News", IsDefault: len(provider.Senders) == 0})
+			}
+		}
+		require.NotEmpty(s.t, provider.Senders, "every integration has a sender domain")
+		s.workspace.Integrations = append(s.workspace.Integrations,
+			domain.Integration{ID: fmt.Sprintf("intg-%d", k+1), Name: fmt.Sprintf("Mail %d", k+1), Type: domain.IntegrationTypeEmail, EmailProvider: provider})
+	}
+	for _, name := range names {
+		s.limit(name, 1000000)
+	}
+}
+
+// sendsOfTheDay puts n sends of the last 24 hours in the live throttle for the sender domain, spread over the day to the five destination groups.
+func (s *shadowPG) sendsOfTheDay(name string, n int) {
+	at := make([]time.Time, n)
+	for i := range at {
+		at[i] = s.clock().Add(-23*time.Hour - 30*time.Minute + time.Duration(i)*(23*time.Hour)/time.Duration(n))
+	}
+	s.worker.SeedDayForTests("ws-1", name, at, func(i int) domain.DestinationGroup { return domain.DestinationGroups[i%len(domain.DestinationGroups)] })
+}
+
+// waitingOf queues n due emails of about 10 kB of the sender domains, one after the other, each on the integration its domain sends from.
+func (s *shadowPG) waitingOf(n, integrations int, names []string) {
+	s.t.Helper()
+	_, err := s.db.Exec(`
+		INSERT INTO email_queue (id, status, priority, source_type, source_id, integration_id, provider_kind, contact_email, message_id, template_id, payload,
+			attempts, max_attempts, created_at, updated_at, unchecked_first)
+		SELECT 'w-' || lpad(i::text, 6, '0'), 'pending', 5, 'broadcast', 'camp-' || (i % 4), 'intg-' || (1 + (i % $3) % $4), 'smtp',
+			'person' || i || '@' || (ARRAY['gmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'example.net'])[1 + (i / 3) % 5],
+			'm-' || i, 'tpl',
+			jsonb_build_object('from_address', 'news@d' || lpad((i % $3)::text, 2, '0') || '.example.com', 'subject', 'Hello', 'html_content', repeat('x', 10000)),
+			0, 3, $1::timestamptz + i * interval '1 millisecond', NOW(), false
+		FROM generate_series(1, $2) AS i`, s.clock(), n, len(names), integrations)
+	require.NoError(s.t, err)
+}
+
+// copiesCost is one world of the cost of the copies: its numbers.
+type copiesCost struct {
+	domains, sends, rounds, sent            int
+	roundMean, roundOffMean                 time.Duration // a round with the comparison on, and off
+	insideMean, insideSlowest               time.Duration // the comparison's own time inside a round
+	shareMean, shareSlowest                 float64       // the same, in percent of the round
+	heldLongest                             time.Duration // the longest one copy held the live throttle's mutex
+	differencesUnexplained, differencesFail int
+}
+
+func (c copiesCost) String() string {
+	gate := "gate of 2% met"
+	if c.shareMean >= 2 {
+		gate = "gate of 2% NOT met"
+	}
+	return fmt.Sprintf("%2d sender domains over 3 integrations, %5d sends of the day in each: round with the rule off %v, on %v; the comparison's own time inside a round: mean %v (%.2f%% of the round), slowest %v (%.2f%%), %s; a copy held the live mutex for %v at most; %d emails sent in the %d rounds",
+		c.domains, c.sends, c.roundOffMean.Round(time.Millisecond), c.roundMean.Round(time.Millisecond), c.insideMean.Round(time.Microsecond), c.shareMean,
+		c.insideSlowest.Round(time.Microsecond), c.shareSlowest, gate, c.heldLongest.Round(time.Microsecond), c.sent, c.rounds)
+}
+
+func (s *shadowPG) measureCopies(domains, sends int) copiesCost {
+	t := s.t
+	defer queue.ShadowMaxDayForTests(1 << 30)() // the days here are over what the comparison runs for: this measures what it would cost
+	const integrations = 3
+	cycles := 6
+	if n := os.Getenv("SEND_DECISION_COST_CYCLES"); n != "" {
+		_, _ = fmt.Sscan(n, &cycles)
+	}
+	names := costNames(domains)
+	s.wide(integrations, names)
+	s.worker.ShadowCopyHeld() // sets the measure up
+	for _, name := range names {
+		s.sendsOfTheDay(name, sends)
+	}
+	s.waitingOf(15000, integrations, names)
+
+	setRule := func(on bool) {
+		rules := domain.DefaultSendingRules()
+		if on {
+			rules.DecisionShadow = domain.DecisionShadowOn
+		}
+		s.workspace.Settings.SendingRules = &rules
+	}
+	var held []time.Duration
+	round := func(on bool) (took, inside time.Duration) {
+		setRule(on)
+		s.worker.ShadowWait()
+		s.setClock(s.clock().Add(2 * time.Minute)) // the minute's step is due beside every round with the rule on
+		s.worker.ShadowSpent()
+		s.worker.ShadowCopyHeld()
+		began := time.Now()
+		s.worker.RunRound(s.workspace)
+		took = time.Since(began)
+		inside = s.worker.ShadowSpent()
+		if on {
+			s.worker.ShadowWait() // the copy the minute's step makes beside the round is held against the live mutex as well
+			held = append(held, s.worker.ShadowCopyHeld())
+		}
+		return took, inside
+	}
+	round(false)
+	round(true)
+	sentBefore := len(s.sent)
+	held = nil
+	var off, on, inside []time.Duration
+	var share []float64
+	for i := 0; i < cycles; i++ {
+		took, _ := round(false)
+		off = append(off, took)
+		took, spent := round(true)
+		on, inside = append(on, took), append(inside, spent)
+		share = append(share, float64(spent)/float64(took)*100)
+	}
+	s.worker.ShadowWait()
+	s.worker.ShadowFlushNow("ws-1")
+
+	cost := copiesCost{domains: domains, sends: sends, rounds: len(off) + len(on), roundMean: meanOf(on), roundOffMean: meanOf(off), insideMean: meanOf(inside),
+		insideSlowest: slowestOf(inside), heldLongest: slowestOf(held), sent: len(s.sent) - sentBefore}
+	cost.shareMean = float64(meanOf(inside)) / float64(meanOf(on)) * 100
+	for _, one := range share {
+		cost.shareSlowest = max(cost.shareSlowest, one)
+	}
+	require.Positive(t, cost.sent, "the rounds send")
+	cost.differencesUnexplained = len(s.differences(domain.SendDiffUnexplained))
+	cost.differencesFail = len(s.differences(domain.SendDiffShadowFailed))
+	return cost
+}
+
+// The cost of the copies is judged from the numbers in the log, as the cost of the round is: the gate of the brief is 2% of a round, and the normal run, which
+// measures the smallest world (3 sender domains with 2,000 sends of the day each, a few seconds), fails over 3%, which is a change that made the comparison cost
+// more, whatever the machine. SEND_DECISION_COST_FULL=1 measures 3 and 10 sender domains with 2,000 and 10,000 sends of the day in each and only prints the
+// table: it asserts nothing of the share, and says so in its log.
+func TestShadowPG_Cost_TheCopiesWithADaysSendsInTheBuckets(t *testing.T) {
+	worlds := [][2]int{{3, 2000}}
+	failOver := 3.0
+	if os.Getenv("SEND_DECISION_COST_FULL") != "" {
+		worlds = [][2]int{{3, 2000}, {3, 10000}, {10, 2000}, {10, 10000}}
+		failOver = 0
+		t.Log("the full table only prints: no share is asserted")
+	}
+	var lines []string
+	for _, w := range worlds {
+		t.Run(fmt.Sprintf("%d sender domains with %d sends of the day each", w[0], w[1]), func(t *testing.T) {
+			s := newShadowPG(t, shadowDay, nil)
+			cost := s.measureCopies(w[0], w[1])
+			t.Log(cost)
+			lines = append(lines, cost.String())
+			assert.Zero(t, cost.differencesUnexplained, "no unexplained difference")
+			assert.Zero(t, cost.differencesFail, "the comparison never failed")
+			if !raceDetector && failOver > 0 { // the detector makes the calculation several times slower, and the database not
+				assert.Less(t, cost.shareMean, failOver, "%s", cost)
+			}
+		})
+	}
+	t.Logf("copies:\n%s", strings.Join(lines, "\n"))
 }

@@ -111,6 +111,8 @@ type poolExecutorHarness struct {
 	entries         []*domain.EmailQueueEntry
 	warnings        []string
 	warnedFor       []map[string]interface{}
+	infos           []string
+	infoFor         []map[string]interface{}
 }
 
 func newPoolExecutorHarness(t *testing.T) *poolExecutorHarness {
@@ -141,7 +143,12 @@ func (h *poolExecutorHarness) newExecutor() *EmailNodeExecutor {
 		h.warnings = append(h.warnings, msg)
 		h.warnedFor = append(h.warnedFor, h.lastFields)
 	}).AnyTimes()
-	logger.EXPECT().Info(gomock.Any()).AnyTimes()
+	logger.EXPECT().Info(gomock.Any()).DoAndReturn(func(msg string) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.infos = append(h.infos, msg)
+		h.infoFor = append(h.infoFor, h.lastFields)
+	}).AnyTimes()
 	logger.EXPECT().Error(gomock.Any()).AnyTimes()
 	logger.EXPECT().Debug(gomock.Any()).AnyTimes()
 

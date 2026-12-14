@@ -254,6 +254,20 @@ const (
 // DecisionShadowOn says whether the comparison of the send decision is switched on.
 func (r SendingRules) DecisionShadowOn() bool { return r.DecisionShadow == DecisionShadowOn }
 
+// ErrSendingRulesNotReadBack says a save of the sending rules was written, and that the two switches with a route of their own (the pause of all
+// marketing and the comparison of the send decision) could not be read back after it, so the answer cannot say what is stored of them: the rules ARE saved,
+// and the caller reads them (workspaces.getSendingRules) to see the switches. The service answers the saved rules beside this error, with the two switches
+// left empty, and the handler answers 200 with read_back false and no value for either.
+type ErrSendingRulesNotReadBack struct {
+	Err error
+}
+
+func (e *ErrSendingRulesNotReadBack) Error() string {
+	return "the sending rules were saved, but the stored switches could not be read back: " + e.Err.Error()
+}
+
+func (e *ErrSendingRulesNotReadBack) Unwrap() error { return e.Err }
+
 // DefaultSendingRules returns the rules a workspace runs on until its owners change them. A
 // fresh value on every call: the group limits are a map, and nobody may share one.
 func DefaultSendingRules() SendingRules {

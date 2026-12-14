@@ -119,10 +119,10 @@ func sendRecheckIntervalAfter(waited time.Duration) time.Duration {
 }
 
 // heldStepRecheckInterval is how long an email step held for want of a sender to send with (every
-// sender of its pool held or over its day cap, or only the rejected one left) waits before it looks
-// again: an hour, always, the same hour the delay holds a sender-side rejection for. A hold or a
-// spent day does not end sooner than the next look can see it, and a journey that waits on one is
-// not worth a look every five minutes.
+// sender of its pool held or over its day cap, only the rejected one left, or a sticky person's own
+// sender held or full under when_full "wait") waits before it looks again: an hour, always, the same
+// hour the delay holds a sender-side rejection for. A hold or a spent day does not end sooner than
+// the next look can see it, and a journey that waits on one is not worth a look every five minutes.
 const heldStepRecheckInterval = time.Hour
 
 // DelayNodeExecutor executes delay nodes.
@@ -668,6 +668,12 @@ type EmailNodeExecutor struct {
 	// once per automation, template and sender instead of once per contact
 	blockedSenderWarned logger.Once
 
+	// stickyWaits remembers, for each automation, step and sender, the sender domain a sticky wait was said
+	// for (the key is stickyOwnerKey), so that its end can still be said when the sender is no longer there to
+	// name its domain: blocked for marketing, or its integration switched off. It is bounded and its entry goes
+	// when the wait ends.
+	stickyWaits stickyWaitMemory
+
 	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool; the
 	// zero value uses math/rand
 	randIntn func(n int) int
@@ -678,7 +684,7 @@ type EmailNodeExecutor struct {
 // is enforced where it always was, by the throttle's domain bucket, which counts every send exactly,
 // so a count up to this much behind can let the pick favour a sender that is about to be capped (its
 // rows then wait in the queue) and never lets a send past its cap.
-const sendCountsTTL = 30 * time.Second
+const sendCountsTTL = domain.SenderPoolCountsTTL
 
 // cachedSendCount is one sender domain's count of the day's sends and when it was read.
 type cachedSendCount struct {
@@ -689,31 +695,40 @@ type cachedSendCount struct {
 // sendCountsFor answers how many sends each of the domains made in the day behind now, from the
 // cache when the workspace's count of that domain is younger than sendCountsTTL, and otherwise from
 // ONE grouped count of the database for every domain that is stale or unknown. A domain that sent
-// nothing counts 0 and is cached as such.
-func (e *EmailNodeExecutor) sendCountsFor(ctx context.Context, workspaceID string, names []string) (map[string]int, error) {
+// nothing counts 0 and is cached as such. When wantReadAt is set it also answers when each count was read (the moment of the read for a fresh one, the
+// cache entry's for a kept one), which the comparison of the send decision uses to say how far behind the limit's own count the pool's can be; with the
+// comparison off the map is nil and nothing of it is made or filled.
+func (e *EmailNodeExecutor) sendCountsFor(ctx context.Context, workspaceID string, names []string, wantReadAt bool) (map[string]int, map[string]time.Time, error) {
 	now := time.Now()
 	if e.now != nil {
 		now = e.now()
 	}
 	counts := make(map[string]int, len(names))
+	var readAt map[string]time.Time
+	if wantReadAt {
+		readAt = make(map[string]time.Time, len(names))
+	}
 	var stale []string
 
 	e.sendCountsMu.Lock()
 	for _, name := range names {
 		if hit, ok := e.sendCounts[workspaceID+"/"+name]; ok && now.Sub(hit.at) < sendCountsTTL {
 			counts[name] = hit.count
+			if wantReadAt {
+				readAt[name] = hit.at
+			}
 			continue
 		}
 		stale = append(stale, name)
 	}
 	e.sendCountsMu.Unlock()
 	if len(stale) == 0 {
-		return counts, nil
+		return counts, readAt, nil
 	}
 
 	read, err := e.senderDomainRepo.SendCountsSince(ctx, workspaceID, stale, now.Add(-domain.SenderDomainCapWindow))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	e.sendCountsMu.Lock()
 	if e.sendCounts == nil {
@@ -721,10 +736,13 @@ func (e *EmailNodeExecutor) sendCountsFor(ctx context.Context, workspaceID strin
 	}
 	for _, name := range stale {
 		counts[name] = read[name]
+		if wantReadAt {
+			readAt[name] = now
+		}
 		e.sendCounts[workspaceID+"/"+name] = cachedSendCount{count: read[name], at: now}
 	}
 	e.sendCountsMu.Unlock()
-	return counts, nil
+	return counts, readAt, nil
 }
 
 // SetSenderDomainRepo injects the sender domain repository whose states and caps the pool
@@ -773,6 +791,14 @@ func senderPoolPickKey(nodeID string) string {
 // with no sender that may send answers wait instead of falling back to the template's sender: the
 // template's sender can sit on the same held domain the pool was held for, so it is no answer.
 // The caller then holds the journey for a later re-check, which never fails it.
+//
+// A sticky pool that says when_full "wait" does not move a recipient off their own sender for a
+// domain that cannot send now: the recipient's first sticky position is read against every configured
+// entry (ResolvedSenderPool.StickyOwner), and when that sender is out ONLY for its domain (held, or its
+// day cap spent), the pick answers sticky_sender_held or sticky_sender_full, though the pool has other
+// senders to send with, and the caller holds the journey for the hourly look. A sender that is out for
+// any other reason (gone, blocked for marketing, its integration switched off) places the recipient
+// among the others as it always did, and so does a sender-reject retry, whose point is another sender.
 //
 // A step whose email could not be queued is tried again, up to three times, and each try would take
 // another turn. So the turn is taken once for each contact's journey and step: the sender it picked is
@@ -850,6 +876,46 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 			resolved = otherDomain
 		}
 	}
+	// when_full "wait": a sticky recipient whose own sender is out only for its domain waits for
+	// it. A retry (excludeAddress, preferOtherDomain) wants another sender and moves as always.
+	stickyWait := excludeAddress == "" && !preferOtherDomain && limited.WaitsWhenFull()
+	if stickyWait {
+		// The recipient's own sender, out of the pick or not. Only a sender that can send
+		// marketing email through an integration that is on, and whose domain says no, is waited
+		// for: gone, blocked and switched off place the recipient among the others, as ever.
+		if owner := resolved.StickyOwner(params.WorkspaceID, params.ContactData.Email); owner >= 0 {
+			ownerID := limited.Senders[owner].SenderID
+			ownerKey := stickyOwnerKey(key, ownerID)
+			route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, ownerID, "")
+			if routeErr != nil || route.Blocked || !route.SendingEnabled {
+				// The sender is not there to wait for, so its people move; a wait that was said
+				// for it is over, and the domain it was said for is the one remembered.
+				e.endStickyWait(fields, key, ownerKey, "", ownerID)
+			} else {
+				// Said once for each automation, step and sender domain when the wait starts, and
+				// once when a recipient of that domain no longer waits, never for each contact.
+				ownerDomain := domain.SenderDomainOfEmail(route.Sender.Email)
+				answer, known := eligibility[ownerID]
+				if known && !answer.Eligible {
+					reason := "sticky_sender_full"
+					if answer.Held {
+						reason = "sticky_sender_held"
+					}
+					e.stickyWaits.remember(ownerKey, ownerDomain)
+					if e.blockedSenderWarned.First(stickyWaitKey(key, ownerDomain)) {
+						e.logger.WithFields(fields(map[string]interface{}{"sender_id": ownerID, "sender_domain": ownerDomain, "reason": answer.Reason, "skip_reason": reason})).
+							Warn("The sender of a sticky pool cannot send now, its domain is held or over its day cap; the people of that sender wait for it and the step looks again later")
+					}
+					return "", reason, nil
+				}
+				// A read that failed says nothing of the domain: it is not a recovery, and the wait
+				// stays said until a pick that could read the domain finds it free.
+				if reads.answered(ownerDomain) {
+					e.endStickyWait(fields, key, ownerKey, ownerDomain, ownerID)
+				}
+			}
+		}
+	}
 	// A sender-reject retry skips senders for a reason that is not the pool's
 	// configuration (the rejected address), so its skipping is not warned: the
 	// warning would say marketing email where the truth is a rejection.
@@ -858,8 +924,10 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 			// A sender skipped for its domain — held, or over its day cap — is said
 			// differently from one that cannot send marketing email: the pool carrying
 			// on around a held domain is the point of the hold, not a misconfiguration.
+			// A pool that waits for it carries on around nothing: its people wait, and
+			// the wait above says so.
 			if answer, known := eligibility[senderID]; known && !answer.Eligible {
-				if e.blockedSenderWarned.First(key + "/pool-domain-not-eligible/" + senderID) {
+				if !stickyWait && e.blockedSenderWarned.First(key+"/pool-domain-not-eligible/"+senderID) {
 					e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID, "reason": answer.Reason})).
 						Warn("Sender of the sender pool cannot send now, its domain is held or over its day cap; skipping it and sharing its volume among the others")
 				}
@@ -965,6 +1033,65 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	return picked, "", nil
 }
 
+// maxStickyWaits bounds what stickyWaitMemory remembers, as logger.Once bounds its keys: past it the memory
+// forgets everything, which costs an end line that is not said, never memory.
+const maxStickyWaits = 4096
+
+// stickyWaitMemory is the sender domain each sticky wait was said for, by stickyOwnerKey. The zero value is
+// ready to use and safe for concurrent use.
+type stickyWaitMemory struct {
+	mu      sync.Mutex
+	domains map[string]string
+}
+
+// remember keeps the domain a wait was said for.
+func (m *stickyWaitMemory) remember(ownerKey, senderDomain string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, known := m.domains[ownerKey]; !known && len(m.domains) >= maxStickyWaits {
+		m.domains = nil
+	}
+	if m.domains == nil {
+		m.domains = make(map[string]string)
+	}
+	m.domains[ownerKey] = senderDomain
+}
+
+// forget drops the domain remembered for a wait, and says what it was and whether there was one.
+func (m *stickyWaitMemory) forget(ownerKey string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	senderDomain, ok := m.domains[ownerKey]
+	delete(m.domains, ownerKey)
+	return senderDomain, ok
+}
+
+// stickyOwnerKey and stickyWaitKey are the keys of a sticky wait: the first for a sender of a step, the
+// second for a sender domain of a step, which is what the wait is said for.
+func stickyOwnerKey(stepKey, senderID string) string { return stepKey + "/sticky-owner/" + senderID }
+
+func stickyWaitKey(stepKey, senderDomain string) string {
+	return stepKey + "/sticky-wait/" + senderDomain
+}
+
+// endStickyWait says, once, that the people of a sender no longer wait for it, when a wait was said for its
+// domain, and lets the next wait be said again. senderDomain is the domain the pick read from the sender's
+// route; it is empty when the sender has no route to read it from (removed, blocked for marketing, its
+// integration switched off) and the domain remembered for the sender when its wait was said stands in.
+func (e *EmailNodeExecutor) endStickyWait(fields func(map[string]interface{}) map[string]interface{}, stepKey, ownerKey, senderDomain, senderID string) {
+	remembered, wasWaiting := e.stickyWaits.forget(ownerKey)
+	if senderDomain == "" {
+		if !wasWaiting {
+			return
+		}
+		senderDomain = remembered
+	}
+	if e.blockedSenderWarned.Forget(stickyWaitKey(stepKey, senderDomain)) {
+		e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID, "sender_domain": senderDomain})).
+			Info("The sender of a sticky pool can send again; its people no longer wait for it")
+	}
+}
+
 // poolSenderEligibility answers the one eligibility question (domain.CheckSenderEligibility)
 // of every sender of the pool: may its domain send now, and how many today. It is asked once
 // per pick, before the pool's own usability, so that a held domain's senders are never picked
@@ -1038,7 +1165,8 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 		capped = append(capped, name)
 	}
 	sort.Strings(capped)
-	sends, err := e.sendCountsFor(ctx, params.WorkspaceID, capped)
+	// The moments the counts were read are the comparison's alone: nothing of them is made while it is off.
+	sends, readAt, err := e.sendCountsFor(ctx, params.WorkspaceID, capped, e.sendDecisionShadow != nil && e.sendDecisionShadow.Enabled(params.WorkspaceID))
 	if err != nil {
 		// The states were read, so a held domain still holds its senders out of the pick;
 		// only the day's sends are unknown, so no domain is held back by its cap.
@@ -1048,8 +1176,12 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 			"node_id":       params.Node.ID,
 			"error":         err.Error(),
 		}).Warn("Failed to read the day's sends of the pool's domains; this pick holds no capped sender back")
-		sends = nil
+		sends, readAt = nil, nil
 		reads.counts = false
+		reads.uncounted = make(map[string]struct{}, len(capped))
+		for _, name := range capped {
+			reads.uncounted[name] = struct{}{}
+		}
 	}
 
 	// The send's context, which today says only which campaign asked. The planned scope
@@ -1065,6 +1197,7 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 			answer[senderID] = domain.CheckSenderEligibility(record, sends[name], ctxt)
 		}
 	}
+	reads.countReadAt = readAt
 	return answer, reads
 }
 
@@ -1455,15 +1588,15 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 			// sender it could send with is the rejected one (a sender-reject retry with
 			// no other sender) or its domain cannot send now (held, or over its day cap).
 			// The journey is held, never failed, and looked at again every hour; an hourly
-			// look that finds the step held exactly as it left it is not written to the
-			// history again.
+			// look that finds the step held for the same reason as it left it is not written
+			// to the history again, and one that finds another reason is.
 			self := params.Node.ID
 			recheckAt := time.Now().UTC().Add(heldStepRecheckInterval)
 			return &NodeExecutionResult{
 				NextNodeID:  &self,
 				ScheduledAt: &recheckAt,
 				Status:      domain.ContactAutomationStatusActive,
-				SuppressLog: emailStepAlreadyHeldForNoSender(params.ExecutionContext, params.Node.ID),
+				SuppressLog: emailStepAlreadyHeldFor(params.ExecutionContext, params.Node.ID, wait),
 				Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
 					"template_id": config.TemplateID,
 					"skipped":     true,

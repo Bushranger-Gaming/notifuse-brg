@@ -1,6 +1,8 @@
 package service
 
 import (
+	"time"
+
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
@@ -9,8 +11,23 @@ import (
 type poolReads struct {
 	// asked says the pick asked the repository at all (it has one).
 	asked bool
-	// records and counts are the sender domain records and the day's sends.
+	// records and counts are the sender domain records and the day's sends. counts is false when the read of the day's sends failed for the pool;
+	// uncounted names the sender domains whose day was asked and could not be read: a sender whose domain has no record was never asked its day,
+	// and keeps what is known of it.
 	records, counts bool
+	uncounted       map[string]struct{}
+	// countReadAt is when the count of each sender domain's day was read (see sendCountsFor).
+	countReadAt map[string]time.Time
+}
+
+// answered says whether the pick could read what it needs to call a sender domain free: it asked the repository, read the
+// domain records, and read the day's sends of that domain. A pick that could not has not seen the domain recover.
+func (r poolReads) answered(senderDomain string) bool {
+	if !r.asked || !r.records {
+		return false
+	}
+	_, uncounted := r.uncounted[senderDomain]
+	return !uncounted
 }
 
 // flowPoolChecks are the checks of a sender the flow's pool makes: its integration switched off, its domain held, its day spent.
@@ -36,10 +53,16 @@ func (e *EmailNodeExecutor) poolShadow(workspaceID string, emailProvider *domain
 		if err != nil || route.Blocked || route.Sender == nil {
 			continue
 		}
-		ask := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: route.IntegrationID, SenderDomain: domain.SenderDomainOfEmail(route.Sender.Email),
-			Free: true, Checked: flowPoolChecks, RecordsRead: reads.records, CountsRead: reads.counts}
-		if answer, known := eligibility[senderID]; known && reads.counts {
-			ask.Counted, ask.CountKnown = answer.SentToday, true
+		name := domain.SenderDomainOfEmail(route.Sender.Email)
+		_, uncounted := reads.uncounted[name]
+		ask := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: route.IntegrationID, SenderDomain: name,
+			Free: true, Checked: flowPoolChecks, RecordsRead: reads.records, CountsRead: !uncounted}
+		if answer, known := eligibility[senderID]; known {
+			// The limit the pool judged the day against, which the comparison's names of the day need on both sides.
+			ask.Limit, ask.LimitKnown = answer.DailyCap, true
+			if !uncounted {
+				ask.Counted, ask.CountKnown, ask.CountReadAt = answer.SentToday, true, reads.countReadAt[name]
+			}
 		}
 		if !route.SendingEnabled {
 			ask.Free, ask.OldCode = false, domain.SendCodeIntegrationOff

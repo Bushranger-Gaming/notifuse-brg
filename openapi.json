@@ -7639,7 +7639,7 @@
     "/api/workspaces.updateSendingRules": {
       "post": {
         "summary": "Save the sending rules of a workspace",
-        "description": "Owners only. A rule the document names (`bounce_alert`, `bounce_stop_scope`, ...) replaces the saved one whole; a rule it leaves out\nstays as it is saved. To go back to a default, send the default. Every number is checked, whether\nor not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the\nautomatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the\ndefault throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled.\n",
+        "description": "Owners only. A rule the document names (`bounce_alert`, `bounce_stop_scope`, ...) replaces the saved one whole; a rule it leaves out\nstays as it is saved. To go back to a default, send the default. Every number is checked, whether\nor not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the\nautomatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the\ndefault throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled.\n\nTwo rules have a switch of their own and are not saved here: the pause of all marketing (`marketing_pause`, `marketingPause.set`) and the\ncomparison of the send decision (`decision_shadow`, `sendDecision.setShadow`). Whatever a save carries for them, the stored word stays and\nno error is raised, so a page that was opened before somebody used the switch cannot undo it; the answer shows the stored word. A word of\n`decision_shadow` that is neither `on` nor `off` is refused (400) like any rule that cannot work.\n\nThe answer takes the two switches from the stored row after the save. When that row cannot be read back the rules ARE saved, and the\nanswer is still 200: `read_back` is `false`, `message` says to reload, and `sending_rules` has no `marketing_pause` and no\n`decision_shadow`. The switches are then read with `workspaces.getSendingRules`.\n",
         "operationId": "updateSendingRules",
         "tags": [
           "Sending rules"
@@ -10059,7 +10059,7 @@
     "/api/sendDecision.setShadow": {
       "post": {
         "summary": "Switch the comparison of the send decision on or off",
-        "description": "Sets the sending rule `decision_shadow` and nothing else. It counts from the next round of the queue, without a restart, and changes nothing about what is\nsent. The body holds these two fields only: one with any other field is refused whole.\n\nFor callers with write access to broadcasts, the right that ends a destination slowdown, so also for an API key. The other sending rules stay with the\nworkspace owners (`workspaces.updateSendingRules`). Every use is in the audit log and the server's log, with who, and from what to what.\n",
+        "description": "Sets the sending rule `decision_shadow` and nothing else. It is the only route that changes it: a save of the sending rules (`workspaces.updateSendingRules`)\nor of the workspace keeps the stored word, whatever it carries. It counts from the next round of the queue, without a restart, and changes nothing about what is\nsent. The body holds these two fields only: one with any other field is refused whole.\n\nFor callers with write access to broadcasts, the right that ends a destination slowdown, so also for an API key. The other sending rules stay with the\nworkspace owners (`workspaces.updateSendingRules`). Every use is in the audit log and the server's log, with who, and from what to what.\n",
         "operationId": "setSendDecisionShadow",
         "tags": [
           "Sender domains"
@@ -12521,6 +12521,18 @@
                 }
               }
             }
+          },
+          "when_full": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "move",
+              "wait",
+              null
+            ],
+            "default": "move",
+            "description": "Valid on `sticky` pools only: with any other mode, `move` and `wait` are refused with a 400. Leave it out, or send `null` (or an empty string, which is read the same), for `move`. It says what happens to a recipient whose own sender cannot send now because its domain is held or its day cap is spent. `wait` takes effect on a flow's email step; a broadcast variation carrying `wait` is refused with a 400, while `move` is accepted there and does what a broadcast always did.\n- `move` (the default, and what an absent field means): the recipient is placed among the other senders for this send, so a sticky recipient changes sender exactly on the busy days.\n- `wait`: the recipient stays with their own sender. The step holds the journey and looks again every hour (`skip_reason` `sticky_sender_full` or `sticky_sender_held` in the step's output, so the held journeys can be counted), and sends through their own sender when it can. A sender that is out for any other reason (removed, switched off, not able to send marketing email) still places the recipient among the others, and so does the retry after a sender-side rejection.\n\nWhat it costs: people on a full sender slip to the next free hour or day, so if the weights do not match the senders' day limits, one sender starves while another queues. Weights in proportion to the limits keep the throughput the same.\n",
+            "example": "wait"
           }
         }
       },
@@ -17660,7 +17672,8 @@
             ],
             "default": "off",
             "example": "off",
-            "description": "Switches the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,\nbeside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the\nworkspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next\nround after the save, with no restart. Left out of an update, the stored value stays.\n"
+            "description": "The switch of the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,\nbeside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the\nworkspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next\nround after the switch, with no restart. Read only here: the one route that changes it is `sendDecision.setShadow`. A save of the rules that\ncarries the other of the two words changes nothing of it, with no error, and the answer shows the word that is stored; a word that is neither of the two is refused, as any rule that cannot work is.\n",
+            "readOnly": true
           }
         }
       },
@@ -17862,7 +17875,16 @@
                 "$ref": "#/components/schemas/SendingRules"
               }
             ],
-            "description": "The rules now in force."
+            "description": "The rules now in force. With read_back false the document has no marketing_pause and no decision_shadow."
+          },
+          "read_back": {
+            "type": "boolean",
+            "description": "Present, and false, only when the rules were saved and the two switches with a route of their own (marketing_pause and decision_shadow) could not be read back afterwards. The answer then carries no value for either, and the rules are read with workspaces.getSendingRules.",
+            "example": false
+          },
+          "message": {
+            "type": "string",
+            "description": "Said with read_back false, to be shown to the person who saved."
           }
         }
       },

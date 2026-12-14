@@ -21,4 +21,7 @@ export interface SenderPool {
   mode: SenderPoolMode
   // 2..50 senders, no sender twice
   senders: SenderPoolMember[]
+  // A sticky pool on a flow's email step only: 'wait' keeps a person on their own sender while
+  // its domain is held or at its day cap, 'move' (or nothing) places them among the others
+  when_full?: 'move' | 'wait'
 }

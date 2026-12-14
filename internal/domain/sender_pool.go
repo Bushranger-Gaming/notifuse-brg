@@ -22,6 +22,19 @@ const (
 	SenderPoolModeSticky SenderPoolMode = "sticky"
 )
 
+// SenderPoolWhenFull says what a sticky pool does with a recipient whose own sender cannot send now
+// because its domain is held or its day cap is spent.
+type SenderPoolWhenFull string
+
+const (
+	// SenderPoolWhenFullMove places the recipient among the other senders for this send, as the pool
+	// always did. It is also what an absent value means.
+	SenderPoolWhenFullMove SenderPoolWhenFull = "move"
+	// SenderPoolWhenFullWait keeps the recipient on their own sender: a flow's email step holds the
+	// journey and looks again in an hour. Only the flow's step reads it.
+	SenderPoolWhenFullWait SenderPoolWhenFull = "wait"
+)
+
 const (
 	// SenderPoolMinSenders and SenderPoolMaxSenders bound the number of senders of one pool.
 	SenderPoolMinSenders = 2
@@ -91,9 +104,27 @@ func (e *SenderPoolEntry) validateGroups() error {
 // through the integration that owns it (Workspace.ResolveSenderRoute). It sits next to the
 // single sender of a broadcast variation or an automation email step and, when present, takes
 // precedence over it. The weights are whole percents and add up to 100.
+//
+// WhenFull is for a sticky pool on a flow's email step: "wait" keeps a recipient on their own sender
+// when that sender is only held or at its day cap, "move" (or nothing) places them among the other
+// senders as before. Waiting costs throughput: the people of a full sender slip to the next free hour
+// or day, so the weights should follow the senders' day limits, or one sender starves while another
+// queues.
+//
+// One rule: the field is optional, and a missing key, a JSON null and an empty string are all the same as
+// no field (move), valid with any mode: a pool is validated on every execution of a step, and the step's
+// stored config keeps whatever was saved, so a stored empty value must never fail a journey. A value that
+// says something must be "move" or "wait", and only a sticky pool may say it.
 type SenderPool struct {
-	Mode    SenderPoolMode    `json:"mode"`
-	Senders []SenderPoolEntry `json:"senders"`
+	Mode     SenderPoolMode      `json:"mode"`
+	Senders  []SenderPoolEntry   `json:"senders"`
+	WhenFull *SenderPoolWhenFull `json:"when_full,omitempty"`
+}
+
+// WaitsWhenFull says whether a sticky pool keeps a recipient on their own sender when it is only held
+// or full (when_full "wait").
+func (p *SenderPool) WaitsWhenFull() bool {
+	return p != nil && p.Mode == SenderPoolModeSticky && p.WhenFull != nil && *p.WhenFull == SenderPoolWhenFullWait
 }
 
 // Validate checks the shape of the pool: a known mode, two to fifty distinct senders, each with
@@ -104,6 +135,18 @@ func (p *SenderPool) Validate() error {
 	case SenderPoolModeSequential, SenderPoolModeRandom, SenderPoolModeSticky:
 	default:
 		return fmt.Errorf("sender_pool: mode must be %q, %q or %q", SenderPoolModeSequential, SenderPoolModeRandom, SenderPoolModeSticky)
+	}
+	if p.WhenFull != nil {
+		switch *p.WhenFull {
+		case "":
+			// read as no field
+		case SenderPoolWhenFullMove, SenderPoolWhenFullWait:
+			if p.Mode != SenderPoolModeSticky {
+				return fmt.Errorf("sender_pool: when_full is only for a %q pool, this one is %q", SenderPoolModeSticky, p.Mode)
+			}
+		default:
+			return fmt.Errorf("sender_pool: when_full must be %q or %q, or left out", SenderPoolWhenFullMove, SenderPoolWhenFullWait)
+		}
 	}
 	if len(p.Senders) < SenderPoolMinSenders || len(p.Senders) > SenderPoolMaxSenders {
 		return fmt.Errorf("sender_pool: it needs between %d and %d senders, got %d", SenderPoolMinSenders, SenderPoolMaxSenders, len(p.Senders))
@@ -317,6 +360,23 @@ func (r *ResolvedSenderPool) Choose(workspaceID, email string, position func() (
 		return "", fmt.Errorf("sender_pool: no sender could be picked")
 	}
 	return r.Entries[entry].SenderID, nil
+}
+
+// StickyOwner is the index of the entry (in the pool's order, live or not) whose stretch of the weights
+// a recipient's first sticky position falls on: the sender the recipient stays with for as long as it can
+// send. It is -1 for a pool that is not sticky, and for one with no weight. A step that waits for the
+// owner (WhenFull) asks this before Choose, which places a recipient whose owner cannot send among the
+// others.
+func (r *ResolvedSenderPool) StickyOwner(workspaceID, email string) int {
+	if r.Mode != SenderPoolModeSticky {
+		return -1
+	}
+	everyone := make([]bool, len(r.allWeights))
+	for i := range everyone {
+		everyone[i] = true
+	}
+	first, _ := StickyPositions(workspaceID, email, r.id)
+	return PickSticky(r.allWeights, everyone, first, 0)
 }
 
 // gcd is the greatest common divisor of two positive numbers.
