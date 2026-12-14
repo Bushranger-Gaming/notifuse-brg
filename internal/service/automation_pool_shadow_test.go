@@ -212,3 +212,29 @@ func TestAutomationExecutor_GivesTheEmailStepTheComparison(t *testing.T) {
 	assert.Same(t, shadow, email.sendDecisionShadow)
 	(&AutomationExecutor{}).SetSendDecisionShadow(shadow) // an executor with no email step takes it and does nothing
 }
+
+// The moments the pool's counts were read are the comparison's alone: with the rule off the pool makes no map of them and fills none, and with it on it
+// has them, for a count it read and for one it kept.
+func TestEmailNodeExecutor_ThePoolKeepsNoCountMomentsWhileTheComparisonIsOff(t *testing.T) {
+	h := newPoolExecutorHarness(t)
+	h.workspace = stateWorkspace()
+	executor := h.newExecutor()
+	stateRecord(t, executor, []domain.SenderDomain{{Domain: "live.example", DailyCap: 480, State: domain.SenderDomainStateActive}}, map[string]int{"live.example": 3})
+	integration := h.workspace.Integrations[0]
+	pool := poolOf(domain.SenderPoolModeSequential, entry("sender-one", 50), entry("sender-two", 50))
+	params := NodeExecutionParams{WorkspaceID: "ws-1", Automation: &domain.Automation{ID: "auto1"}, Node: &domain.AutomationNode{ID: "email_node1"}}
+	ask := func(shadow domain.SendDecisionPoolShadow) poolReads {
+		executor.SetSendDecisionShadow(shadow)
+		_, reads := executor.poolSenderEligibility(context.Background(), params, &integration.EmailProvider, integration.ID, h.workspace, pool)
+		return reads
+	}
+
+	off := ask(&recordingPoolShadow{on: false})
+	require.True(t, off.asked && off.counts)
+	assert.Nil(t, off.countReadAt, "no map of the moments, though the count was read and kept")
+	assert.Nil(t, ask(nil).countReadAt, "and none with no comparison wired")
+
+	on := ask(&recordingPoolShadow{on: true})
+	require.Contains(t, on.countReadAt, "live.example", "the count that was kept has its moment, once the comparison is on")
+	assert.False(t, on.countReadAt["live.example"].IsZero())
+}

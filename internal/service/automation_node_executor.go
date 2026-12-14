@@ -689,22 +689,28 @@ type cachedSendCount struct {
 // sendCountsFor answers how many sends each of the domains made in the day behind now, from the
 // cache when the workspace's count of that domain is younger than sendCountsTTL, and otherwise from
 // ONE grouped count of the database for every domain that is stale or unknown. A domain that sent
-// nothing counts 0 and is cached as such. It also answers when each count was read (the moment of the read for a fresh one, the cache entry's for a kept
-// one), which the comparison of the send decision uses to say how far behind the limit's own count the pool's can be.
-func (e *EmailNodeExecutor) sendCountsFor(ctx context.Context, workspaceID string, names []string) (map[string]int, map[string]time.Time, error) {
+// nothing counts 0 and is cached as such. When wantReadAt is set it also answers when each count was read (the moment of the read for a fresh one, the
+// cache entry's for a kept one), which the comparison of the send decision uses to say how far behind the limit's own count the pool's can be; with the
+// comparison off the map is nil and nothing of it is made or filled.
+func (e *EmailNodeExecutor) sendCountsFor(ctx context.Context, workspaceID string, names []string, wantReadAt bool) (map[string]int, map[string]time.Time, error) {
 	now := time.Now()
 	if e.now != nil {
 		now = e.now()
 	}
 	counts := make(map[string]int, len(names))
-	readAt := make(map[string]time.Time, len(names))
+	var readAt map[string]time.Time
+	if wantReadAt {
+		readAt = make(map[string]time.Time, len(names))
+	}
 	var stale []string
 
 	e.sendCountsMu.Lock()
 	for _, name := range names {
 		if hit, ok := e.sendCounts[workspaceID+"/"+name]; ok && now.Sub(hit.at) < sendCountsTTL {
 			counts[name] = hit.count
-			readAt[name] = hit.at
+			if wantReadAt {
+				readAt[name] = hit.at
+			}
 			continue
 		}
 		stale = append(stale, name)
@@ -724,7 +730,9 @@ func (e *EmailNodeExecutor) sendCountsFor(ctx context.Context, workspaceID strin
 	}
 	for _, name := range stale {
 		counts[name] = read[name]
-		readAt[name] = now
+		if wantReadAt {
+			readAt[name] = now
+		}
 		e.sendCounts[workspaceID+"/"+name] = cachedSendCount{count: read[name], at: now}
 	}
 	e.sendCountsMu.Unlock()
@@ -1042,7 +1050,8 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 		capped = append(capped, name)
 	}
 	sort.Strings(capped)
-	sends, readAt, err := e.sendCountsFor(ctx, params.WorkspaceID, capped)
+	// The moments the counts were read are the comparison's alone: nothing of them is made while it is off.
+	sends, readAt, err := e.sendCountsFor(ctx, params.WorkspaceID, capped, e.sendDecisionShadow != nil && e.sendDecisionShadow.Enabled(params.WorkspaceID))
 	if err != nil {
 		// The states were read, so a held domain still holds its senders out of the pick;
 		// only the day's sends are unknown, so no domain is held back by its cap.
