@@ -145,3 +145,36 @@ Built by a subagent on micasa, read by me and Codex.
 Conditions on this build: the switch stays off through the release and Ops turns it on by the lead's word, not before a quiet hour after it. The example row holds no address and no
 name; a test asserts that its JSON holds no "@". The alert is on change, once, and also when the shadow is on and an hour has zero questions while emails were sent. Over 2% of a round's
 time at 15,000 or 60,000: not merged.
+
+# WHAT OPS READS, AND WHEN THE COMPARISON STOPS (added with the repairs of issue #172)
+
+## Reading a day
+`GET /api/sendDecision.differences` gives the totals by name, the newest example of each kind of unexplained difference and the silent hours. A clean day is **zero `unexplained` and a
+`not_compared` that is near zero too**: a group the minute could not compare says nothing, and a day with most of its groups not compared proves little. `not_compared` has its reason in the
+row's old code:
+- `no_fresh_round_of_its_integration`: the integration had no round in the last three minutes (a sender that sends one email a minute has rounds with nothing due; the answer of its last round
+  that fetched stands for it). Expected for slow senders; many of them in a busy integration is not.
+- `behind_others`: the rows of the group wait behind others; the fetch neither left them out nor reached them.
+- `no_sender_domain`: a row with no From address, which only the lane's own check settles.
+- `sender_domain_not_in_the_copy`: an email or a group whose sender domain is none of the lane's senders, was not left out by the lane's rules and was not among the first rows of its fetch: the lane's
+  copy of the buckets does not hold that domain's day, and the comparison does not guess from a day with nothing in it. It stays `not_compared`: it is not a difference, and it is not a pass either.
+
+The names a difference can have, and what each needs to be given, are in the changelog; `unexplained` is an error in the new function until shown otherwise. `round_read_failed` and `pool_read_failed`
+are the flow's pool going on while a read failed: the pool's own (`pool_read_failed`, only what that read would have told), or the round's (`round_read_failed`, only for the pool's question, only
+when every reason of the answer is an `unknown` of a read that the round's own facts show failed). Anything else beside them stays `unexplained`.
+
+## When it does not run
+The comparison copies the buckets of the live throttle, and what a copy costs is in proportion to the places a sender domain's day holds. It does not run for a workspace while one of its sender
+domains has a daily limit over 2,000, or holds more than 2,000 places in its day bucket (a domain with no limit has no number to look at). It is looked at once a round, from the limits the round
+has read and the buckets in memory. Ops then sees:
+- one log line, level warn, `event` `send_decision_not_run`, with the workspace, the reason (`daily_limit` or `places_in_day`) and the sender domain, when it stops, and none while it stays
+  stopped; and `send_decision_not_run_back` (info) when it runs again;
+- one counted row for each round it did not run, name `not_run_too_many`, moment 0, new code the reason: it is no difference and no failure of the comparison;
+- no question asked, written or copied for that workspace in those rounds, so the hours of it have no questions in the table, and the emails that leave while it does not run are not counted
+  as sent: the alert for a silent hour (`send_decision_silent`) and the route's `silent_hours` do not ring for them.
+
+## A little late, at the edge of a round
+A lane takes its copy of the buckets before it reserves its first row, and its two seconds of looking ahead begin before that, when its fetch ends. With the comparison on, the rows it reserves are
+reserved by up to the time of that copy later: the longest time one copy held the live throttle's mutex was 0.1 to 0.8 ms in the worlds measured (3 and 10 sender domains with 2,000 sends of the day
+each). The one email that can be late is a row that the lane would have reserved in the last of those milliseconds before its two seconds end (a row that waited for a send in flight to free a place of
+the lane's concurrency): it is refused this round and goes in the next, one second later (the poll interval). With the comparison off no copy is made at all and nothing of this exists.
