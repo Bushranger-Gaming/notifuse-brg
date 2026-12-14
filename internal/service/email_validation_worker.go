@@ -1427,9 +1427,11 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			}
 			proxyEvery = true
 		}
-		// endsProxy: whatever the control inbox decides on a person who drew a proxy's fault everywhere, a decision that leaves him as he was starts the count of servers again.
+		// endsProxy: when the control inbox answered NOT good on a person who drew a proxy's fault everywhere, the checker is the one at fault, nobody is charged, and
+		// the count of servers starts again. A proof that is only deferred (no slot for the control inbox just now: OwedServer) keeps the servers that drew the
+		// fault: his next ask must cover them at once and be decided by the control that was asked meanwhile, not begin the count again (Q1).
 		endsProxy := func(d domain.EmailValidationDecision, err error) (domain.EmailValidationDecision, error) {
-			if proxyEvery && d.State == "" {
+			if proxyEvery && d.State == "" && d.OwedServer == 0 {
 				d.ProxyReset = true
 			}
 			return d, err

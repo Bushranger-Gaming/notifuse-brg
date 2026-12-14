@@ -16,8 +16,21 @@ import (
 )
 
 func TestServers_P1_AnAddressThatDrawsAProxysFaultOnEveryServerStillEnds(t *testing.T) {
+	// At the pace the beds have, and at a port-25 pace of one a minute for each server (Q1): the control inbox finds the slot busy right after his check, so its
+	// proof is owed (deferred), and a deferral must keep the servers that drew the fault on him, or his next ask begins the count again and never covers.
+	for name, pace := range map[string]int{"the default pace": 0, "one a minute for each server": 1} {
+		t.Run(name, func(t *testing.T) { anAddressThatDrawsAProxysFaultOnEveryServerStillEnds(t, pace) })
+	}
+}
+
+func anAddressThatDrawsAProxysFaultOnEveryServerStillEnds(t *testing.T, pace int) {
 	person := "status504@gmail.com"
 	b := newMultiBed(t, 2, defaultEvSettings())
+	if pace > 0 {
+		for _, id := range []int{1, 2} {
+			b.setServer(id, func(e *domain.EmailValidationServer) { e.ChecksPerMinute = pace })
+		}
+	}
 	b.controlsGood()
 	for _, id := range []int{1, 2} {
 		b.answers(id, func(email string) string {
