@@ -265,7 +265,7 @@ func TestMailInvalid_TheMailboxThatPassedBeforeShowsThatMicrosoftRefusesUs(t *te
 // sent to the checker again, and one that bounced since would be refused and rest the lane. Then the next newest is taken.
 func TestMailInvalid_OnlySomebodyWhoIsStillAContactIsAskedAgain(t *testing.T) {
 	b := mailInvalidBed(t)
-	people := append(mailFile("mmsafe", "hotmail.com", 1, 3), mailFile("mmsafe", "outlook.com", 4, 3)...)
+	people := append(mailFile("mmsafe", "hotmail.com", 1, 3), mailFile("mmspecial", "outlook.com", 4, 3)...)
 	res := b.upload("proof", people...)
 	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, 6, b.job(res.JobID).PassedSafe, "%s", b.log.text())

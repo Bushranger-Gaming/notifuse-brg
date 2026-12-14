@@ -106,18 +106,19 @@ func TestMailRisky_ARiskyAnswerConfirmsNobodyAndDoesNotStartTheCountOver(t *test
 	b.countersAddUp(res.JobID)
 }
 
-// The special answer read as "exists" confirms too; a risky answer of the proven mailbox does not: it is one silent check.
+// The special answer read as "exists" confirms too; a risky answer of the proven mailbox does not. Round 3, C13: its catch-all answer leaves the proof
+// owed, asked again at most three times in all, a minute apart, and only the third counts as one silent check.
 func TestMailRisky_TheMailboxThatPassedBeforeAnsweringRiskyConfirmsNobody(t *testing.T) {
 	hot := "mmsafe1@hotmail.com"
 	b, job, refused := confirmBed(t, []string{hot})
 	b.answerBy(hot, "mmrisky")
 	before := b.laneChecks()
 	b.runRestarting(job.id, 60, 20*time.Second, nil)
-	assert.Equal(t, 2, b.probe.askedFor(hot), "asked again once")
+	assert.Equal(t, 1+domain.EmailValidationMailProofCatchAllTries, b.probe.askedFor(hot), "asked again three times (C13), not once")
 	for _, email := range refused {
 		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, b.detail(job.id, email).Reason, "not confirmed: %s", email)
 	}
-	assert.Equal(t, before+1, b.laneChecks(), "it counts as one silent check, so it cannot go on for ever")
+	assert.Equal(t, before+1, b.laneChecks(), "the third counts as one silent check, so it cannot go on for ever")
 	assert.False(t, b.laneGate().Mail.Stopped, "and is no refusal")
 	b.countersAddUp(job.id)
 }

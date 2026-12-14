@@ -25,7 +25,7 @@ func TestMailHotmailControlSilent_OneRestAndThenEverybodyIsDecided(t *testing.T)
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := hotmailBed(t)
 		b.setMadeUpHotmail("unknown")
-		hotmail, behind := mailFile("mmsafe", "hotmail.com", 1, 6), append(specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 4)...)
+		hotmail, behind := mailFile("mmsafe", "hotmail.com", 1, 6), specialFile("mmspecial", 1, 8)
 		res := b.upload("silent", append(append([]string{}, hotmail...), behind...)...)
 
 		// Six answers that said nothing stop the lane, once, and mark it as rested for this control.

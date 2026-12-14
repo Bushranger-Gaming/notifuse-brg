@@ -1467,6 +1467,10 @@ type EmailValidationGate struct {
 	HotmailControl     EmailValidationMailControl
 	MailInvalidStreak  int
 	MailConfirmAskedAt *time.Time
+	// MailProofCatchAll is how many answers "risky, catch-all" (or a plain "safe" at a name that proves nothing) in a row the mailbox that proves
+	// the lane gave, and MailProofCatchAllAt when the last came (C13: the proof stays owed, see ProofCatchAllWaits and ProofCatchAllCount).
+	MailProofCatchAll   int
+	MailProofCatchAllAt *time.Time
 	// AcceptsAllDay (the day of the gate, YYYY-MM-DD, "" when nobody was passed so yet) and AcceptsAllPassed are how many people the
 	// reading "Microsoft accepts every address at hotmail.com" passed on that day (EmailValidationAcceptsAllPerDay is the most).
 	AcceptsAllDay    string
@@ -1872,6 +1876,10 @@ type EmailValidationRepository interface {
 	// NewestHotmailSafe is NewestMailSafe among the addresses at hotmail.com only: its "safe" is a real answer of
 	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
 	NewestHotmailSafe(ctx context.Context, workspaceID, skip string) (string, bool, error)
+	// NoteMailProofCatchAll counts one more answer of the mailbox that proves the lane that proved nothing and refused nothing ("risky, catch-all", or
+	// a plain "safe" at a name that proves nothing) and says how many there are in a row now: the count starts at one when the last was older than
+	// EmailValidationMailProofCatchAllStale. SetMailConfirmAsked (any other answer, or the third of these) starts it over. Round 3, C13.
+	NoteMailProofCatchAll(ctx context.Context, workspaceID string, at time.Time) (int, error)
 	// NoteMailProofRefused remembers that the mailbox that passed before was refused when it was asked as proof, and that this was the first
 	// refusal (MailProofPending): until a proof is good or the lane stops, the next one is asked before the lane is stopped. In the same
 	// transaction the notes of the second checks that are not due yet and the first confirmations that are no note yet are taken back, and the
@@ -2044,6 +2052,13 @@ const (
 	EmailValidationMailInvalidWait = 24 * time.Hour
 	// EmailValidationMailConfirmEvery is the least between two askings of the mailbox that confirms them.
 	EmailValidationMailConfirmEvery = time.Hour
+	// A proving mailbox that comes back "risky, catch-all" (Microsoft takes every address for a moment: about 16 of 100 answers of real outlook.com
+	// mailboxes on 13 December) is neither a good answer nor a refusal, so the proof stays owed: it is asked again at the lane's next turn, at most
+	// EmailValidationMailProofCatchAllTries times in all and EmailValidationMailProofCatchAllEvery apart, before the next person is asked. After the
+	// last the round goes on as before this rule (a silent check). An answer of the kind older than EmailValidationMailProofCatchAllStale is not counted.
+	EmailValidationMailProofCatchAllTries = 3
+	EmailValidationMailProofCatchAllEvery = time.Minute
+	EmailValidationMailProofCatchAllStale = 10 * time.Minute
 	// EmailValidationMailStopRefusals is what the status and the log say when the default six refusals in a row stopped
 	// the lane; with another number (refusals_in_a_row) see EmailValidationMailStopRefusalsText.
 	EmailValidationMailStopRefusals = "6 refusals in a row: Microsoft may be refusing us"
@@ -2169,4 +2184,19 @@ func (g EmailValidationGate) ControlFailedUntil(now time.Time) *time.Time {
 		return nil
 	}
 	return &until
+}
+
+// ProofCatchAllCount is how many answers "risky, catch-all" in a row the mailbox that proves the lane gave, not counting one older than
+// EmailValidationMailProofCatchAllStale.
+func (g EmailValidationGate) ProofCatchAllCount(now time.Time) int {
+	if g.MailProofCatchAllAt == nil || now.Sub(*g.MailProofCatchAllAt) > EmailValidationMailProofCatchAllStale {
+		return 0
+	}
+	return g.MailProofCatchAll
+}
+
+// ProofCatchAllWaits says the proof is owed again but the minute between its askings has not passed: the lane's turn goes to nobody until it has.
+func (g EmailValidationGate) ProofCatchAllWaits(now time.Time) bool {
+	n := g.ProofCatchAllCount(now)
+	return n > 0 && n < EmailValidationMailProofCatchAllTries && now.Sub(*g.MailProofCatchAllAt) < EmailValidationMailProofCatchAllEvery
 }

@@ -2385,7 +2385,7 @@ func readGate(ctx context.Context, q interface {
 }, forUpdate bool, sid string) (domain.EmailValidationGate, error) {
 	var g domain.EmailValidationGate
 	var day, lastErr, testStatus, testErr, blocked, controlState sql.NullString
-	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked sql.NullTime
+	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, controlAt, controlSince, confirmAsked, catchAllAt sql.NullTime
 	var testOK, canaryOK sql.NullBool
 	var controlSinceChecks, hotmailChecks sql.NullInt64
 	var hotmailAt, hotmailUnreliableAt, controlUnreliableAt sql.NullTime
@@ -2417,7 +2417,8 @@ func readGate(ctx context.Context, q interface {
 		CASE WHEN mail_control_unreliable_check_id IS NULL THEN NULL ELSE
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
-		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before, mail_refusal_people
+		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before, mail_refusal_people,
+		mail_proof_catchall, mail_proof_catchall_at
 		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
@@ -2430,7 +2431,8 @@ func readGate(ctx context.Context, q interface {
 		&hotmailAt, &hotmailState, &hotmailChecks, &g.HotmailControl.Wanted, &g.HotmailControl.Accepted,
 		&g.HotmailControl.Rested, &hotmailUnreliableAt, &hotmailUnreliableChecks,
 		&g.MailControl.Rested, &g.MailControl.Failed, &controlUnreliableAt, &controlUnreliableChecks,
-		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore, &refusalPeople)
+		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore, &refusalPeople,
+		&g.MailProofCatchAll, &catchAllAt)
 	if err := q.QueryRowContext(ctx, query).Scan(dests...); err != nil {
 		return g, err
 	}
@@ -2476,6 +2478,10 @@ func readGate(ctx context.Context, q interface {
 	if confirmAsked.Valid {
 		t := confirmAsked.Time
 		g.MailConfirmAskedAt = &t
+	}
+	if catchAllAt.Valid {
+		t := catchAllAt.Time
+		g.MailProofCatchAllAt = &t
 	}
 	g.Brakes = parseBrakes(brakesJSON)
 	g.Day = day.String
@@ -3644,8 +3650,26 @@ func (r *emailValidationRepository) SetMailConfirmAsked(ctx context.Context, wor
 	}
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO email_validation_state (id, mail_confirm_asked_at) VALUES (`+sid+`, $1)
-		ON CONFLICT (id) DO UPDATE SET mail_confirm_asked_at = EXCLUDED.mail_confirm_asked_at`, at.UTC())
+		ON CONFLICT (id) DO UPDATE SET mail_confirm_asked_at = EXCLUDED.mail_confirm_asked_at, mail_proof_catchall = 0, mail_proof_catchall_at = NULL`, at.UTC())
 	return err
+}
+
+// NoteMailProofCatchAll: see the interface.
+func (r *emailValidationRepository) NoteMailProofCatchAll(ctx context.Context, workspaceID string, at time.Time) (int, error) {
+	sid := r.sid()
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = db.QueryRowContext(ctx, `
+		INSERT INTO email_validation_state (id, mail_proof_catchall, mail_proof_catchall_at) VALUES (`+sid+`, 1, $1)
+		ON CONFLICT (id) DO UPDATE SET
+			mail_proof_catchall = CASE WHEN email_validation_state.mail_proof_catchall_at IS NULL OR $1::timestamptz - email_validation_state.mail_proof_catchall_at > $2::interval
+				THEN 1 ELSE email_validation_state.mail_proof_catchall + 1 END,
+			mail_proof_catchall_at = EXCLUDED.mail_proof_catchall_at
+		RETURNING mail_proof_catchall`, at.UTC(), fmt.Sprintf("%d seconds", int(domain.EmailValidationMailProofCatchAllStale.Seconds()))).Scan(&n)
+	return n, err
 }
 
 // RecordMailControl: see the interface.

@@ -1430,6 +1430,13 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			return d, err
 		}
 		acceptsAll = readAsAcceptsAll
+	} else if lane == domain.EmailValidationLaneMicrosoftMail && res.Outcome == reacher.OutcomeSafe {
+		// C9: a plain "safe" at outlook.com and the other Microsoft names proves nothing (9 of 27 invented outlook.com addresses were taken for a moment on
+		// 13 December, on both checkers; a real mailbox there answers with the special answer, which is not "safe" and takes the path of mailErrorText
+		// above). It is read as "this mail server accepts every address": passed as risky, reason accepts_all, it confirms nobody who waits (no
+		// mailConfirm below), does not start the count of refusals over, and is no limit of the 50 a day (that is for the reading at hotmail.com). The
+		// three hotmail names, the special answer and the browser lane are as they were. It holds with one server as with several.
+		acceptsAll = true
 	}
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")

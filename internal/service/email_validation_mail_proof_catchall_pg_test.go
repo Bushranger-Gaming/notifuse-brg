@@ -1,0 +1,131 @@
+package service_test
+
+// Round 3, C13: a proving mailbox that comes back "risky, catch-all" (Microsoft takes every address for a moment: about 16 of 100 answers of real
+// outlook.com mailboxes on 13 December), or, as C9 reads it, a plain "safe" at a name other than the three hotmail names, is neither a good answer
+// nor a refusal. The proof stays owed: asked again at the lane's next turn, at most three times in all and a minute apart, before the next person is
+// asked, and no silent check is counted for it; after the third the round goes on as before the rule. Real PostgreSQL, the real worker with a restart
+// before every pass, a local checker.
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// asksAsProof are the askings of the mailbox as the proof of the lane (the checker is told so: kind known-good), in time order.
+func (b *evBed) asksAsProof(email string) []evAsk {
+	return b.asked(func(a evAsk) bool { return a.email == email && a.kind == "known-good" })
+}
+
+// Five refusals wait and the proof is due. It answers catch-all twice and then safe: the proof is asked three times in all, a minute apart, nobody else is
+// asked meanwhile, no silent check is counted, and the five are confirmed; the lane never stops.
+func TestMailProofCatchAll_TheProofIsAskedAgainAndTheNextPersonWaitsForIt(t *testing.T) {
+	b, people, _ := proofBed(t, 20)
+	newest := people[19]
+	b.answerBy(newest, "mmrisky", "mmrisky", "mmsafe")
+	dead := refusedFile(1, 8)
+	res := b.upload("dead", dead...)
+	checksAfterFirst, checksAfterThird := -1, -1
+	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool {
+		switch n := len(b.asksAsProof(newest)); {
+		case n == 1 && checksAfterFirst < 0:
+			checksAfterFirst = b.laneChecks() // the first answer is in: it is no silent check
+		case n == 3 && checksAfterThird < 0:
+			checksAfterThird = b.laneChecks()
+		}
+		return b.detail(res.JobID, dead[0]).Reason == domain.EmailValidationReasonMSInvalidOnce
+	})
+	require.Equal(t, domain.EmailValidationReasonMSInvalidOnce, b.detail(res.JobID, dead[0]).Reason, "%s", b.log.text())
+	b.requireOnce(res.JobID, dead[:5])
+	proofs := b.asksAsProof(newest)
+	require.Len(t, proofs, 3, "asked as proof three times: two catch-all answers and the good one")
+	assert.GreaterOrEqual(t, proofs[1].at.Sub(proofs[0].at), time.Minute, "a minute between the askings")
+	assert.GreaterOrEqual(t, proofs[2].at.Sub(proofs[1].at), time.Minute, "a minute between the askings")
+	for _, a := range b.asksOfAddress(dead[5]) {
+		assert.True(t, a.at.After(proofs[2].at), "the next person was not asked before the proof was done")
+	}
+	assert.Equal(t, checksAfterFirst, checksAfterThird, "no silent check was counted for the answers that said nothing")
+	assert.Equal(t, 0, b.mailStops(), "%s", b.log.text())
+	assert.False(t, b.laneGate().Mail.Stopped)
+	assert.Zero(t, b.laneGate().MailProofCatchAll, "a good answer starts the count over")
+	assert.Zero(t, b.job(res.JobID).Rejected)
+	b.countersAddUp(res.JobID)
+}
+
+func (b *evBed) asksOfAddress(email string) []evAsk {
+	return b.asked(func(a evAsk) bool { return a.email == email })
+}
+
+// Three times catch-all: the third counts as it did before the rule (one silent check, the round's proof is done), nobody is confirmed, and the very next
+// refusal is the sixth in a row and stops the lane.
+func TestMailProofCatchAll_AfterTheThirdTheRoundGoesOnAsBefore(t *testing.T) {
+	b, people, _ := proofBed(t, 20)
+	newest := people[19]
+	b.answerBy(newest, "mmrisky")
+	dead := refusedFile(1, 8)
+	res := b.upload("dead", dead...)
+	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+	gate := b.laneGate()
+	require.True(t, gate.Mail.Stopped, "%s", b.log.text())
+	assert.Equal(t, domain.EmailValidationMailStopRefusals, gate.Mail.StopReason)
+	proofs := b.asksAsProof(newest)
+	require.Len(t, proofs, 3, "asked as proof three times: not a fourth")
+	assert.GreaterOrEqual(t, proofs[1].at.Sub(proofs[0].at), time.Minute)
+	assert.GreaterOrEqual(t, proofs[2].at.Sub(proofs[1].at), time.Minute)
+	assert.Zero(t, gate.MailProofCatchAll, "the third one ended it")
+	for _, email := range dead[:5] {
+		assert.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, b.detail(res.JobID, email).Reason, "confirmed by nobody: %s", email)
+	}
+	assert.Zero(t, b.job(res.JobID).Rejected)
+	assert.Equal(t, 1, b.mailStops(), "%s", b.log.text())
+}
+
+// A first refusal that waits for the next one's answer (MailProofPending) is as it was: a catch-all answer then is one silent check each time and the
+// mailbox is asked at every turn, with no minute between.
+func TestMailProofCatchAll_WhileAFirstRefusalIsPendingItIsAsBefore(t *testing.T) {
+	b, people, _ := proofBed(t, 20)
+	newest, next := people[19], people[18]
+	b.answerBy(newest, "mmrefused")
+	b.answerBy(next, "mmrisky")
+	res := b.upload("dead", refusedFile(1, 8)...)
+	var checks []int // the lane's checks after each asking of the second mailbox
+	b.runRestarting(res.JobID, 400, 20*time.Second, func() bool {
+		for n := len(b.asksAsProof(next)); len(checks) < n; {
+			checks = append(checks, b.laneChecks())
+		}
+		return len(checks) >= 3
+	})
+	proofs := b.asksAsProof(next)
+	require.GreaterOrEqual(t, len(proofs), 3, "%s", b.log.text())
+	assert.Less(t, proofs[1].at.Sub(proofs[0].at), time.Minute, "no minute is waited while the first refusal is pending")
+	assert.Equal(t, checks[0]+1, checks[1], "each answer of it is one silent check, as before")
+	assert.Equal(t, checks[1]+1, checks[2], "each answer of it is one silent check, as before")
+	assert.Zero(t, b.laneGate().MailProofCatchAll, "and nothing is counted as owed")
+}
+
+// A plain "safe" of a proving mailbox at outlook.com is read as the same kind of answer (C9): owed again, and the special answer at the third asking is
+// the good one.
+func TestMailProofCatchAll_APlainSafeAtOutlookIsOwedAgainToo(t *testing.T) {
+	b := mailInvalidBed(t)
+	proof := "mmspecial1@outlook.com"
+	first := b.upload("proof", proof)
+	b.untilFinished(first.JobID, 100)
+	require.Equal(t, domain.EmailValidationResultSafe, b.detail(first.JobID, proof).Result, "%s", b.log.text())
+	b.answerBy(proof, "mmsafe", "mmsafe", "mmspecial")
+	dead := refusedFile(1, 8)
+	res := b.upload("dead", dead...)
+	b.runRestarting(res.JobID, 600, 20*time.Second, func() bool {
+		return b.detail(res.JobID, dead[0]).Reason == domain.EmailValidationReasonMSInvalidOnce
+	})
+	b.requireOnce(res.JobID, dead[:5])
+	proofs := b.asksAsProof(proof)
+	require.Len(t, proofs, 3, "%s", b.log.text())
+	assert.GreaterOrEqual(t, proofs[2].at.Sub(proofs[1].at), time.Minute)
+	assert.Equal(t, 0, b.mailStops(), "%s", b.log.text())
+	for _, a := range b.asksOfAddress(dead[5]) {
+		assert.True(t, a.at.After(proofs[2].at), "nobody else was asked while the proof was owed")
+	}
+}

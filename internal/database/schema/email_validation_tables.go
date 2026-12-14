@@ -331,6 +331,8 @@ func EmailValidationMailLimitsDefinitions() []string {
 //     ms_invalid_once, and is null when there is no note.
 //   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
 //   - failing_since TIMESTAMPTZ on email_validation_state: since when the server has had only failures (null while it has none).
+//   - mail_proof_catchall INTEGER and mail_proof_catchall_at TIMESTAMPTZ on email_validation_state: how many answers "risky, catch-all" in a row the
+//     mailbox that proves the mail-server lane gave, and when the last came (the proof is asked again, at most three times, a minute apart).
 //   - owed_server INTEGER and owed_at TIMESTAMPTZ on email_validation_rows: the server whose control inbox is owed as the proof that a person's
 //     timeout was the person's own, and since when (null for everybody else).
 //   - one partial index on the rows that wait on a server's answer (see the statement), the only one EXPLAIN on 100,000 rows asked for.
@@ -373,6 +375,11 @@ $v64$`
 		// "only failures" (R10) is read from here by the worker, the status and the rule of a start by hand alike, so a restart of the worker does
 		// not begin the hour again. Null while the server is not failing.
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS failing_since TIMESTAMPTZ`,
+		// The mailbox that proves the mail-server lane came back "risky, catch-all" (or a plain "safe" at a name that proves nothing) and the proof is owed
+		// again: how many such answers in a row (mail_proof_catchall) and when the last came (mail_proof_catchall_at). A good answer, a refusal or the third
+		// of them starts the count over (SetMailConfirmAsked); one older than ten minutes is not counted.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall_at TIMESTAMPTZ`,
 		// A person whose check of a server timed out or failed while that server's control inbox could not be asked is owed a proof: the server whose
 		// proof it is (owed_server) and since when (owed_at). Only that server reads it as its own, and other servers leave the person to it for a
 		// while (a ten-minute hold), so two servers can not take the person by turns for ever. Null for everybody else.

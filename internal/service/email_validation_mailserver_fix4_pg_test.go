@@ -87,7 +87,7 @@ func TestMailHotmailAcceptsAll_OneRestAndThenEverybodyIsDecided(t *testing.T) {
 		// 46 at hotmail.com, under the 50 a day that the reading passes; 16 of them come after 34 at outlook.com, so the reading has run out
 		// (50 checks of the lane) when they come, and begins again.
 		real, dead := mailFile("mmsafe", "hotmail.com", 1, 6), refusedFile(1, 40)
-		behind := append(specialFile("mmspecial", 1, 4), specialFile("mmsafe", 1, 30)...)
+		behind := specialFile("mmspecial", 1, 34)
 		hotmail := append(append([]string{}, real...), dead...)
 		file := append(append(append([]string{}, hotmail[:30]...), behind...), hotmail[30:]...)
 		res := b.upload("accepts everything", file...)
@@ -433,10 +433,13 @@ func riskyForEver(t *testing.T, answer string) {
 			assert.Contains(t, []string{domain.EmailValidationRowPassed, domain.EmailValidationRowRejected}, d.State, "decided by the group's unknown policy: %s", email)
 		}
 		for _, email := range plain {
-			assert.Equal(t, domain.EmailValidationResultSafe, b.detail(res.JobID, email).Result, email)
+			// Round 3, C9: a plain safe at outlook.com is "this server accepts every address", not a safe.
+			d := b.detail(res.JobID, email)
+			assert.Equal(t, domain.EmailValidationResultRisky, d.Result, email)
+			assert.Equal(t, domain.EmailValidationReasonAcceptsAll, d.Reason, email)
 		}
 		job := b.job(res.JobID)
-		assert.Equal(t, len(plain), job.PassedSafe)
+		assert.Equal(t, len(plain), job.PassedRisky)
 		assert.Equal(t, len(special), job.NotChecked+job.Rejected)
 		assert.True(t, b.laneGate().MailControl.Rested, "no control was good in between")
 		assert.GreaterOrEqual(t, len(madeUpAsks(b)), 48, "16, 16 and 16 again when the reading ran out")
@@ -447,9 +450,12 @@ func riskyForEver(t *testing.T, answer string) {
 // asked again to confirm the refusals that wait.
 func TestMailControlFails_TheMailboxThatPassedBeforeDoesNotAskForTheControl(t *testing.T) {
 	b := outlookBed(t)
-	before := b.upload("before", "mmsafe0@outlook.com")
+	before := b.upload("before", "mmspecial0@outlook.com")
 	b.each(false, before.JobID, 100, 20*time.Second, func() bool { return b.job(before.JobID).State == domain.EmailValidationJobFinished })
-	require.Equal(t, domain.EmailValidationResultSafe, b.detail(before.JobID, "mmsafe0@outlook.com").Result)
+	require.Equal(t, domain.EmailValidationResultSafe, b.detail(before.JobID, "mmspecial0@outlook.com").Result)
+	// Its control is good for 12 hours: the control has to be asked again (and be silent) before the special answers wait for it.
+	b.clock.Advance(13 * time.Hour)
+	askedBefore := b.probe.askedFor("mmspecial0@outlook.com") // for its own check (a special answer waits for the control and is asked again)
 	b.setMadeUp("risky")
 	special := b.upload("special", specialFile("mmspecial", 1, 2)...)
 	b.untilRested(false, special.JobID)
@@ -464,7 +470,7 @@ func TestMailControlFails_TheMailboxThatPassedBeforeDoesNotAskForTheControl(t *t
 		require.Equal(t, domain.EmailValidationReasonMSInvalidWaiting, b.detail(res.JobID, email).Reason, "they wait for a confirmation: %s", email)
 	}
 	b.each(false, res.JobID, 10, 20*time.Second, nil)
-	assert.Equal(t, 1, b.probe.askedFor("mmsafe0@outlook.com"), "the mailbox that passed before is not asked again: its answer would be read as an unknown")
+	assert.Equal(t, askedBefore, b.probe.askedFor("mmspecial0@outlook.com"), "the mailbox that passed before is not asked again: its answer would be read as an unknown")
 	assert.Len(t, madeUpAsks(b), asks, "and the control is not asked for it")
 }
 
