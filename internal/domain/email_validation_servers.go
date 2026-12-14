@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Notifuse/notifuse/pkg/crypto"
 )
@@ -37,6 +38,33 @@ const (
 	// EmailValidationServerNameMax bounds a server's name (in characters).
 	EmailValidationServerNameMax = 80
 )
+
+const (
+	// EmailValidationStrandedAfter is how long a server's address may be on the block list, or it may have only failures, before the people who
+	// wait on an answer of it are given back to a server that can ask (R10).
+	EmailValidationStrandedAfter = time.Hour
+	// The words the status says why a server can not ask for these two reasons.
+	EmailValidationStrandedListedWhy  = "its address has been on the block list for more than an hour"
+	EmailValidationStrandedFailingWhy = "only failures for over an hour"
+)
+
+// StrandedWhy says, in words, why a server counts as one that can not ask (R10), "" when it is not: its address has been on the block list for
+// more than an hour, or it has had only failures for more than an hour. THE ONE place that rule is written: the worker, the status, the waiting
+// reasons of a job and the rule of a start by hand all read it, so they can not disagree. Both are read from the moment the state BEGAN
+// (IPListedAt: the first look that found the address listed; FailingSince: the first failure after the last success), never from the moment
+// of the latest look or failure, which a pass every few seconds keeps seconds old.
+func (f EmailValidationServerFact) StrandedWhy(now time.Time) string {
+	if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > EmailValidationStrandedAfter {
+		return EmailValidationStrandedListedWhy
+	}
+	// A success at or after the first failure ended the failing (the row clears the moment with it; this reads the two moments too, so a
+	// success that was written without clearing it still ends it).
+	failing := f.FailingSince != nil && (f.LastSuccessAt == nil || f.LastSuccessAt.Before(*f.FailingSince))
+	if failing && now.Sub(*f.FailingSince) > EmailValidationStrandedAfter {
+		return EmailValidationStrandedFailingWhy
+	}
+	return ""
+}
 
 // EmailValidationServer is one checker server. The same type is what the API answers, what a save names and what is stored for every
 // server but the first (whose fields live in the settings).

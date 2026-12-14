@@ -114,8 +114,6 @@ type EmailValidationWorker struct {
 	// askingSince is, per workspace, server and provider, since when that server could ask that provider (R12): kept in the process, a restart
 	// begins every count anew, which holds nobody back.
 	askingSince map[string]time.Time
-	// failingSince is, per workspace and server, when this process first saw a server that has only failures and no success on record.
-	failingSince map[string]time.Time
 	// latest is, per workspace, the workspace as the list of workspaces last saw it (the loops of the servers read their settings from it).
 	latest map[string]*domain.Workspace
 }
@@ -206,7 +204,6 @@ func NewEmailValidationWorker(service *EmailValidationService, checker rulesChec
 		routed:       map[string]routedAs{},
 		flights:      map[string]*sync.Mutex{},
 		askingSince:  map[string]time.Time{},
-		failingSince: map[string]time.Time{},
 		latest:       map[string]*domain.Workspace{},
 	}
 }

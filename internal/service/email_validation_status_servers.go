@@ -149,7 +149,7 @@ func (s *EmailValidationService) serverStatuses(ctx context.Context, vc *validat
 // serverCanAsk says whether a server could ask now, and why not in words (no address, no token): it
 // is in the settings, the validator and its own switch are on, no fault blocks it, its address has
 // not been on the block list for more than an hour, and it has not had only failures for an hour
-// (R10; the worker holds the same rule, with one more thing it keeps in its own memory).
+// (R10; the worker reads the same rule, EmailValidationServerFact.StrandedWhy, from the same columns).
 func serverCanAsk(settings *domain.EmailValidationSettings, e domain.EmailValidationServer, f domain.EmailValidationServerFact, inSettings bool, now time.Time) (bool, string) {
 	if !inSettings {
 		return false, "taken out of the settings; the people who waited on it were given back"
@@ -163,18 +163,8 @@ func serverCanAsk(settings *domain.EmailValidationSettings, e domain.EmailValida
 	if f.Blocked {
 		return false, "stopped by a fault: a successful Test connection clears it"
 	}
-	if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > emailValidationStrandedAfter {
-		return false, "its address has been on the block list for more than an hour"
-	}
-	failing := f.LastErrorAt != nil && (f.LastSuccessAt == nil || f.LastErrorAt.After(*f.LastSuccessAt))
-	if failing {
-		base := f.LastSuccessAt
-		if base == nil {
-			base = f.LastErrorAt
-		}
-		if now.Sub(*base) > emailValidationStrandedAfter {
-			return false, "only failures for over an hour"
-		}
+	if why := f.StrandedWhy(now); why != "" {
+		return false, why
 	}
 	return true, ""
 }

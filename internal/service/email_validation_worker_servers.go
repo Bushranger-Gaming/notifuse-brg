@@ -23,9 +23,6 @@ const (
 	// emailValidationServerDownWait is how long a server waits before its next question after it was found down (R13): no connection, a timeout
 	// of the server itself, 502, 503, 504, 530 or an Access 403 that the control inbox did not answer safe after. Its own lease is held.
 	emailValidationServerDownWait = 60 * time.Second
-	// emailValidationStrandedAfter is how long a server's address may be on the block list, or it may have only failures, before the people who wait
-	// on an answer of it are let go by a server that can ask (R10).
-	emailValidationStrandedAfter = time.Hour
 	// emailValidationLevelLead is how many starts of a provider a server may be ahead of the one that has asked it least before it leaves the
 	// provider aside for the turn (R12).
 	emailValidationLevelLead = 3
@@ -91,35 +88,6 @@ type serverView struct {
 	starts map[int]map[string][]time.Time
 }
 
-// stranded says a server's address has been on the block list for more than an hour, or it has had only failures for an hour: last_error_at later
-// than last_success_at, and last_success_at, or the first failure this process saw when there is no success on record, older than an hour.
-func (w *EmailValidationWorker) stranded(workspaceID string, id int, f domain.EmailValidationServerFact, now time.Time) bool {
-	root := w.rootOf()
-	key := fmt.Sprintf("%s|%d", workspaceID, id)
-	root.mu.Lock()
-	defer root.mu.Unlock()
-	failing := f.LastErrorAt != nil && (f.LastSuccessAt == nil || f.LastErrorAt.After(*f.LastSuccessAt))
-	if !failing {
-		delete(root.failingSince, key)
-	}
-	if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > emailValidationStrandedAfter {
-		return true
-	}
-	if !failing {
-		return false
-	}
-	base := f.LastSuccessAt
-	if base == nil {
-		since, ok := root.failingSince[key]
-		if !ok {
-			root.failingSince[key] = now
-			since = now
-		}
-		base = &since
-	}
-	return now.Sub(*base) > emailValidationStrandedAfter
-}
-
 // serverViewOf reads what the pass needs to know about the servers: one query for their rows, and for the starts of the last hour when there is
 // more than one server (R12). With one server configured it reads only the first query, and says so by a view whose only server is able.
 func (w *EmailValidationWorker) serverViewOf(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings) (*serverView, error) {
@@ -135,7 +103,7 @@ func (w *EmailValidationWorker) serverViewOf(ctx context.Context, workspaceID st
 	}
 	for _, id := range settings.ServerIDs() {
 		f := v.facts[id]
-		v.able[id] = settings.Enabled && settings.ServerOn(id) && !f.Blocked && !w.stranded(workspaceID, id, f, now)
+		v.able[id] = settings.Enabled && settings.ServerOn(id) && !f.Blocked && f.StrandedWhy(now) == ""
 	}
 	if settings.ServerCount() > 1 {
 		if v.starts, err = root.repo.ProviderStarts(ctx, workspaceID, now.Add(-emailValidationLevelWindow)); err != nil {
@@ -458,8 +426,8 @@ func (w *EmailValidationWorker) holdDown(ctx context.Context, workspaceID string
 }
 
 // othersAbleNow says, from the servers' rows alone, that a server other than self can ask right now (R6): in the settings, switched on, not blocked by
-// a fault, its address not on the block list for more than an hour, and its Microsoft lane not resting. The worker's view adds one thing to this (a server
-// that has only failures and no success on record, counted from when this process first saw it); a call that has no worker (a start by hand) does not.
+// a fault, its address not on the block list for more than an hour, no failures only for an hour, and its Microsoft lane not resting. It reads the same
+// rule as the worker's view and the status (EmailValidationServerFact.StrandedWhy), from the same columns.
 func (s *EmailValidationService) othersAbleNow(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings, self int) bool {
 	if settings == nil || settings.ServerCount() < 2 {
 		return false
@@ -473,10 +441,7 @@ func (s *EmailValidationService) othersAbleNow(ctx context.Context, workspaceID 
 		if f.Server == self || !settings.Enabled || !settings.ServerOn(f.Server) || f.Blocked || f.MailStopped {
 			continue
 		}
-		if f.IPListedAt != nil && now.Sub(*f.IPListedAt) > emailValidationStrandedAfter {
-			continue
-		}
-		if f.LastErrorAt != nil && f.LastSuccessAt != nil && f.LastErrorAt.After(*f.LastSuccessAt) && now.Sub(*f.LastSuccessAt) > emailValidationStrandedAfter {
+		if f.StrandedWhy(now) != "" {
 			continue
 		}
 		return true

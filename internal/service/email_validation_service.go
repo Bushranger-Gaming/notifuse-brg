@@ -894,17 +894,8 @@ func (s *EmailValidationService) readAbleServers(ctx context.Context, vc *valida
 			continue
 		}
 		f := byID[id]
-		if f.Blocked || (f.IPListedAt != nil && now.Sub(*f.IPListedAt) > time.Hour) {
+		if f.Blocked || f.StrandedWhy(now) != "" {
 			continue
-		}
-		if f.LastErrorAt != nil && (f.LastSuccessAt == nil || f.LastErrorAt.After(*f.LastSuccessAt)) {
-			base := f.LastSuccessAt
-			if base == nil {
-				base = f.LastErrorAt
-			}
-			if now.Sub(*base) > time.Hour {
-				continue
-			}
 		}
 		bound := settings.ForServer(id)
 		gate, err := s.repo.ForServer(id).GateState(ctx, vc.workspace.ID, day)

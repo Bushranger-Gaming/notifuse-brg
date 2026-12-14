@@ -3948,18 +3948,21 @@ func (r *emailValidationRepository) ProbeTimes(ctx context.Context, workspaceID,
 	return due, nil, nil
 }
 
-// SetIPListed records that the probe's IP is listed (at), or clears it (nil).
+// SetIPListed records that the probe's IP is listed (at), or clears it (nil). The column says SINCE WHEN the address has been listed, so a look
+// that finds it listed again keeps the moment of the first look of this listing and sets it only while it is empty: the worker looks every few
+// seconds, and a moment written by every look would stay seconds old for ever and "listed for more than an hour" would never be reached.
+// Clearing (a look that finds the address clean) empties it; the next listing then begins its own hour.
 func (r *emailValidationRepository) SetIPListed(ctx context.Context, workspaceID string, at *time.Time) error {
 	sid := r.sid()
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	var arg interface{}
-	if at != nil {
-		arg = at.UTC()
+	if at == nil {
+		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET ip_listed_at = NULL WHERE id = `+sid+``)
+		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET ip_listed_at = $1 WHERE id = `+sid+``, arg)
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET ip_listed_at = COALESCE(ip_listed_at, $1) WHERE id = `+sid+``, at.UTC())
 	return err
 }
 
@@ -4024,9 +4027,12 @@ func (r *emailValidationRepository) RecordProbeResult(ctx context.Context, works
 		return err
 	}
 	if errText == "" {
-		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_success_at = $1 WHERE id = `+sid+``, at)
+		// A success ends the failures: the hour of "only failures" begins again with the next failure.
+		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_success_at = $1, failing_since = NULL WHERE id = `+sid+``, at)
 	} else {
-		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_error = $2, last_error_at = $1 WHERE id = `+sid+``, at, errText)
+		// failing_since is when the failures BEGAN (the first one after the last success): a later failure keeps it, so a server that fails every
+		// few seconds is found failing for an hour, whatever process looks, and a restart does not begin the hour again.
+		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_error = $2, last_error_at = $1, failing_since = COALESCE(failing_since, $1) WHERE id = `+sid+``, at, errText)
 	}
 	return err
 }
@@ -4041,6 +4047,7 @@ func (r *emailValidationRepository) RecordTest(ctx context.Context, workspaceID 
 		INSERT INTO email_validation_state (id, last_test_at, last_test_ok, last_test_status, last_test_error) VALUES (`+sid+`, $1, $2, $3, $4)
 		ON CONFLICT (id) DO UPDATE SET last_test_at = EXCLUDED.last_test_at, last_test_ok = EXCLUDED.last_test_ok,
 			last_success_at = CASE WHEN EXCLUDED.last_test_ok THEN GREATEST(COALESCE(email_validation_state.last_success_at, EXCLUDED.last_test_at), EXCLUDED.last_test_at) ELSE email_validation_state.last_success_at END,
+			failing_since = CASE WHEN EXCLUDED.last_test_ok THEN NULL ELSE email_validation_state.failing_since END,
 			last_test_status = EXCLUDED.last_test_status, last_test_error = EXCLUDED.last_test_error,
 			blocked_reason = CASE WHEN EXCLUDED.last_test_ok THEN NULL ELSE email_validation_state.blocked_reason END,
 			blocked_at = CASE WHEN EXCLUDED.last_test_ok THEN NULL ELSE email_validation_state.blocked_at END`,

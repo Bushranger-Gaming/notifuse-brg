@@ -866,7 +866,7 @@ type EmailValidationServerStatus struct {
 	MicrosoftMailLane *EmailValidationLaneStop `json:"microsoft_mail_lane,omitempty"`
 	// Controls are the two made-up controls of the mail-server way, as the status shows them.
 	Controls *EmailValidationServerControls `json:"controls,omitempty"`
-	// ListedAt is when the block lists last named this server's IP; it is quiet while they do.
+	// ListedAt is since when the block lists have named this server's IP (the first look of this listing); absent while they do not.
 	ListedAt *time.Time `json:"listed_at,omitempty"`
 	// ProbeIP is the address the block lists are asked about for this server.
 	ProbeIP string `json:"probe_ip,omitempty"`
@@ -1428,7 +1428,8 @@ type EmailValidationGate struct {
 	// CanaryWanted: a control check is owed (an answer needed the control inbox and no slot was to
 	// be had), so the lane's next slot goes to it before any address.
 	CanaryWanted bool
-	// IPListedAt is when the worker last saw the probe's IP on zen.spamhaus.org; nil while it is not.
+	// IPListedAt is when the worker FIRST saw the probe's IP on zen.spamhaus.org in this listing: a look that finds it still there keeps the
+	// moment, a look that finds it clean clears it; nil while it is not listed.
 	IPListedAt *time.Time
 	// NoAnswerStreak is the probe attempts in a row that gave no answer (Build B's STREAK rule:
 	// after five, the control inbox is asked before anything else is).
@@ -1620,10 +1621,14 @@ type EmailValidationSlot struct {
 // EmailValidationRepository stores the verified upload pipeline.
 // EmailValidationServerFact is what one checker server's row of the gate says, for the rules that depend on whether a server can ask.
 type EmailValidationServerFact struct {
-	Server                                                int
-	Blocked                                               bool
-	IPListedAt, LastSuccessAt, LastErrorAt, LastStartedAt *time.Time
-	MailStopped, WebStopped                               bool
+	Server  int
+	Blocked bool
+	// IPListedAt is when the block lists FIRST named the server's address in this listing (it stays until a look finds the address clean), and
+	// FailingSince when its failures began: the first failure after the last success (nil while it has none). Both are "since" moments: a look
+	// or a failure that comes later never moves them, or "for more than an hour" would never be reached by a worker that looks every few seconds.
+	IPListedAt, FailingSince                  *time.Time
+	LastSuccessAt, LastErrorAt, LastStartedAt *time.Time
+	MailStopped, WebStopped                   bool
 	// Day and ProbesToday are the row's own count of the day (the day it counts, and how many probes it
 	// started then); LastError its last error's text (no address, no token).
 	Day         string

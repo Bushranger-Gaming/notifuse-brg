@@ -330,6 +330,7 @@ func EmailValidationMailLimitsDefinitions() []string {
 //     rows.server is the server that gave the row's last answer; rows.first_server is the server whose refusal became the note
 //     ms_invalid_once, and is null when there is no note.
 //   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
+//   - failing_since TIMESTAMPTZ on email_validation_state: since when the server has had only failures (null while it has none).
 //   - one partial index on the rows that wait on a server's answer (see the statement), the only one EXPLAIN on 100,000 rows asked for.
 //   - email_validation_server_days: one row per server, day and provider group, with the counts the status shows: starts (the checks the server
 //     started that day: the equal split is judged on starts, not answers, for a server that asks and gets silence is not one that asks less),
@@ -366,6 +367,10 @@ $v64$`
 		// The address (scheme, host and port) each server's row last asked through: another address is another sender, so what the row learned is
 		// from the old one and is forgotten, once, before the server's next question. Null until the server asks.
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS asked_host TEXT`,
+		// Since when a server has had only failures: the first failure after its last success, set with it and cleared by a success. The hour of
+		// "only failures" (R10) is read from here by the worker, the status and the rule of a start by hand alike, so a restart of the worker does
+		// not begin the hour again. Null while the server is not failing.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS failing_since TIMESTAMPTZ`,
 		// The people who wait on a server's answer are few among the rows that wait: every pass of every server asks whether there are any that wait on a
 		// server that can not ask (R10), which would read every waiting row of a large upload without this. Found with EXPLAIN on 100,000 rows: the
 		// pace and answer windows need no index of their own for server (they read a few hundred rows by their time or their group), this does.
