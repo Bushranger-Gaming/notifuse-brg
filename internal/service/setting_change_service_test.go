@@ -82,13 +82,12 @@ func TestSettingChangeService_List_Rights(t *testing.T) {
 		allowed  []string // nil: refused
 	}{
 		{"an owner sees everything", "owner", domain.FullPermissions, domain.UserTypeUser, everything},
-		{"a key that reads the workspace sees the settings and not the flows or broadcasts", "member", read(domain.PermissionResourceWorkspace), domain.UserTypeAPIKey,
-			[]string{"workspaces", "sender_domains", "night_pauses"}},
-		{"a key that also reads the flows", "member", read(domain.PermissionResourceWorkspace, domain.PermissionResourceAutomations), domain.UserTypeAPIKey,
-			[]string{"workspaces", "sender_domains", "night_pauses", "automations"}},
-		{"a key that reads all three", "member", read(domain.PermissionResourceWorkspace, domain.PermissionResourceAutomations, domain.PermissionResourceBroadcasts), domain.UserTypeAPIKey, everything},
+		{"a key that reads the workspace is refused", "member", read(domain.PermissionResourceWorkspace), domain.UserTypeAPIKey, nil},
+		{"a key that reads everything is refused", "member", read(domain.PermissionResourceWorkspace, domain.PermissionResourceAutomations, domain.PermissionResourceBroadcasts), domain.UserTypeAPIKey, nil},
+		{"a key with every right is refused", "member", domain.FullPermissions, domain.UserTypeAPIKey, nil},
 		{"a key that reads the flows and not the workspace is refused", "member", read(domain.PermissionResourceAutomations), domain.UserTypeAPIKey, nil},
-		{"a member who reads the workspace is no owner and no key", "member", read(domain.PermissionResourceWorkspace), domain.UserTypeUser, nil},
+		{"a member who reads the workspace is no owner", "member", read(domain.PermissionResourceWorkspace), domain.UserTypeUser, nil},
+		{"a member with every right is no owner", "member", domain.FullPermissions, domain.UserTypeUser, nil},
 		{"a member with nothing", "member", domain.UserPermissions{}, domain.UserTypeUser, nil},
 	}
 	for _, c := range cases {
@@ -109,12 +108,14 @@ func TestSettingChangeService_List_Rights(t *testing.T) {
 		})
 	}
 
-	t.Run("a table the key may not read is refused when asked for by name", func(t *testing.T) {
-		svc, repo := newSettingChangeServiceFixture(t, &domain.UserWorkspace{UserID: "caller", WorkspaceID: "ws-1", Role: "member", Permissions: read(domain.PermissionResourceWorkspace)}, domain.UserTypeAPIKey)
-		_, err := svc.List(context.Background(), domain.ListSettingChangesRequest{WorkspaceID: "ws-1", What: "broadcasts"})
-		var denied *domain.PermissionError
-		require.ErrorAs(t, err, &denied)
-		assert.Nil(t, repo.allowed)
+	t.Run("a key is refused whatever table it asks for", func(t *testing.T) {
+		for _, what := range []string{"", "workspaces", "broadcasts"} {
+			svc, repo := newSettingChangeServiceFixture(t, &domain.UserWorkspace{UserID: "caller", WorkspaceID: "ws-1", Role: "member", Permissions: domain.FullPermissions}, domain.UserTypeAPIKey)
+			_, err := svc.List(context.Background(), domain.ListSettingChangesRequest{WorkspaceID: "ws-1", What: what})
+			var denied *domain.PermissionError
+			require.ErrorAs(t, err, &denied, what)
+			assert.Nil(t, repo.allowed)
+		}
 	})
 
 	t.Run("a request that is not valid is refused before anything is read", func(t *testing.T) {

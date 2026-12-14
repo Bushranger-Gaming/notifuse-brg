@@ -10159,7 +10159,7 @@
     "/api/settingChanges.list": {
       "get": {
         "summary": "Who changed which sending setting, from what to what",
-        "description": "The record of changes (`docs/setting-changes.md`): the database itself writes one row for every change of the tables that decide what is sent or checked\n(the workspace's settings and integrations, the sender domains, the night pauses, the flows and the broadcasts), in the same transaction as the change, so\na change without its row cannot exist, and one made by hand in the database is recorded too. This route lists the rows of the workspace from the system\ndatabase and from the workspace's own, newest first.\n\nFor workspace owners and for an API key that may read the workspace. It shows no more than the console's pages would show the caller: a key sees the\nchanges of the flows only when it may read flows, and of the broadcasts only when it may read broadcasts. A secret is never in a row: a field with\n`password`, `secret`, `key`, `token`, `credential`, `encrypted` or `header` in its name is recorded as `{\"changed\": true}`, a value over 4 kB as its length, and\nan address without what follows `?` and without a user name and password.\n",
+        "description": "The record of changes (`docs/setting-changes.md`): the database itself writes one row for every change of the tables that decide what is sent or checked\n(the workspace's settings and integrations, the sender domains, the night pauses, the flows and the broadcasts), in the same transaction as the change, so\na change without its row cannot exist, and one made by hand in the database is recorded too. This route lists the rows of the workspace from the system\ndatabase and from the workspace's own, newest first.\n\nFor workspace owners only: a row names who made a change by email, so no API key and no member reads it, whatever else they may read. A secret is\nnever in a row: a field with\n`password`, `secret`, `key`, `token`, `credential`, `encrypted` or `header` in its name is recorded as `{\"changed\": true}`, a value over 4 kB as its length, and\nan address without what follows `?` and without a user name and password.\n",
         "operationId": "listSettingChanges",
         "tags": [
           "Sender domains"
@@ -10280,7 +10280,7 @@
             }
           },
           "403": {
-            "description": "Forbidden - the caller is not an owner or an API key that can read the workspace, or asked for a table the key may not read",
+            "description": "Forbidden - the caller is not an owner of the workspace (an API key never is)",
             "content": {
               "application/json": {
                 "schema": {

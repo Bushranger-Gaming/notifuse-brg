@@ -7,8 +7,8 @@
       a change without its row cannot exist, and one made by hand in the database is recorded too. This route lists the rows of the workspace from the system
       database and from the workspace's own, newest first.
 
-      For workspace owners and for an API key that may read the workspace. It shows no more than the console's pages would show the caller: a key sees the
-      changes of the flows only when it may read flows, and of the broadcasts only when it may read broadcasts. A secret is never in a row: a field with
+      For workspace owners only: a row names who made a change by email, so no API key and no member reads it, whatever else they may read. A secret is
+      never in a row: a field with
       `password`, `secret`, `key`, `token`, `credential`, `encrypted` or `header` in its name is recorded as `{"changed": true}`, a value over 4 kB as its length, and
       an address without what follows `?` and without a user name and password.
     operationId: listSettingChanges
@@ -83,7 +83,7 @@
             schema:
               $ref: '../components/schemas/common.yaml#/ErrorResponse'
       '403':
-        description: Forbidden - the caller is not an owner or an API key that can read the workspace, or asked for a table the key may not read
+        description: Forbidden - the caller is not an owner of the workspace (an API key never is)
         content:
           application/json:
             schema:

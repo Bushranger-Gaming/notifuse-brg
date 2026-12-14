@@ -23,9 +23,8 @@ func NewSettingChangeService(authService domain.AuthService, repo domain.Setting
 	return &SettingChangeService{authService: authService, repo: repo, logger: log}
 }
 
-// List is one page of the record of the workspace, newest first. It is for workspace owners, and for an API key with the right that reads the
-// workspace, as the comparison of the send decision is. It shows no more than the console's own pages would show that caller: a key sees the
-// changes of the flows or the broadcasts only when it may read them.
+// List is one page of the record of the workspace, newest first. It is for workspace owners and nobody else: a row names who made a change by
+// email, and what the settings were, so no key and no member reads it, whatever else they may read.
 func (s *SettingChangeService) List(ctx context.Context, req domain.ListSettingChangesRequest) (*domain.SettingChangePage, error) {
 	if err := req.Validate(); err != nil {
 		return nil, domain.NewValidationError(err.Error())
@@ -34,41 +33,15 @@ func (s *SettingChangeService) List(ctx context.Context, req domain.ListSettingC
 	if err != nil {
 		return nil, fmt.Errorf("failed to authenticate user: %w", err)
 	}
-	byAPIKey := ctx.Value(domain.UserTypeKey) == string(domain.UserTypeAPIKey)
-	canRead := userWorkspace.HasPermission(domain.PermissionResourceWorkspace, domain.PermissionTypeRead) ||
-		userWorkspace.HasPermission(domain.PermissionResourceWorkspace, domain.PermissionTypeWrite)
-	owner := userWorkspace.Role == "owner"
-	if !owner && !(byAPIKey && canRead) {
+	if userWorkspace.Role != "owner" {
 		return nil, domain.NewPermissionError(
 			domain.PermissionResourceWorkspace,
 			domain.PermissionTypeRead,
-			"Insufficient permissions: the record of changes is for workspace owners and API keys that read the workspace",
+			"Insufficient permissions: the record of changes is for workspace owners",
 		)
 	}
 
 	allowed := append(append([]string{}, domain.SettingChangeSystemWhats...), domain.SettingChangeWorkspaceWhats...)
-	if !owner {
-		allowed = []string{"workspaces", "sender_domains", "night_pauses"}
-		if userWorkspace.HasPermission(domain.PermissionResourceAutomations, domain.PermissionTypeRead) {
-			allowed = append(allowed, "automations")
-		}
-		if userWorkspace.HasPermission(domain.PermissionResourceBroadcasts, domain.PermissionTypeRead) {
-			allowed = append(allowed, "broadcasts")
-		}
-	}
-	if req.What != "" {
-		permitted := false
-		for _, name := range allowed {
-			permitted = permitted || name == req.What
-		}
-		if !permitted {
-			return nil, domain.NewPermissionError(
-				domain.PermissionResourceWorkspace,
-				domain.PermissionTypeRead,
-				"Insufficient permissions: this key may not read the changes of "+req.What,
-			)
-		}
-	}
 
 	page, err := s.repo.List(ctx, req, allowed)
 	if err != nil {

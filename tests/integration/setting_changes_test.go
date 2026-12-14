@@ -738,8 +738,8 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		assert.Equal(t, "my-request-0001", rows[0].RequestID)
 	})
 
-	// An API key's change says "key", with its own id; and the key and a member read the list as their rights allow.
-	t.Run("a key's change says key, a key reads the list, a member does not", func(t *testing.T) {
+	// An API key's change says "key", with its own id; the list is for owners only, so a key does not read it, whatever it may read, and nor does a member.
+	t.Run("a key's change says key, no key and no member reads the list", func(t *testing.T) {
 		e.t = t
 		apiKey, err := suite.DataFactory.CreateAPIKey(workspace.ID)
 		require.NoError(t, err)
@@ -760,8 +760,7 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 			assert.NotEmpty(t, row.RequestID)
 		}
 
-		// each question has one answer: a key that may read everything reads the changes of every table, a key that may only read the workspace
-		// reads the settings and not the flows or the broadcasts
+		// the list is for owners: a key that may read and write everything, and one that may only read the workspace, get a 403 whatever they ask for
 		listStatus := func(what string) int {
 			query := map[string]string{"workspace_id": workspace.ID}
 			if what != "" {
@@ -773,27 +772,15 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 			return resp.StatusCode
 		}
 		for _, what := range []string{"", "workspaces", "sender_domains", "night_pauses", "automations", "broadcasts"} {
-			assert.Equal(t, http.StatusOK, listStatus(what), "a key that may read everything reads %q", what)
+			assert.Equal(t, http.StatusForbidden, listStatus(what), "a key that may read everything is no owner: %q", what)
 		}
 		restrictedKey, err := suite.DataFactory.CreateAPIKey(workspace.ID, testutil.WithAPIKeyPermissions(domain.UserPermissions{
 			domain.PermissionResourceWorkspace: {Read: true},
 		}))
 		require.NoError(t, err)
 		e.client.SetToken(suite.ServerManager.GetApp().GetAuthService().(*service.AuthService).GenerateAPIAuthToken(restrictedKey))
-		for what, want := range map[string]int{"": http.StatusOK, "workspaces": http.StatusOK, "sender_domains": http.StatusOK, "night_pauses": http.StatusOK,
-			"automations": http.StatusForbidden, "broadcasts": http.StatusForbidden} {
-			assert.Equal(t, want, listStatus(what), "a key that may only read the workspace asks for %q", what)
-		}
-		resp, err := e.client.Get("/api/settingChanges.list", map[string]string{"workspace_id": workspace.ID})
-		require.NoError(t, err)
-		body, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
-		var restricted domain.SettingChangePage
-		require.NoError(t, json.Unmarshal(body, &restricted))
-		require.NotEmpty(t, restricted.Changes)
-		for _, change := range restricted.Changes {
-			assert.NotContains(t, []string{"automations", "broadcasts"}, change.What, "no flow and no broadcast in what a key without those rights reads")
+		for _, what := range []string{"", "workspaces", "sender_domains", "automations"} {
+			assert.Equal(t, http.StatusForbidden, listStatus(what), "a key that only reads the workspace is no owner: %q", what)
 		}
 		e.client.SetToken(keyToken)
 
@@ -802,14 +789,14 @@ func TestSettingChanges_EveryChangingRouteIsRecordedWithWho(t *testing.T) {
 		require.NoError(t, suite.DataFactory.AddUserToWorkspace(member.ID, workspace.ID, "member"))
 		require.NoError(t, e.client.Login(member.Email, "password"))
 		e.client.SetWorkspaceID(workspace.ID)
-		resp, err = e.client.Get("/api/settingChanges.list", map[string]string{"workspace_id": workspace.ID})
+		resp, err := e.client.Get("/api/settingChanges.list", map[string]string{"workspace_id": workspace.ID})
 		require.NoError(t, err)
 		_ = resp.Body.Close()
-		assert.Equal(t, http.StatusForbidden, resp.StatusCode, "a member is no owner and no key")
+		assert.Equal(t, http.StatusForbidden, resp.StatusCode, "a member is no owner")
 		e.client.SetToken(ownerToken)
 	})
 
-	// The list route: the owner reads what was just made, and a key that reads the workspace reads the settings and not the flows.
+	// The list route: the owner reads what was just made.
 	t.Run("the list route answers what was recorded", func(t *testing.T) {
 		e.t = t
 		resp, err := e.client.Get("/api/settingChanges.list", map[string]string{"workspace_id": workspace.ID, "what": "automations"})
