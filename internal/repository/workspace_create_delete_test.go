@@ -182,17 +182,17 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 		return repo, mock, connMgr
 	}
 
-	t.Run("closes the pool, drops and deletes the rows inside the lock", func(t *testing.T) {
+	t.Run("closes the pool, deletes the rows, drops and commits inside the lock", func(t *testing.T) {
 		rec := &workspaceLockRecorder{}
 		repo, mock, _ := newRepo(t, rec)
 		inLockAt := func() sqlmock.Argument { return lockedArg{rec} }
 
-		mock.ExpectExec(dropQuery).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectBegin()
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 0))
 		expectChangeWho(mock)
 		mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).WithArgs(inLockAt()).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(dropQuery).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectCommit()
 
 		require.NoError(t, repo.Delete(context.Background(), workspaceID))
@@ -200,10 +200,16 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("a failed drop deletes no row", func(t *testing.T) {
+	t.Run("a failed drop deletes no row: the transaction is rolled back", func(t *testing.T) {
 		rec := &workspaceLockRecorder{}
 		repo, mock, _ := newRepo(t, rec)
+		mock.ExpectBegin()
+		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
+		mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(dropQuery).WillReturnError(errors.New("database is being accessed by other users"))
+		mock.ExpectRollback()
 
 		err := repo.Delete(context.Background(), workspaceID)
 		assert.ErrorContains(t, err, "being accessed")
@@ -239,12 +245,12 @@ func TestWorkspaceRepository_DeleteUnderNameLock(t *testing.T) {
 			defer cancel()
 			return fn(expired, nil)
 		}
-		mock.ExpectExec(dropQuery).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectBegin()
 		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 0))
 		expectChangeWho(mock)
 		mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).WithArgs(workspaceID).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(dropQuery).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectCommit()
 
 		require.NoError(t, repo.Delete(context.Background(), workspaceID))

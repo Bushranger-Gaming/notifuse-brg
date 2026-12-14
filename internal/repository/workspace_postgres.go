@@ -911,8 +911,8 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 }
 
 func (r *workspaceRepository) Delete(ctx context.Context, id string) error {
-	// Dropping the database is irreversible and the system-database rows are cleaned
-	// up afterwards, so the whole sequence has to survive the caller going away. If
+	// Dropping the database is irreversible and the system-database rows are only
+	// committed after it, so the whole sequence has to survive the caller going away. If
 	// only the drop were detached, a client disconnecting mid-request would leave the
 	// workspace rows pointing at a database that no longer exists — and the next
 	// request for that workspace would silently recreate it empty.
@@ -926,10 +926,10 @@ func (r *workspaceRepository) Delete(ctx context.Context, id string) error {
 
 	// Under the workspace's name lock: a request arriving meanwhile waits, then finds
 	// the workspace gone and creates nothing, so the database cannot come back between
-	// the drop and the row deletion.
+	// the drop and the commit of the row deletion.
 	return r.nameLock()(ctx, r.dbConfig, dbName, func(lockCtx context.Context, _ *sql.DB) error {
 		// The bound above covers the wait for the lock; the work under it is bounded by
-		// the lock only, so the row deletion that must follow a drop is not cut short by
+		// the lock only, so the commit that must follow a drop is not cut short by
 		// a long wait.
 		workCtx, cancel := database.DetachedUnderLock(lockCtx, deleteWorkspaceTimeout)
 		defer cancel()
@@ -937,21 +937,18 @@ func (r *workspaceRepository) Delete(ctx context.Context, id string) error {
 	})
 }
 
-// deleteUnderLock drops a workspace's database, then deletes its rows. The caller holds
-// the workspace's name lock.
+// deleteUnderLock deletes a workspace's rows and drops its database. The caller holds the workspace's name lock.
 func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) error {
-	// Delete the workspace database first. Dropping is much likelier to fail than the
-	// row cleanup below — it needs an exclusive lock and is refused while a prepared
-	// transaction, an active replication slot or a backend it cannot terminate is
-	// attached — so it goes first, where a failure aborts the whole operation without
-	// having changed anything and the caller can simply retry.
-	if err := r.dropWorkspaceDatabase(ctx, id); err != nil {
-		return err
-	}
-
-	// The row deletions have to land together. Removing the memberships without
-	// removing the workspace row leaves a workspace its owner can no longer see, and
-	// therefore can no longer delete, with no way back short of direct database access.
+	// The rows go first, inside a transaction that stays open while the database is dropped, and the transaction is committed last. The
+	// order used to be the other one, because the drop is much likelier to fail than the row cleanup: it needs an exclusive lock and is
+	// refused while a prepared transaction, an active replication slot or a backend it cannot terminate is attached. With the rows deleted
+	// but not committed, a failed drop rolls them back and nothing has changed, so the caller can simply retry, as before. The turn matters
+	// for the record of changes: the delete of the workspace's row is the one that can be refused (a record that cannot be written refuses
+	// the change of a person or a key), and it must be refused before the database is gone, not after, which would leave a workspace with
+	// its row and no database, and the next request for it would silently create an empty one.
+	//
+	// The row deletions have to land together. Removing the memberships without removing the workspace row leaves a workspace its owner
+	// can no longer see, and therefore can no longer delete, with no way back short of direct database access.
 	tx, err := r.systemDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction deleting workspace %s: %w", id, err)
@@ -982,6 +979,12 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 	rows, err := result.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("failed to read rows affected deleting workspace %s: %w", id, err)
+	}
+
+	// The database goes while the transaction is open; if it cannot be dropped the transaction is rolled back and nothing has changed. A
+	// workspace with no row is still dropped (a database that an earlier, broken deletion left behind), and then reported as not found.
+	if err := r.dropWorkspaceDatabase(ctx, id); err != nil {
+		return err
 	}
 	if rows == 0 {
 		return &domain.ErrWorkspaceNotFound{WorkspaceID: id}
