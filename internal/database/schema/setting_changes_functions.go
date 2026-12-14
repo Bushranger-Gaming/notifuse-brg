@@ -54,8 +54,8 @@ LANGUAGE sql IMMUTABLE AS $$
 						regexp_replace(replace(coalesce(p_text, ''), chr(1), ''),
 							'([A-Za-z][A-Za-z0-9+.-]*)://(?:[^\s/?#@\\]*@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:[/?#][^\s]*)?(?=\s|$)', '\1' || chr(1) || '\2', 'g'),
 						'[A-Za-z][A-Za-z0-9+.-]*://[^\s]*', '[link]', 'g'),
-					'(^|[\s(<\["''])//[^\s]+', '\1[link]', 'g'),
-				'"[^"]*"@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
+					'(^|\W)//[^\s]+', '\1[link]', 'g'),
+				'"([^"\\]|\\.)*"@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
 			'[^\s@<>"'',;()\[\]]+@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
 		chr(1), '://')
 $$`,
@@ -89,7 +89,7 @@ BEGIN
 		RETURN '{"changed": true}'::jsonb;
 	END IF;
 	IF p_text ~ '[^\s@]@[^\s@]' THEN
-		IF p_path ~ '{{SENDER_PATH}}' AND p_text ~ '^[^\s@<>"'',;()\[\]]+@[^\s@<>"'',;()\[\]]+$' THEN
+		IF p_path ~ '{{SENDER_PATH}}' AND p_text ~ '^[A-Za-z0-9.!#$%&''*+=?^_{|}~-]+@[A-Za-z0-9.-]+$' THEN
 			RETURN to_jsonb(p_text);
 		END IF;
 		RETURN '{"changed": true}'::jsonb;
@@ -414,9 +414,10 @@ BEGIN
 		IF jsonb_typeof(v_item -> 'factor') IS DISTINCT FROM 'number' OR (v_item ->> 'factor')::numeric <= 0 OR (v_item ->> 'factor')::numeric >= 1 THEN
 			RETURN false;
 		END IF;
-		-- an end that Go can read back as a time (RFC 3339), that is finite, in the future and not further than the limit
+		-- an end that Go can read back as a time (RFC 3339), that is finite, in the future and not further than the limit; the ranges are Go's
+		-- (hours 00 to 23, never 24, which PostgreSQL reads as the next midnight and Go refuses), so the whole workspace row loads back
 		IF jsonb_typeof(v_item -> 'until') IS DISTINCT FROM 'string'
-			OR (v_item ->> 'until') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' THEN
+			OR (v_item ->> 'until') !~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$' THEN
 			RETURN false;
 		END IF;
 		IF NOT isfinite((v_item ->> 'until')::timestamptz) OR (v_item ->> 'until')::timestamptz <= v_now
@@ -458,6 +459,7 @@ DECLARE
 	v_o jsonb;
 	v_n jsonb;
 	v_stopped boolean := false;
+	v_paused boolean := false;
 	v_here boolean;
 	v_key text;
 	i integer;
@@ -487,20 +489,7 @@ BEGIN
 				v_new := v_new #- ARRAY['settings', 'sending_rules', 'marketing_pause', v_key];
 			END LOOP;
 			v_stopped := true;
-			-- what is left of the pause is nothing, or the other keys that must be equal; a workspace that never saved its rules has none, or null,
-			-- or an empty object, and the pause makes one with the pause alone: those are the same when nothing else differs
-			IF v_old #> '{settings,sending_rules,marketing_pause}' IS NULL OR v_old #> '{settings,sending_rules,marketing_pause}' IN ('null'::jsonb, '{}'::jsonb) THEN
-				v_old := v_old #- '{settings,sending_rules,marketing_pause}';
-			END IF;
-			IF v_new #> '{settings,sending_rules,marketing_pause}' IS NULL OR v_new #> '{settings,sending_rules,marketing_pause}' IN ('null'::jsonb, '{}'::jsonb) THEN
-				v_new := v_new #- '{settings,sending_rules,marketing_pause}';
-			END IF;
-			IF v_old #> '{settings,sending_rules}' IS NULL OR v_old #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
-				v_old := v_old #- '{settings,sending_rules}';
-			END IF;
-			IF v_new #> '{settings,sending_rules}' IS NULL OR v_new #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
-				v_new := v_new #- '{settings,sending_rules}';
-			END IF;
+			v_paused := true;
 		END IF;
 		-- an integration: its sending switched off, its limit per minute lowered or added, a destination slowed
 		IF jsonb_typeof(v_old -> 'integrations') = 'array' AND jsonb_typeof(v_new -> 'integrations') = 'array'
@@ -540,6 +529,24 @@ BEGIN
 				v_old := jsonb_set(v_old, ARRAY['integrations', i::text], v_o);
 				v_new := jsonb_set(v_new, ARRAY['integrations', i::text], v_n);
 			END LOOP;
+		END IF;
+		-- what is left of the pause is nothing, or the other keys that must be equal; a workspace that never saved its rules has none, or null, or
+		-- an empty object, and the pause makes one with the pause alone: those are the same. This is done last and only for a pause, when every
+		-- difference of an integration has been checked and cleared, and only while the rows still differ: it can then only make two rows equal
+		-- that differ in nothing but how an empty set of rules is written.
+		IF v_paused AND v_old IS DISTINCT FROM v_new THEN
+			IF v_old #> '{settings,sending_rules,marketing_pause}' IS NULL OR v_old #> '{settings,sending_rules,marketing_pause}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_old := v_old #- '{settings,sending_rules,marketing_pause}';
+			END IF;
+			IF v_new #> '{settings,sending_rules,marketing_pause}' IS NULL OR v_new #> '{settings,sending_rules,marketing_pause}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_new := v_new #- '{settings,sending_rules,marketing_pause}';
+			END IF;
+			IF v_old #> '{settings,sending_rules}' IS NULL OR v_old #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_old := v_old #- '{settings,sending_rules}';
+			END IF;
+			IF v_new #> '{settings,sending_rules}' IS NULL OR v_new #> '{settings,sending_rules}' IN ('null'::jsonb, '{}'::jsonb) THEN
+				v_new := v_new #- '{settings,sending_rules}';
+			END IF;
 		END IF;
 	ELSIF p_table = 'broadcasts' THEN
 		-- paused or cancelled (a cancelled one stays cancelled), with the reason
