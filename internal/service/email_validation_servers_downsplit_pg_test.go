@@ -48,6 +48,7 @@ func TestServers_G4_AServerThatIsDownIsOutOfTheSplitAndComesBackIntoIt(t *testin
 		return n
 	}
 	assert.Greater(t, b.probes[2].count(), 20, "server 2 was asked again and again, and found down every time\n%s", b.log.text())
+	assert.NotNil(t, b.factOf(2).DownUntil, "and its row says until when it waited the last time")
 	for provider, n := range alone {
 		assert.GreaterOrEqual(t, withDown[provider]*10, n*9, "server 1 asks %s at its own pace (%d alone, %d beside a server that is down)", provider, n, withDown[provider])
 	}

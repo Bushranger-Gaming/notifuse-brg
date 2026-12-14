@@ -7,6 +7,7 @@ package service_test
 
 import (
 	"fmt"
+	"sort"
 	"testing"
 	"time"
 
@@ -64,6 +65,16 @@ func TestRest_APersonWhoseCheckAlwaysStallsEndsAsNoAnswerAndNobodyElseIsCharged(
 					b.clock.Advance(20 * time.Second)
 				}
 				require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+				// G1: he is asked first (he is first in the file), and the check that follows is somebody else's, whichever server asks it: a row whose check
+				// stalled goes to the back of its line, and is never the first asked again right after.
+				var asks []evAsk
+				for id := range b.probes {
+					asks = append(asks, b.asksOf(id)...)
+				}
+				sort.SliceStable(asks, func(i, j int) bool { return asks[i].at.Before(asks[j].at) })
+				require.GreaterOrEqual(t, len(asks), 2)
+				assert.Equal(t, c.person, asks[0].email, "he is first in the file")
+				assert.NotEqual(t, c.person, asks[1].email, "and the check after his stall is a person of the queue")
 				require.GreaterOrEqual(t, asksWhenQueueDecided, 1)
 				assert.LessOrEqual(t, asksWhenQueueDecided, servers+1, "the queue was decided before he was asked more than once at each server (and once more at the end)")
 

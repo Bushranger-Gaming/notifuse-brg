@@ -610,7 +610,10 @@ func runD8(t *testing.T, seed int64) {
 				excused++
 			}
 		}
-		if len(at) < want || len(at) > want+excused {
+		// An address whose check never answers (524) is a stall every time it is asked, and a stall costs no try (F4): the person charged is the one whose
+		// check began a rest, so such an address is asked as often as the stalls of the others let it be that one, and ends all the same (asserted above:
+		// no answer, after its two tries). Only its lower bound holds.
+		if len(at) < want || (r.kind != "noanswer" && len(at) > want+excused) {
 			t.Errorf("%s asked %d times, its tries allow %d (and %d re-asks after a control check)", r.kind, len(at), want, excused)
 		}
 	}
