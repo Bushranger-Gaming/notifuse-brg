@@ -127,6 +127,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	}
 	d.workspace.Settings.SendingRules = &rules
 	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
+	workspaceRepo.EXPECT().GetOpenConnection(gomock.Any()).Return(db, true).AnyTimes()
 	workspaceRepo.EXPECT().GetByID(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
 		return d.workspace, nil
 	}).AnyTimes()

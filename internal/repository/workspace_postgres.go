@@ -976,6 +976,11 @@ func (r *workspaceRepository) GetConnection(ctx context.Context, workspaceID str
 	return r.connectionManager.GetWorkspaceConnection(ctx, workspaceID)
 }
 
+// GetOpenConnection returns the pool of the workspace's database when one is already open, and false when none is. It creates no pool.
+func (r *workspaceRepository) GetOpenConnection(workspaceID string) (*sql.DB, bool) {
+	return r.connectionManager.GetOpenWorkspaceConnection(workspaceID)
+}
+
 // GetSystemConnection returns a connection to the system database
 func (r *workspaceRepository) GetSystemConnection(ctx context.Context) (*sql.DB, error) {
 	return r.systemDB, nil

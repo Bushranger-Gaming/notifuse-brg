@@ -207,3 +207,68 @@ func TestSendDecisionRepository_ReadsOfEmptyTablesAreEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, groups)
 }
+
+// The daily delete of the old hours must never delay the live sending: it uses a pool of the workspace that is ALREADY open and has a connection idle,
+// and makes no pool of its own.
+func TestSendDecisionRepository_DeleteBeforeIfIdle_OnlyThroughAnOpenPoolWithAnIdleConnection(t *testing.T) {
+	writer, db := sendDecisionWorld(t)
+	ctx := context.Background()
+	old := time.Now().UTC().Add(-20 * 24 * time.Hour).Truncate(time.Hour)
+	fresh := time.Now().UTC().Truncate(time.Hour)
+	for _, hour := range []time.Time{old, fresh} {
+		require.NoError(t, writer.Flush(ctx, "ws-1", domain.SendDecisionBatch{
+			Differences: []domain.SendDecisionDifference{{Hour: hour, Moment: 1, OldCode: "sent", NewCode: "x", Name: domain.SendDiffUnexplained, Count: 1, LastAt: hour}},
+			Questions:   []domain.SendDecisionQuestions{{Hour: hour, Moment: 1, Asked: 2, EmailsSent: 2}},
+		}))
+	}
+	rows := func() (int, int) {
+		var a, b int
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM send_decision_differences`).Scan(&a))
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM send_decision_questions`).Scan(&b))
+		return a, b
+	}
+	require.Equal(t, []int{2, 2}, func() []int { a, b := rows(); return []int{a, b} }())
+	before := time.Now().UTC().Add(-14 * 24 * time.Hour)
+
+	manager := newMockConnectionManager(nil)
+	repo := NewSendDecisionRepository(&workspaceRepository{connectionManager: manager})
+
+	t.Run("no pool is open: nothing is deleted and no pool is made", func(t *testing.T) {
+		done, err := repo.DeleteBeforeIfIdle(ctx, "ws-1", before)
+		require.NoError(t, err)
+		assert.False(t, done)
+		assert.Empty(t, manager.created, "the connection manager was never asked to make one")
+		assert.Equal(t, []string{"ws-1"}, manager.openAsked)
+		a, b := rows()
+		assert.Equal(t, 2, a)
+		assert.Equal(t, 2, b)
+	})
+
+	t.Run("a pool that is open and has an idle connection: the old hours go, the new stay", func(t *testing.T) {
+		manager.AddWorkspaceDB("ws-1", db)
+		db.SetMaxIdleConns(4)
+		require.NoError(t, db.Ping())
+		require.Positive(t, db.Stats().Idle)
+		done, err := repo.DeleteBeforeIfIdle(ctx, "ws-1", before)
+		require.NoError(t, err)
+		assert.True(t, done)
+		assert.Empty(t, manager.created)
+		a, b := rows()
+		assert.Equal(t, 1, a)
+		assert.Equal(t, 1, b)
+	})
+
+	t.Run("a pool with no idle connection is skipped", func(t *testing.T) {
+		require.NoError(t, writer.Flush(ctx, "ws-1", domain.SendDecisionBatch{
+			Questions: []domain.SendDecisionQuestions{{Hour: old, Moment: 2, Asked: 1}},
+		}))
+		db.SetMaxIdleConns(0) // every connection that is returned is closed: none is idle
+		require.Zero(t, db.Stats().Idle)
+		done, err := repo.DeleteBeforeIfIdle(ctx, "ws-1", before)
+		require.NoError(t, err)
+		assert.False(t, done)
+		_, b := rows()
+		assert.Equal(t, 2, b, "the old row is still there")
+		assert.Empty(t, manager.created)
+	})
+}

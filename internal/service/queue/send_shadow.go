@@ -135,9 +135,10 @@ type sendShadow struct {
 	steps sync.WaitGroup
 	// keeps are the deletes of the old hours that are running (send_shadow_keep.go), which the worker waits for when it stops, and keptAt is
 	// when each workspace's was started last.
-	keeps  sync.WaitGroup
-	keptAt map[string]time.Time
-	hooks  atomic.Pointer[shadowHooks]
+	keeps        sync.WaitGroup
+	keptAt       map[string]time.Time
+	keptPrunedAt time.Time
+	hooks        atomic.Pointer[shadowHooks]
 }
 
 func newSendShadow(w *EmailQueueWorker) *sendShadow {

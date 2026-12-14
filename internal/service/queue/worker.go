@@ -485,7 +485,7 @@ func (w *EmailQueueWorker) Start(ctx context.Context) error {
 		w.processLoop()
 		w.uncheckedRefreshes.Wait()
 		w.shadow.steps.Wait()
-		w.shadow.keeps.Wait()
+		w.shadow.waitKeeps()
 		// The sends of the last round are done: what the comparison holds in memory is written once.
 		w.shadow.writeAll()
 	}()

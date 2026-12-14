@@ -35,6 +35,12 @@ func (m *MockWorkspaceRepository) GetConnection(ctx context.Context, workspaceID
 	return db, args.Error(1)
 }
 
+func (m *MockWorkspaceRepository) GetOpenConnection(workspaceID string) (*sql.DB, bool) {
+	args := m.Called(workspaceID)
+	db, _ := args.Get(0).(*sql.DB)
+	return db, args.Bool(1)
+}
+
 func (m *MockWorkspaceRepository) GetSystemConnection(ctx context.Context) (*sql.DB, error) {
 	args := m.Called(ctx)
 	db, _ := args.Get(0).(*sql.DB)

@@ -219,9 +219,12 @@ type deleteCounter struct {
 	deletes atomic.Int64
 }
 
-func (d *deleteCounter) DeleteBefore(ctx context.Context, workspaceID string, before time.Time) error {
-	d.deletes.Add(1)
-	return d.SendDecisionRepository.DeleteBefore(ctx, workspaceID, before)
+func (d *deleteCounter) DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (bool, error) {
+	done, err := d.SendDecisionRepository.DeleteBeforeIfIdle(ctx, workspaceID, before)
+	if done {
+		d.deletes.Add(1)
+	}
+	return done, err
 }
 
 // With the rule off no copy of the buckets is made at all: through rounds of several lanes, a pool pick and the daily delete of the old hours, the counter

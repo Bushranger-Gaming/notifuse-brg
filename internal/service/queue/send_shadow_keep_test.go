@@ -117,6 +117,75 @@ func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule(t *t
 		store.mu.Unlock()
 		assert.Equal(t, 1, ended, "the worker was not stopped before the delete was")
 	})
+
+	t.Run("a pool that is not open: nothing is deleted, nothing is marked, and the next round asks again", func(t *testing.T) {
+		world := newShadowWorld(t, nil, false, rows()...)
+		world.store.noPool = true
+		for i := 0; i < 3; i++ {
+			world.round(t, world.workspace)
+			world.w.ShadowWait()
+			world.clock.Advance(time.Second)
+		}
+		assert.Empty(t, world.store.purged(), "no delete")
+		assert.Equal(t, 3, world.store.idleAsked, "asked after each round, and not marked as done")
+		assert.Len(t, world.sent(), 3, "the emails go")
+		assert.Empty(t, world.w.shadow.keptAt)
+
+		world.store.noPool = false
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Equal(t, []string{"ws-1"}, world.store.purged(), "done as soon as the pool is open")
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Len(t, world.store.purged(), 1, "and then once a day")
+	})
+
+	t.Run("a pool with no idle connection is skipped, and tried again after the next round", func(t *testing.T) {
+		world := newShadowWorld(t, nil, false, rows()...)
+		world.store.busyPool = true
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Empty(t, world.store.purged())
+		world.store.busyPool = false
+		world.round(t, world.workspace)
+		world.w.ShadowWait()
+		assert.Equal(t, []string{"ws-1"}, world.store.purged())
+	})
+
+	t.Run("the stop does not wait for a delete beyond its own limit, whatever the database does with the cancel", func(t *testing.T) {
+		defer func(old time.Duration) { shadowKeepTimeout = old }(shadowKeepTimeout)
+		shadowKeepTimeout = 200 * time.Millisecond
+		worker, store := keepingWorker(t)
+		store.ignoreCancel = 3 * time.Second // the database does not answer the cancel
+		worker.config.PollInterval = time.Hour
+		require.NoError(t, worker.Start(context.Background()))
+		worker.shadowKeep(workspaceWith("ws-1", ""))
+		require.Eventually(t, func() bool { return len(store.purged()) == 1 }, 2*time.Second, time.Millisecond)
+		took := within(t, 2*time.Second, worker.Stop)
+		assert.Less(t, took, 900*time.Millisecond, "its own two seconds (here 200 ms) and a margin, not the database's three")
+	})
+
+	t.Run("the mark of a workspace the worker no longer sees for 48 hours is forgotten", func(t *testing.T) {
+		worker, _ := keepingWorker(t)
+		clock := time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC)
+		worker.now = func() time.Time { return clock }
+		worker.initContexts(context.Background())
+		gone, here := workspaceWith("ws-gone", ""), workspaceWith("ws-here", "")
+		worker.shadowKeep(gone)
+		worker.shadowKeep(here)
+		worker.shadow.keeps.Wait()
+		require.Len(t, worker.shadow.keptAt, 2)
+
+		for day := 0; day < 4; day++ { // only ws-here goes on being seen
+			clock = clock.Add(25 * time.Hour)
+			worker.shadowKeep(here)
+			worker.shadow.keeps.Wait()
+		}
+		worker.shadow.mu.Lock()
+		defer worker.shadow.mu.Unlock()
+		assert.Contains(t, worker.shadow.keptAt, "ws-here")
+		assert.NotContains(t, worker.shadow.keptAt, "ws-gone", "forgotten: the map is not the workspaces that ever were")
+	})
 }
 
 func TestShadowCounts_TheOnesDroppedAreCounted(t *testing.T) {

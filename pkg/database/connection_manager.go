@@ -25,6 +25,10 @@ type ConnectionManager interface {
 	// will handle connection pooling automatically
 	GetWorkspaceConnection(ctx context.Context, workspaceID string) (*sql.DB, error)
 
+	// GetOpenWorkspaceConnection returns the pool of a workspace database that is ALREADY open, and false when there is none: it never creates
+	// one, checks no registration, evicts no other pool and does not count as a use of the pool. For work that must not cost the sending anything.
+	GetOpenWorkspaceConnection(workspaceID string) (*sql.DB, bool)
+
 	// CloseWorkspaceConnection closes a workspace database connection pool
 	CloseWorkspaceConnection(workspaceID string) error
 
@@ -272,6 +276,14 @@ func (cm *connectionManager) GetWorkspaceConnection(ctx context.Context, workspa
 		return nil, err
 	}
 	return v.(*sql.DB), nil
+}
+
+// GetOpenWorkspaceConnection: see the interface.
+func (cm *connectionManager) GetOpenWorkspaceConnection(workspaceID string) (*sql.DB, bool) {
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+	pool, ok := cm.workspacePools[workspaceID]
+	return pool, ok
 }
 
 // ForgetUnknownWorkspace drops the cached not-found answer for workspaceID and moves

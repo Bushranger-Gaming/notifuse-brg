@@ -1545,6 +1545,8 @@ type WorkspaceRepository interface {
 
 	// Database management
 	GetConnection(ctx context.Context, workspaceID string) (*sql.DB, error)
+	// GetOpenConnection is the pool of the workspace's database when one is already open, and false when none is: it never opens one.
+	GetOpenConnection(workspaceID string) (*sql.DB, bool)
 	GetSystemConnection(ctx context.Context) (*sql.DB, error)
 
 	// Transaction management

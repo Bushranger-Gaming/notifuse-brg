@@ -122,6 +122,10 @@ type SendDecisionStore interface {
 	Flush(ctx context.Context, workspaceID string, batch SendDecisionBatch) error
 	// DeleteBefore removes the rows of the hours before the time given.
 	DeleteBefore(ctx context.Context, workspaceID string, before time.Time) error
+	// DeleteBeforeIfIdle is DeleteBefore for the daily delete of a workspace that no round is asking about: it uses a pool of the workspace's database that
+	// is ALREADY open and has a connection idle, and creates none. It answers false, with no error, when there is no such pool: nothing was deleted, and
+	// the caller tries again after a later round. All of its work is held to the context's limit.
+	DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (done bool, err error)
 	// Differences and Questions read the two tables for the route: the hours from since on.
 	Differences(ctx context.Context, workspaceID string, since time.Time) ([]SendDecisionDifference, error)
 	Questions(ctx context.Context, workspaceID string, since time.Time) ([]SendDecisionQuestions, error)

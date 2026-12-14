@@ -163,8 +163,28 @@ func (r *SendDecisionRepository) DeleteBefore(ctx context.Context, workspaceID s
 	if err != nil {
 		return fmt.Errorf("failed to get database connection: %w", err)
 	}
+	return deleteSendDecisionBefore(ctx, db, before)
+}
+
+// DeleteBeforeIfIdle: see the interface. It reads the pool the connection manager already holds, and does nothing when there is none or none of its
+// connections is idle (the sending is using them): a delete that waits for a connection waits against the sending's own.
+func (r *SendDecisionRepository) DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (bool, error) {
+	if r.workspaceRepo == nil {
+		return false, fmt.Errorf("send decision: no workspace repository")
+	}
+	db, open := r.workspaceRepo.GetOpenConnection(workspaceID)
+	if !open || db == nil || db.Stats().Idle == 0 {
+		return false, nil
+	}
+	if err := deleteSendDecisionBefore(ctx, db, before); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func deleteSendDecisionBefore(ctx context.Context, db *sql.DB, before time.Time) error {
 	var removed int
-	err = db.QueryRowContext(ctx, `
+	err := db.QueryRowContext(ctx, `
 		WITH d AS (DELETE FROM send_decision_differences WHERE hour < $1 RETURNING 1),
 		     q AS (DELETE FROM send_decision_questions WHERE hour < $1 RETURNING 1)
 		SELECT (SELECT COUNT(*) FROM d) + (SELECT COUNT(*) FROM q)`, before).Scan(&removed)

@@ -38,6 +38,11 @@ type memoryStore struct {
 	purgeErr    error
 	blockPurge  bool
 	purgesEnded int
+	// the daily delete: asked how many times, and what the pool the store would use is like
+	idleAsked    int
+	noPool       bool
+	busyPool     bool
+	ignoreCancel time.Duration
 	// blockFlushOnce makes the next write take as long as the context allows, and no write after it
 	blockFlushOnce bool
 	// duringFlush runs while a write is on its way, as the sends do.
@@ -119,6 +124,34 @@ func (m *memoryStore) DeleteBefore(ctx context.Context, workspaceID string, befo
 		return ctx.Err()
 	}
 	return err
+}
+
+// DeleteBeforeIfIdle is the daily delete: it records the workspace as DeleteBefore does, unless the store says no pool is open (noPool) or none has an
+// idle connection (busyPool), when it does nothing and answers false. ignoreCancel makes it wait that long whatever the context says, as a database that
+// does not answer the cancel does.
+func (m *memoryStore) DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (bool, error) {
+	m.mu.Lock()
+	m.idleAsked++
+	skip, ignore := m.noPool || m.busyPool, m.ignoreCancel
+	m.mu.Unlock()
+	if skip {
+		return false, nil
+	}
+	if ignore > 0 {
+		m.mu.Lock()
+		m.calls++
+		m.purges = append(m.purges, workspaceID)
+		m.mu.Unlock()
+		time.Sleep(ignore)
+		m.mu.Lock()
+		m.purgesEnded++
+		m.mu.Unlock()
+		return false, ctx.Err()
+	}
+	if err := m.DeleteBefore(ctx, workspaceID, before); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (m *memoryStore) purged() []string {
@@ -385,7 +418,7 @@ func TestShadow_TheSwitch(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		strict := mocks.NewMockSendDecisionStore(ctrl) // no expectation but the one delete of the day: any other call fails the test
-		strict.EXPECT().DeleteBefore(gomock.Any(), "ws-1", gomock.Any()).Return(nil).Times(1)
+		strict.EXPECT().DeleteBeforeIfIdle(gomock.Any(), "ws-1", gomock.Any()).Return(true, nil).Times(1)
 		world := newShadowWorld(t, nil, false, shadowRows("news@free.example.com", "gmail.com", 6, false)...)
 		world.w.SetSendDecisionStore(strict)
 		for round := 0; round < 3; round++ {
