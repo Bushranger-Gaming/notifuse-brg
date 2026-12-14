@@ -192,7 +192,8 @@ describe('ImportsTab', () => {
       waiting('retry', 'waiting_for_retry', { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' }),
       waiting('listed', 'probe_ip_listed'),
       waiting('control', 'control_inbox_failed'),
-      waiting('paused', 'provider_paused')
+      waiting('paused', 'provider_paused'),
+      waiting('resting', 'port_25_stalls')
     ])
 
     expect(await screen.findByText('Waiting: Microsoft stopped')).toBeInTheDocument()
@@ -200,6 +201,7 @@ describe('ImportsTab', () => {
     expect(screen.getByText('Waiting: validator on a block list')).toBeInTheDocument()
     expect(screen.getByText('Waiting: validator test failed')).toBeInTheDocument()
     expect(screen.getByText('Waiting: provider paused')).toBeInTheDocument()
+    expect(screen.getByText('Waiting: servers resting')).toBeInTheDocument()
     expect(screen.getAllByText(/Next check/)).toHaveLength(1)
     expect(screen.getByText('Next check Sun 13 Dec, 00:00')).toBeInTheDocument()
   })

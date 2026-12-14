@@ -723,6 +723,15 @@ describe('CheckView: a check that waits', () => {
 describe('CheckView: what holds a check, in the import page\'s own notices', () => {
   const ETA = { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 6, other: 4 } }
 
+  it('says when every server that is on rests, in the words of a check, and not the plain waiting line', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'port_25_stalls', eta: undefined })))
+
+    const notice = await screen.findByTestId('notice-port-25-stalls')
+    expect(notice).toHaveTextContent('The results so far stay.')
+    expect(notice).not.toHaveTextContent('import')
+    expect(screen.queryByTestId('check-waiting')).not.toBeInTheDocument()
+  })
+
   it('says when the validator\'s server is on a block list, in the words of a check', async () => {
     renderView(jobPoll({}, runningCheck({ waiting_reason: 'probe_ip_listed', eta: undefined })))
 

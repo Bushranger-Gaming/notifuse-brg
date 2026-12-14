@@ -40,7 +40,8 @@ const SHARED_REASONS: ReadonlySet<string> = new Set([
   'probe_ip_listed',
   'control_inbox_failed',
   'waiting_for_retry',
-  'provider_paused'
+  'provider_paused',
+  'port_25_stalls'
 ])
 
 interface CheckViewProps {

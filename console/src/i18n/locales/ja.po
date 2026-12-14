@@ -23461,3 +23461,23 @@ msgstr "手動でブロック: {handSource}"
 #: src/components/contacts/EmailCheck.tsx
 msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
 msgstr "このアドレスは誰かが意図的にブロックしました。誤りだった場合のみ解除してください。"
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "Waiting: servers resting"
+msgstr "待機中: サーバー休止中"
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "Waiting: the checker's servers are resting"
+msgstr "待機中: チェッカーのサーバーが休止しています"
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "The servers that are on got no connection to the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
+msgstr "オンのサーバーがメールサーバーに接続できなかったため、しばらく休止してから自動で再試行します。いずれかが接続できるまで、新しい確認は行いません。これを理由に拒否される人はいません。"
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "The results so far stay."
+msgstr "これまでの結果はそのまま残ります。"
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "The people already added stay in the list."
+msgstr "すでに追加された人はリストに残ります。"

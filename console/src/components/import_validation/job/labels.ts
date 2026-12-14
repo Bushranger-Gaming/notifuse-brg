@@ -36,6 +36,8 @@ export function useStatusLabel() {
             return t`Waiting: validator on a block list`
           case 'control_inbox_failed':
             return t`Waiting: validator test failed`
+          case 'port_25_stalls':
+            return t`Waiting: servers resting`
           default:
             return t`Waiting`
         }

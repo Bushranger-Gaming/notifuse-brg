@@ -317,6 +317,20 @@ describe('a check says "check", not "import"', () => {
     expect(notice).not.toHaveTextContent('import')
   })
 
+  it('says a check waits while every server that is on rests, and that nobody is rejected for it', async () => {
+    renderPage(poll({ kind: 'check', waiting_reason: 'port_25_stalls' }))
+    const notice = await screen.findByTestId('notice-port-25-stalls')
+    expect(notice).toHaveTextContent("Waiting: the checker's servers are resting")
+    expect(notice).toHaveTextContent('Nobody is rejected because of it.')
+    expect(notice).toHaveTextContent('The results so far stay.')
+    expect(notice).not.toHaveTextContent('import')
+  })
+
+  it('says the people of an import stay while the servers rest', async () => {
+    renderPage(poll({ kind: 'upload', waiting_reason: 'port_25_stalls' }))
+    expect(await screen.findByTestId('notice-port-25-stalls')).toHaveTextContent('The people already added stay in the list.')
+  })
+
   it('keeps the words of an import for an import', async () => {
     renderPage(poll({ kind: 'upload', waiting_reason: 'probe_ip_listed' }, { hold: 'probe_ip_listed' }))
     expect(await screen.findByTestId('notice-probe-ip-listed')).toHaveTextContent('The import goes on by itself when it is taken off.')

@@ -188,6 +188,13 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
         </Notice>
       )
     }
+    case 'port_25_stalls':
+      return (
+        <Notice tone="warn" title={t`Waiting: the checker's servers are resting`} data-testid="notice-port-25-stalls">
+          {t`The servers that are on got no connection to the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it.`}{' '}
+          {job.kind === 'check' ? t`The results so far stay.` : t`The people already added stay in the list.`}
+        </Notice>
+      )
     case 'waiting_for_retry': {
       const at = estimate.nextCheckAt ? formatDayAndClock(estimate.nextCheckAt, timezone) : ''
       return (

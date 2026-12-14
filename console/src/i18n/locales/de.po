@@ -23461,3 +23461,23 @@ msgstr "Von Hand gesperrt: {handSource}"
 #: src/components/contacts/EmailCheck.tsx
 msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
 msgstr "Jemand hat diese Adresse absichtlich gesperrt. Heben Sie die Sperre nur auf, wenn sie ein Fehler war."
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "Waiting: servers resting"
+msgstr "Wartet: Server ruhen"
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "Waiting: the checker's servers are resting"
+msgstr "Wartet: Die Server der Prüfung ruhen"
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "The servers that are on got no connection to the mail servers, so they rest for a while and then try again by themselves. Nothing new is asked until one of them can. Nobody is rejected because of it."
+msgstr "Die eingeschalteten Server haben keine Verbindung zu den Mailservern bekommen. Sie ruhen eine Weile und versuchen es dann von selbst erneut. Niemand Neues wird gefragt, bis einer von ihnen es kann. Niemand wird deshalb abgelehnt."
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "The results so far stay."
+msgstr "Die bisherigen Ergebnisse bleiben."
+
+#: src/components/import_validation/job/JobNotices.tsx
+msgid "The people already added stay in the list."
+msgstr "Die bereits hinzugefügten Personen bleiben in der Liste."
