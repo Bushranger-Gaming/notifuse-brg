@@ -555,7 +555,9 @@ type WorkspaceSettings struct {
 	// SendingRules is what the owners tuned about sending: deliverability colours, alerts,
 	// the automatic slowdown and the defaults of a new email integration. nil means they
 	// never saved it and the defaults apply; read it through EffectiveSendingRules. Written
-	// only through workspaces.updateSendingRules, so a workspaces.update never touches it.
+	// only through workspaces.updateSendingRules, so a workspaces.update never touches it. Two
+	// of its rules have a route of their own and no save changes them: the pause of all
+	// marketing (marketingPause.set) and decision_shadow (sendDecision.setShadow).
 	SendingRules *SendingRules `json:"sending_rules,omitempty"`
 	// Console is what the admin console shows for this workspace: which optional sections
 	// are listed and where Help leads. nil means the defaults, every optional section hidden.
