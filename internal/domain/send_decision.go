@@ -83,6 +83,19 @@ const (
 
 const unreadDetailPrefix = "could not be read: "
 
+// UnreadOfWait is the reads one `unknown` reason names, and false when the reason is no `unknown` or carries no such detail: an `unknown` that says
+// nothing of what it could not read proves nothing of where it comes from.
+func UnreadOfWait(wait Wait) ([]string, bool) {
+	if wait.Code != SendCodeUnknown {
+		return nil, false
+	}
+	names, ok := strings.CutPrefix(wait.Detail, unreadDetailPrefix)
+	if !ok || names == "" {
+		return nil, false
+	}
+	return strings.Split(names, ", "), true
+}
+
 // UnreadOf is what the answer says it could not read: the reads named in the detail of its `unknown`, none when it holds none.
 func UnreadOf(waits []Wait) []string {
 	var unread []string

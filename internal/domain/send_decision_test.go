@@ -461,3 +461,19 @@ func TestUnreadOf(t *testing.T) {
 	waits = DecideSend(SendFacts{}, SendQuestion{Scope: ScopeSender, Integration: "intg-1", SenderDomain: "a.example.com"})
 	assert.ElementsMatch(t, []string{UnreadIntegration, UnreadRecords, UnreadDomainLimits}, UnreadOf(waits))
 }
+
+// One `unknown` reason says which reads it could not make, or nothing.
+func TestUnreadOfWait(t *testing.T) {
+	names, ok := UnreadOfWait(Wait{Code: SendCodeUnknown, Detail: "could not be read: " + UnreadRecords + ", " + UnreadDomainLimits})
+	assert.True(t, ok)
+	assert.Equal(t, []string{UnreadRecords, UnreadDomainLimits}, names)
+	for _, wait := range []Wait{
+		{Code: SendCodeUnknown},
+		{Code: SendCodeUnknown, Detail: "could not be read: "},
+		{Code: SendCodeUnknown, Detail: "something went wrong"},
+		{Code: SendCodeNightPause, Detail: "could not be read: " + UnreadRecords},
+	} {
+		_, ok := UnreadOfWait(wait)
+		assert.False(t, ok, "%+v", wait)
+	}
+}

@@ -70,7 +70,7 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	if !ask.Free {
 		oldWord = string(ask.OldCode)
 	}
-	shown := poolShown{facts: facts, round: roundFacts}
+	shown := poolShown{facts: facts, round: roundFacts, snapshotHas: round.workspace.GetIntegrationByID(ask.IntegrationID) != nil}
 	name := domain.NormalizeSenderDomain(ask.SenderDomain)
 	if day, counted := poolFacts.oneClockOf(name); counted {
 		// The pool and the function judge the day against one limit, or the name that blames the clock or the count's age is not theirs to give.
@@ -146,6 +146,8 @@ type poolShown struct {
 	facts, round domain.SendFacts
 	sameLimit    bool
 	older        bool
+	// snapshotHas says the workspace the round was made from has the integration of the question.
+	snapshotHas bool
 }
 
 // classifyPool says whether the pool's answer and the function's differ, and under which name. pool_read_failed is tried first, narrow as it is,
@@ -163,6 +165,9 @@ func classifyPool(ask domain.PoolSenderAsk, shown poolShown, q domain.SendQuesti
 	case roundReadFailed(waits, shown.round, q):
 		// The round's own reads failed (the records, the daily limits), the pool read for itself and went on, and the function can only say it cannot know.
 		return domain.SendDiffRoundReadFailed, true
+	case integrationNotInRound(waits, shown.round, q, shown.snapshotHas):
+		// The integration was added after the round read the workspace: no read failed, the round simply has no fact of it.
+		return domain.SendDiffIntegrationNotInRound, true
 	case !ask.Free && ask.OldCode == domain.SendCodeDomainDaySpent:
 		// The pool's count and the throttle's place two seconds apart.
 		if known, ok := facts.Domains.Value[q.SenderDomain]; shown.sameLimit && facts.Domains.OK && ok && len(waits) == 0 && known.Day.OK && known.Day.Value.FreeInWindow {
@@ -178,22 +183,29 @@ func classifyPool(ask domain.PoolSenderAsk, shown poolShown, q domain.SendQuesti
 	return domain.SendDiffUnexplained, true
 }
 
-// roundReadFailed says every reason in the answer is `unknown`, and that each read the `unknown` names is one the round's own facts show as failed.
-// An answer with any other reason in it, or an `unknown` of a read that did not fail in the round, is not this.
+// roundReadFailed says the answer is made of `unknown` reasons and of nothing else, that EVERY one of them carries a detail naming the reads it could not
+// make, and that each read named is one the round's own facts show as failed. One reason without such a detail, or one that names a read that did not fail
+// in the round, makes the whole answer something else: an `unknown` that does not say where it comes from may come from anywhere.
 func roundReadFailed(waits []domain.Wait, round domain.SendFacts, q domain.SendQuestion) bool {
-	if !onlyCodes(waits, domain.SendCodeUnknown) {
+	if len(waits) == 0 {
 		return false
 	}
-	unread := domain.UnreadOf(waits)
-	for _, name := range unread {
-		if !failedInRound(name, round, q) {
+	for _, wait := range waits {
+		names, ok := domain.UnreadOfWait(wait)
+		if !ok {
 			return false
 		}
+		for _, name := range names {
+			if !failedInRound(name, round, q) {
+				return false
+			}
+		}
 	}
-	return len(unread) > 0
+	return true
 }
 
-// failedInRound says whether the round's facts show the read of that name as failed, for the question's sender.
+// failedInRound says whether the round's facts show the read of that name as failed, for the question's sender. The integration is no read that can fail:
+// one that is missing from the round's facts was never in the round's snapshot of the workspace (integrationNotInRound).
 func failedInRound(name string, round domain.SendFacts, q domain.SendQuestion) bool {
 	var known domain.DomainFacts
 	var found bool
@@ -211,9 +223,25 @@ func failedInRound(name string, round domain.SendFacts, q domain.SendQuestion) b
 		return found && !known.Window.OK
 	case domain.UnreadNightPause:
 		return !round.Night.OK
-	case domain.UnreadIntegration:
-		_, held := round.Integrations[q.Integration]
-		return !held
 	}
 	return false
+}
+
+// integrationNotInRound says the whole answer is the `unknown` of the integration alone, and that the integration is not in the round's facts nor in the
+// snapshot of the workspace the round was made from: it was added after the round read the workspace, so nothing could be known of it and no read failed.
+// An integration that the snapshot has and the facts lack, or an `unknown` of any other read beside it, is not this, and stays unexplained.
+func integrationNotInRound(waits []domain.Wait, round domain.SendFacts, q domain.SendQuestion, snapshotHas bool) bool {
+	if snapshotHas || len(waits) == 0 {
+		return false
+	}
+	if _, inFacts := round.Integrations[q.Integration]; inFacts {
+		return false
+	}
+	for _, wait := range waits {
+		names, ok := domain.UnreadOfWait(wait)
+		if !ok || len(names) != 1 || names[0] != domain.UnreadIntegration {
+			return false
+		}
+	}
+	return true
 }

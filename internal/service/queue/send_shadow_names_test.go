@@ -345,6 +345,70 @@ func TestShadowClassify_Pool_RoundReadFailedIsNarrow(t *testing.T) {
 	})
 }
 
+// round_read_failed is proven reason by reason: every `unknown` of the answer must name a read that the round's own facts show failed, and one that says
+// nothing, or names a read that did not fail, makes the whole answer something else.
+func TestShadowClassify_Pool_RoundReadFailedIsProvenReasonByReason(t *testing.T) {
+	failedRound := domain.SendFacts{} // the zero facts: nothing could be read
+	q := domain.SendQuestion{Scope: domain.ScopeSender, Integration: tableIntegration, SenderDomain: "plain.example.com"}
+
+	t.Run("two unknowns, one of them with no detail", func(t *testing.T) {
+		withDetail := unreadWait(domain.UnreadRecords, domain.UnreadDomainLimits)
+		assert.True(t, roundReadFailed([]domain.Wait{withDetail}, failedRound, q))
+		assert.False(t, roundReadFailed([]domain.Wait{withDetail, {Code: domain.SendCodeUnknown}}, failedRound, q), "the second says nothing of where it comes from")
+		assert.False(t, roundReadFailed([]domain.Wait{{Code: domain.SendCodeUnknown}, withDetail}, failedRound, q))
+		assert.False(t, roundReadFailed([]domain.Wait{{Code: domain.SendCodeUnknown, Detail: "could not be read: "}}, failedRound, q), "an empty list of reads")
+		assert.False(t, roundReadFailed(nil, failedRound, q), "no reason at all")
+	})
+
+	t.Run("the same through the comparison, with the second unknown put in by the hook", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.failRecords, world.failCaps = true, true
+		worker, reads := world.reads()
+		store := newMemoryStore()
+		worker.SetSendDecisionStore(store)
+		world.workspace.Settings.SendingRules.DecisionShadow = domain.DecisionShadowOn
+		require.NotNil(t, worker.shadowBeginRound(world.workspace, reads))
+		ask := func() {
+			worker.shadow.PoolSenderAsked(tableWorkspace, domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com",
+				Free: true, Checked: []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}, RecordsRead: false, CountsRead: true})
+		}
+		ask()
+		worker.SetShadowAddOnce(domain.SendCodeUnknown) // an unknown that says nothing of what it could not read
+		ask()
+		worker.ShadowFlushNow(tableWorkspace)
+		assert.Equal(t, []string{"4 flow:free -> unknown x1"}, store.named(domain.SendDiffRoundReadFailed))
+		assert.Equal(t, []string{"4 flow:free -> unknown+unknown x1"}, store.named(domain.SendDiffUnexplained))
+	})
+
+	t.Run("an integration added after the round's snapshot is its own name, and no failed read", func(t *testing.T) {
+		name, words := poolAsked(t, newTableWorld(t), func(a *domain.PoolSenderAsk) { a.IntegrationID = "intg-added-later" })
+		assert.Equal(t, domain.SendDiffIntegrationNotInRound, name)
+		assert.Equal(t, "flow:free -> unknown", words)
+	})
+
+	t.Run("an integration that the round's snapshot has is no such thing", func(t *testing.T) {
+		assert.False(t, integrationNotInRound([]domain.Wait{unreadWait(domain.UnreadIntegration)}, domain.SendFacts{}, q, true))
+		facts := domain.SendFacts{Integrations: map[string]domain.IntegrationFacts{tableIntegration: {Enabled: true}}}
+		assert.False(t, integrationNotInRound([]domain.Wait{unreadWait(domain.UnreadIntegration)}, facts, q, false), "the facts have it")
+		assert.True(t, integrationNotInRound([]domain.Wait{unreadWait(domain.UnreadIntegration)}, domain.SendFacts{}, q, false))
+	})
+
+	t.Run("an integration that is missing and a read that failed beside it: unexplained", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.failCaps = true
+		name, _ := poolAsked(t, world, func(a *domain.PoolSenderAsk) { a.IntegrationID = "intg-added-later" })
+		assert.Equal(t, domain.SendDiffUnexplained, name, "two different reasons for one answer: neither name is proven for both")
+	})
+
+	t.Run("an integration that is missing and a real reason beside it: unexplained", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.setRecord("plain.example.com", func(r *domain.SenderDomain) { r.State = domain.SenderDomainStateHeldManual })
+		name, words := poolAsked(t, world, func(a *domain.PoolSenderAsk) { a.IntegrationID = "intg-added-later" })
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+		assert.Contains(t, words, "domain_held")
+	})
+}
+
 // not_read of a group: the answer's `unknown` is about the sends of the sender domain and about nothing else, and no reason stands beside it that
 // the lane's own rules do not name.
 func TestShadowClassify_Groups_NotReadOnlyWhenNothingElseIsInTheAnswer(t *testing.T) {

@@ -41,6 +41,9 @@ const (
 	// SendDiffRoundReadFailed is the pool's question answered `unknown` only, because reads of the worker's own round failed (its records, its daily limits)
 	// and the pool, which reads for itself, went on: every reason in the answer is such a read, and the round's own facts show each of them failed.
 	SendDiffRoundReadFailed = "round_read_failed"
+	// SendDiffIntegrationNotInRound is the pool's question about an integration that the round's own snapshot of the workspace does not have (it was added
+	// after the round read it): the function can only say `unknown` of it, and no read failed. Given only when that is the whole answer.
+	SendDiffIntegrationNotInRound = "integration_not_in_round"
 	// SendDiffPoolCountOlder is the flow's pool answering from its own count of the day, which it keeps for half a minute: near the
 	// limit it is a few emails behind the limit's own.
 	SendDiffPoolCountOlder = "pool_count_older"
