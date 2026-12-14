@@ -29,6 +29,10 @@ func (m *V64Migration) HasSystemUpdate() bool     { return true }
 func (m *V64Migration) HasWorkspaceUpdate() bool  { return true }
 func (m *V64Migration) ShouldRestartServer() bool { return false }
 
+// MakesTheRecordOfChanges marks this as the migration that makes the record of changes: the manager looks for it by this, not by its number, to
+// refuse a start on a database that is stamped with its version and has no record (recordOfChangesMigration).
+func (m *V64Migration) MakesTheRecordOfChanges() bool { return true }
+
 // recordMigrationLockTimeout is how long the migration waits for a lock on a watched table. A trigger needs a lock on its table that a write
 // waits for: somebody else's open transaction on it would keep the server from starting without a word, so after this long it fails and
 // says so. A variable so that a test can shorten it.

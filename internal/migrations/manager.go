@@ -19,6 +19,11 @@ import (
 // ErrRestartRequired is returned when a migration requires a server restart
 var ErrRestartRequired = errors.New("migration completed successfully - server restart required")
 
+// ErrRecordOfChangesMissing is returned when the system database is stamped with the version of the migration that makes the record of changes, or
+// has no stamp yet, and the record is not there: no migration will make it, and the server must not run on a database that changes what it sends
+// without a record of it.
+var ErrRecordOfChangesMissing = errors.New("the record of changes is missing")
+
 // ErrDatabaseAheadOfCode is returned when the database carries a version stamp
 // higher than the running build's, i.e. it was migrated by a newer build.
 var ErrDatabaseAheadOfCode = errors.New("database was migrated by a newer build")
@@ -103,11 +108,22 @@ func NewManager(logger logger.Logger) *Manager {
 	}
 }
 
+// nameLockWait is how long the manager waits for the name lock of a workspace database. A deletion holds that lock while it waits for rows of the
+// system database, which the migration in progress may hold, and the migration waits for the lock: PostgreSQL cannot see that cycle. Past this
+// the migration of that workspace fails clean, naming it, with nothing changed, and is tried again at the next start. A variable so that a test
+// can shorten it.
+var nameLockWait = 20 * time.Second
+
 func (m *Manager) lockWorkspaceDatabase() workspaceDatabaseLock {
 	if m.workspaceLock != nil {
 		return m.workspaceLock
 	}
-	return database.WithWorkspaceDatabaseLock
+	return lockWorkspaceDatabaseWithinWait
+}
+
+// lockWorkspaceDatabaseWithinWait is the manager's name lock: database.WithWorkspaceDatabaseLock waiting at most nameLockWait.
+func lockWorkspaceDatabaseWithinWait(ctx context.Context, cfg *config.DatabaseConfig, dbName string, fn func(ctx context.Context, admin *sql.DB) error) error {
+	return database.WithWorkspaceDatabaseLockWithin(ctx, cfg, dbName, nameLockWait, fn)
 }
 
 func (m *Manager) lockMigrations() func(ctx context.Context, db *sql.DB, waiting func(holders []database.MigrationLockHolder, err error), fn func(ctx context.Context) error) error {
@@ -285,6 +301,10 @@ func (m *Manager) runMigrations(ctx context.Context, cfg *config.Config, db *sql
 
 	// If no version exists in database, this is the first run - initialize it
 	if !versionExists {
+		// A first start that stopped half way leaves tables and no record, and stamping the version over that would hide it for good.
+		if err := m.checkRecordOfChanges(ctx, db, 0, false); err != nil {
+			return err
+		}
 		m.logger.WithField("code_version", fmt.Sprintf("%.0f", currentCodeVersion)).Info("First run detected, initializing database version")
 		if err := m.SetCurrentDBVersion(ctx, db, currentCodeVersion); err != nil {
 			return fmt.Errorf("failed to initialize database version: %w", err)
@@ -321,6 +341,11 @@ func (m *Manager) runMigrations(ctx context.Context, cfg *config.Config, db *sql
 	// underway; booting costs data nobody can un-write.
 	if currentDBVersion > currentCodeVersion {
 		return databaseAheadOfCodeError(currentDBVersion, currentCodeVersion)
+	}
+
+	// A database stamped with the version that has the record, and without it: refused, and the version is not touched.
+	if err := m.checkRecordOfChanges(ctx, db, currentDBVersion, true); err != nil {
+		return err
 	}
 
 	// Another instance migrated between the read before the lock and now.
@@ -385,6 +410,47 @@ func (m *Manager) runMigrations(ctx context.Context, cfg *config.Config, db *sql
 	}
 
 	return nil
+}
+
+// recordOfChangesMigration is implemented by the migration that makes the record of changes.
+type recordOfChangesMigration interface {
+	MakesTheRecordOfChanges() bool
+}
+
+// recordOfChangesVersion is the version of the migration that makes the record of changes, or 0 when there is none.
+func recordOfChangesVersion() float64 {
+	for _, migration := range GetRegisteredMigrations() {
+		if marked, ok := migration.(recordOfChangesMigration); ok && marked.MakesTheRecordOfChanges() {
+			return migration.GetMajorVersion()
+		}
+	}
+	return 0
+}
+
+// checkRecordOfChanges refuses a database that is at the version of the migration that makes the record of changes, or past it, or has no version
+// yet (a first start), and lacks the record: its table, its function or its triggers. No migration will make it, since the stamp says it was made.
+// The sentence says how to repair it; the version is not touched.
+func (m *Manager) checkRecordOfChanges(ctx context.Context, db *sql.DB, dbVersion float64, versionKnown bool) error {
+	recordVersion := recordOfChangesVersion()
+	if recordVersion == 0 || (versionKnown && dbVersion < recordVersion) {
+		return nil
+	}
+	err := database.CheckRecordOfChangesInSystemDatabase(ctx, db)
+	if err == nil {
+		return nil
+	}
+	var missing *database.RecordOfChangesMissingError
+	if !errors.As(err, &missing) {
+		return fmt.Errorf("failed to check the record of changes: %w", err)
+	}
+	stamp := "has no version yet"
+	if versionKnown {
+		stamp = fmt.Sprintf("is at version %.0f, which has it", dbVersion)
+	}
+	return fmt.Errorf("%w from the system database (%s) and the database %s, so no migration will make it, and the server will not start on a database that changes what it sends without recording it. "+
+		"To repair it, stop every instance, set the version to the one before the migration that makes the record, and start the server again: that migration then makes the record and changes nothing else. "+
+		"Run in the system database: INSERT INTO settings (key, value) VALUES ('db_version', '%.0f') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+		ErrRecordOfChangesMissing, strings.Join(missing.Missing, ", "), stamp, recordVersion-1)
 }
 
 // executeMigration runs a single migration
@@ -584,6 +650,9 @@ func (m *Manager) lookAgainUnderNameLock(ctx context.Context, cfg *config.Config
 		migrate = true
 		return nil
 	})
+	if errors.Is(err, database.ErrWorkspaceNameLockBusy) {
+		return false, fmt.Errorf("workspace %s was not migrated: %w; nothing was changed, and it is tried again at the next start", workspaceID, err)
+	}
 	if err != nil {
 		return false, err
 	}

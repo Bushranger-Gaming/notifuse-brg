@@ -348,6 +348,7 @@ func TestManager_RunMigrations_NoWorkspaceConnectionWithoutPendingMigrations(t *
 			if dbVersion > codeVersion {
 				mock.ExpectRollback() // the migration lock
 			} else {
+				expectRecordPresent(mock)
 				mock.ExpectCommit()
 			}
 

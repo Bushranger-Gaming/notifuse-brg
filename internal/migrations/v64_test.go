@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"testing"
 	"time"
 
@@ -310,4 +311,186 @@ func TestRecordMigration_TheManagerDoesNotHangOnALockSomebodyHolds(t *testing.T)
 	assert.Equal(t, 2, tables)
 	assert.Equal(t, len(schema.SettingChangeFunctionNames()), functions)
 	assert.Equal(t, 2+3*len(schema.SettingChangeSystemTables), triggers)
+}
+
+// F6. A database stamped with the version of the migration that makes the record, or with no version yet, and without the record, is not a
+// database a migration will repair: the start refuses it with the way to repair it, and does not stamp the version over it.
+func TestRecordMigration_AStartRefusesADatabaseThatLacksTheRecord(t *testing.T) {
+	ctx := context.Background()
+	version := recordMigration().GetMajorVersion()
+	versionOf := func(manager *Manager, db *sql.DB) (float64, bool) {
+		stamped, err, found := manager.GetCurrentDBVersion(ctx, db)
+		require.NoError(t, err)
+		return stamped, found
+	}
+	newDatabase := func(t *testing.T) (*sql.DB, *Manager) {
+		db := settingChangeScratchDatabase(t)
+		require.NoError(t, database.InitializeDatabase(db, nil))
+		return db, NewManager(logger.NewLoggerWithLevel("error"))
+	}
+
+	t.Run("stamped with its version, and no record at all", func(t *testing.T) {
+		db, manager := newDatabase(t)
+		takeTheRecordOff(t, db)
+		require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version))
+
+		err := manager.RunMigrations(ctx, &config.Config{}, db)
+		require.ErrorIs(t, err, ErrRecordOfChangesMissing)
+		assert.ErrorContains(t, err, "the table setting_changes")
+		assert.ErrorContains(t, err, "To repair it")
+		assert.ErrorContains(t, err, fmt.Sprintf("VALUES ('db_version', '%.0f')", version-1), "the sentence names the version to put back")
+		stamped, _ := versionOf(manager, db)
+		assert.Equal(t, version, stamped, "the version is not touched")
+		tables, functions, triggers := recordObjects(t, db)
+		assert.Zero(t, tables+functions+triggers, "nothing was made")
+	})
+
+	t.Run("the first start, stopped half way: the tables are there, the version is not, the record is not", func(t *testing.T) {
+		db, manager := newDatabase(t)
+		takeTheRecordOff(t, db)
+		_, err := db.Exec(`DELETE FROM settings WHERE key = 'db_version'`)
+		require.NoError(t, err)
+
+		err = manager.RunMigrations(ctx, &config.Config{}, db)
+		require.ErrorIs(t, err, ErrRecordOfChangesMissing)
+		assert.ErrorContains(t, err, "has no version yet")
+		_, found := versionOf(manager, db)
+		assert.False(t, found, "the manager did not stamp a version over the hole")
+	})
+
+	t.Run("stamped, with the tables and without the triggers", func(t *testing.T) {
+		db, manager := newDatabase(t)
+		for _, statement := range schema.SettingChangeDropTriggerDefinitions(schema.SettingChangeSystemTables) {
+			_, err := db.Exec(statement)
+			require.NoError(t, err)
+		}
+		require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version))
+		err := manager.RunMigrations(ctx, &config.Config{}, db)
+		require.ErrorIs(t, err, ErrRecordOfChangesMissing)
+		assert.ErrorContains(t, err, "the triggers of the table workspaces (0 of 3)")
+	})
+
+	t.Run("stamped one below it: the migration makes the record, as it should", func(t *testing.T) {
+		db, manager := newDatabase(t)
+		takeTheRecordOff(t, db)
+		require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version-1))
+		if err := manager.RunMigrations(ctx, &config.Config{}, db); err != nil {
+			require.ErrorIs(t, err, ErrRestartRequired)
+		}
+		tables, functions, triggers := recordObjects(t, db)
+		assert.Equal(t, 2, tables)
+		assert.Equal(t, len(schema.SettingChangeFunctionNames()), functions)
+		assert.Equal(t, 2+3*len(schema.SettingChangeSystemTables), triggers)
+	})
+
+	t.Run("the repair the sentence gives works", func(t *testing.T) {
+		db, manager := newDatabase(t)
+		takeTheRecordOff(t, db)
+		require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version))
+		require.ErrorIs(t, manager.RunMigrations(ctx, &config.Config{}, db), ErrRecordOfChangesMissing)
+		_, err := db.Exec(fmt.Sprintf(`INSERT INTO settings (key, value) VALUES ('db_version', '%.0f') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, version-1))
+		require.NoError(t, err)
+		if err := manager.RunMigrations(ctx, &config.Config{}, db); err != nil {
+			require.ErrorIs(t, err, ErrRestartRequired)
+		}
+		assert.NoError(t, database.CheckRecordOfChangesInSystemDatabase(ctx, db))
+	})
+
+	t.Run("a database that has the record starts", func(t *testing.T) {
+		db, manager := newDatabase(t)
+		require.NoError(t, manager.SetCurrentDBVersion(ctx, db, version))
+		if err := manager.RunMigrations(ctx, &config.Config{}, db); err != nil {
+			require.ErrorIs(t, err, ErrRestartRequired)
+		}
+	})
+}
+
+// F6. On an existing database neither the initializer nor the manager touches the record: the functions and the triggers are the same rows, not
+// written again with the same text (a catalogue row written again has a new xmin).
+func TestRecordMigration_AStartDoesNotTouchTheRecordOfAnExistingDatabase(t *testing.T) {
+	ctx := context.Background()
+	db := settingChangeScratchDatabase(t)
+	require.NoError(t, database.InitializeDatabase(db, nil))
+	manager := NewManager(logger.NewLoggerWithLevel("error"))
+	codeVersion, err := GetCurrentCodeVersion()
+	require.NoError(t, err)
+	require.NoError(t, manager.SetCurrentDBVersion(ctx, db, codeVersion))
+
+	// the catalogue rows of the record: which row, and the transaction that wrote it
+	snapshot := func() string {
+		var text string
+		require.NoError(t, db.QueryRow(`SELECT coalesce(string_agg(kind || ':' || name || ':' || xmin, ' ' ORDER BY kind, name), '') FROM (
+				SELECT 'function' AS kind, proname::text AS name, xmin::text AS xmin FROM pg_proc WHERE proname = ANY($1)
+				UNION ALL
+				SELECT 'trigger', tgname::text, xmin::text FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'setting\_change%') AS rows`,
+			pq.Array(schema.SettingChangeFunctionNames())).Scan(&text))
+		return text
+	}
+	before := snapshot()
+	require.NotEmpty(t, before)
+	assert.Contains(t, before, "trigger:setting_change_made:")
+
+	for i := 0; i < 2; i++ {
+		require.NoError(t, database.InitializeDatabase(db, nil), "the start of an existing database")
+		if err := manager.RunMigrations(ctx, &config.Config{}, db); err != nil {
+			require.ErrorIs(t, err, ErrRestartRequired)
+		}
+	}
+	assert.Equal(t, before, snapshot(), "the start wrote none of the functions or the triggers again")
+}
+
+// F7. The manager does not wait without end for the name lock of a workspace: held elsewhere (by a deletion, which waits for the rows the
+// migration holds), it fails clean inside its timeout, names the workspace, and the start tries again.
+func TestRecordMigration_TheManagerDoesNotWaitWithoutEndForANameLock(t *testing.T) {
+	dsn := os.Getenv("NOTIFUSE_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("NOTIFUSE_TEST_PG_DSN is not set; skipping the real-PostgreSQL check")
+	}
+	parsed, err := url.Parse(dsn)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(parsed.Port())
+	require.NoError(t, err)
+	password, _ := parsed.User.Password()
+	cfg := &config.Config{Database: config.DatabaseConfig{Host: parsed.Hostname(), Port: port, User: parsed.User.Username(), Password: password,
+		DBName: "postgres", Prefix: "notifuse", SSLMode: "disable"}}
+	dbName, err := database.WorkspaceDatabaseName(cfg.Database.Prefix, "wslocked")
+	require.NoError(t, err)
+
+	held, release := make(chan struct{}), make(chan struct{})
+	holderDone := make(chan error, 1)
+	go func() {
+		holderDone <- database.WithWorkspaceDatabaseLock(context.Background(), &cfg.Database, dbName, func(context.Context, *sql.DB) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the lock was not taken")
+	}
+	defer func() {
+		close(release)
+		require.NoError(t, <-holderDone)
+	}()
+
+	db := settingChangeScratchDatabase(t)
+	require.NoError(t, database.InitializeDatabase(db, nil))
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+
+	was := nameLockWait
+	nameLockWait = 500 * time.Millisecond
+	defer func() { nameLockWait = was }()
+
+	manager := NewManager(logger.NewLoggerWithLevel("error"))
+	started := time.Now()
+	migrate, err := manager.lookAgainUnderNameLock(context.Background(), cfg, tx, "wslocked")
+	assert.False(t, migrate)
+	require.ErrorIs(t, err, database.ErrWorkspaceNameLockBusy)
+	assert.Less(t, time.Since(started), 5*time.Second, "it fails at its timeout and does not wait for the holder")
+	assert.ErrorContains(t, err, "wslocked")
+	assert.ErrorContains(t, err, "tried again at the next start")
 }
