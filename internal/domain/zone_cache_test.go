@@ -36,7 +36,11 @@ func (z *zoneLines) put(level, msg string, fields map[string]interface{}) {
 	z.lines = append(z.lines, fmt.Sprintf("%s %v %s", level, fields["event"], fields["time_zone"]))
 }
 
+// all are the lines said so far, after the cache's own queue of lines has been written: the cache says its lines from a goroutine of its own.
 func (z *zoneLines) all() []string {
+	for i := 0; i < 400 && zoneQueued.Load() > 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	return append([]string(nil), z.lines...)
@@ -281,4 +285,227 @@ func TestLoadZone(t *testing.T) {
 		assert.False(t, held, "a rule with an unknown zone holds nothing, every time")
 		assert.False(t, kept("Nowhere/Atlantis"))
 	})
+}
+
+// A load of a zone of my own: every call answers a location that is a different pointer (time.FixedZone makes one each time), and says how many were asked,
+// so that a test can tell which load a caller was given.
+type zoneLoader struct {
+	calls atomic.Int64
+	// gate, when set, is waited on by the call with that number (from 1) before it answers; failCalls are the calls that fail.
+	mu        sync.Mutex
+	gates     map[int64]chan struct{}
+	failCalls map[int64]bool
+	started   chan int64
+}
+
+func newZoneLoader() *zoneLoader {
+	return &zoneLoader{gates: map[int64]chan struct{}{}, failCalls: map[int64]bool{}, started: make(chan int64, 64)}
+}
+
+func (l *zoneLoader) load(name string) (*time.Location, error) {
+	n := l.calls.Add(1)
+	l.started <- n
+	l.mu.Lock()
+	gate, fail := l.gates[n], l.failCalls[n]
+	l.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	if fail {
+		return nil, errors.New("the zone file cannot be read")
+	}
+	return time.FixedZone(fmt.Sprintf("%s#%d", name, n), int(n)*3600), nil
+}
+
+func (l *zoneLoader) gate(n int64) chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	g := make(chan struct{})
+	l.gates[n] = g
+	return g
+}
+
+func (l *zoneLoader) fail(n int64) { l.mu.Lock(); l.failCalls[n] = true; l.mu.Unlock() }
+
+func (l *zoneLoader) waitStarted(t *testing.T, n int64) {
+	t.Helper()
+	select {
+	case got := <-l.started:
+		require.Equal(t, n, got)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("load %d never started", n)
+	}
+}
+
+func TestLoadZone_OneReloadAtATimeAndNeverOlderOverNewer(t *testing.T) {
+	t.Run("a successful reload answers the NEW location, and then keeps it", func(t *testing.T) {
+		w := newZoneWorld(t)
+		loader := newZoneLoader()
+		zoneLoad = loader.load
+		first, err := loadZone("Mars/Olympus")
+		require.NoError(t, err)
+		<-loader.started
+		w.advance(11 * time.Minute)
+		second, err := loadZone("Mars/Olympus")
+		require.NoError(t, err)
+		<-loader.started
+		assert.NotSame(t, first, second, "the reload published the zone it just loaded")
+		assert.Equal(t, "Mars/Olympus#2", second.String())
+		third, err := loadZone("Mars/Olympus")
+		require.NoError(t, err)
+		assert.Same(t, second, third, "and the next question has it, with no load")
+		assert.Equal(t, int64(2), loader.calls.Load())
+	})
+
+	t.Run("only one reload of a name runs at a time: the others keep the entry while it does", func(t *testing.T) {
+		w := newZoneWorld(t)
+		loader := newZoneLoader()
+		zoneLoad = loader.load
+		first, err := loadZone("Mars/Olympus")
+		require.NoError(t, err)
+		<-loader.started
+		w.advance(11 * time.Minute)
+		release := loader.gate(2)
+		reloaded := make(chan *time.Location, 1)
+		go func() {
+			loc, _ := loadZone("Mars/Olympus")
+			reloaded <- loc
+		}()
+		loader.waitStarted(t, 2)
+		for i := 0; i < 20; i++ { // callers while it runs: all of them answer at once with the current entry, and none starts another load
+			loc, err := loadZone("Mars/Olympus")
+			require.NoError(t, err)
+			assert.Same(t, first, loc)
+		}
+		assert.Equal(t, int64(2), loader.calls.Load(), "one reload")
+		close(release)
+		assert.Equal(t, "Mars/Olympus#2", (<-reloaded).String())
+		current, _ := loadZone("Mars/Olympus")
+		assert.Equal(t, "Mars/Olympus#2", current.String())
+		assert.Equal(t, int64(2), loader.calls.Load())
+	})
+
+	t.Run("a load that started earlier and finishes late puts nothing over a newer one, and its failure moves no fresh entry into the backoff", func(t *testing.T) {
+		w := newZoneWorld(t)
+		loader := newZoneLoader()
+		zoneLoad = loader.load
+		// Two first loads of the same name at once: the first (call 1) is slow and fails, the second (call 2) is fast and publishes.
+		slow := loader.gate(1)
+		loader.fail(1)
+		late := make(chan error, 1)
+		go func() { _, err := loadZone("Mars/Olympus"); late <- err }()
+		loader.waitStarted(t, 1)
+		fast, err := loadZone("Mars/Olympus")
+		require.NoError(t, err)
+		<-loader.started
+		require.Equal(t, "Mars/Olympus#2", fast.String())
+		close(slow)
+		require.NoError(t, <-late, "the failure is of an older moment, and the zone that is published answers")
+		zoneMu.RLock()
+		entry := *zoneTable["Mars/Olympus"]
+		zoneMu.RUnlock()
+		assert.False(t, entry.failing, "no backoff for a fresh entry")
+		assert.Equal(t, "Mars/Olympus#2", entry.loc.String())
+		assert.Empty(t, w.log.all(), "and nothing is said")
+
+		// And the other way: the late one succeeds, and does not replace the newer zone.
+		w2 := newZoneWorld(t)
+		loader2 := newZoneLoader()
+		zoneLoad = loader2.load
+		slow2 := loader2.gate(1)
+		done := make(chan *time.Location, 1)
+		go func() { loc, _ := loadZone("Mars/Tharsis"); done <- loc }()
+		loader2.waitStarted(t, 1)
+		_, err = loadZone("Mars/Tharsis")
+		require.NoError(t, err)
+		<-loader2.started
+		close(slow2)
+		<-done
+		zoneMu.RLock()
+		kept := zoneTable["Mars/Tharsis"].loc
+		zoneMu.RUnlock()
+		assert.Equal(t, "Mars/Tharsis#2", kept.String(), "the older load did not replace the newer")
+		_ = w2
+	})
+}
+
+// The lines are not written on the caller's path: a logger that blocks costs the callers nothing, the lines that do not fit in the queue are dropped, and the
+// number dropped goes into the next line.
+func TestLoadZone_ALoggerThatBlocksCostsTheCallerNothing(t *testing.T) {
+	w := newZoneWorld(t)
+	loader := newZoneLoader()
+	zoneLoad = loader.load
+	names := make([]string, 0, 40)
+	for i := 0; i < 40; i++ {
+		names = append(names, fmt.Sprintf("Mars/Crater%02d", i))
+	}
+	for _, name := range names {
+		_, err := loadZone(name)
+		require.NoError(t, err)
+	}
+	for len(loader.started) > 0 {
+		<-loader.started
+	}
+	release := make(chan struct{})
+	blocked := &blockingZoneLogger{zoneLogger: zoneLogger{lines: w.log}, release: release, entered: make(chan struct{}, 64)}
+	SetZoneLogger(blocked)
+	// Every one of them fails to reload: forty first failures, forty lines for a logger that is stuck on the first.
+	for i := int64(1); i <= 40; i++ {
+		loader.fail(40 + i)
+	}
+	w.advance(11 * time.Minute)
+	began := time.Now()
+	for _, name := range names {
+		loc, err := loadZone(name)
+		require.NoError(t, err)
+		assert.NotNil(t, loc)
+	}
+	assert.Less(t, time.Since(began), time.Second, "every caller returned at once, though the logger is blocked")
+	<-blocked.entered // the drain is inside the logger, stuck
+	close(release)
+	for i := 0; i < 400 && zoneQueued.Load() > 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	lines := w.log.all()
+	require.NotEmpty(t, lines)
+	assert.Less(t, len(lines), 40, "the lines that did not fit were dropped")
+	assert.Positive(t, blocked.dropped.Load(), "and the next line says how many")
+}
+
+type blockingZoneLogger struct {
+	zoneLogger
+	release chan struct{}
+	entered chan struct{}
+	dropped atomic.Int64
+}
+
+func (b *blockingZoneLogger) WithFields(f map[string]interface{}) logger.Logger {
+	if n, ok := f["dropped_lines"].(int64); ok {
+		b.dropped.Add(n)
+	}
+	return &blockingLine{b: b, inner: b.zoneLogger.WithFields(f)}
+}
+
+type blockingLine struct {
+	b     *blockingZoneLogger
+	inner logger.Logger
+}
+
+func (l *blockingLine) wait() {
+	select {
+	case l.b.entered <- struct{}{}:
+	default:
+	}
+	<-l.b.release
+}
+func (l *blockingLine) Debug(string)    {}
+func (l *blockingLine) Fatal(string)    {}
+func (l *blockingLine) Error(string)    {}
+func (l *blockingLine) Info(msg string) { l.wait(); l.inner.Info(msg) }
+func (l *blockingLine) Warn(msg string) { l.wait(); l.inner.Warn(msg) }
+func (l *blockingLine) WithField(k string, v interface{}) logger.Logger {
+	return &blockingLine{b: l.b, inner: l.inner.WithField(k, v)}
+}
+func (l *blockingLine) WithFields(f map[string]interface{}) logger.Logger {
+	return &blockingLine{b: l.b, inner: l.inner.WithFields(f)}
 }
