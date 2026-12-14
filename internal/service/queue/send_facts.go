@@ -277,26 +277,22 @@ type factsBuilder struct {
 	seeded       map[string]bool
 	lanes        map[domain.LaneKey]domain.LaneFacts
 	capsAnswered bool
-	// edges are the two ends of each capped sender domain's day bucket at the moment of the copy (dayEdgesOf), which the facts' own reads
-	// of the bucket trim away.
+	// edges are the sends that left each capped sender domain's day just before the copy (dayEdgesOf), which the facts' own reads of the
+	// bucket trim away.
 	edges map[string]dayEdge
 }
 
-// dayEdge is what the two ends of a capped sender domain's day bucket hold at the moment of the copy, counted over the half minute the
-// flow's pool keeps its own count of the day for (domain.SenderPoolCountsTTL): booked are the places taken since then (also the ones planned
-// ahead), left the sends that left the 24 hours in the half minute before. The pool's count and the limit's can differ by these and by no
-// more: the pool's count, read up to that long before it answers, lacks what was booked since, and still holds what has left since.
-//
-// The copy is made before the facts read its buckets, and a read of a bucket drops the sends that are older than the retention
-// (retentionOf: 24 hours for a sender domain's day), so the sends that left are counted here, at the moment of the copy, or never. The
-// live bucket itself is trimmed at every round (BlockedDomains reads it), so the ones that left only since its last read are what is
-// there to count.
+// dayEdge is what the facts' own reads of a capped sender domain's day bucket would trim away from the copy, kept: the moments of the sends that left the
+// 24 hours in the half minute before the copy (domain.SenderPoolCountsTTL), which the flow's pool, that counted the day up to that long before its
+// question, can still hold and the copy no longer does. A read of a bucket drops the sends that are older than the retention (retentionOf: 24 hours for
+// a sender domain's day), and the copy is read as soon as it is made, so they are taken at the moment of the copy, or never. The live bucket itself
+// is trimmed at every round (BlockedDomains reads it), so the ones that left only since its last read are what is there to take.
 type dayEdge struct {
-	booked, left int
+	left []time.Time
 }
 
-// dayEdgesOf counts the ends of the day buckets of the capped sender domains in a copy. The slots of a bucket are in time order, so each
-// end is found by a search and no bucket is walked.
+// dayEdgesOf takes, for each capped sender domain of the copy, the sends that left the 24 hours in the half minute before the copy. The slots of a bucket
+// are in time order, so the two ends of what is taken are found by a search.
 func dayEdgesOf(view *DestinationThrottle, workspaceID string, caps map[string]int, now time.Time) map[string]dayEdge {
 	edges := make(map[string]dayEdge, len(caps))
 	view.mu.Lock()
@@ -310,12 +306,34 @@ func dayEdgesOf(view *DestinationThrottle, workspaceID string, caps map[string]i
 			return sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(at) })
 		}
 		dayStart := now.Add(-domain.SenderDomainCapWindow)
-		edges[name] = dayEdge{
-			booked: len(bucket.slots) - after(now.Add(-domain.SenderPoolCountsTTL)),
-			left:   after(dayStart) - after(dayStart.Add(-domain.SenderPoolCountsTTL)),
+		from, to := after(dayStart.Add(-domain.SenderPoolCountsTTL)), after(dayStart)
+		if to > from {
+			edge := dayEdge{left: make([]time.Time, 0, to-from)}
+			for _, slot := range bucket.slots[from:to] {
+				edge.left = append(edge.left, slot.at)
+			}
+			edges[name] = edge
 		}
 	}
 	return edges
+}
+
+// edgesAt says how far the flow's pool can be behind the limit's own count of the sender domain's day, at the moment of its question: the pool read
+// its count at most half a minute before it. booked are the places of the copy dated after (question - 30 s), which a count read at the oldest
+// moment lacks; left are the sends whose 24 hours ended between (question - 30 s) and the moment of the copy, which the same count still holds.
+func (b *factsBuilder) edgesAt(name string, question time.Time) (booked, left int) {
+	b.view.mu.Lock()
+	defer b.view.mu.Unlock()
+	readAt := question.Add(-domain.SenderPoolCountsTTL)
+	if bucket, ok := b.view.buckets[destBucketID{b.workspace.ID, senderDomainBucketPrefix + name}]; ok {
+		booked = len(bucket.slots) - sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(readAt) })
+	}
+	for _, at := range b.edges[name].left {
+		if at.After(readAt.Add(-domain.SenderDomainCapWindow)) {
+			left++
+		}
+	}
+	return booked, left
 }
 
 // copyScope says what a copy of the buckets is made for. The zero value is the whole workspace: every integration, every sender domain.

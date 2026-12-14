@@ -149,10 +149,33 @@ func TestEmailNodeExecutor_TellsTheComparisonWhatThePoolFound(t *testing.T) {
 		executor.SetSenderDomainRepo(repo)
 		executor.SetSendDecisionShadow(shadow)
 		h.executeMany(executor, "email_node1", config(), "contact", 0, 3)
-		for _, ask := range shadow.byDomain() {
-			assert.True(t, ask.RecordsRead)
-			assert.False(t, ask.CountsRead)
-		}
+		asks := shadow.byDomain()
+		require.Contains(t, asks, "live.example")
+		require.Contains(t, asks, "bird.example")
+		// The count failed for the pool, and is told of the sender whose day it asked (a capped domain); a sender whose domain has no record was never
+		// asked its day, and nothing was lost of it.
+		assert.True(t, asks["live.example"].RecordsRead)
+		assert.False(t, asks["live.example"].CountsRead)
+		assert.False(t, asks["live.example"].CountKnown)
+		assert.True(t, asks["bird.example"].RecordsRead)
+		assert.True(t, asks["bird.example"].CountsRead, "its day was never asked")
+		assert.False(t, asks["bird.example"].LimitKnown)
+	})
+
+	t.Run("the limit the pool judged the day against is told, with the count", func(t *testing.T) {
+		shadow := &recordingPoolShadow{on: true}
+		run(t, shadow, []domain.SenderDomain{
+			{Domain: "live.example", DailyCap: 10, State: domain.SenderDomainStateActive},
+			{Domain: "bird.example", DailyCap: 25, State: domain.SenderDomainStateActive},
+		}, map[string]int{"live.example": 4, "bird.example": 7})
+		asks := shadow.byDomain()
+		require.Contains(t, asks, "live.example")
+		require.Contains(t, asks, "bird.example")
+		assert.Equal(t, 10, asks["live.example"].Limit)
+		assert.True(t, asks["live.example"].LimitKnown)
+		assert.Equal(t, 4, asks["live.example"].Counted)
+		assert.Equal(t, 25, asks["bird.example"].Limit)
+		assert.Equal(t, 7, asks["bird.example"].Counted)
 	})
 }
 

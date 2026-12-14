@@ -283,7 +283,8 @@ func TestShadowClassify_Pool(t *testing.T) {
 		world.workspace.Settings.SendingRules.DecisionShadow = domain.DecisionShadowOn
 		require.NotNil(t, worker.shadowBeginRound(world.workspace, reads))
 		require.True(t, worker.shadow.Enabled(tableWorkspace))
-		a := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true, Checked: flow, RecordsRead: true, CountsRead: true}
+		a := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true, Checked: flow, RecordsRead: true, CountsRead: true,
+			Limit: world.limitOf("plain.example.com"), LimitKnown: true}
 		mutate(&a)
 		worker.shadow.PoolSenderAsked(tableWorkspace, a)
 		worker.ShadowFlushNow(tableWorkspace)

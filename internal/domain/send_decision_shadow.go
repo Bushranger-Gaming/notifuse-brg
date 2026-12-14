@@ -38,6 +38,9 @@ const (
 	SendDiffTwoSeconds = "two_seconds"
 	// SendDiffPoolReadFailed is the pool going on when its own read failed, where the function says it cannot know.
 	SendDiffPoolReadFailed = "pool_read_failed"
+	// SendDiffRoundReadFailed is the pool's question answered `unknown` only, because reads of the worker's own round failed (its records, its daily limits)
+	// and the pool, which reads for itself, went on: every reason in the answer is such a read, and the round's own facts show each of them failed.
+	SendDiffRoundReadFailed = "round_read_failed"
 	// SendDiffPoolCountOlder is the flow's pool answering from its own count of the day, which it keeps for half a minute: near the
 	// limit it is a few emails behind the limit's own.
 	SendDiffPoolCountOlder = "pool_count_older"
@@ -151,13 +154,18 @@ type PoolSenderAsk struct {
 	OldCode SendCode
 	// Checked are the checks of the pool, as codes of the function.
 	Checked []SendCode
-	// RecordsRead and CountsRead say the pool's own reads worked: with one that failed the pool goes on, and a
-	// difference with the function's answer is counted as pool_read_failed.
+	// RecordsRead and CountsRead say the pool's own reads worked for this sender: with one that failed the pool goes on, and a
+	// difference with the function's answer is counted as pool_read_failed. CountsRead is of the sender's own day: a sender whose day
+	// the pool never asked (its domain has no record) has it true whatever happened to the others'.
 	RecordsRead bool
 	CountsRead  bool
 	// Counted is how many emails of the sender domain's day the pool counted, when it asked that (CountKnown).
 	Counted    int
 	CountKnown bool
+	// Limit is the daily limit the pool judged the count against (the effective daily cap of the sender domain's record), when it has one (LimitKnown).
+	// The comparison names a difference of the day after the pool's own count or the two seconds only when the function judges against the same limit.
+	Limit      int
+	LimitKnown bool
 }
 
 // SendDecisionHour is one hour of the route's answer.

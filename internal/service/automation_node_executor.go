@@ -1050,6 +1050,10 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 		}).Warn("Failed to read the day's sends of the pool's domains; this pick holds no capped sender back")
 		sends = nil
 		reads.counts = false
+		reads.uncounted = make(map[string]struct{}, len(capped))
+		for _, name := range capped {
+			reads.uncounted[name] = struct{}{}
+		}
 	}
 
 	// The send's context, which today says only which campaign asked. The planned scope

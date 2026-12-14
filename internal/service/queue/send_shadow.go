@@ -46,7 +46,9 @@ type shadowHooks struct {
 	drop          domain.SendCode
 	panicInDecide bool
 	// add is a reason the function invents: one that is too strict.
-	add           domain.SendCode
+	add domain.SendCode
+	// addOnce is a reason the function invents for the next question a pool asks, and for no other.
+	addOnce       *atomic.Pointer[domain.SendCode]
 	askAfterPlace bool
 	// loseHandles makes the lanes forget their emails: a comparison that has silently stopped.
 	loseHandles bool
@@ -125,7 +127,7 @@ type sendShadow struct {
 	// when each workspace's was started last.
 	keeps  sync.WaitGroup
 	keptAt map[string]time.Time
-	hooks atomic.Pointer[shadowHooks]
+	hooks  atomic.Pointer[shadowHooks]
 }
 
 func newSendShadow(w *EmailQueueWorker) *sendShadow {
@@ -255,6 +257,11 @@ func (s *sendShadow) decide(facts domain.SendFacts, q domain.SendQuestion) []dom
 	waits := domain.DecideSend(facts, q)
 	if hooks != nil && hooks.add != "" {
 		waits = append(waits[:len(waits):len(waits)], domain.Wait{Code: hooks.add})
+	}
+	if hooks != nil && hooks.addOnce != nil && q.Scope == domain.ScopeSender {
+		if code := hooks.addOnce.Swap(nil); code != nil {
+			waits = append(waits[:len(waits):len(waits)], domain.Wait{Code: *code})
+		}
 	}
 	if hooks != nil && hooks.drop != "" {
 		kept := waits[:0:0]

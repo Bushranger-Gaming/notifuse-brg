@@ -25,6 +25,12 @@ func (w *tableWorld) sentAt(name string, at ...time.Time) {
 	w.sends[name] = sends
 }
 
+// limitOf is the daily limit of the sender domain's record, which the flow's pool judges the day against.
+func (w *tableWorld) limitOf(name string) int {
+	record := w.records[name]
+	return record.EffectiveDailyCap()
+}
+
 // dayOf makes the day of the sender domain 480, with n sends in it from the hours before, and the sends given at the moments given.
 func dayOf(t *testing.T, older int, at ...time.Time) *tableWorld {
 	t.Helper()
@@ -114,13 +120,33 @@ func TestShadowClassify_Pool_CountOlderHasADirectionAndABound(t *testing.T) {
 		assert.Empty(t, name, "both below the limit: the answers agree")
 	})
 
-	// The copy the pool's question reads was made twenty seconds before the question. Two places were booked 25 seconds before the copy: inside the half
-	// minute of the pool's count and the age of the copy together, counted back from the question, and not inside the half minute alone.
-	t.Run("the age of the copy is added to the half minute", func(t *testing.T) {
-		name, _ := poolAskedLater(t, dayOf(t, limit-2, recent(25, 26)...), 20*time.Second, free(478))
-		assert.Equal(t, domain.SendDiffPoolCountOlder, name)
+	// The pool read its count at most half a minute before its question, and the question came twenty seconds after the copy was made: the places that
+	// the pool's count can lack are the ones dated after (question - 30 s), whatever the copy's age.
+	t.Run("the half minute is counted back from the question, not from the copy", func(t *testing.T) {
+		name, _ := poolAskedLater(t, dayOf(t, limit-2, recent(5, 6)...), 20*time.Second, free(478))
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name, "booked 25 seconds before the question")
+		name, _ = poolAskedLater(t, dayOf(t, limit-2, recent(25, 26)...), 20*time.Second, free(478))
+		assert.Equal(t, domain.SendDiffUnexplained, name, "booked 45 seconds before the question: the pool had read them")
 		name, _ = poolAskedLater(t, dayOf(t, limit-2, recent(45, 46)...), 20*time.Second, free(478))
-		assert.Equal(t, domain.SendDiffUnexplained, name, "booked longer ago than the half minute and the copy's age")
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+		name, _ = poolAskedLater(t, dayOf(t, limit-2, gone(5, 6)...), 20*time.Second, spent(limit))
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name, "sends whose 24 hours ended between (question - 30 s) and the copy")
+		name, _ = poolAskedLater(t, dayOf(t, limit-2, gone(20, 21)...), 20*time.Second, spent(limit))
+		assert.Equal(t, domain.SendDiffUnexplained, name, "ended before (question - 30 s): the pool's count had dropped them")
+	})
+
+	// The name needs the same limit on both sides: the pool's count of one limit says nothing of the function's count of another.
+	t.Run("the same count, the same gap, another limit: unexplained", func(t *testing.T) {
+		name, _ := poolAsked(t, dayOf(t, limit-2, recent(5, 20)...), func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown, a.Limit = 478, true, limit+1 })
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+		name, _ = poolAsked(t, dayOf(t, limit-2, recent(5, 20)...), func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown, a.LimitKnown = 478, true, false })
+		assert.Equal(t, domain.SendDiffUnexplained, name, "a pool that did not say its limit")
+		name, _ = poolAsked(t, dayOf(t, limit-2, gone(10, 20)...), func(a *domain.PoolSenderAsk) {
+			a.Free, a.OldCode, a.Counted, a.CountKnown, a.Limit = false, domain.SendCodeDomainDaySpent, limit, true, limit-1
+		})
+		assert.Equal(t, domain.SendDiffUnexplained, name, "the other direction")
+		name, _ = poolAsked(t, dayOf(t, limit-2, recent(5, 20)...), free(478))
+		assert.Equal(t, domain.SendDiffPoolCountOlder, name, "the same limit on both sides")
 	})
 }
 
@@ -136,7 +162,8 @@ func poolAskedLater(t *testing.T, world *tableWorld, wait time.Duration, mutate 
 	round.startFacts()
 	world.now = world.now.Add(wait)
 	a := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true,
-		Checked: []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}, RecordsRead: true, CountsRead: true}
+		Checked: []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}, RecordsRead: true, CountsRead: true,
+		Limit: world.limitOf("plain.example.com"), LimitKnown: true}
 	mutate(&a)
 	worker.shadow.PoolSenderAsked(tableWorkspace, a)
 	worker.ShadowFlushNow(tableWorkspace)
@@ -251,15 +278,70 @@ func TestShadowClassify_Pool_ReadFailedExplainsOnlyItsOwnRead(t *testing.T) {
 		assert.Equal(t, domain.SendDiffUnexplained, name, "the second unknown comes from the round's own read")
 		assert.Equal(t, "flow:free -> unknown", words)
 	})
-	t.Run("the counts not read, and the daily limits not read either", func(t *testing.T) {
+	t.Run("the counts not read, and the daily limits not read either: the round's own read failed, which is its name", func(t *testing.T) {
 		world := newTableWorld(t)
 		world.failCaps = true
 		name, _ := poolAsked(t, world, func(a *domain.PoolSenderAsk) { a.CountsRead = false })
-		assert.Equal(t, domain.SendDiffUnexplained, name)
+		assert.Equal(t, domain.SendDiffRoundReadFailed, name)
 	})
 	t.Run("the counts not read and nothing else", func(t *testing.T) {
 		name, _ := poolAsked(t, newTableWorld(t), func(a *domain.PoolSenderAsk) { a.CountsRead = false })
 		assert.Equal(t, domain.SendDiffPoolReadFailed, name)
+	})
+}
+
+// The pool read for itself and went on while the worker's own round could not read what it reads: the function can only say `unknown`. That is
+// round_read_failed, and only when every reason in the answer is such an `unknown` that names a read the round's own facts show as failed.
+func TestShadowClassify_Pool_RoundReadFailedIsNarrow(t *testing.T) {
+	roundCannotRead := func(world *tableWorld) *tableWorld {
+		world.failRecords, world.failCaps = true, true
+		return world
+	}
+	t.Run("the round could not read the records and the daily limits, and the pool went on", func(t *testing.T) {
+		name, words := poolAsked(t, roundCannotRead(newTableWorld(t)), func(a *domain.PoolSenderAsk) { a.RecordsRead = false })
+		assert.Equal(t, domain.SendDiffRoundReadFailed, name)
+		assert.Equal(t, "flow:free -> unknown", words)
+	})
+	t.Run("the pool's own read failed and nothing else: pool_read_failed is tried first", func(t *testing.T) {
+		name, _ := poolAsked(t, newTableWorld(t), func(a *domain.PoolSenderAsk) { a.RecordsRead = false })
+		assert.Equal(t, domain.SendDiffPoolReadFailed, name)
+	})
+	t.Run("a pool that held the sender, and a round that could not read", func(t *testing.T) {
+		name, _ := poolAsked(t, roundCannotRead(newTableWorld(t)), func(a *domain.PoolSenderAsk) { a.Free, a.OldCode = false, domain.SendCodeDomainHeld })
+		assert.Equal(t, domain.SendDiffRoundReadFailed, name)
+	})
+	t.Run("the pool failed a read the round made: the round's own facts do not show it failed", func(t *testing.T) {
+		world := newTableWorld(t)
+		world.failCaps = true // the round could not read the limits; the records it read, and the pool's failed
+		name, _ := poolAsked(t, world, func(a *domain.PoolSenderAsk) { a.RecordsRead = false })
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+	})
+	t.Run("a real difference beside the unknowns is still unexplained", func(t *testing.T) {
+		world := roundCannotRead(newTableWorld(t))
+		off := false
+		world.integration.Enabled = &off
+		name, words := poolAsked(t, world, func(a *domain.PoolSenderAsk) { a.RecordsRead = false })
+		assert.Equal(t, domain.SendDiffUnexplained, name)
+		assert.Contains(t, words, "integration_off")
+	})
+	t.Run("the same, put in by the hook for the one question", func(t *testing.T) {
+		world := roundCannotRead(newTableWorld(t))
+		worker, reads := world.reads()
+		store := newMemoryStore()
+		worker.SetSendDecisionStore(store)
+		world.workspace.Settings.SendingRules.DecisionShadow = domain.DecisionShadowOn
+		require.NotNil(t, worker.shadowBeginRound(world.workspace, reads))
+		ask := func() {
+			worker.shadow.PoolSenderAsked(tableWorkspace, domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com",
+				Free: true, Checked: []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}, RecordsRead: false, CountsRead: true})
+		}
+		ask()
+		worker.SetShadowAddOnce(domain.SendCodeDomainHeld)
+		ask()
+		ask()
+		worker.ShadowFlushNow(tableWorkspace)
+		assert.Equal(t, []string{"4 flow:free -> unknown+domain_held x1"}, store.named(domain.SendDiffUnexplained)[0:1])
+		assert.Equal(t, []string{"4 flow:free -> unknown x2"}, store.named(domain.SendDiffRoundReadFailed))
 	})
 }
 

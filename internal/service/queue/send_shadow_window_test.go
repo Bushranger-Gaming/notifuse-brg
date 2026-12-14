@@ -209,7 +209,8 @@ func poolAsked(t *testing.T, world *tableWorld, mutate func(a *domain.PoolSender
 	require.NotNil(t, worker.shadowBeginRound(world.workspace, reads))
 	require.True(t, worker.shadow.Enabled(tableWorkspace))
 	checks := []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}
-	a := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true, Checked: checks, RecordsRead: true, CountsRead: true}
+	a := domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true, Checked: checks, RecordsRead: true, CountsRead: true,
+		Limit: world.limitOf("plain.example.com"), LimitKnown: true}
 	mutate(&a)
 	worker.shadow.PoolSenderAsked(tableWorkspace, a)
 	worker.ShadowFlushNow(tableWorkspace)

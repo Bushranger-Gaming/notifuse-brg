@@ -21,6 +21,16 @@ func (w *EmailQueueWorker) SetShadowDrop(code domain.SendCode) {
 	w.shadow.hooks.Store(hooks)
 }
 
+// SetShadowAddOnce makes the comparison's function invent a reason for the next question a pool asks of it, and no other: one real difference.
+func (w *EmailQueueWorker) SetShadowAddOnce(code domain.SendCode) {
+	hooks := w.shadowHooksCopy()
+	if hooks.addOnce == nil {
+		hooks.addOnce = &atomic.Pointer[domain.SendCode]{}
+		w.shadow.hooks.Store(hooks)
+	}
+	hooks.addOnce.Store(&code)
+}
+
 // SetShadowPanic makes the comparison's function panic whenever it is asked.
 func (w *EmailQueueWorker) SetShadowPanic(on bool) {
 	hooks := w.shadowHooksCopy()

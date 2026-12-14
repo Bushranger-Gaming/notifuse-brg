@@ -46,7 +46,8 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	// The sender's own checks read the domain's buckets and nothing of a lane: only a domain the facts do not know yet is added.
 	poolFacts := round.forPool()
 	poolFacts.ask([]askedLane{{integrationID: ask.IntegrationID, senderDomain: ask.SenderDomain}})
-	facts := poolFacts.get()
+	roundFacts := poolFacts.get()
+	facts := roundFacts
 	// What the pool could not read is a fact the function does not have either: it is asked as the pool was, without it.
 	if !ask.RecordsRead {
 		facts.Records = domain.Read[domain.SenderRecordsFacts]{}
@@ -69,12 +70,19 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	if !ask.Free {
 		oldWord = string(ask.OldCode)
 	}
-	day, counted := poolFacts.oneClockOf(domain.NormalizeSenderDomain(ask.SenderDomain))
-	name, differs := classifyPool(ask, facts, q, waits, counted && poolCountOlder(ask, day))
+	shown := poolShown{facts: facts, round: roundFacts}
+	name := domain.NormalizeSenderDomain(ask.SenderDomain)
+	if day, counted := poolFacts.oneClockOf(name); counted {
+		// The pool and the function judge the day against one limit, or the name that blames the clock or the count's age is not theirs to give.
+		shown.sameLimit = ask.LimitKnown && ask.Limit == day.limit
+		booked, left := poolFacts.poolEdges(name, now)
+		shown.older = shown.sameLimit && poolCountOlder(ask, day, booked, left)
+	}
+	kind, differs := classifyPool(ask, shown, q, waits)
 	if !differs {
 		return
 	}
-	space.record(hour, domain.SendMomentPool, ask.Pool+":"+oldWord, newCodeOf(waits), name, "",
+	space.record(hour, domain.SendMomentPool, ask.Pool+":"+oldWord, newCodeOf(waits), kind, "",
 		factsJSON(facts, q, waits, map[string]interface{}{"pool": ask.Pool, "pool_free": ask.Free, "pool_read_records": ask.RecordsRead, "pool_read_counts": ask.CountsRead}), now)
 }
 
@@ -98,19 +106,17 @@ func poolChecked(waits []domain.Wait, checked []domain.SendCode) []domain.Wait {
 
 // poolCountOlder says the pool's count of the sender domain's day, which it keeps for half a minute, can be why its answer and the
 // limit's differ: the two counts stand on two sides of the limit, and they are no further apart than what half a minute brings, in the
-// direction they are. A pool count that is LOWER lacks at most the places booked in the last half minute; one that is HIGHER still holds
-// at most the sends that have left the 24 hours in the last half minute (dayEdge). The pool's count is up to half a minute older than
-// its answer, and the copy the limit is counted from as old as it is when the question comes: back from the question that is the half
-// minute and the age of the copy, which is half a minute back from the moment of the copy, where the edges were counted (dayEdgesOf).
-// A difference outside its bound is something else, and stays unexplained.
-func poolCountOlder(ask domain.PoolSenderAsk, day oneClockCount) bool {
+// direction they are. The pool read its count at most half a minute before its question: a count that is LOWER lacks at most the places of the
+// copy dated after (question - 30 s) (booked), and one that is HIGHER still holds at most the sends whose 24 hours ended between (question - 30 s)
+// and the moment of the copy (left); edgesAt counts both. A difference outside its bound is something else, and stays unexplained.
+func poolCountOlder(ask domain.PoolSenderAsk, day oneClockCount, booked, left int) bool {
 	if !ask.CountKnown || (day.in24h >= day.limit) == (ask.Counted >= day.limit) {
 		return false
 	}
 	if ask.Counted < day.in24h {
-		return day.in24h-ask.Counted <= day.booked
+		return day.in24h-ask.Counted <= booked
 	}
-	return ask.Counted-day.in24h <= day.left
+	return ask.Counted-day.in24h <= left
 }
 
 // poolReadFailed says the pool's own failed read is the whole of why the function says the sender waits: a failed read explains only what that
@@ -133,9 +139,19 @@ func poolReadFailed(ask domain.PoolSenderAsk, waits []domain.Wait) bool {
 	return onlyCodes(waits, codes...) && unreadWithin(waits, unread...)
 }
 
-// classifyPool says whether the pool's answer and the function's differ, and under which name. otherCount says the pool's
-// count of the day is older than the limit's own by no more than half a minute brings (poolCountOlder).
-func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.SendQuestion, waits []domain.Wait, otherCount bool) (string, bool) {
+// poolShown is what the pool's answer is judged against: the facts the function was asked with (without what the pool could not read), the round's
+// own facts (what the worker's round read), and whether the pool and the function judged the day against one limit and the pool's older count
+// can be why they differ (poolCountOlder, which holds only with one limit).
+type poolShown struct {
+	facts, round domain.SendFacts
+	sameLimit    bool
+	older        bool
+}
+
+// classifyPool says whether the pool's answer and the function's differ, and under which name. pool_read_failed is tried first, narrow as it is,
+// then round_read_failed; two_seconds and pool_count_older need the same limit on both sides.
+func classifyPool(ask domain.PoolSenderAsk, shown poolShown, q domain.SendQuestion, waits []domain.Wait) (string, bool) {
+	facts := shown.facts
 	switch {
 	case ask.Free && len(waits) == 0:
 		return "", false
@@ -144,17 +160,60 @@ func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.Sen
 	case ask.Free && poolReadFailed(ask, waits):
 		// The pool went on when its read failed; the function says the sender waits.
 		return domain.SendDiffPoolReadFailed, true
+	case roundReadFailed(waits, shown.round, q):
+		// The round's own reads failed (the records, the daily limits), the pool read for itself and went on, and the function can only say it cannot know.
+		return domain.SendDiffRoundReadFailed, true
 	case !ask.Free && ask.OldCode == domain.SendCodeDomainDaySpent:
 		// The pool's count and the throttle's place two seconds apart.
-		if known, ok := facts.Domains.Value[q.SenderDomain]; facts.Domains.OK && ok && len(waits) == 0 && known.Day.OK && known.Day.Value.FreeInWindow {
+		if known, ok := facts.Domains.Value[q.SenderDomain]; shown.sameLimit && facts.Domains.OK && ok && len(waits) == 0 && known.Day.OK && known.Day.Value.FreeInWindow {
 			return domain.SendDiffTwoSeconds, true
 		}
 		// Not free by its own count, and nothing else against it: only an older count explains that.
-		if otherCount && len(waits) == 0 {
+		if shown.older && len(waits) == 0 {
 			return domain.SendDiffPoolCountOlder, true
 		}
-	case ask.Free && otherCount && onlyCode(waits, domain.SendCodeDomainDaySpent):
+	case ask.Free && shown.older && onlyCode(waits, domain.SendCodeDomainDaySpent):
 		return domain.SendDiffPoolCountOlder, true
 	}
 	return domain.SendDiffUnexplained, true
+}
+
+// roundReadFailed says every reason in the answer is `unknown`, and that each read the `unknown` names is one the round's own facts show as failed.
+// An answer with any other reason in it, or an `unknown` of a read that did not fail in the round, is not this.
+func roundReadFailed(waits []domain.Wait, round domain.SendFacts, q domain.SendQuestion) bool {
+	if !onlyCodes(waits, domain.SendCodeUnknown) {
+		return false
+	}
+	unread := domain.UnreadOf(waits)
+	for _, name := range unread {
+		if !failedInRound(name, round, q) {
+			return false
+		}
+	}
+	return len(unread) > 0
+}
+
+// failedInRound says whether the round's facts show the read of that name as failed, for the question's sender.
+func failedInRound(name string, round domain.SendFacts, q domain.SendQuestion) bool {
+	var known domain.DomainFacts
+	var found bool
+	if round.Domains.OK {
+		known, found = round.Domains.Value[q.SenderDomain]
+	}
+	switch name {
+	case domain.UnreadRecords:
+		return !round.Records.OK
+	case domain.UnreadDomainLimits:
+		return !round.Domains.OK
+	case domain.UnreadDay:
+		return found && !known.Day.OK
+	case domain.UnreadQuarterHour:
+		return found && !known.Window.OK
+	case domain.UnreadNightPause:
+		return !round.Night.OK
+	case domain.UnreadIntegration:
+		_, held := round.Integrations[q.Integration]
+		return !held
+	}
+	return false
 }
