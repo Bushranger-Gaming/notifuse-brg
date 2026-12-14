@@ -170,6 +170,11 @@ func (w *EmailValidationWorker) mailHousekeeping(ctx context.Context, workspaceI
 			found, err := w.repo.ProcessNextProbe(ctx, workspaceID, w.now(), step.lane, nil, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 				d, err := step.decide(row)
 				undecided = d.State == ""
+				if !undecided {
+					// G7: the row is this server's own (only its own rows are claimed here), and the decision says so: a final "no" is counted in this server's
+					// day (noes, with the provider), as one decided by a check of the server is. It is no answer of a check, so no answer is counted.
+					d.Server = w.serverID()
+				}
 				return d, err
 			})
 			if err != nil {
