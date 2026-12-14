@@ -85,8 +85,8 @@ func TestEmailNodeExecutor_IntegrationOffInThePoolPick(t *testing.T) {
 	t.Run("a held-out step held again by the switch: the re-check is not re-logged", func(t *testing.T) {
 		// The previous pass said integration_off; the journey's own context carries it, so
 		// the next pass that finds the same thing writes no second history row.
-		assert.True(t, emailStepAlreadyHeldForNoSender(map[string]interface{}{
+		assert.True(t, emailStepAlreadyHeldFor(map[string]interface{}{
 			"email_node1": map[string]interface{}{"skip_reason": "integration_off"},
-		}, "email_node1"))
+		}, "email_node1", "integration_off"))
 	})
 }

@@ -12385,6 +12385,18 @@
                 }
               }
             }
+          },
+          "when_full": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "move",
+              "wait",
+              null
+            ],
+            "default": "move",
+            "description": "Valid on `sticky` pools only: with any other mode, `move` and `wait` are refused with a 400. Leave it out, or send `null` (or an empty string, which is read the same), for `move`. It says what happens to a recipient whose own sender cannot send now because its domain is held or its day cap is spent. `wait` takes effect on a flow's email step; a broadcast variation carrying `wait` is refused with a 400, while `move` is accepted there and does what a broadcast always did.\n- `move` (the default, and what an absent field means): the recipient is placed among the other senders for this send, so a sticky recipient changes sender exactly on the busy days.\n- `wait`: the recipient stays with their own sender. The step holds the journey and looks again every hour (`skip_reason` `sticky_sender_full` or `sticky_sender_held` in the step's output, so the held journeys can be counted), and sends through their own sender when it can. A sender that is out for any other reason (removed, switched off, not able to send marketing email) still places the recipient among the others, and so does the retry after a sender-side rejection.\n\nWhat it costs: people on a full sender slip to the next free hour or day, so if the weights do not match the senders' day limits, one sender starves while another queues. Weights in proportion to the limits keep the throughput the same.\n",
+            "example": "wait"
           }
         }
       },

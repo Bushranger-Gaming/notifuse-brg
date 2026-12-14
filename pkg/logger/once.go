@@ -29,3 +29,17 @@ func (o *Once) First(key string) bool {
 	o.seen[key] = struct{}{}
 	return true
 }
+
+// Forget reports whether key was seen, and forgets it, so the next First of the key is true again.
+// A message that has an end as well as a start (a wait that began, and a wait that is over) says the
+// end on the Forget that returns true, and says the start again when it comes back.
+func (o *Once) Forget(key string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	if _, ok := o.seen[key]; !ok {
+		return false
+	}
+	delete(o.seen, key)
+	return true
+}

@@ -20,6 +20,16 @@ type poolReads struct {
 	countReadAt map[string]time.Time
 }
 
+// answered says whether the pick could read what it needs to call a sender domain free: it asked the repository, read the
+// domain records, and read the day's sends of that domain. A pick that could not has not seen the domain recover.
+func (r poolReads) answered(senderDomain string) bool {
+	if !r.asked || !r.records {
+		return false
+	}
+	_, uncounted := r.uncounted[senderDomain]
+	return !uncounted
+}
+
 // flowPoolChecks are the checks of a sender the flow's pool makes: its integration switched off, its domain held, its day spent.
 var flowPoolChecks = []domain.SendCode{domain.SendCodeIntegrationOff, domain.SendCodeDomainHeld, domain.SendCodeDomainDaySpent}
 
