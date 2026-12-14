@@ -81,13 +81,24 @@ func firstDifference(a, b string) string {
 	return ""
 }
 
-func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(t *testing.T) {
+// weeksOutcome is what two simulated worlds, the comparison off and on, did side by side, and what the comparison on counted.
+type weeksOutcome struct {
+	days        int
+	off, on     *weeks
+	totals      map[string]int64
+	notCompared map[string]int64
+	examples    map[string]string
+	asked       map[int]int64
+	sentCounted int64
+}
+
+// runShadowWeeks runs the two worlds side by side, step by step, for the days given, and checks what has to hold whatever the comparison counts: the live
+// state is the same field by field after every round, and the two sent the same emails in the same minutes. before is called with each step's moment, on
+// the world with the comparison on, before its round.
+func runShadowWeeks(t *testing.T, days int, before func(now time.Time, on *weeks)) *weeksOutcome {
+	t.Helper()
 	// The circuit stays open for the hour the test says, not for the minute of the real clock.
 	t.Setenv("CIRCUIT_BREAKER_COOLDOWN", "1h")
-	days := 14
-	if short := os.Getenv("SEND_DECISION_DAYS"); short != "" {
-		_, _ = fmt.Sscan(short, &days)
-	}
 	started := time.Now()
 	off, on := newWeeksWith(t, false, true), newWeeksWith(t, os.Getenv("SEND_DECISION_BASELINE") == "", true)
 	require.False(t, off.workspace.Settings.EffectiveSendingRules().DecisionShadowOn())
@@ -95,6 +106,9 @@ func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(
 
 	var diverged string
 	for step := 0; step < days*288 && diverged == ""; step++ {
+		if before != nil {
+			before(weeksStart.Add(time.Duration(step)*5*time.Minute), on)
+		}
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() {
@@ -126,45 +140,73 @@ func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(
 	assert.Equal(t, off.sent, on.sent, "the same emails in the same minutes")
 	assert.NotEmpty(t, on.sent)
 
-	totals := map[string]int64{}
-	notCompared := map[string]int64{}
-	examples := map[string]string{}
+	out := &weeksOutcome{days: days, off: off, on: on, totals: map[string]int64{}, notCompared: map[string]int64{}, examples: map[string]string{}, asked: map[int]int64{}}
 	all, err := on.workspaceStore().Differences(context.Background(), "ws-1", weeksStart.Add(-time.Hour))
 	require.NoError(t, err)
 	for _, d := range all {
-		totals[d.Name] += d.Count
+		out.totals[d.Name] += d.Count
 		if d.Name == domain.SendDiffNotCompared {
-			notCompared[fmt.Sprintf("m%d %s", d.Moment, d.OldCode)] += d.Count
+			out.notCompared[fmt.Sprintf("m%d %s", d.Moment, d.OldCode)] += d.Count
 		}
-		if d.Name == domain.SendDiffUnexplained && examples[fmt.Sprint(d.Moment, d.OldCode, d.NewCode)] == "" {
-			examples[fmt.Sprint(d.Moment, d.OldCode, d.NewCode)] = fmt.Sprintf("m%d %s -> %s x%d e.g. %s %s", d.Moment, d.OldCode, d.NewCode, d.Count, d.ExampleEntryID, d.ExampleFacts)
+		if d.Name == domain.SendDiffUnexplained && out.examples[fmt.Sprint(d.Moment, d.OldCode, d.NewCode)] == "" {
+			out.examples[fmt.Sprint(d.Moment, d.OldCode, d.NewCode)] = fmt.Sprintf("m%d %s -> %s x%d e.g. %s %s", d.Moment, d.OldCode, d.NewCode, d.Count, d.ExampleEntryID, d.ExampleFacts)
 		}
 	}
 	questions, err := on.workspaceStore().Questions(context.Background(), "ws-1", weeksStart.Add(-time.Hour))
 	require.NoError(t, err)
-	asked := map[int]int64{}
-	var sentCounted int64
 	for _, q := range questions {
-		asked[q.Moment] += q.Asked
-		sentCounted += q.EmailsSent
+		out.asked[q.Moment] += q.Asked
+		out.sentCounted += q.EmailsSent
 	}
 	byKind := make([]string, 0)
-	for kind, count := range totals {
+	for kind, count := range out.totals {
 		byKind = append(byKind, fmt.Sprintf("%s=%d", kind, count))
 	}
 	sort.Strings(byKind)
-	t.Logf("%d days side by side in %s: %d emails sent by each; questions asked by moment %v; emails counted %d", days, time.Since(started).Round(time.Second), len(on.sent), asked, sentCounted)
+	t.Logf("%d days side by side in %s: %d emails sent by each; questions asked by moment %v; emails counted %d", days, time.Since(started).Round(time.Second), len(on.sent), out.asked, out.sentCounted)
 	t.Logf("differences by name: %v", byKind)
-	t.Logf("groups and emails not compared, by why: %v", notCompared)
+	t.Logf("groups and emails not compared, by why: %v", out.notCompared)
 	t.Logf("where the real time went, comparison off: %v", off.spent)
 	t.Logf("where the real time went, comparison on: %v", on.spent)
-	for _, line := range examples {
+	for _, line := range out.examples {
 		t.Logf("unexplained: %s", line)
 	}
-	for _, moment := range []int{domain.SendMomentLeaves, domain.SendMomentGroups, domain.SendMomentPool} {
-		assert.Positive(t, asked[moment], "moment %d was asked", moment)
+	return out
+}
+
+func TestShadowPG_TwoSimulatedWeeks_TheSameEmailsTheSameMinutesTheSameLiveState(t *testing.T) {
+	days := 14
+	if short := os.Getenv("SEND_DECISION_DAYS"); short != "" {
+		_, _ = fmt.Sscan(short, &days)
 	}
-	assert.Equal(t, int64(len(on.sent)), sentCounted, "every email that left was counted as sent in its hour")
-	assert.Zero(t, totals[domain.SendDiffUnexplained], "zero unexplained differences: %v", examples)
-	assert.Zero(t, totals[domain.SendDiffShadowFailed], "the comparison itself never failed")
+	out := runShadowWeeks(t, days, nil)
+	for _, moment := range []int{domain.SendMomentLeaves, domain.SendMomentGroups, domain.SendMomentPool} {
+		assert.Positive(t, out.asked[moment], "moment %d was asked", moment)
+	}
+	assert.Equal(t, int64(len(out.on.sent)), out.sentCounted, "every email that left was counted as sent in its hour")
+	assert.Zero(t, out.totals[domain.SendDiffUnexplained], "zero unexplained differences: %v", out.examples)
+	assert.Zero(t, out.totals[domain.SendDiffShadowFailed], "the comparison itself never failed")
+	if days == 14 {
+		// The hour in which the sender domains' table is away (day 1, 12:00): every sender of both pools is asked at every step of it, and the round's own
+		// reads of the records and of the daily limits failed with the pool's own: the answers are `unknown` and nothing else.
+		assert.Equal(t, int64(154), out.totals[domain.SendDiffRoundReadFailed], "what the hour with the table gone is named")
+	}
+}
+
+// round_read_failed is narrow: in the hour in which the table is away, one answer of the pool that holds a real difference besides the unknowns, put in
+// by the test's hook, is still unexplained, and the others are named.
+func TestShadowPG_TwoSimulatedWeeks_TheNameOfTheHourWithTheTableGoneIsNotWider(t *testing.T) {
+	hooked := false
+	out := runShadowWeeks(t, 2, func(now time.Time, on *weeks) {
+		if !hooked && !now.Before(weeksAt(1, 12, 30)) {
+			hooked = true
+			on.worker.SetShadowAddOnce(domain.SendCodeDomainHeld)
+		}
+	})
+	require.True(t, hooked)
+	assert.Equal(t, int64(1), out.totals[domain.SendDiffUnexplained], "the one real difference: %v", out.examples)
+	assert.Equal(t, int64(153), out.totals[domain.SendDiffRoundReadFailed], "the others of the hour are still named")
+	for _, example := range out.examples {
+		assert.Contains(t, example, "unknown+domain_held")
+	}
 }
