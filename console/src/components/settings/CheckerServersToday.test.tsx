@@ -81,6 +81,12 @@ describe('today per server', () => {
     expect(screen.getByText('Since 10:00 (Australia/Brisbane)')).toBeInTheDocument()
   })
 
+  it('calls a server without a name as the settings do', async () => {
+    render(<CheckerServersToday workspaceId="ws1" timezone="UTC" names={{ 1: 'not used', 2: 'checker-b.example.test' }} />)
+    expect(cells(await screen.findByTestId('server-today-2'))[0]).toBe('checker-b.example.test')
+    expect(cells(screen.getByTestId('server-today-1'))[0]).toBe('Alpha')
+  })
+
   it('has no sum with one server', async () => {
     call.mockResolvedValue(status([THREE[0]]))
     render(<CheckerServersToday workspaceId="ws1" timezone="UTC" />)

@@ -449,7 +449,7 @@ describe('the numbers of the providers over the servers', () => {
     await grown.user.click(within(row('s1')).getByRole('switch'))
     expect(within(notice).getAllByTestId('servers-notice-line')[0]).toHaveTextContent('Gmail: 4 a minute on each, 8 in all.')
     await grown.user.click(within(row('s1')).getByRole('switch'))
-    expect(notice).toHaveTextContent('Lower them under Providers if that is too much for one server.')
+    expect(notice).toHaveTextContent('Lower them below if that is too much for one server.')
     expect(screen.getByTestId('pace-gmail')).toHaveTextContent('For each checker server.')
   })
 

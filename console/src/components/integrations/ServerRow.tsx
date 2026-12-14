@@ -308,9 +308,14 @@ export function ServerRow({
               </label>
             )}
             <p className={LINE}>
-              {hostOf(row.endpointUrl)}
-              {row.probeIp.trim() === '' ? '' : ` · ${t`checks from ${row.probeIp}`}`} ·{' '}
-              {t`${plural(inForce, { one: '# check a minute', other: '# checks a minute' })}`}
+              {/* A server without a name is called by its host already. */}
+              {[
+                row.name.trim() === '' ? '' : hostOf(row.endpointUrl),
+                row.probeIp.trim() === '' ? '' : t`checks from ${row.probeIp}`,
+                t`${plural(inForce, { one: '# check a minute', other: '# checks a minute' })}`
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
             {state ? (
               <p className={`${LINE} flex items-baseline gap-1.5`} data-testid={`server-${row.key}-state`}>
@@ -320,11 +325,11 @@ export function ServerRow({
             ) : null}
           </div>
           {/* The buttons wrap under the text on a narrow screen; nothing scrolls sideways. */}
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 gap-2 max-[480px]:basis-full">
             <Button size="small" onClick={() => void runTest()} loading={testing} disabled={!isOwner || row.removed}>
               {t`Test`}
             </Button>
-            {editing ? (
+            {editing && !row.removed ? (
               <Button size="small" onClick={onClose}>
                 {t`Close`}
               </Button>
@@ -523,7 +528,7 @@ export function ServerRow({
         </div>
       ) : null}
 
-      <div aria-live="polite">
+      <div aria-live="polite" className="empty:hidden">
         {testing ? <p className={LINE}>{t`Testing the connection: a probe can take up to 90 seconds`}</p> : testOutcome()}
       </div>
     </div>

@@ -15,6 +15,7 @@ import {
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { readLane } from '../integrations/mailServer'
+import { hostOf } from '../integrations/servers'
 import { CheckerServersToday } from './CheckerServersToday'
 import { MUTED, PINNED, TABLE_LOOK, TwoLines } from './settingsTable'
 
@@ -23,6 +24,14 @@ const checksAMinute = (settings: EmailValidationSettings | undefined): number =>
   Array.isArray(settings?.servers)
     ? settings.servers.reduce((sum, server) => sum + (server.enabled === false ? 0 : readLane(server.checks_per_minute)), 0)
     : readLane(settings?.mail_lane_per_minute)
+
+/** The checker servers by id, called as the form calls them: by their name, or by the host of their address. */
+const serverNames = (integrations: readonly Integration[]): Record<number, string> =>
+  Object.fromEntries(
+    integrations.flatMap((integration) =>
+      (integration.email_validation_settings?.servers ?? []).map((server) => [server.id ?? 1, server.name || hostOf(server.endpoint_url ?? '')])
+    )
+  )
 
 /** What the last connection test said, kept until the next one; memory only. */
 type LastTest =
@@ -307,6 +316,7 @@ export function EmailValidationTable({
           workspaceId={workspace.id}
           timezone={timezone}
           savedAt={integrations.map((integration) => integration.updated_at).join()}
+          names={serverNames(integrations)}
         />
       ) : null}
     </div>

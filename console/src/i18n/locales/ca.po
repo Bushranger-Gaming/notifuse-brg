@@ -11429,8 +11429,8 @@ msgid "Lower precision = more privacy"
 msgstr "Menys precisió = més privadesa"
 
 #: src/components/integrations/ServersCard.tsx:160
-msgid "Lower them under Providers if that is too much for one server."
-msgstr "Reduïu-los a «Proveïdors» si això és massa per a un sol servidor."
+msgid "Lower them below if that is too much for one server."
+msgstr "Redueix-los més avall si és massa per a un sol servidor."
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:131
 msgid "lowercase"

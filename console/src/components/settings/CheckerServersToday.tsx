@@ -55,7 +55,18 @@ const dayStart = (): string => `${new Date().toISOString().slice(0, 10)}T00:00:0
  * there are, and their sum. Read when the page opens, after a save and on Refresh, never on a timer. An older server does not name its
  * servers: then there is nothing to show.
  */
-export function CheckerServersToday({ workspaceId, timezone, savedAt }: { workspaceId: string; timezone: string; savedAt?: string }) {
+export function CheckerServersToday({
+  workspaceId,
+  timezone,
+  savedAt,
+  names
+}: {
+  workspaceId: string
+  timezone: string
+  savedAt?: string
+  /** What the settings call a server, by its id: its name, or the host of its address. */
+  names?: Record<number, string>
+}) {
   const { t } = useLingui()
   const isNarrow = useIsNarrow()
   const providerName = useProviderName()
@@ -94,7 +105,7 @@ export function CheckerServersToday({ workspaceId, timezone, savedAt }: { worksp
   if (status !== null && servers.length === 0 && !failed) return null
 
   const columns = columnsOf(servers)
-  const nameOf = (server: EmailValidationServerStatus): string => server.name || t`Server ${server.id}`
+  const nameOf = (server: EmailValidationServerStatus): string => server.name || names?.[server.id] || t`Server ${server.id}`
   const starts = servers.map(startsByColumn)
   const sumOf = (column: string): number => starts.reduce((sum, row) => sum + (row[column] ?? 0), 0)
   const total = servers.reduce((sum, server) => sum + server.checks_today, 0)

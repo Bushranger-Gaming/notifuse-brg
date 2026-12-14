@@ -162,7 +162,7 @@ export function ServersCard({
               {t`${line.label}: ${line.each} a minute on each, ${line.sum} in all.`}
             </p>
           ))}
-          <p className="!m-0 mt-1">{t`Lower them under Providers if that is too much for one server.`}</p>
+          <p className="!m-0 mt-1">{t`Lower them below if that is too much for one server.`}</p>
         </Notice>
       ) : null}
       {notice?.kind === 'together' ? (

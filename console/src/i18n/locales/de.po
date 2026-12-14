@@ -11429,8 +11429,8 @@ msgid "Lower precision = more privacy"
 msgstr "Geringere Genauigkeit = mehr Datenschutz"
 
 #: src/components/integrations/ServersCard.tsx:160
-msgid "Lower them under Providers if that is too much for one server."
-msgstr "Verringern Sie sie unter „Anbieter“, wenn das für einen Server zu viel ist."
+msgid "Lower them below if that is too much for one server."
+msgstr "Senken Sie sie weiter unten, wenn das für einen Server zu viel ist."
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:131
 msgid "lowercase"
