@@ -1342,6 +1342,11 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	res, probeErr := client.Check(ctx, row.Email, methods)
 	var statusErr *reacher.StatusError
 	if errors.As(probeErr, &statusErr) && statusErr.RateLimited() {
+		// What a 429 holds. The checker's gate (email-validator/gate/default.conf in brg-crm) is ONE bucket and one question at a time for the whole
+		// port-25 lane of one checker: every provider and Microsoft's mail server together; nothing in it is per provider. So a 429 of a checker's gate
+		// rightly holds that server's whole port-25 slot, for Retry-After as it named it, and only that server's: the other servers are other gates, and
+		// the browser lane has a bucket of its own. (Since the slot paces its starts as the gate counts them, AcquireProbeSlot, this is a fault of the
+		// gate, not a thing the pace causes.)
 		wait := emailValidationRateLimitWait
 		if statusErr.RetryAfter > 0 {
 			wait = statusErr.RetryAfter

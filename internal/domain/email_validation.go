@@ -2142,6 +2142,9 @@ type EmailValidationPace struct {
 	// Port25Starts and WebStarts are the starts of the last minute per lane.
 	Port25Starts int
 	WebStarts    int
+	// Port25StartTimes are the starts of the port-25 slot in the last EmailValidationBucketLookback, oldest first: what the gate's bucket is
+	// replayed over (EmailValidationBucketOpensAt), so that the next start the status and the estimates say is the one AcquireProbeSlot allows.
+	Port25StartTimes []time.Time
 	// Port25OldestStart is the oldest start of the port-25 lane's window (when the lane is at
 	// its ceiling, its next slot opens as that start leaves the minute).
 	Port25OldestStart *time.Time
