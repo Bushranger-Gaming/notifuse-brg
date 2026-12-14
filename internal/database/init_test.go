@@ -328,7 +328,7 @@ func TestInitializeDatabase_Comprehensive(t *testing.T) {
 
 func TestInitializeDatabase_MultipleRootEmails(t *testing.T) {
 	// Number of table + migration statements run before any root user creation.
-	schemaStatements := len(schema.TableDefinitions) + len(schema.GetMigrationStatements()) + len(schema.AuditLogsTableDefinitions())
+	schemaStatements := len(schema.TableDefinitions) + len(schema.GetMigrationStatements()) + len(schema.AuditLogsTableDefinitions()) + len(schema.SettingChangeSystemDefinitions())
 
 	expectSchema := func(mock sqlmock.Sqlmock) {
 		for i := 0; i < schemaStatements; i++ {

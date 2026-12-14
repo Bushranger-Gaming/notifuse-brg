@@ -88,6 +88,7 @@ func TestV45AutomationCategoryTagsMigration(t *testing.T) {
 
 	enroll(t, "v45-before@example.com")
 
+	dropSettingChangeTriggers(t, bg, db)
 	// --- pre-45 state ----------------------------------------------------------------
 	for _, statement := range []string{
 		`DROP INDEX IF EXISTS idx_automations_category`,

@@ -38,6 +38,14 @@ func InitializeDatabase(db *sql.DB, rootEmails []string) error {
 		}
 	}
 
+	// The record of changes of the workspaces table: system database only, shared verbatim
+	// with the v64 migration so a fresh install and an upgraded one run identical DDL.
+	for _, query := range schema.SettingChangeSystemDefinitions() {
+		if _, err := db.Exec(query); err != nil {
+			return fmt.Errorf("failed to create the record of changes: %w", err)
+		}
+	}
+
 	// Create each root user if it doesn't already exist
 	for _, rootEmail := range rootEmails {
 		if rootEmail == "" {
@@ -937,6 +945,9 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		{failure: "failed to add the Microsoft mail server's limits", statements: schema.EmailValidationMailLimitsDefinitions()},
 		// The comparison of the send decision's two tables (shared DDL with the v63 migration).
 		{failure: "failed to create the send decision tables", statements: schema.SendDecisionTableDefinitions()},
+		// The record of changes of the sending settings: its tables, functions and the triggers of the watched tables (shared DDL with the
+		// v64 migration). Must run after the tables it watches above.
+		{failure: "failed to create the record of changes", statements: schema.SettingChangeWorkspaceDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},
 	}

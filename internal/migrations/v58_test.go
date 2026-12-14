@@ -110,6 +110,8 @@ func migrationDatabase(t *testing.T, v57 bool) *sql.DB {
 	if !v57 {
 		return db
 	}
+	// A database below 64 has no record of changes: its triggers name the columns dropped here.
+	dropSettingChangeTriggersForTest(t, db)
 	_, err = db.Exec(`ALTER TABLE email_queue DROP COLUMN sender_domain`)
 	require.NoError(t, err)
 	_, err = db.Exec(`ALTER TABLE sender_domains DROP COLUMN provider_shares`)

@@ -1,0 +1,130 @@
+package schema
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func allSettingChangeTables() []SettingChangeTable {
+	return append(append([]SettingChangeTable{}, SettingChangeSystemTables...), SettingChangeWorkspaceTables...)
+}
+
+// The lists of columns are what the triggers are built from: no column on both lists, none twice, and every one with a reason when it is not
+// recorded.
+func TestSettingChangeTables_ListsAreSound(t *testing.T) {
+	names := map[string]bool{}
+	for _, table := range allSettingChangeTables() {
+		assert.False(t, names[table.Name], "%s is watched twice", table.Name)
+		names[table.Name] = true
+		assert.NotEmpty(t, table.Which, table.Name)
+		assert.NotEmpty(t, table.Recorded, table.Name)
+		seen := map[string]bool{}
+		for _, column := range table.Recorded {
+			assert.False(t, seen[column], "%s.%s twice", table.Name, column)
+			seen[column] = true
+			assert.Regexp(t, `^[a-z_]+$`, column, "a column name goes into the trigger's text")
+		}
+		for _, column := range table.NotRecorded {
+			assert.False(t, seen[column.Name], "%s.%s is recorded and not recorded", table.Name, column.Name)
+			seen[column.Name] = true
+			assert.NotEmpty(t, column.Reason, "%s.%s", table.Name, column.Name)
+		}
+		assert.ElementsMatch(t, table.AllColumns(), keys(seen), table.Name)
+		for _, key := range strings.Split(table.Which, ",") {
+			assert.True(t, seen[key], "%s's key %s is a column", table.Name, key)
+		}
+		if table.WorkspaceColumn != "" {
+			assert.True(t, seen[table.WorkspaceColumn], "%s's workspace column is a column", table.Name)
+		}
+	}
+	for name, reason := range SettingChangeNoSetting {
+		assert.NotEmpty(t, reason, name)
+		assert.False(t, names[name], "%s is watched and listed as having no setting", name)
+	}
+}
+
+func keys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// A trigger fires only on the columns that are recorded, and calls the function only when one of them differs, in its own definition: a write
+// of any other column never calls the function.
+func TestSettingChangeTriggerDefinitions(t *testing.T) {
+	for _, table := range allSettingChangeTables() {
+		statements := SettingChangeTriggerDefinitions(table)
+		require.Len(t, statements, 3)
+		assert.Regexp(t, `^CREATE OR REPLACE TRIGGER setting_change_made AFTER INSERT ON `+table.Name+` FOR EACH ROW EXECUTE FUNCTION record_setting_change\(`, statements[0])
+		assert.Regexp(t, `^CREATE OR REPLACE TRIGGER setting_change_deleted AFTER DELETE ON `+table.Name+` FOR EACH ROW EXECUTE FUNCTION record_setting_change\(`, statements[2])
+
+		changed := statements[1]
+		assert.Contains(t, changed, "AFTER UPDATE OF "+strings.Join(table.Recorded, ", ")+" ON "+table.Name)
+		condition := regexp.MustCompile(`WHEN \((.+)\) EXECUTE`).FindStringSubmatch(changed)
+		require.Len(t, condition, 2)
+		for _, column := range table.Recorded {
+			assert.Contains(t, condition[1], "OLD."+column+" IS DISTINCT FROM NEW."+column)
+		}
+		for _, column := range table.NotRecorded {
+			assert.NotContains(t, changed, column.Name+",", "%s.%s changes by itself and must not be named", table.Name, column.Name)
+			assert.NotContains(t, condition[1], "OLD."+column.Name+" ", "%s.%s", table.Name, column.Name)
+		}
+		for _, statement := range statements {
+			assert.Contains(t, statement, "record_setting_change('"+table.Which+"', '"+table.WorkspaceColumn+"', '"+table.Recorded[0]+"'")
+		}
+	}
+}
+
+func TestSettingChangeFunctionDefinitions(t *testing.T) {
+	definitions := SettingChangeFunctionDefinitions()
+	require.Len(t, definitions, len(settingChangeFunctionTemplates))
+	for _, definition := range definitions {
+		assert.NotContains(t, definition, "{{", "every limit and name is filled in")
+		assert.Regexp(t, `^CREATE OR REPLACE FUNCTION `, definition)
+	}
+	joined := strings.Join(definitions, "\n")
+	assert.Contains(t, joined, SettingChangeSecretPattern())
+	assert.Contains(t, joined, "'"+SettingChangeFailureState+"'")
+	assert.Contains(t, SettingChangeSecretNamesDefinition(), SettingChangeSecretPattern())
+	for _, name := range []string{"password", "secret", "key", "token", "credential", "encrypted"} {
+		assert.Contains(t, SettingChangeSecretPattern(), name)
+	}
+}
+
+func TestSettingChangeDefinitionsOrder(t *testing.T) {
+	for name, statements := range map[string][]string{"system": SettingChangeSystemDefinitions(), "workspace": SettingChangeWorkspaceDefinitions()} {
+		first := func(prefix string) int {
+			for i, statement := range statements {
+				if strings.HasPrefix(statement, prefix) {
+					return i
+				}
+			}
+			return -1
+		}
+		functions := first("CREATE OR REPLACE FUNCTION record_setting_change")
+		table := first("CREATE TABLE IF NOT EXISTS setting_changes ")
+		trigger := first("CREATE OR REPLACE TRIGGER setting_change_made")
+		guard := first("CREATE OR REPLACE TRIGGER setting_changes_no_change")
+		for label, at := range map[string]int{"the trigger function": functions, "the table": table, "a watched table's trigger": trigger, "the guard of the record": guard} {
+			assert.GreaterOrEqual(t, at, 0, "%s: %s is there", name, label)
+		}
+		assert.Less(t, functions, trigger, "%s: the function comes before the triggers that name it", name)
+		assert.Less(t, table, trigger, "%s: the record's table comes before the triggers that write it", name)
+		assert.Less(t, first("CREATE OR REPLACE FUNCTION setting_changes_guard"), guard, "%s: the guard's function comes first", name)
+	}
+	// every statement of a definition may run twice
+	for _, statement := range append(SettingChangeSystemDefinitions(), SettingChangeWorkspaceDefinitions()...) {
+		assert.Regexp(t, `^(CREATE OR REPLACE |CREATE TABLE IF NOT EXISTS |CREATE INDEX IF NOT EXISTS |DO \$\$)`, statement)
+	}
+	drops := SettingChangeDropTriggerDefinitions(SettingChangeWorkspaceTables)
+	assert.Len(t, drops, 3*len(SettingChangeWorkspaceTables))
+	for _, statement := range drops {
+		assert.Regexp(t, `^DROP TRIGGER IF EXISTS setting_change_(made|changed|deleted) ON [a-z_]+$`, statement)
+	}
+}
