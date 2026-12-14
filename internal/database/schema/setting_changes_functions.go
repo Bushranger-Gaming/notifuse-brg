@@ -43,7 +43,8 @@ LANGUAGE sql IMMUTABLE AS $$
 $$`,
 	// A text as it may be stored where it is kept as a text at all (the reasons of a pause, a hold or a switch off, and the columns that say who and
 	// how): a link is cut to its scheme and host, or is "[link]" when its authority is not one we trust (a backslash, a character a host does not
-	// have), and an email address is "[address]". The chr(1) holds the "://" of a link already cut while the rest is looked at.
+	// have), and an email address is "[address]". The chr(1) holds the "://" of a link already cut while the rest is looked at. An address with a
+	// quoted local part goes first, whole: what is between its quotes can look like a link ("a=//host/p"@example.test) and must not be cut as one.
 	`CREATE OR REPLACE FUNCTION setting_changes_clean_text(p_text text) RETURNS text
 LANGUAGE sql IMMUTABLE AS $$
 	SELECT replace(
@@ -52,11 +53,11 @@ LANGUAGE sql IMMUTABLE AS $$
 				regexp_replace(
 					regexp_replace(
 						regexp_replace(replace(coalesce(p_text, ''), chr(1), ''),
-							'([A-Za-z][A-Za-z0-9+.-]*)://(?:[^\s/?#@\\]*@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:[/?#][^\s]*)?(?=\s|$)', '\1' || chr(1) || '\2', 'g'),
+							'"([^"\\]|\\.)*"@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
+						'([A-Za-z][A-Za-z0-9+.-]*)://(?:[^\s/?#@\\]*@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:[/?#][^\s]*)?(?=\s|$)', '\1' || chr(1) || '\2', 'g'),
 						'[A-Za-z][A-Za-z0-9+.-]*://[^\s]*', '[link]', 'g'),
 					'(^|\W)//[^\s]+', '\1[link]', 'g'),
-				'"([^"\\]|\\.)*"@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
-			'[^\s@<>"'',;()\[\]]+@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
+				'[^\s@<>"'',;()\[\]]+@[^\s@<>"'',;()\[\]]+', '[address]', 'g'),
 		chr(1), '://')
 $$`,
 	// One text. An address (a text that is one address and nothing else) is kept as its scheme and host: a path can hold a token. A backslash in

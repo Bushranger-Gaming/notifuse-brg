@@ -193,3 +193,25 @@ func TestSettingChanges_AQuotedLocalPartWithEscapedQuotesIsReplacedWhole(t *test
 		assert.NotContains(t, out, "secret", text)
 	}
 }
+
+// H1. An address with a quoted local part is replaced before any link is cut: what is between its quotes can look like a link, and cutting that
+// first left a piece of the address behind.
+func TestSettingChanges_AQuotedAddressWhoseQuotesHoldALinkIsReplacedWhole(t *testing.T) {
+	db := settingChangeWorkspaceDB(t)
+	clean := func(text string) string {
+		var out string
+		require.NoError(t, db.QueryRow(`SELECT setting_changes_clean_text($1)`, text).Scan(&out))
+		return out
+	}
+	for text, want := range map[string]string{
+		`"private=//host/path"@example.test`:                   `[address]`,
+		`by "a=//h/p?t=SECRET"@example.test, ok`:               `by [address], ok`,
+		`"http://x.test/p?t=SECRET"@example.test`:              `[address]`,
+		`"a b"@example.test and https://ok.example.test/p?t=1`: `[address] and https://ok.example.test`,
+		`see //evil.example.test/x and "q"@example.test`:       `see [link] and [address]`,
+	} {
+		out := clean(text)
+		assert.Equal(t, want, out, text)
+		assert.NotContains(t, out, "private=", text)
+	}
+}
