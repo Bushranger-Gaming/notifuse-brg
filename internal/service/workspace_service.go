@@ -1450,9 +1450,20 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 		return nil, err
 	}
 
+	// The repository keeps the two switches as they are stored whatever the save carried, and somebody can have used one between the read above and the
+	// write: the answer and the audit text take both from the stored row, and the audit shows what this save changed, which is not a switch.
+	if stored, err := s.repo.GetByID(ctx, workspaceID); err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the stored switches after saving the sending rules; the answer shows the ones read before")
+	} else if stored != nil {
+		now := stored.Settings.EffectiveSendingRules()
+		saved.MarketingPause, saved.DecisionShadow = now.MarketingPause, now.DecisionShadow
+	}
+	asBefore := before
+	asBefore.MarketingPause, asBefore.DecisionShadow = saved.MarketingPause, saved.DecisionShadow
+
 	if audit := domain.AuditFromContext(ctx); audit != nil {
 		audit.SetTarget(domain.AuditTargetWorkspace, workspaceID, existingWorkspace.Name)
-		audit.SetChanges(domain.AuditDiff(before, saved))
+		audit.SetChanges(domain.AuditDiff(asBefore, saved))
 	}
 
 	result := saved.Clone()

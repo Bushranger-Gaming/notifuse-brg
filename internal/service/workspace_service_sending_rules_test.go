@@ -163,7 +163,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 			rulesAuthenticateAs(f, rulesOwner)
 			paused := domain.DefaultSendingRules()
 			paused.MarketingPause = &domain.MarketingPause{On: true, By: "tony@example.test"}
-			f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &paused}}, nil)
+			f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &paused}}, nil).MinTimes(1)
 			var updated *domain.Workspace
 			f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
 				updated = ws
@@ -187,7 +187,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 				})
 				kept := domain.DefaultSendingRules()
 				kept.DecisionShadow = stored
-				f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &kept}}, nil)
+				f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &kept}}, nil).MinTimes(1)
 				var updated *domain.Workspace
 				f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
 					updated = ws
@@ -209,6 +209,58 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		}
 	})
 
+	t.Run("the answer and the audit text show the switches as they are stored after the save, when somebody used them between the read and the write", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		ctx, record := auditContext()
+		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+			return rulesOwner(ctx)
+		})
+		before := domain.DefaultSendingRules() // the pause is not on, the comparison is off
+		now := domain.DefaultSendingRules()    // what is stored when the save has been made: both switched since
+		now.DecisionShadow = domain.DecisionShadowOn
+		now.MarketingPause = &domain.MarketingPause{On: true, By: "tony@example.test"}
+		reads := 0
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
+			reads++
+			rules := before
+			if reads > 1 {
+				rules = now
+			}
+			return &domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &rules}}, nil
+		}).Times(2)
+		sentWord := ""
+		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			sentWord = ws.Settings.SendingRules.DecisionShadow
+			return nil
+		})
+		rules := changed()
+		rules.DecisionShadow = domain.DecisionShadowOff
+
+		answer, err := f.service.UpdateSendingRules(ctx, sendingRulesWorkspaceID, rules)
+
+		require.NoError(t, err)
+		assert.Equal(t, domain.DecisionShadowOff, sentWord, "what the save sends is what it read")
+		assert.Equal(t, domain.DecisionShadowOn, answer.DecisionShadow, "the answer is what is stored")
+		require.NotNil(t, answer.MarketingPause)
+		assert.True(t, answer.MarketingPause.On)
+		event, _ := record.Finalize(200)
+		assert.NotContains(t, event.Changes, "decision_shadow", "the audit text shows what this save changed, and it changed no switch")
+		assert.NotContains(t, event.Changes, "marketing_pause")
+		assert.Contains(t, event.Changes, "bounce_alert")
+	})
+
+	t.Run("a word that is no valid word is refused, before anything is read", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		rules := changed()
+		rules.DecisionShadow = "maybe"
+
+		_, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, rules)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "decision_shadow")
+	})
+
 	t.Run("saves the rules, keeps every other setting, and answers the rules in force", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		ctx, _ := auditContext()
@@ -218,7 +270,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		stored := &domain.Workspace{ID: sendingRulesWorkspaceID, Name: "Acme", Settings: domain.WorkspaceSettings{
 			Timezone: "Europe/Paris", WebsiteURL: "https://example.com", EmailTrackingEnabled: true,
 		}}
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(stored, nil)
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(stored, nil).MinTimes(1)
 		var updated *domain.Workspace
 		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
 			updated = ws
@@ -251,7 +303,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 			f := newWorkspaceAuditFixture(t)
 			rulesAuthenticateAs(f, rulesOwner)
 			kept := stored.Clone()
-			f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &kept}}, nil)
+			f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &kept}}, nil).MinTimes(1)
 			f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
 			var req domain.UpdateSendingRulesRequest
 			require.NoError(t, json.Unmarshal([]byte(`{"workspace_id": "w", "sending_rules": `+body+`}`), &req))
@@ -276,7 +328,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 	t.Run("a new sending day reset counts from the next reset, and the server records it", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		rulesAuthenticateAs(f, rulesOwner)
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil)
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil).MinTimes(1)
 		var updated *domain.Workspace
 		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
 			updated = ws
@@ -307,7 +359,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		settling.SendingDayResetUTC = "06:30"
 		settling.SendingDayResetChange = &domain.SendingDayResetChange{PreviousUTC: "00:00", EffectiveFrom: time.Now().UTC().Add(time.Hour)}
 		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).
-			Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &settling}}, nil)
+			Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &settling}}, nil).MinTimes(1)
 		again := domain.DefaultSendingRules()
 		again.SendingDayResetUTC = "12:00"
 
@@ -332,7 +384,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 	t.Run("the saved copy shares nothing with what the caller sent", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		rulesAuthenticateAs(f, rulesOwner)
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil)
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil).MinTimes(1)
 		var updated *domain.Workspace
 		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
 			updated = ws
@@ -354,7 +406,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 			return rulesOwner(ctx)
 		})
 		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).
-			Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Name: "Acme"}, nil)
+			Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Name: "Acme"}, nil).MinTimes(1)
 		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
 
 		_, err := f.service.UpdateSendingRules(ctx, sendingRulesWorkspaceID, changed())
@@ -376,7 +428,7 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 	t.Run("a write that fails is an error and is not audited as a change", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		rulesAuthenticateAs(f, rulesOwner)
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil)
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil).MinTimes(1)
 		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(errors.New("database is down"))
 
 		rules, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, changed())

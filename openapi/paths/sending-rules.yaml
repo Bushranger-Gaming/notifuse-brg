@@ -60,7 +60,8 @@
 
       Two rules have a switch of their own and are not saved here: the pause of all marketing (`marketing_pause`, `marketingPause.set`) and the
       comparison of the send decision (`decision_shadow`, `sendDecision.setShadow`). Whatever a save carries for them, the stored word stays and
-      no error is raised, so a page that was opened before somebody used the switch cannot undo it; the answer shows the stored word.
+      no error is raised, so a page that was opened before somebody used the switch cannot undo it; the answer shows the stored word. A word of
+      `decision_shadow` that is neither `on` nor `off` is refused (400) like any rule that cannot work.
     operationId: updateSendingRules
     tags: [Sending rules]
     security:

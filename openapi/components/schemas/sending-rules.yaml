@@ -228,7 +228,7 @@ SendingRules:
         beside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the
         workspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next
         round after the switch, with no restart. Read only here: the one route that changes it is `sendDecision.setShadow`. A save of the rules that
-        carries another word changes nothing of it, with no error, and the answer shows the word that is stored.
+        carries the other of the two words changes nothing of it, with no error, and the answer shows the word that is stored; a word that is neither of the two is refused, as any rule that cannot work is.
     marketing_pause:
       type: object
       readOnly: true
