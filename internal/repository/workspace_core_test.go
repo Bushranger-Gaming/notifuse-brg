@@ -33,6 +33,10 @@ type mockConnectionManager struct {
 	closeErr error
 	// forgotten records the IDs passed to ForgetUnknownWorkspace, in order.
 	forgotten []string
+	// openAsked records the IDs passed to GetOpenWorkspaceConnection, and created the IDs GetWorkspaceConnection was asked for: a pool made when
+	// none was open.
+	openAsked []string
+	created   []string
 }
 
 func newMockConnectionManager(systemDB *sql.DB) *mockConnectionManager {
@@ -50,8 +54,15 @@ func (m *mockConnectionManager) GetWorkspaceConnection(ctx context.Context, work
 	if db, ok := m.workspaceDBs[workspaceID]; ok {
 		return db, nil
 	}
+	m.created = append(m.created, workspaceID)
 	// For tests, return the system DB as a fallback
 	return m.systemDB, nil
+}
+
+func (m *mockConnectionManager) GetOpenWorkspaceConnection(workspaceID string) (*sql.DB, bool) {
+	m.openAsked = append(m.openAsked, workspaceID)
+	db, ok := m.workspaceDBs[workspaceID]
+	return db, ok
 }
 
 func (m *mockConnectionManager) CloseWorkspaceConnection(workspaceID string) error {

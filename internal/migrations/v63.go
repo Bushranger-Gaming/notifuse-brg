@@ -16,7 +16,8 @@ import (
 // comparison.
 //
 // Every statement is idempotent. New workspaces get the tables from internal/database/init.go. The way back to v62: both tables may stay,
-// v62 never names them.
+// v62 never names them. As for every migration, the version before does not start on a database stamped 63 until the stamp is lowered:
+// UPDATE settings SET value='62' WHERE key='db_version' in the system database, with the server stopped.
 type V63Migration struct{}
 
 func (m *V63Migration) GetMajorVersion() float64  { return 63.0 }

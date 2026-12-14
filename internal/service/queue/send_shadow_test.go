@@ -31,6 +31,24 @@ type memoryStore struct {
 	calls       int
 	flushes     int
 	groupReads  int
+
+	// the deletes of old hours: the workspaces asked, the newest moment asked, the error they answer with, and whether they take as long as the context allows
+	purges      []string
+	purgeBefore time.Time
+	purgeErr    error
+	blockPurge  bool
+	purgesEnded int
+	// the daily delete: asked how many times, and what the pool the store would use is like
+	idleAsked    int
+	noPool       bool
+	busyPool     bool
+	ignoreCancel time.Duration
+	// blockFlushOnce makes the next write take as long as the context allows, and no write after it
+	blockFlushOnce bool
+	// cancelDelay is how long a blocked write takes to answer a cancel
+	cancelDelay time.Duration
+	// duringFlush runs while a write is on its way, as the sends do.
+	duringFlush func()
 }
 
 func newMemoryStore() *memoryStore {
@@ -53,10 +71,15 @@ func (m *memoryStore) WaitingGroups(ctx context.Context, _ string) ([]domain.Wai
 func (m *memoryStore) Flush(ctx context.Context, _ string, batch domain.SendDecisionBatch) error {
 	m.mu.Lock()
 	m.calls++
-	block, err := m.blockFlush, m.flushErr
+	block, err, during := m.blockFlush || m.blockFlushOnce, m.flushErr, m.duringFlush
+	m.blockFlushOnce = false
 	m.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	if block {
 		<-ctx.Done()
+		time.Sleep(m.cancelDelay) // a database that takes its time to answer the cancel
 		return ctx.Err()
 	}
 	if err != nil {
@@ -87,11 +110,57 @@ func (m *memoryStore) Flush(ctx context.Context, _ string, batch domain.SendDeci
 	return nil
 }
 
-func (m *memoryStore) DeleteBefore(_ context.Context, _ string, _ time.Time) error {
+func (m *memoryStore) DeleteBefore(ctx context.Context, workspaceID string, before time.Time) error {
 	m.mu.Lock()
 	m.calls++
+	m.purges = append(m.purges, workspaceID)
+	m.purgeBefore = before
+	block, err := m.blockPurge, m.purgeErr
 	m.mu.Unlock()
-	return nil
+	defer func() {
+		m.mu.Lock()
+		m.purgesEnded++
+		m.mu.Unlock()
+	}()
+	if block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return err
+}
+
+// DeleteBeforeIfIdle is the daily delete: it records the workspace as DeleteBefore does, unless the store says no pool is open (noPool) or none has an
+// idle connection (busyPool), when it does nothing and answers false. ignoreCancel makes it wait that long whatever the context says, as a database that
+// does not answer the cancel does.
+func (m *memoryStore) DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (bool, error) {
+	m.mu.Lock()
+	m.idleAsked++
+	skip, ignore := m.noPool || m.busyPool, m.ignoreCancel
+	m.mu.Unlock()
+	if skip {
+		return false, nil
+	}
+	if ignore > 0 {
+		m.mu.Lock()
+		m.calls++
+		m.purges = append(m.purges, workspaceID)
+		m.mu.Unlock()
+		time.Sleep(ignore)
+		m.mu.Lock()
+		m.purgesEnded++
+		m.mu.Unlock()
+		return false, ctx.Err()
+	}
+	if err := m.DeleteBefore(ctx, workspaceID, before); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (m *memoryStore) purged() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.purges...)
 }
 
 func (m *memoryStore) Differences(context.Context, string, time.Time) ([]domain.SendDecisionDifference, error) {
@@ -344,14 +413,15 @@ func TestShadow_FirstMoment_TheEmailsOwnPlaceIsLeftOut(t *testing.T) {
 	}
 }
 
-// With the comparison off nothing of it is asked, kept or written: a store with no expectations is never called, not by a round and not
-// by the minute's step. Switched on it asks and writes from the next round, and off again in the middle it stops at once and drops
-// what it had not written.
+// With the comparison off nothing of it is asked, kept or written: a store with no expectation but the daily delete of the old hours is never
+// called, not by a round and not by the minute's step. Switched on it asks and writes from the next round, and off again in the middle it stops
+// at once and drops what it had not written.
 func TestShadow_TheSwitch(t *testing.T) {
 	t.Run("off asks nothing", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
-		strict := mocks.NewMockSendDecisionStore(ctrl) // no expectation: a call fails the test
+		strict := mocks.NewMockSendDecisionStore(ctrl) // no expectation but the one delete of the day: any other call fails the test
+		strict.EXPECT().DeleteBeforeIfIdle(gomock.Any(), "ws-1", gomock.Any()).Return(true, nil).Times(1)
 		world := newShadowWorld(t, nil, false, shadowRows("news@free.example.com", "gmail.com", 6, false)...)
 		world.w.SetSendDecisionStore(strict)
 		for round := 0; round < 3; round++ {
@@ -360,6 +430,7 @@ func TestShadow_TheSwitch(t *testing.T) {
 			world.w.ShadowWait()
 		}
 		world.w.ShadowStepNow("ws-1")
+		world.w.ShadowWait()
 		assert.Len(t, world.sent(), 6)
 		assert.False(t, world.w.ShadowOn("ws-1"))
 		assert.Empty(t, world.w.ShadowCounts("ws-1"))
@@ -371,7 +442,9 @@ func TestShadow_TheSwitch(t *testing.T) {
 
 		world.roundAndStep(t) // off: three sent, nothing asked
 		assert.Len(t, world.sent(), 3)
-		assert.Zero(t, world.store.callCount())
+		world.w.ShadowWait()
+		assert.Equal(t, []string{"ws-1"}, world.store.purged(), "the old hours are deleted once a day, the rule on or off; nothing else is called")
+		assert.Equal(t, 1, world.store.callCount())
 
 		world.setShadow(true) // counts from the next round
 		world.clock.Advance(2 * time.Minute)

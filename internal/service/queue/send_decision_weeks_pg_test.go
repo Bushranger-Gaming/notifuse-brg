@@ -40,10 +40,11 @@ import (
 // weeksStart is a reset of the sending day (22:00 UTC): the warm-ups begin on day 1 with nothing to judge.
 var weeksStart = time.Date(2026, 12, 5, 22, 0, 0, 0, time.UTC)
 
-// weeksDomains are three warming domains and two others: p1 with a daily limit, p2 with no record at all.
+// weeksDomains are four warming domains and three others, on three integrations: p1 and p3 with a daily limit, p2 with no record at all.
 var weeksDomains = []struct{ name, integration string }{
 	{"w1.example.com", "intg-1"}, {"w2.example.com", "intg-1"}, {"p1.example.com", "intg-1"},
 	{"w3.example.com", "intg-2"}, {"p2.example.com", "intg-2"},
+	{"w4.example.com", "intg-3"}, {"p3.example.com", "intg-3"},
 }
 
 // weeksProviders are the five destination groups. The classifier knows Gmail and Apple by their own domains
@@ -66,6 +67,8 @@ type weeks struct {
 	providerDown map[string]bool
 	// still says the test's clock stands still inside a step (newWeeksWith)
 	still bool
+	// sentFrom is the sender domain each address was sent from, under mu
+	sentFrom map[string]string
 
 	// what is counted
 	rounds, asked, edges, senderAsks int
@@ -116,6 +119,9 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 		{ID: "intg-2", Name: "Mail 2", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: rate,
 			Throttle: throttle(), Senders: []domain.EmailSender{
 				{ID: "s4", Email: "news@w3.example.com", Name: "News", IsDefault: true}, {ID: "s5", Email: "news@p2.example.com", Name: "News"}}}},
+		{ID: "intg-3", Name: "Mail 3", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: rate,
+			Throttle: throttle(), Senders: []domain.EmailSender{
+				{ID: "s6", Email: "news@w4.example.com", Name: "News", IsDefault: true}, {ID: "s7", Email: "news@p3.example.com", Name: "News"}}}},
 	}}
 	rules := domain.DefaultSendingRules()
 	if shadow {
@@ -123,6 +129,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	}
 	d.workspace.Settings.SendingRules = &rules
 	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
+	workspaceRepo.EXPECT().GetOpenConnection(gomock.Any()).Return(db, true).AnyTimes()
 	workspaceRepo.EXPECT().GetByID(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
 		return d.workspace, nil
 	}).AnyTimes()
@@ -134,7 +141,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	}
 
 	domains := repository.NewSenderDomainRepository(workspaceRepo)
-	for _, name := range []string{"w1.example.com", "w2.example.com", "w3.example.com"} {
+	for _, name := range []string{"w1.example.com", "w2.example.com", "w3.example.com", "w4.example.com"} {
 		on, source, startCap := true, domain.SenderFeedbackMessageHistory, 100
 		var shares domain.SettableProviderShares
 		if name == "w1.example.com" {
@@ -147,6 +154,10 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	}
 	limit := 40
 	_, _, _, err := domains.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "p1.example.com", DailyCap: &limit, ByAPIKey: true},
+		domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
+	require.NoError(t, err)
+	limit = 60
+	_, _, _, err = domains.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "p3.example.com", DailyCap: &limit, ByAPIKey: true},
 		domain.DefaultCancelOnReleaseRule(), weeksStart, "test")
 	require.NoError(t, err)
 
@@ -174,7 +185,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	d.domains, d.night, d.workspaceRepo, d.log = domains, night, workspaceRepo, log
 	d.queue = repository.NewEmailQueueRepository(workspaceRepo)
 
-	wk := &weeks{realDay: d, stepBegan: time.Now(), providerDown: map[string]bool{}, spent: map[string]time.Duration{}, sentWith: map[string]int{}, left: map[string]int{}, differences: map[string]int{}, examples: map[string][]string{}}
+	wk := &weeks{realDay: d, stepBegan: time.Now(), sentFrom: map[string]string{}, providerDown: map[string]bool{}, spent: map[string]time.Duration{}, sentWith: map[string]int{}, left: map[string]int{}, differences: map[string]int{}, examples: map[string][]string{}}
 	wk.email = mocks.NewMockEmailServiceInterface(ctrl)
 	d.email = wk.email
 	wk.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).DoAndReturn(func(_ context.Context, request domain.SendEmailProviderRequest, _ bool) error {
@@ -187,6 +198,7 @@ func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 		}
 		require.NotContains(t, d.sent, request.To, "sent twice")
 		d.sent[request.To] = d.at
+		wk.sentFrom[request.To] = domain.SenderDomainOfEmail(request.FromAddress)
 		return nil
 	}).AnyTimes()
 	d.startWorker(200)

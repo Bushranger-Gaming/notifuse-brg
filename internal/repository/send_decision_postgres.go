@@ -163,8 +163,30 @@ func (r *SendDecisionRepository) DeleteBefore(ctx context.Context, workspaceID s
 	if err != nil {
 		return fmt.Errorf("failed to get database connection: %w", err)
 	}
+	return deleteSendDecisionBefore(ctx, db, before)
+}
+
+// DeleteBeforeIfIdle: see the interface. It reads the pool the connection manager already holds, and does nothing when there is none or fewer than two of
+// its connections are idle: the delete never takes the last idle connection, because that is the one the sending would have asked for next. The count of
+// idle connections is a snapshot and can be stale by the time the delete asks, so a delete that loses that race waits for a connection for at most its own
+// time limit, once a day for a workspace.
+func (r *SendDecisionRepository) DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (bool, error) {
+	if r.workspaceRepo == nil {
+		return false, fmt.Errorf("send decision: no workspace repository")
+	}
+	db, open := r.workspaceRepo.GetOpenConnection(workspaceID)
+	if !open || db == nil || db.Stats().Idle < 2 {
+		return false, nil
+	}
+	if err := deleteSendDecisionBefore(ctx, db, before); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func deleteSendDecisionBefore(ctx context.Context, db *sql.DB, before time.Time) error {
 	var removed int
-	err = db.QueryRowContext(ctx, `
+	err := db.QueryRowContext(ctx, `
 		WITH d AS (DELETE FROM send_decision_differences WHERE hour < $1 RETURNING 1),
 		     q AS (DELETE FROM send_decision_questions WHERE hour < $1 RETURNING 1)
 		SELECT (SELECT COUNT(*) FROM d) + (SELECT COUNT(*) FROM q)`, before).Scan(&removed)

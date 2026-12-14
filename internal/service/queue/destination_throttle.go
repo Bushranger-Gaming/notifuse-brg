@@ -564,6 +564,8 @@ type DestinationThrottle struct {
 	jitter func() float64
 	// sleep waits for d to pass and reports false when ctx ended first.
 	sleep func(ctx context.Context, d time.Duration) bool
+	// copyHeld, when a test sets it, is told how long a copy of the buckets (viewOf) held the mutex.
+	copyHeld func(time.Duration)
 }
 
 // sleepFor waits for d, or for ctx to end, and reports whether the wait was served.
@@ -629,6 +631,27 @@ func (t *DestinationThrottle) earliestLocked(id destBucketID, spec bucketSpec, n
 		earliest = last.nextAt()
 	}
 	return earliest
+}
+
+// holdsLimitUntilLocked says the bucket is at its limit (limit places or more inside the window) and that the oldest of the
+// last limit places leaves the window after now and not after deadline: the one way a place "comes free inside the round's window".
+// A place that is only planned ahead (another lane's send of the same round) moves earliestLocked's answer as well, and is no
+// proof of that, so a comparison that wants the proof asks this. It reads and trims nothing: a place older than the bucket keeps
+// is counted from the end, so one that earliestLocked would have dropped does not change the one asked about. Callers hold the mutex.
+func (t *DestinationThrottle) holdsLimitUntilLocked(id destBucketID, spec bucketSpec, now, deadline time.Time) bool {
+	if spec.limit <= 0 {
+		return false
+	}
+	bucket, ok := t.buckets[id]
+	if !ok {
+		return false
+	}
+	n := len(bucket.slots)
+	if n < spec.limit {
+		return false
+	}
+	free := bucket.slots[n-spec.limit].at.Add(spec.window)
+	return free.After(now) && !free.After(deadline)
 }
 
 // spreadGap draws the wait after a send in a bucket that spreads its sends: the window
@@ -1061,6 +1084,20 @@ func (t *DestinationThrottle) BlockedClassPairs(domainScope string, policy *dest
 		}
 	}
 	return blocked
+}
+
+// dayPlaces is how many places a sender domain's day bucket holds within the last 24 hours, the ones that only wait for their send included: the number
+// the comparison looks at to judge whether a day is too large for it to copy. The places that have gone out of the day and that no read has trimmed yet
+// are not in it, and the bucket is not changed: the slots are in time order, so the first one inside the day is found by a search.
+func (t *DestinationThrottle) dayPlaces(domainScope, name string) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]
+	if !ok {
+		return 0
+	}
+	cutoff := t.now().Add(-domain.SenderDomainCapWindow)
+	return len(bucket.slots) - sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(cutoff) })
 }
 
 // DomainSentToday counts the sends a sender domain's day holds as made: the places in its

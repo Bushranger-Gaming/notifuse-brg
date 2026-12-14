@@ -555,12 +555,20 @@ func keepStoredSwitches(workspace *domain.Workspace, stored []byte) (bool, error
 	return changed, nil
 }
 
-// settingsKeepingMarketingPause is the settings document $2 with the stored pause of all marketing, or
-// without one when the row has none.
-const settingsKeepingMarketingPause = `CASE WHEN settings #> '{sending_rules,marketing_pause}' IS NULL
-			THEN $2::jsonb #- '{sending_rules,marketing_pause}'
-			ELSE jsonb_set($2::jsonb, '{sending_rules}', COALESCE(NULLIF($2::jsonb -> 'sending_rules', 'null'::jsonb), '{}'::jsonb)
-				|| jsonb_build_object('marketing_pause', settings #> '{sending_rules,marketing_pause}')) END`
+// keepingStoredRule is the settings document doc with the stored value of one key of the sending rules, or without the key when the row has
+// none: whatever the document says, the word that stands stays, and an absent one stays absent. doc is an SQL expression for a jsonb document
+// and the stored one is read from the row's own settings column.
+func keepingStoredRule(doc, key string) string {
+	return `CASE WHEN settings #> '{sending_rules,` + key + `}' IS NULL
+			THEN (` + doc + `) #- '{sending_rules,` + key + `}'
+			ELSE jsonb_set(` + doc + `, '{sending_rules}', COALESCE(NULLIF((` + doc + `) -> 'sending_rules', 'null'::jsonb), '{}'::jsonb)
+				|| jsonb_build_object('` + key + `', settings #> '{sending_rules,` + key + `}')) END`
+}
+
+// settingsKeepingSwitches is the settings document $2 with the two switches of the sending rules that have a route of their own: the stored pause
+// of all marketing (SetMarketingPause) and the stored word of the comparison of the send decision (SetDecisionShadow). A save of the whole
+// workspace changes neither.
+var settingsKeepingSwitches = keepingStoredRule(keepingStoredRule(`$2::jsonb`, "marketing_pause"), "decision_shadow")
 
 // SetMarketingPause: see the interface.
 func (r *workspaceRepository) SetMarketingPause(ctx context.Context, workspaceID string, pause domain.MarketingPause) (domain.MarketingPause, bool, error) {
@@ -795,8 +803,9 @@ func keepStoredDestinationSlowdowns(workspace *domain.Workspace, stored []byte, 
 // Update writes the workspace's name, settings and integrations. It never writes destination
 // slowdowns: those belong to UpdateIntegrationDestinationSlowdowns, and the ones stored are
 // kept, whatever the workspace carries. The same goes for the on/off switch of an email
-// integration, which belongs to SetIntegrationSwitch, and for the pause of all marketing in the settings,
-// which belongs to SetMarketingPause.
+// integration, which belongs to SetIntegrationSwitch, for the pause of all marketing in the settings,
+// which belongs to SetMarketingPause, and for the word of the comparison of the send decision
+// (decision_shadow), which belongs to SetDecisionShadow.
 //
 // A caller holds the workspace as it read it, and a slowdown set by the slowdown API since
 // would be written over with the stale ones if they were written back with the rest. The
@@ -845,10 +854,11 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 
 	// The pause of all marketing belongs to SetMarketingPause: the stored one stays, whatever the
 	// workspace carries. A save made from a workspace read a moment before somebody paused must not let
-	// the mail go again.
+	// the mail go again. The word of the comparison of the send decision belongs to SetDecisionShadow
+	// and stays the same way: a save made from a copy read before it was switched must not switch it back.
 	query := `
 		UPDATE workspaces
-		SET name = $1, settings = ` + settingsKeepingMarketingPause + `, integrations = $3, updated_at = $4
+		SET name = $1, settings = ` + settingsKeepingSwitches + `, integrations = $3, updated_at = $4
 		WHERE id = $5
 	`
 	result, err := tx.ExecContext(ctx, query,
@@ -964,6 +974,11 @@ func (r *workspaceRepository) deleteUnderLock(ctx context.Context, id string) er
 // GetConnection returns a connection to the workspace database
 func (r *workspaceRepository) GetConnection(ctx context.Context, workspaceID string) (*sql.DB, error) {
 	return r.connectionManager.GetWorkspaceConnection(ctx, workspaceID)
+}
+
+// GetOpenConnection returns the pool of the workspace's database when one is already open, and false when none is. It creates no pool.
+func (r *workspaceRepository) GetOpenConnection(workspaceID string) (*sql.DB, bool) {
+	return r.connectionManager.GetOpenWorkspaceConnection(workspaceID)
 }
 
 // GetSystemConnection returns a connection to the system database

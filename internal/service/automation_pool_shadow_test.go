@@ -149,10 +149,58 @@ func TestEmailNodeExecutor_TellsTheComparisonWhatThePoolFound(t *testing.T) {
 		executor.SetSenderDomainRepo(repo)
 		executor.SetSendDecisionShadow(shadow)
 		h.executeMany(executor, "email_node1", config(), "contact", 0, 3)
-		for _, ask := range shadow.byDomain() {
-			assert.True(t, ask.RecordsRead)
-			assert.False(t, ask.CountsRead)
-		}
+		asks := shadow.byDomain()
+		require.Contains(t, asks, "live.example")
+		require.Contains(t, asks, "bird.example")
+		// The count failed for the pool, and is told of the sender whose day it asked (a capped domain); a sender whose domain has no record was never
+		// asked its day, and nothing was lost of it.
+		assert.True(t, asks["live.example"].RecordsRead)
+		assert.False(t, asks["live.example"].CountsRead)
+		assert.False(t, asks["live.example"].CountKnown)
+		assert.True(t, asks["bird.example"].RecordsRead)
+		assert.True(t, asks["bird.example"].CountsRead, "its day was never asked")
+		assert.False(t, asks["bird.example"].LimitKnown)
+	})
+
+	t.Run("the moment the day's count was read is told, and a kept count keeps its own", func(t *testing.T) {
+		shadow := &recordingPoolShadow{on: true}
+		h := newPoolExecutorHarness(t)
+		h.workspace = stateWorkspace()
+		executor := h.newExecutor()
+		clock := time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC)
+		executor.now = func() time.Time { return clock }
+		stateRecord(t, executor, []domain.SenderDomain{{Domain: "live.example", DailyCap: 10, State: domain.SenderDomainStateActive}}, map[string]int{"live.example": 4})
+		executor.SetSendDecisionShadow(shadow)
+		h.executeMany(executor, "email_node1", config(), "contact", 0, 1)
+		first := shadow.byDomain()["live.example"]
+		assert.True(t, first.CountKnown)
+		assert.Equal(t, clock, first.CountReadAt, "read at the first pick")
+
+		clock = clock.Add(20 * time.Second) // inside the half minute the count is kept: it is not read again, and it says when it was read
+		h.executeMany(executor, "email_node1", config(), "contact", 1, 2)
+		second := shadow.byDomain()["live.example"]
+		assert.Equal(t, clock.Add(-20*time.Second), second.CountReadAt, "the kept count was read 20 seconds before this pick")
+
+		clock = clock.Add(20 * time.Second) // 40 seconds after the first read: read again
+		h.executeMany(executor, "email_node1", config(), "contact", 2, 3)
+		third := shadow.byDomain()["live.example"]
+		assert.Equal(t, clock, third.CountReadAt)
+	})
+
+	t.Run("the limit the pool judged the day against is told, with the count", func(t *testing.T) {
+		shadow := &recordingPoolShadow{on: true}
+		run(t, shadow, []domain.SenderDomain{
+			{Domain: "live.example", DailyCap: 10, State: domain.SenderDomainStateActive},
+			{Domain: "bird.example", DailyCap: 25, State: domain.SenderDomainStateActive},
+		}, map[string]int{"live.example": 4, "bird.example": 7})
+		asks := shadow.byDomain()
+		require.Contains(t, asks, "live.example")
+		require.Contains(t, asks, "bird.example")
+		assert.Equal(t, 10, asks["live.example"].Limit)
+		assert.True(t, asks["live.example"].LimitKnown)
+		assert.Equal(t, 4, asks["live.example"].Counted)
+		assert.Equal(t, 25, asks["bird.example"].Limit)
+		assert.Equal(t, 7, asks["bird.example"].Counted)
 	})
 }
 
@@ -163,4 +211,30 @@ func TestAutomationExecutor_GivesTheEmailStepTheComparison(t *testing.T) {
 	executor.SetSendDecisionShadow(shadow)
 	assert.Same(t, shadow, email.sendDecisionShadow)
 	(&AutomationExecutor{}).SetSendDecisionShadow(shadow) // an executor with no email step takes it and does nothing
+}
+
+// The moments the pool's counts were read are the comparison's alone: with the rule off the pool makes no map of them and fills none, and with it on it
+// has them, for a count it read and for one it kept.
+func TestEmailNodeExecutor_ThePoolKeepsNoCountMomentsWhileTheComparisonIsOff(t *testing.T) {
+	h := newPoolExecutorHarness(t)
+	h.workspace = stateWorkspace()
+	executor := h.newExecutor()
+	stateRecord(t, executor, []domain.SenderDomain{{Domain: "live.example", DailyCap: 480, State: domain.SenderDomainStateActive}}, map[string]int{"live.example": 3})
+	integration := h.workspace.Integrations[0]
+	pool := poolOf(domain.SenderPoolModeSequential, entry("sender-one", 50), entry("sender-two", 50))
+	params := NodeExecutionParams{WorkspaceID: "ws-1", Automation: &domain.Automation{ID: "auto1"}, Node: &domain.AutomationNode{ID: "email_node1"}}
+	ask := func(shadow domain.SendDecisionPoolShadow) poolReads {
+		executor.SetSendDecisionShadow(shadow)
+		_, reads := executor.poolSenderEligibility(context.Background(), params, &integration.EmailProvider, integration.ID, h.workspace, pool)
+		return reads
+	}
+
+	off := ask(&recordingPoolShadow{on: false})
+	require.True(t, off.asked && off.counts)
+	assert.Nil(t, off.countReadAt, "no map of the moments, though the count was read and kept")
+	assert.Nil(t, ask(nil).countReadAt, "and none with no comparison wired")
+
+	on := ask(&recordingPoolShadow{on: true})
+	require.Contains(t, on.countReadAt, "live.example", "the count that was kept has its moment, once the comparison is on")
+	assert.False(t, on.countReadAt["live.example"].IsZero())
 }

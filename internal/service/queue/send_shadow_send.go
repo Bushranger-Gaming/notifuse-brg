@@ -38,12 +38,16 @@ func (s *sendShadow) leaving(entry *domain.EmailQueueEntry) {
 	defer s.recoverIn(workspaceID, domain.SendMomentLeaves, "leaving")
 
 	now := s.w.clock()
+	q := shadowQuestion(lane.integration, entry)
+	if !lane.facts.covers(q.SenderDomain) {
+		s.notInTheCopy(lane.r.space, domain.SendMomentLeaves, entry, now)
+		return
+	}
 	facts := lane.facts.get()
 	if hooks := s.hooks.Load(); hooks != nil && hooks.askAfterPlace {
 		// The wrong way, for the test that shows the right way is right: the copy is made after the email took its place.
 		facts = newShadowFacts(s.w, lane.r.workspace, lane.r.reads, []askedLane{askedOf(lane.integration, entry)}).get()
 	}
-	q := shadowQuestion(lane.integration, entry)
 	waits := s.decide(facts, q)
 	hour := hourOf(now)
 	lane.r.space.askedOnce(hour, domain.SendMomentLeaves)
@@ -59,6 +63,13 @@ func (s *sendShadow) leaving(entry *domain.EmailQueueEntry) {
 	lane.r.space.record(hour, domain.SendMomentLeaves, "sent", joinCodes(waits), name, entry.ID, factsJSON(facts, q, waits, nil), now)
 }
 
+// notInTheCopy counts an email the comparison could not ask about: it leaves from a sender domain the lane's copy of the buckets does not hold (a
+// domain none of the lane's senders is on, that nothing of its fetch named, and that its first rows did not come from), whose day would read as one
+// with nothing in it. It is no difference, and it is said.
+func (s *sendShadow) notInTheCopy(space *shadowSpace, moment int, entry *domain.EmailQueueEntry, now time.Time) {
+	space.record(hourOf(now), moment, "sender_domain_not_in_the_copy", "-", domain.SendDiffNotCompared, entry.ID, nil, now)
+}
+
 // sentOK counts an email the provider took, in the hour it was sent: the number a silent hour is told by. It does not go
 // through the comparison's handle on the email (sendOf): a comparison that has lost its handles asks nothing, and emails
 // counted the same way would be zero with it, which looks like a quiet hour.
@@ -70,7 +81,9 @@ func (s *sendShadow) sentOK(workspaceID string) {
 	defer s.timed()()
 	defer s.recoverIn(workspaceID, domain.SendMomentLeaves, "sent")
 	space.mu.Lock()
-	space.sent[hourOf(s.w.clock())]++
+	if !space.notRun {
+		space.sent[hourOf(s.w.clock())]++
+	}
 	space.mu.Unlock()
 }
 
@@ -105,9 +118,13 @@ func (s *sendShadow) putBack(entry *domain.EmailQueueEntry, reason string) {
 		return
 	}
 
+	if !lane.facts.covers(q.SenderDomain) {
+		s.notInTheCopy(lane.r.space, domain.SendMomentPutBack, entry, now)
+		return
+	}
 	waits := s.decide(facts, q)
 	lane.r.space.askedOnce(hour, domain.SendMomentPutBack)
-	name, differs := s.classifyPutBack(lane, facts, q, kind.code, now, waits)
+	name, differs := s.classifyPutBack(lane, facts, q, kind.code, now, waits, send.probe)
 	if !differs {
 		return
 	}
@@ -132,6 +149,10 @@ func (s *sendShadow) lastLookOf(send *shadowSend, entry *domain.EmailQueueEntry,
 	hour := hourOf(now)
 	facts := lane.facts.get()
 	q := shadowQuestion(lane.integration, entry)
+	if !lane.facts.covers(q.SenderDomain) {
+		s.notInTheCopy(lane.r.space, domain.SendMomentPutBack, entry, now)
+		return
+	}
 	waits := s.decide(facts, q)
 	lane.r.space.askedOnce(hour, domain.SendMomentPutBack)
 	// The lane took this email to send it, so the function must say "may go" like for one that leaves: what only the last look knows
@@ -145,22 +166,31 @@ func (s *sendShadow) lastLookOf(send *shadowSend, entry *domain.EmailQueueEntry,
 
 // classifyPutBack says whether the function's answer disagrees with the old reason, and under which name. The known differences are
 // decided from the facts: the same facts asked at the moment of the last look, the window the round looks ahead by, a read that
-// failed. Whatever is left is unexplained.
-func (s *sendShadow) classifyPutBack(lane *laneShadow, facts domain.SendFacts, q domain.SendQuestion, old domain.SendCode, lookedAt time.Time, waits []domain.Wait) (string, bool) {
+// failed. A name is given only when nothing else is in the answer: the one reason it is about, and what the name itself says can stand
+// beside it. Whatever is left is unexplained. probe says the email is the one test email after a pause for provider errors, which the
+// breaker's answer holds on purpose.
+func (s *sendShadow) classifyPutBack(lane *laneShadow, facts domain.SendFacts, q domain.SendQuestion, old domain.SendCode, lookedAt time.Time, waits []domain.Wait, probe bool) (string, bool) {
 	if answerHas(waits, old) {
 		return "", false
 	}
 	// A limit of 0 that is really a failed read of the sends already made: the old reasons say the day is spent, the function says
-	// it cannot know.
-	if old == domain.SendCodeDomainDaySpent && answerHas(waits, domain.SendCodeUnknown) && limitNotRead(facts, q) {
+	// it cannot know, and every reason it gives is that. An `unknown` of another read (the records, the pause) is another fact.
+	if old == domain.SendCodeDomainDaySpent && onlyCodes(waits, domain.SendCodeUnknown) && unreadWithin(waits, limitReads...) && limitNotRead(facts, q) {
 		return domain.SendDiffNotRead, true
 	}
 	switch old {
 	case domain.SendCodeNightPause, domain.SendCodeMarketingPaused, domain.SendCodeWarmupNotJudged:
-		// A pause or a new day that began between the round's reads and the last look: the same facts, asked with the clock of
-		// the last look, give the old reason.
-		if answerHas(s.decide(lane.facts.at(lookedAt), q), old) {
-			return domain.SendDiffBeganMeanwhile, true
+		// A pause or a new day that began between the round's reads and the last look: the round's answer is empty (the one test email's
+		// breaker apart), and the same facts, asked with the clock of the last look, give the old reason and no reason but the ones a clock
+		// brings beside it.
+		if clockOnlyBefore(waits, probe) {
+			clock := []domain.SendCode{old, domain.SendCodeNightPause, domain.SendCodeMarketingPaused, domain.SendCodeWarmupNotJudged}
+			if probe {
+				clock = append(clock, domain.SendCodeProviderErrors)
+			}
+			if onlyCodes(s.decide(lane.facts.at(lookedAt), q), clock...) {
+				return domain.SendDiffBeganMeanwhile, true
+			}
 		}
 	case domain.SendCodeDomainDaySpent:
 		// The round looks two seconds ahead for a place and the last look does not: the limit has no place now and has one inside
@@ -170,6 +200,12 @@ func (s *sendShadow) classifyPutBack(lane *laneShadow, facts domain.SendFacts, q
 		}
 	}
 	return domain.SendDiffUnexplained, true
+}
+
+// clockOnlyBefore says the answer at the moment of the round has nothing in it: no reason at all, or for the one test email after a pause
+// for provider errors that reason alone, as lastLookOf lets it.
+func clockOnlyBefore(waits []domain.Wait, probe bool) bool {
+	return len(waits) == 0 || probe && onlyCode(waits, domain.SendCodeProviderErrors)
 }
 
 // shadowQuestion is the question about one email of a lane, asked of the facts of the round. The email's due time is left out:

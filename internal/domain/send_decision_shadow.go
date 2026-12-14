@@ -38,6 +38,12 @@ const (
 	SendDiffTwoSeconds = "two_seconds"
 	// SendDiffPoolReadFailed is the pool going on when its own read failed, where the function says it cannot know.
 	SendDiffPoolReadFailed = "pool_read_failed"
+	// SendDiffRoundReadFailed is the pool's question answered `unknown` only, because reads of the worker's own round failed (its records, its daily limits)
+	// and the pool, which reads for itself, went on: every reason in the answer is such a read, and the round's own facts show each of them failed.
+	SendDiffRoundReadFailed = "round_read_failed"
+	// SendDiffIntegrationNotInRound is the pool's question about an integration that the round's own snapshot of the workspace does not have (it was added
+	// after the round read it): the function can only say `unknown` of it, and no read failed. Given only when that is the whole answer.
+	SendDiffIntegrationNotInRound = "integration_not_in_round"
 	// SendDiffPoolCountOlder is the flow's pool answering from its own count of the day, which it keeps for half a minute: near the
 	// limit it is a few emails behind the limit's own.
 	SendDiffPoolCountOlder = "pool_count_older"
@@ -53,6 +59,10 @@ const (
 	// SendDiffShadowFailed counts a question the comparison could not ask or a minute it could not do (a panic, a read that took
 	// over two seconds): it is the comparison failing, never a difference of the two answers.
 	SendDiffShadowFailed = "shadow_failed"
+	// SendDiffNotRunTooMany counts the rounds in which the comparison did not run for a workspace because one of its sender domains has a daily limit,
+	// or holds places in its day, over what the comparison can look at without costing the sending more than it is worth (the number is the comparison's
+	// own, not named here). It is no difference and no failure: it is the comparison saying that it has stopped, and why.
+	SendDiffNotRunTooMany = "not_run_too_many"
 	// SendDiffNotCompared counts the groups of waiting emails the minute could not compare, by why: it is no difference, but a comparison
 	// that skips most of its groups must say so.
 	SendDiffNotCompared = "not_compared"
@@ -115,6 +125,10 @@ type SendDecisionStore interface {
 	Flush(ctx context.Context, workspaceID string, batch SendDecisionBatch) error
 	// DeleteBefore removes the rows of the hours before the time given.
 	DeleteBefore(ctx context.Context, workspaceID string, before time.Time) error
+	// DeleteBeforeIfIdle is DeleteBefore for the daily delete of a workspace that no round is asking about: it uses a pool of the workspace's database that
+	// is ALREADY open and has a connection idle, and creates none. It answers false, with no error, when there is no such pool: nothing was deleted, and
+	// the caller tries again after a later round. All of its work is held to the context's limit.
+	DeleteBeforeIfIdle(ctx context.Context, workspaceID string, before time.Time) (done bool, err error)
 	// Differences and Questions read the two tables for the route: the hours from since on.
 	Differences(ctx context.Context, workspaceID string, since time.Time) ([]SendDecisionDifference, error)
 	Questions(ctx context.Context, workspaceID string, since time.Time) ([]SendDecisionQuestions, error)
@@ -151,13 +165,21 @@ type PoolSenderAsk struct {
 	OldCode SendCode
 	// Checked are the checks of the pool, as codes of the function.
 	Checked []SendCode
-	// RecordsRead and CountsRead say the pool's own reads worked: with one that failed the pool goes on, and a
-	// difference with the function's answer is counted as pool_read_failed.
+	// RecordsRead and CountsRead say the pool's own reads worked for this sender: with one that failed the pool goes on, and a
+	// difference with the function's answer is counted as pool_read_failed. CountsRead is of the sender's own day: a sender whose day
+	// the pool never asked (its domain has no record) has it true whatever happened to the others'.
 	RecordsRead bool
 	CountsRead  bool
-	// Counted is how many emails of the sender domain's day the pool counted, when it asked that (CountKnown).
-	Counted    int
-	CountKnown bool
+	// Counted is how many emails of the sender domain's day the pool counted, when it asked that (CountKnown), and CountReadAt when it read that count: the
+	// pool keeps a count for half a minute, so it is the moment of the read that says what the count can lack or still hold, and not the moment of the question.
+	// Zero when the pool did not say.
+	Counted     int
+	CountKnown  bool
+	CountReadAt time.Time
+	// Limit is the daily limit the pool judged the count against (the effective daily cap of the sender domain's record), when it has one (LimitKnown).
+	// The comparison names a difference of the day after the pool's own count or the two seconds only when the function judges against the same limit.
+	Limit      int
+	LimitKnown bool
 }
 
 // SendDecisionHour is one hour of the route's answer.
@@ -219,6 +241,10 @@ type DecisionShadowChange struct {
 	Before string `json:"before"`
 	After  string `json:"after"`
 }
+
+// SenderPoolCountsTTL is how long the flow's pool keeps its count of a sender domain's day before it reads it again. The pool's pick and the
+// comparison both take it from here: it is the most the pool's count can be behind the limit's own.
+const SenderPoolCountsTTL = 30 * time.Second
 
 // SendDecisionKeepDays is how long the hours are kept: older rows are deleted by the flush, once an hour.
 const SendDecisionKeepDays = 14
