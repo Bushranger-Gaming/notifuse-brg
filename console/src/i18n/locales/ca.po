@@ -1012,6 +1012,10 @@ msgstr "Introduïu l'últim dia"
 msgid "For example: running a one-off test with a clean list."
 msgstr "Per exemple: una prova puntual amb una llista neta."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Les respostes als fluxos i a les difusions arriben a aquesta adreça, també per als correus que ja estan en espera. Algú ha de llegir aquesta bústia."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "Des del dia"
@@ -8278,6 +8282,10 @@ msgstr "Introduïu URL del logotip o seleccioneu imatge"
 msgid "Enter number..."
 msgstr "Introduïu número..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "Introduïu una sola adreça de correu, com name@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Introduïu text de previsualització que apareix als clients de correu..."
@@ -14584,6 +14592,11 @@ msgstr "Repetir Y"
 msgid "Replied"
 msgstr "Ha respost"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "Les respostes van a"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "El reenviament de respostes està configurat. Les respostes entrants també requereixen que els registres MX del vostre domini apuntin a {mxTarget}."
@@ -18365,6 +18378,10 @@ msgstr "Transaccional"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Correus transaccionals"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Buit vol dir l'adreça de resposta de la plantilla. Els correus transaccionals i els fluxos que s'aturen quan algú respon sempre fan servir aquesta última."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"

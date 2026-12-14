@@ -1012,6 +1012,10 @@ msgstr "Informe o último dia"
 msgid "For example: running a one-off test with a clean list."
 msgstr "Por exemplo: um teste único com uma lista limpa."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "As respostas a fluxos e broadcasts chegam a este endereço, também para os emails que já estão aguardando. Alguém precisa ler essa caixa de entrada."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "A partir do dia"
@@ -8278,6 +8282,10 @@ msgstr "Digite a URL do logo ou selecione uma imagem"
 msgid "Enter number..."
 msgstr "Digite um número..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "Digite um único endereço de email, como name@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Digite o texto de pré-visualização que aparece nos clientes de email..."
@@ -14584,6 +14592,11 @@ msgstr "Repetir Y"
 msgid "Replied"
 msgstr "Respondido"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "As respostas vão para"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "O encaminhamento de respostas está configurado. As respostas recebidas também exigem que os registros MX do seu domínio apontem para {mxTarget}."
@@ -18365,6 +18378,10 @@ msgstr "Transacional"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Emails Transacionais"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Vazio significa o endereço de resposta do template. Emails transacionais e fluxos que param quando alguém responde sempre usam o do template."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"

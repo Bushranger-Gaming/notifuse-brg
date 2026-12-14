@@ -1012,6 +1012,10 @@ msgstr "最終日を入力してください"
 msgid "For example: running a one-off test with a clean list."
 msgstr "例: きれいなリストでの1回限りのテスト。"
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "フローとブロードキャストへの返信は、すでに待機中のメールも含めて、このアドレスに届きます。このメールボックスを確認する担当者が必要です。"
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "開始日"
@@ -8278,6 +8282,10 @@ msgstr "ロゴURLを入力または画像を選択"
 msgid "Enter number..."
 msgstr "数値を入力..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "メールアドレスを1つだけ入力してください(例: name@example.com)"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "メールクライアントに表示されるプレビューテキストを入力..."
@@ -14584,6 +14592,11 @@ msgstr "Y軸で繰り返し"
 msgid "Replied"
 msgstr "返信あり"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "返信の送り先"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "返信転送が設定されました。受信返信には、ドメインのMXレコードが{mxTarget}を指している必要もあります。"
@@ -18365,6 +18378,10 @@ msgstr "トランザクション"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "トランザクションメール"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "空欄の場合はテンプレートの返信先が使われます。トランザクションメールと、返信があると停止するフローには、常にテンプレートの返信先が使われます。"
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"
