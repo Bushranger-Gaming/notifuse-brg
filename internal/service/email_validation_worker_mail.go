@@ -311,7 +311,12 @@ func (w *EmailValidationWorker) mailConfirmAsk(ctx context.Context, workspaceID 
 // Microsoft refuses us, and the lane rests now. It says whether it took this turn of the lane. Without such a mailbox, and
 // when it was asked since the newest "invalid" and told nothing, the next person is asked and the sixth in a row stops the lane.
 func (w *EmailValidationWorker) mailProof(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) (bool, error) {
-	if !gate.MailProofPending {
+	// B7: a proof that is owed again (it came back "risky, catch-all", C13) is looked at BEFORE the threshold of refusals: somebody waits for it (the
+	// refusals in a row are people who wait), so it is asked before a new person is, whatever the number of refusals is. The minute between its askings
+	// is the lane's not being ready (mailLaneReady), so when this is reached the minute is over.
+	owed := !gate.MailProofPending && gate.MailInvalidStreak > 0 &&
+		gate.ProofCatchAllCount(w.now()) > 0 && gate.ProofCatchAllCount(w.now()) < domain.EmailValidationMailProofCatchAllTries
+	if !gate.MailProofPending && !owed {
 		// With a first refusal pending the next mailbox is asked at once, whoever waits and whatever was asked since.
 		if gate.MailInvalidStreak < vc.settings.MailRefusalsInARowOf()-1 {
 			return false, nil

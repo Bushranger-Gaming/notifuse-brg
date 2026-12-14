@@ -160,3 +160,33 @@ func TestMailProofCatchAll_TheOtherClassesGoOnDuringTheMinute(t *testing.T) {
 	assert.GreaterOrEqual(t, gmailAsks, 1, "Gmail people are asked while the proof waits its minute\n%s", b.log.text())
 	assert.Zero(t, mailAsks, "and nobody of the mail lane")
 }
+
+// B7: at the end of an import (nobody of the mail lane is due, the proof is asked for the people who wait) the proof comes back "risky, catch-all" and is
+// owed again. A new person who comes after it is not asked before it, though the refusals in a row are far below the threshold of a stop.
+func TestMailProofCatchAll_AtTheEndOfAnImportTheOwedProofComesBeforeANewPerson(t *testing.T) {
+	b := mailInvalidBed(t)
+	good := mailFile("mmsafe", "hotmail.com", 1, 20)
+	first := b.upload("good", good...)
+	b.runRestarting(first.JobID, 600, 20*time.Second, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State, "%s", b.log.text())
+	newest := good[19]
+	b.answerBy(newest, "mmrisky", "mmrisky", "mmsafe")
+	dead := refusedFile(1, 3)
+	res := b.upload("dead", dead...)
+	b.runRestarting(res.JobID, 200, 20*time.Second, func() bool { return len(b.asksAsProof(newest)) >= 1 })
+	require.Len(t, b.asksAsProof(newest), 1, "the proof was asked at the end of the import: %s", b.log.text())
+	require.Equal(t, 3, b.laneGate().MailInvalidStreak, "three refusals wait: far below the threshold of a stop")
+
+	fresh := "mmsafe99@hotmail.com"
+	b.upload("fresh", fresh)
+	b.runRestarting(res.JobID, 200, 20*time.Second, func() bool { return b.probe.askedFor(fresh) >= 1 })
+	require.GreaterOrEqual(t, b.probe.askedFor(fresh), 1, "%s", b.log.text())
+	freshAt := b.asksOfAddress(fresh)[0].at
+	before := 0
+	for _, a := range b.asksAsProof(newest) {
+		if a.at.Before(freshAt) {
+			before++
+		}
+	}
+	assert.Equal(t, domain.EmailValidationMailProofCatchAllTries, before, "the proof was done (asked three times in all) before the new person was asked")
+}
