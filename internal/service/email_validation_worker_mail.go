@@ -637,7 +637,7 @@ func (w *EmailValidationWorker) askMail(ctx context.Context, workspaceID string,
 	started := w.now()
 	res, err := client.CheckAs(ctx, email, reacher.SMTPMethods(), kind)
 	var statusErr *reacher.StatusError
-	if stalledCheck(w.now().Sub(started), err) && (w.noteStall(ctx, workspaceID) || (err == nil && slowRefusal(domain.EmailValidationLaneMicrosoftMail, res))) {
+	if stalledCheck(w.now().Sub(started), err) && (w.noteStall(ctx, workspaceID, vc) || (err == nil && slowRefusal(domain.EmailValidationLaneMicrosoftMail, res))) {
 		// R14: a check that was itself a stall of this server leaves nothing behind when the server rests because of it, and what it answered "invalid"
 		// slowly is no refusal: nobody was asked, as far as the lane's counts go.
 		return reacher.Result{}, mailNotAsked, nil

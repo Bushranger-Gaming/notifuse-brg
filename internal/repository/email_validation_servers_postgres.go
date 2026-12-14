@@ -243,6 +243,12 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (`+sid+`) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return false, time.Time{}, err
 	}
+	// F7: a stall of a check that was asked at the old address of the server is nobody's (the address changed, and what the row learned was forgotten).
+	if stale, err := r.staleAddress(ctx, tx); err != nil {
+		return false, time.Time{}, err
+	} else if stale {
+		return false, time.Time{}, tx.Commit()
+	}
 	var stalls string
 	var resting sql.NullTime
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(to_json(stalls_at)::text, '[]'), resting_until FROM email_validation_state WHERE id = `+sid+` FOR UPDATE`).Scan(&stalls, &resting); err != nil {

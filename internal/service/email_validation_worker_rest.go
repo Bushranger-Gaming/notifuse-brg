@@ -40,11 +40,13 @@ func slowRefusal(lane string, res reacher.Result) bool {
 
 // noteStall records a stall of this server's port 25 and says whether the server rests now (this stall began the rest, or it rested already). The
 // worker's own mark says it for the rest of the pass: nothing more is asked of the server, whichever lane asks.
-func (w *EmailValidationWorker) noteStall(ctx context.Context, workspaceID string) bool {
+func (w *EmailValidationWorker) noteStall(ctx context.Context, workspaceID string, vc *validationContext) bool {
 	if w.restBegun.Load() {
 		return true
 	}
-	began, until, err := w.repo.NoteStall(ctx, workspaceID, w.now())
+	// F7: a stall of a check that was asked at the old address of the server counts for nothing at the new one (the same test as every answer: the row
+	// last asked through another address, and what it learned is forgotten), so it never rests the server in its new address.
+	began, until, err := w.asked(vc).NoteStall(ctx, workspaceID, w.now())
 	if err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not note a stall of its server's port 25")
 		return false

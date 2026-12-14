@@ -1363,7 +1363,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// R14: a port-25 check that took more than 12 seconds, or got no answer at all, is a stall of this server. The stall that makes it rest (the second
 		// within ten minutes) leaves its row as it was, whatever it answered: its place, its tries, no wait, no note and no count. A first stall goes on as
 		// before (a check with no answer is the control inbox's to judge, noAnswer), except that what it answered "invalid" slowly is no refusal either.
-		if w.noteStall(ctx, workspaceID) || (probeErr == nil && slowRefusal(lane, res)) {
+		if w.noteStall(ctx, workspaceID, vc) || (probeErr == nil && slowRefusal(lane, res)) {
 			release(true)
 			return domain.EmailValidationDecision{LastError: row.LastError}, nil
 		}
@@ -1981,7 +1981,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	res, err := client.CheckAs(ctx, address, reacher.SMTPMethods(), reacher.CheckKindKnownGood)
 	var statusErr *reacher.StatusError
 	stalled := stalledCheck(w.now().Sub(started), err)
-	if stalled && w.noteStall(ctx, workspaceID) {
+	if stalled && w.noteStall(ctx, workspaceID, vc) {
 		// R14: this check was the stall that makes the server rest: the control inbox is not trusted just now, and nothing is recorded about it.
 		return controlNotSafe
 	}

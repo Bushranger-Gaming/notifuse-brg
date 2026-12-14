@@ -89,3 +89,25 @@ func (b *multiBed) rowLastError(jobID, email string) string {
 	}
 	return *text
 }
+
+// F7: a late stall of the old address never rests the new one. A check is in flight at the server's address while another process sees the new address;
+// it comes back with no answer (a stall of the old address), and then one stall at the new address: two stalls, but only the second is the new address's,
+// so the server does not rest.
+func TestServers_ALateStallOfTheOldAddressNeverRestsTheNewOne(t *testing.T) {
+	b := newMultiBed(t, 2, defaultEvSettings())
+	b.controlsGood()
+	late := "noanswer1@gmail.com"
+	changed := b.addressChangesWhenAsked(2, late, "noanswer")
+	b.upload("late", late, "noanswer2@icloud.com")
+	b.runOn([]int{2}, 1, 20*time.Second, nil) // the in-flight check: its address changes, and it comes back with no answer
+	require.True(t, changed(), "the address changed while the check was in flight\n%s", b.log.text())
+	rest, _ := b.restOf(2)
+	assert.Nil(t, rest, "one stall, and it is the old address's")
+	b.runOn([]int{2}, 1, 20*time.Second, nil) // a stall at the new address
+	rest, _ = b.restOf(2)
+	assert.Nil(t, rest, "the late one counted for nothing: one stall at the new address rests nobody\n%s", b.log.text())
+	// A second stall at the new address does rest it (the rule itself is as it was).
+	b.runOn([]int{2}, 12, 20*time.Second, func() bool { r, _ := b.restOf(2); return r != nil })
+	rest, _ = b.restOf(2)
+	assert.NotNil(t, rest, "a second stall at the new address rests it\n%s", b.log.text())
+}
