@@ -69,10 +69,8 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 	if !ask.Free {
 		oldWord = string(ask.OldCode)
 	}
-	// The pool's count and the limit's stand on two sides of the limit: only then can the pool's older count be why they differ.
 	day, counted := poolFacts.oneClockOf(domain.NormalizeSenderDomain(ask.SenderDomain))
-	otherSide := counted && ask.CountKnown && (day.in24h >= day.limit) != (ask.Counted >= day.limit)
-	name, differs := classifyPool(ask, facts, q, waits, otherSide)
+	name, differs := classifyPool(ask, facts, q, waits, counted && poolCountOlder(ask, day))
 	if !differs {
 		return
 	}
@@ -98,8 +96,25 @@ func poolChecked(waits []domain.Wait, checked []domain.SendCode) []domain.Wait {
 	return kept
 }
 
+// poolCountOlder says the pool's count of the sender domain's day, which it keeps for half a minute, can be why its answer and the
+// limit's differ: the two counts stand on two sides of the limit, and they are no further apart than what half a minute brings, in the
+// direction they are. A pool count that is LOWER lacks at most the places booked in the last half minute; one that is HIGHER still holds
+// at most the sends that have left the 24 hours in the last half minute (dayEdge). The pool's count is up to half a minute older than
+// its answer, and the copy the limit is counted from as old as it is when the question comes: back from the question that is the half
+// minute and the age of the copy, which is half a minute back from the moment of the copy, where the edges were counted (dayEdgesOf).
+// A difference outside its bound is something else, and stays unexplained.
+func poolCountOlder(ask domain.PoolSenderAsk, day oneClockCount) bool {
+	if !ask.CountKnown || (day.in24h >= day.limit) == (ask.Counted >= day.limit) {
+		return false
+	}
+	if ask.Counted < day.in24h {
+		return day.in24h-ask.Counted <= day.booked
+	}
+	return ask.Counted-day.in24h <= day.left
+}
+
 // classifyPool says whether the pool's answer and the function's differ, and under which name. otherCount says the pool's
-// count of the day, which it keeps for half a minute, and the limit's own stand on two sides of the limit.
+// count of the day is older than the limit's own by no more than half a minute brings (poolCountOlder).
 func classifyPool(ask domain.PoolSenderAsk, facts domain.SendFacts, q domain.SendQuestion, waits []domain.Wait, otherCount bool) (string, bool) {
 	switch {
 	case ask.Free && len(waits) == 0:

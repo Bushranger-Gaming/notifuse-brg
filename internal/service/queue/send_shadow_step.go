@@ -370,9 +370,11 @@ func (s *sendShadow) sampleOneClock(space *shadowSpace, workspaceID string, now 
 	}
 }
 
-// oneClockCount is what one clock and the other say of a sender domain's day at one moment.
+// oneClockCount is what one clock and the other say of a sender domain's day at one moment. booked and left are the two ends of the day
+// the pool's count can be behind by (dayEdge): the places taken in the last half minute, and the sends that left the 24 hours in it.
 type oneClockCount struct {
 	limit, in24h, sinceReset, perHour int
+	booked, left                      int
 }
 
 // difference is how many emails of the next hour one clock allows more, and fewer, than the other: each clock's room is what the
@@ -403,7 +405,7 @@ func (b *factsBuilder) oneClockOf(name string) (oneClockCount, bool) {
 	if !capped {
 		return oneClockCount{}, false
 	}
-	count := oneClockCount{limit: spec.limit}
+	count := oneClockCount{limit: spec.limit, booked: b.edges[name].booked, left: b.edges[name].left}
 	if window, warming := policy.warming[name]; warming {
 		count.perHour = window.limit * int(time.Hour/domain.SenderWarmupWindow)
 	} else if spec.limit > 0 {

@@ -220,6 +220,10 @@ type DecisionShadowChange struct {
 	After  string `json:"after"`
 }
 
+// SenderPoolCountsTTL is how long the flow's pool keeps its count of a sender domain's day before it reads it again. The pool's pick and the
+// comparison both take it from here: it is the most the pool's count can be behind the limit's own.
+const SenderPoolCountsTTL = 30 * time.Second
+
 // SendDecisionKeepDays is how long the hours are kept: older rows are deleted by the flush, once an hour.
 const SendDecisionKeepDays = 14
 

@@ -316,16 +316,20 @@ func TestShadowClassify_Pool(t *testing.T) {
 		assert.Equal(t, domain.SendDiffPoolReadFailed, name)
 	})
 	t.Run("the flow's pool counted the day half a minute ago: pool_count_older, both ways", func(t *testing.T) {
+		// The day is 100. Its last three places were taken in the last twenty seconds: the pool's count, read before them, lacks them.
 		world := newTableWorld(t)
-		world.sent("plain.example.com", domain.DestinationGroupOther, 100, false, time.Hour) // the day of 100 is spent
+		world.sent("plain.example.com", domain.DestinationGroupOther, 97, false, time.Hour)
+		world.sentAt("plain.example.com", world.ago(5*time.Second), world.ago(10*time.Second), world.ago(20*time.Second))
 		name, words := ask(world, func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown = 97, true })
 		assert.Equal(t, domain.SendDiffPoolCountOlder, name)
 		assert.Equal(t, "flow:free -> domain_day_spent", words)
 		name, _ = ask(world, func(a *domain.PoolSenderAsk) { a.Counted, a.CountKnown = 100, true })
 		assert.Equal(t, domain.SendDiffUnexplained, name, "with the same count nothing explains it")
 
+		// The other way: two sends left the 24 hours in the last twenty seconds, and the pool, which read before, still has them.
 		world = newTableWorld(t)
 		world.sent("plain.example.com", domain.DestinationGroupOther, 98, false, time.Hour)
+		world.sentAt("plain.example.com", world.ago(domain.SenderDomainCapWindow+10*time.Second), world.ago(domain.SenderDomainCapWindow+20*time.Second))
 		spent := func(counted int) func(a *domain.PoolSenderAsk) {
 			return func(a *domain.PoolSenderAsk) {
 				a.Free, a.OldCode, a.Counted, a.CountKnown = false, domain.SendCodeDomainDaySpent, counted, true

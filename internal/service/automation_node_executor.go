@@ -678,7 +678,7 @@ type EmailNodeExecutor struct {
 // is enforced where it always was, by the throttle's domain bucket, which counts every send exactly,
 // so a count up to this much behind can let the pick favour a sender that is about to be capped (its
 // rows then wait in the queue) and never lets a send past its cap.
-const sendCountsTTL = 30 * time.Second
+const sendCountsTTL = domain.SenderPoolCountsTTL
 
 // cachedSendCount is one sender domain's count of the day's sends and when it was read.
 type cachedSendCount struct {

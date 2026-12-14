@@ -214,6 +214,45 @@ type factsBuilder struct {
 	seeded       map[string]bool
 	lanes        map[domain.LaneKey]domain.LaneFacts
 	capsAnswered bool
+	// edges are the two ends of each capped sender domain's day bucket at the moment of the copy (dayEdgesOf), which the facts' own reads
+	// of the bucket trim away.
+	edges map[string]dayEdge
+}
+
+// dayEdge is what the two ends of a capped sender domain's day bucket hold at the moment of the copy, counted over the half minute the
+// flow's pool keeps its own count of the day for (domain.SenderPoolCountsTTL): booked are the places taken since then (also the ones planned
+// ahead), left the sends that left the 24 hours in the half minute before. The pool's count and the limit's can differ by these and by no
+// more: the pool's count, read up to that long before it answers, lacks what was booked since, and still holds what has left since.
+//
+// The copy is made before the facts read its buckets, and a read of a bucket drops the sends that are older than the retention
+// (retentionOf: 24 hours for a sender domain's day), so the sends that left are counted here, at the moment of the copy, or never. The
+// live bucket itself is trimmed at every round (BlockedDomains reads it), so the ones that left only since its last read are what is
+// there to count.
+type dayEdge struct {
+	booked, left int
+}
+
+// dayEdgesOf counts the ends of the day buckets of the capped sender domains in a copy. The slots of a bucket are in time order, so each
+// end is found by a search and no bucket is walked.
+func dayEdgesOf(view *DestinationThrottle, workspaceID string, caps map[string]int, now time.Time) map[string]dayEdge {
+	edges := make(map[string]dayEdge, len(caps))
+	view.mu.Lock()
+	defer view.mu.Unlock()
+	for name := range caps {
+		bucket, ok := view.buckets[destBucketID{workspaceID, senderDomainBucketPrefix + name}]
+		if !ok {
+			continue
+		}
+		after := func(at time.Time) int {
+			return sort.Search(len(bucket.slots), func(i int) bool { return bucket.slots[i].at.After(at) })
+		}
+		dayStart := now.Add(-domain.SenderDomainCapWindow)
+		edges[name] = dayEdge{
+			booked: len(bucket.slots) - after(now.Add(-domain.SenderPoolCountsTTL)),
+			left:   after(dayStart) - after(dayStart.Add(-domain.SenderPoolCountsTTL)),
+		}
+	}
+	return edges
 }
 
 // newFactsBuilder takes the copy and makes the facts of the lanes asked about. It reads nothing but the
@@ -269,6 +308,7 @@ func (w *EmailQueueWorker) newFactsBuilder(workspace *domain.Workspace, reads ro
 		ids[i] = integration.ID
 	}
 	b.view = w.destThrottle.viewOf(workspace.ID, ids)
+	b.edges = dayEdgesOf(b.view, workspace.ID, reads.caps, now)
 	domainNames := factsDomainNames(b.integrations, reads, asked)
 	for _, integration := range b.integrations {
 		held, until := w.circuitBreaker.Holding(integration.ID)
