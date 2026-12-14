@@ -431,6 +431,10 @@ func (w *EmailValidationWorker) askControl(ctx context.Context, workspaceID stri
 // ask it). While the special answer is distrusted or off nobody reads it, so the mailbox is the newest one at hotmail.com.
 func (w *EmailValidationWorker) provenMailbox(ctx context.Context, workspaceID string, vc *validationContext, gate domain.EmailValidationGate) (email string, need controlKind, err error) {
 	special := vc.settings.SpecialAnswerOn() && !gate.MailControl.Distrusted(vc.settings) && !gate.MailControl.Unreliable(vc.settings, w.now())
+	// The mailbox that proves a server is read through the workspace's rows, not through this server's: it may be one that ANOTHER server passed. That is
+	// meant, and it is no fault: a mailbox that exists and is refused by THIS server shows just that, that this server is refused (its checks are
+	// not read, a refusal of the proof is its own first sign of a spell and goes the way of mail_proof_pending), whoever passed the mailbox before.
+	// (NewestMailSafe and NewestHotmailSafe take no server in their filter for that reason.)
 	newest := w.repo.NewestHotmailSafe
 	if special {
 		newest = w.repo.NewestMailSafe

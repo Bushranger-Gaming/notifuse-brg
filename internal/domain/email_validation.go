@@ -1866,6 +1866,8 @@ type EmailValidationRepository interface {
 	// contact and is not on the block list: a deleted contact is never sent to the checker, and a mailbox that bounced
 	// since would answer "invalid" and rest the lane.
 	// skip is an address that is left out (the one that was refused as proof): "" for none.
+	// Neither takes a server: the mailbox that proves a server may be one that ANOTHER server passed. A mailbox that exists and is refused by this
+	// server shows just that: this server is refused (C7, written where it is read: provenMailbox in the worker).
 	NewestMailSafe(ctx context.Context, workspaceID, skip string) (string, bool, error)
 	// NewestHotmailSafe is NewestMailSafe among the addresses at hotmail.com only: its "safe" is a real answer of
 	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
