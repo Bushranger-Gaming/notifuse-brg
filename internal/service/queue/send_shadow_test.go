@@ -45,6 +45,8 @@ type memoryStore struct {
 	ignoreCancel time.Duration
 	// blockFlushOnce makes the next write take as long as the context allows, and no write after it
 	blockFlushOnce bool
+	// cancelDelay is how long a blocked write takes to answer a cancel
+	cancelDelay time.Duration
 	// duringFlush runs while a write is on its way, as the sends do.
 	duringFlush func()
 }
@@ -77,6 +79,7 @@ func (m *memoryStore) Flush(ctx context.Context, _ string, batch domain.SendDeci
 	}
 	if block {
 		<-ctx.Done()
+		time.Sleep(m.cancelDelay) // a database that takes its time to answer the cancel
 		return ctx.Err()
 	}
 	if err != nil {
