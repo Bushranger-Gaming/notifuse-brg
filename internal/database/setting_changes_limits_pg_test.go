@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Notifuse/notifuse/internal/database/schema"
 )
 
 // What a row may hold and what it never holds, on a real PostgreSQL (docs/setting-changes.md): the fields, the secrets, the size, and the
@@ -79,19 +81,45 @@ func TestSettingChanges_ASecretIsNeverInARow(t *testing.T) {
 	assert.JSONEq(t, `{"new":"t2"}`, mustJSON(t, rows[0].Changes["nodes[n1].config.template_id"]))
 }
 
-// An address in a field is recorded without what follows "?" and without its user name and password, which may be a token.
+// An address in a field is recorded as its scheme and its host only: a path, a query and a user name and password may be a token.
 func TestSettingChanges_AnAddressHasNoQueryAndNoUserInfo(t *testing.T) {
 	db := settingChangeWorkspaceDB(t)
 	mustExec(t, db, `INSERT INTO automations (id, workspace_id, name, status, tags, exit_on_reply, trigger_config, root_node_id, nodes)
 		VALUES ('f1', 'wsA', 'Flow', 'draft', '{}', false, '{}', 'n1', '[{"id":"n1","type":"webhook","config":{"url":"https://hooks.example.test/old?token=OLDTOKEN"}}]')`)
 	asChangeUser(t, db, func(tx *sql.Tx) {
-		mustExec(t, tx, `UPDATE automations SET nodes = '[{"id":"n1","type":"webhook","config":{"url":"https://user:NEWPASS@hooks.example.test/new/path?token=NEWTOKEN&x=1#frag"}}]' WHERE id = 'f1'`)
+		mustExec(t, tx, `UPDATE automations SET nodes = '[{"id":"n1","type":"webhook","config":{"url":"https://user:NEWPASS@other.example.test/new/path?token=NEWTOKEN&x=1#frag"}}]' WHERE id = 'f1'`)
 	})
 	rows := settingChangeRows(t, db, `what = 'automations' AND operation = 'changed'`)
 	require.Len(t, rows, 1)
-	assert.JSONEq(t, `{"old":"https://hooks.example.test/old","new":"https://hooks.example.test/new/path"}`, mustJSON(t, rows[0].Changes["nodes[n1].config.url"]))
+	assert.JSONEq(t, `{"old":"https://hooks.example.test/...","new":"https://other.example.test/..."}`, mustJSON(t, rows[0].Changes["nodes[n1].config.url"]))
 	assert.NotContains(t, mustJSON(t, rows[0].Changes), "TOKEN")
 	assert.NotContains(t, mustJSON(t, rows[0].Changes), "PASS")
+}
+
+// What changes by itself at every save is no change: the workspace's secret key, encrypted again with a new nonce, and an integration's own
+// time stamp. A save that changes nothing else writes no row; one that changes a setting writes that setting and not them.
+func TestSettingChanges_WhatIsStampedAgainAtEverySaveIsNoChange(t *testing.T) {
+	db := settingChangeSystemDB(t)
+	mustExec(t, db, `INSERT INTO workspaces (id, name, settings, integrations, created_at, updated_at) VALUES ('wsA', 'Alpha',
+		'{"encrypted_secret_key":"cipher-one","timezone":"UTC"}',
+		'[{"id":"news","type":"email","name":"News","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z","email_provider":{"rate_limit_per_minute":60}}]', now(), now())`)
+	last := settingChangeLastID(t, db)
+
+	asChangeUser(t, db, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE workspaces SET settings = jsonb_set(settings, '{encrypted_secret_key}', '"cipher-two"'),
+			integrations = jsonb_set(jsonb_set(integrations, '{0,updated_at}', '"2026-12-14T00:00:00Z"'), '{0,created_at}', '"2026-12-02T00:00:00Z"'), updated_at = now() WHERE id = 'wsA'`)
+	})
+	assert.Empty(t, settingChangeRows(t, db, `id > $1`, last), "a save that only stamps again changes nothing")
+
+	asChangeUser(t, db, func(tx *sql.Tx) {
+		mustExec(t, tx, `UPDATE workspaces SET settings = jsonb_set(jsonb_set(settings, '{encrypted_secret_key}', '"cipher-three"'), '{timezone}', '"Europe/Paris"'),
+			integrations = jsonb_set(jsonb_set(integrations, '{0,updated_at}', '"2026-12-15T00:00:00Z"'), '{0,name}', '"Renamed"') WHERE id = 'wsA'`)
+	})
+	rows := settingChangeRows(t, db, `id > $1`, last)
+	require.Len(t, rows, 1)
+	require.Len(t, rows[0].Changes, 2)
+	assert.JSONEq(t, `{"old":"UTC","new":"Europe/Paris"}`, mustJSON(t, rows[0].Changes["settings.timezone"]))
+	assert.JSONEq(t, `{"old":"News","new":"Renamed"}`, mustJSON(t, rows[0].Changes["integrations[news].name"]))
 }
 
 // A value over 4 kB is its length and "changed"; a row holds at most 200 fields and says how many there were.
@@ -118,8 +146,8 @@ func TestSettingChanges_TheSizeOfAFieldAndOfARow(t *testing.T) {
 	})
 	rows = settingChangeRows(t, db, `id > $1`, last)
 	require.Len(t, rows, 1)
-	assert.Equal(t, 250, rows[0].FieldsTotal)
-	assert.Len(t, rows[0].Changes, 200)
+	assert.Equal(t, schema.SettingChangeMaxFields+1, rows[0].FieldsTotal, "the walk stops after 200 fields, so 201 means more than 200")
+	assert.Len(t, rows[0].Changes, schema.SettingChangeMaxFields)
 }
 
 // Fields, not documents: an entry of a list is found by its id, so a list in another order is no change; a step only moved on the canvas is no
@@ -129,15 +157,21 @@ func TestSettingChanges_FieldsAreMatchedByIdAndPositionIsNoChange(t *testing.T) 
 	workspaceRow(t, system, `[{"id":"a","type":"email","name":"A","email_provider":{"kind":"smtp","rate_limit_per_minute":10}},{"id":"b","type":"email","name":"B","email_provider":{"kind":"ses","rate_limit_per_minute":20}}]`)
 	last := settingChangeLastID(t, system)
 
+	// The same integrations in another order: no field differs, but the first sender counts as the default one, so the order is one line.
 	asChangeUser(t, system, func(tx *sql.Tx) {
 		mustExec(t, tx, `UPDATE workspaces SET integrations = '[{"id":"b","type":"email","name":"B","email_provider":{"kind":"ses","rate_limit_per_minute":20}},{"id":"a","type":"email","name":"A","email_provider":{"kind":"smtp","rate_limit_per_minute":10}}]' WHERE id = 'wsA'`)
 	})
-	assert.Empty(t, settingChangeRows(t, system, `id > $1`, last), "the same integrations in another order are no change")
+	rows := settingChangeRows(t, system, `id > $1`, last)
+	require.Len(t, rows, 1)
+	require.Len(t, rows[0].Changes, 1)
+	assert.JSONEq(t, `{"old":["a","b"],"new":["b","a"]}`, mustJSON(t, rows[0].Changes["integrations[]"]))
 
+	// An entry gone, one made and one changed, the rest in the order they were.
+	last = settingChangeLastID(t, system)
 	asChangeUser(t, system, func(tx *sql.Tx) {
 		mustExec(t, tx, `UPDATE workspaces SET integrations = '[{"id":"b","type":"email","name":"B","email_provider":{"kind":"ses","rate_limit_per_minute":25}},{"id":"c","type":"sms","name":"C","sms_provider":{"password":"NEWSECRET"}}]' WHERE id = 'wsA'`)
 	})
-	rows := settingChangeRows(t, system, `id > $1`, last)
+	rows = settingChangeRows(t, system, `id > $1`, last)
 	require.Len(t, rows, 1)
 	assert.Len(t, rows[0].Changes, 3)
 	assert.JSONEq(t, `{"old":20,"new":25}`, mustJSON(t, rows[0].Changes["integrations[b].email_provider.rate_limit_per_minute"]))

@@ -9,10 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func allSettingChangeTables() []SettingChangeTable {
-	return append(append([]SettingChangeTable{}, SettingChangeSystemTables...), SettingChangeWorkspaceTables...)
-}
-
 // The lists of columns are what the triggers are built from: no column on both lists, none twice, and every one with a reason when it is not
 // recorded.
 func TestSettingChangeTables_ListsAreSound(t *testing.T) {
@@ -83,6 +79,34 @@ func TestSettingChangeTriggerDefinitions(t *testing.T) {
 	}
 }
 
+// What is left out inside a recorded document starts at a recorded column, and says why.
+func TestSettingChangeTables_PathsLeftOutAreInsideARecordedColumn(t *testing.T) {
+	for _, table := range allSettingChangeTables() {
+		for _, path := range table.NotRecordedPaths {
+			assert.NotEmpty(t, path.Reason, "%s.%s", table.Name, path.Name)
+			assert.Contains(t, table.Recorded, strings.SplitN(path.Name, ".", 2)[0], "%s.%s is inside a column that is not recorded", table.Name, path.Name)
+			assert.Contains(t, path.Name, ".", "%s.%s is a whole column: that is a NotRecorded entry", table.Name, path.Name)
+		}
+	}
+}
+
+// The names of the functions are read from their definitions, one for each, none twice: the tests that take the record off or count its
+// objects use them, so a function added tomorrow is in them without anybody listing it by hand.
+func TestSettingChangeFunctionNames(t *testing.T) {
+	names := SettingChangeFunctionNames()
+	definitions := SettingChangeFunctionDefinitions()
+	require.Len(t, names, len(definitions))
+	seen := map[string]bool{}
+	for i, name := range names {
+		assert.False(t, seen[name], "%s twice", name)
+		seen[name] = true
+		assert.Contains(t, definitions[i], "CREATE OR REPLACE FUNCTION "+name+"(")
+	}
+	for _, name := range []string{"record_setting_change", "setting_change_only_stops", "clean_setting_changes", "setting_changes_guard"} {
+		assert.True(t, seen[name], name)
+	}
+}
+
 func TestSettingChangeFunctionDefinitions(t *testing.T) {
 	definitions := SettingChangeFunctionDefinitions()
 	require.Len(t, definitions, len(settingChangeFunctionTemplates))
@@ -91,11 +115,10 @@ func TestSettingChangeFunctionDefinitions(t *testing.T) {
 		assert.Regexp(t, `^CREATE OR REPLACE FUNCTION `, definition)
 	}
 	joined := strings.Join(definitions, "\n")
-	assert.Contains(t, joined, SettingChangeSecretPattern())
+	assert.Contains(t, joined, SettingChangeSecretNames, "the one list of secret names is in the function that hides them")
 	assert.Contains(t, joined, "'"+SettingChangeFailureState+"'")
-	assert.Contains(t, SettingChangeSecretNamesDefinition(), SettingChangeSecretPattern())
-	for _, name := range []string{"password", "secret", "key", "token", "credential", "encrypted"} {
-		assert.Contains(t, SettingChangeSecretPattern(), name)
+	for _, name := range []string{"password", "secret", "key", "token", "credential", "encrypted", "username"} {
+		assert.Contains(t, SettingChangeSecretNames, name)
 	}
 }
 

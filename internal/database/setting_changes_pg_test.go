@@ -205,6 +205,7 @@ func settingChangeCases() []settingChangeCase {
 		{"sender_domains", "bounce_stop_threshold_pct", `bounce_stop_threshold_pct = 6`, map[string]string{"bounce_stop_threshold_pct": `{"old":5,"new":6}`}, "changed"},
 		{"sender_domains", "bounce_stop_reason", `bounce_stop_reason = 'too many'`, map[string]string{"bounce_stop_reason": `{"new":"too many"}`}, "changed"},
 		{"sender_domains", "bounce_stop_changed_by", `bounce_stop_changed_by = 'p'`, map[string]string{"bounce_stop_changed_by": `{"new":"p"}`}, "changed"},
+		{"sender_domains", "bounce_stop_at", `bounce_stop_at = '2026-12-01T00:00:00Z'`, map[string]string{"bounce_stop_at": `{"new":"2026-12-01T00:00:00+00:00"}`}, "changed"},
 
 		{"night_pauses", "mode", `mode = 'never', from_time = NULL, to_time = NULL`,
 			map[string]string{"mode": `{"old":"hours","new":"never"}`, "from_time": `{"old":"01:00"}`, "to_time": `{"old":"05:00"}`}, "changed"},
@@ -234,7 +235,7 @@ func settingChangeCases() []settingChangeCase {
 		{"broadcasts", "utm_parameters", `utm_parameters = '{"source":"x"}'`, map[string]string{"utm_parameters.source": `{"new":"x"}`}, "changed"},
 		{"broadcasts", "metadata", `metadata = '{"k":1}'`, map[string]string{"metadata.k": `{"new":1}`}, "changed"},
 		{"broadcasts", "winning_template", `winning_template = 'tpl'`, map[string]string{"winning_template": `{"new":"tpl"}`}, "changed"},
-		{"broadcasts", "pause_reason", `pause_reason = 'circuit breaker'`, map[string]string{"pause_reason": `{"new":"circuit breaker"}`}, "changed"},
+		{"broadcasts", "pause_reason", `pause_reason = 'circuit breaker'`, map[string]string{"pause_reason": `{"changed":true,"new_length":15}`}, "changed"},
 		{"broadcasts", "data_feed", `data_feed = '{"enabled":true}'`, map[string]string{"data_feed.enabled": `{"new":true}`}, "changed"},
 		{"broadcasts", "tracking_mode", `tracking_mode = 'no_tracking'`, map[string]string{"tracking_mode": `{"new":"no_tracking"}`}, "changed"},
 	}
@@ -520,7 +521,7 @@ func TestSettingChanges_TheEngineAndAMigrationNameThemselves(t *testing.T) {
 	}))
 	tx, err := db.Begin()
 	require.NoError(t, err)
-	require.NoError(t, SetMigrationWho(context.Background(), tx, 64.0))
+	require.NoError(t, SetMigrationWho(context.Background(), tx, 7.0))
 	mustExec(t, tx, `UPDATE sender_domains SET daily_cap = 120 WHERE domain = 'a.example.test'`)
 	require.NoError(t, tx.Commit())
 
@@ -531,7 +532,7 @@ func TestSettingChanges_TheEngineAndAMigrationNameThemselves(t *testing.T) {
 	assert.Empty(t, rows[0].WhoName)
 	assert.JSONEq(t, `{"new":640}`, mustJSON(t, rows[0].Changes["warmup_cap"]))
 	assert.Equal(t, "migration", rows[1].WhoKind)
-	assert.Equal(t, "v64", rows[1].Who)
+	assert.Equal(t, "v7", rows[1].Who)
 }
 
 // A route or a reason with bytes the database refuses must not be the reason a save fails.
@@ -606,7 +607,7 @@ func TestSettingChanges_ABrokenRecordStopsAPersonAndNotTheEngine(t *testing.T) {
 		assert.Equal(t, 0, capOf(), "the engine's stop goes through")
 		tx, err := db.Begin()
 		require.NoError(t, err)
-		require.NoError(t, SetMigrationWho(context.Background(), tx, 65.0))
+		require.NoError(t, SetMigrationWho(context.Background(), tx, 8.0))
 		mustExec(t, tx, `UPDATE sender_domains SET daily_cap = 100 WHERE domain = 'a.example.test'`)
 		require.NoError(t, tx.Commit())
 		assert.Equal(t, 100, capOf(), "a migration goes through")
@@ -638,4 +639,36 @@ func TestSettingChanges_ABrokenRecordStopsAPersonAndNotTheEngine(t *testing.T) {
 	last := settingChangeLastID(t, db)
 	require.NoError(t, asKind(domain.ChangeKindUser, "", 777))
 	assert.Len(t, settingChangeRows(t, db, `id > $1`, last), 1)
+}
+
+// What the server repairs by itself with a person's request in its hand is the engine's row, not the person's: the part is the name, the
+// person and their name are gone, and the route and the request id stay.
+func TestSettingChanges_ARepairWithARequestInHandIsTheEngines(t *testing.T) {
+	db := settingChangeWorkspaceDB(t)
+	mustExec(t, db, `INSERT INTO automations (id, workspace_id, name, status, tags, exit_on_reply, trigger_config, root_node_id, nodes)
+		VALUES ('f1', 'wsA', 'Flow', 'live', '{}', false, '{}', 'n1', '[]')`)
+	last := settingChangeLastID(t, db)
+
+	ctx := domain.WithChangeActorName(domain.WithChangeActor(domain.WithChangeWho(context.Background(),
+		domain.ChangeWho{Route: "/api/automations.update", RequestID: "req-owner"}), "user-1", "user"), "owner@example.test")
+	require.NoError(t, InChangeTx(AsEngine(ctx, domain.ChangePartFlowRestore), db, "wsA", domain.ChangePartAutomation, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE automations SET status = 'paused' WHERE id = 'f1'`)
+		return err
+	}))
+	// the owner's own save in the same request is the owner's
+	require.NoError(t, InChangeTx(ctx, db, "wsA", domain.ChangePartAutomation, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE automations SET name = 'Flow 2' WHERE id = 'f1'`)
+		return err
+	}))
+
+	rows := settingChangeRows(t, db, `id > $1`, last)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "engine", rows[0].WhoKind)
+	assert.Equal(t, domain.ChangePartFlowRestore, rows[0].Who)
+	assert.Empty(t, rows[0].WhoName)
+	assert.Equal(t, "/api/automations.update", rows[0].Route)
+	assert.Equal(t, "req-owner", rows[0].RequestID)
+	assert.Equal(t, "user", rows[1].WhoKind)
+	assert.Equal(t, "user-1", rows[1].Who)
+	assert.Equal(t, "owner@example.test", rows[1].WhoName)
 }

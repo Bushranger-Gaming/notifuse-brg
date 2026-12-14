@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -21,28 +22,34 @@ const (
 	SettingChangeKeepDays = 400
 	// SettingChangeMaxFieldBytes is the most one field may store: a longer value is recorded as its length and "changed".
 	SettingChangeMaxFieldBytes = 4096
-	// SettingChangeMaxFields is the most fields one row holds; with more, the row holds the first ones and fields_total says how many there were.
+	// SettingChangeMaxFields is the most fields one row holds. The walk stops after that many: fields_total then says 201, which means "more
+	// than 200", and the row holds the first 200.
 	SettingChangeMaxFields = 200
+	// SettingChangeMaxDepth is how deep the walk goes into a document: what lies below is recorded as "changed" and no more.
+	SettingChangeMaxDepth = 12
+	// SettingChangeLockTimeout is how long the trigger waits for a lock on the record's tables. A locked table is a failure of the record like
+	// any other, and the 5% stop must not wait for it: the same limit holds for the count of failures, so a stop is held up by four seconds at
+	// the most.
+	SettingChangeLockTimeout = "2s"
 	// SettingChangeSecretNames are the words that make a field a secret by its name, at every depth, also inside lists and steps. A field
 	// with one of them in its name is recorded as "changed" and never with a value. "header" is there for the same reason: a header value
-	// may carry a token. A harmless name that happens to hold one of the words is left out, which is the safe side. The names the test over
-	// the providers' settings found that these words miss follow in SettingChangeExtraSecretNames.
-	SettingChangeSecretNames = "password|secret|key|token|credential|encrypted|header|authorization"
+	// may carry a token. "username" is encrypted at a save like a password, and its plain field is cleared before the save, so the word is
+	// for a value written by hand. A harmless name that happens to hold one of the words is left out, which is the safe side. This is the
+	// one list: the function in the database is made from it, and the test that walks every provider's settings fails when a field the code
+	// encrypts is not caught by it (add the name here and write the function again in a migration).
+	SettingChangeSecretNames = "password|secret|key|token|credential|encrypted|header|authorization|username"
+	// SettingChangeFreeTextColumns are the columns whose documents hold free texts (the steps of a flow, a broadcast's variations, its data
+	// feed, its metadata): there, a field named like a text is never recorded as its text, only as "changed" with its length.
+	SettingChangeFreeTextColumns = "nodes|test_settings|data_feed|metadata"
+	// SettingChangeFreeTextNames are the field names of free texts: subjects, bodies, messages.
+	SettingChangeFreeTextNames = "subject|body|html|mjml|text|message|content|preview|description|caption|note|comment"
+	// SettingChangeFreeTextWhole are the columns that are a free text as a whole: a broadcast's pause reason can carry a recipient and an address.
+	SettingChangeFreeTextWhole = "pause_reason"
+	// SettingChangeSenderPath is where an email address may be kept as it is: a sender's own address and its reply address, in the integrations.
+	SettingChangeSenderPath = `^integrations\[[^\]]*\]\.email_provider\.senders\[[^\]]*\]\.(email|reply_to)$`
 	// SettingChangeFailureState is the SQLSTATE a refused save carries, so the server can answer it with a clear sentence.
 	SettingChangeFailureState = "BRG01"
 )
-
-// SettingChangeExtraSecretNames are secrets the words of SettingChangeSecretNames miss, found by the test that walks every struct of the
-// workspace's settings and integrations: a field the code encrypts at a save (its encrypted_ copy is caught by "encrypted") whose plain
-// field is not. The plain field is cleared before a save, so these never reach a row; the name is here for a value written by hand. The
-// server writes the function that holds the names again at every start, so a name added here is known to the trigger with the version that
-// brings it, without a migration.
-var SettingChangeExtraSecretNames = []string{"username"}
-
-// SettingChangeSecretPattern is the rule by name, as the trigger's function and the Go tests use it: one alternation of every word.
-func SettingChangeSecretPattern() string {
-	return strings.Join(append([]string{SettingChangeSecretNames}, SettingChangeExtraSecretNames...), "|")
-}
 
 // SettingChangeColumn names a column that is not recorded, and why.
 type SettingChangeColumn struct {
@@ -62,6 +69,9 @@ type SettingChangeTable struct {
 	Recorded []string
 	// NotRecorded are the columns that change by themselves all day, or that no one sets as a setting, each with its reason.
 	NotRecorded []SettingChangeColumn
+	// NotRecordedPaths are fields inside a recorded document that change by themselves, as dotted paths from the column (data the server fetched
+	// is no setting, nor is a key encrypted again at every save), each with its reason.
+	NotRecordedPaths []SettingChangeColumn
 }
 
 // SettingChangeSystemTables are the watched tables of the system database.
@@ -76,6 +86,9 @@ var SettingChangeSystemTables = []SettingChangeTable{
 			{"created_at", "set once when the workspace is made"},
 			{"updated_at", "changes with every save and says nothing about a setting"},
 		},
+		NotRecordedPaths: []SettingChangeColumn{
+			{"settings.encrypted_secret_key", "encrypted again with a new nonce at every full save of the workspace, so it differs each time and the key it holds does not"},
+		},
 	},
 }
 
@@ -88,7 +101,7 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 			"daily_cap", "warmup_enabled", "warmup_start_cap", "warmup_steps", "warmup_bad_day_cut_pct", "warmup_min_use_pct", "warmup_cap",
 			"warmup_day", "warmup_status", "warmup_gates_enabled", "warmup_hold", "warmup_start_date", "state", "state_reason", "state_by",
 			"blocklist_status", "blocklist_since", "provider_shares", "unchecked_share_pct", "feedback_source", "bounce_stop_enabled",
-			"bounce_stop_threshold_pct", "bounce_stop_reason", "bounce_stop_changed_by",
+			"bounce_stop_threshold_pct", "bounce_stop_reason", "bounce_stop_changed_by", "bounce_stop_at",
 		},
 		NotRecorded: []SettingChangeColumn{
 			{"domain", "the key of the row; it is never written after the row is made"},
@@ -98,7 +111,6 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 			{"vendor_info", "the answer of the last block list check, replaced with every check"},
 			{"bounce_stop_changed_at", "the time of a change of the stop's switch, which the row's own time says"},
 			{"bounce_stop_today_rate", "today's bounce rate, written by the engine all day"},
-			{"bounce_stop_at", "the time the 5% stop fired, which the row's own time says; the hold itself (state) is recorded"},
 			{"updated_at", "changes with every save and says nothing about a setting"},
 			{"updated_by", "names who saved, which every record says itself"},
 		},
@@ -153,6 +165,10 @@ var SettingChangeWorkspaceTables = []SettingChangeTable{
 			{"cancelled_at", "the time the status changed to cancelled, which the status change records"},
 			{"paused_at", "the time the status changed to paused, which the status change records"},
 		},
+		NotRecordedPaths: []SettingChangeColumn{
+			{"data_feed.global_feed_data", "what the server fetched from the feed is no setting; it is replaced with every fetch"},
+			{"data_feed.global_feed_fetched_at", "the time of the last fetch of the feed, which the server writes"},
+		},
 	},
 }
 
@@ -188,12 +204,16 @@ func SettingChangeTableDefinitions() []string {
 		`CREATE INDEX IF NOT EXISTS idx_setting_changes_workspace_at ON setting_changes (workspace_id, at DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_setting_changes_what_which ON setting_changes (what, which)`,
 		`CREATE INDEX IF NOT EXISTS idx_setting_changes_at ON setting_changes (at)`,
-		// How many changes the record could not write, one row for each watched table: the server reads it every five minutes.
+		// How many changes the record could not write, one row for each watched table, with who made the last (kind and id: no name, no address)
+		// and which row it was: the server reads it every five minutes.
 		`CREATE TABLE IF NOT EXISTS setting_change_failures (
 	table_name TEXT PRIMARY KEY,
 	failures BIGINT NOT NULL DEFAULT 0,
 	last_failed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	last_sqlstate TEXT NOT NULL DEFAULT ''
+	last_sqlstate TEXT NOT NULL DEFAULT '',
+	last_who_kind TEXT NOT NULL DEFAULT '',
+	last_who TEXT NOT NULL DEFAULT '',
+	last_which TEXT NOT NULL DEFAULT ''
 )`,
 		// Nobody but the owner reads the two tables: not the reports' users, whose rights may come from default privileges.
 		`DO $$
@@ -219,14 +239,31 @@ $$`,
 	}
 }
 
-// SettingChangeFunctionDefinitions returns the functions of the record, with the limits and the secret names filled in.
+// SettingChangeFunctionDefinitions returns the functions of the record, with the limits, the names and the lists of columns filled in.
 func SettingChangeFunctionDefinitions() []string {
-	replacer := strings.NewReplacer(
-		"{{SECRET_NAMES}}", SettingChangeSecretPattern(),
+	arguments := []string{
+		"{{SECRET_NAMES}}", SettingChangeSecretNames,
 		"{{MAX_BYTES}}", strconv.Itoa(SettingChangeMaxFieldBytes),
 		"{{MAX_FIELDS}}", strconv.Itoa(SettingChangeMaxFields),
+		"{{MAX_DEPTH}}", strconv.Itoa(SettingChangeMaxDepth),
+		"{{LOCK_TIMEOUT}}", SettingChangeLockTimeout,
+		"{{FREE_TEXT_COLUMNS}}", SettingChangeFreeTextColumns,
+		"{{FREE_TEXT_NAMES}}", SettingChangeFreeTextNames,
+		"{{FREE_TEXT_WHOLE}}", SettingChangeFreeTextWhole,
+		"{{SENDER_PATH}}", SettingChangeSenderPath,
 		"BRG01", SettingChangeFailureState,
-	)
+	}
+	for _, t := range allSettingChangeTables() {
+		var columns, paths []string
+		for _, c := range t.NotRecorded {
+			columns = append(columns, c.Name)
+		}
+		for _, c := range t.NotRecordedPaths {
+			paths = append(paths, c.Name)
+		}
+		arguments = append(arguments, "{{NOT_RECORDED:"+t.Name+"}}", settingChangeTextArray(columns), "{{NOT_RECORDED_PATHS:"+t.Name+"}}", settingChangeTextArray(paths))
+	}
+	replacer := strings.NewReplacer(arguments...)
 	definitions := make([]string, 0, len(settingChangeFunctionTemplates))
 	for _, template := range settingChangeFunctionTemplates {
 		definitions = append(definitions, replacer.Replace(template))
@@ -234,15 +271,28 @@ func SettingChangeFunctionDefinitions() []string {
 	return definitions
 }
 
-// SettingChangeSecretNamesDefinition returns the one function that holds the secret names. The server runs it again at every start, in the
-// system database and in every workspace database.
-func SettingChangeSecretNamesDefinition() string {
-	for _, statement := range SettingChangeFunctionDefinitions() {
-		if strings.HasPrefix(statement, "CREATE OR REPLACE FUNCTION setting_changes_hidden_key(") {
-			return statement
-		}
+func allSettingChangeTables() []SettingChangeTable {
+	return append(append([]SettingChangeTable{}, SettingChangeSystemTables...), SettingChangeWorkspaceTables...)
+}
+
+// settingChangeTextArray is a SQL array of texts, typed also when it is empty.
+func settingChangeTextArray(names []string) string {
+	quoted := make([]string, 0, len(names))
+	for _, name := range names {
+		quoted = append(quoted, quoteSettingChangeLiteral(name))
 	}
-	panic("the function that holds the secret names is not among the functions of the record of changes")
+	return "ARRAY[" + strings.Join(quoted, ", ") + "]::text[]"
+}
+
+var settingChangeFunctionName = regexp.MustCompile(`^CREATE OR REPLACE FUNCTION (\w+)\(`)
+
+// SettingChangeFunctionNames are the names of the functions of the record.
+func SettingChangeFunctionNames() []string {
+	var names []string
+	for _, definition := range settingChangeFunctionTemplates {
+		names = append(names, settingChangeFunctionName.FindStringSubmatch(definition)[1])
+	}
+	return names
 }
 
 // SettingChangeTriggerDefinitions returns the triggers of one watched table: one for a row made, one for a row deleted, and one for a
@@ -255,6 +305,10 @@ func SettingChangeTriggerDefinitions(t SettingChangeTable) []string {
 	for _, column := range t.Recorded {
 		arguments = append(arguments, quoteSettingChangeLiteral(column))
 		differs = append(differs, fmt.Sprintf("OLD.%s IS DISTINCT FROM NEW.%s", column, column))
+	}
+	// The fields of a recorded document that change by themselves are named after the columns, with a dash: the function leaves them out.
+	for _, path := range t.NotRecordedPaths {
+		arguments = append(arguments, quoteSettingChangeLiteral("-"+path.Name))
 	}
 	call := "EXECUTE FUNCTION record_setting_change(" + strings.Join(arguments, ", ") + ")"
 	// CREATE OR REPLACE takes a lock that lets the table be read, where DROP TRIGGER takes one that does not: the migration of the system

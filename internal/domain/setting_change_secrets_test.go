@@ -17,10 +17,10 @@ import (
 // The record of changes keeps a secret out of a row by the name of its field (docs/setting-changes.md), in the database, where no Go list is
 // known. This test is what keeps the rule and the code together: it walks every struct of the workspace's settings and of every integration and
 // provider, and requires that each field the code encrypts at a save, and the plain field it is the encrypted copy of, is caught by the rule.
-// A provider added tomorrow with a secret the rule would miss fails here, and the fix is a name the rule catches, or a name added to
-// schema.SettingChangeExtraSecretNames, from which the server writes the function again at its start.
+// A provider added tomorrow with a secret the rule would miss fails here, and the message says what to do: add the name to
+// schema.SettingChangeSecretNames and write the function again in a migration.
 
-var settingChangeSecretRule = regexp.MustCompile("(?i)(" + schema.SettingChangeSecretPattern() + ")")
+var settingChangeSecretRule = regexp.MustCompile("(?i)(" + schema.SettingChangeSecretNames + ")")
 
 type secretField struct {
 	path      string
@@ -77,6 +77,10 @@ func secretFields(t reflect.Type, path []string, visiting map[reflect.Type]bool)
 	return found
 }
 
+// addTheName is what a failure of the test asks for. The rule is written into the database's function by the migration that makes it, and
+// nothing writes it again at a start: a name added to the list reaches a database that is already at the version only through a migration.
+const addTheName = "add the name to SettingChangeSecretNames in internal/database/schema/setting_changes.go, and write the function setting_changes_hidden_key again in a migration (a new major version)"
+
 func TestSettingChange_EveryEncryptedFieldIsCaughtByTheNameRule(t *testing.T) {
 	var found []secretField
 	found = append(found, secretFields(reflect.TypeOf(domain.WorkspaceSettings{}), nil, map[reflect.Type]bool{})...)
@@ -84,7 +88,7 @@ func TestSettingChange_EveryEncryptedFieldIsCaughtByTheNameRule(t *testing.T) {
 	require.NotEmpty(t, found, "the walk finds the credentials of the providers")
 
 	for _, secret := range found {
-		assert.Regexp(t, settingChangeSecretRule, secret.encrypted, "%s: the encrypted copy is caught by the rule", secret.path)
+		assert.Regexp(t, settingChangeSecretRule, secret.encrypted, "%s: the encrypted copy is not caught by the rule: "+addTheName, secret.path)
 		if secret.plain == "-" {
 			continue // the plain field is never written to the database
 		}
@@ -92,7 +96,7 @@ func TestSettingChange_EveryEncryptedFieldIsCaughtByTheNameRule(t *testing.T) {
 			t.Errorf("%s has no plain field beside it: the walk cannot tell what it is the copy of", secret.path)
 			continue
 		}
-		assert.Regexp(t, settingChangeSecretRule, secret.plain, "%s: the plain field %q is caught by the rule", secret.path, secret.plain)
+		assert.Regexp(t, settingChangeSecretRule, secret.plain, "%s: the plain field %q is not caught by the rule: "+addTheName, secret.path, secret.plain)
 	}
 
 	// The walk looks at as much as the one place that lists the encrypted fields of the workspace does.
