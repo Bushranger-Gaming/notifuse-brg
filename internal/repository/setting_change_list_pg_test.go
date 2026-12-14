@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"testing"
 	"time"
@@ -158,21 +160,26 @@ func TestSettingChanges_TheListOf40000RowsIsFast(t *testing.T) {
 	measure("a deep page", domain.ListSettingChangesRequest{Limit: 200, Cursor: cursor.Encode()})
 }
 
-// The failure counts of every database, the cleaning of the old rows, and the secret names written again.
-func TestSettingChanges_FailuresCleaningAndTheSecretNames(t *testing.T) {
+// The failure counts of every database, and the cleaning of the old rows.
+func TestSettingChanges_FailuresAndCleaning(t *testing.T) {
 	r := newSettingChangeRig(t)
 	ctx := context.Background()
 
-	failures, err := r.repo.Failures(ctx)
+	look, err := r.repo.Failures(ctx)
 	require.NoError(t, err)
-	assert.Empty(t, failures)
-	_, err = r.workspace.Exec(`INSERT INTO setting_change_failures (table_name, failures, last_sqlstate) VALUES ('sender_domains', 3, '42P01')`)
+	assert.Empty(t, look.Failures)
+	assert.Empty(t, look.Unreadable)
+	_, err = r.workspace.Exec(`INSERT INTO setting_change_failures (table_name, failures, last_sqlstate, last_who_kind, last_who, last_which) VALUES ('sender_domains', 3, '42P01', 'key', 'key-9', 'example.com')`)
 	require.NoError(t, err)
 	_, err = r.system.Exec(`INSERT INTO setting_change_failures (table_name, failures, last_sqlstate) VALUES ('workspaces', 1, '23505')`)
 	require.NoError(t, err)
-	failures, err = r.repo.Failures(ctx)
+	look, err = r.repo.Failures(ctx)
 	require.NoError(t, err)
+	failures := look.Failures
 	require.Len(t, failures, 2)
+	assert.Equal(t, "key", failures[1].LastWhoKind)
+	assert.Equal(t, "key-9", failures[1].LastWho)
+	assert.Equal(t, "example.com", failures[1].LastWhich)
 	assert.Equal(t, domain.SettingChangeSourceSystem, failures[0].Source)
 	assert.Equal(t, "workspaces", failures[0].Table)
 	assert.Equal(t, int64(1), failures[0].Failures)
@@ -192,17 +199,68 @@ func TestSettingChanges_FailuresCleaningAndTheSecretNames(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Changes, 1)
 	assert.Equal(t, "new", page.Changes[0].Which)
+}
 
-	// A name added to the Go list is in force after the rewrite: both databases hold the function the Go code wrote.
-	for _, db := range []*sql.DB{r.system, r.workspace} {
-		_, err := db.Exec(`CREATE OR REPLACE FUNCTION setting_changes_hidden_key(p_key text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT false $$`)
+// A workspace id used again: the list shows the rows from the newest "made" row of that id on, and every row when there is none.
+func TestSettingChanges_AWorkspaceIdUsedAgainShowsOnlyTheNewOne(t *testing.T) {
+	r := newSettingChangeRig(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	insert := func(workspace, what, which, operation string, at time.Time) {
+		_, err := r.system.Exec(`INSERT INTO setting_changes (at, workspace_id, what, which, operation, changes, who, who_kind) VALUES ($1, $2, $3, $4, $5, '{}', 'u', 'user')`,
+			at, workspace, what, which, operation)
 		require.NoError(t, err)
 	}
-	require.NoError(t, r.repo.RewriteSecretNames(ctx))
-	for _, db := range []*sql.DB{r.system, r.workspace} {
-		var hidden, harmless bool
-		require.NoError(t, db.QueryRow(`SELECT setting_changes_hidden_key('smtp_username'), setting_changes_hidden_key('colour')`).Scan(&hidden, &harmless))
-		assert.True(t, hidden)
-		assert.False(t, harmless)
+	list := func() []string {
+		page, err := r.repo.List(ctx, domain.ListSettingChangesRequest{WorkspaceID: senderDomainPGWorkspace, Limit: 50}, allWhats)
+		require.NoError(t, err)
+		var operations []string
+		for _, change := range page.Changes {
+			operations = append(operations, change.Operation+"@"+change.At.Format("15:04"))
+		}
+		return operations
 	}
+
+	// no "made" row at all (a record that began after the workspace did): every row
+	insert(senderDomainPGWorkspace, "workspaces", senderDomainPGWorkspace, "changed", base)
+	assert.Equal(t, []string{"changed@09:00"}, list())
+
+	// the first workspace of this id, deleted; a second one made later with the same id
+	insert(senderDomainPGWorkspace, "workspaces", senderDomainPGWorkspace, "made", base.Add(time.Minute))
+	insert(senderDomainPGWorkspace, "workspaces", senderDomainPGWorkspace, "changed", base.Add(2*time.Minute))
+	insert(senderDomainPGWorkspace, "workspaces", senderDomainPGWorkspace, "deleted", base.Add(3*time.Minute))
+	insert(senderDomainPGWorkspace, "workspaces", senderDomainPGWorkspace, "made", base.Add(4*time.Minute))
+	insert(senderDomainPGWorkspace, "workspaces", senderDomainPGWorkspace, "changed", base.Add(5*time.Minute))
+	// another workspace's "made" row never moves this workspace's start
+	insert("another-workspace", "workspaces", "another-workspace", "made", base.Add(6*time.Minute))
+	assert.Equal(t, []string{"changed@09:05", "made@09:04"}, list(), "only the newest workspace of this id")
+}
+
+// One database that cannot be read does not hide the counts of the others: they come back, and the unreadable one is named.
+func TestSettingChanges_OneBrokenCountDoesNotHideTheOthers(t *testing.T) {
+	r := newSettingChangeRig(t)
+	ctx := context.Background()
+	_, err := r.workspace.Exec(`INSERT INTO setting_change_failures (table_name, failures, last_sqlstate) VALUES ('sender_domains', 3, '42P01')`)
+	require.NoError(t, err)
+
+	closed, err := sql.Open("postgres", os.Getenv("NOTIFUSE_TEST_PG_DSN"))
+	require.NoError(t, err)
+	require.NoError(t, closed.Close())
+
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	workspaces := mocks.NewMockWorkspaceRepository(ctrl)
+	workspaces.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{{ID: "ws-closed"}, {ID: "ws-no-connection"}, {ID: senderDomainPGWorkspace}}, nil)
+	workspaces.EXPECT().GetConnection(gomock.Any(), "ws-closed").Return(closed, nil)
+	workspaces.EXPECT().GetConnection(gomock.Any(), "ws-no-connection").Return(nil, errors.New("no connection"))
+	workspaces.EXPECT().GetConnection(gomock.Any(), senderDomainPGWorkspace).Return(r.workspace, nil)
+
+	look, err := NewSettingChangeRepository(r.system, workspaces).Failures(ctx)
+	require.NoError(t, err)
+	require.Len(t, look.Failures, 1, "the readable workspace is still counted")
+	assert.Equal(t, senderDomainPGWorkspace, look.Failures[0].WorkspaceID)
+	assert.Equal(t, int64(3), look.Failures[0].Failures)
+	require.Len(t, look.Unreadable, 2)
+	assert.Equal(t, "ws-closed", look.Unreadable[0].WorkspaceID)
+	assert.Equal(t, "ws-no-connection", look.Unreadable[1].WorkspaceID)
 }

@@ -48,6 +48,8 @@ const (
 	ChangePartSESSettings       = "ses_settings"
 	ChangePartSecretRotation    = "secret_key_rotation"
 	ChangePartDemo              = "demo"
+	// ChangePartFlowRestore is the server putting a live flow back, or pausing it, after the change of an owner could not be finished.
+	ChangePartFlowRestore = "flow_restore"
 )
 
 // ChangeWho says who makes the writes of one request. The server's own middleware puts the route and the request id in at the start of a
@@ -237,19 +239,36 @@ type SettingChangeFailure struct {
 	Failures     int64
 	LastFailedAt time.Time
 	LastSQLState string
+	// LastWhoKind, LastWho and LastWhich say whose change failed last: the kind of who, the id of the user or key (the part of the engine, or
+	// the database role of a direct change), and which row of the table. Ids only: no name and no address is kept here.
+	LastWhoKind string
+	LastWho     string
+	LastWhich   string
+}
+
+// SettingChangeUnreadable is a database whose count of failures the keeper could not read, with why. The keeper tells it once, when the set of
+// such databases changes, so one broken workspace does not hide the counts of the others.
+type SettingChangeUnreadable struct {
+	Source      string
+	WorkspaceID string
+	Reason      string
+}
+
+// SettingChangeFailureLook is what one look at the counts of failures found: the counts it could read, and the databases it could not.
+type SettingChangeFailureLook struct {
+	Failures   []SettingChangeFailure
+	Unreadable []SettingChangeUnreadable
 }
 
 // SettingChangeRepository reads the record. Nothing writes to it but the database's own trigger.
 type SettingChangeRepository interface {
 	// List returns one page of the changes of the workspace's tables in both databases, restricted to the tables in allowedWhats.
 	List(ctx context.Context, req ListSettingChangesRequest, allowedWhats []string) (*SettingChangePage, error)
-	// Failures returns the failure counts of the system database and of every workspace database.
-	Failures(ctx context.Context) ([]SettingChangeFailure, error)
+	// Failures returns the failure counts of the system database and of every workspace database. A database it cannot read does not stop the
+	// others: it comes back in Unreadable. The error is only for what stops the whole look, the list of workspaces.
+	Failures(ctx context.Context) (*SettingChangeFailureLook, error)
 	// Clean deletes the rows older than keepDays in the system database and in every workspace database, and answers how many.
 	Clean(ctx context.Context, keepDays int) (int64, error)
-	// RewriteSecretNames writes the function that holds the secret names again, in the system database and in every workspace database, so
-	// a name added to the Go list is known to the triggers without a migration.
-	RewriteSecretNames(ctx context.Context) error
 }
 
 // SettingChangeService answers the route that lists the record.

@@ -25,11 +25,10 @@ type fakeSettingChangeRepository struct {
 	page        *domain.SettingChangePage
 	listErr     error
 	failures    []domain.SettingChangeFailure
+	unreadable  []domain.SettingChangeUnreadable
 	failuresErr error
 	cleaned     []int
 	cleanErr    error
-	rewrites    int
-	rewriteErr  error
 }
 
 func (f *fakeSettingChangeRepository) List(_ context.Context, req domain.ListSettingChangesRequest, allowed []string) (*domain.SettingChangePage, error) {
@@ -38,22 +37,16 @@ func (f *fakeSettingChangeRepository) List(_ context.Context, req domain.ListSet
 	f.request, f.allowed = req, allowed
 	return f.page, f.listErr
 }
-func (f *fakeSettingChangeRepository) Failures(context.Context) ([]domain.SettingChangeFailure, error) {
+func (f *fakeSettingChangeRepository) Failures(context.Context) (*domain.SettingChangeFailureLook, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.failures, f.failuresErr
+	return &domain.SettingChangeFailureLook{Failures: f.failures, Unreadable: f.unreadable}, f.failuresErr
 }
 func (f *fakeSettingChangeRepository) Clean(_ context.Context, keepDays int) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cleaned = append(f.cleaned, keepDays)
 	return 5, f.cleanErr
-}
-func (f *fakeSettingChangeRepository) RewriteSecretNames(context.Context) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.rewrites++
-	return f.rewriteErr
 }
 
 func newSettingChangeServiceFixture(t *testing.T, membership *domain.UserWorkspace, userType domain.UserType) (*SettingChangeService, *fakeSettingChangeRepository) {
@@ -219,12 +212,13 @@ func (l *recordingLog) withEvent(event string) []map[string]interface{} {
 	return out
 }
 
-// The keeper writes one error line when a count of failures grew, none while it stands, and one line when it has been quiet for an hour; it
-// says an old failure once at its first look, and cleans and rewrites through the repository.
+// The keeper writes one error line when a failure begins, none while it goes on or grows, and one line when it has been quiet for an hour. It
+// says an old failure once at its first look. A database it cannot read does not hide the counts of the others, and is told once.
 func TestSettingChangeKeeper_Check(t *testing.T) {
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
-	failure := func(count int64, at time.Time) []domain.SettingChangeFailure {
-		return []domain.SettingChangeFailure{{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: "ws-1", Table: "sender_domains", Failures: count, LastFailedAt: at, LastSQLState: "42P01"}}
+	failure := func(workspace string, count int64, at time.Time) domain.SettingChangeFailure {
+		return domain.SettingChangeFailure{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: workspace, Table: "sender_domains", Failures: count, LastFailedAt: at,
+			LastSQLState: "42P01", LastWhoKind: "user", LastWho: "user-7", LastWhich: "example.com"}
 	}
 	newKeeper := func() (*SettingChangeKeeper, *fakeSettingChangeRepository, *recordingLog, *time.Time) {
 		repo := &fakeSettingChangeRepository{}
@@ -235,13 +229,13 @@ func TestSettingChangeKeeper_Check(t *testing.T) {
 		return keeper, repo, log, &clock
 	}
 
-	t.Run("a count that grew is one error line, and a quiet hour after it one more", func(t *testing.T) {
+	t.Run("a failure is one error line when it begins and one when it is quiet again, and says who and which", func(t *testing.T) {
 		keeper, repo, log, clock := newKeeper()
 		repo.failures = nil
 		keeper.Check(context.Background())
 		assert.Empty(t, log.withEvent(SettingChangeRecordFailedEvent))
 
-		repo.failures = failure(1, now)
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 1, now)}
 		*clock = now.Add(5 * time.Minute)
 		keeper.Check(context.Background())
 		lines := log.withEvent(SettingChangeRecordFailedEvent)
@@ -249,21 +243,21 @@ func TestSettingChangeKeeper_Check(t *testing.T) {
 		assert.Equal(t, "error", lines[0]["level"])
 		assert.Equal(t, "sender_domains", lines[0]["table"])
 		assert.Equal(t, "ws-1", lines[0]["workspace_id"])
+		assert.Equal(t, "user", lines[0]["who_kind"])
+		assert.Equal(t, "user-7", lines[0]["who"])
+		assert.Equal(t, "example.com", lines[0]["which"])
 		assert.EqualValues(t, 1, lines[0]["failures"])
 
-		// the same count again: nothing more
+		// the same count again, and then a count that grew: still the one line of the beginning
 		*clock = now.Add(10 * time.Minute)
+		keeper.Check(context.Background())
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 4, now.Add(11*time.Minute))}
+		*clock = now.Add(15 * time.Minute)
 		keeper.Check(context.Background())
 		assert.Len(t, log.withEvent(SettingChangeRecordFailedEvent), 1)
 		assert.Empty(t, log.withEvent(SettingChangeRecordQuietEvent), "not yet an hour")
 
-		// it grew
-		repo.failures = failure(4, now.Add(11*time.Minute))
-		*clock = now.Add(15 * time.Minute)
-		keeper.Check(context.Background())
-		assert.Len(t, log.withEvent(SettingChangeRecordFailedEvent), 2)
-
-		// quiet for an hour
+		// quiet for an hour since it last grew
 		*clock = now.Add(15*time.Minute + 59*time.Minute)
 		keeper.Check(context.Background())
 		assert.Empty(t, log.withEvent(SettingChangeRecordQuietEvent))
@@ -271,19 +265,61 @@ func TestSettingChangeKeeper_Check(t *testing.T) {
 		keeper.Check(context.Background())
 		keeper.Check(context.Background())
 		assert.Len(t, log.withEvent(SettingChangeRecordQuietEvent), 1, "said once")
+
+		// and a failure after the quiet begins again
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 5, now.Add(2*time.Hour))}
+		*clock = now.Add(2*time.Hour + time.Minute)
+		keeper.Check(context.Background())
+		assert.Len(t, log.withEvent(SettingChangeRecordFailedEvent), 2)
+	})
+
+	t.Run("two databases are two failures, each told once", func(t *testing.T) {
+		keeper, repo, log, _ := newKeeper()
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 1, now), failure("ws-2", 1, now)}
+		keeper.Check(context.Background())
+		keeper.Check(context.Background())
+		assert.Len(t, log.withEvent(SettingChangeRecordFailedEvent), 2)
 	})
 
 	t.Run("a failure counted before the start is said once when it is recent, and not when it is old", func(t *testing.T) {
 		keeper, repo, log, _ := newKeeper()
-		repo.failures = failure(2, now.Add(-time.Hour))
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 2, now.Add(-time.Hour))}
 		keeper.Check(context.Background())
 		keeper.Check(context.Background())
 		assert.Len(t, log.withEvent(SettingChangeRecordFailedEvent), 1)
 
 		keeper, repo, log, _ = newKeeper()
-		repo.failures = failure(2, now.Add(-72*time.Hour))
+		repo.failures = []domain.SettingChangeFailure{failure("ws-1", 2, now.Add(-72*time.Hour))}
 		keeper.Check(context.Background())
 		assert.Empty(t, log.withEvent(SettingChangeRecordFailedEvent))
+	})
+
+	t.Run("a database that cannot be read does not hide the counts of the others, and is told once on change", func(t *testing.T) {
+		keeper, repo, log, _ := newKeeper()
+		repo.failures = []domain.SettingChangeFailure{failure("ws-2", 3, now)}
+		repo.unreadable = []domain.SettingChangeUnreadable{{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: "ws-1", Reason: "connection refused"}}
+		keeper.Check(context.Background())
+		keeper.Check(context.Background())
+		failed := log.withEvent(SettingChangeRecordFailedEvent)
+		require.Len(t, failed, 1, "the readable database is told")
+		assert.Equal(t, "ws-2", failed[0]["workspace_id"])
+		unreadable := log.withEvent(SettingChangeRecordUnreadableEvent)
+		require.Len(t, unreadable, 1, "the unreadable one is told once, not at every look")
+		assert.Equal(t, "error", unreadable[0]["level"])
+		assert.Equal(t, []string{"workspace/ws-1"}, unreadable[0]["databases"])
+
+		// one more database goes unreadable: the set changed, so one more line
+		repo.unreadable = append(repo.unreadable, domain.SettingChangeUnreadable{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: "ws-3", Reason: "timeout"})
+		keeper.Check(context.Background())
+		assert.Len(t, log.withEvent(SettingChangeRecordUnreadableEvent), 2)
+
+		// all readable again: a line says so, once
+		repo.unreadable = nil
+		keeper.Check(context.Background())
+		keeper.Check(context.Background())
+		lines := log.withEvent(SettingChangeRecordUnreadableEvent)
+		require.Len(t, lines, 3)
+		assert.Equal(t, "info", lines[2]["level"])
 	})
 
 	t.Run("a read that fails is an error line of its own", func(t *testing.T) {

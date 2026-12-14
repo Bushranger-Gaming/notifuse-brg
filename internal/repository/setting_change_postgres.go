@@ -10,7 +10,6 @@ import (
 
 	"github.com/lib/pq"
 
-	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
@@ -121,6 +120,9 @@ func (r *SettingChangeRepository) query(ctx context.Context, db *sql.DB, source 
 	// The workspace's own database holds the rows of that workspace alone. The system database holds every workspace's.
 	if source == domain.SettingChangeSourceSystem {
 		add("workspace_id = ?", req.WorkspaceID)
+		// A workspace id can be used again after its workspace was deleted. The list shows the rows from the newest "made" row of that id on, so
+		// the changes of an earlier workspace with the same id are not shown as the new one's. When there is no such row, every row is shown.
+		conditions = append(conditions, fmt.Sprintf("id >= COALESCE((SELECT max(id) FROM setting_changes WHERE what = 'workspaces' AND which = $%d AND operation = 'made'), 0)", len(args)))
 	}
 	if req.Which != "" {
 		add("which = ?", req.Which)
@@ -178,36 +180,38 @@ func (r *SettingChangeRepository) query(ctx context.Context, db *sql.DB, source 
 }
 
 // Failures returns the counts of changes the record could not write, from the system database and from every workspace database. A count
-// is only ever raised by the trigger, so a row that is there means a change went through without its record.
-func (r *SettingChangeRepository) Failures(ctx context.Context) ([]domain.SettingChangeFailure, error) {
-	var failures []domain.SettingChangeFailure
+// is only ever raised by the trigger, so a row that is there means a change went through without its record. A database that cannot be read
+// is listed as such and the others are read all the same: one broken count must not hide the rest.
+func (r *SettingChangeRepository) Failures(ctx context.Context) (*domain.SettingChangeFailureLook, error) {
+	look := &domain.SettingChangeFailureLook{}
 	found, err := readSettingChangeFailures(ctx, r.systemDB, domain.SettingChangeSourceSystem, "")
 	if err != nil {
-		return nil, fmt.Errorf("failed to read the failures of the system database: %w", err)
+		look.Unreadable = append(look.Unreadable, domain.SettingChangeUnreadable{Source: domain.SettingChangeSourceSystem, Reason: err.Error()})
 	}
-	failures = append(failures, found...)
+	look.Failures = append(look.Failures, found...)
 
 	workspaces, err := r.workspaceRepo.List(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list the workspaces: %w", err)
+		return look, fmt.Errorf("failed to list the workspaces: %w", err)
 	}
 	for _, workspace := range workspaces {
 		db, err := r.workspaceRepo.GetConnection(ctx, workspace.ID)
 		if err != nil {
-			// A workspace being deleted or not reachable is not a failure of the record.
+			look.Unreadable = append(look.Unreadable, domain.SettingChangeUnreadable{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: workspace.ID, Reason: err.Error()})
 			continue
 		}
 		found, err := readSettingChangeFailures(ctx, db, domain.SettingChangeSourceWorkspace, workspace.ID)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read the failures of workspace %s: %w", workspace.ID, err)
+			look.Unreadable = append(look.Unreadable, domain.SettingChangeUnreadable{Source: domain.SettingChangeSourceWorkspace, WorkspaceID: workspace.ID, Reason: err.Error()})
+			continue
 		}
-		failures = append(failures, found...)
+		look.Failures = append(look.Failures, found...)
 	}
-	return failures, nil
+	return look, nil
 }
 
 func readSettingChangeFailures(ctx context.Context, db *sql.DB, source, workspaceID string) ([]domain.SettingChangeFailure, error) {
-	rows, err := db.QueryContext(ctx, `SELECT table_name, failures, last_failed_at, last_sqlstate FROM setting_change_failures WHERE failures > 0 ORDER BY table_name`)
+	rows, err := db.QueryContext(ctx, `SELECT table_name, failures, last_failed_at, last_sqlstate, last_who_kind, last_who, last_which FROM setting_change_failures WHERE failures > 0 ORDER BY table_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +220,7 @@ func readSettingChangeFailures(ctx context.Context, db *sql.DB, source, workspac
 	for rows.Next() {
 		failure := domain.SettingChangeFailure{Source: source, WorkspaceID: workspaceID}
 		var at time.Time
-		if err := rows.Scan(&failure.Table, &failure.Failures, &at, &failure.LastSQLState); err != nil {
+		if err := rows.Scan(&failure.Table, &failure.Failures, &at, &failure.LastSQLState, &failure.LastWhoKind, &failure.LastWho, &failure.LastWhich); err != nil {
 			return nil, err
 		}
 		failure.LastFailedAt = at.UTC()
@@ -254,29 +258,4 @@ func (r *SettingChangeRepository) Clean(ctx context.Context, keepDays int) (int6
 		total += deleted
 	}
 	return total, firstErr
-}
-
-// RewriteSecretNames writes the function that holds the secret names again, in the system database and in every workspace database. The
-// function is the one place the names live in the database; the Go list is where a new one is added, and this carries it over at the start of
-// the server, without a migration. A workspace that cannot be reached is left for the next start.
-func (r *SettingChangeRepository) RewriteSecretNames(ctx context.Context) error {
-	statement := schema.SettingChangeSecretNamesDefinition()
-	if _, err := r.systemDB.ExecContext(ctx, statement); err != nil {
-		return fmt.Errorf("failed to write the secret names of the record of changes in the system database: %w", err)
-	}
-	workspaces, err := r.workspaceRepo.List(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to list the workspaces: %w", err)
-	}
-	var firstErr error
-	for _, workspace := range workspaces {
-		db, err := r.workspaceRepo.GetConnection(ctx, workspace.ID)
-		if err != nil {
-			continue
-		}
-		if _, err := db.ExecContext(ctx, statement); err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("failed to write the secret names of the record of changes in workspace %s: %w", workspace.ID, err)
-		}
-	}
-	return firstErr
 }
