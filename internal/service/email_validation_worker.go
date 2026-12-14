@@ -1330,7 +1330,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	}
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
 		Now: now, Lane: lane, LanePace: settings.MailLanePerMinuteOf(), Group: paceKey, GroupPace: pace, GroupWindow: window,
-		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), DailyCap: settings.DailyCap, Token: token,
+		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), DailyCap: settings.DailyCap, Token: token, Person: true,
 	})
 	if err != nil || !slot.Acquired {
 		// Another probe of the lane or the group holds the window: the row is left as it is and
@@ -1974,9 +1974,9 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	return w.askCanaryBy(ctx, workspaceID, vc, false)
 }
 
-// askCanaryBy is askCanary. With borrow (only the control that follows a person's "invalid", from doubt) the slot may be taken when the bucket refuses it only
-// for the margin it keeps back: never beyond the gate's own limit, so the gate does not answer 429 for it by design. A 429 all the same (another caller used
-// the gate's extra, e.g. through the router) is handled as before: the lane waits the Retry-After, the control is "not asked" and the person is asked again later.
+// askCanaryBy is askCanary. With borrow (only the control that follows a person's "invalid", from doubt) the slot may use the gate's burst, which a person's start
+// never uses: never beyond the gate's own limit, so the gate does not answer 429 for it by design. A 429 all the same (another caller used the gate's extra, e.g.
+// through the router) is handled as before: the lane waits the Retry-After, the control is "not asked" and the person is asked again later.
 func (w *EmailValidationWorker) askCanaryBy(ctx context.Context, workspaceID string, vc *validationContext, borrow bool) controlAnswer {
 	settings := vc.settings
 	if w.restBegun.Load() {

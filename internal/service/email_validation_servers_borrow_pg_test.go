@@ -1,9 +1,10 @@
 package service_test
 
-// Round 9, point 2 (way E, the narrow borrow). One server, a person's "invalid" is answered in under two seconds, and the control inbox that follows it
-// found no start in the bucket (the margin kept back for the way to the gate): the person was asked a SECOND time (4 asks became 5 in
-// TestVerifiedUpload_ProbePassesAreInsertedWithTheProbeResult). The control may now take that margin, and nothing beyond the gate's own limit. Real
-// PostgreSQL, the real worker, a fake checker behind a gate of the nginx rule, the bed's clock.
+// Round 9, point 2 (way E): the gate's burst belongs to the control inbox. One server, a person's "invalid" is answered in under two seconds, and the control
+// inbox that follows it found no start in the bucket: the person was asked a SECOND time (4 asks became 5 in
+// TestVerifiedUpload_ProbePassesAreInsertedWithTheProbeResult). A person's start now never uses the burst, so the control after an "invalid" always finds it
+// free and goes at once, up to the gate's own limit and no further. Real PostgreSQL, the real worker, a fake checker behind a gate of the nginx rule, the
+// bed's clock.
 
 import (
 	"fmt"
@@ -30,8 +31,8 @@ func (b *multiBed) asksAt(email string) []time.Time {
 	return out
 }
 
-// A person's "invalid" with a full bucket (nothing was asked before): one ask of the person, the control at once, the reject. The control borrowed the
-// margin, so the next person's start comes one interval later than it would have after a start with no control behind it.
+// A person's "invalid": one ask of the person, the control at once (the burst is free: a person's start never uses it), the reject. The control used the
+// burst, so the next person's start comes one interval later than it would have after a start with no control behind it.
 func TestBorrow_AnInvalidWithAFullBucketIsOneAskOfThePersonAndTheControlAtOnce(t *testing.T) {
 	for name, takes := range map[string]time.Duration{"an instant answer": 0, "0.4 s": 400 * time.Millisecond, "1.7 s": 1700 * time.Millisecond} {
 		t.Run(name, func(t *testing.T) {
@@ -60,12 +61,8 @@ func TestBorrow_AnInvalidWithAFullBucketIsOneAskOfThePersonAndTheControlAtOnce(t
 			require.Len(t, base.asksAt("invalid1@gmail.com"), 1)
 			assert.Equal(t, domain.EmailValidationRowRejected, base.facts(baseJob, "invalid1@gmail.com").State)
 			baseNext := base.asksAt("person1@icloud.com")[0].Sub(base.asksAt("invalid1@gmail.com")[0])
-			// The control that had to borrow (the answer came within the margin) is repaid by the whole interval; one that came later took an ordinary start.
-			least := 14 * time.Second
-			if takes >= 760*time.Millisecond {
-				least = 12 * time.Second
-			}
-			assert.GreaterOrEqual(t, next-baseNext, least, "the next start came one interval later (%s against %s): the control's start is repaid by the bucket", next, baseNext)
+			// The control used the burst, which a person's start never does, and pays it back by itself: the next person waits one interval more.
+			assert.GreaterOrEqual(t, next-baseNext, 14*time.Second, "the next start came one interval later (%s against %s): the control's start is repaid by the bucket", next, baseNext)
 		})
 	}
 }

@@ -121,7 +121,7 @@ func TestServers_Pace_TheNextStartIsTheOneTheBucketAllowsAndTheEarliestOfTheServ
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
 	b.clock.Advance(time.Second)
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
-	require.Equal(t, 2, len(b.asksOf(1)), "two starts, a second apart: what the bucket lets go at once")
+	require.Equal(t, 1, len(b.asksOf(1)), "one start: a person's start never uses the gate's burst (it belongs to the control), so the second person waits an interval")
 	now := b.clock.Now()
 	view, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
 	require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestServers_Pace_TheNextStartIsTheOneTheBucketAllowsAndTheEarliestOfTheServ
 	snapshot, err := b.repo.ForServer(1).PaceSnapshot(b.ctx, evWS, now, map[string]time.Duration{})
 	require.NoError(t, err)
 	assert.True(t, next.Equal(domain.EmailValidationBucketOpensAt(snapshot.Port25StartTimes, 4, now)), "the estimate's next start is the bucket's: %s", next)
-	assert.Greater(t, next.Sub(now), 12*time.Second, "about 15 seconds after the second start, not now: the rolling count would say now")
+	assert.Greater(t, next.Sub(now), 12*time.Second, "about 15 seconds after the first start, not now: the rolling count would say now")
 	assert.Less(t, next.Sub(now), 20*time.Second)
 
 	// Starts that a rolling count of four in 60 seconds would call room for one more, and that the bucket does not (a burst of three in 20 seconds): the

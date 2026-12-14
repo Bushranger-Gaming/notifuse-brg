@@ -1657,8 +1657,11 @@ type EmailValidationSlotRequest struct {
 	DailyCap int
 	// DontCount leaves the day's count alone (the control inbox's own check: paced, not counted).
 	DontCount bool
-	// Borrow lets the start be made when the bucket refuses it only for the margin kept back for the way to the gate (the gate's own limit still holds): the
-	// control inbox asked after a person's "invalid" (EmailValidationBucketAllowsAtTheGate).
+	// Person says the start is a person's check of the worker: it never uses the gate's burst (EmailValidationBucketAllows). Every other start keeps the limit
+	// it always had (EmailValidationBucketAllowsControl).
+	Person bool
+	// Borrow lets the start use the gate's burst up to the gate's own limit (EmailValidationBucketAllowsAtTheGate): the control inbox asked after a person's
+	// "invalid". The burst is always free for it, and it pays it back by itself, the next person waiting until the bucket has drained.
 	Borrow bool
 	Token  string
 }

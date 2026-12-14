@@ -69,29 +69,42 @@ func EmailValidationBucketExcess(starts []time.Time, pace int, now time.Time) in
 	return excess
 }
 
-// EmailValidationBucketAllows says whether a start at now may be made after these starts of the slot at this pace a minute.
+// EmailValidationBucketAllows says whether a PERSON's start at now may be made after these starts of the slot at this pace a minute. The gate's burst belongs
+// to the control inbox (round 9): a person's start is made only when the excess the gate would hold after it is nothing, so one start in 15 seconds at 4 a
+// minute, and the burst is always free for the control that follows an "invalid" (EmailValidationBucketAllowsAtTheGate).
 func EmailValidationBucketAllows(starts []time.Time, pace int, now time.Time) bool {
-	return bucketAllows(starts, pace, now, EmailValidationBucketMarginMilli)
-}
-
-// EmailValidationBucketAllowsAtTheGate is the same with the gate's own limit exactly (excess at most the burst, none of the margin kept back for the way to
-// the gate): what the control inbox may BORROW after a person's "invalid" (one start only: the start it records leaves the excess above what the margin
-// allows, so the replay itself refuses a second borrow, and the next start of anybody comes when the bucket has drained, as it does after any start). It
-// never asks more than the gate lets through.
-func EmailValidationBucketAllowsAtTheGate(starts []time.Time, pace int, now time.Time) bool {
 	return bucketAllows(starts, pace, now, 0)
 }
 
-func bucketAllows(starts []time.Time, pace int, now time.Time, margin int64) bool {
+// EmailValidationBucketAllowsControl is the limit of every start that is not a person's check of the worker (a control inbox that is not the one after an
+// "invalid", a test of the connection): the burst less the margin kept back for the way to the gate, as it always was.
+func EmailValidationBucketAllowsControl(starts []time.Time, pace int, now time.Time) bool {
+	return bucketAllows(starts, pace, now, EmailValidationBucketBurstMilli-EmailValidationBucketMarginMilli)
+}
+
+// EmailValidationBucketAllowsAtTheGate is the gate's own limit exactly (excess at most the burst, none of the margin): what the control inbox asked after a
+// person's "invalid" may use. A person's start never uses the burst, so it is always free then; the start the control makes leaves the excess at the burst,
+// so a second one is refused by the replay itself, and the next person waits until the bucket has drained, about one interval more. It never asks more than
+// the gate lets through.
+func EmailValidationBucketAllowsAtTheGate(starts []time.Time, pace int, now time.Time) bool {
+	return bucketAllows(starts, pace, now, EmailValidationBucketBurstMilli)
+}
+
+// bucketAllows says whether the excess after a start at now would be at most limit (thousandths of a start): the excess the last start left, less what has
+// drained since, plus the start itself. Not clamped at 0 here: a limit of nothing is met only by a bucket that has drained a whole start more.
+func bucketAllows(starts []time.Time, pace int, now time.Time, limit int64) bool {
 	if len(starts) == 0 {
 		return true
 	}
 	excess := EmailValidationBucketExcess(starts, pace, now)
-	next := bucketStep(excess, now.Sub(starts[len(starts)-1]).Milliseconds(), bucketRateMilli(pace))
-	return next <= EmailValidationBucketBurstMilli-margin
+	ms := now.Sub(starts[len(starts)-1]).Milliseconds()
+	if ms < 0 {
+		ms = -ms
+	}
+	return excess-bucketRateMilli(pace)*ms/1000+1000 <= limit
 }
 
-// EmailValidationBucketOpensAt is the earliest moment a start may be made after these starts: now when it may be made now. The status's and the
+// EmailValidationBucketOpensAt is the earliest moment a person's start may be made after these starts: now when it may be made now. The status's and the
 // estimates' next start read it.
 func EmailValidationBucketOpensAt(starts []time.Time, pace int, now time.Time) time.Time {
 	if len(starts) == 0 || EmailValidationBucketAllows(starts, pace, now) {
@@ -99,7 +112,7 @@ func EmailValidationBucketOpensAt(starts []time.Time, pace int, now time.Time) t
 	}
 	last := starts[len(starts)-1]
 	rate := bucketRateMilli(pace)
-	need := EmailValidationBucketExcess(starts, pace, now) + EmailValidationBucketMarginMilli // what the drain has to take off before the next start
+	need := EmailValidationBucketExcess(starts, pace, now) + EmailValidationBucketBurstMilli // what the drain has to take off before the next start: a whole start more
 	ms := (need*1000 + rate - 1) / rate
 	opens := last.Add(time.Duration(ms) * time.Millisecond)
 	if opens.Before(now) {

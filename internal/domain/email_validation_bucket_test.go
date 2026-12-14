@@ -52,7 +52,9 @@ func bucketAt(seconds float64) time.Time {
 	return bucketEpoch.Add(time.Duration(seconds * float64(time.Second)))
 }
 
-// The table: what the bucket says at a pace of 4 a minute (a gate of 4r/m, burst 1: two at once, then one each 15 seconds).
+// The table: what the bucket says to a person's start at a pace of 4 a minute (a gate of 4r/m, burst 1). The burst belongs to the control inbox: a
+// person's start is made only when the excess after it is nothing, so one start each 15 seconds, and the first start of a quiet bucket is followed by the next
+// person a whole interval later.
 func TestEmailValidationBucket_Table(t *testing.T) {
 	for name, c := range map[string]struct {
 		starts []float64
@@ -61,17 +63,17 @@ func TestEmailValidationBucket_Table(t *testing.T) {
 		allows bool
 		opens  float64 // seconds
 	}{
-		"no start yet":                        {nil, 4, 0, true, 0},
-		"one start, the same second":          {[]float64{0}, 4, 0, false, 0.758},
-		"one start, a second after":           {[]float64{0}, 4, 1, true, 1},
-		"two a second apart, now":             {[]float64{0, 1}, 4, 1, false, 15.91},
-		"two a second apart, 8 seconds on":    {[]float64{0, 1}, 4, 9, false, 15.91},
-		"two a second apart, 15 seconds on":   {[]float64{0, 1}, 4, 16, true, 16},
-		"two a second apart, 17 seconds on":   {[]float64{0, 1}, 4, 17, true, 17},
-		"three within eight seconds":          {[]float64{0, 3, 6}, 4, 8, false, 31.06},
-		"a long quiet gap forgets the burst":  {[]float64{0, 1, 2}, 4, 300, true, 300},
-		"one a minute: the second may follow": {[]float64{0}, 1, 4, true, 4},
-		"one a minute: the third waits":       {[]float64{0, 4}, 1, 5, false, 65.6},
+		"no start yet":                       {nil, 4, 0, true, 0},
+		"one start, the same second":         {[]float64{0}, 4, 0, false, 15.152},
+		"one start, 15 seconds on":           {[]float64{0}, 4, 15, false, 15.152},
+		"one start, 16 seconds on":           {[]float64{0}, 4, 16, true, 16},
+		"two a second apart, now":            {[]float64{0, 1}, 4, 1, false, 30.304},
+		"two a second apart, 30 seconds on":  {[]float64{0, 1}, 4, 30, false, 30.304},
+		"two a second apart, 31 seconds on":  {[]float64{0, 1}, 4, 31, true, 31},
+		"three within eight seconds":         {[]float64{0, 3, 6}, 4, 8, false, 45.455},
+		"a long quiet gap forgets the burst": {[]float64{0, 1, 2}, 4, 300, true, 300},
+		"one a minute: the second waits":     {[]float64{0}, 1, 4, false, 62.5},
+		"one a minute: the third waits more": {[]float64{0, 4}, 1, 5, false, 125},
 	} {
 		now := bucketAt(c.now)
 		assert.Equal(t, c.allows, EmailValidationBucketAllows(toTimes(c.starts), c.pace, now), name)
