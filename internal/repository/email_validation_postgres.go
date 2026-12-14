@@ -1627,7 +1627,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 const mergeRejectsSQL4 = mergeRejectsSQL
 
 // staleAddressText is what the last error of a row says when the answer of a check that was asked at the old address of its server was not counted.
-const staleAddressText = "the checker server's address changed while this check was asked: its answer counts for nothing, the person is asked again"
+const staleAddressText = domain.EmailValidationStaleAddressText
 
 // staleRefusals says, per server, whether its row last asked through another address than the one the bound repository's writes were asked
 // through. Only the bound server (sid) is judged: a decision that names another is not this repository's to doubt. The rows are locked by the caller.
@@ -2482,7 +2482,7 @@ func readGate(ctx context.Context, q interface {
 			(SELECT COUNT(*) FROM email_validation_lane_checks c WHERE c.lane = '` + domain.EmailValidationLaneMicrosoftMail + `' AND c.server = ` + sid + ` AND c.id > mail_control_unreliable_check_id) END,
 		mail_hotmail_control_failed, to_char(mail_accepts_all_day, 'YYYY-MM-DD'), mail_accepts_all_passed,
 		mail_proof_refused, mail_proof_refused_at, mail_proof_pending, mail_rejected_before, mail_refusal_people,
-		mail_proof_catchall, mail_proof_catchall_at, resting_until, rest_bad_tries, rest_row_id, rest_row_tries
+		mail_proof_catchall, mail_proof_catchall_at, resting_until, rest_bad_tries, rest_row_id, rest_row_tries, COALESCE(asked_host, '')
 		FROM email_validation_state WHERE id = ` + sid + ``
 	if forUpdate {
 		query += ` FOR UPDATE`
@@ -2496,7 +2496,7 @@ func readGate(ctx context.Context, q interface {
 		&g.HotmailControl.Rested, &hotmailUnreliableAt, &hotmailUnreliableChecks,
 		&g.MailControl.Rested, &g.MailControl.Failed, &controlUnreliableAt, &controlUnreliableChecks,
 		&g.HotmailControl.Failed, &acceptsAllDay, &g.AcceptsAllPassed, &proofRefused, &proofRefusedAt, &g.MailProofPending, &rejectedBefore, &refusalPeople,
-		&g.MailProofCatchAll, &catchAllAt, &restingUntil, &g.RestBadTries, &restRowID, &restRowTries)
+		&g.MailProofCatchAll, &catchAllAt, &restingUntil, &g.RestBadTries, &restRowID, &restRowTries, &g.AskedHost)
 	if err := q.QueryRowContext(ctx, query).Scan(dests...); err != nil {
 		return g, err
 	}

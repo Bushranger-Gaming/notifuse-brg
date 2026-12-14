@@ -1494,6 +1494,9 @@ type EmailValidationGate struct {
 	// when there is none. The first question after the rest, when port 25 answers it well, charges him that check as one try (ChargeRestRow).
 	RestRowID    int64
 	RestRowTries int
+	// AskedHost is the address (EmailValidationEndpointKey) the server's row last asked through: an answer of a check that was asked through another one is
+	// from the old address, and counts for nothing (F8, B2).
+	AskedHost string
 	// AcceptsAllDay (the day of the gate, YYYY-MM-DD, "" when nobody was passed so yet) and AcceptsAllPassed are how many people the
 	// reading "Microsoft accepts every address at hotmail.com" passed on that day (EmailValidationAcceptsAllPerDay is the most).
 	AcceptsAllDay    string

@@ -1563,6 +1563,16 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 // answer - it keeps its state and its tries and is asked again later, never rejected on a doubt. d is the
 // decision so far (what the check was), reason the words of the reject.
 func (w *EmailValidationWorker) invalidThroughGuard(ctx context.Context, workspaceID string, vc *validationContext, row domain.EmailValidationClaimedRow, group, lane string, d domain.EmailValidationDecision, at time.Time, reason string) (domain.EmailValidationDecision, error) {
+	// F8: an "invalid" of a check that was asked at the old address of this server (another process has seen the new one, and the row forgot what the old
+	// one taught it) is nothing in the doubt path too, not only where it would reject its person (B2): it adds no doubt, delays nobody (no time he is not
+	// asked before) and rejects nobody. The same test the write makes, made first, so that the brake and the doubt never read an answer of the old address.
+	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(at))
+	if err != nil {
+		return domain.EmailValidationDecision{}, err
+	}
+	if gate.AskedHost != "" && gate.AskedHost != domain.EmailValidationEndpointKey(vc.settings.EndpointURL) {
+		return domain.EmailValidationDecision{LastError: domain.EmailValidationStaleAddressText}, nil
+	}
 	verdict, why, err := w.doubt(ctx, workspaceID, vc, group)
 	if err != nil {
 		return domain.EmailValidationDecision{}, err
