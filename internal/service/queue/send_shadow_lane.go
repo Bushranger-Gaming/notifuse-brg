@@ -2,7 +2,6 @@ package queue
 
 import (
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -20,9 +19,13 @@ func newShadowFacts(w *EmailQueueWorker, workspace *domain.Workspace, reads roun
 	return newShadowFactsIn(w, workspace, reads, asked, copyScope{})
 }
 
-// newShadowFactsIn is newShadowFacts from a copy of the scope given: a lane's copy holds what the lane can ask about, and no more.
+// newShadowFactsIn is newShadowFacts from a copy of the scope given: a lane's copy holds what the lane can ask about, and no more. It answers nil when the
+// scope's stop said the copy is not wanted any more.
 func newShadowFactsIn(w *EmailQueueWorker, workspace *domain.Workspace, reads roundReads, asked []askedLane, scope copyScope) *shadowFacts {
 	b := w.newFactsBuilderIn(workspace, reads, asked, scope)
+	if b == nil {
+		return nil
+	}
 	return &shadowFacts{builder: b, cur: b.facts()}
 }
 
@@ -122,9 +125,10 @@ type roundShadow struct {
 	workspace *domain.Workspace
 	reads     roundReads
 
-	// halted says the comparison stopped running after this round was made (the gate of its cost, or the rule switched off): whatever still holds the round
-	// (a step, a pool's question) takes no copy of the live buckets from it any more.
-	halted atomic.Bool
+	// seq is the number of the round in its space. The space remembers the last round it had when the comparison stopped (the gate of its cost, or the
+	// rule switched off), so that every round up to it is halted, the ones that are not the space's current round any more as well: whatever still holds a
+	// round (a step, a pool's question) takes no copy of the live buckets from it once it is halted.
+	seq uint64
 
 	// factsMu guards the two facts below, which are made when somebody first asks for them and not before: a round whose lanes make their own
 	// copy (processLane, pass) and that no pool asks about makes no other.
@@ -139,15 +143,26 @@ type roundShadow struct {
 	poolFacts *shadowFacts
 }
 
+// isHalted says the comparison stopped after the round was made: it is asked before a copy is taken and again, inside the copy, once the live throttle's
+// mutex is held.
+func (r *roundShadow) isHalted() bool {
+	return r.space != nil && r.space.haltedSeq.Load() >= r.seq
+}
+
+// copyOf is a copy of the whole workspace's buckets for the round, nil when the round is halted.
+func (r *roundShadow) copyOf() *shadowFacts {
+	return newShadowFactsIn(r.s.w, r.workspace, r.reads, nil, copyScope{stop: r.isHalted})
+}
+
 // startFacts is the facts of the start of the round, made once.
 func (r *roundShadow) startFacts() *shadowFacts {
 	r.factsMu.Lock()
 	defer r.factsMu.Unlock()
-	if r.start == nil && r.halted.Load() {
+	if r.start == nil && r.isHalted() {
 		return nil
 	}
 	if r.start == nil {
-		r.start = newShadowFacts(r.s.w, r.workspace, r.reads, nil)
+		r.start = r.copyOf()
 	}
 	return r.start
 }
@@ -173,10 +188,13 @@ func (r *roundShadow) forPool() *shadowFacts {
 	if made != nil {
 		return made
 	}
-	if r.halted.Load() {
+	if r.isHalted() {
 		return nil
 	}
-	facts := newShadowFacts(r.s.w, r.workspace, r.reads, nil)
+	facts := r.copyOf()
+	if facts == nil {
+		return nil
+	}
 	r.factsMu.Lock()
 	defer r.factsMu.Unlock()
 	if r.poolFacts == nil {
@@ -207,6 +225,9 @@ func (r *roundShadow) off(integration *domain.Integration) {
 }
 
 func (r *roundShadow) publishAllOut(integration *domain.Integration, rule string) {
+	if r.isHalted() {
+		return // the comparison stopped: a lane of the round before the stop is not what a later run compares with
+	}
 	rec := &laneRecord{at: r.s.w.clock(), facts: r.startFacts(), allOut: rule}
 	r.space.mu.Lock()
 	r.space.lanes[integration.ID] = rec
@@ -239,7 +260,7 @@ func (r *roundShadow) scopeOf(integration *domain.Integration, rec *laneRecord) 
 	for pair := range rec.pairs {
 		names[pair.Domain] = struct{}{}
 	}
-	scope := copyScope{integration: integration, domains: make([]string, 0, len(names))}
+	scope := copyScope{integration: integration, domains: make([]string, 0, len(names)), stop: r.isHalted}
 	for name := range names {
 		scope.domains = append(scope.domains, name)
 	}
@@ -362,7 +383,7 @@ func (l *laneShadow) allOut(rule string) {
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "all out")
 	l.rec.allOut = rule
 	// The facts are the lane's own moment: the breaker's answer is the one the lane has just been given.
-	if !l.r.halted.Load() {
+	if !l.r.isHalted() {
 		l.rec.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, nil, l.r.scopeOf(l.integration, l.rec))
 	}
 	l.publish()
@@ -393,11 +414,14 @@ func (l *laneShadow) pass(entries []*domain.EmailQueueEntry) {
 		}
 		l.rec.reached[reachKey{domain.NormalizeSenderDomain(lane.senderDomain), lane.group, entry.SourceType, entry.SourceID, entry.UncheckedFirst}] = struct{}{}
 	}
-	if l.r.halted.Load() {
+	if l.r.isHalted() {
 		return // the comparison stopped: no copy of the live buckets, and the lane's emails are not asked about
 	}
 	if l.facts == nil {
 		l.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, asked, l.r.scopeOf(l.integration, l.rec))
+		if l.facts == nil {
+			return // it stopped while the copy was being made
+		}
 		l.rec.facts = l.facts
 	} else {
 		l.facts.ask(asked)
@@ -415,12 +439,12 @@ func (l *laneShadow) publish() {
 	defer l.r.s.timed()()
 	defer l.r.s.recoverIn(l.r.workspace.ID, domain.SendMomentGroups, "publish")
 	l.published = true
-	if l.rec.facts == nil && !l.rec.notAsked && !l.r.halted.Load() {
+	if l.rec.facts == nil && !l.rec.notAsked && !l.r.isHalted() {
 		// No row was reached, so no copy was made: what the lane left out is still an answer, and is asked of facts made from a copy of what
 		// the lane can ask about.
 		l.rec.facts = newShadowFactsIn(l.r.s.w, l.r.workspace, l.r.reads, nil, l.r.scopeOf(l.integration, l.rec))
 	}
-	if l.r.halted.Load() {
+	if l.r.isHalted() {
 		return // the comparison stopped: a lane of the round before the stop is not what a later run compares with
 	}
 	l.r.space.mu.Lock()

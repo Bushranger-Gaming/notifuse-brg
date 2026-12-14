@@ -41,6 +41,9 @@ func (s *sendShadow) PoolSenderAsked(workspaceID string, ask domain.PoolSenderAs
 		return
 	}
 
+	if hooks := s.hooks.Load(); hooks != nil && hooks.poolHolds != nil {
+		hooks.poolHolds()
+	}
 	now := s.w.clock()
 	hour := hourOf(now)
 	// The sender's own checks read the domain's buckets and nothing of a lane: only a domain the facts do not know yet is added.

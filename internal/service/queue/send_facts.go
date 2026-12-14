@@ -51,9 +51,13 @@ func (t *DestinationThrottle) viewOf(workspaceID string, integrationIDs []string
 // copyFilter says which of the buckets of the workspace's scope a copy holds: the sender domains whose buckets are asked about (nil: every
 // one), and, of a sender domain's class buckets (its day and its pacing window for each class of destination), those anybody asks (nil: all).
 // The buckets of a copy are what the live throttle's mutex is held for, so a copy holds only what its facts will ask about.
+//
+// stop, when it is set, is asked once the live throttle's mutex is held: a copy that is told to stop takes nothing of the buckets, and is nil. It is how a round
+// that the comparison stopped after the copy was started makes no copy at all.
 type copyFilter struct {
 	domains map[string]struct{}
 	classes func(name string) bool
+	stop    func() bool
 }
 
 // bucketIn says whether the copy holds the bucket of the workspace's scope, and markIn whether it holds the mark that the bucket was started.
@@ -105,6 +109,9 @@ func (t *DestinationThrottle) viewWhere(workspaceID string, integrationIDs []str
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if only != nil && only.stop != nil && only.stop() {
+		return nil
+	}
 	if t.copyHeld != nil {
 		began := time.Now()
 		defer func() { t.copyHeld(time.Since(began)) }()
@@ -344,6 +351,8 @@ func (b *factsBuilder) edgesAt(name string, readAt time.Time) (booked, left int)
 type copyScope struct {
 	integration *domain.Integration
 	domains     []string
+	// stop says the copy is not wanted any more: it is asked again once the live throttle's mutex is held (copyFilter.stop), and the copy is not made.
+	stop func() bool
 }
 
 // newFactsBuilder takes the copy and makes the facts of the lanes asked about, for the whole workspace. It reads nothing but the
@@ -352,7 +361,7 @@ func (w *EmailQueueWorker) newFactsBuilder(workspace *domain.Workspace, reads ro
 	return w.newFactsBuilderIn(workspace, reads, asked, copyScope{})
 }
 
-// newFactsBuilderIn is newFactsBuilder for the scope given.
+// newFactsBuilderIn is newFactsBuilder for the scope given. It answers nil when the scope's stop said the copy is not wanted any more.
 func (w *EmailQueueWorker) newFactsBuilderIn(workspace *domain.Workspace, reads roundReads, asked []askedLane, scope copyScope) *factsBuilder {
 	now := w.clock()
 	rules := workspace.Settings.EffectiveSendingRules()
@@ -402,7 +411,7 @@ func (w *EmailQueueWorker) newFactsBuilderIn(workspace *domain.Workspace, reads 
 	b.scoped = b.integrations
 	// Of a sender domain's class buckets only those of a domain that has a share by destination (a warming one) are asked, and the class of the
 	// first emails to people without a check: a copy holds no others, for the whole workspace as for a lane.
-	only := &copyFilter{classes: func(name string) bool { return reads.records[name].WarmupEnabled }}
+	only := &copyFilter{classes: func(name string) bool { return reads.records[name].WarmupEnabled }, stop: scope.stop}
 	if scope.integration != nil {
 		b.scoped = []*domain.Integration{scope.integration}
 		b.copied = map[string]struct{}{}
@@ -421,6 +430,9 @@ func (w *EmailQueueWorker) newFactsBuilderIn(workspace *domain.Workspace, reads 
 		ids[i] = integration.ID
 	}
 	b.view = w.destThrottle.viewWhere(workspace.ID, ids, only)
+	if b.view == nil {
+		return nil // the copy was told to stop: there are no facts to make
+	}
 	b.edges = dayEdgesOf(b.view, workspace.ID, reads.caps, now)
 	domainNames := b.domainNames(asked)
 	for _, integration := range b.integrations {

@@ -66,6 +66,9 @@ type shadowHooks struct {
 	// passLongest, when set, keeps the longest time one pass of a lane took (the copy of the buckets, the facts made from it and the rules the throttle
 	// refuses by), which is the time a lane's first reservation is later by with the comparison on.
 	passLongest *atomic.Int64
+	// poolHolds, when set, is called by a pool's question once it holds the round and before it asks for the round's facts: a test publishes a newer round and
+	// stops the comparison there.
+	poolHolds func()
 }
 
 func noTimer() {}
@@ -119,6 +122,8 @@ type shadowSpace struct {
 	asked       map[askKey]int64
 	sent        map[time.Time]int64
 	round       *roundShadow
+	roundSeq    uint64        // the number of the last round made, under mu
+	haltedSeq   atomic.Uint64 // every round up to this number is halted
 	lanes       map[string]*laneRecord
 	stepRunning bool
 	stepLast    time.Time
@@ -283,6 +288,8 @@ func (w *EmailQueueWorker) shadowBeginRound(workspace *domain.Workspace, reads r
 	}
 	round := &roundShadow{s: s, space: space, workspace: workspace, reads: reads}
 	space.mu.Lock()
+	space.roundSeq++
+	round.seq = space.roundSeq
 	space.round = round
 	space.mu.Unlock()
 	return round
@@ -323,14 +330,13 @@ func (sp *shadowSpace) stopped() bool {
 	return sp.notRun
 }
 
-// halt takes the comparison's round away from whatever still holds it: the round is marked halted, which stops it from copying anything (a step, or a
-// pool's question, that captured it before the stop must not take a copy of the live buckets after it), and the lanes the round left are forgotten, so that
+// halt takes the comparison's rounds away from whatever still holds them: every round made so far is marked halted (the number of the last is remembered),
+// which stops it from copying anything (a step, or a pool's question, that captured it before the stop, the round before the current one included, must
+// not take a copy of the live buckets after it), and the lanes the round left are forgotten, so that
 // a comparison that runs again waits for lanes of its own and does not compare groups with the answers of the round before the stop. The caller holds
 // sp.mu.
 func (sp *shadowSpace) halt() {
-	if sp.round != nil {
-		sp.round.halted.Store(true)
-	}
+	sp.haltedSeq.Store(sp.roundSeq)
 	sp.round = nil
 	sp.lanes = map[string]*laneRecord{}
 }

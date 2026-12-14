@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -316,4 +317,41 @@ func TestShadowTooMany_AStopClearsTheLanesAndHaltsTheRoundThatWasCaptured(t *tes
 	m.worker.ShadowFlushNow(tableWorkspace)
 	assert.Zero(t, store.askedAt(domain.SendMomentGroups), "no group was compared with an answer of before the stop")
 	assert.Equal(t, []string{"3 no_fresh_round_of_its_integration -> - x1"}, store.named(domain.SendDiffNotCompared))
+}
+
+// A halted round makes no copy wherever its handle is held, and not only the space's current round: a pool's question that holds round A across the
+// publishing of round B, and the stop after it, takes no copy from A.
+func TestShadowTooMany_APoolHoldingAnOlderRoundTakesNoCopyAfterAStop(t *testing.T) {
+	m := newTooManyWorld(t, nil)
+	require.NotNil(t, m.begin(), "round A is the space's round")
+	m.worker.shadow.hooks.Store(&shadowHooks{poolHolds: func() {
+		require.NotNil(t, m.begin(), "round B is published while the question holds A")
+		m.reads.caps["plain.example.com"] = shadowMaxDay + 1
+		require.Nil(t, m.begin(), "and the comparison stops")
+	}})
+	m.worker.shadow.PoolSenderAsked(tableWorkspace, domain.PoolSenderAsk{Pool: domain.SendPoolFlow, IntegrationID: tableIntegration, SenderDomain: "plain.example.com", Free: true})
+	assert.Zero(t, m.copies, "the question held round A, which the stop halted with B")
+	assert.Zero(t, m.worker.ShadowCounts(tableWorkspace)["asked:"+strconv.Itoa(domain.SendMomentPool)], "and nothing was asked")
+}
+
+// A copy is told to stop inside the live throttle's mutex: a stop that comes after the caller looked, and before the copy began, makes no copy.
+func TestViewWhere_StopIsAskedWithTheMutexHeldAndMakesNoCopy(t *testing.T) {
+	throttle := NewDestinationThrottle()
+	copies := 0
+	throttle.copyHeld = func(time.Duration) { copies++ }
+	var heldWhenAsked bool
+	stop := func() bool {
+		if throttle.mu.TryLock() {
+			throttle.mu.Unlock()
+		} else {
+			heldWhenAsked = true
+		}
+		return true
+	}
+	view := throttle.viewWhere("ws-1", []string{"intg-1"}, &copyFilter{stop: stop})
+	assert.Nil(t, view)
+	assert.True(t, heldWhenAsked, "the stop is asked once the mutex of the live throttle is held")
+	assert.Zero(t, copies)
+	assert.NotNil(t, throttle.viewWhere("ws-1", []string{"intg-1"}, &copyFilter{stop: func() bool { return false }}))
+	assert.Equal(t, 1, copies, "and a copy that is not stopped is made")
 }
