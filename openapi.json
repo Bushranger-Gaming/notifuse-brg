@@ -2122,7 +2122,7 @@
     "/api/emailSuppressions.lift": {
       "post": {
         "summary": "Lift an address's suppression",
-        "description": "Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said \"suppressed\" goes back to `unchecked`. List memberships already marked `bounced` or `complained` are not changed: re-enable them per list afterwards.\n\nAn address with no suppression answers 404. **Requires:** write access to both lists and contacts.\n",
+        "description": "Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said \"suppressed\" goes back to `unchecked`. For a hard bounce, the lists it had set to `bounced` go back to what they were before it (`active` or `pending`), read from the person's timeline, and are answered in `restored_lists`. A list whose history does not say what it was stays `bounced` and is answered in `bounced_lists`. Lists closed by a complaint or an unsubscribe are never changed. A list is also left `bounced` (and named in `bounced_lists`) when a message of the address, on any list, was marked unsubscribed after the bounce, or an `unsubscribe` event was reported for it after the bounce: that opt-out was never recorded on the row.\n\nA block set by hand (a stored source that starts with `manual`, in any case) is lifted only when the request names that exact source in `source`; otherwise the answer is 409 and nothing is changed. The 409 carries the stored `source` and `by_hand`. For any other block `source` is optional, and when it is given it must be the block's own, else the answer is also 409.\n\nAn address with no suppression answers 404. **Requires:** write access to both lists and contacts.\n",
         "operationId": "liftEmailSuppression",
         "security": [
           {
@@ -2193,6 +2193,38 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The block was set by hand and the request did not name its source, or the source named is not the block's own. Nothing was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "The stored source of the block."
+                    },
+                    "by_hand": {
+                      "type": "boolean",
+                      "description": "True when the block was set by hand (its source starts with `manual`)."
+                    }
+                  }
+                },
+                "examples": {
+                  "byHand": {
+                    "value": {
+                      "error": "This address was blocked by hand (manual-owner). Name that source to lift it.",
+                      "source": "manual-owner",
+                      "by_hand": true
+                    }
+                  }
                 }
               }
             }
@@ -10058,6 +10090,174 @@
           }
         }
       }
+    },
+    "/api/sendDecision.differences": {
+      "get": {
+        "summary": "Where the new send decision and the sending disagree",
+        "description": "The comparison of the send decision (sending rule `decision_shadow`) asks the new function `DecideSend` the questions the old checks answer and counts every\ndisagreement, by hour, in the workspace's database. This route reads those counts: the last 14 days by hour, the totals by name, the newest\nexample of every kind of unexplained difference, and the hours in which emails were sent and no question was asked (zero differences with\nzero questions is not a pass). It reads two small tables and does no work on the queue.\n\nFor workspace owners and for an API key that may read the workspace (the key that reads the sender domains). An example holds the queue id\nof one email and the facts of its question (limits, counts, states); it holds no address and no name.\n",
+        "operationId": "getSendDecisionDifferences",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts of the last 14 days. Empty lists while the rule has never been on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendDecisionDifferencesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner or an API key that can read the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sendDecision.setShadow": {
+      "post": {
+        "summary": "Switch the comparison of the send decision on or off",
+        "description": "Sets the sending rule `decision_shadow` and nothing else. It counts from the next round of the queue, without a restart, and changes nothing about what is\nsent. The body holds these two fields only: one with any other field is refused whole.\n\nFor callers with write access to broadcasts, the right that ends a destination slowdown, so also for an API key. The other sending rules stay with the\nworkspace owners (`workspaces.updateSendingRules`). Every use is in the audit log and the server's log, with who, and from what to what.\n",
+        "operationId": "setSendDecisionShadow",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "workspace_id",
+                  "decision_shadow"
+                ],
+                "properties": {
+                  "workspace_id": {
+                    "type": "string"
+                  },
+                  "decision_shadow": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "off"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the switch was and is. The same word twice when it already stood that way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "before": {
+                      "type": "string",
+                      "enum": [
+                        "on",
+                        "off"
+                      ]
+                    },
+                    "after": {
+                      "type": "string",
+                      "enum": [
+                        "on",
+                        "off"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing, wrong, or one too many",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller has no write access to broadcasts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -16071,6 +16271,11 @@
             "maxLength": 500,
             "description": "Why the suppression is lifted. Recorded in the audit.",
             "example": "The player fixed their mailbox"
+          },
+          "source": {
+            "type": "string",
+            "description": "The source of the block being lifted. Optional, except for a block set by hand (a stored source that starts with `manual`, in any case), which is lifted only when this is exactly its stored source (409 otherwise, nothing changed). For any other block it is ignored unless it differs from the stored one, which is also a 409.",
+            "example": "manual-owner"
           }
         }
       },
@@ -16115,6 +16320,32 @@
               "lifted_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "restored_lists": {
+                "type": "array",
+                "description": "The lists the bounce had closed, with the status they have again. Not kept with the audit row.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "list_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "pending"
+                      ]
+                    }
+                  }
+                }
+              },
+              "bounced_lists": {
+                "type": "array",
+                "description": "Lists still bounced, because the person's history does not say what they were before. Not kept with the audit row.",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -17387,6 +17618,16 @@
               "maxLength": 64
             },
             "description": "The flow categories whose emails never count in a sender domain's share of its day for first emails to people without a good\nmailbox check (see `unchecked_share` of `senderDomains.list`). Names are compared trimmed and without capitals, like the night\npause's Welcome rule. The default is `[\"Welcome\"]`; an empty list is allowed and stays empty (every flow then counts). A flow's\ncategory is read when its email is queued. A broadcast has no category and always counts. Left out of an update, the stored list stays.\n"
+          },
+          "decision_shadow": {
+            "type": "string",
+            "enum": [
+              "off",
+              "on"
+            ],
+            "default": "off",
+            "example": "off",
+            "description": "Switches the comparison of the send decision: `off` (the default) asks nothing and writes nothing; `on` makes the queue worker compare,\nbeside its sending, what the new function `DecideSend` says with what the worker does, and count every difference by hour in the\nworkspace's database (read them with `sendDecision.differences`). It sends, holds and delays no email either way. It counts from the next\nround after the save, with no restart. Left out of an update, the stored value stays.\n"
           }
         }
       },
@@ -19240,6 +19481,150 @@
             "default": "",
             "description": "Whether the email tells the platform not to track by itself. UniOne and Maileroo wrap every link again and add their own pixel\nunless the email says not to. Empty (the default): nothing is added, and the account's own setting stands. `off`: every email\nof the integration says so in the platform's header: `\"track_links\":0,\"track_read\":0` in `X-UNIONE` for `unione` (only after\nUniOne's support has allowed it for the account), `X-Maileroo-Track: no` for `maileroo`. `off` is only for an SMTP integration whose `platform` is `unione` or `maileroo`;\notherwise the save is refused with a 400 that says so, and so is clearing or changing the `platform` (or the provider kind)\nof an integration while `off` is set. The links and the pixel Notifuse itself writes are not affected.\n",
             "example": "off"
+          }
+        }
+      },
+      "SendDecisionHour": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "asked": {
+            "type": "object",
+            "description": "Questions asked in the hour, by moment (\"1\" an email leaves, \"2\" a claim is given back, \"3\" the groups of waiting emails, \"4\" a pool picks a sender).",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "emails_sent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Emails the provider took in the hour while the comparison was on."
+          },
+          "differences": {
+            "type": "object",
+            "description": "Differences of the hour, by name.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "SendDecisionExample": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "moment": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "old_code": {
+            "type": "string",
+            "description": "What the old way said (`sent`, a reason put back with, the rule that left a group out, or what a pool found)."
+          },
+          "new_code": {
+            "type": "string",
+            "description": "What the new function said, its codes in order joined by `+`, or `may_go`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "example_entry_id": {
+            "type": "string",
+            "description": "The queue id of one email of the kind."
+          },
+          "example_facts": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The limits, counts and states of the example's question. No address and no name."
+          }
+        }
+      },
+      "SendDecisionOneClockHour": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sender": {
+            "type": "string",
+            "description": "The sender domain."
+          },
+          "more": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fewer": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SendDecisionDifferencesResponse": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The start of the first hour the answer covers (14 days back)."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hours": {
+            "type": "array",
+            "description": "One entry per hour in which anything was asked, counted or sent, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionHour"
+            }
+          },
+          "totals_by_name": {
+            "type": "object",
+            "description": "Differences over all the hours, by name: `two_seconds`, `pool_read_failed`, `pool_count_older`, `not_compared`, `not_read`, `last_look_only`, `began_meanwhile` (the known ones),\n`unexplained`, and `shadow_failed` (the comparison itself failing: a panic, a read of the groups over two seconds, a write that failed). The fifth number is not here.\n",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "unexplained_examples": {
+            "type": "array",
+            "description": "The newest example of each kind of unexplained difference (moment, old answer, new answer).",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionExample"
+            }
+          },
+          "silent_hours": {
+            "type": "array",
+            "description": "Hours in which emails were sent and no question was asked about one that left (moment 1).",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "one_clock": {
+            "type": "array",
+            "description": "The fifth number, counted beside the differences and never mixed with them: per sender domain and hour, how many emails one clock for the daily limit\n(the limit counted from the last reset of the sending day instead of the last 24 hours, at the same pace) would have allowed more or fewer.\n",
+            "items": {
+              "$ref": "#/components/schemas/SendDecisionOneClockHour"
+            }
           }
         }
       }

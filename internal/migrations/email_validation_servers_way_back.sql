@@ -1,4 +1,4 @@
--- The way back from several checker servers to one (a workspace database of 64.x going to 62.x).
+-- The way back from several checker servers to one (a workspace database of 64.x going to 63.x).
 --
 -- HOW OPS RUNS IT: with psql, against the STOPPED app, on the WORKSPACE database (one command, one file; there is no second hand-written SQL beside
 -- it). See CHANGELOG.md under [64.0] for what the version before does on this database, and for the safe order: switch every server but server 1

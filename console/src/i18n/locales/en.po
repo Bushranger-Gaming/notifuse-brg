@@ -1012,6 +1012,10 @@ msgstr "Enter the last day"
 msgid "For example: running a one-off test with a clean list."
 msgstr "For example: running a one-off test with a clean list."
 
+#: src/components/settings/Integrations.tsx:2983
+msgid "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+msgstr "Replies to flows and broadcasts go to this address, also for emails already waiting. Somebody has to read that mailbox."
+
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
 msgstr "From day"
@@ -8278,6 +8282,10 @@ msgstr "Enter logo URL or select image"
 msgid "Enter number..."
 msgstr "Enter number..."
 
+#: src/components/settings/Integrations.tsx:2977
+msgid "Enter one email address, like name@example.com"
+msgstr "Enter one email address, like name@example.com"
+
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:40
 msgid "Enter preview text that appears in email clients..."
 msgstr "Enter preview text that appears in email clients..."
@@ -14584,6 +14592,11 @@ msgstr "Repeat Y"
 msgid "Replied"
 msgstr "Replied"
 
+#: src/components/settings/Integrations.tsx:2442
+#: src/components/settings/Integrations.tsx:2970
+msgid "Replies go to"
+msgstr "Replies go to"
+
 #: src/components/settings/Integrations.tsx:280
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
@@ -16868,10 +16881,6 @@ msgstr "Suppressed: complaint"
 msgid "Suppressed: hard bounce"
 msgstr "Suppressed: hard bounce"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "Suppression lifted"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
@@ -17280,10 +17289,6 @@ msgstr "The"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "The address changed: enter the access secret again"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "The address will be mailed again. Say why, so the next person can see it."
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -18373,6 +18378,10 @@ msgstr "Transactional"
 #: src/components/settings/Integrations.tsx:447
 msgid "Transactional Emails"
 msgstr "Transactional Emails"
+
+#: src/components/settings/Integrations.tsx:2986
+msgid "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
+msgstr "Empty means the reply address of the template. Transactional emails and flows that stop when someone replies always use that one."
 
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:108
 msgid "Transactional ID"
@@ -23216,3 +23225,27 @@ msgstr "They count for nobody: so many in a row usually means Microsoft refuses 
 #: src/components/integrations/MicrosoftMailServer.tsx:404
 msgid "When Microsoft stops answering"
 msgstr "When Microsoft stops answering"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "Suppression lifted."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+msgstr "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Blocked by hand: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Someone blocked this address on purpose. Lift it only if that block was a mistake."

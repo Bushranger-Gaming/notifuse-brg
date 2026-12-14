@@ -1501,6 +1501,10 @@ type WorkspaceRepository interface {
 	// settings, under the lock of the workspace row. It answers the switch as it now stands: one that
 	// already stood that way stays as it was, with its first time, person and reason, and changed is false.
 	SetMarketingPause(ctx context.Context, workspaceID string, pause MarketingPause) (stands MarketingPause, changed bool, err error)
+
+	// SetDecisionShadow writes the sending rule decision_shadow ("on" or "off"), and nothing else of the settings, under the lock of
+	// the workspace row. It answers the word that stood before.
+	SetDecisionShadow(ctx context.Context, workspaceID, word string, at time.Time) (before string, err error)
 	Delete(ctx context.Context, id string) error
 
 	// User workspace management

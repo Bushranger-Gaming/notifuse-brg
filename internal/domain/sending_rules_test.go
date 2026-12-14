@@ -40,7 +40,8 @@ const defaultSendingRulesJSON = `{
 		{"field": "custom_string_3", "block_if_equals": ["true"]},
 		{"field": "custom_string_5", "block_if_equals": ["true"]}
 	]},
-	"unchecked_share_skip_categories": ["Welcome"]
+	"unchecked_share_skip_categories": ["Welcome"],
+	"decision_shadow": "off"
 }`
 
 func TestDefaultSendingRules_AreTheAgreedNumbers(t *testing.T) {
@@ -789,5 +790,54 @@ func TestSendingRulesBounceStopScope(t *testing.T) {
 		}}
 		assert.Equal(t, map[string]bool{"postal-one": true, "postal-two": true}, rules.SkippedIntegrations(workspace))
 		assert.Empty(t, DefaultSendingRules().SkippedIntegrations(workspace), "nothing is left out by default")
+	})
+}
+
+func TestSendingRules_DecisionShadow(t *testing.T) {
+	t.Run("is off until somebody switches it on", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		assert.Equal(t, DecisionShadowOff, rules.DecisionShadow)
+		assert.False(t, rules.DecisionShadowOn())
+
+		// A document saved before the rule existed has none, and runs on the default.
+		var stored SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"bounce_stop_scope": "listed"}`), &stored))
+		assert.Equal(t, DecisionShadowOff, stored.DecisionShadow)
+	})
+	t.Run("takes on and off and nothing else", func(t *testing.T) {
+		for value, ok := range map[string]bool{"on": true, "off": true, "": false, "ON": false, "true": false, "yes": false} {
+			rules := DefaultSendingRules()
+			rules.DecisionShadow = value
+			err := rules.Validate()
+			if ok {
+				assert.NoError(t, err, value)
+				continue
+			}
+			require.Error(t, err, value)
+			assert.Contains(t, err.Error(), "decision_shadow")
+		}
+		rules := DefaultSendingRules()
+		rules.DecisionShadow = DecisionShadowOn
+		assert.True(t, rules.DecisionShadowOn())
+	})
+	t.Run("a save that leaves it out keeps the stored one", func(t *testing.T) {
+		var request UpdateSendingRulesRequest
+		require.NoError(t, json.Unmarshal([]byte(`{"workspace_id": "ws-1", "sending_rules": {"bounce_stop_scope": "listed"}}`), &request))
+		require.NoError(t, request.Validate())
+		stored := DefaultSendingRules()
+		stored.DecisionShadow = DecisionShadowOn
+		request.SendingRules.PreserveOmitted(stored)
+		assert.Equal(t, DecisionShadowOn, request.SendingRules.DecisionShadow, "the save did not name it")
+		assert.Equal(t, BounceStopScopeListed, request.SendingRules.BounceStopScope)
+
+		// Named, it is what the save says: off again.
+		var named UpdateSendingRulesRequest
+		require.NoError(t, json.Unmarshal([]byte(`{"workspace_id": "ws-1", "sending_rules": {"decision_shadow": "off"}}`), &named))
+		named.SendingRules.PreserveOmitted(stored)
+		assert.Equal(t, DecisionShadowOff, named.SendingRules.DecisionShadow)
+
+		var refused UpdateSendingRulesRequest
+		require.NoError(t, json.Unmarshal([]byte(`{"workspace_id": "ws-1", "sending_rules": {"decision_shadow": "maybe"}}`), &refused))
+		assert.ErrorContains(t, refused.Validate(), "decision_shadow")
 	})
 }

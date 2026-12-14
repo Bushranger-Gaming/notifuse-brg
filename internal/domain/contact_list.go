@@ -470,7 +470,8 @@ type ContactListRepository interface {
 	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus, meta ...SuppressionMeta) (*SuppressContactListsResult, error)
 
 	// MarkContactListUnsubscribed records a contact's opt-out on their row on the list
-	// and reports whether a row took it. A bounced or complained row is kept, and a
+	// and reports whether a row took it. A complained row is kept, a bounced row takes the
+	// opt-out (the address stays blocked: email_suppressions is not touched), and a
 	// removed row stays removed: unlike UpdateContactListStatus it never adds the
 	// contact back. It reports false both for a kept row and for no row at all.
 	MarkContactListUnsubscribed(ctx context.Context, workspaceID string, email, listID string) (bool, error)

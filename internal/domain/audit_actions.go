@@ -160,6 +160,9 @@ var AuditedActions = map[string]AuditActionSpec{
 	// the switch that pauses all marketing of the workspace
 	"marketingPause.set": {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
 
+	// the comparison of the send decision, switched on or off; the sending itself does not change
+	"sendDecision.setShadow": {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
+
 	// outbound webhook subscriptions
 	"webhookSubscriptions.create":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, ResponseKey: "subscription.id"},
 	"webhookSubscriptions.update":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, TargetKey: "id"},
@@ -358,6 +361,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"segments.get":                     {},
 	"segments.list":                    {},
 	"senderDomains.list":               {},
+	"sendDecision.differences":         {},
 	"nightPause.list":                  {},
 	"marketingPause.get":               {},
 	"ses.listConfigurationSets":        {},

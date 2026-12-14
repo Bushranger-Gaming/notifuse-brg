@@ -28,8 +28,6 @@ func TestV64Migration_Metadata(t *testing.T) {
 	migration, ok := GetRegisteredMigration(64.0)
 	require.True(t, ok)
 	assert.IsType(t, &V64Migration{}, migration)
-	_, taken := GetRegisteredMigration(63.0)
-	assert.False(t, taken, "63 belongs to another branch")
 }
 
 // The manager runs a migration only when the code is at its version or above: a code version below 64 would never run it.
