@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [64.0] - unreleased
+
+**Database Schema Changes** (automatic migration): in the system database and in every workspace database, two small tables (`setting_changes` and `setting_change_failures`), seven functions (one of them, `record_setting_change`, is a trigger function), and three triggers on each table that decides what is sent or checked: `workspaces` in the system database, `sender_domains`, `night_pauses`, `automations` and `broadcasts` in each workspace database. No row of those tables is read or written by the migration, and no row is written to the new ones. Creating a trigger takes a lock on its table that a write waits for, a millisecond; the migration waits 20 seconds for it at most and then stops, naming the database, with nothing changed. A migration that is stopped starts again at the next start.
+
+- **Feature**: The database writes one row for every change of the tables that decide what is sent or checked (issue #126, `docs/setting-changes.md`): what it was, what it is, field by field (`settings.sending_rules.night_pause.from`, `integrations[news].email_provider.throttle.max_per_window`, `nodes[step1].config.template_id`), who made it (`user`, `key`, `engine` with the part's name, `migration` with the version, or `direct` with the database user's name for a change made by hand or by a version that names nobody), through which route (`route`, `request_id`, the `X-Request-ID` of the request, which the response carries too), and why when the route had a reason. A trigger does it, in the same transaction, so a change without its row cannot exist, no route has to remember it, and a change made by hand in the database is recorded too. A field with `password`, `secret`, `key`, `token`, `credential`, `encrypted`, `header`, `authorization` or `username` in its name is recorded as "changed" and never with a value, an address without its query and its user name and password, a value over 4 kB as its length, a row holds at most 200 fields. What changes by itself all day is not recorded and does not call the trigger: a flow's statistics, a broadcast's counts and progress, a sender domain's bounce rate of the day and a block list check that found nothing new; a flow's steps are compared by their `id`, and a step only moved on the canvas is no change. `GET /api/settingChanges.list` (owners, and an API key that may read the workspace, which sees the flows only when it may read flows and the broadcasts only when it may read broadcasts) lists the rows of both databases newest first, by table, row, user, time, 50 a page, 200 at most. The rows are kept 400 days (`SETTING_CHANGES_KEEP_DAYS`, cleaned once a day), and nobody but the table's owner has a right on them, nor `metabase_ro` or any reports' role.
+
+  **When the record fails**: for a person, a key and a direct change the save stops with a clear sentence (a 500: "The change was not saved: it could not be recorded in the record of changes. Nothing was changed."), rather no change than one nobody can see. The engine's own safety actions (the 5% stop, a cut by the judging, a hold the engine sets) and a migration are never stopped: the failure is counted in `setting_change_failures`, and the server writes one error line with `event` `setting_change_record_failed` when a count grew (it looks every five minutes), and one with `setting_change_record_quiet` when it has been quiet for an hour.
+
+  **What a save costs** (real PostgreSQL 17, median and slowest of 200 saves in a transaction, before and after; the gate is that the record adds under 5 ms): a `workspaces` row of 12 integrations, 40 senders and 60 kB of settings, one throttle field changed: 0.14 ms before, 1.23 ms after (slowest 0.71 and 1.97 ms), one sending rule: 0.34 and 1.83 ms (slowest 0.62 and 3.10 ms); a flow of 60 steps, one step's template: 0.26 and 1.18 ms (slowest 0.46 and 2.05 ms); a broadcast's status: 0.10 and 0.35 ms (slowest 0.32 and 1.30 ms); a sender domain's daily limit: 0.08 and 0.40 ms (slowest 0.19 and 0.81 ms). The most the record adds to a save is 1.5 ms. What does not call the trigger does not get slower: a broadcast's progress 0.08 and 0.14 ms (that one says who first), a flow's statistics 0.083 and 0.090 ms, one person enrolled in a flow 0.170 and 0.179 ms, a sender domain's bounce rate 0.080 and 0.073 ms; with function statistics on, 3,000 such writes gave no call of the function. The list route with 40,000 rows: the first page of 200 in 0.66 ms (slowest 1.7 ms), the deepest page measured in 2.1 ms.
+
+  **Ops, for this release**: there is a migration. It makes nothing of the sending different: the queue, the message history and the people's tables get no trigger, and a send writes none of these tables. **The way back to 63** (the version before this one names nobody, so its changes would be written as `direct`, and a broken record would stop its engine too): with the server stopped, take the triggers off first, then put the version back. In the system database:
+
+  ```sql
+  DROP TRIGGER IF EXISTS setting_change_made ON workspaces;
+  DROP TRIGGER IF EXISTS setting_change_changed ON workspaces;
+  DROP TRIGGER IF EXISTS setting_change_deleted ON workspaces;
+  ```
+
+  and in every workspace database:
+
+  ```sql
+  DROP TRIGGER IF EXISTS setting_change_made ON sender_domains;
+  DROP TRIGGER IF EXISTS setting_change_changed ON sender_domains;
+  DROP TRIGGER IF EXISTS setting_change_deleted ON sender_domains;
+  DROP TRIGGER IF EXISTS setting_change_made ON night_pauses;
+  DROP TRIGGER IF EXISTS setting_change_changed ON night_pauses;
+  DROP TRIGGER IF EXISTS setting_change_deleted ON night_pauses;
+  DROP TRIGGER IF EXISTS setting_change_made ON automations;
+  DROP TRIGGER IF EXISTS setting_change_changed ON automations;
+  DROP TRIGGER IF EXISTS setting_change_deleted ON automations;
+  DROP TRIGGER IF EXISTS setting_change_made ON broadcasts;
+  DROP TRIGGER IF EXISTS setting_change_changed ON broadcasts;
+  DROP TRIGGER IF EXISTS setting_change_deleted ON broadcasts;
+  ```
+
+  The tables and functions may stay; nothing reads them. Then `UPDATE settings SET value='63' WHERE key='db_version'` in the system database, as for any way back. **Rights**: nothing in this repository gives `metabase_ro` or any reports' role a right; if Ops granted `SELECT` on all tables by hand, it must leave `setting_changes` and `setting_change_failures` out (the migration takes the rights of every role but the owner off them). **A migration that drops or renames a recorded column** must drop the three triggers of its table first and make them again after (`schema.SettingChangeDropTriggerDefinitions`, `schema.SettingChangeWorkspaceDefinitions`): PostgreSQL refuses to drop a column a trigger names. **Before the release goes live**: count on a copy of today's database how many rows a real day writes (Ops: the number of updates in a day that change one of the recorded columns, which are the lists in `internal/database/schema/setting_changes.go`); thousands a day would mean the list of what changes by itself is wrong, not the retention.
+
 ## [63.0] - unreleased
 
 **Database Schema Changes** (automatic migration): two small tables in each workspace database, `send_decision_differences` and `send_decision_questions`. No row is written and the queue's table is not touched. The way back: a v62 build refuses a database at 63, so `UPDATE settings SET value='62' WHERE key='db_version'` in the system database comes first, with the server stopped; v62 ignores the two tables.

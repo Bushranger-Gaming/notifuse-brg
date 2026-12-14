@@ -141,8 +141,8 @@ const (
 	SettingChangeMaxLimit     = 200
 )
 
-// SettingChangeTables are the tables the record watches, by database. A caller sees a row only of a table whose settings it could see in the
-// console.
+// SettingChangeSystemWhats and SettingChangeWorkspaceWhats are the tables the record watches, by database. A caller sees a row only of a table
+// whose settings it could see in the console.
 var (
 	SettingChangeSystemWhats    = []string{"workspaces"}
 	SettingChangeWorkspaceWhats = []string{"sender_domains", "night_pauses", "automations", "broadcasts"}
