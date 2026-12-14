@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [63.1] - unreleased
+
+- **Console**: A sender's form has the field "Replies go to" (`reply_to`), under Settings, Integrations: the address the replies to its flow and broadcast emails go to instead of the template's. It is checked in the form, shown under the sender in the table, and sent only for a sender whose address the person changed, so a save never puts back one that another owner changed in the meantime; emptied, it is cleared.
+
 ## [63.0] - unreleased
 
 **Database Schema Changes** (automatic migration): two small tables in each workspace database, `send_decision_differences` and `send_decision_questions`. No row is written and the queue's table is not touched. The way back: a v62 build refuses a database at 63, so `UPDATE settings SET value='62' WHERE key='db_version'` in the system database comes first, with the server stopped; v62 ignores the two tables.
