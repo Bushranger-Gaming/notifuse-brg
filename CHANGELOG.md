@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [63.3] - unreleased
+
+- **Fix**: The import page matches the columns of a new file in the same step it draws them. Before, it drew the file once with every column on "Not imported" and "Fix the file above to start." under Start, and matched them right after: a flash of a warning on a good file.
+
 ## [63.2] - unreleased
 
 - **Change**: Lifting a person's block (`emailSuppressions.lift`) also puts back the lists the hard bounce had closed. Until now they stayed on "bounced", so the person still got no mail. Each list goes back to what it was before the bounce, read from the person's history; one whose history does not say stays as it is and is named in the answer. An unsubscribe and a complaint are never undone: a list also stays bounced, and is named, when a message of the address (on any list) was marked unsubscribed at or after the bounce or an unsubscribe event was reported for it at or after the bounce, an opt-out an older version never kept on the row. The lists are put back before the lift writes the contact's timeline, the order every other writer of a list takes its locks in, so a lift and a status change of the same person at once no longer deadlock. A block set by hand (a source that starts with `manual`, in any case; 1,322 addresses today) is lifted only when the request names its source in the new optional field `source`, else the answer is 409 with the stored source and nothing is changed; a `source` that is not the block's own is a 409 for any other block too. The contact's lift dialog shows "Blocked by hand" with that source and sends it. The three places that read what a list was before its bounce (the lift, the re-enable and the table that offers it) now share one reading.
