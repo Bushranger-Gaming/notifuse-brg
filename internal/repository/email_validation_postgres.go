@@ -54,7 +54,8 @@ type emailValidationRepository struct {
 //
 // Order of locks, for every transaction that takes them: the state rows first (in the order of their id), then the jobs whose counters it moves (in the
 // order of their id: lockJobsInOrder), then email rows with FOR UPDATE SKIP LOCKED, never the other way round. The counters of the jobs are written
-// last, and only after the brake is refreshed and the rows are written. Two transactions that move the counters of the same jobs (two releases, a stop
+// after the brake is refreshed and the rows are written, and the day counts (email_validation_server_days) after them (B4); AcquireProbeSlot has no job,
+// so its write of the day's starts stays where it is. Two transactions that move the counters of the same jobs (two releases, a stop
 // and a decision, of different servers) so wait for each other in one direction only: the one that holds the lower job holds them all. A transaction that holds email rows (the claim of a check) takes no state row lock that waits for another transaction that
 // wants email rows: every statement that wants email rows after a state row skips locked ones and never waits for them. The one exception is the refusal
 // that rides with its row (noteMailInvalidWithRow, inside the claiming transaction): it locks its OWN server's state row while holding the claimed email
@@ -1518,27 +1519,6 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		}
 	}
 
-	// The day's answers and final noes per server and provider, with the decisions they came from.
-	dayKeys := make([]serverDayKey, 0, len(dayAnswers))
-	for key := range dayAnswers {
-		dayKeys = append(dayKeys, key)
-	}
-	slices.SortFunc(dayKeys, func(a, b serverDayKey) int {
-		return strings.Compare(a.server+"|"+a.day+"|"+a.group, b.server+"|"+b.day+"|"+b.group)
-	})
-	for _, key := range dayKeys {
-		c := dayAnswers[key]
-		if c.answers <= 0 && c.noes <= 0 {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO email_validation_server_days (day, server, provider_group, answers, noes) VALUES ($1::date, $2::int, $3, $4, $5)
-			ON CONFLICT (server, day, provider_group) DO UPDATE SET answers = email_validation_server_days.answers + EXCLUDED.answers,
-				noes = email_validation_server_days.noes + EXCLUDED.noes`, key.day, key.server, key.group, c.answers, c.noes); err != nil {
-			return fmt.Errorf("failed to count the day's answers: %w", err)
-		}
-	}
-
 	// The jobs' counters are written last, after the brake is refreshed, the jobs locked in the order of their id and written in it.
 	jobOrder := sortedKeys(deltas)
 	if err := lockJobsInOrder(ctx, tx, jobOrder, nil); err != nil {
@@ -1566,6 +1546,29 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			return fmt.Errorf("failed to move the job counters: %w", err)
 		}
 	}
+	// The day's answers and final noes per server and provider, with the decisions they came from. B4: written AFTER the jobs are locked and their counters
+	// moved, never before: the order of locks is the state rows, the jobs by id, the job counters, the day counts. (A decision that came back "invalid" locks
+	// the job first, for its refusal, and then wants the day's row; one that wrote the day's row first and the job after it waited for it in the other direction.)
+	dayKeys := make([]serverDayKey, 0, len(dayAnswers))
+	for key := range dayAnswers {
+		dayKeys = append(dayKeys, key)
+	}
+	slices.SortFunc(dayKeys, func(a, b serverDayKey) int {
+		return strings.Compare(a.server+"|"+a.day+"|"+a.group, b.server+"|"+b.day+"|"+b.group)
+	})
+	for _, key := range dayKeys {
+		c := dayAnswers[key]
+		if c.answers <= 0 && c.noes <= 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO email_validation_server_days (day, server, provider_group, answers, noes) VALUES ($1::date, $2::int, $3, $4, $5)
+			ON CONFLICT (server, day, provider_group) DO UPDATE SET answers = email_validation_server_days.answers + EXCLUDED.answers,
+				noes = email_validation_server_days.noes + EXCLUDED.noes`, key.day, key.server, key.group, c.answers, c.noes); err != nil {
+			return fmt.Errorf("failed to count the day's answers: %w", err)
+		}
+	}
+
 	rollupKeys := make([]rollupKey, 0, len(rollup))
 	for key := range rollup {
 		rollupKeys = append(rollupKeys, key)
