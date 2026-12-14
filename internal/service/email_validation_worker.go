@@ -1360,13 +1360,18 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	res, probeErr := client.Check(ctx, row.Email, methods)
 	var statusErr *reacher.StatusError
 	if lane != domain.EmailValidationLaneWeb && stalledCheck(w.now().Sub(started), probeErr) {
-		// R14: a port-25 check that took more than 12 seconds, or got no answer at all, is a stall of this server. The stall that makes it rest (the second
-		// within ten minutes) leaves its row as it was, whatever it answered: its place, its tries, no wait, no note and no count. A first stall goes on as
-		// before (a check with no answer is the control inbox's to judge, noAnswer), except that what it answered "invalid" slowly is no refusal either.
-		if w.noteStall(ctx, workspaceID, vc) || (probeErr == nil && slowRefusal(lane, res)) {
-			release(true)
-			return domain.EmailValidationDecision{LastError: row.LastError}, nil
+		// R14: a port-25 check that took more than 12 seconds, or got no answer at all, is a stall of this server, noted whatever it answered; the second
+		// within ten minutes makes the server rest. F4, G1: a stall never costs a person a try. What it answered that decides (safe, risky: stallDecides)
+		// decides as any answer does, slow as it was; anything else (no answer, a refusal that came slowly, an unknown that says nothing) leaves its row
+		// exactly as it was, the first stall included: its place in the line is the back of it (StalledAt), its tries, no wait, no note and no count. When
+		// the first question after the rest shows port 25 good, the check that began the rest is that person's own, and he is charged it as one try
+		// (chargeRestRow): the retry policy then ends him, and a person whose address always stalls ends, with every provider behind him decided.
+		if probeErr != nil || !stallDecides(lane, res) {
+			w.noteStallOf(ctx, workspaceID, vc, &row)
+			release(probeErr == nil)
+			return domain.EmailValidationDecision{LastError: row.LastError, StalledAt: w.now()}, nil
 		}
+		w.noteStall(ctx, workspaceID, vc)
 	}
 	if errors.As(probeErr, &statusErr) && statusErr.RateLimited() {
 		// What a 429 holds. The checker's gate (email-validator/gate/default.conf in brg-crm) is ONE bucket and one question at a time for the whole

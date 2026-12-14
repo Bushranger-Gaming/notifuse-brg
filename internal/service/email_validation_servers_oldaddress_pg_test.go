@@ -122,9 +122,9 @@ func (b *multiBed) rowLastError(jobID, email string) string {
 func TestServers_ALateStallOfTheOldAddressNeverRestsTheNewOne(t *testing.T) {
 	b := newMultiBed(t, 2, defaultEvSettings())
 	b.controlsGood()
-	late := "noanswer1@gmail.com"
-	changed := b.addressChangesInTheSettingsWhenAsked(2, late, "noanswer")
-	b.upload("late", late, "noanswer2@icloud.com")
+	late := "timeout1@gmail.com"
+	changed := b.addressChangesInTheSettingsWhenAsked(2, late, "timeout")
+	b.upload("late", late, "timeout2@icloud.com")
 	b.runOn([]int{2}, 1, 20*time.Second, nil) // the in-flight check: its address changes, and it comes back with no answer
 	require.True(t, changed(), "the address changed while the check was in flight\n%s", b.log.text())
 	rest, _ := b.restOf(2)

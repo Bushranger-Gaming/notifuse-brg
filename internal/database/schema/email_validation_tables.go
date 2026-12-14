@@ -333,6 +333,9 @@ func EmailValidationMailLimitsDefinitions() []string {
 //   - failing_since TIMESTAMPTZ on email_validation_state: since when the server has had only failures (null while it has none).
 //   - stalls_at TIMESTAMPTZ[], resting_until TIMESTAMPTZ and rest_bad_tries INTEGER on email_validation_state (R14): the last stalls of the server's port
 //     25, when its rest ends, and how many tries after a rest were not good in a row.
+//   - rest_row_id BIGINT and rest_row_tries INTEGER on email_validation_state (F4): the person whose check began the rest (when that check was no answer
+//     about him), and how many tries he had then; he is charged that check as one try when the first question after the rest proves port 25 good. And
+//     stalled_at TIMESTAMPTZ on email_validation_rows (G1): the row whose check stalled goes to the back of its line until it is decided.
 //   - mail_proof_catchall INTEGER and mail_proof_catchall_at TIMESTAMPTZ on email_validation_state: how many answers "risky, catch-all" in a row the
 //     mailbox that proves the mail-server lane gave, and when the last came (the proof is asked again, at most three times, a minute apart).
 //   - owed_server INTEGER and owed_at TIMESTAMPTZ on email_validation_rows: the server whose control inbox is owed as the proof that a person's
@@ -388,6 +391,13 @@ $v64$`
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS stalls_at TIMESTAMPTZ[]`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS resting_until TIMESTAMPTZ`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_bad_tries INTEGER NOT NULL DEFAULT 0`,
+		// F4: the person whose check began the rest, when it was no answer about him (a timeout, or a slow answer that decides nothing), and his tries then:
+		// the first question after the rest, when port 25 answers it well, shows the check was his address's own, and charges him one try. Cleared when the
+		// rest ends, or begins again. G1: a row whose check stalled goes to the back of its line (stalled_at), so that one address is never first again
+		// right after a rest; any decision of the row clears it.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_id BIGINT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_tries INTEGER`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS stalled_at TIMESTAMPTZ`,
 		// A person whose check of a server timed out or failed while that server's control inbox could not be asked is owed a proof: the server whose
 		// proof it is (owed_server) and since when (owed_at). Only that server reads it as its own, and other servers leave the person to it for a
 		// while (a ten-minute hold), so two servers can not take the person by turns for ever. Null for everybody else.

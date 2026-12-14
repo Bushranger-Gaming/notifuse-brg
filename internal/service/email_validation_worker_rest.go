@@ -26,6 +26,23 @@ func stalledCheck(took time.Duration, err error) bool {
 	return took > domain.EmailValidationStallAfter
 }
 
+// stallDecides says the answer of a check that was a stall is still an answer that decides (F4): safe, or risky, that came back slowly is an answer about
+// the address, and it decides as any other. What does not decide is no answer at all, an "invalid" or a refusal in disguise (slowRefusal), an unknown
+// that says nothing, and what the probe could not judge: the check leaves its row as it was, and costs the person no try.
+func stallDecides(lane string, res reacher.Result) bool {
+	if res.ProberTrouble != "" || slowRefusal(lane, res) {
+		return false
+	}
+	switch res.Outcome {
+	case reacher.OutcomeSafe, reacher.OutcomeRisky:
+		return true
+	case reacher.OutcomeUnknown:
+		// Microsoft's special answer (a real mailbox answers with it) is an answer of the mail-server lane.
+		return lane == domain.EmailValidationLaneMicrosoftMail && res.ErrorText != ""
+	}
+	return false
+}
+
 // slowRefusal says an answer that came back slowly is a refusal of the address (or of us): what it answered "invalid" in a check that was itself a stall
 // is no refusal, so it counts nowhere (no wait, no note, no count, no reject).
 func slowRefusal(lane string, res reacher.Result) bool {
@@ -41,6 +58,12 @@ func slowRefusal(lane string, res reacher.Result) bool {
 // noteStall records a stall of this server's port 25 and says whether the server rests now (this stall began the rest, or it rested already). The
 // worker's own mark says it for the rest of the pass: nothing more is asked of the server, whichever lane asks.
 func (w *EmailValidationWorker) noteStall(ctx context.Context, workspaceID string, vc *validationContext) bool {
+	return w.noteStallOf(ctx, workspaceID, vc, nil)
+}
+
+// noteStallOf is noteStall for a check of a person's row that is no answer about him (F4, G1): when this stall is the one that begins the rest, the person
+// is kept with it, with his tries, and is charged the check as one try when the first question after the rest is good (chargeRestRow).
+func (w *EmailValidationWorker) noteStallOf(ctx context.Context, workspaceID string, vc *validationContext, row *domain.EmailValidationClaimedRow) bool {
 	if w.restBegun.Load() {
 		return true
 	}
@@ -54,6 +77,11 @@ func (w *EmailValidationWorker) noteStall(ctx context.Context, workspaceID strin
 	if began {
 		w.logger.WithField("workspace_id", workspaceID).WithField("rests_until", until.UTC().Format(time.RFC3339)).Warn(
 			"Email validation: port 25 of the checker stalled twice within 10 minutes: it rests for 5 minutes, then is asked one question; the others go on")
+		if row != nil {
+			if err := w.asked(vc).NoteRestRow(ctx, workspaceID, until, row.ID, row.Attempts); err != nil {
+				w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not keep the person whose check began the rest of its server")
+			}
+		}
 	}
 	if began || !until.IsZero() {
 		w.restBegun.Store(true)
@@ -98,6 +126,11 @@ func (w *EmailValidationWorker) resting(ctx context.Context, workspaceID string,
 		// Another process ended or moved this rest while the question was asked: its result stands, this one changes nothing.
 	case answer == domain.EmailValidationRestAnswerGood:
 		logged.Info("Email validation: port 25 of the checker answered the control inbox in time after its rest: it goes on")
+		if gate.RestBadTries == 0 && gate.RestRowID != 0 {
+			// F4: the first question after the rest was good: port 25 was fine, so the check that began the rest was this person's own. A rest that needed
+			// more than one question was a real fault of port 25: nobody is charged for it.
+			w.chargeRestRow(ctx, workspaceID, vc, gate.RestRowID, gate.RestRowTries)
+		}
 		return false
 	case bad == domain.EmailValidationRestBadTriesLogged:
 		logged.WithField("bad_tries", bad).Warn("Email validation: port 25 of the checker is still not good after its rest; it rests 5 minutes at a time and is tried again, without end")
@@ -159,4 +192,31 @@ func (w *EmailValidationWorker) restTry(ctx context.Context, workspaceID string,
 		return domain.EmailValidationRestAnswerGood, true
 	}
 	return domain.EmailValidationRestAnswerNotSafe, true
+}
+
+// chargeRestRow charges the person whose check began a rest that the first question after it proved a good one (port 25 answers the control inbox well)
+// that check as one try (F4, G1): the same as a timeout of his check would have cost him with the checker proved good, so the retry policy ends him as
+// no answer after his tries, and a check that is a stall never ends in anything else (never in "invalid" from a slow answer).
+func (w *EmailValidationWorker) chargeRestRow(ctx context.Context, workspaceID string, vc *validationContext, rowID int64, tries int) {
+	_, err := w.asked(vc).ChargeRestRow(ctx, workspaceID, rowID, tries, func(row domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		group, lane := row.ProviderGroup, row.Lane
+		if group == "" {
+			group = domain.EmailValidationGroupOther
+		}
+		w.noteNoAnswer(ctx, workspaceID, vc)
+		stop := w.noteLaneCheck(ctx, workspaceID, vc, lane, row, false)
+		if lane == domain.EmailValidationLaneMicrosoftMail {
+			// As after any check of this lane without an answer: the control inbox is asked afresh before its next check.
+			if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+				return domain.EmailValidationDecision{}, err
+			}
+		}
+		at := w.now()
+		d := afterLaneRest(w.noAnswerDecision(vc.settings, row, group, lane, at, vc.day(at), "The checker gave no answer about this address"), stop)
+		d.Server, d.Answered = w.serverID(), true
+		return d, nil
+	})
+	if err != nil {
+		w.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Email validation could not charge the check that began the rest of its server")
+	}
 }

@@ -270,7 +270,7 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 	kept = append(kept, at)
 	if len(kept) >= domain.EmailValidationStallsToRest {
 		until := at.Add(domain.EmailValidationStallRest)
-		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = $1, rest_bad_tries = 0 WHERE id = `+sid, until.UTC()); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET stalls_at = NULL, resting_until = $1, rest_bad_tries = 0, rest_row_id = NULL, rest_row_tries = NULL WHERE id = `+sid, until.UTC()); err != nil {
 			return false, time.Time{}, err
 		}
 		return true, until, tx.Commit()
@@ -283,6 +283,53 @@ func (r *emailValidationRepository) NoteStall(ctx context.Context, workspaceID s
 		return false, time.Time{}, err
 	}
 	return false, time.Time{}, tx.Commit()
+}
+
+// NoteRestRow keeps with the rest that ends at until the person whose check began it, and his tries then (F4): see the interface. Compare and set on the
+// rest: a row that rests no more, or rests until another time, is not written, and nobody is kept for it.
+func (r *emailValidationRepository) NoteRestRow(ctx context.Context, workspaceID string, until time.Time, rowID int64, tries int) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET rest_row_id = $2, rest_row_tries = $3
+		WHERE id = `+r.sid()+` AND resting_until = $1::timestamptz AND rest_row_id IS NULL`, until.UTC(), rowID, tries)
+	return err
+}
+
+// ChargeRestRow charges the person whose check began a rest that ended well that check as one try (F4): see the interface. The row is claimed as a probe
+// claims it (locked, a row held by another worker is skipped) and decided in the same transaction as any probe's decision, so the addresses come first
+// in its locks, like everywhere.
+func (r *emailValidationRepository) ChargeRestRow(ctx context.Context, workspaceID string, rowID int64, tries int, charge func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	c, err := scanClaimed(tx.QueryRowContext(ctx, `
+		SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+		WHERE r.id = $1 AND j.state = 'running' AND r.state IN ('waiting', 'retry') AND r.attempts = $2
+			AND COALESCE(r.reason_code, '') NOT IN (`+mailMarkers+`)
+		FOR UPDATE OF r SKIP LOCKED`, rowID, tries))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to claim the row of a rest: %w", err)
+	}
+	decision, err := charge(c)
+	if err != nil {
+		return false, err
+	}
+	decision.RowID = c.ID
+	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{c.ID: c}, []domain.EmailValidationDecision{decision}, nil, r.sid(), r.peers, r.askedHost); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // RestTried is the end of the one question asked after a rest (R14): a good one ends the rest and the counts of it, a bad one rests the server again
@@ -322,7 +369,7 @@ func (r *emailValidationRepository) RestTried(ctx context.Context, workspaceID s
 	switch answer {
 	case domain.EmailValidationRestAnswerGood:
 		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = TRUE, canary_wanted = FALSE, failing_since = NULL,
-			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0 WHERE id = `+sid, at.UTC()); err != nil {
+			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0, rest_row_id = NULL, rest_row_tries = NULL WHERE id = `+sid, at.UTC()); err != nil {
 			return 0, false, err
 		}
 		return 0, true, tx.Commit()
@@ -386,7 +433,7 @@ func (r *emailValidationRepository) ForgetAddress(ctx context.Context, workspace
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET asked_host = $1,
 			canary_at = NULL, canary_ok = NULL, canary_wanted = FALSE, no_answer_streak = 0, ip_listed_at = NULL, failing_since = NULL, blocked_reason = NULL, blocked_at = NULL,
-			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0,
+			stalls_at = NULL, resting_until = NULL, rest_bad_tries = 0, rest_row_id = NULL, rest_row_tries = NULL,
 			mail_control_check_id = NULL, mail_invalid_streak = 0, mail_hotmail_control_check_id = NULL, mail_hotmail_control_accepted = 0, mail_proof_pending = FALSE,
 			mail_control_at = NULL, mail_control_state = '', mail_control_since = NULL, mail_control_wanted = FALSE,
 			mail_hotmail_control_at = NULL, mail_hotmail_control_state = '', mail_hotmail_control_wanted = FALSE,
