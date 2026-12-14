@@ -1,9 +1,9 @@
 package queue_test
 
 // The 14 simulated days with the comparison OFF, summed up as a digest: every email's address, minute and sender domain, and the count of each sender domain on
-// each day. The test asserts nothing: its line is compared with the same line made by the same harness on a checkout of brg-main (the trunk's own code), which is how
-// the repairs are shown to change nothing of what the worker sends with the comparison off. It uses only what the harness (send_decision_weeks_pg_test.go)
-// has on the trunk as well.
+// each day. The digests below were made by the same harness on a checkout of the trunk (brg-main, before any of the comparison's changes), so a world that
+// sends differently with the comparison off fails here: that is how the repairs are shown to change nothing of what the worker sends. The harness
+// (send_decision_weeks_pg_test.go) is the trunk's as well, and a shorter run (SEND_DECISION_DAYS) only logs its digests.
 
 import (
 	"crypto/sha256"
@@ -13,6 +13,16 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+)
+
+// What the trunk's own code sends in the 14 days with the comparison off: how many emails, and the two digests of the lines below.
+const (
+	trunkOffWorldDays         = 14
+	trunkOffWorldEmails       = 8689
+	trunkOffWorldDigest       = "fa0f4194f585aa6f7676dadc7b32653dd95543648508b8fcce700311d7112c41"
+	trunkOffWorldPerDayDigest = "14ed2fc00e09f795b45a7feea8a61a7bb4a96a732b136bea023556469537ebb3"
 )
 
 func TestWeeksOffWorldDigest(t *testing.T) {
@@ -44,4 +54,11 @@ func TestWeeksOffWorldDigest(t *testing.T) {
 	perDayDigest := sha256.Sum256([]byte(strings.Join(perDayLines, "\n")))
 	t.Logf("OFFWORLD days=%d emails=%d sha256(address,minute,domain)=%x sha256(per domain and day)=%x", days, len(lines), digest, perDayDigest)
 	t.Logf("OFFWORLD per domain and day: %s", strings.Join(perDayLines, " "))
+	if days != trunkOffWorldDays {
+		t.Logf("OFFWORLD %d days is not the %d the trunk's digests are of: nothing is compared", days, trunkOffWorldDays)
+		return
+	}
+	assert.Equal(t, trunkOffWorldEmails, len(lines), "the emails the trunk's code sends in the same days")
+	assert.Equal(t, trunkOffWorldDigest, fmt.Sprintf("%x", digest), "the address, the minute and the sender domain of every email")
+	assert.Equal(t, trunkOffWorldPerDayDigest, fmt.Sprintf("%x", perDayDigest), "the emails of each sender domain on each day")
 }
