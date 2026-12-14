@@ -258,6 +258,8 @@ type settingsJSONPresence struct {
 	// dailyCap says the JSON named daily_cap with a value other than null: a save that leaves it out keeps the stored cap (0 is a real cap, "none",
 	// so only the key tells a cap that was sent from one that was not), as the switches do it.
 	dailyCap bool
+	// probeIP says the JSON named probe_ip with a value other than null, "" included: an empty one named is not the same as one left out.
+	probeIP bool
 }
 
 // DailyCapSpecified reports whether the JSON that built the settings named daily_cap with a value other than null (a struct built in Go names it).
@@ -292,7 +294,7 @@ func (s *EmailValidationSettings) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = EmailValidationSettings(in)
-	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled"), dailyCap: keyNamed(keys, "daily_cap")}
+	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled"), dailyCap: keyNamed(keys, "daily_cap"), probeIP: keyNamed(keys, "probe_ip")}
 	return nil
 }
 

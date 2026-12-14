@@ -152,3 +152,17 @@ func TestWorkspaceHandler_UpdateIntegration_TheLimitOfFourIsJudgedOnTheMergedLis
 }
 
 // --- c11 end ---
+// --- c12 begin ---
+// Round 3, C12 through the handler: an empty probe_ip for server 1 is refused in words while there are two servers, and reads as "keeps the stored"
+// with one.
+func TestWorkspaceHandler_UpdateIntegration_AnEmptyProbeIPForServerOne(t *testing.T) {
+	s := newCheckerSwitchServer(t, storedChecker(t))
+	rec := s.do("/api/workspaces.updateIntegration", settingsBody(`{"servers":[{"id":1,"probe_ip":""}]}`))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), domain.EmailValidationFirstServerProbeIPMessage)
+	s = newCheckerSwitchServer(t, oneChecker(t))
+	got := saved(t, s, s.do("/api/workspaces.updateIntegration", settingsBody(`{"servers":[{"id":1,"probe_ip":""}]}`)))
+	assert.Equal(t, "203.0.113.1", got.ProbeIP, "with one server it reads as keeps the stored one")
+}
+
+// --- c12 end ---

@@ -33,6 +33,9 @@ const (
 	// checker server holds, 4, however high the limit of ONE server (EmailValidationMaxMailLanePerMinute, 16: a router with two checkers may
 	// stand behind server 1's address) goes. A constant of its own, so that a change of that limit never changes this one unnoticed.
 	EmailValidationMaxServerChecksPerMinute = EmailValidationChecksPerMinutePerChecker
+	// EmailValidationFirstServerProbeIPMessage is what a save that sends an empty probe_ip for server 1 is refused with while the list has more than
+	// one server: each server's block-list look needs its own address, and the one that is stored is not given up in silence.
+	EmailValidationFirstServerProbeIPMessage = "server 1: the probe IP can not be emptied while there is more than one server"
 	// EmailValidationPerServerLimitMessage is what a save that would leave the list with more than one server and one of them above that is
 	// refused with: whoever adds the second server lowers server 1's number in the same save.
 	EmailValidationPerServerLimitMessage = "With more than one server each may do at most 4 checks a minute"
@@ -357,6 +360,10 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 		}
 	}
 	s.ServerName, s.ServerOff = stored.ServerName, stored.ServerOff
+	// An empty probe_ip sent for server 1 (named, with nothing in it): while the list has one server it reads as today, "keeps the stored one"; with
+	// more than one it is refused in words below, never ignored without a word.
+	emptiedProbeIP := (first != nil && first.names("probe_ip") && strings.TrimSpace(first.ProbeIP) == "") ||
+		(s.fromJSON.decoded && s.fromJSON.probeIP && strings.TrimSpace(s.ProbeIP) == "")
 	if first != nil {
 		if err := s.foldFirstServer(*first, stored); err != nil {
 			return err
@@ -440,6 +447,9 @@ func (s *EmailValidationSettings) MergeServers(stored *EmailValidationSettings, 
 			return fmt.Errorf("there is no server %d to remove", id)
 		}
 		merged = slices.Delete(merged, index(id), index(id)+1)
+	}
+	if emptiedProbeIP && strings.TrimSpace(s.ProbeIP) == "" && len(merged)+len(added) > 0 {
+		return fmt.Errorf("%s", EmailValidationFirstServerProbeIPMessage)
 	}
 	next := max(stored.highestServerID(), highestStateID)
 	s.LastServerID = next

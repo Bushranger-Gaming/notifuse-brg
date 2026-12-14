@@ -480,7 +480,7 @@ components:
     type: object
     description: >-
       The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload
-      reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for the daily cap (`daily_cap`: left out, or `null`, keeps the stored cap, and `0` sent is "none"; on a create left out is none), and for `probe_ip`,
+      reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for the daily cap (`daily_cap`: left out, or `null`, keeps the stored cap, and `0` sent is "none"; on a create left out is none), and for `probe_ip` (an empty `probe_ip` sent for server 1, named with nothing in it, reads as "keeps the stored one" while the list has one server, and is refused in words, "server 1: the probe IP can not be emptied while there is more than one server", while it has more: never ignored without a word),
       `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`, and for the switches (`enabled`, and `hotmail`, `others`, `special_answer_exists` and `special_answer_text` of
       `microsoft_mail_server`; `null` counts as left out and `false` is a value that switches off): to go back to a default, send the default.
 
@@ -515,7 +515,7 @@ components:
             endpoint_url: {type: string, description: 'Where this server is (http or https, a host, nothing else)'}
             access_client_id: {type: string, description: 'The id of the Cloudflare Access token of this server'}
             access_client_secret: {type: string, description: 'The secret of the token: sent by a save, never stored as it is and never answered'}
-            probe_ip: {type: string, description: 'The IPv4 address of this server, asked about on the block lists. Required for every server but the first'}
+            probe_ip: {type: string, description: 'The IPv4 address of this server, asked about on the block lists. Required for every server but the first; an empty one sent for server 1 is refused while the list has more than one server (and keeps the stored one with one)'}
             enabled: {type: boolean, description: 'The switch of this server alone; left out (or null) keeps the stored one, missing is on. `enabled` at the top of the settings stays the switch of the whole validator'}
             checks_per_minute: {type: integer, minimum: 1, maximum: 4, description: 'The pace of this server on the port-25 slot (and so of its mail lane), PER CHECKER SERVER: 1 to 4. With more than one server in the list no server''s number, the first one''s included, may be above 4 (a save that leaves one above is refused); a new entry takes the number of the first server, at most 4'}
       remove_servers:
