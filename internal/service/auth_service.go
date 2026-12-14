@@ -192,6 +192,8 @@ func (s *AuthService) AuthenticateUserForWorkspace(ctx context.Context, workspac
 	// Store user and user workspace in context for future calls - return the new context to the caller
 	newCtx := context.WithValue(ctx, domain.WorkspaceUserKey(workspaceID), user)
 	newCtx = context.WithValue(newCtx, domain.UserWorkspaceKey, userWorkspace)
+	// The record of changes names the user or the key by its email, from the user this request already loaded.
+	newCtx = domain.WithChangeActorName(newCtx, user.Email)
 	return newCtx, user, userWorkspace, nil
 }
 
