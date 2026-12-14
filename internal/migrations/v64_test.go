@@ -86,6 +86,7 @@ func TestV64Migration_IsIdempotentAndWritesNoRow(t *testing.T) {
 		"email_validation_state ADD COLUMN IF NOT EXISTS rest_row_id BIGINT",
 		"email_validation_state ADD COLUMN IF NOT EXISTS rest_row_tries INTEGER",
 		"email_validation_rows ADD COLUMN IF NOT EXISTS stalled_at TIMESTAMPTZ",
+		"email_validation_rows ADD COLUMN IF NOT EXISTS proxy_servers INTEGER[]",
 		"email_validation_rows ADD COLUMN IF NOT EXISTS owed_server INTEGER",
 		"email_validation_rows ADD COLUMN IF NOT EXISTS owed_at TIMESTAMPTZ",
 		"CREATE TABLE IF NOT EXISTS email_validation_server_days",
@@ -135,6 +136,7 @@ func asV62(t *testing.T, db *sql.DB) {
 		`ALTER TABLE email_validation_state DROP COLUMN rest_row_id`,
 		`ALTER TABLE email_validation_state DROP COLUMN rest_row_tries`,
 		`ALTER TABLE email_validation_rows DROP COLUMN stalled_at`,
+		`ALTER TABLE email_validation_rows DROP COLUMN proxy_servers`,
 		`ALTER TABLE email_validation_rows DROP COLUMN owed_server`,
 		`ALTER TABLE email_validation_rows DROP COLUMN owed_at`,
 		`DROP TABLE IF EXISTS email_validation_server_days`,
@@ -240,7 +242,7 @@ func TestV64Migration_OnADatabaseAsV62LeftIt(t *testing.T) {
 		{"email_validation_rows", "asked"}, {"email_validation_state", "mail_refusal_people"}, {"email_validation_state", "failing_since"},
 		{"email_validation_state", "mail_proof_catchall"}, {"email_validation_state", "mail_proof_catchall_at"},
 		{"email_validation_state", "stalls_at"}, {"email_validation_state", "resting_until"}, {"email_validation_state", "rest_bad_tries"},
-		{"email_validation_state", "down_until"}, {"email_validation_state", "rest_row_id"}, {"email_validation_state", "rest_row_tries"}, {"email_validation_rows", "stalled_at"},
+		{"email_validation_state", "down_until"}, {"email_validation_state", "rest_row_id"}, {"email_validation_state", "rest_row_tries"}, {"email_validation_rows", "stalled_at"}, {"email_validation_rows", "proxy_servers"},
 		{"email_validation_rows", "owed_server"}, {"email_validation_rows", "owed_at"}} {
 		assert.Equal(t, columnShape(t, fresh, c[0], c[1]), columnShape(t, db, c[0], c[1]), c[0]+"."+c[1])
 	}

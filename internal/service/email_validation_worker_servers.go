@@ -335,6 +335,7 @@ func (w *EmailValidationWorker) probeOneServer(ctx context.Context, workspaceID 
 	// B10: the people owed a proof by a server that can not ask any more are left to nobody: told which servers can ask, the claim leaves a person aside
 	// only while the server it is owed to is one of them.
 	bound.repo = bound.repo.WithAbleServers(v.ableServers())
+	bound.able = v.ableServers()
 	boundSettings := settings.ForServer(id)
 	bvc := &validationContext{workspace: vc.workspace, settings: boundSettings, loc: vc.loc, held: root.heldProviders(workspaceID, v, id)}
 	boundLog := logged

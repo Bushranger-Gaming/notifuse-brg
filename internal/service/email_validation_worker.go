@@ -101,6 +101,8 @@ type EmailValidationWorker struct {
 	// server's repository, settings, client and logger, and is the same code. root is the worker that owns the shared state (nil in the root).
 	server int
 	root   *EmailValidationWorker
+	// able are the servers that could ask when this pass began (several servers only): P1 asks whether a person drew a proxy's fault from every one of them.
+	able []int
 	// stopToLog says this pass noted a refusal that reaches the limit (the lane would stop): the log line is written only after the
 	// transaction that carries the row and the count has committed, from what the database then says, so a stop that was lost with its
 	// transaction is never announced (a worker killed between the answer and the commit logs nothing).
@@ -1406,21 +1408,37 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			logged.Error("Email validation stopped: " + emailValidationBlockedMessage)
 			return domain.EmailValidationDecision{}, nil
 		}
+		proxyEvery := false
 		if vc.settings.ServerCount() > 1 && proxyFault(probeErr) {
 			// F5, R13: with several servers a 502, 503, 504 or 530 is what stands in front of the checker saying it can not be reached: the server is found
 			// down, whatever the person's address. Its next question waits 60 seconds, the person is left as he was (no try, and nobody asks a control inbox
 			// for him: the control is the check of the checker, and the checker is not there), and another server takes him. With ONE server nothing
 			// changes (R11): the control inbox decides below, as it always did.
-			release(true)
-			_, text, _ := classifyProbeError(probeErr)
-			w.holdDown(ctx, workspaceID, vc, text)
-			return domain.EmailValidationDecision{LastError: text}, nil
+			//
+			// P1: the row goes to the back of its line as a stalled one does (the people behind it are decided), and the servers that drew the fault are kept
+			// on it. When every server that can ask has drawn one, the proxies are no longer the checkers' fault but this address's (a gate that cuts a long
+			// check with 504 does it on every server): the control inbox decides below, as it did before several servers: good, and it is the person's try
+			// (the retry policy ends him); not good, and the checker is down, nobody is charged and the servers are counted again from none.
+			if marks := withServer(row.ProxyServers, w.serverID()); !coversServers(marks, w.able) {
+				release(true)
+				_, text, _ := classifyProbeError(probeErr)
+				w.holdDown(ctx, workspaceID, vc, text)
+				return domain.EmailValidationDecision{LastError: text, StalledAt: w.now(), ProxyServer: w.serverID()}, nil
+			}
+			proxyEvery = true
+		}
+		// endsProxy: whatever the control inbox decides on a person who drew a proxy's fault everywhere, a decision that leaves him as he was starts the count of servers again.
+		endsProxy := func(d domain.EmailValidationDecision, err error) (domain.EmailValidationDecision, error) {
+			if proxyEvery && d.State == "" {
+				d.ProxyReset = true
+			}
+			return d, err
 		}
 		if errors.Is(probeErr, reacher.ErrTimedOut) {
 			// This address's own check did not answer in time (the call's deadline, or 524/504
 			// cut it): not proof the checker is down. The check counted: it reached a mail server.
 			release(false)
-			return w.noAnswer(ctx, workspaceID, vc, lane, group, row, "the check of this address timed out", false)
+			return endsProxy(w.noAnswer(ctx, workspaceID, vc, lane, group, row, "the check of this address timed out", false))
 		}
 		if errors.As(probeErr, &statusErr) && statusErr.Code >= 500 {
 			// A 5xx (other than 524 and 504, which are timeouts above) proves nothing yet: one
@@ -1431,7 +1449,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// refused token never gets here: it stays the checker's at once.
 			_, text, _ := classifyProbeError(probeErr)
 			release(false)
-			return w.serverFault(ctx, workspaceID, vc, lane, group, row, text)
+			return endsProxy(w.serverFault(ctx, workspaceID, vc, lane, group, row, text))
 		}
 		// The checker is down or refuses us: no try is used, nothing ends, the row keeps its place
 		// (no address, no token in the text) and asks again at the lane's next slot.

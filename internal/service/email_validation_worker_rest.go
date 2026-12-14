@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -58,6 +59,24 @@ func proxyFault(err error) bool {
 		}
 	}
 	return false
+}
+
+// withServer is the servers kept on a row with this one added once (P1).
+func withServer(kept []int, id int) []int {
+	if slices.Contains(kept, id) {
+		return kept
+	}
+	return append(slices.Clone(kept), id)
+}
+
+// coversServers says every server that can ask is among those kept (P1). With none told, none is missing.
+func coversServers(kept, able []int) bool {
+	for _, id := range able {
+		if !slices.Contains(kept, id) {
+			return false
+		}
+	}
+	return true
 }
 
 // slowRefusal says an answer that came back slowly is a refusal of the address (or of us): what it answered "invalid" in a check that was itself a stall
