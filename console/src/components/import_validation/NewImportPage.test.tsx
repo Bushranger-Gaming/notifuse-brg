@@ -1659,6 +1659,7 @@ describe('NewImportPage: the people who must not be imported are left out', () =
     await waitFor(() =>
       expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
     )
+    expect(screen.getByTestId('start-import')).toBeDisabled()
     await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
     expect(screen.getByTestId('start-import')).toBeDisabled()
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Everybody in this file is left out, so nobody is left to import.')
