@@ -16881,10 +16881,6 @@ msgstr "Suprimida: queixa"
 msgid "Suppressed: hard bounce"
 msgstr "Suprimida: rebot definitiu"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "Supressió aixecada"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Canvieu al mode de vista prèvia per veure com es veurà el vostre correu als destinataris. Això mostra la versió final renderitzada amb tots els estils aplicats."
@@ -17293,10 +17289,6 @@ msgstr "El/La"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "L'adreça ha canviat: torneu a introduir el secret d'accés"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "L'adreça tornarà a rebre correus. Indiqueu-ne el motiu perquè la persona següent el pugui veure."
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -23233,3 +23225,27 @@ msgstr "No compten per a ningú: tants de seguits solen voler dir que Microsoft 
 #: src/components/integrations/MicrosoftMailServer.tsx:404
 msgid "When Microsoft stops answering"
 msgstr "Quan Microsoft deixa de respondre"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "Bloqueig aixecat."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, one {De nou a # llista.} other {De nou a # llistes.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+msgstr "{left, plural, one {# llista continua com a rebotada: res no mostra que estigués oberta abans, o la persona s'ha donat de baixa des de llavors.} other {# llistes continuen com a rebotades: res no mostra que estiguessin obertes abans, o la persona s'ha donat de baixa des de llavors.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "L'adreça tornarà a rebre correus a les llistes que es van tancar perquè va rebotar. Una baixa o una queixa es manté. Digues per què, perquè la persona següent ho pugui veure."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Bloquejada a mà: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Algú ha bloquejat aquesta adreça a propòsit. Aixeca el bloqueig només si ha estat un error."

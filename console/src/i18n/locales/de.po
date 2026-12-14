@@ -16881,10 +16881,6 @@ msgstr "Gesperrt: Beschwerde"
 msgid "Suppressed: hard bounce"
 msgstr "Gesperrt: Hard Bounce"
 
-#: src/components/contacts/EmailCheck.tsx:70
-msgid "Suppression lifted"
-msgstr "Sperre aufgehoben"
-
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Wechseln Sie in den Vorschaumodus, um zu sehen, wie Ihre E-Mail für Empfänger aussehen wird. Dies zeigt die endgültige gerenderte Version mit allen angewendeten Stilen."
@@ -17293,10 +17289,6 @@ msgstr "Der/Die/Das"
 #: src/components/integrations/EmailValidationIntegration.tsx:354
 msgid "The address changed: enter the access secret again"
 msgstr "Die Adresse hat sich geändert: Geben Sie das Zugriffsgeheimnis erneut ein"
-
-#: src/components/contacts/EmailCheck.tsx:127
-msgid "The address will be mailed again. Say why, so the next person can see it."
-msgstr "Die Adresse wird wieder angeschrieben. Nennen Sie den Grund, damit die nächste Person ihn sieht."
 
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -23233,3 +23225,27 @@ msgstr "Sie zählen für niemanden: So viele in Folge bedeuten meist, dass Micro
 #: src/components/integrations/MicrosoftMailServer.tsx:404
 msgid "When Microsoft stops answering"
 msgstr "Wenn Microsoft nicht mehr antwortet"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Suppression lifted."
+msgstr "Sperre aufgehoben."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{back, plural, one {Back on # list.} other {Back on # lists.}}"
+msgstr "{back, plural, one {Wieder auf # Liste.} other {Wieder auf # Listen.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "{left, plural, one {# list still says bounced: nothing shows that it was open before, or the person opted out since.} other {# lists still say bounced: nothing shows that they were open before, or the person opted out since.}}"
+msgstr "{left, plural, one {# Liste steht weiter auf „zurückgewiesen“: nichts zeigt, dass sie vorher offen war, oder die Person hat sich seitdem abgemeldet.} other {# Listen stehen weiter auf „zurückgewiesen“: nichts zeigt, dass sie vorher offen waren, oder die Person hat sich seitdem abgemeldet.}}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "The address will be mailed again, on the lists that were closed because it bounced. An unsubscribe or a complaint stays. Say why, so the next person can see it."
+msgstr "Die Adresse bekommt wieder E-Mails, auf den Listen, die wegen der Zurückweisung geschlossen wurden. Eine Abmeldung oder Beschwerde bleibt bestehen. Schreiben Sie den Grund dazu, damit die nächste Person ihn sieht."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Blocked by hand: {handSource}"
+msgstr "Von Hand gesperrt: {handSource}"
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Someone blocked this address on purpose. Lift it only if that block was a mistake."
+msgstr "Jemand hat diese Adresse absichtlich gesperrt. Heben Sie die Sperre nur auf, wenn sie ein Fehler war."

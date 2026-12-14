@@ -318,8 +318,11 @@ func (r *contactListRepository) UpdateContactListStatus(ctx context.Context, wor
 
 // MarkContactListUnsubscribed records an opt-out without the read-then-write that would
 // let a complaint saved in between be overwritten: the statement's own WHERE keeps a
-// bounce or complaint. It leaves deleted_at alone, so an unsubscribe link in an email sent
-// before a contact's removal doesn't add them back to the list.
+// complaint. A bounced row takes the opt-out: the bounce says the address does not work, not
+// that the person wants the mail, and an opt-out kept nowhere is one a later lift of the block
+// would undo. email_suppressions is not touched, so the address stays blocked. It leaves
+// deleted_at alone, so an unsubscribe link in an email sent before a contact's removal doesn't
+// add them back to the list.
 func (r *contactListRepository) MarkContactListUnsubscribed(ctx context.Context, workspaceID string, email, listID string) (bool, error) {
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
@@ -330,7 +333,7 @@ func (r *contactListRepository) MarkContactListUnsubscribed(ctx context.Context,
 		UPDATE contact_lists
 		SET status = 'unsubscribed', updated_at = $1
 		WHERE email = $2 AND list_id = $3
-		AND status NOT IN ('bounced', 'complained')
+		AND status <> 'complained'
 	`
 
 	result, err := workspaceDB.ExecContext(ctx, query, time.Now().UTC(), email, listID)

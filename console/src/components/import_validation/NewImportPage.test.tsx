@@ -1413,6 +1413,26 @@ const chosen = (header: string) =>
 const allCsv = (n: number) => archiveCsv(archiveRows(n))
 
 describe('NewImportPage: an archive export is matched by itself', () => {
+  it('is matched in the first drawing of the file: no column says "Not imported" and nothing asks for the file to be fixed, not for an instant', async () => {
+    customLabels = ARCHIVE_LABELS
+    const drawn: string[] = []
+    const watch = new MutationObserver(() => {
+      const email = document.querySelector('[data-testid="match-row-EmailNormalized"] .ant-select-content')?.textContent
+      if (!email) return
+      const line = `${email} | ${document.querySelector('[data-testid="start-hint"]')?.textContent ?? ''}`
+      if (drawn[drawn.length - 1] !== line) drawn.push(line)
+    })
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
+    renderPage()
+    await chooseFile(allCsv(5), 'archive.csv')
+    await waitFor(() => expect(dryRuns()).toHaveLength(1))
+    watch.disconnect()
+
+    expect(drawn.length).toBeGreaterThan(0)
+    expect(drawn.filter((line) => !line.startsWith('Email |'))).toEqual([])
+    expect(drawn.filter((line) => line.includes('Fix the file above'))).toEqual([])
+  })
+
   it('matches the columns the CRM has a field for, with the real column names, without a click', async () => {
     customLabels = ARCHIVE_LABELS
     renderPage()

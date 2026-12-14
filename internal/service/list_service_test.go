@@ -2004,6 +2004,9 @@ func TestListService_UnsubscribeFromLists_RowStates(t *testing.T) {
 				assert.Equal(t, domain.ContactListStatusUnsubscribed, contactList.Status)
 				return nil
 			})
+		// A bounce can create the row between the read and the insert, and the insert keeps a
+		// bounced row: the opt-out is written once more
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(true, nil)
 		f.messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).
 			Do(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) {
 				require.Len(t, updates, 1)
@@ -2036,56 +2039,85 @@ func TestListService_UnsubscribeFromLists_RowStates(t *testing.T) {
 
 	// Mail clients send the one-click unsubscribe right after a spam report: the complaint
 	// must survive it, or a broadcast that includes unsubscribed contacts mails them again
-	for _, kept := range []domain.ContactListStatus{domain.ContactListStatusBounced, domain.ContactListStatusComplained} {
-		t.Run(string(kept)+" row: kept, and the message still records the unsubscribe", func(t *testing.T) {
-			f := setup(t)
-			payloadWithMessageID := *payload
-			payloadWithMessageID.MessageID = "msg-" + string(kept)
+	t.Run("complained row: kept, and the message still records the unsubscribe", func(t *testing.T) {
+		f := setup(t)
+		payloadWithMessageID := *payload
+		payloadWithMessageID.MessageID = "msg-complained"
 
-			// The update's own WHERE keeps the row, so a complaint saved while the request
-			// runs is kept too; the read only tells it apart from no row at all
-			f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(false, nil)
+		// The update's own WHERE keeps the row, so a complaint saved while the request
+		// runs is kept too; the read only tells it apart from no row at all
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(false, nil)
+		f.contactListRepo.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, email, listID).
+			Return(&domain.ContactList{Email: email, ListID: listID, Status: domain.ContactListStatusComplained}, nil)
+		// No second MarkContactListUnsubscribed, UpdateContactListStatus or AddContactToList
+		// expectation: gomock fails the test if any is called
+		f.messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).
+			Do(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) {
+				require.Len(t, updates, 1)
+				assert.Equal(t, "msg-complained", updates[0].ID)
+			}).Return(nil)
+
+		err := f.service.UnsubscribeFromLists(ctx, &payloadWithMessageID, false)
+		assert.NoError(t, err)
+	})
+
+	// A bounced row takes the opt-out (the address stays blocked, in email_suppressions): the
+	// first update writes it and the answer is "recorded", so the message is marked as well
+	t.Run("bounced row: takes the opt-out, and the message records the unsubscribe", func(t *testing.T) {
+		f := setup(t)
+		payloadWithMessageID := *payload
+		payloadWithMessageID.MessageID = "msg-bounced"
+
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(true, nil)
+		f.messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).
+			Do(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) {
+				require.Len(t, updates, 1)
+				assert.Equal(t, "msg-bounced", updates[0].ID)
+			}).Return(nil)
+
+		err := f.service.UnsubscribeFromLists(ctx, &payloadWithMessageID, false)
+		assert.NoError(t, err)
+	})
+
+	// A bounce saved after the first update and before the read leaves a bounced row: the opt-out
+	// goes onto it, it is not reported as kept
+	t.Run("row bounced after the update: the opt-out is recorded on it", func(t *testing.T) {
+		f := setup(t)
+		gomock.InOrder(
+			f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(false, nil),
 			f.contactListRepo.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, email, listID).
-				Return(&domain.ContactList{Email: email, ListID: listID, Status: kept}, nil)
-			// No UpdateContactListStatus or AddContactToList expectation: gomock fails the
-			// test if either is called
-			f.messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).
-				Do(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) {
-					require.Len(t, updates, 1)
-					assert.Equal(t, "msg-"+string(kept), updates[0].ID)
-				}).Return(nil)
+				Return(&domain.ContactList{Email: email, ListID: listID, Status: domain.ContactListStatusBounced}, nil),
+			f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(true, nil),
+		)
 
-			err := f.service.UnsubscribeFromLists(ctx, &payloadWithMessageID, false)
-			assert.NoError(t, err)
-		})
-	}
+		err := f.service.UnsubscribeFromLists(ctx, payload, false)
+		assert.NoError(t, err)
+	})
 
-	// A contact removed from the list after a complaint or bounce keeps it. An opt-out in
-	// its place would say less: adding the contact back can turn an unsubscribed row
-	// active again, never a bounced or complained one, and a broadcast that includes
-	// unsubscribed contacts mails an unsubscribed member
+	// A contact removed from the list after a complaint keeps it. An opt-out in its place would
+	// say less: adding the contact back can turn an unsubscribed row active again, never a
+	// complained one, and a broadcast that includes unsubscribed contacts mails an unsubscribed
+	// member
 	removedAt := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	for _, kept := range []domain.ContactListStatus{domain.ContactListStatusBounced, domain.ContactListStatusComplained} {
-		t.Run("removed "+string(kept)+" row: kept, and the message still records the unsubscribe", func(t *testing.T) {
-			f := setup(t)
-			payloadWithMessageID := *payload
-			payloadWithMessageID.MessageID = "msg-removed-" + string(kept)
+	t.Run("removed complained row: kept, and the message still records the unsubscribe", func(t *testing.T) {
+		f := setup(t)
+		payloadWithMessageID := *payload
+		payloadWithMessageID.MessageID = "msg-removed-complained"
 
-			f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(false, nil)
-			f.contactListRepo.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, email, listID).
-				Return(&domain.ContactList{Email: email, ListID: listID, Status: kept, DeletedAt: &removedAt}, nil)
-			// No UpdateContactListStatus or AddContactToList expectation: gomock fails the
-			// test if either is called
-			f.messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).
-				Do(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) {
-					require.Len(t, updates, 1)
-					assert.Equal(t, "msg-removed-"+string(kept), updates[0].ID)
-				}).Return(nil)
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(false, nil)
+		f.contactListRepo.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, email, listID).
+			Return(&domain.ContactList{Email: email, ListID: listID, Status: domain.ContactListStatusComplained, DeletedAt: &removedAt}, nil)
+		// No UpdateContactListStatus or AddContactToList expectation: gomock fails the
+		// test if either is called
+		f.messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).
+			Do(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) {
+				require.Len(t, updates, 1)
+				assert.Equal(t, "msg-removed-complained", updates[0].ID)
+			}).Return(nil)
 
-			err := f.service.UnsubscribeFromLists(ctx, &payloadWithMessageID, false)
-			assert.NoError(t, err)
-		})
-	}
+		err := f.service.UnsubscribeFromLists(ctx, &payloadWithMessageID, false)
+		assert.NoError(t, err)
+	})
 
 	// A contact removed from the list can still unsubscribe through an email sent before:
 	// the opt-out is recorded on their row, which stays removed. UpdateContactListStatus
@@ -2464,21 +2496,29 @@ func TestListService_UnsubscribeFromMessageList(t *testing.T) {
 				assert.Equal(t, domain.ContactListStatusUnsubscribed, contactList.Status)
 				return nil
 			})
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(true, nil)
 
 		require.NoError(t, f.service.UnsubscribeFromMessageList(ctx, workspaceID, email, listID, messageID))
 	})
 
-	for _, kept := range []domain.ContactListStatus{domain.ContactListStatusBounced, domain.ContactListStatusComplained} {
-		t.Run(string(kept)+" row: kept", func(t *testing.T) {
-			f := setup(t)
-			listExists(f)
-			f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(false, nil)
-			f.contactListRepo.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, email, listID).
-				Return(&domain.ContactList{Email: email, ListID: listID, Status: kept}, nil)
+	t.Run("complained row: kept", func(t *testing.T) {
+		f := setup(t)
+		listExists(f)
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(false, nil)
+		f.contactListRepo.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, email, listID).
+			Return(&domain.ContactList{Email: email, ListID: listID, Status: domain.ContactListStatusComplained}, nil)
 
-			require.NoError(t, f.service.UnsubscribeFromMessageList(ctx, workspaceID, email, listID, messageID))
-		})
-	}
+		require.NoError(t, f.service.UnsubscribeFromMessageList(ctx, workspaceID, email, listID, messageID))
+	})
+
+	// A provider's unsubscribe event on a bounced list is recorded on it, like the link's
+	t.Run("bounced row: takes the opt-out", func(t *testing.T) {
+		f := setup(t)
+		listExists(f)
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listID).Return(true, nil)
+
+		require.NoError(t, f.service.UnsubscribeFromMessageList(ctx, workspaceID, email, listID, messageID))
+	})
 
 	t.Run("contact erased: nothing is written", func(t *testing.T) {
 		f := setup(t)

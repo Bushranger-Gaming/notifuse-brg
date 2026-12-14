@@ -104,6 +104,8 @@ export function NewImportPage() {
     if (lists.some((list) => list.id === listFromLink)) setListIds([listFromLink])
   }, [lists, listFromLink])
   const [mappings, setMappings] = useState<Record<string, string>>({})
+  // The file the columns were last matched for.
+  const [matchedFile, setMatchedFile] = useState<ImportFile['id'] | undefined>(undefined)
   // The matching is the one a file with these headers ended with last time, not the page's own.
   const [asBefore, setAsBefore] = useState(false)
   // The values the flows need are set for everybody of a cold import, unless the person says no.
@@ -155,17 +157,19 @@ export function NewImportPage() {
     read.source === 'upload' && read.headerRowFound
       ? rememberedMatches(workspaceId, read.headers, new Set(fields.map((field) => field.key)), automatic)
       : null
-  useEffect(() => {
+  if (fileId !== matchedFile) {
+    // Adjusted while rendering, so the file is never drawn without its columns: matched afterwards, it would be there for an
+    // instant with nothing matched, and a good file would be said to need fixing.
     const automatic = file ? autoMapColumns(file, fields) : {}
     const before = file ? matchedBefore(file, automatic) : null
+    setMatchedFile(fileId)
     setMappings(before ?? automatic)
     setAsBefore(Boolean(before))
     setFixedOn(true)
     setImportAll(false)
     setStartError(null)
     // Matched again for a new file, not for a change of the labels the fields carry.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileId])
+  }
 
   const readFile = async (chosen: File) => {
     setReading(true)

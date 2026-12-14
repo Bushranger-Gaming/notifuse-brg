@@ -148,3 +148,40 @@ func TestBatchImportContactsResponse_AnswersWithAnArrayOfRejectedRows(t *testing
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"row":1,"email":"x@mailinator.com","reason_code":"disposable","reason":"r","suggestion":""}`, string(body))
 }
+
+// A block an owner set by hand (a source that starts with "manual", any case) is lifted only by a
+// request that names exactly its source; any other block by one that names none or its own.
+func TestCheckLiftSource(t *testing.T) {
+	for _, tc := range []struct {
+		stored, named string
+		ok            bool
+	}{
+		{"manual-owner", "", false},
+		{"manual-owner", "manual-owner", true},
+		{"manual-owner", "Manual-Owner", false},
+		{"manual-owner", "bounce_sync", false},
+		{"Manual", "Manual", true},
+		{"MANUAL import", "MANUAL import", true},
+		{"MANUAL import", "", false},
+		{"manual", "", false},
+		{"bounce_sync", "", true},
+		{"bounce_sync", "bounce_sync", true},
+		{"bounce_sync", "unione_validation", false},
+		{"", "", true},
+		{"", "manual", false},
+		{"man", "", true},
+		{"a manual one", "", true},
+	} {
+		err := CheckLiftSource(tc.stored, tc.named)
+		if tc.ok {
+			assert.NoError(t, err, "stored %q, named %q", tc.stored, tc.named)
+			continue
+		}
+		var wrong *EmailSuppressionSourceError
+		require.ErrorAs(t, err, &wrong, "stored %q, named %q", tc.stored, tc.named)
+		assert.Equal(t, tc.stored, wrong.Source)
+		assert.Equal(t, strings.HasPrefix(strings.ToLower(tc.stored), "manual"), wrong.ByHand)
+	}
+	assert.Equal(t, "This address was blocked by hand (manual-owner). Name that source to lift it.",
+		CheckLiftSource("manual-owner", "").Error())
+}
