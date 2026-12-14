@@ -242,7 +242,9 @@ func (w *EmailValidationWorker) heldProviders(workspaceID string, v *serverView,
 // failures for an hour. What a pause does today for that server (what it learned is forgotten, the people who wait on an answer of it are ordinary
 // again, second waits are second checks again with their note), plus its confirmed ones (first: ordinary waiting again; second: a second check again with
 // its note, due now). One cheap query in every pass, that finds nothing when there is nothing. Its notes stay and its lease simply ends. A server that
-// only rests is not such a server: its people wait for it as before. With no other server able to ask this does nothing at all: the way it always was.
+// rests is one too (R14: a rest is what StrandedWhy says first), so its people are given back at once, by the pass of the server that goes on. A pass reads
+// which servers can ask when it begins, so a server that begins its rest during ANOTHER server's pass is handed over at the next pass (about two seconds
+// later), not in the one that was already running. With no other server able to ask this does nothing at all: the way it always was.
 func (w *EmailValidationWorker) releaseStranded(ctx context.Context, workspaceID string, v *serverView, logged logger.Logger) {
 	root := w.rootOf()
 	able := v.ableServers()
