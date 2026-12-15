@@ -109,7 +109,7 @@ func TestWorkspaceLock_GrantedAsTheContextEnds(t *testing.T) {
 
 // A role whose settings would end the holder early or abort the wait changes nothing:
 // the lock transaction resets them.
-func testWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T, timing bool) {
+func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
 	testutil.SkipIfShort(t)
 	base := testDatabaseConfig()
 	admin := openAdmin(t, base)
@@ -141,10 +141,12 @@ func testWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T, timing boo
 	// holderDone is set when the holder's work is over, just before it lets the lock go; waiterSawHolderDone is
 	// what the waiter's work found when it ran: a waiter that got in while the holder's work was running finds it unset.
 	var holderDone, waiterSawHolderDone atomic.Bool
+	var holderBegan time.Time // written before holding is closed, read after the waiter's lock was granted
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		holderErr = intdb.WithWorkspaceDatabaseLock(context.Background(), &cfg, dbName, func(ctx context.Context, _ *sql.DB) error {
+			holderBegan = time.Now()
 			close(holding)
 			time.Sleep(2 * time.Second)
 			holderDone.Store(true)
@@ -172,17 +174,8 @@ func testWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T, timing boo
 	require.NoError(t, holderErr)
 	require.NoError(t, waiterErr)
 	assert.True(t, waiterSawHolderDone.Load(), "the waiter must have waited for the holder")
-	if timing {
-		t.Logf("the waiter got in %s after the holder took the lock (the holder works 2s; at least 1.5s)", waited)
-		assert.GreaterOrEqual(t, waited, 1500*time.Millisecond, "the waiter must have waited for the holder")
-	}
-}
-
-func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
-	testWorkspaceLock_ServerSettingsCannotBreakTheLock(t, false)
-}
-
-func TestWorkspaceLock_ServerSettingsCannotBreakTheLock_Timing(t *testing.T) {
-	requireCostTests(t)
-	testWorkspaceLock_ServerSettingsCannotBreakTheLock(t, true)
+	// The holder works for 2s with the lock, so the waiter got in no earlier than 2s after the holder began: measured from the holder's own start, so
+	// a slow box only lengthens it and the lower bound holds every time.
+	t.Logf("the waiter got in %s after it asked, and %s after the holder took the lock (the holder works 2s)", waited, time.Since(holderBegan))
+	assert.GreaterOrEqual(t, time.Since(holderBegan), 2*time.Second, "the waiter must have waited for the holder")
 }

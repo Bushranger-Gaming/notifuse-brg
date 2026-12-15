@@ -113,12 +113,9 @@ func testSegmentQueueClaimBlocksBroadcastInsert(t *testing.T, timing bool) {
 		"message_history insert for the locked contact must block on the idle "+
 			"claim transaction via the trigger cascade (took %s)", elapsed)
 	t.Logf("reproduced: locked-contact send blocked for %s then failed with: %v", elapsed, err)
-	blockedFor, blockedErr := elapsed, err
-	if timing {
-		t.Logf("the locked-contact send was blocked for %s of its 4s window (at least 2s)", blockedFor)
-		require.GreaterOrEqual(t, blockedFor, 2*time.Second,
-			"the insert must be blocked for the whole window, not fail fast (err=%v, elapsed=%s)", blockedErr, blockedFor)
-	}
+	// Blocked on the claim lock until its 4s window ran out: a slow box only lengthens the wait, so the lower bound holds every time.
+	require.GreaterOrEqual(t, elapsed, 2*time.Second,
+		"the insert must be blocked for the whole window, not fail fast (err=%v, elapsed=%s)", err, elapsed)
 
 	// --- Releasing the claim unblocks the identical send immediately. ----------
 	require.NoError(t, tx.Commit())

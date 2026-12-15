@@ -1055,10 +1055,11 @@ func testListDeletionGuardedByLiveAutomations(t *testing.T, timing bool) {
 		// the restore and the drop had run out one after the other, and the write queued behind the
 		// drop was served once the drop gave up.
 		waited := lockTimeout + restoreBudget + lockTimeout
+		// Measured from before the update was sent, so a slow box only lengthens it: the lower bound holds every time.
+		assert.GreaterOrEqual(t, answeredAfter, waited-time.Second, "a step gave up before its time")
 		if timing {
-			t.Logf("the update answered after %s (between %s and %s); the write queued behind the drop was served after %s (under %s)",
-				answeredAfter, waited-time.Second, waited+2*time.Second, servedAfter, lockTimeout+500*time.Millisecond)
-			assert.GreaterOrEqual(t, answeredAfter, waited-time.Second, "a step gave up before its time")
+			t.Logf("the update answered after %s (at most %s); the write queued behind the drop was served after %s (under %s)",
+				answeredAfter, waited+2*time.Second, servedAfter, lockTimeout+500*time.Millisecond)
 			assert.Less(t, answeredAfter, waited+2*time.Second, "a step waited past its time")
 			assert.Less(t, servedAfter, lockTimeout+500*time.Millisecond, "the drop held up the write past its lock timeout")
 		}
