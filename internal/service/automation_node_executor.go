@@ -764,22 +764,34 @@ func senderPoolPickKey(nodeID string) string {
 }
 
 // poolNoneCanSendKey is the key, once for each automation and step, of the wait of a step whose sender
-// pool has nobody to send: said when it starts (warnPoolNoneCanSend), and once more when it is over.
-func poolNoneCanSendKey(params NodeExecutionParams) string {
-	return params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID + "/pool-none-can-send"
+// pool has nobody to send: said when it starts (warnPoolNoneCanSend), and once more when it is over. A
+// pool with group-limited entries is one pool for each recipient group (poolForRecipientGroup), so its
+// wait is kept for each group: the Microsoft part of a pool can have nobody left while the Gmail part
+// sends, and a Gmail recipient's send must not say the Microsoft wait is over.
+func poolNoneCanSendKey(params NodeExecutionParams, pool *domain.SenderPool) string {
+	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID + "/pool-none-can-send"
+	if pool != nil && poolForRecipientGroup(pool, params.ContactData.Email) != pool {
+		key += "/" + string(domain.DestinationGroupOf(params.ContactData.Email))
+	}
+	return key
 }
 
-// warnPoolNoneCanSend says, once for each automation and step instead of once per contact, that nobody
-// in the step's sender pool can send marketing email, so the step waits and looks again later.
-func (e *EmailNodeExecutor) warnPoolNoneCanSend(params NodeExecutionParams) {
-	if !e.blockedSenderWarned.First(poolNoneCanSendKey(params)) {
+// warnPoolNoneCanSend says, once for each automation and step (and recipient group, for a pool with
+// group-limited entries) instead of once per contact, that nobody in the step's sender pool can send
+// marketing email, so the step waits and looks again later.
+func (e *EmailNodeExecutor) warnPoolNoneCanSend(params NodeExecutionParams, pool *domain.SenderPool) {
+	if !e.blockedSenderWarned.First(poolNoneCanSendKey(params, pool)) {
 		return
 	}
-	e.logger.WithFields(map[string]interface{}{
+	fields := map[string]interface{}{
 		"workspace_id":  params.WorkspaceID,
 		"automation_id": params.Automation.ID,
 		"node_id":       params.Node.ID,
-	}).Warn("No sender of the sender pool can send marketing email; the step waits and looks again later, it does not send from the template's sender or the default sender")
+	}
+	if pool != nil && poolForRecipientGroup(pool, params.ContactData.Email) != pool {
+		fields["destination_group"] = domain.DestinationGroupOf(params.ContactData.Email)
+	}
+	e.logger.WithFields(fields).Warn("No sender of the sender pool can send marketing email; the step waits and looks again later, it does not send from the template's sender or the default sender")
 }
 
 // heldEmailStep is the answer of an email step that waits on itself and looks again after
@@ -1036,11 +1048,11 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		// route blocked): the pool is the step's only way to send, so the step waits for it, as for
 		// a held domain, and never falls back to the template's sender or to the default sender of
 		// the integration, which may be one this step must never send from.
-		e.warnPoolNoneCanSend(params)
+		e.warnPoolNoneCanSend(params, pool)
 		return "", "sender_pool_none_can_send", nil
 	}
 	// Somebody of the pool can send: a wait said for a pool with nobody to send is over.
-	if excludeAddress == "" && e.blockedSenderWarned.Forget(poolNoneCanSendKey(params)) {
+	if excludeAddress == "" && e.blockedSenderWarned.Forget(poolNoneCanSendKey(params, pool)) {
 		e.logger.WithFields(fields(map[string]interface{}{})).
 			Info("A sender of the sender pool can send marketing email again; the step no longer waits")
 	}
@@ -1651,7 +1663,7 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		// became blocked between the pick and here. A step with a pool sends from its pool or
 		// waits: the default sender of the integration is no answer, as it is none for a pool
 		// nobody of which can send.
-		e.warnPoolNoneCanSend(params)
+		e.warnPoolNoneCanSend(params, config.SenderPool)
 		return heldEmailStep(params, config.TemplateID, "sender_pool_none_can_send"), nil
 	}
 	if route.Blocked {
