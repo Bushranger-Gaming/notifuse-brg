@@ -1425,10 +1425,10 @@ func testEnforceRateLimit(t *testing.T, timing bool) {
 		messageSenderImpl := sender.(*messageSender)
 		ctx := context.Background()
 
-		// First call should be relatively fast (initialize the rate limiter)
-		began := time.Now()
+		// First call: the sender's clock starts when it is made, so this call may itself wait for the interval
 		err := messageSenderImpl.enforceRateLimit(ctx, 0) // 0 means use default (1200)
 		assert.NoError(t, err)
+		firstStamp := messageSenderImpl.lastSendTime
 
 		// Second call immediately should be delayed (rate is 20 per second = 50ms)
 		start := time.Now()
@@ -1436,9 +1436,10 @@ func testEnforceRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// The second call is held to the interval after the first (20 per second = 50ms). Measured from before the first call, so a box that
-		// is slow between the two calls can only lengthen it.
-		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay for rate limiting")
+		// The second call is held to the interval after the first (20 per second = 50ms): the sender's own stamp of the second is that far from its
+		// stamp of the first. (Both calls together would say nothing: the first may wait the interval from the sender's making, so an interval of
+		// 30ms passes as two waits.) A slow box only lengthens the wait.
+		assert.GreaterOrEqual(t, messageSenderImpl.lastSendTime.Sub(firstStamp), 50*time.Millisecond, "Should delay for rate limiting")
 		if timing {
 			t.Logf("rate limit with delay: the second call waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
@@ -2895,9 +2896,9 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		ctx := context.Background()
 
 		// Test with broadcast-specific rate limit of 1200 (20 per second = 50ms)
-		began := time.Now()
 		err := messageSenderImpl.enforceRateLimit(ctx, 1200)
 		assert.NoError(t, err)
+		firstStamp := messageSenderImpl.lastSendTime
 
 		// Second call should be delayed due to broadcast rate limit
 		start := time.Now()
@@ -2905,9 +2906,9 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// The second call is held to the interval of the broadcast's rate (50ms), not the default's (10ms): measured from before the first
-		// call, so a box that is slow between the two calls can only lengthen it.
-		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay for broadcast rate limiting")
+		// The second call is held to the interval of the broadcast's rate (50ms), not the default's (10ms): the sender's own stamp of the second is
+		// that far from its stamp of the first. A slow box only lengthens the wait.
+		assert.GreaterOrEqual(t, messageSenderImpl.lastSendTime.Sub(firstStamp), 50*time.Millisecond, "Should delay for broadcast rate limiting")
 		if timing {
 			t.Logf("broadcast-specific rate limit: the second call waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
@@ -2935,9 +2936,9 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		ctx := context.Background()
 
 		// Test with broadcast rate limit of 0 (should fall back to default)
-		began := time.Now()
 		err := messageSenderImpl.enforceRateLimit(ctx, 0)
 		assert.NoError(t, err)
+		firstStamp := messageSenderImpl.lastSendTime
 
 		// Second call should be delayed due to default rate limit
 		start := time.Now()
@@ -2945,9 +2946,9 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// The second call is held to the interval of the default rate (50ms): measured from before the first call, so a box that is slow
-		// between the two calls can only lengthen it.
-		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay using default rate limiting")
+		// The second call is held to the interval of the default rate (50ms): the sender's own stamp of the second is that far from its stamp of
+		// the first. A slow box only lengthens the wait.
+		assert.GreaterOrEqual(t, messageSenderImpl.lastSendTime.Sub(firstStamp), 50*time.Millisecond, "Should delay using default rate limiting")
 		if timing {
 			t.Logf("default rate limit: the second call waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
@@ -3044,10 +3045,10 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 			SendEmail(gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil).Times(2)
 
-		// First send should be fast
-		began := time.Now()
+		// First send: the sender's clock starts when it is made, so this send may itself wait for the interval
 		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-1", "test1@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		assert.NoError(t, err)
+		firstStamp := sender.(*messageSender).lastSendTime
 
 		// Second send should be delayed due to broadcast rate limit
 		start := time.Now()
@@ -3055,9 +3056,9 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// The second send is held to the interval of the provider's rate (50ms), not the default's (10ms): measured from before the first
-		// send, so a box that is slow between the two sends can only lengthen it.
-		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay for broadcast rate limiting")
+		// The second send is held to the interval of the provider's rate (50ms), not the default's (10ms): the sender's own stamp of the second is
+		// that far from its stamp of the first. A slow box only lengthens the wait.
+		assert.GreaterOrEqual(t, sender.(*messageSender).lastSendTime.Sub(firstStamp), 50*time.Millisecond, "Should delay for broadcast rate limiting")
 		if timing {
 			t.Logf("SendToRecipient with a broadcast rate limit: the second send waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")

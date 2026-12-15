@@ -174,10 +174,11 @@ func claimSegmentQueue(t *testing.T, ctx context.Context, tx *sql.Tx, limit int)
 // held claim lock. On a lock wait, the bounded context cancels the statement and
 // a non-nil error is returned.
 func insertBroadcastSend(db *sql.DB, email, templateID string, timeout time.Duration) (time.Duration, error) {
+	// Started before the timeout is, so that the time reported is never shorter than the part of the timeout the statement waited through.
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	start := time.Now()
 	_, err := db.ExecContext(ctx, `
 		INSERT INTO message_history
 			(id, contact_email, template_id, template_version, channel, message_data, sent_at)

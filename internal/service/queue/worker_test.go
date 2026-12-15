@@ -3378,11 +3378,17 @@ func testEmailQueueWorkerStop(t *testing.T, timing bool) {
 		lt := newLaneTest(t, cfg, queuedRows("smtp-1", 1)...)
 		lt.workspaceRepo.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{smtpWorkspace("ws-1", "smtp-1")}, nil).AnyTimes()
 
+		// The send ends when the test lets it, after Stop has returned: it never ends by itself, so a box that is slow to reach Stop cannot
+		// let it end inside Stop's waits.
 		started := make(chan struct{})
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseSend := func() { releaseOnce.Do(func() { close(release) }) }
+		t.Cleanup(releaseSend)
 		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
 			DoAndReturn(func(context.Context, domain.SendEmailProviderRequest, bool) error {
 				close(started)
-				time.Sleep(800 * time.Millisecond)
+				<-release
 				return nil
 			})
 
@@ -3392,12 +3398,13 @@ func testEmailQueueWorkerStop(t *testing.T, timing bool) {
 
 		assert.GreaterOrEqual(t, took, cfg.ShutdownGrace+cfg.AbortWait, "Stop returned before the grace and the abort wait had passed")
 		if timing {
-			t.Logf("Stop with a send that never ends (800ms): %s (bound: under 700ms)", took)
+			t.Logf("Stop with a send that never ends: %s (bound: under 700ms)", took)
 			assert.Less(t, took, 700*time.Millisecond)
 		}
 		assert.Zero(t, lt.queue.sentCount("smtp-1"), "Stop did not wait for the send")
 
 		// When the send does end, its outcome is still written on a live context.
+		releaseSend()
 		require.Eventually(t, func() bool { return lt.queue.sentCount("smtp-1") == 1 }, 2*time.Second, 5*time.Millisecond)
 		for _, err := range lt.queue.writeCtxErrs() {
 			assert.NoError(t, err)
