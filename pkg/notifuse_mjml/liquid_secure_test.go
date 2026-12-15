@@ -50,13 +50,13 @@ func renderAnInfiniteLoop(t *testing.T) time.Duration {
 
 	// Template with massive nested loops that should timeout
 	template := `
-	{% assign limit = 1000000 %}
-	{% for i in (1..limit) %}
-		{% for j in (1..limit) %}
-			<div>{{ i }} - {{ j }}</div>
+		{% assign limit = 1000000 %}
+		{% for i in (1..limit) %}
+			{% for j in (1..limit) %}
+				<div>{{ i }} - {{ j }}</div>
+			{% endfor %}
 		{% endfor %}
-	{% endfor %}
-	`
+		`
 	data := map[string]interface{}{}
 
 	start := time.Now()
