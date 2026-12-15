@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -3167,6 +3168,35 @@ func TestWebhookDeliveryWorker_aPanicInTheReleasePathCostsOneDelivery(t *testing
 	})
 }
 
+// requestDeadlineRecorder is a RoundTripper that notes, for each request it carries, the deadline of its context and the moment it was handed the
+// request, and passes the request on. It makes the budget a request was given something a test can look at, without waiting for it to run out.
+type requestDeadlineRecorder struct {
+	next http.RoundTripper
+
+	mu       sync.Mutex
+	requests []recordedRequest
+}
+
+// recordedRequest is one request a requestDeadlineRecorder carried: when it was handed it, and the deadline of its context (zero when it had none).
+type recordedRequest struct {
+	handedAt time.Time
+	deadline time.Time
+}
+
+func (r *requestDeadlineRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	deadline, _ := req.Context().Deadline()
+	r.mu.Lock()
+	r.requests = append(r.requests, recordedRequest{handedAt: time.Now(), deadline: deadline})
+	r.mu.Unlock()
+	return r.next.RoundTrip(req)
+}
+
+func (r *requestDeadlineRecorder) carried() []recordedRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]recordedRequest(nil), r.requests...)
+}
+
 // TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound is the
 // behavioural half of the invariant: the derived budget is not just a field, it
 // actually ends the request.
@@ -3244,8 +3274,9 @@ func deliverUnderAShortLease(t *testing.T) (time.Duration, time.Duration) {
 
 	// A ten-second client, so nothing but the lease can be what stops this
 	// request.
+	recorder := &requestDeadlineRecorder{next: http.DefaultTransport}
 	worker := NewWebhookDeliveryWorker(subRepo, store, mocks.NewMockWorkspaceRepository(ctrl),
-		permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second},
+		permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second, Transport: recorder},
 		WithWebhookClaimLease(claimLease))
 
 	started := time.Now()
@@ -3253,6 +3284,15 @@ func deliverUnderAShortLease(t *testing.T) (time.Duration, time.Duration) {
 	elapsed := time.Since(started)
 
 	require.Len(t, held, 1, "the receiver has to have been reached, or this proves nothing")
+
+	// The request was cut inside the lease by the deadline it was given, whatever the speed of the box: the claim began before the request was
+	// handed to the client, so a deadline derived from the lease falls no later than the lease from that moment. A request given the client's
+	// ten seconds instead, or no deadline, does not.
+	carried := recorder.carried()
+	require.Len(t, carried, 1)
+	require.False(t, carried[0].deadline.IsZero(), "the request has a deadline: the budget of the claim")
+	assert.False(t, carried[0].deadline.After(carried[0].handedAt.Add(claimLease)),
+		"the request's deadline is inside the lease that authorises it, not past it")
 
 	row := store.row(t, "delivery-1")
 	assert.NotEqual(t, domain.WebhookDeliveryStatusDelivered, row.Status,
@@ -3408,9 +3448,11 @@ func chargeASlowLookupToTheRequest(t *testing.T) (time.Duration, time.Duration) 
 
 	store := newFakeDeliveryStore(budgetDeliveryRow())
 
+	var lookupBegan time.Time // the lookup runs on the goroutine of the pass, which reads it afterwards
 	subRepo := mocks.NewMockWebhookSubscriptionRepository(ctrl)
 	subRepo.EXPECT().GetByID(gomock.Any(), workspaceID, "sub-1").
 		DoAndReturn(func(_ context.Context, _, _ string) (*domain.WebhookSubscription, error) {
+			lookupBegan = time.Now()
 			time.Sleep(lookupDelay)
 			return &domain.WebhookSubscription{
 				ID: "sub-1", URL: server.URL, Secret: testWebhookSecret, Enabled: true,
@@ -3422,16 +3464,28 @@ func chargeASlowLookupToTheRequest(t *testing.T) (time.Duration, time.Duration) 
 
 	// A ten-second client, so nothing but the claim can be what stops this
 	// request.
+	recorder := &requestDeadlineRecorder{next: http.DefaultTransport}
 	worker := NewWebhookDeliveryWorker(subRepo, store, mocks.NewMockWorkspaceRepository(ctrl),
-		permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second},
+		permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second, Transport: recorder},
 		WithWebhookClaimLease(claimLease))
 
-	started := time.Now()
+	before := time.Now()
 	require.NoError(t, worker.processWorkspaceDeliveries(context.Background(), workspaceID))
-	elapsed := time.Since(started)
+	elapsed := time.Since(before)
 
 	require.Len(t, reached, 1,
 		"the receiver has to have been reached on what was left of the budget, or this proves nothing")
+
+	// The budget is spent from the claim, whatever the speed of the box: the claim began after this pass was called and before the lookup did, so the
+	// request's deadline is the budget from a moment between those two. A request given a fresh budget once the lookup is done is given a deadline
+	// the lookup's own length later than any such moment.
+	carried := recorder.carried()
+	require.Len(t, carried, 1)
+	require.False(t, carried[0].deadline.IsZero(), "the request has a deadline: the budget of the claim")
+	assert.False(t, carried[0].deadline.After(lookupBegan.Add(worker.requestTimeout)),
+		"the request's budget starts at the claim, not once the lookup is done: its deadline is past the budget from the start of the lookup")
+	assert.False(t, carried[0].deadline.Before(before.Add(worker.requestTimeout)),
+		"the request is given its whole budget, counted from the claim")
 
 	row := store.row(t, "delivery-1")
 	assert.NotEqual(t, domain.WebhookDeliveryStatusDelivered, row.Status,

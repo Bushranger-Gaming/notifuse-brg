@@ -506,16 +506,9 @@ func (s *dripSMTPServer) serve(conn net.Conn) {
 // body is bounded by progress instead: each chunk that goes out re-arms the
 // patience, and only the message deadline caps the total.
 func TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds(t *testing.T) {
-	sendASlowButSteadyBody(t)
-}
-
-// How long the slow body took: a wall-clock bound, so it runs alone on request (the cost-tests switch). It is the
-// guard that the body took longer than one exchange's patience, so that the test exercises what it means to.
-// That the whole body arrives is checked in TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds.
-func TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds_Timing(t *testing.T) {
-	requireCostTests(t)
 	took := sendASlowButSteadyBody(t)
-	t.Logf("a 2 MB body read in 64 kB chunks, 50ms apart, with an idle patience of 400ms: the send took %s (bound: over 400ms)", took)
+	// The guard that the body took longer than one exchange's patience, so that the test exercises what it means to: a slow box only
+	// lengthens the send, so the lower bound holds every time.
 	assert.Greater(t, took, 400*time.Millisecond, "the body took longer than one exchange's patience: the test exercised what it means to")
 }
 

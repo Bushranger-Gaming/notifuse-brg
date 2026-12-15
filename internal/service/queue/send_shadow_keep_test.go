@@ -50,13 +50,13 @@ func threeWorkspaces() []*domain.Workspace {
 	return []*domain.Workspace{workspaceWith("ws-on", domain.DecisionShadowOn), workspaceWith("ws-off", domain.DecisionShadowOff), workspaceWith("ws-none", "")}
 }
 
-// The wall-clock bounds of this test are in its _Timing test, which runs only when asked (the cost-tests switch); this one checks everything
+// The upper wall-clock bounds of this test are in its _Timing test, which runs only when asked (the cost-tests switch); this one checks everything
 // else, every time. The same goes for TestShadow_TheCountsInMemoryAreWrittenOnceWhenTheWorkerStops and TestShadowStep_OneLimitForTheWholeStep below.
 func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule(t *testing.T) {
 	testShadowKeepTheOldHoursAreDeleted(t, false)
 }
 
-// TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule_Timing is that test with its bounds on how long the round and the wait take;
+// TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule_Timing is that test with its upper bounds on how long the round and the wait take;
 // it prints the numbers before it asserts.
 func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule_Timing(t *testing.T) {
 	requireCostTests(t)
@@ -351,9 +351,10 @@ func testShadowStepOneLimitForTheWholeStep(t *testing.T, timing bool) {
 
 	t.Run("the groups' read takes its two seconds and the write all it can", func(t *testing.T) {
 		took, worker, _ := run(t, func(store *memoryStore) { store.blockGroups, store.blockFlush = true, true })
+		// Both calls wait for the step's context, so the step takes its whole limit: a slow box only lengthens it, so the lower bound holds every time.
+		assert.GreaterOrEqual(t, took, 300*time.Millisecond)
 		if timing {
-			t.Logf("the step with the groups' read and the write both blocked, its one limit 300ms: %s (bounds: 300ms up to under 900ms)", took)
-			assert.GreaterOrEqual(t, took, 300*time.Millisecond)
+			t.Logf("the step with the groups' read and the write both blocked, its one limit 300ms: %s (bound: under 900ms)", took)
 			assert.Less(t, took, 900*time.Millisecond, "the step is held to its one limit and not to groups, then write, then delete in turn")
 		}
 		counts := worker.ShadowCounts("ws-1")
