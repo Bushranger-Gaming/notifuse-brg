@@ -107,7 +107,8 @@ func emailStepAlreadyRetriedForSenderReject(executionContext map[string]interfac
 // emailStepAlreadyHeldFor says whether the email step's latest logged pass already held the journey
 // for the same reason (reason is the word the pass would give: no other sender to send a sender-reject
 // retry from, every sender's domain held or over its day cap, a sticky recipient's own sender full or
-// held, or an integration the pool needs switched off), so an hourly re-check that finds nothing
+// held, an integration the pool needs switched off, or nobody of the pool able to send marketing email
+// at all: sender_pool_none_can_send), so an hourly re-check that finds nothing
 // changed is not written to the journey's history, and one that finds another reason is: the stored
 // output, and the count of journeys held for each reason, follow the real one.
 func emailStepAlreadyHeldFor(executionContext map[string]interface{}, emailNodeID, reason string) bool {
