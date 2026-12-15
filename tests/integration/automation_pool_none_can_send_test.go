@@ -139,6 +139,9 @@ func TestAutomationPoolNoneCanSendWaits(t *testing.T) {
 		byRecipient, err := testutil.GetMailpitMessagesByRecipient(t, "Pool none")
 		require.NoError(t, err)
 		assert.Empty(t, byRecipient[stuck], "nothing was sent: not from the template's sender, not from the default sender of the integration, not from the integration's remaining sender")
+		var queued int
+		require.NoError(t, db.QueryRow(`SELECT count(*) FROM email_queue WHERE contact_email = $1`, stuck).Scan(&queued))
+		assert.Zero(t, queued, "nothing was queued for the waiting contact either: the step waits before the queue, not in it")
 	})
 
 	t.Run("a pool sender is back: the next look sends through it", func(t *testing.T) {

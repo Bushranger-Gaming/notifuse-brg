@@ -134,6 +134,29 @@ func TestEmailNodeExecutor_PoolNoneCanSend(t *testing.T) {
 		assert.Equal(t, 1, messagesStarting(h.warnings, noneCanSendWarning))
 	})
 
+	t.Run("the Microsoft part of a pool has nobody left while the Gmail part sends: Microsoft recipients wait, Gmail ones send, and the wait is said once and never said over", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		onlyMicrosoft := []domain.DestinationGroup{domain.DestinationGroupMicrosoft}
+		step := senderPoolConfig(poolOf(domain.SenderPoolModeRandom,
+			groupEntry("sender-gone", 50, onlyMicrosoft, nil),
+			groupEntry("sender-second", 50, nil, onlyMicrosoft)), map[string]interface{}{"sender_id": "sender-b"})
+
+		for i := 0; i < 5; i++ {
+			sender, result := h.pass(executor, "email_node1", step, fmt.Sprintf("player%d@outlook.com", i), nil)
+			assert.Empty(t, sender, "a Microsoft recipient is served only by the sender that is gone")
+			requireWaitsNoneCanSend(t, result)
+
+			sender, result = h.pass(executor, "email_node1", step, fmt.Sprintf("player%d@gmail.com", i), nil)
+			assert.Equal(t, "sender-second", sender, "a Gmail recipient is served by the sender that can send")
+			assert.Nil(t, result.ScheduledAt, "not held")
+		}
+
+		assert.Len(t, h.entries, 5, "only the Gmail recipients were queued")
+		assert.Equal(t, 1, messagesStarting(h.warnings, noneCanSendWarning), "the Microsoft wait is said once, not again after every Gmail send")
+		assert.Zero(t, messagesStarting(h.infos, noneCanSendInfo), "a Gmail send does not end the Microsoft wait")
+	})
+
 	t.Run("the pool narrowed to nobody by the recipient's group, and the whole pool able to send: the whole pool sends, as before", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		executor := h.newExecutor()
