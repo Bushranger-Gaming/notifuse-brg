@@ -1053,7 +1053,11 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	}
 	// Somebody of the pool can send: a wait said for a pool with nobody to send is over.
 	if excludeAddress == "" && e.blockedSenderWarned.Forget(poolNoneCanSendKey(params, pool)) {
-		e.logger.WithFields(fields(map[string]interface{}{})).
+		ended := map[string]interface{}{}
+		if grouped {
+			ended["destination_group"] = group
+		}
+		e.logger.WithFields(fields(ended)).
 			Info("A sender of the sender pool can send marketing email again; the step no longer waits")
 	}
 
