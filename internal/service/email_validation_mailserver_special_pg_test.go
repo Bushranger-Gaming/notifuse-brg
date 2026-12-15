@@ -132,7 +132,11 @@ func TestMailSpecial_WhatMakesTheControlGoodAndWhatDoesNot(t *testing.T) {
 			b := specialBed(t)
 			b.setMadeUp(mode)
 			res := b.upload("none", "mmspecial1@outlook.com", "mmspecial2@outlook.com")
-			b.run(12, 20*time.Second, nil) // fewer than 16 checks without an answer: the lane has not stopped yet
+			step := 20 * time.Second
+			if mode == "timeout" {
+				step = silentStep // no answer at all is a stall (R14): two within 10 minutes rest the server, so the controls are 11 minutes apart here
+			}
+			b.run(12, step, nil) // fewer than 16 checks without an answer: the lane has not stopped yet
 			gate := b.laneGate()
 			assert.False(t, gate.Mail.Stopped)
 			assert.NotEqual(t, domain.EmailValidationControlGood, gate.MailControl.State, "not fresh")
@@ -206,7 +210,11 @@ func TestMailSpecial_AControlThatNeverAnswersStopsTheLaneAndRestsIt(t *testing.T
 			b.setMadeUp(mode)
 			people := specialFile("mmspecial", 1, 3)
 			res := b.upload("never", people...)
-			b.run(400, 20*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+			step := 20 * time.Second
+			if mode == "timeout" {
+				step = silentStep // no answer at all is a stall (R14): two within 10 minutes rest the server, so the controls are 11 minutes apart here
+			}
+			b.run(400, step, func() bool { return b.laneGate().Mail.Stopped })
 			gate := b.laneGate()
 			require.True(t, gate.Mail.Stopped, "%s", b.log.text())
 			assert.Equal(t, domain.EmailValidationLaneWindowB, gate.Mail.StoppedWindow, "the control is an address at outlook.com")

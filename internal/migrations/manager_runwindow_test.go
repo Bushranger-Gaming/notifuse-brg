@@ -97,14 +97,14 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 		sentinel := errors.New("cannot set local")
 		expectWorkspaceHoldsTables(wsMock, true)
 		wsMock.ExpectBegin()
-		wsMock.ExpectExec("CREATE TABLE IF NOT EXISTS send_decision_differences").WillReturnError(sentinel)
+		wsMock.ExpectExec("SET LOCAL lock_timeout").WillReturnError(sentinel)
 		wsMock.ExpectRollback()
 		mock.ExpectRollback() // the migration lock
 
 		err = manager.RunMigrations(ctx, cfg, db)
 		require.ErrorContains(t, err, fmt.Sprintf("migration failed for version %.0f:", codeVersion))
 		require.ErrorContains(t, err, "workspace migration failed for workspace ws-1:")
-		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to create the send decision tables of workspace ws-1:", codeVersion))
+		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to prepare the email checker of workspace ws-1 for more than one server:", codeVersion))
 		assert.ErrorIs(t, err, sentinel)
 		require.NoError(t, mock.ExpectationsWereMet())
 		require.NoError(t, wsMock.ExpectationsWereMet())

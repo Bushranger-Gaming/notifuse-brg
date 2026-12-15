@@ -258,13 +258,13 @@ func workerStopsTheLaneAndAnOwnerStartsItAgain(t *testing.T, w evWindow) {
 	assert.Equal(t, 1, b.probe.askedFor(silentAddress(1)), "stopped: not asked, though its retry is due")
 
 	// An API key cannot, nor can a member; a reason must have ten characters.
-	require.Error(t, evOwnerOnly(t, b, domain.UserTypeAPIKey, "owner").RestartMicrosoftLane(b.ctx, evWS, "the checks were fine again", ""))
-	require.Error(t, evOwnerOnly(t, b, domain.UserTypeUser, "member").RestartMicrosoftLane(b.ctx, evWS, "the checks were fine again", ""))
-	require.Error(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "too short", ""))
+	require.Error(t, evOwnerOnly(t, b, domain.UserTypeAPIKey, "owner").RestartMicrosoftLane(b.ctx, evWS, "the checks were fine again", "", 0))
+	require.Error(t, evOwnerOnly(t, b, domain.UserTypeUser, "member").RestartMicrosoftLane(b.ctx, evWS, "the checks were fine again", "", 0))
+	require.Error(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "too short", "", 0))
 	assert.True(t, stopped())
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "  Microsoft answers again  ", ""))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "  Microsoft answers again  ", "", 0))
 	assert.False(t, stopped())
-	assert.ErrorIs(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", ""), domain.ErrEmailValidationLaneNotStopped)
+	assert.ErrorIs(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", "", 0), domain.ErrEmailValidationLaneNotStopped)
 	status, err = b.svc.GetJob(b.ctx, evWS, res.JobID)
 	require.NoError(t, err)
 	lane := status.Validator.MicrosoftLane
@@ -284,7 +284,7 @@ func workerStopsTheLaneAndAnOwnerStartsItAgain(t *testing.T, w evWindow) {
 	}
 	b.run(3, 31*time.Second, nil)
 	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "everybody's second check is used: nobody is left")
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again, a second time", ""))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again, a second time", "", 0))
 
 	// Only the checks after the start count: the ones before are forgotten.
 	fresh := make([]string, n)

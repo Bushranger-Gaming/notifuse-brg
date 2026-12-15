@@ -154,20 +154,6 @@ func (mr *MockEmailValidationServiceMockRecorder) Report(arg0, arg1, arg2, arg3 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Report", reflect.TypeOf((*MockEmailValidationService)(nil).Report), arg0, arg1, arg2, arg3)
 }
 
-// RestartMicrosoftLane mocks base method.
-func (m *MockEmailValidationService) RestartMicrosoftLane(arg0 context.Context, arg1, arg2, arg3 string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RestartMicrosoftLane", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// RestartMicrosoftLane indicates an expected call of RestartMicrosoftLane.
-func (mr *MockEmailValidationServiceMockRecorder) RestartMicrosoftLane(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartMicrosoftLane", reflect.TypeOf((*MockEmailValidationService)(nil).RestartMicrosoftLane), arg0, arg1, arg2, arg3)
-}
-
 // ReportOnly mocks base method.
 func (m *MockEmailValidationService) ReportOnly(arg0 context.Context, arg1, arg2, arg3 string, arg4 io.Writer) (string, error) {
 	m.ctrl.T.Helper()
@@ -181,6 +167,20 @@ func (m *MockEmailValidationService) ReportOnly(arg0 context.Context, arg1, arg2
 func (mr *MockEmailValidationServiceMockRecorder) ReportOnly(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReportOnly", reflect.TypeOf((*MockEmailValidationService)(nil).ReportOnly), arg0, arg1, arg2, arg3, arg4)
+}
+
+// RestartMicrosoftLane mocks base method.
+func (m *MockEmailValidationService) RestartMicrosoftLane(arg0 context.Context, arg1, arg2, arg3 string, arg4 int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestartMicrosoftLane", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RestartMicrosoftLane indicates an expected call of RestartMicrosoftLane.
+func (mr *MockEmailValidationServiceMockRecorder) RestartMicrosoftLane(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartMicrosoftLane", reflect.TypeOf((*MockEmailValidationService)(nil).RestartMicrosoftLane), arg0, arg1, arg2, arg3, arg4)
 }
 
 // ResumeJob mocks base method.

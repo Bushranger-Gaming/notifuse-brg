@@ -594,7 +594,7 @@ func TestEmailValidationRepo_TheSchemaIsIdempotent(t *testing.T) {
 	}
 	var tables int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'email_validation_%'`).Scan(&tables))
-	assert.Equal(t, 6, tables, "jobs, rows, state, daily, pace starts and the Microsoft lane's checks")
+	assert.Equal(t, 7, tables, "jobs, rows, state, daily, the servers' days, pace starts and the Microsoft lane's checks")
 }
 
 // The queries a page polls read the small tables and indexes, whatever the number of rows: this

@@ -130,6 +130,10 @@ var (
 	// ErrTimedOut: this address's check did not answer in time (the call's own deadline, or
 	// Cloudflare cutting it with 524/504). Not a verdict, and not proof the endpoint is down.
 	ErrTimedOut = errors.New("the probe did not answer in time")
+	// ErrGatewayTimedOut is an ErrTimedOut that a proxy in front of the checker made by answering 504: the proxy could not reach the checker. It is
+	// no "no answer at all" of the checker's port 25 (a stall, R14) but a checker that can not be reached; errors.Is(err, ErrTimedOut) holds for it as
+	// before, and errors.Is(err, ErrGatewayTimedOut) tells it apart from a 524 and from the call's own deadline.
+	ErrGatewayTimedOut = fmt.Errorf("%w: a proxy answered 504", ErrTimedOut)
 )
 
 // StatusError is a response that is not an answer: a 5xx, a 429, or any other status.
@@ -227,7 +231,9 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, timeo
 	if err != nil {
 		// url.Error carries the URL (no credential: the token is a header) and the cause; the
 		// address is in the body and never in either.
-		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+		// G5: no TCP connection to the checker (a dial that timed out) is a checker that can not be reached, never "no answer at all" of a check: the probe
+		// was not asked, so there is no stall of its port 25 to speak of.
+		if !notConnected(err) && (errors.Is(err, context.DeadlineExceeded) || isTimeout(err)) {
 			return 0, nil, ErrTimedOut
 		}
 		return 0, nil, fmt.Errorf("the probe could not be reached: %w", sanitize(err))
@@ -242,14 +248,24 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, timeo
 		return resp.StatusCode, nil, ErrAccessRejected
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		return resp.StatusCode, nil, ErrAccessRejected
-	case resp.StatusCode == 524 || resp.StatusCode == http.StatusGatewayTimeout:
-		// Cloudflare (524) or a proxy (504) cut the request while the probe waited on the mail
-		// server: a timeout of this address's check, not an endpoint that is down.
+	case resp.StatusCode == http.StatusGatewayTimeout:
+		// A proxy (504) could not reach the checker, or cut the request while the probe waited on the mail server: a timeout of this address's
+		// check, not an endpoint that is down; and, for the stalls of a server's port 25, not a check that got no answer at all.
+		return resp.StatusCode, nil, ErrGatewayTimedOut
+	case resp.StatusCode == 524:
+		// Cloudflare (524) cut the request while the probe waited on the mail server: a timeout of this address's check, not an endpoint that is down.
 		return resp.StatusCode, nil, ErrTimedOut
 	case resp.StatusCode != http.StatusOK:
 		return resp.StatusCode, nil, &StatusError{Code: resp.StatusCode, RetryAfter: retryAfter(resp)}
 	}
 	return resp.StatusCode, data, nil
+}
+
+// notConnected says the call never got a connection to the checker: the dial failed, whatever it failed with, a timeout included. Nothing was sent, so
+// nothing waited on a mail server.
+func notConnected(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // isTimeout reports a transport error that is a timeout at heart (net.Error with Timeout).

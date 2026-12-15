@@ -8249,7 +8249,7 @@
     "/api/emailValidation.testConnection": {
       "post": {
         "summary": "Test the email validation (Reacher) connection",
-        "description": "Checks one fixed address (the operator's QA inbox) through the endpoint and Cloudflare Access service token in the body, or those of the stored\nintegration named by `integration_id` (a blank secret falls back to the stored one, never together with another client id). Owners only. The test\ntakes a probe slot like any other probe, so it keeps the pace. A refused token, an unreachable endpoint and a verdict are all HTTP 200 with the\noutcome in the body: `reachable`, then `status` (safe, risky, invalid, unknown) or `error_code` (`access_rejected`, `unreachable`, `bad_endpoint`,\n`http_status`, `busy`) with `error` in words (\"Access token rejected\").\n",
+        "description": "Checks one fixed address (the operator's QA inbox) through the endpoint and Cloudflare Access service token in the body, or those of the stored\nintegration named by `integration_id` (a blank secret falls back to the stored one, never together with another client id). Owners only. The test\ntakes a probe slot like any other probe, so it keeps the pace (of the server it is for: `server_id`). A test of a server that is NOT SAVED YET (`new_server: true`, with `endpoint_url` and the access id and secret typed, and no `server_id`) is one check like any test through the typed address and token ONLY: it never sends a stored token, takes no slot and records nothing on any server's row (no last test, no fault cleared, no pace of server 1 or any other). A refused token, an unreachable endpoint and a verdict are all HTTP 200 with the\noutcome in the body: `reachable`, then `status` (safe, risky, invalid, unknown) or `error_code` (`access_rejected`, `unreachable`, `bad_endpoint`,\n`http_status`, `busy`) with `error` in words (\"Access token rejected\").\n",
         "operationId": "testEmailValidationConnection",
         "tags": [
           "Email validation"
@@ -8285,6 +8285,15 @@
                   },
                   "access_client_secret": {
                     "type": "string"
+                  },
+                  "server_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The checker server the test is for: 1 (the default) is the first server, another number one of the list (refused when it is not in the settings). The test goes through that server, in its own slot of the pace, and its result is that server alone"
+                  },
+                  "new_server": {
+                    "type": "boolean",
+                    "description": "The test is for a server that is not saved yet (the form of a new entry): it asks through the typed `endpoint_url`, `access_client_id` and `access_client_secret` only (the id and the secret together, or neither), never sends a stored token, and records nothing on any server's row. It has no `server_id` (both is refused). An address that is the address of a saved server is not asked: the answer is `error_code` server_saved, and that server is tested where it is saved"
                   }
                 }
               }
@@ -8330,9 +8339,10 @@
                         "bad_answer",
                         "busy",
                         "not_configured",
-                        "secret_required"
+                        "secret_required",
+                        "server_saved"
                       ],
-                      "description": "Why the test failed; absent when it worked"
+                      "description": "Why the test failed; absent when it worked. server_saved: a new server was typed with the address of a saved one, nothing was asked"
                     },
                     "error": {
                       "type": "string"
@@ -8438,14 +8448,16 @@
                       }
                     },
                     "probes_today": {
-                      "type": "integer"
+                      "type": "integer",
+                      "description": "With several checker servers: the probes of today over ALL servers together (the daily cap is one number over all of them)"
                     },
                     "daily_capacity": {
-                      "type": "integer"
+                      "type": "integer",
+                      "description": "With several checker servers: the capacity of the switched-on servers together, still bounded by the one `daily_cap`"
                     },
                     "pace_per_minute": {
                       "type": "integer",
-                      "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 16, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+                      "description": "The checks a minute in all: the SUM over the servers that are on of each server's own number PER CHECKER SERVER (`mail_lane_per_minute` for server 1, `checks_per_minute` of the entry for the others; with one server 1 to 16, default 4, with more than one 1 to 4), the starts a minute of the port-25 slots; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                     },
                     "daily_cap": {
                       "type": "integer",
@@ -8524,6 +8536,102 @@
                       "additionalProperties": {
                         "type": "integer"
                       }
+                    },
+                    "servers": {
+                      "type": "array",
+                      "description": "One entry per checker server, the first one included (and one for a server that left the settings with its row still there). The fields above are what they were: overall numbers where they are numbers (the probes of today over all servers, the capacity and the pace of the switched-on ones together, the daily cap one number) and the reading of the first server where they are the reading of one server (the block lists, the reachability, the last test). No secret and no endpoint path beyond the host is in an entry. THE TRAP OF THE WAY BACK, in words: a version BEFORE this one, saving the checker settings, DROPS THE SERVER LIST - every server but the first is lost from the settings, and adding server 2 again afterwards, with its secret, is what coming forward again takes.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "description": "The id of the server; 1 is the first, the server there always was"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The name of the server, as the settings hold it"
+                          },
+                          "on": {
+                            "type": "boolean",
+                            "description": "The switch of this server alone; `enabled` at the top of the settings stays the switch of the whole validator"
+                          },
+                          "can_ask": {
+                            "type": "boolean",
+                            "description": "Whether the server could ask now: in the settings, switched on, not blocked by a fault, its address not on the block list for more than an hour, and not only failures for an hour, and its port 25 does not stall (it rests 5 minutes after two stalls within 10 minutes)"
+                          },
+                          "why_not": {
+                            "type": "string",
+                            "description": "Why it can not ask, in words (no address, no token); for a rest: \"port 25 stalls: rests until 09:03 UTC\", and after the rest until the question it is asked then is good \"port 25 stalls: asked once more before it goes on\""
+                          },
+                          "checks_today": {
+                            "type": "integer",
+                            "description": "The probes this server started today, every lane together"
+                          },
+                          "checks_per_minute": {
+                            "type": "integer",
+                            "description": "The pace of this server, PER CHECKER SERVER (1 to 4 a minute; the first server alone in the list may be up to 16)"
+                          },
+                          "noes_today": {
+                            "type": "integer",
+                            "description": "The final noes of today of this server (rejects for invalid), every provider together: counts only, so that bounces can be split by server later"
+                          },
+                          "last_success_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "last_error": {
+                            "type": "string"
+                          },
+                          "last_error_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "microsoft_lane": {
+                            "$ref": "#/components/schemas/EmailValidationLaneStop"
+                          },
+                          "microsoft_mail_lane": {
+                            "$ref": "#/components/schemas/EmailValidationLaneStop",
+                            "description": "The mail-server lane of this server; `refusal_people` on its stop says how many different people the refusals in a row came from"
+                          },
+                          "controls": {
+                            "type": "object",
+                            "description": "The two made-up controls of the mail-server way (mail_control, hotmail_control), as the status shows them"
+                          },
+                          "listed_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "When the block lists last named the address of this server; it is quiet while they do"
+                          },
+                          "probe_ip": {
+                            "type": "string",
+                            "description": "The address the block lists are asked about for this server"
+                          },
+                          "resting_until": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "R14: when the rest of this server ends, because two port-25 checks of it stalled (took more than 12 seconds or got no answer) within 10 minutes; nothing is asked of it meanwhile, controls included. It stays (in the past) until the one question asked after the rest, the control inbox, is answered safe within 12 seconds. Absent while it does not rest"
+                          },
+                          "bad_tries": {
+                            "type": "integer",
+                            "description": "R14: how many tries after a rest were not good in a row (each rests it 5 minutes more); absent at zero"
+                          },
+                          "providers": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "object"
+                            },
+                            "description": "The numbers of today per provider (the pace keys, `microsoft_mail` for the mail-server way): starts (the equal split is judged on STARTS, not answers, for a server that asks and gets silence is not one that asks less), answers beside them, noes, and waits_for: the ids of the other servers this one waits for on that provider - it leaves it aside while 3 or more starts ahead, waiting for the other servers, never \"the slower one\""
+                          },
+                          "avg_seconds_per_check_last_hour": {
+                            "type": "integer",
+                            "description": "The average seconds between the starts of this server in the last hour: a server that is only slow holds the pair at twice its own rate (the fast one waits at 3 ahead), and this is where that shows"
+                          },
+                          "waiting_for_second_check": {
+                            "type": "integer",
+                            "description": "How many people wait for a second check by this server (its answer, whose good one has not come): they are given back when it is switched off or taken out; everybody else who waits belongs to no server"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -8596,7 +8704,7 @@
     "/api/emailValidation.jobs": {
       "get": {
         "summary": "The upload and check history",
-        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `provider_paused`, `waiting_for_retry`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`, and while a paused group still has people it has no `finish_at` either (`paused_by_group` lists them).\n",
+        "description": "Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,\nthe most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,\n`queued`, `paused`, `probe_ip_listed`, `control_inbox_failed`, `microsoft_stopped`, `provider_paused`, `waiting_for_retry`, `port_25_stalls`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider\ngroup, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`, and while a paused group still has people it has no `finish_at` either (`paused_by_group` lists them).\n",
         "operationId": "listEmailValidationJobs",
         "tags": [
           "Email validation"
@@ -8723,14 +8831,15 @@
                           "type": "string",
                           "enum": [
                             "probe_ip_listed",
-                            "control_inbox_failed"
+                            "control_inbox_failed",
+                            "port_25_stalls"
                           ],
-                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, or the last control check failed less than five minutes ago"
+                          "description": "Why nothing new is asked though the validator is on: zen.spamhaus.org lists the probe's IP, the last control check failed less than five minutes ago, or every server that is on rests because its port 25 stalled"
                         },
                         "hold_until": {
                           "type": "string",
                           "format": "date-time",
-                          "description": "When the control inbox is tried again (control_inbox_failed)"
+                          "description": "When the control inbox is tried again (control_inbox_failed), or when the first server at rest is tried again (port_25_stalls; absent while that try is due)"
                         },
                         "microsoft_lane": {
                           "$ref": "#/components/schemas/EmailValidationLaneStop"
@@ -8761,7 +8870,7 @@
                         },
                         "pace_per_minute": {
                           "type": "integer",
-                          "description": "The checks a minute in all: `mail_lane_per_minute` (1 to 16, default 4), the starts a minute of the port-25 slot; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+                          "description": "The checks a minute in all: the SUM over the servers that are on of each server's own number PER CHECKER SERVER (`mail_lane_per_minute` for server 1, `checks_per_minute` of the entry for the others; with one server 1 to 16, default 4, with more than one 1 to 4), the starts a minute of the port-25 slots; `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `email_validation_settings.pace_per_minute` means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
                         }
                       }
                     }
@@ -9209,6 +9318,11 @@
                       "ms_mail"
                     ],
                     "description": "The lane to start: the browser lane or the mail-server lane. Without it every stopped Microsoft lane is started"
+                  },
+                  "server": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The checker server whose lane is started: 1 (the default) is the first server, another number one of the list (refused when it is not in the settings). Who may is who may today: only a workspace owner, never an API key"
                   }
                 }
               }
@@ -17895,6 +18009,13 @@
               "yahoo",
               "other"
             ]
+          },
+          "asked": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How often this person was asked, per checker server (e.g. {\"1\":2,\"2\":1}): counted with every answer or silence that was about this person and written with the decision. A server that is down never uses up the try of a person and counts nowhere"
           }
         }
       },
@@ -17944,9 +18065,10 @@
               "control_inbox_failed",
               "microsoft_stopped",
               "provider_paused",
-              "waiting_for_retry"
+              "waiting_for_retry",
+              "port_25_stalls"
             ],
-            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
+            "description": "Why a running job is not moving; absent when it is. port_25_stalls: every checker server that is on rests, or is asked one question again, because its port 25 stalled (R14), and nothing is asked until the first of them is tried again; a job says it only when no server can go on. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
           },
           "list_ids": {
             "type": "array",
@@ -18074,7 +18196,7 @@
               },
               "microsoft_lanes": {
                 "type": "object",
-                "description": "This job's undecided Microsoft people per way they are asked in, a key for each way that has some (\"ms_mail\" the mail server, \"web\" the browser, \"port25\" plain SMTP), also when only one is in use; with each way's own `pending`, `pace_per_minute` (the mail server's checks_per_minute; for the others what pace_per_group says, 1 for a way asked less than once a minute, and then `seconds_between_checks` too, only there) and `finish_at` (when that way's people are expected to have started: from the same start as the group's, at that way's own pace, behind its share of the Microsoft people of earlier jobs; absent while that way is stopped and while nothing is asked, the validator being down or blocked). The whole field is absent when Microsoft is paused (it stays in paused_by_group), its method is off, or the job has no undecided Microsoft person. microsoft_by_lane and the group's own numbers are as they were.",
+                "description": "This job's undecided Microsoft people per way they are asked in, a key for each way that has some (\"ms_mail\" the mail server, \"web\" the browser, \"port25\" plain SMTP), also when only one is in use; with each way's own `pending`, `pace_per_minute` (the mail server's checks_per_minute, never above the mail lane's mail_lane_per_minute it shares; for the others what pace_per_group says, 1 for a way asked less than once a minute, and then `seconds_between_checks` too, only there) and `finish_at` (when that way's people are expected to have started: from the same start as the group's, at that way's own pace, behind its share of the Microsoft people of earlier jobs; absent while that way is stopped and while nothing is asked, the validator being down or blocked). The whole field is absent when Microsoft is paused (it stays in paused_by_group), its method is off, or the job has no undecided Microsoft person. microsoft_by_lane and the group's own numbers are as they were.",
                 "additionalProperties": {
                   "type": "object",
                   "properties": {
@@ -18084,7 +18206,7 @@
                     },
                     "pace_per_minute": {
                       "type": "integer",
-                      "description": "The way's pace: the mail server's checks_per_minute; for the browser and plain SMTP the group's pace (1 when asked less than once a minute)"
+                      "description": "The way's pace PER CHECKER SERVER: the mail server's checks_per_minute, never above the mail lane's mail_lane_per_minute (the server's own checks a minute) it shares; for the browser and plain SMTP the group's pace (1 when asked less than once a minute)"
                     },
                     "seconds_between_checks": {
                       "type": "integer",
@@ -18484,7 +18606,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 60,
-            "description": "The most checks of this group started in a minute; 0 or absent means the default (2)"
+            "description": "The most checks of this group started in a minute, PER CHECKER SERVER (with more than one server in the list each asks the group at this pace on its own address); 0 or absent means the default (2)"
           },
           "safe_proves_mailbox": {
             "type": "boolean",
@@ -18630,7 +18752,7 @@
       },
       "EmailValidationSpecialAnswer": {
         "type": "object",
-        "description": "Whether Microsoft's special answer (a temporary error that says the recipients belong to multiple regions) can be trusted to mean that a mailbox exists. A made-up address at outlook.com is asked before the answer is read and again every 50 checks of the mail-server lane; if it gets the special answer, that answer is read as unknown for everybody until an owner switches `special_answer_exists` off and on again. Absent while the special answer is not read and never was distrusted",
+        "description": "Whether Microsoft's special answer (a temporary error that says the recipients belong to multiple regions) can be trusted to mean that a mailbox exists. A made-up address at outlook.com is asked before the answer is read and again every 50 checks of the mail-server lane; if it gets the special answer, that answer is read as unknown for everybody until an owner switches `special_answer_exists` off and on again. Absent while the special answer is not read and never was distrusted.",
         "properties": {
           "state": {
             "type": "string",
@@ -18692,12 +18814,18 @@
       },
       "EmailValidationSettings": {
         "type": "object",
-        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for `probe_ip`, `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`, and for the switches (`enabled`, and `hotmail`, `others`, `special_answer_exists` and `special_answer_text` of `microsoft_mail_server`; `null` counts as left out and `false` is a value that switches off): to go back to a default, send the default.",
+        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for the daily cap (`daily_cap`: left out, or `null`, keeps the stored cap, and `0` sent is \"none\"; on a create left out is none), and for `probe_ip` (an empty `probe_ip` sent for server 1, named with nothing in it, reads as \"keeps the stored one\" while the list has one server, and is refused in words, \"server 1: the probe IP can not be emptied while there is more than one server\", while it has more: never ignored without a word), `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`, and for the switches (`enabled`, and `hotmail`, `others`, `special_answer_exists` and `special_answer_text` of `microsoft_mail_server`; `null` counts as left out and `false` is a value that switches off): to go back to a default, send the default.\nThe checker servers are a LIST of any length (`servers`): one upload is checked by all of them at once, each with its own pace, controls, stops and block-list look, and adding one is this save and nothing else. Server 1 is the server there always was: its fields stay where they were (`endpoint_url`, `access_client_id` and its secret, `probe_ip`, `mail_lane_per_minute`); its name and its own switch are stored beside them, and the others as a list with the highest id ever used (`server_name`, `server_off`, `other_servers`, `last_server_id`). The API never answers those four keys and a save that sends them is ignored in them: what it answers and takes is `servers`, ALL entries, no secret of any of them (`remove_servers` takes one out). An update that does not name `endpoint_url` (left out, or `null`) is not about server 1's address: its address, access id, secret and `probe_ip` stay as stored whatever else it names (only `daily_cap`, a provider's pace, `enabled`...), and every other server stays as it is with its secret; except that a save that names a new `access_client_id`, `access_client_secret` or `probe_ip` for server 1 (in its fields at the top, or in its entry of `servers`) updates it, even without `endpoint_url`: that is the owner changing the key; an `endpoint_url` sent as `\"\"` is refused as it always was, and a create still needs one. A save that sends `encrypted_access_client_secret` (any server, server 1 too, at the top or in an entry of `servers`) is read so: the stored one counts as left out, so the rule of the changed address applies, and any other value is refused in words (\"encrypted_access_client_secret is the server's own and can not be sent: send access_client_secret to change a secret\"); it is never stored from outside. THE TRAP OF THE WAY BACK, in words: a version BEFORE this one, saving the checker settings, DROPS THE SERVER LIST (it does not know `other_servers`, `server_name`, `server_off`, `last_server_id`) - every server but the first is lost from the settings, the first one keeps its fields. Going back to such a version means adding server 2 again afterwards, with its secret.",
         "properties": {
           "enabled": {
             "type": "boolean",
             "default": false,
             "description": "The probe's on/off switch. A save that leaves it out, or sends `null`, keeps the stored switch on an update; on a create, or where nothing is stored, left out is off. `false` switches the probe off: verified uploads wait and nothing is inserted unchecked"
+          },
+          "daily_cap": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "The most probes started in a UTC day, over ALL checker servers together (one number); 0 is none. A save that leaves it out, or sends `null`, keeps the stored cap, and `0` sent is \"none\" (as the switches are told apart: the key is what says it was sent); on a create left out is none"
           },
           "web_stop_max": {
             "type": "integer",
@@ -18718,7 +18846,7 @@
             "minimum": 1,
             "maximum": 16,
             "default": 4,
-            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): 1 to 16, 4 for each checker server, so 4 times the number of servers; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. Never more than 16. A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start beside the groups' own paces, and it sizes the day: the status's `pace_per_minute` is this number, and `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
+            "description": "How many checks may start in a minute on the port-25 slot, every provider and the control inbox together (the Microsoft mail server shares it): the number PER CHECKER SERVER of the first server (the other servers have `checks_per_minute` in their entries). With ONE server in the list it is 1 to 16 (4 for each checker server behind the checker's address, so a router with two checkers may stand behind it) and means what it always meant; with MORE THAN ONE server it is at most 4, like every server's, because what is safe is a matter of one address: a save that would leave the list with more than one server and this number above 4 is refused (\"With more than one server each may do at most 4 checks a minute\"), so whoever adds the second server lowers it in the same save; a save that sends 0, or leaves it out, keeps the stored number, and it is 4 where none is stored. A number out of range is refused and the error names the field; one stored anyway reads as 4, never as no limit. It limits every start of that server beside the groups' own paces, and it sizes the day: the status's `pace_per_minute` is the SUM of this number over the servers that are on, and `daily_capacity` is 1,440 minutes of it, bounded by `daily_cap`. The older `pace_per_minute` of the same settings means nothing: still loaded, validated and saved as sent, it limits and sizes nothing"
           },
           "microsoft_mail_server": {
             "type": "object",
@@ -18751,7 +18879,7 @@
                 "minimum": 1,
                 "maximum": 16,
                 "default": 2,
-                "description": "How many Microsoft checks by mail server may start in a minute, 1 to 16; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (`mail_lane_per_minute`, one at a time) with everybody else and never runs above it, and its pace is kept apart from the browser's"
+                "description": "How many Microsoft checks by mail server may start in a minute, PER CHECKER SERVER (with more than one server in the list each server starts at most this many on its own address, and never above its own `checks_per_minute`), 1 to 16; a save that sends 0, or leaves it out, keeps the stored number, and it is 2 where none is stored. The mail server shares the port-25 slot (`mail_lane_per_minute`, one at a time) with everybody else and never runs above it, and its pace is kept apart from the browser's"
               },
               "first_rest_hours": {
                 "type": "integer",
@@ -18812,6 +18940,58 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/EmailValidationGroupSettings"
             }
+          },
+          "servers": {
+            "type": "array",
+            "description": "The checker servers, entry by entry: an entry with an `id` changes that server and a field it leaves out keeps the stored value (the secret included); an entry without an `id` is ADDED, with the next id (one more than the highest ever used, in the settings or in the state table, so an id is never used again for another server); a server the save does not name stays as it is. Left out or `null` changes nothing, so a form that was open for long puts nothing back. An old client that sends the fields of today changes server 1 (naming server 1 twice, in `servers` and at the top, with different values is refused). Adding a host that is already in the list is refused; `probe_ip` (IPv4) and `checks_per_minute` (1 to 4, a new entry takes the number of the first server) are required in force; a changed scheme or host needs the secret of the entry in the same save when it has an access id. Server 1 can be switched off and given another address but not removed. Who may save them is who may save the endpoint.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The id of the server: 1 is the first. An entry without an id is a new server; an id that is not in the list is refused"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The name of the server (at most 80 characters)"
+                },
+                "endpoint_url": {
+                  "type": "string",
+                  "description": "Where this server is (http or https, a host, nothing else)"
+                },
+                "access_client_id": {
+                  "type": "string",
+                  "description": "The id of the Cloudflare Access token of this server"
+                },
+                "access_client_secret": {
+                  "type": "string",
+                  "description": "The secret of the token: sent by a save, never stored as it is and never answered"
+                },
+                "probe_ip": {
+                  "type": "string",
+                  "description": "The IPv4 address of this server, asked about on the block lists. Required for every server but the first; an empty one sent for server 1 is refused while the list has more than one server (and keeps the stored one with one)"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "The switch of this server alone; left out (or null) keeps the stored one, missing is on. `enabled` at the top of the settings stays the switch of the whole validator"
+                },
+                "checks_per_minute": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4,
+                  "description": "The pace of this server on the port-25 slot (and so of its mail lane), PER CHECKER SERVER: 1 to 4. With more than one server in the list no server's number, the first one's included, may be above 4 (a save that leaves one above is refused); a new entry takes the number of the first server, at most 4"
+                }
+              }
+            }
+          },
+          "remove_servers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Taking a server out is explicit: these ids. A save that would switch off or take out the last server that is on is refused (\"At least one server must stay on. To stop all checks, switch Enabled off instead.\"), and so is removing server 1 (the version before needs it). The people who waited on a server that leaves are given back and asked by the others."
           }
         }
       },
