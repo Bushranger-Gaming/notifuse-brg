@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 	"time"
 
@@ -687,37 +688,89 @@ func TestQueueSenderPool_SendersThatCannotSend(t *testing.T) {
 		assert.True(t, sawGone, "the fixture does put players on the sender that is then lost")
 	})
 
-	t.Run("with no sender left the template's sender sends, not the override the pool replaced, and it is said once", func(t *testing.T) {
+	t.Run("with no sender left the broadcast pauses and queues nothing, not from the template's sender and not from the override the pool replaced, and it is said once", func(t *testing.T) {
 		h := newPoolHarness(t, domain.BroadcastVariation{
 			VariationName: "A", TemplateID: "tpl-a", SenderID: "sender-three",
 			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50)),
 		})
 		sender := h.newSender()
-		_, _, err := h.sendBatch(sender, recipientsOf("user", 0, 20), "tpl-a")
-		require.NoError(t, err)
-		_, _, err = h.sendBatch(sender, recipientsOf("user", 20, 40), "tpl-a")
-		require.NoError(t, err)
+		for _, span := range [][2]int{{0, 20}, {20, 40}} {
+			sent, failed, err := h.sendBatch(sender, recipientsOf("user", span[0], span[1]), "tpl-a")
+			require.Error(t, err)
+			assert.ErrorIs(t, err, ErrBroadcastShouldPause)
+			assert.Zero(t, sent)
+			assert.Zero(t, failed, "a recipient counted as failed is skipped for good: the batch is built again when the broadcast is resumed")
+		}
 
-		assert.Equal(t, map[string]int{"default@example.com": 40}, h.fromCounts(), "the template's sender: a stale override behind a pool is not used")
+		assert.Empty(t, h.entries, "nothing was queued: not from the template's sender (default@example.com), not from the override the pool replaced (sender-three)")
 		assert.Zero(t, h.stateCalls(), "no turn was taken from a pool that cannot send")
 
 		empty := 0
 		for _, warning := range h.log.recorded() {
-			if warning.message == "No sender of the sender pool can send marketing email, sending with the template's sender" {
+			if strings.HasPrefix(warning.message, "No sender of the sender pool can send marketing email") {
 				empty++
 			}
 		}
 		assert.Equal(t, 1, empty)
 	})
 
-	t.Run("with no sender left and no override the template's sender sends", func(t *testing.T) {
+	t.Run("with no sender left and no override the broadcast pauses too, whatever the mode", func(t *testing.T) {
+		for _, mode := range []domain.SenderPoolMode{domain.SenderPoolModeRandom, domain.SenderPoolModeSequential, domain.SenderPoolModeSticky} {
+			h := newPoolHarness(t, domain.BroadcastVariation{
+				VariationName: "A", TemplateID: "tpl-a",
+				SenderPool: poolOf(mode, entry("sender-gone", 50), entry("sender-gone-too", 50)),
+			})
+			sent, failed, err := h.sendBatch(h.newSender(), recipientsOf("user", 0, 10), "tpl-a")
+			require.Error(t, err, string(mode))
+			assert.ErrorIs(t, err, ErrBroadcastShouldPause, string(mode))
+			assert.Zero(t, sent+failed, string(mode))
+			assert.Empty(t, h.entries, string(mode))
+		}
+	})
+
+	t.Run("a sender of the pool is back: the batch built again, as a resume does, sends through the pool", func(t *testing.T) {
 		h := newPoolHarness(t, domain.BroadcastVariation{
 			VariationName: "A", TemplateID: "tpl-a",
-			SenderPool: poolOf(domain.SenderPoolModeRandom, entry("sender-gone", 50), entry("sender-gone-too", 50)),
+			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50)),
 		})
-		_, _, err := h.sendBatch(h.newSender(), recipientsOf("user", 0, 10), "tpl-a")
+		sender := h.newSender()
+		recipients := recipientsOf("user", 0, 20)
+		_, _, err := h.sendBatch(sender, recipients, "tpl-a")
+		require.ErrorIs(t, err, ErrBroadcastShouldPause)
+		require.Empty(t, h.entries)
+
+		h.fixture.workspace.Integrations = append(h.fixture.workspace.Integrations, domain.Integration{
+			ID: "integration-gone", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+				Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 10,
+				Senders: []domain.EmailSender{{ID: "sender-gone", Email: "gone@example.com", Name: "Gone", IsDefault: true}},
+			},
+		})
+		sent, failed, err := h.sendBatch(sender, recipients, "tpl-a")
 		require.NoError(t, err)
-		assert.Equal(t, map[string]int{"default@example.com": 10}, h.fromCounts())
+		assert.Equal(t, 20, sent)
+		assert.Zero(t, failed)
+		assert.Equal(t, map[string]int{"gone@example.com": 20}, h.fromCounts(), "through the one sender of the pool that can send, never the template's sender")
+	})
+
+	t.Run("a variation whose pool is dead pauses the broadcast when a recipient draws it, and only then", func(t *testing.T) {
+		variations := []domain.BroadcastVariation{
+			{VariationName: "A", TemplateID: "tpl-a", SenderPool: poolOf(domain.SenderPoolModeRandom, entry("sender-gone", 50), entry("sender-gone-too", 50))},
+			{VariationName: "B", TemplateID: "tpl-b", SenderID: "sender-two"},
+		}
+		// The winner phase loads the winning template alone: a dead pool of the loser is no reason to stop it
+		onlyB := newPoolHarness(t, variations...)
+		sent, _, err := onlyB.sendBatch(onlyB.newSender(), recipientsOf("user", 0, 30), "tpl-b")
+		require.NoError(t, err)
+		assert.Equal(t, 30, sent)
+		assert.Equal(t, map[string]int{"two@example.com": 30}, onlyB.fromCounts())
+
+		// The test phase draws among both, so a hundred recipients meet the dead pool, and nothing of the batch is queued
+		both := newPoolHarness(t, variations...)
+		sent, failed, err := both.sendBatch(both.newSender(), recipientsOf("user", 0, 100), "tpl-a", "tpl-b")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrBroadcastShouldPause)
+		assert.Zero(t, sent+failed)
+		assert.Empty(t, both.entries, "the recipients drawn before the dead pool are not queued either: the batch is built again whole on resume")
 	})
 
 	t.Run("one sender left sends everything and takes no turns", func(t *testing.T) {
@@ -877,6 +930,20 @@ func TestQueueSenderPool_SendToRecipient(t *testing.T) {
 		assert.Equal(t, 3, h.reads)
 	})
 
+	t.Run("a pool with nobody to send pauses the send and queues nothing", func(t *testing.T) {
+		h := newPoolHarness(t, domain.BroadcastVariation{
+			VariationName: "A", TemplateID: "tpl-a", SenderID: "sender-three",
+			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50)),
+		})
+		err := h.newSender().SendToRecipient(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
+			testTrackingDecision(true), nil, h.broadcast, "msg-0", "user0@example.com", h.fixture.templates["tpl-a"],
+			map[string]interface{}{}, h.fixture.provider, time.Now().Add(5*time.Minute), "", "", h.fixture.workspace)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrBroadcastShouldPause)
+		assert.Empty(t, h.entries, "not from the template's sender, not from the override the pool replaced")
+		assert.Zero(t, h.stateCalls())
+	})
+
 	t.Run("an email of a variation without a pool is queued as before, with no turn", func(t *testing.T) {
 		h := newPoolHarness(t, domain.BroadcastVariation{VariationName: "A", TemplateID: "tpl-a", SenderID: "sender-three"})
 		sender := h.newSender()
@@ -903,7 +970,7 @@ func TestCheckVariationSenders_WithAPool(t *testing.T) {
 	t.Run("a pool sender that is gone does not pause the broadcast: it is skipped at send", func(t *testing.T) {
 		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderPool: livePool}))
 	})
-	t.Run("a pool with no sender that can send does not pause it either: the template's sender sends, and the override is not looked at", func(t *testing.T) {
+	t.Run("a pool with no sender that can send is not stopped here either: the batch pauses at the first recipient that draws it, and the override is not looked at", func(t *testing.T) {
 		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderID: "sender-removed-long-ago", SenderPool: deadPool}))
 		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderPool: deadPool}))
 	})
