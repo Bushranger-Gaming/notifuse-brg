@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [next] - unreleased
+
+No migration, and a step without a sender pool sends exactly as before.
+
+- **Change**: A flow's email step with a sender pool never falls back to another sender: when nobody of its pool can send marketing email (every sender removed from its integration, or its route blocked, including a pool narrowed by mailbox provider to nobody whose whole pool cannot send either), the step waits instead of sending with the template's sender or, a template having none, the default sender of the integration, which is the workspace's default marketing integration. Before, that fallback was the one way a pooled step could send from a sender outside its pool. The journey is held on the step and looked at again every hour (`heldStepRecheckInterval`), never failed, with the new `skip_reason` `sender_pool_none_can_send`; a re-check that finds the same reason is not written to the history again. It is warned once for each automation and step ("No sender of the sender pool can send marketing email; the step waits ..."), and an info line says so once when a sender of the pool can send again. The same holds for a pool sender whose route turns blocked between the pick and the send. The waits for a held domain, a spent day cap and a switched-off integration are unchanged. **Broadcasts are not changed**: a broadcast variation whose pool has nobody left still sends with its template's sender.
+
 ## [63.5] - unreleased
 
 No migration: the pool is JSON in the step's config, and a pool without the new field sends exactly as before.
