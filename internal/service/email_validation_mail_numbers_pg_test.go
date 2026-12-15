@@ -705,7 +705,7 @@ func TestMailRests_AStartByHandThroughTheServiceGivesEachLaneItsOwnRests(t *test
 		res := b.upload("by hand", silent...)
 		b.untilMailStopped()
 		now := b.clock.Now()
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", domain.EmailValidationLaneMicrosoftMail))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", domain.EmailValidationLaneMicrosoftMail, 0))
 		for _, at := range retryTimes(b, res.JobID, silent) {
 			assert.Equal(t, now.Add(3*time.Hour).Unix(), at.Unix(), "brought forward to the second try of the settings")
 		}
@@ -720,7 +720,7 @@ func TestMailRests_AStartByHandThroughTheServiceGivesEachLaneItsOwnRests(t *test
 		b.run(400, 31*time.Second, func() bool { return b.laneGate().WebStopped })
 		require.True(t, b.laneGate().WebStopped, "%s", b.log.text())
 		now := b.clock.Now()
-		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the browser answers again", domain.EmailValidationLaneWeb))
+		require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the browser answers again", domain.EmailValidationLaneWeb, 0))
 		for _, at := range retryTimes(b, res.JobID, people) {
 			assert.Equal(t, now.Add(12*time.Hour).Unix(), at.Unix(), "the browser's second try is 12 hours, whatever the mail server's setting")
 		}

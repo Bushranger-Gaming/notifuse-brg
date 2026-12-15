@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -218,7 +219,7 @@ type evProbe struct {
 	clock   func() time.Time
 	pings   int32
 	headers http.Header
-	// kind, when set, answers for a request the way its return value names ("msnoanswer": cut by
+	// kind, when set, answers for a request the way its return value names ("msnoanswer": the probe could not reach the mail server, "timeout": cut by
 	// Cloudflare, "mspage": a page the checker does not know); "" leaves the address's own answer.
 	kind func(email string) string
 	// madeUp is how Microsoft's mail server answers the made-up control address (20 random letters and digits
@@ -240,6 +241,17 @@ type evProbe struct {
 	allCut bool
 	// mailError is the error text of an address named mmerr*: what Microsoft's server said in its temporary error.
 	mailError func(local string) string
+	// gate, when set, is the checker's own gate in front of every request (nginx limit_req): it says whether the request of that lane (the
+	// X-Probe-Lane header, "" for port 25) is let through at that moment. A request it refuses is answered 429 with Retry-After: 30 and is not in asked;
+	// gated counts them, gatedAt says when.
+	gate    func(lane string, at time.Time) bool
+	gated   int
+	gatedAt []time.Time
+	// tick is how the bed's clock is moved (the bed sets it): a check that takes a while (slow) moves it.
+	tick func(time.Duration)
+	// slow, when set, says how much longer than takes the check of an address takes (the bed's clock moves on by it as well): R14's stalls are checks
+	// that take more than 12 seconds.
+	slow func(email string) time.Duration
 }
 
 // msAnswer is one of the real answers of Microsoft's mail server (13 Dec 2026, only the address masked),
@@ -335,6 +347,22 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			YahooVerifMethod      string `json:"yahoo_verif_method"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if p.gate != nil {
+			p.mu.Lock()
+			at := p.clock()
+			let := p.gate(r.Header.Get("X-Probe-Lane"), at)
+			if !let {
+				p.gated++
+				p.gatedAt = append(p.gatedAt, at)
+			}
+			p.mu.Unlock()
+			if !let {
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":"rate limited"}`))
+				return
+			}
+		}
 		live := atomic.AddInt32(&p.live, 1)
 		defer atomic.AddInt32(&p.live, -1)
 		for {
@@ -349,6 +377,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		p.headers = r.Header.Clone()
 		allFault, allCut := p.allFault, p.allCut
 		p.mu.Unlock()
+		if p.slow != nil && p.tick != nil {
+			p.mu.Lock()
+			extra := p.slow(body.To)
+			p.mu.Unlock()
+			if extra > 0 {
+				p.tick(extra)
+			}
+		}
 		if allCut {
 			w.WriteHeader(524)
 			return
@@ -457,10 +493,23 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 				v["smtp"].(map[string]any)["is_catch_all"] = strings.HasPrefix(local, "fullcatchall")
 			}))
 		case strings.HasPrefix(local, "noanswer"), strings.HasPrefix(local, "msnoanswer"):
-			// Cloudflare cut this address's check while the probe waited on its mail server.
+			if r.Header.Get("X-Probe-Lane") == "web" {
+				// The browser's check was cut by Cloudflare: a timeout of the browser lane, which has no stalls (R14 is port 25's).
+				w.WriteHeader(524)
+				break
+			}
+			// The checker answered, with no answer about this address: the probe could not reach its mail server (a check that gives no answer about the
+			// address, and is no stall of port 25 (R14): the row's try after a fresh safe control, as a timeout was before R14).
+			w.Write(evReply(t, "unknown", func(v map[string]any) { v["smtp"].(map[string]any)["can_connect_smtp"] = false }))
+		case strings.HasPrefix(local, "timeout"):
+			// Cloudflare cut this address's check while the probe waited on its mail server: no answer at all, a stall of port 25 (R14).
 			w.WriteHeader(524)
 		case strings.HasPrefix(local, "forbidden"):
 			w.WriteHeader(http.StatusForbidden)
+		case strings.HasPrefix(local, "status"):
+			// A proxy, or Cloudflare, in front of the checker answers this status instead of the checker ("status502", "status530").
+			code, _ := strconv.Atoi(strings.TrimPrefix(local, "status"))
+			w.WriteHeader(code)
 		case strings.HasPrefix(local, "fault"):
 			// The checker fails on this one address every time and answers every other.
 			w.WriteHeader(http.StatusInternalServerError)
@@ -641,6 +690,7 @@ func newEvBedBare(t *testing.T, tz string, settings domain.EmailValidationSettin
 
 	clock := &evClock{t: time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)}
 	probe := newEvProbe(t, clock.Now)
+	probe.tick = clock.Advance
 	if settings.EndpointURL == "" {
 		settings.EndpointURL = probe.server.URL
 	}
@@ -1646,11 +1696,15 @@ func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testin
 		b := newEvBed(t, "UTC", defaultEvSettings())
 		dns := &evListedLater{}
 		b.svc.SetDNSBLResolver(dns)
+		// The list changes while the checker is asked: the answer comes from a listed IP, and what the service remembers of the list is old by then. Only
+		// the service's clock moves on for that: a check that took 11 minutes of the worker's would be a stall of the checker's port 25 (R14), and what a
+		// stalled check answered "invalid" is no refusal at all.
+		var skew atomic.Int64
+		b.svc.SetClock(func() time.Time { return b.clock.Now().Add(time.Duration(skew.Load())) })
 		b.probe.kind = func(email string) string {
 			if email == "invalid1@example.test" {
-				// The list changes while the checker is asked: the answer comes from a listed IP.
 				dns.listed.Store(true)
-				b.clock.Advance(11 * time.Minute)
+				skew.Add(int64(11 * time.Minute))
 			}
 			return ""
 		}

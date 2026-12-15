@@ -106,6 +106,8 @@ export type EmailValidationWaitingReason =
   | 'provider_paused'
   // Every address left waits for its time (a second try, or an answer that was doubted).
   | 'waiting_for_retry'
+  // Every checker server that is on rests, or is asked one question again, because its port 25 stalled: nothing is asked until the first is tried again.
+  | 'port_25_stalls'
   | (string & {})
 
 export interface EmailValidationJobCounts {

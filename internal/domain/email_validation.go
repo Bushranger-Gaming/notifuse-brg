@@ -49,7 +49,10 @@ type EmailValidationService interface {
 	// key may not), with a reason of at least ten characters; who and when are kept on the stop's own record of each lane
 	// started, and only checks after it count. ErrEmailValidationLaneNotStopped when the lane named is not stopped, or when
 	// none is stopped and none was named.
-	RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string) error
+	// RestartMicrosoftLane starts a Microsoft lane before its rest is over, of the checker server named
+	// (the first when server is 0 or 1; a server that is not in the settings is refused). Who may is who
+	// may today: only a workspace owner, never an API key.
+	RestartMicrosoftLane(ctx context.Context, workspaceID, reason, lane string, server int) error
 }
 
 // TestEmailValidationRequest is the body of emailValidation.testConnection. The form may test
@@ -61,15 +64,37 @@ type TestEmailValidationRequest struct {
 	EndpointURL        string `json:"endpoint_url,omitempty"`
 	AccessClientID     string `json:"access_client_id,omitempty"`
 	AccessClientSecret string `json:"access_client_secret,omitempty"`
+	// ServerID names the checker server the test is for (see EmailValidationServer); 0 or 1 is the first. A successful test of a server clears the
+	// fault that blocked it, as it always did for the first.
+	ServerID int `json:"server_id,omitempty"`
+	// NewServer says the test is for a server that is not saved yet (the form of a new entry): it asks through the typed address and token ONLY
+	// (endpoint_url, and access_client_id with access_client_secret), never sends a stored token, and records nothing on any server's row — no
+	// last test, no fault cleared, no slot or pace of any server. It has no server_id.
+	NewServer bool `json:"new_server,omitempty"`
 }
 
 // Validate checks the request is usable.
 func (r *TestEmailValidationRequest) Validate() error {
+	if r.ServerID < 0 {
+		return fmt.Errorf("server_id must be a whole number from 1")
+	}
 	if strings.TrimSpace(r.WorkspaceID) == "" {
 		return fmt.Errorf("workspace_id is required")
 	}
 	if strings.TrimSpace(r.IntegrationID) == "" && strings.TrimSpace(r.EndpointURL) == "" {
 		return fmt.Errorf("endpoint_url or integration_id is required")
+	}
+	if r.NewServer {
+		// A server that is not saved has no id and nothing stored: everything it is asked through is typed.
+		if r.ServerID != 0 {
+			return fmt.Errorf("a new server has no server_id")
+		}
+		if err := ValidateEmailValidationEndpoint(r.EndpointURL); err != nil {
+			return err
+		}
+		if (strings.TrimSpace(r.AccessClientID) == "") != (r.AccessClientSecret == "") {
+			return fmt.Errorf("a new server needs its access client id and its access client secret together")
+		}
 	}
 	return nil
 }
@@ -86,7 +111,13 @@ const (
 	// EmailValidationErrorSecretRequired: the endpoint address changed and the access secret was
 	// left blank, so the stored secret was not sent anywhere and the caller must type it again.
 	EmailValidationErrorSecretRequired = "secret_required"
+	// EmailValidationErrorServerSaved: the address typed for a new server is the address of a server that is saved, so nothing was asked: that server is
+	// tested where it is (its own test, which takes its place in the gate).
+	EmailValidationErrorServerSaved = "server_saved"
 )
+
+// EmailValidationServerSavedMessage is what a test of a new server is answered with when the typed address is a saved server's.
+const EmailValidationServerSavedMessage = "this server is saved: test it there"
 
 // TestEmailValidationResult is what Test connection found.
 type TestEmailValidationResult struct {
@@ -317,6 +348,10 @@ const (
 	// EmailValidationWaitingControlInbox: the last control check failed less than five minutes ago;
 	// nothing new is asked until they have passed.
 	EmailValidationWaitingControlInbox = "control_inbox_failed"
+
+	// EmailValidationWaitingPort25Stalls: every server that is on rests, or is asked once more, because its port 25 stalled (R14); nothing is
+	// asked until the first of them is tried again.
+	EmailValidationWaitingPort25Stalls = "port_25_stalls"
 )
 
 // EmailValidationJob is a job as stored.
@@ -610,6 +645,9 @@ type EmailValidationRowView struct {
 	// AskedAgainAt is when a row in state retry is asked again (its retry_at): the second check of a person whose first "invalid" answer was
 	// confirmed (reason code ms_invalid_once) is due then.
 	AskedAgainAt *time.Time `json:"asked_again_at,omitempty"`
+	// Asked is how often this person was asked, per checker server (e.g. {"1":2,"2":1}): counted with every answer or silence that was about
+	// this person and written with the decision. A server that is down never uses up a person's try and counts nowhere (R13).
+	Asked map[string]int `json:"asked,omitempty"`
 }
 
 // EmailValidationOutcomeOfKind is the outcome word of a row of a job of the given kind. In a job of
@@ -815,6 +853,95 @@ type EmailValidationStatus struct {
 	WaitingByGroup map[string]int `json:"waiting_by_group"`
 	// Timezone is the workspace's, the one the daily count resets in.
 	Timezone string `json:"timezone"`
+	// Servers is one entry per checker server, the first one included. The fields above are what they
+	// were: overall numbers where they are numbers (the probes of today over all servers, the capacity
+	// and the pace of the switched-on ones together, the daily cap one number) and the first server's
+	// reading where they are one server's. No secret and no endpoint path beyond the host is in an entry.
+	Servers []EmailValidationServerStatus `json:"servers,omitempty"`
+}
+
+// EmailValidationServerStatus is one checker server in the status: what it is (id, name, its own
+// switch, its address on the block lists), whether it can ask now and why not, its own numbers (the
+// checks of today, its pace, its last success and error), its stopped lanes with their until, its
+// controls, and the numbers of today per provider: the split is judged on STARTS (a server that asks
+// and gets silence is not one that asks less), the answers beside them. WaitingForSecondCheck is how
+// many people wait for an answer of exactly this server (a second check by it: they are given back
+// when it is switched off or taken out); everybody else who waits belongs to no server.
+type EmailValidationServerStatus struct {
+	ID   int    `json:"id"`
+	Name string `json:"name,omitempty"`
+	// On is the server's own switch; the validator's own switch (enabled) is the whole validator's.
+	On bool `json:"on"`
+	// CanAsk says the server could ask now: it is in the settings, switched on, not blocked by a
+	// fault, its address not on the block list for more than an hour, and not only failures for an
+	// hour. WhyNot says why not, in words, with no address and no token.
+	CanAsk bool   `json:"can_ask"`
+	WhyNot string `json:"why_not,omitempty"`
+	// ChecksToday is the probes this server started today, every lane together; ChecksPerMinute its own pace.
+	ChecksToday     int `json:"checks_today"`
+	ChecksPerMinute int `json:"checks_per_minute"`
+	// NoesToday is this server's final noes of today (rejects for invalid), every provider together:
+	// the per-provider numbers are in Providers. Counts only, so that bounces can be split by server later.
+	NoesToday     int        `json:"noes_today"`
+	LastSuccessAt *time.Time `json:"last_success_at,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
+	LastErrorAt   *time.Time `json:"last_error_at,omitempty"`
+	// MicrosoftLane and MicrosoftMailLane are this server's stopped lanes with their until; absent
+	// while a lane is not in use and never stopped.
+	MicrosoftLane     *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
+	MicrosoftMailLane *EmailValidationLaneStop `json:"microsoft_mail_lane,omitempty"`
+	// Controls are the two made-up controls of the mail-server way, as the status shows them.
+	Controls *EmailValidationServerControls `json:"controls,omitempty"`
+	// ListedAt is since when the block lists have named this server's IP (the first look of this listing); absent while they do not.
+	ListedAt *time.Time `json:"listed_at,omitempty"`
+	// RestingUntil is when the rest of this server ends, because its port 25 stalled (R14); absent while it does not rest. It stays (in the past)
+	// until the one question asked after the rest, the control inbox, was answered safe within 12 seconds. BadTries is how many such tries in a
+	// row were not good.
+	RestingUntil *time.Time `json:"resting_until,omitempty"`
+	BadTries     int        `json:"bad_tries,omitempty"`
+	// ProbeIP is the address the block lists are asked about for this server.
+	ProbeIP string `json:"probe_ip,omitempty"`
+	// Providers are today's numbers per provider (the pace keys): starts, answers, noes, and the
+	// servers this one waits for on that provider (R12: it leaves the provider aside while its starts
+	// are 3 or more ahead of theirs — "waits for the other servers", never "the slower one").
+	Providers map[string]EmailValidationServerProviderDay `json:"providers,omitempty"`
+	// AvgSecondsPerCheckLastHour is the average seconds between this server's starts of the last
+	// hour: a server that is only slow holds the pair at twice its own rate (the fast one waits at 3
+	// ahead), and this is where that shows. Omitted when it started nothing in the hour.
+	AvgSecondsPerCheckLastHour int `json:"avg_seconds_per_check_last_hour,omitempty"`
+	// WaitingForSecondCheck is how many people wait for an answer of exactly this server: their check
+	// is this server's and its answer waits for this server's good one. They are given back when it
+	// is switched off or taken out; everybody else who waits belongs to no server.
+	WaitingForSecondCheck int `json:"waiting_for_second_check"`
+}
+
+// EmailValidationServerControls are the made-up controls of the mail-server way of one server: the
+// control inbox of the special answer and the one at hotmail.com.
+type EmailValidationServerControls struct {
+	MailControl    *EmailValidationServerControl `json:"mail_control,omitempty"`
+	HotmailControl *EmailValidationServerControl `json:"hotmail_control,omitempty"`
+}
+
+// EmailValidationServerControl is one made-up control as the status shows it.
+type EmailValidationServerControl struct {
+	State string     `json:"state,omitempty"`
+	Since *time.Time `json:"since,omitempty"`
+	// Unreliable, when set, is when the control began to be read for what it is worth (its answers
+	// stopped being trusted).
+	UnreliableAt *time.Time `json:"unreliable_at,omitempty"`
+}
+
+// EmailValidationServerProviderDay is one provider's numbers of today for one server.
+type EmailValidationServerProviderDay struct {
+	// Starts is the checks this server started on the provider today: the equal split is judged on
+	// starts, not answers. Answers are the checks that got an answer about the person; Noes the
+	// final noes (rejects for invalid).
+	Starts  int `json:"starts"`
+	Answers int `json:"answers"`
+	Noes    int `json:"noes,omitempty"`
+	// WaitsFor are the ids of the other servers this one waits for on this provider (there may be
+	// more than one): while its starts are 3 or more ahead of theirs it leaves the provider aside.
+	WaitsFor []int `json:"waits_for,omitempty"`
 }
 
 // ---- Repository ---------------------------------------------------------------------------------
@@ -972,7 +1099,9 @@ type EmailValidationLaneCheckResult struct {
 	// RejectedBefore is how many people were rejected as invalid in the hours before the spell of refusals that this stop proves (0 for a stop
 	// that proves none): see EmailValidationMailRejectedLookBack.
 	RejectedBefore int
-	A, B           EmailValidationLaneWindowCount
+	// RefusalPeople is how many different people the refusals in a row came from, when this stop is for them ("6 refusals from 5 people").
+	RefusalPeople int
+	A, B          EmailValidationLaneWindowCount
 }
 
 // EmailValidationLaneCheck is one check of the Microsoft lane: the window of its address and whether
@@ -1043,6 +1172,9 @@ type EmailValidationLaneStop struct {
 	// spell of refusals was proven (mail-server lane only; omitted at 0, and 0 after a stop of another kind). Their refusals may have been the
 	// spell's: somebody looks at them. No address is in the status.
 	RejectedBefore int `json:"rejected_before,omitempty"`
+	// RefusalPeople is how many different people the refusals in a row came from, when the lane stopped for refusals ("6 refusals from 5
+	// people"): a spell that kept asking the same few is not read as a wide one. Omitted at 0.
+	RefusalPeople int `json:"refusal_people,omitempty"`
 }
 
 // The state of Microsoft's special answer as the status shows it.
@@ -1149,6 +1281,13 @@ type EmailValidationClaimedRow struct {
 	CheckedAt *time.Time
 	// Detail is what the row was decided on (the probe's sub-reasons, or recent_check).
 	Detail string
+	// Server is the checker server that gave the row's last answer (1 for a row from before there were several); FirstServer the server whose
+	// refusal became the note ms_invalid_once the row carries (0: none, or a note from before: server 1).
+	Server      int
+	FirstServer int
+	// OwedAt is when the proof of this row's timeout was marked as owed (nil: it is not): the control inbox's safe answer that is its proof must be
+	// younger than that (B3).
+	OwedAt *time.Time
 }
 
 // Outcomes of the insert of an approved row, other than "written".
@@ -1204,6 +1343,34 @@ type EmailValidationDecision struct {
 	KeptStricter bool
 	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
 	Day string
+	// Server, when above 0, is the checker server whose check this decision comes from: it is written to the row (rows.server). A housekeeping
+	// decision (a confirmation, a release) leaves it 0 and changes nothing there. FirstServer, when above 0, is the server whose refusal made
+	// the note ms_invalid_once the decision gives the row; the repository clears it whenever the row has no note.
+	Server      int
+	FirstServer int
+	// Answered says the check this decision comes from was an answer about this person (or a documented silence of the provider): it counts in
+	// the day's answers and in the row's asked (how often the person was asked, per server). A server that is down answers nothing, uses up
+	// nobody's try (R13) and counts nowhere.
+	Answered bool
+	// Refusal, when set, is a refusal of the mail-server lane this decision notes: the streak (and the stop, when this refusal reaches the
+	// limit) is written in the SAME transaction as the row's own write, so the count never runs ahead of the rows — a refusal stored by a
+	// worker that died before its row was committed would make a stop out of nobody (a real case of the day-1 script, 13 Dec).
+	Refusal *EmailValidationDecisionRefusal
+	// OwedServer, with OwedAt, says the row is left as it is because a check of this server timed out or failed while that server's control inbox
+	// could not be asked: the proof is owed (C2, C3). Only that server reads it as its own, and for a while (EmailValidationOwedHold) no other
+	// server takes the person. Both are cleared by any other decision of the row.
+	OwedServer int
+	OwedAt     time.Time
+	// StalledAt, on a decision that leaves the row as it is (no State), says the check of the row stalled (R14, G1): the row goes to the back of its line until
+	// it is decided, so that one address whose check always stalls is never the first again right after a rest. Any decision with a State clears it.
+	StalledAt time.Time
+}
+
+// EmailValidationDecisionRefusal is what a decision that notes a refusal of the mail-server lane carries: the limit of refusals in a row the
+// settings allow and the lane's own rests, for the write that rides with the decision.
+type EmailValidationDecisionRefusal struct {
+	Limit int
+	Rests EmailValidationLaneRests
 }
 
 // The domain scope of a move to another lane: every domain of the group, hotmail.com only, or every domain
@@ -1303,7 +1470,8 @@ type EmailValidationGate struct {
 	// CanaryWanted: a control check is owed (an answer needed the control inbox and no slot was to
 	// be had), so the lane's next slot goes to it before any address.
 	CanaryWanted bool
-	// IPListedAt is when the worker last saw the probe's IP on zen.spamhaus.org; nil while it is not.
+	// IPListedAt is when the worker FIRST saw the probe's IP on zen.spamhaus.org in this listing: a look that finds it still there keeps the
+	// moment, a look that finds it clean clears it; nil while it is not listed.
 	IPListedAt *time.Time
 	// NoAnswerStreak is the probe attempts in a row that gave no answer (Build B's STREAK rule:
 	// after five, the control inbox is asked before anything else is).
@@ -1320,6 +1488,21 @@ type EmailValidationGate struct {
 	HotmailControl     EmailValidationMailControl
 	MailInvalidStreak  int
 	MailConfirmAskedAt *time.Time
+	// MailProofCatchAll is how many answers "risky, catch-all" (or a plain "safe" at a name that proves nothing) in a row the mailbox that proves
+	// the lane gave, and MailProofCatchAllAt when the last came (C13: the proof stays owed, see ProofCatchAllWaits and ProofCatchAllCount).
+	MailProofCatchAll   int
+	MailProofCatchAllAt *time.Time
+	// RestingUntil is when the rest of this server ends (R14: its port 25 stalled; it stays set, in the past, until the try after the rest is good)
+	// and RestBadTries how many tries after a rest were not good in a row.
+	RestingUntil *time.Time
+	RestBadTries int
+	// RestRowID and RestRowTries (F4) are the person whose check began the rest, when that check was no answer about him, and his tries then; zero
+	// when there is none. The first question after the rest, when port 25 answers it well, charges him that check as one try (ChargeRestRow).
+	RestRowID    int64
+	RestRowTries int
+	// AskedHost is the address (EmailValidationEndpointKey) the server's row last asked through: an answer of a check that was asked through another one is
+	// from the old address, and counts for nothing (F8, B2).
+	AskedHost string
 	// AcceptsAllDay (the day of the gate, YYYY-MM-DD, "" when nobody was passed so yet) and AcceptsAllPassed are how many people the
 	// reading "Microsoft accepts every address at hotmail.com" passed on that day (EmailValidationAcceptsAllPerDay is the most).
 	AcceptsAllDay    string
@@ -1374,6 +1557,9 @@ type EmailValidationLaneState struct {
 	// RejectedBefore is how many people housekeeping had rejected as invalid in the EmailValidationMailRejectedLookBack before the last spell of
 	// refusals was proven (the mail-server lane only); 0 after a stop of another kind.
 	RejectedBefore int
+	// RefusalPeople is how many different people the refusals in a row came from, at the stop for them (the mail-server lane only): set while it
+	// rests, cleared when the lane goes on again.
+	RefusalPeople int
 }
 
 // The state of the made-up control (EmailValidationMailControl.State).
@@ -1490,7 +1676,73 @@ type EmailValidationSlot struct {
 }
 
 // EmailValidationRepository stores the verified upload pipeline.
+// EmailValidationServerFact is what one checker server's row of the gate says, for the rules that depend on whether a server can ask.
+type EmailValidationServerFact struct {
+	Server  int
+	Blocked bool
+	// IPListedAt is when the block lists FIRST named the server's address in this listing (it stays until a look finds the address clean), and
+	// FailingSince when its failures began: the first failure after the last success (nil while it has none). Both are "since" moments: a look
+	// or a failure that comes later never moves them, or "for more than an hour" would never be reached by a worker that looks every few seconds.
+	IPListedAt, FailingSince                  *time.Time
+	LastSuccessAt, LastErrorAt, LastStartedAt *time.Time
+	// RestingUntil is when the rest of a server whose port 25 stalled ends (R14): set from the second stall until a try after the rest is good,
+	// so it stays set (in the past) while the try is still to be made. RestBadTries is how many tries after a rest were not good in a row.
+	RestingUntil            *time.Time
+	RestBadTries            int
+	MailStopped, WebStopped bool
+	// DownUntil is the end of the wait of a server that was found down (R13, G4): its next question waits until then. Set by HoldServer, never cleared (it
+	// is simply in the past once the wait is over).
+	DownUntil *time.Time
+	// Day and ProbesToday are the row's own count of the day (the day it counts, and how many probes it
+	// started then); LastError its last error's text (no address, no token).
+	Day         string
+	ProbesToday int
+	LastError   string
+}
+
+// EmailValidationServerDayCount is one provider's numbers of one day for one server (see the status).
+type EmailValidationServerDayCount struct {
+	Starts, Answers, Noes int
+}
+
 type EmailValidationRepository interface {
+	// ForServer is the repository bound to checker server n: every statement on the gate is for that server's row, its pace starts and its lane
+	// checks, and the statements on rows follow the rules of several servers (see the repository). n of 1 or less is the server there always was.
+	ForServer(n int) EmailValidationRepository
+	// WithPeers says, for the repository it returns, that another server can ask right now: a stop, a resume and a start by hand then do not
+	// move the second checks.
+	WithPeers(othersCanAsk bool) EmailValidationRepository
+	// WithAbleServers says, for the repository it returns, which servers can ask right now (in the settings, on, not blocked, not at rest, not stranded):
+	// the person whose timeout a server is owed the proof of (owed_server) is left to that server for EmailValidationOwedHold only while it is one of
+	// them. When it can not ask any more any other server takes the person at once (B10). A repository never told is one that leaves the person
+	// to its server for the whole hold.
+	WithAbleServers(ids []int) EmailValidationRepository
+	// WithAskedHost says, for the repository it returns, that what it writes is what a check ASKED THROUGH THIS ADDRESS (scheme, host and port, see
+	// EmailValidationEndpointKey) learned. Another address is another sender: when another process has seen the server's new address and forgotten
+	// what the row learned (ForgetAddress), an answer of a check that was in flight at the old address counts for nothing on the row. So a refusal
+	// carried by a decision writes no wait, no count and no confirmation (the row stays as it was, no try used), and ConfirmMailInvalid,
+	// ReleaseMailInvalidAfterProof, RecordMailControl, RecordHotmailControlGood and RecordCanary do nothing, when the row's asked_host is another. An
+	// empty host, and a row that never asked, are never "another".
+	WithAskedHost(host string) EmailValidationRepository
+	// EnsureServer makes the bound server's row of the gate when it is not there.
+	EnsureServer(ctx context.Context, workspaceID string) error
+	// ServerFacts is what every server's row says about whether it can ask (blocked, listed, last success and error, last start, stops).
+	ServerFacts(ctx context.Context, workspaceID string) ([]EmailValidationServerFact, error)
+	// ProviderStarts is every start since the time, per server and per pace key, oldest first.
+	ProviderStarts(ctx context.Context, workspaceID string, since time.Time) (map[int]map[string][]time.Time, error)
+	// ServersLeftWithPeople answers the servers, other than those that can ask, that still have people waiting on an answer of theirs.
+	ServersLeftWithPeople(ctx context.Context, workspaceID string, canAsk []int) ([]int, error)
+	// ForgetAddress keeps the address (scheme, host and port) the bound server asks through, and when it is another than the one its row last asked
+	// through forgets what the row learned (another address is another sender); true when something was forgotten.
+	ForgetAddress(ctx context.Context, workspaceID, host string, at time.Time) (bool, error)
+	// HoldServer holds the bound server's own lease until the time: its next question waits.
+	HoldServer(ctx context.Context, workspaceID string, until time.Time) error
+	// ServerDayCounts is the numbers of one day per server and provider (starts, answers, noes), for the status.
+	ServerDayCounts(ctx context.Context, workspaceID, day string) (map[int]map[string]EmailValidationServerDayCount, error)
+	// WaitingOnServers is how many people wait for an answer of exactly each server, for the status.
+	WaitingOnServers(ctx context.Context, workspaceID string) (map[int]int, error)
+	// ReleaseServer gives the bound server's people back (see the repository); returns how many.
+	ReleaseServer(ctx context.Context, workspaceID string, at time.Time) (int, error)
 	// TightenJobRows writes strict protecting values (by address, then field) to the people of an
 	// upload that are in it already: to the row while it waits, to the contact once the row was
 	// inserted. Nobody else is touched and nothing is made looser.
@@ -1642,12 +1894,12 @@ type EmailValidationRepository interface {
 	// RecordLaneSecondTry counts a second check of the lane (web or ms_mail), answered or not, for the
 	// status. It only counts: the check itself goes into the windows through RecordLaneCheck.
 	RecordLaneSecondTry(ctx context.Context, workspaceID, lane string, answered bool) error
-	// NoteMailInvalid counts one more "invalid" answer of the mail-server lane in a row without a good answer
-	// between them. At the limit the lane rests as after a stop, with a reason of its own, and the streak starts over:
-	// none of the answers is ever confirmed, and the rows that wait are freed when the rest is over, with one try used
-	// (as after a wait of 24 hours), so that the same people do not stop the lane after every rest. Released is for an
-	// answer that comes in while the lane rests: it waits for nothing. It answers what came of it.
-	NoteMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int, rests EmailValidationLaneRests) (EmailValidationMailInvalid, error)
+	// ReadMailInvalid is the read before a decision that notes one more "invalid" answer of the mail-server lane in a row without a good
+	// answer between them: what the server's row says (the streak, and whether the lane rests), what the refusal would come to (a stop, when
+	// this is the one that reaches the limit: until when, resting how long, how many people the refusals in a row came from and how many were
+	// rejected on their second confirmation before it). No lock, no write: the write rides with the row's decision, in ONE transaction, so the
+	// count never runs ahead of the rows — a refusal stored by a worker that died before its row was committed would make a stop out of nobody.
+	ReadMailInvalid(ctx context.Context, workspaceID string, at time.Time, limit int, rests EmailValidationLaneRests) (EmailValidationMailInvalid, error)
 	// ConfirmMailInvalid is what a good answer of the mail-server lane does to the "invalid" answers that wait for
 	// one: every such row becomes due at once, to be decided without being asked again; the streak starts
 	// over. askedAt is when the check with the good answer began: an "invalid" that came in later is not confirmed by
@@ -1662,10 +1914,38 @@ type EmailValidationRepository interface {
 	// contact and is not on the block list: a deleted contact is never sent to the checker, and a mailbox that bounced
 	// since would answer "invalid" and rest the lane.
 	// skip is an address that is left out (the one that was refused as proof): "" for none.
+	// Neither takes a server: the mailbox that proves a server may be one that ANOTHER server passed. A mailbox that exists and is refused by this
+	// server shows just that: this server is refused (C7, written where it is read: provenMailbox in the worker).
 	NewestMailSafe(ctx context.Context, workspaceID, skip string) (string, bool, error)
 	// NewestHotmailSafe is NewestMailSafe among the addresses at hotmail.com only: its "safe" is a real answer of
 	// Microsoft's mail server, never the special answer, which needs a fresh control to be read.
 	NewestHotmailSafe(ctx context.Context, workspaceID, skip string) (string, bool, error)
+	// NoteStall records a stall of the bound server's port 25 at the time (R14, EmailValidationStallAfter): when this is the
+	// EmailValidationStallsToRest-th within EmailValidationStallWithin the server rests EmailValidationStallRest from the time (rested says so, and
+	// the stalls are forgotten, the bad tries start at zero). A stall while it rests changes nothing.
+	NoteStall(ctx context.Context, workspaceID string, at time.Time) (rested bool, until time.Time, err error)
+	// NoteRestRow (F4) keeps with the rest that ends at until (the one NoteStall has just begun) the person whose check began it, and his tries then,
+	// when that check was no answer about him. It writes only while that rest is the row's (compare and set on resting_until); the person it names
+	// is charged by ChargeRestRow when the first question after the rest is good, and forgotten when the rest ends any other way.
+	NoteRestRow(ctx context.Context, workspaceID string, until time.Time, rowID int64, tries int) error
+	// ChargeRestRow (F4) charges the person whose check began a rest that has ended well (the first question after it was good) that check as one try:
+	// charge is given the person's row, claimed and locked as a probe claims it (a row that is held by another worker, that is not waiting or retrying
+	// any more, or whose tries are not the ones it had then, is nobody's to charge: it changes nothing and false is returned), and returns the decision
+	// the person's try comes to.
+	ChargeRestRow(ctx context.Context, workspaceID string, rowID int64, tries int, charge func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
+	// RestTried is the end of the one question asked after a rest: good (safe within 12 seconds) ends the rest and every count of it; not good
+	// rests it again EmailValidationStallRest from the time. It answers the bad tries in a row. It is compare and set (F2): it writes only when the rest
+	// of the row is still the one the pass read (readUntil); a second process, or a late result, changes nothing and is no bad try (applied false).
+	//
+	// answer says what the question came to (F3): EmailValidationRestAnswerGood is a safe answer within 12 seconds: the control inbox is recorded safe
+	// (a fresh proof, the spell of failures ended) and the rest ends, all in the one write; EmailValidationRestAnswerNotSafe is an answer that was not safe, or
+	// was safe but slower than 12 seconds: the control inbox is recorded as not good (no fresh proof, failing_since unchanged) and the server rests
+	// again; EmailValidationRestAnswerNone is no answer at all (or an error on our side): it rests again and records nothing about the control inbox.
+	RestTried(ctx context.Context, workspaceID string, readUntil time.Time, answer string, at time.Time) (badTries int, applied bool, err error)
+	// NoteMailProofCatchAll counts one more answer of the mailbox that proves the lane that proved nothing and refused nothing ("risky, catch-all", or
+	// a plain "safe" at a name that proves nothing) and says how many there are in a row now: the count starts at one when the last was older than
+	// EmailValidationMailProofCatchAllStale. SetMailConfirmAsked (any other answer, or the third of these) starts it over. Round 3, C13.
+	NoteMailProofCatchAll(ctx context.Context, workspaceID string, at time.Time) (int, error)
 	// NoteMailProofRefused remembers that the mailbox that passed before was refused when it was asked as proof, and that this was the first
 	// refusal (MailProofPending): until a proof is good or the lane stops, the next one is asked before the lane is stopped. In the same
 	// transaction the notes of the second checks that are not due yet and the first confirmations that are no note yet are taken back, and the
@@ -1778,6 +2058,9 @@ type EmailValidationMailInvalid struct {
 	RestHours int
 	// RejectedBefore: see EmailValidationLaneCheckResult.
 	RejectedBefore int
+	// RefusalPeople is how many different people the refusals in a row came from ("6 refusals from 5 people"): a stop's log line and the
+	// status say it, so that a spell that kept asking the same few is not read as a wide one.
+	RefusalPeople int
 }
 
 // EmailValidationControlFailed is what counting a silent or "risky" answer of the made-up control at outlook.com came to.
@@ -1835,6 +2118,13 @@ const (
 	EmailValidationMailInvalidWait = 24 * time.Hour
 	// EmailValidationMailConfirmEvery is the least between two askings of the mailbox that confirms them.
 	EmailValidationMailConfirmEvery = time.Hour
+	// A proving mailbox that comes back "risky, catch-all" (Microsoft takes every address for a moment: about 16 of 100 answers of real outlook.com
+	// mailboxes on 13 December) is neither a good answer nor a refusal, so the proof stays owed: it is asked again at the lane's next turn, at most
+	// EmailValidationMailProofCatchAllTries times in all and EmailValidationMailProofCatchAllEvery apart, before the next person is asked. After the
+	// last the round goes on as before this rule (a silent check). An answer of the kind older than EmailValidationMailProofCatchAllStale is not counted.
+	EmailValidationMailProofCatchAllTries = 3
+	EmailValidationMailProofCatchAllEvery = time.Minute
+	EmailValidationMailProofCatchAllStale = 10 * time.Minute
 	// EmailValidationMailStopRefusals is what the status and the log say when the default six refusals in a row stopped
 	// the lane; with another number (refusals_in_a_row) see EmailValidationMailStopRefusalsText.
 	EmailValidationMailStopRefusals = "6 refusals in a row: Microsoft may be refusing us"
@@ -1960,4 +2250,19 @@ func (g EmailValidationGate) ControlFailedUntil(now time.Time) *time.Time {
 		return nil
 	}
 	return &until
+}
+
+// ProofCatchAllCount is how many answers "risky, catch-all" in a row the mailbox that proves the lane gave, not counting one older than
+// EmailValidationMailProofCatchAllStale.
+func (g EmailValidationGate) ProofCatchAllCount(now time.Time) int {
+	if g.MailProofCatchAllAt == nil || now.Sub(*g.MailProofCatchAllAt) > EmailValidationMailProofCatchAllStale {
+		return 0
+	}
+	return g.MailProofCatchAll
+}
+
+// ProofCatchAllWaits says the proof is owed again but the minute between its askings has not passed: the lane's turn goes to nobody until it has.
+func (g EmailValidationGate) ProofCatchAllWaits(now time.Time) bool {
+	n := g.ProofCatchAllCount(now)
+	return n > 0 && n < EmailValidationMailProofCatchAllTries && now.Sub(*g.MailProofCatchAllAt) < EmailValidationMailProofCatchAllEvery
 }

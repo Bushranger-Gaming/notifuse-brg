@@ -313,7 +313,7 @@ func TestHotmailControl_AControlOfThirteenHoursAgoIsAskedAgain(t *testing.T) {
 func TestHotmailControl_OnlyOutlookPeopleNeverAskTheHotmailControl(t *testing.T) {
 	eachWorker(t, func(t *testing.T, restart bool) {
 		b := hotmailBed(t)
-		people := append(append(mailFile("mmsafe", "outlook.com", 1, 4), mailFile("mmspecial", "outlook.com", 1, 2)...), mailFile("mmsafe", "live.com", 1, 2)...)
+		people := append(mailFile("mmspecial", "outlook.com", 1, 6), mailFile("mmspecial", "live.com", 1, 2)...)
 		res := b.upload("outlook", people...)
 		b.runPasses(restart, res.JobID, 200, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
@@ -436,7 +436,7 @@ func TestHotmailControl_IsStaleAfterAStopARestAPauseAndAStartByHand(t *testing.T
 			require.NoError(b.t, err)
 			b.exec(`UPDATE email_validation_state SET mail_hotmail_control_check_id = 0, mail_hotmail_control_accepted = 1`)
 			b.clock.Advance(time.Minute)
-			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 		},
 		"Microsoft's method off": func(b *evBed) {
 			b.mailSettings().Groups[domain.EmailValidationGroupMicrosoft].Method = domain.EmailValidationMethodOff

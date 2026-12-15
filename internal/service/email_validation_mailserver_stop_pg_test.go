@@ -22,15 +22,23 @@ func mailRestBed(t *testing.T) *evBed {
 	return b
 }
 
-func (b *evBed) untilMailStopped() time.Time {
+// A check with no answer at all is a stall of its server's port 25 (R14), and two of them within 10 minutes rest the server: the checks that have no
+// answer are 11 minutes apart here, so that no server meets a rest in a test about something else.
+func (b *evBed) untilMailStopped() time.Time { return b.untilMailStoppedBy(31 * time.Second) }
+
+// untilMailStoppedBy is untilMailStopped with the time between the passes the test says (silentStep when the checks have no answer at all).
+func (b *evBed) untilMailStoppedBy(step time.Duration) time.Time {
 	b.t.Helper()
-	b.run(400, 31*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+	b.run(400, step, func() bool { return b.laneGate().Mail.Stopped })
 	gate := b.laneGate()
 	require.True(b.t, gate.Mail.Stopped, "%s", b.log.text())
 	return *gate.Mail.StoppedAt
 }
 
 func mailAsks(b *evBed) int { return len(b.asked(byMailServer)) }
+
+// silentStep is the time between two passes where the checks have no answer at all: more than the 10 minutes in which two stalls rest a server (R14).
+const silentStep = 11 * time.Minute
 
 // More than 5 of the last 30 checks without an answer stop the mail lane, which rests 12 hours; while it rests
 // Gmail and everybody else go on, and the people of the lane keep their place; the browser lane is not touched.

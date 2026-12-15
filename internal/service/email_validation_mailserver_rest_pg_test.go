@@ -32,8 +32,10 @@ func mailFirstChecksComeFirst(t *testing.T, b *evBed, resume time.Time, asked in
 	for _, email := range silent {
 		assert.Equal(t, 1, b.probe.askedFor(email), "no second check in the first two hours: %s", email)
 	}
-	b.runTo(resume.Add(domain.EmailValidationLaneRetryAfterRest + time.Minute))
-	b.run(len(silent)+2, 31*time.Second, nil)
+	// The second checks come due: they have no answer at all, so each is 11 minutes after the one before it (R14: two stalls within ten minutes rest the
+	// server and the person whose check began the rest is asked again), not the 31 seconds of runTo.
+	b.clock.t = resume.Add(domain.EmailValidationLaneRetryAfterRest + time.Minute)
+	b.run(len(silent)+2, silentStep, nil)
 	for _, email := range silent {
 		assert.Equal(t, 2, b.probe.askedFor(email), "then the second checks: %s", email)
 	}
@@ -45,7 +47,7 @@ func TestMailLaneRest_AServerThatWasDownResumesTheLaneWithFirstChecksFirst(t *te
 	b := mailRestBed(t)
 	silent, fresh := msSilent(1, 6), mailFile("mmsafe", "hotmail.com", 1, 8)
 	res := b.upload("microsoft", append(append([]string{}, silent...), fresh...)...)
-	b.untilMailStopped()
+	b.untilMailStoppedBy(silentStep)
 	rest := *b.laneGate().Mail.RestUntil
 	for _, at := range retryTimes(b, res.JobID, silent) {
 		require.Equal(t, rest.Add(2*time.Hour).Unix(), at.Unix(), "where the stop put them")
@@ -68,7 +70,7 @@ func TestMailLaneRest_APauseByHandOutlastsTheRest(t *testing.T) {
 	b := mailRestBed(t)
 	silent, fresh := msSilent(1, 6), mailFile("mmsafe", "hotmail.com", 1, 8)
 	res := b.upload("microsoft", append(append([]string{}, silent...), fresh...)...)
-	b.untilMailStopped()
+	b.untilMailStoppedBy(silentStep)
 	rest := *b.laneGate().Mail.RestUntil
 	asked := mailAsks(b)
 	b.pauseMicrosoft(true)
@@ -133,9 +135,9 @@ func TestMailLaneStop_SecondChecksCountAndStopTheLane(t *testing.T) {
 	b := mailRestBed(t)
 	silent := msSilent(1, 14)
 	res := b.upload("asked once", silent[:5]...)
-	b.untilAllRetry(res.JobID, silent[:5])
+	b.untilAllRetryBy(res.JobID, silent[:5], silentStep)
 	res2 := b.upload("more", silent[5:]...)
-	b.run(80, 31*time.Second, func() bool {
+	b.run(80, silentStep, func() bool {
 		return b.rowState(res2.JobID, silent[13]).State == domain.EmailValidationRowRetry || b.laneGate().Mail.Stopped
 	})
 	// 14 first checks without an answer stop the lane on the sixth: the first checks are the first rest.
@@ -152,7 +154,7 @@ func TestMailLaneStop_SecondChecksCountAndStopTheLane(t *testing.T) {
 	b.exec(`UPDATE email_validation_state SET mail_since_check_id = (SELECT COALESCE(MAX(id), 0) FROM email_validation_lane_checks)`)
 	asked := mailAsks(b)
 
-	b.run(80, 31*time.Second, func() bool { return b.laneGate().Mail.Stopped })
+	b.run(80, silentStep, func() bool { return b.laneGate().Mail.Stopped })
 	gate := b.laneGate()
 	require.True(t, gate.Mail.Stopped, "the sixth second check without an answer stops the lane: %s", b.log.text())
 	assert.Equal(t, 6, mailAsks(b)-asked, "exactly six second checks, not one every few minutes until everybody has used up the chance")
@@ -175,7 +177,7 @@ func TestMailLaneRest_SecondChecksWaitForFirstChecks(t *testing.T) {
 		b := mailRestBed(t)
 		silent := msSilent(1, 5)
 		first := b.upload("asked before", silent...)
-		b.untilAllRetry(first.JobID, silent)
+		b.untilAllRetryBy(first.JobID, silent, silentStep)
 		require.False(t, b.laneGate().Mail.Stopped)
 		// Only the checks after this count for the stop: this test is about the order, not about the stop.
 		b.exec(`UPDATE email_validation_state SET mail_since_check_id = (SELECT COALESCE(MAX(id), 0) FROM email_validation_lane_checks)`)
@@ -193,7 +195,7 @@ func TestMailLaneRest_SecondChecksWaitForFirstChecks(t *testing.T) {
 	t.Run("5 first checks come before any second one", func(t *testing.T) {
 		fresh := mailFile("mmsafe", "hotmail.com", 1, 8)
 		b, silent := scenario(t, fresh)
-		b.run(60, 31*time.Second, func() bool { return mailAsks(b) >= len(silent)+len(fresh)+len(silent) })
+		b.run(60, silentStep, func() bool { return mailAsks(b) >= len(silent)+len(fresh)+len(silent) })
 		order := mailAskedAfter(b, len(silent))
 		require.GreaterOrEqual(t, len(order), 6, "%s", b.log.text())
 		assert.ElementsMatch(t, fresh[:5], order[:5], "five first checks before any second one")
@@ -202,7 +204,7 @@ func TestMailLaneRest_SecondChecksWaitForFirstChecks(t *testing.T) {
 	t.Run("with no first check left the second ones go", func(t *testing.T) {
 		fresh := mailFile("mmsafe", "hotmail.com", 1, 3)
 		b, silent := scenario(t, fresh)
-		b.run(60, 31*time.Second, func() bool { return mailAsks(b) >= len(silent)+len(fresh)+len(silent) })
+		b.run(60, silentStep, func() bool { return mailAsks(b) >= len(silent)+len(fresh)+len(silent) })
 		order := mailAskedAfter(b, len(silent))
 		require.Len(t, order, len(fresh)+len(silent), "%s", b.log.text())
 		assert.ElementsMatch(t, fresh, order[:3], "the three first checks go first: not 5, so the second checks wait")

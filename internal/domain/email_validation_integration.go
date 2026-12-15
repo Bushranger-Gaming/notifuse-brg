@@ -220,6 +220,22 @@ type EmailValidationSettings struct {
 	// instead of the browser. Missing or empty: everything as before (see EmailValidationMicrosoftMailServer).
 	MicrosoftMailServer *EmailValidationMicrosoftMailServer `json:"microsoft_mail_server,omitempty"`
 
+	// The checker servers (see email_validation_servers.go). The first server (id 1) is the fields above (endpoint_url, access_client_id and its
+	// secret, probe_ip, mail_lane_per_minute) plus its name and its own switch here; the others are in OtherServers. A save sends Servers (entry
+	// by entry) and RemoveServers, and the API answers Servers with ALL entries; neither is ever stored.
+	// ServerName is the first server's name, ServerOff its own switch (stored as off, so that a missing value is on).
+	ServerName string `json:"server_name,omitempty"`
+	ServerOff  bool   `json:"server_off,omitempty"`
+	// OtherServers are the servers with an id above 1, as stored.
+	OtherServers []EmailValidationServer `json:"other_servers,omitempty"`
+	// LastServerID is the highest id ever given, so that an id is never used again for another server.
+	LastServerID  int                     `json:"last_server_id,omitempty"`
+	Servers       []EmailValidationServer `json:"servers,omitempty"`
+	RemoveServers []int                   `json:"remove_servers,omitempty"`
+
+	// boundServer is the server a copy made by ForServer belongs to; 0 is the first.
+	boundServer int
+
 	// fromJSON notes what the JSON that built the settings named, so a save can tell "left out"
 	// from false (a Go bool cannot). UnmarshalJSON alone writes it and no marshal reads it.
 	fromJSON settingsJSONPresence
@@ -239,7 +255,24 @@ func keyNamed(keys map[string]json.RawMessage, key string) bool {
 type settingsJSONPresence struct {
 	decoded bool
 	enabled bool
+	// dailyCap says the JSON named daily_cap with a value other than null: a save that leaves it out keeps the stored cap (0 is a real cap, "none",
+	// so only the key tells a cap that was sent from one that was not), as the switches do it.
+	dailyCap bool
+	// probeIP says the JSON named probe_ip with a value other than null, "" included: an empty one named is not the same as one left out.
+	probeIP bool
+	// endpointURL says the JSON named endpoint_url with a value other than null, "" included. An update that leaves it out (or sends null) is not about
+	// the first server's address: that, its access id, its secret and its probe_ip stay as stored whatever else it names (an empty one named is still
+	// refused, as is a create without one).
+	endpointURL bool
 }
+
+// DailyCapSpecified reports whether the JSON that built the settings named daily_cap with a value other than null (a struct built in Go names it).
+func (s *EmailValidationSettings) DailyCapSpecified() bool {
+	return s == nil || !s.fromJSON.keepsDailyCap()
+}
+
+// keepsDailyCap says the JSON left daily_cap out (or sent null): a save keeps the stored cap. A struct built in Go names everything.
+func (p settingsJSONPresence) keepsDailyCap() bool { return p.decoded && !p.dailyCap }
 
 // keepsEnabled says the JSON left "enabled" out (or sent null): a save keeps the stored switch.
 func (p settingsJSONPresence) keepsEnabled() bool { return p.decoded && !p.enabled }
@@ -265,7 +298,7 @@ func (s *EmailValidationSettings) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = EmailValidationSettings(in)
-	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled")}
+	s.fromJSON = settingsJSONPresence{decoded: true, enabled: keyNamed(keys, "enabled"), dailyCap: keyNamed(keys, "daily_cap"), probeIP: keyNamed(keys, "probe_ip"), endpointURL: keyNamed(keys, "endpoint_url")}
 	return nil
 }
 
@@ -969,6 +1002,10 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 	if s.fromJSON.keepsEnabled() {
 		s.Enabled = stored.Enabled
 	}
+	if s.fromJSON.keepsDailyCap() {
+		// Left out keeps the stored cap, 0 sent is "none" (a create, which has nothing stored, never gets here: left out is none).
+		s.DailyCap = stored.DailyCap
+	}
 	if s.PacePerMinute == 0 {
 		s.PacePerMinute = stored.PacePerMinute
 	}
@@ -1265,12 +1302,18 @@ func (s *EmailValidationSettings) EncryptAccessClientSecret(passphrase string) e
 
 // EncryptSecretKeys encrypts every secret (the integration compatibility wrapper).
 func (s *EmailValidationSettings) EncryptSecretKeys(passphrase string) error {
-	return s.EncryptAccessClientSecret(passphrase)
+	if err := s.EncryptAccessClientSecret(passphrase); err != nil {
+		return err
+	}
+	return s.encryptServerSecrets(passphrase)
 }
 
 // DecryptSecretKeys decrypts every secret (the integration compatibility wrapper).
 func (s *EmailValidationSettings) DecryptSecretKeys(passphrase string) error {
-	return s.DecryptAccessClientSecret(passphrase)
+	if err := s.DecryptAccessClientSecret(passphrase); err != nil {
+		return err
+	}
+	return s.decryptServerSecrets(passphrase)
 }
 
 // ValidateEmailValidationEndpoint accepts an http(s) URL with a host and nothing else: no credentials in the
@@ -1307,12 +1350,22 @@ func EmailValidationEndpointChanged(oldURL, newURL string) bool {
 }
 
 // validateShape checks everything about the settings that does not depend on the secret.
-func (s *EmailValidationSettings) validateShape() error {
+func (s *EmailValidationSettings) validateShape() error { return s.validateShapeOf(false) }
+
+// validateShapeOf is validateShape; forUpdate says the settings are an update request's, before the stored ones are put back: an update whose JSON
+// does not name endpoint_url (left out, or null) is not about the first server's address, and MergeServers keeps the stored one (B11). An address sent
+// as "" is named and refused here, as is a create without one.
+func (s *EmailValidationSettings) validateShapeOf(forUpdate bool) error {
 	if s.Provider != "" && s.Provider != EmailValidationProviderReacher {
 		return fmt.Errorf("unsupported email validation provider: %s", s.Provider)
 	}
-	if err := ValidateEmailValidationEndpoint(s.EndpointURL); err != nil {
-		return err
+	// A save that names servers may leave the first server's address out (the entry names it, or it stays as stored): the merged settings
+	// are judged whole afterwards (ValidateMerged).
+	leftOut := forUpdate && s.fromJSON.decoded && !s.fromJSON.endpointURL
+	if strings.TrimSpace(s.EndpointURL) != "" || !(s.namesServers() || leftOut) {
+		if err := ValidateEmailValidationEndpoint(s.EndpointURL); err != nil {
+			return err
+		}
 	}
 	s.EndpointURL = strings.TrimRight(strings.TrimSpace(s.EndpointURL), "/")
 	s.AccessClientID = strings.TrimSpace(s.AccessClientID)
@@ -1327,6 +1380,11 @@ func (s *EmailValidationSettings) validateShape() error {
 	if s.MailLanePerMinute != 0 && (s.MailLanePerMinute < EmailValidationMinMailLanePerMinute || s.MailLanePerMinute > EmailValidationMaxMailLanePerMinute) {
 		return fmt.Errorf("mail_lane_per_minute must be between %d and %d; 0 or missing keeps the stored number, and is %d where none is stored",
 			EmailValidationMinMailLanePerMinute, EmailValidationMaxMailLanePerMinute, EmailValidationDefaultMailLanePerMinute)
+	}
+	// With more than one server every server's number is its own and at most 4 (judged on the merged list: a save that adds the second server
+	// leaves server 1's number as stored unless it names one).
+	if err := s.validateNumbersPerServer(); err != nil {
+		return err
 	}
 	if s.DailyCap < 0 || s.DailyCap > EmailValidationMaxDailyCap {
 		return fmt.Errorf("daily cap must be between 0 and %d", EmailValidationMaxDailyCap)
@@ -1345,6 +1403,14 @@ func (s *EmailValidationSettings) validateShape() error {
 	}
 	if err := s.MicrosoftMailServer.validate(); err != nil {
 		return err
+	}
+	if err := s.validateRequestedServers(); err != nil {
+		return err
+	}
+	if len(s.OtherServers) > 0 || s.ServerOff {
+		if err := s.validateServerList(); err != nil {
+			return err
+		}
 	}
 	for group, stored := range s.Groups {
 		if stored == nil {
@@ -1404,7 +1470,7 @@ func (s *EmailValidationSettings) validateShape() error {
 // after the fields the body does not name are kept (see validatePairing), by ValidateMerged and
 // by the Validate the service runs on the merged settings.
 func (s *EmailValidationSettings) ValidateForUpdate() error {
-	return s.validateShape()
+	return s.validateShapeOf(true)
 }
 
 // ValidateMerged judges the settings as a whole once the fields a save does not name have been
@@ -1421,6 +1487,20 @@ func (s *EmailValidationSettings) ValidateMerged() error {
 
 // Validate checks the settings and encrypts the secret, as every integration's Validate does.
 func (s *EmailValidationSettings) Validate(passphrase string) error {
+	if err := s.validateWhole(); err != nil {
+		return err
+	}
+	if s.AccessClientSecret != "" {
+		if err := s.EncryptAccessClientSecret(passphrase); err != nil {
+			return err
+		}
+	}
+	return s.encryptServerSecrets(passphrase)
+}
+
+// validateWhole is everything Validate judges before it encrypts: the shape, the pairing of the Microsoft mail server, and the pairing of every access id
+// and secret (the first server's, then the others').
+func (s *EmailValidationSettings) validateWhole() error {
 	if err := s.validateShape(); err != nil {
 		return err
 	}
@@ -1434,12 +1514,7 @@ func (s *EmailValidationSettings) Validate(passphrase string) error {
 	if s.AccessClientID == "" && hasSecret {
 		return fmt.Errorf("access client id is required with an access client secret")
 	}
-	if s.AccessClientSecret != "" {
-		if err := s.EncryptAccessClientSecret(passphrase); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.validateServerSecretPairs()
 }
 
 // EmailValidationHotmailControlDomain says whether a "safe" of the address is believed only while the made-up control at

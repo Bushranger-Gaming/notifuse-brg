@@ -316,3 +316,116 @@ func EmailValidationMailLimitsDefinitions() []string {
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_rejected_before INTEGER NOT NULL DEFAULT 0`,
 	}
 }
+
+// EmailValidationServersDefinitions are what v64 added, for one upload that is checked by several checker servers at once (any number, the
+// list in the settings has no upper bound). Server 1 is the server there always was; the rows of the others are made by the code when a
+// server is first used. Nothing is rewritten:
+//
+//   - email_validation_state: the CHECK (id = 1) becomes CHECK (id >= 1). The old one is found by its definition, never by a guessed name;
+//     the new one is found by its definition too, so running it twice is the same as once. Row 1 is not written; the row of another server
+//     is made when that server needs it.
+//   - server INTEGER NOT NULL DEFAULT 1 on email_validation_pace_starts, email_validation_lane_checks and email_validation_rows, and
+//     first_server INTEGER (null) on email_validation_rows. On PostgreSQL 11 and later a column added with a constant default is kept in
+//     the catalog and no row is rewritten (the table keeps its relfilenode): the existing rows read as server 1, which is what they are.
+//     rows.server is the server that gave the row's last answer; rows.first_server is the server whose refusal became the note
+//     ms_invalid_once, and is null when there is no note.
+//   - asked_host TEXT on email_validation_state: the address the server's row last asked through (another address is another sender).
+//   - failing_since TIMESTAMPTZ on email_validation_state: since when the server has had only failures (null while it has none).
+//   - stalls_at TIMESTAMPTZ[], resting_until TIMESTAMPTZ and rest_bad_tries INTEGER on email_validation_state (R14): the last stalls of the server's port
+//     25, when its rest ends, and how many tries after a rest were not good in a row.
+//   - down_until TIMESTAMPTZ on email_validation_state (G4): the end of the 60-second wait of a server that was found down (R13); while it is in force the
+//     server is out of the equal split of the providers (R12), as one at rest is.
+//   - rest_row_id BIGINT and rest_row_tries INTEGER on email_validation_state (F4): the person whose check began the rest (when that check was no answer
+//     about him), and how many tries he had then; he is charged that check as one try when the first question after the rest proves port 25 good. And
+//     stalled_at TIMESTAMPTZ on email_validation_rows (G1): the row whose check stalled goes to the back of its line until it is decided.
+//   - mail_proof_catchall INTEGER and mail_proof_catchall_at TIMESTAMPTZ on email_validation_state: how many answers "risky, catch-all" in a row the
+//     mailbox that proves the mail-server lane gave, and when the last came (the proof is asked again, at most three times, a minute apart).
+//   - owed_server INTEGER and owed_at TIMESTAMPTZ on email_validation_rows: the server whose control inbox is owed as the proof that a person's
+//     timeout was the person's own, and since when (null for everybody else).
+//   - one partial index on the rows that wait on a server's answer (see the statement), the only one EXPLAIN on 100,000 rows asked for.
+//   - email_validation_server_days: one row per server, day and provider group, with the counts the status shows: starts (the checks the server
+//     started that day: the equal split is judged on starts, not answers, for a server that asks and gets silence is not one that asks less),
+//     answers (the checks of that day that got an answer about the person), noes (the final noes, rejects for invalid, so that bounces can be
+//     split by server later).
+//   - email_validation_rows.asked: how often the person was asked, per server (e.g. {"1":2,"2":1}), counted with every answer or silence that
+//     was about this person and written with the decision. A server that is down never uses up a person's try (R13), and counts nowhere here.
+//   - email_validation_state.mail_refusal_people: at a stop for refusals in a row, how many different people the refusals came from ("5 refusals
+//     from 5 people"), for the stop's log line and the status.
+//
+// Every statement is idempotent.
+func EmailValidationServersDefinitions() []string {
+	// The definition of what the id may be, as PostgreSQL prints it: an old table has CHECK ((id = 1)), the new one CHECK ((id >= 1)).
+	const swapCheck = `DO $v64$
+DECLARE c TEXT;
+BEGIN
+	FOR c IN SELECT conname FROM pg_constraint
+		WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ~ '^CHECK \(+id = 1\)+$'
+	LOOP
+		EXECUTE format('ALTER TABLE email_validation_state DROP CONSTRAINT %I', c);
+	END LOOP;
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint
+		WHERE conrelid = 'email_validation_state'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ~ '^CHECK \(+id >= 1\)+$') THEN
+		ALTER TABLE email_validation_state ADD CONSTRAINT email_validation_state_id_positive CHECK (id >= 1);
+	END IF;
+END
+$v64$`
+	return []string{
+		swapCheck,
+		`ALTER TABLE email_validation_pace_starts ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_lane_checks ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS server INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS first_server INTEGER`,
+		// The address (scheme, host and port) each server's row last asked through: another address is another sender, so what the row learned is
+		// from the old one and is forgotten, once, before the server's next question. Null until the server asks.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS asked_host TEXT`,
+		// Since when a server has had only failures: the first failure after its last success, set with it and cleared by a success. The hour of
+		// "only failures" (R10) is read from here by the worker, the status and the rule of a start by hand alike, so a restart of the worker does
+		// not begin the hour again. Null while the server is not failing.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS failing_since TIMESTAMPTZ`,
+		// The mailbox that proves the mail-server lane came back "risky, catch-all" (or a plain "safe" at a name that proves nothing) and the proof is owed
+		// again: how many such answers in a row (mail_proof_catchall) and when the last came (mail_proof_catchall_at). A good answer, a refusal or the third
+		// of them starts the count over (SetMailConfirmAsked); one older than ten minutes is not counted.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_proof_catchall_at TIMESTAMPTZ`,
+		// R14, a server whose port 25 stalls rests and is tried again by itself: the times of its last stalls (stalls_at, those within ten minutes of
+		// the newest), until when it rests (resting_until, kept, in the past, until the try after the rest is good) and how many tries after a rest were
+		// not good in a row (rest_bad_tries). All of it is on the server's own row, so that a restart of the worker changes nothing.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS stalls_at TIMESTAMPTZ[]`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS resting_until TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_bad_tries INTEGER NOT NULL DEFAULT 0`,
+		// F4: the person whose check began the rest, when it was no answer about him (a timeout, or a slow answer that decides nothing), and his tries then:
+		// the first question after the rest, when port 25 answers it well, shows the check was his address's own, and charges him one try. Cleared when the
+		// rest ends, or begins again. G1: a row whose check stalled goes to the back of its line (stalled_at), so that one address is never first again
+		// right after a rest; any decision of the row clears it.
+		// G4: until when the server that was found down waits (R13). The split of the providers leaves it out while the wait is in force.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS down_until TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_id BIGINT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS rest_row_tries INTEGER`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS stalled_at TIMESTAMPTZ`,
+		// A person whose check of a server timed out or failed while that server's control inbox could not be asked is owed a proof: the server whose
+		// proof it is (owed_server) and since when (owed_at). Only that server reads it as its own, and other servers leave the person to it for a
+		// while (a ten-minute hold), so two servers can not take the person by turns for ever. Null for everybody else.
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS owed_server INTEGER`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS owed_at TIMESTAMPTZ`,
+		// The people who wait on a server's answer are few among the rows that wait: every pass of every server asks whether there are any that wait on a
+		// server that can not ask (R10), which would read every waiting row of a large upload without this. Found with EXPLAIN on 100,000 rows: the
+		// pace and answer windows need no index of their own for server (they read a few hundred rows by their time or their group), this does.
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_mail_markers ON email_validation_rows (server, id)
+	WHERE state = 'waiting' AND reason_code IN ('ms_invalid_waiting', 'ms_invalid_confirmed', 'ms_invalid_waiting_again', 'ms_invalid_confirmed_again')`,
+		// The numbers of a day per server and provider: the pace starts are kept only for the pace window (an hour), so the counts of a day need
+		// their own place, written in the same transactions as the start and the decision they count.
+		`CREATE TABLE IF NOT EXISTS email_validation_server_days (
+			day DATE NOT NULL,
+			server INTEGER NOT NULL,
+			provider_group TEXT NOT NULL,
+			starts INTEGER NOT NULL DEFAULT 0,
+			answers INTEGER NOT NULL DEFAULT 0,
+			noes INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (server, day, provider_group)
+		)`,
+		// How often a person was asked, per server, e.g. {"1":2,"2":1}.
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS asked JSONB NOT NULL DEFAULT '{}'`,
+		// At a stop for refusals in a row, how many different people they came from.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS mail_refusal_people INTEGER`,
+	}
+}
