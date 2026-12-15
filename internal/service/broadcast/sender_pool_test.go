@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
-	"strings"
 	"testing"
 	"time"
 
@@ -707,7 +706,7 @@ func TestQueueSenderPool_SendersThatCannotSend(t *testing.T) {
 
 		empty := 0
 		for _, warning := range h.log.recorded() {
-			if strings.HasPrefix(warning.message, "No sender of the sender pool can send marketing email") {
+			if warning.message == "No sender of the sender pool can send marketing email, pausing the broadcast: it does not send with the template's sender" {
 				empty++
 			}
 		}
@@ -757,9 +756,12 @@ func TestQueueSenderPool_SendersThatCannotSend(t *testing.T) {
 			{VariationName: "A", TemplateID: "tpl-a", SenderPool: poolOf(domain.SenderPoolModeRandom, entry("sender-gone", 50), entry("sender-gone-too", 50))},
 			{VariationName: "B", TemplateID: "tpl-b", SenderID: "sender-two"},
 		}
-		// The winner phase loads the winning template alone: a dead pool of the loser is no reason to stop it
+		// Once a winner is chosen every recipient gets it, whichever other templates are held: a dead pool
+		// of the loser is no reason to stop it
 		onlyB := newPoolHarness(t, variations...)
-		sent, _, err := onlyB.sendBatch(onlyB.newSender(), recipientsOf("user", 0, 30), "tpl-b")
+		winner := "tpl-b"
+		onlyB.broadcast.WinningTemplate = &winner
+		sent, _, err := onlyB.sendBatch(onlyB.newSender(), recipientsOf("user", 0, 30), "tpl-a", "tpl-b")
 		require.NoError(t, err)
 		assert.Equal(t, 30, sent)
 		assert.Equal(t, map[string]int{"two@example.com": 30}, onlyB.fromCounts())

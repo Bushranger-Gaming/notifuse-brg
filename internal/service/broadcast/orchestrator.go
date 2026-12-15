@@ -609,13 +609,14 @@ func (o *BroadcastOrchestrator) Process(ctx context.Context, task *domain.Task, 
 				return
 			}
 
-			// Also skip if broadcast was paused due to recipient feed failure or a deleted variation sender
+			// Also skip if the broadcast was paused by its send: a recipient feed failure, a deleted
+			// variation sender, a sender pool that cannot pick or has nobody to send
 			if errors.Is(err, ErrBroadcastShouldPause) {
 				o.logger.WithFields(map[string]interface{}{
 					"task_id":      task.ID,
 					"broadcast_id": broadcastID,
 					"error":        err.Error(),
-				}).Info("Task failed due to recipient feed - broadcast already paused, not marking as failed")
+				}).Info("Task stopped because the send cannot go on - broadcast already paused, not marking as failed")
 				return
 			}
 
@@ -1445,7 +1446,8 @@ func (o *BroadcastOrchestrator) Process(ctx context.Context, task *domain.Task, 
 			}
 
 			// Check if this is an error requiring broadcast pause: a recipient feed
-			// that failed, or a variation sender that no longer exists
+			// that failed, a variation sender that no longer exists, or a sender pool that
+			// cannot pick or has no sender that can send (pauseReasonFor says which)
 			if errors.Is(sendErr, ErrBroadcastShouldPause) {
 				reason, eventReason := pauseReasonFor(sendErr)
 				o.logger.WithFields(map[string]interface{}{

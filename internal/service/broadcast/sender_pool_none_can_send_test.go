@@ -36,45 +36,58 @@ func TestSenderPoolNoneCanSend_PauseSaysWhy(t *testing.T) {
 
 // blockedAtBuildRouter resolves a pick as the workspace does and answers the row's own resolution,
 // which carries the template's sender, as a route that turned blocked in between: the default sender
-// of the provider, flagged Blocked, as Workspace.ResolveSenderRoute answers for a blocked sender.
-type blockedAtBuildRouter struct{ domain.SenderRouter }
+// of the provider, flagged Blocked, as Workspace.ResolveSenderRoute answers for a blocked sender. The
+// first rows pass: only from the row number blockFrom on (counted over the rows' own resolutions) is
+// the route blocked, so a batch has built rows, and taken turns, before it meets the blocked one.
+type blockedAtBuildRouter struct {
+	domain.SenderRouter
+	blockFrom int
+	builds    *int
+}
 
 func (r blockedAtBuildRouter) ResolveSenderRoute(provider *domain.EmailProvider, integrationID, overrideSenderID, templateSenderID string) (domain.SenderRoute, error) {
 	route, err := r.SenderRouter.ResolveSenderRoute(provider, integrationID, overrideSenderID, templateSenderID)
 	if err == nil && templateSenderID != "" {
-		route.Sender = provider.GetSender("")
-		route.Blocked = true
+		*r.builds++
+		if *r.builds >= r.blockFrom {
+			route.Sender = provider.GetSender("")
+			route.Blocked = true
+		}
 	}
 	return route, err
 }
 
 func TestSenderPoolNoneCanSend_ASenderThatTurnsBlockedAfterThePick(t *testing.T) {
-	send := func(h *poolHarness, recipients []*domain.ContactWithList, templateIDs ...string) (int, int, error) {
+	send := func(h *poolHarness, blockFrom int, recipients []*domain.ContactWithList, templateIDs ...string) (sent, failed, builds int, err error) {
 		held := map[string]*domain.Template{}
 		for _, id := range templateIDs {
 			held[id] = h.fixture.templates[id]
 		}
-		return h.newSender().SendBatch(context.Background(), "workspace-1", "integration-1", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil,
-			"broadcast-1", recipients, held, h.fixture.provider, time.Now().Add(5*time.Minute), "", blockedAtBuildRouter{h.fixture.workspace})
+		router := blockedAtBuildRouter{SenderRouter: h.fixture.workspace, blockFrom: blockFrom, builds: &builds}
+		sent, failed, err = h.newSender().SendBatch(context.Background(), "workspace-1", "integration-1", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil,
+			"broadcast-1", recipients, held, h.fixture.provider, time.Now().Add(5*time.Minute), "", router)
+		return sent, failed, builds, err
 	}
 
-	t.Run("a variation with a pool pauses the broadcast: the default sender is no answer for a pool", func(t *testing.T) {
+	t.Run("a variation with a pool pauses the broadcast: the default sender is no answer for a pool, and the rows built before it are dropped with their turns", func(t *testing.T) {
 		h := newPoolHarness(t, domain.BroadcastVariation{
 			VariationName: "A", TemplateID: "tpl-a",
 			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-two", 50), entry("sender-second", 50)),
 		})
-		sent, failed, err := send(h, recipientsOf("user", 0, 10), "tpl-a")
+		sent, failed, builds, err := send(h, 3, recipientsOf("user", 0, 10), "tpl-a")
 		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrBroadcastShouldPause)
 		assert.ErrorIs(t, err, ErrSenderPoolNoneCanSend)
 		assert.Zero(t, sent+failed)
-		assert.Empty(t, h.entries, "nothing is queued, not even for the recipients before the blocked sender")
+		assert.Equal(t, 3, builds, "two rows were built, with two turns taken in memory, before the third met the blocked route")
+		assert.Empty(t, h.entries, "nothing is queued, not even the rows built before the blocked sender")
 		assert.Empty(t, h.moves, "no turn was stored")
+		assert.Equal(t, int64(0), h.positions[poolScope], "the pool is where the batch read it, so the batch built again takes the same turns")
 	})
 
 	t.Run("a variation without a pool keeps its fallback", func(t *testing.T) {
 		h := newPoolHarness(t, domain.BroadcastVariation{VariationName: "A", TemplateID: "tpl-a", SenderID: "sender-three"})
-		sent, failed, err := send(h, recipientsOf("user", 0, 3), "tpl-a")
+		sent, failed, _, err := send(h, 1, recipientsOf("user", 0, 3), "tpl-a")
 		require.NoError(t, err)
 		assert.Equal(t, 3, sent)
 		assert.Zero(t, failed)

@@ -38,18 +38,20 @@ func TestBroadcastPoolNoneCanSendPauses(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, factory.AddUserToWorkspace(user.ID, workspace.ID, "owner"))
 
-	// The marketing integration owns the template's sender and the default sender of the workspace: the
-	// two the broadcast must never fall back to. The pool lives on a second integration. The pool's
-	// senders carry UUIDs: a save of the integration keeps a sender's ID only when it is one, and the
-	// pool names its senders by ID, so the senders put back below are the same senders.
-	marketingSender := domain.EmailSender{ID: "bcast-none-mkt", Email: "mkt@marketing.example.test", Name: "Marketing", IsDefault: true}
+	// The marketing integration owns the template's sender and, apart from it, the default sender of the
+	// workspace: the two the broadcast must never fall back to, and told apart by the control below. The
+	// pool lives on a second integration. The pool's senders carry UUIDs: a save of the integration
+	// keeps a sender's ID only when it is one, and the pool names its senders by ID, so the senders put
+	// back below are the same senders.
+	defaultSender := domain.EmailSender{ID: "bcast-none-default", Email: "default@marketing.example.test", Name: "Default", IsDefault: true}
+	marketingSender := domain.EmailSender{ID: "bcast-none-mkt", Email: "mkt@marketing.example.test", Name: "Marketing"}
 	poolA := domain.EmailSender{ID: uuid.New().String(), Email: "pool-a@pool.example.test", Name: "Pool A"}
 	poolB := domain.EmailSender{ID: uuid.New().String(), Email: "pool-b@pool.example.test", Name: "Pool B"}
 	keeper := domain.EmailSender{ID: uuid.New().String(), Email: "keeper@pool.example.test", Name: "Keeper", IsDefault: true}
 	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 		Kind:               domain.EmailProviderKindSMTP,
-		Senders:            []domain.EmailSender{marketingSender},
-		SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+		Senders:            []domain.EmailSender{defaultSender, marketingSender},
+		SMTP:               &domain.SMTPSettings{Host: testutil.TestSMTPHost(), Port: testutil.TestSMTPPort()},
 		RateLimitPerMinute: 2000,
 	}))
 	require.NoError(t, err)
@@ -58,7 +60,7 @@ func TestBroadcastPoolNoneCanSendPauses(t *testing.T) {
 		testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 			Kind:               domain.EmailProviderKindSMTP,
 			Senders:            []domain.EmailSender{keeper, poolA, poolB},
-			SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+			SMTP:               &domain.SMTPSettings{Host: testutil.TestSMTPHost(), Port: testutil.TestSMTPPort()},
 			RateLimitPerMinute: 2000,
 		}))
 	require.NoError(t, err)
@@ -160,7 +162,11 @@ func TestBroadcastPoolNoneCanSendPauses(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		byRecipient, err = testutil.GetMailpitMessagesByRecipient(t, subject)
 		require.NoError(t, err)
-		assert.Empty(t, byRecipient[emails[0]], "a resume with nobody to send sends nothing either")
+		for _, email := range emails {
+			assert.Empty(t, byRecipient[email], "%s: a resume with nobody to send sends nothing either", email)
+		}
+		require.NoError(t, db.QueryRow(`SELECT count(*) FROM email_queue WHERE source_id = $1`, broadcastID).Scan(&queued))
+		assert.Zero(t, queued, "and queues nothing")
 
 		// The senders are back: the resume sends the whole audience through the pool
 		setIntegrationSenders(t, client, workspace.ID, poolIntegration.ID, []domain.EmailSender{keeper, poolA, poolB})
@@ -169,6 +175,13 @@ func TestBroadcastPoolNoneCanSendPauses(t *testing.T) {
 		require.NoError(t, err, "with a sender of the pool back, the resumed broadcast runs to its end")
 		for email, from := range receivedFrom(t, emails) {
 			assert.Contains(t, poolFroms, from, "%s: sent from a sender of the pool", email)
+		}
+		// Let anything that would be sent twice arrive, then count: one email for each person, no more
+		time.Sleep(3 * time.Second)
+		byRecipient, err = testutil.GetMailpitMessagesByRecipient(t, subject)
+		require.NoError(t, err)
+		for _, email := range emails {
+			assert.Len(t, byRecipient[email], 1, "%s: sent the broadcast once", email)
 		}
 		after := getSenderOverrideBroadcast(t, client, broadcastID)
 		assert.NotEqual(t, "paused", after.Status)
@@ -179,7 +192,7 @@ func TestBroadcastPoolNoneCanSendPauses(t *testing.T) {
 		broadcastID := createSenderOverrideBroadcast(t, client, workspace.ID, "No pool", listID, singleVariationSettings(template.ID, ""))
 		sendSenderOverrideBroadcast(t, client, workspace.ID, broadcastID, "processed", "completed")
 		for email, from := range receivedFrom(t, emails) {
-			assert.Equal(t, marketingSender.Email, from, "%s: the template's sender", email)
+			assert.Equal(t, marketingSender.Email, from, "%s: the template's own sender, not the default sender of the integration (%s)", email, defaultSender.Email)
 		}
 	})
 }
