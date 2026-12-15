@@ -39,7 +39,26 @@ func timeSaves(t *testing.T, db *sql.DB, runs int, save func(i int)) (median, se
 	return took[len(took)/2], took[len(took)-2], took[len(took)-1]
 }
 
+// What the walk of a deep document keeps (the level below the depth limit is "changed" and no more, and a deep save does not fail) is asserted
+// every time; how long the saves took is TestSettingChanges_ADeepDocumentIsChangedAndNoMore_Timing's, which runs only on request (the cost-tests
+// switch): a bound on time cannot hold on a shared, capped test box.
 func TestSettingChanges_ADeepDocumentIsChangedAndNoMore(t *testing.T) {
+	saveADeepDocument(t)
+}
+
+// How long the twenty saves of a deep document took: the middle one, the second slowest and the slowest, against their bounds.
+func TestSettingChanges_ADeepDocumentIsChangedAndNoMore_Timing(t *testing.T) {
+	requireCostTests(t)
+	median, secondSlowest, slowest := saveADeepDocument(t)
+	t.Logf("DEEP 50 levels: median %s, second slowest %s, slowest %s (bounds: %s, %s, %s)", median, secondSlowest, slowest, walkMedianBound, walkMedianBound, walkSlowestBound)
+	assert.Less(t, median, walkMedianBound)
+	assert.Less(t, secondSlowest, walkMedianBound, "two slow saves are the walk; one is a busy machine")
+	assert.Less(t, slowest, walkSlowestBound, "the slowest of the saves, with the room of a busy machine")
+}
+
+// saveADeepDocument saves a document fifty levels deep twenty times, checks what the record of the saves holds, and says how long the saves took.
+func saveADeepDocument(t *testing.T) (median, secondSlowest, slowest time.Duration) {
+	t.Helper()
 	db := settingChangeWorkspaceDB(t)
 	mustExec(t, db, `INSERT INTO broadcasts (id, workspace_id, name, status, tags, audience, schedule, test_settings, created_at, updated_at)
 		VALUES ('b1', 'wsA', 'Broadcast', 'draft', '{}', '{}', '{}', '{}', now(), now())`)
@@ -49,15 +68,11 @@ func TestSettingChanges_ADeepDocumentIsChangedAndNoMore(t *testing.T) {
 	mustExec(t, db, `UPDATE broadcasts SET metadata = $1::jsonb WHERE id = 'b1'`, deep(`"first"`))
 	last := settingChangeLastID(t, db)
 
-	median, secondSlowest, slowest := timeSaves(t, db, 20, func(i int) {
+	median, secondSlowest, slowest = timeSaves(t, db, 20, func(i int) {
 		asChangeUser(t, db, func(tx *sql.Tx) {
 			mustExec(t, tx, `UPDATE broadcasts SET metadata = $1::jsonb WHERE id = 'b1'`, deep(`"leaf `+string(rune('a'+i))+`"`))
 		})
 	})
-	t.Logf("DEEP 50 levels: median %s, second slowest %s, slowest %s", median, secondSlowest, slowest)
-	assert.Less(t, median, walkMedianBound)
-	assert.Less(t, secondSlowest, walkMedianBound, "two slow saves are the walk; one is a busy machine")
-	assert.Less(t, slowest, walkSlowestBound, "the slowest of the saves, with the room of a busy machine")
 
 	rows := settingChangeRows(t, db, `id > $1`, last)
 	require.Len(t, rows, 20, "a deep save does not fail")
@@ -67,9 +82,28 @@ func TestSettingChanges_ADeepDocumentIsChangedAndNoMore(t *testing.T) {
 		assert.Equal(t, schema.SettingChangeMaxDepth+1, strings.Count(path, "."), "the walk stops below the depth: %s", path)
 		assert.JSONEq(t, `{"changed":true}`, mustJSON(t, entry), "below the depth the document only changed")
 	}
+	return median, secondSlowest, slowest
 }
 
+// What the walk of a wide document keeps (the fields a row holds, and the count that says there were more) is asserted every time; how long
+// the saves took is TestSettingChanges_AWideDocumentStopsAfterTheFieldsARowHolds_Timing's, which runs only on request (the cost-tests switch).
 func TestSettingChanges_AWideDocumentStopsAfterTheFieldsARowHolds(t *testing.T) {
+	saveAWideDocument(t)
+}
+
+// How long the twenty saves of a wide document took: the middle one, the second slowest and the slowest, against their bounds.
+func TestSettingChanges_AWideDocumentStopsAfterTheFieldsARowHolds_Timing(t *testing.T) {
+	requireCostTests(t)
+	median, secondSlowest, slowest := saveAWideDocument(t)
+	t.Logf("WIDE 5,000 changed fields: median %s, second slowest %s, slowest %s (bounds: %s, %s, %s)", median, secondSlowest, slowest, walkMedianBound, walkMedianBound, walkSlowestBound)
+	assert.Less(t, median, walkMedianBound)
+	assert.Less(t, secondSlowest, walkMedianBound, "two slow saves are the walk; one is a busy machine")
+	assert.Less(t, slowest, walkSlowestBound, "the slowest of the saves, with the room of a busy machine")
+}
+
+// saveAWideDocument saves a document of 5,000 changed fields twenty times, checks what the record of the saves holds, and says how long the saves took.
+func saveAWideDocument(t *testing.T) (median, secondSlowest, slowest time.Duration) {
+	t.Helper()
 	db := settingChangeWorkspaceDB(t)
 	mustExec(t, db, `INSERT INTO broadcasts (id, workspace_id, name, status, tags, audience, schedule, test_settings, created_at, updated_at)
 		VALUES ('b1', 'wsA', 'Broadcast', 'draft', '{}', '{}', '{}', '{}', now(), now())`)
@@ -84,15 +118,11 @@ func TestSettingChanges_AWideDocumentStopsAfterTheFieldsARowHolds(t *testing.T) 
 		}
 		documents[i] = "{" + strings.Join(fields, ",") + "}"
 	}
-	median, secondSlowest, slowest := timeSaves(t, db, len(documents), func(i int) {
+	median, secondSlowest, slowest = timeSaves(t, db, len(documents), func(i int) {
 		asChangeUser(t, db, func(tx *sql.Tx) {
 			mustExec(t, tx, `UPDATE broadcasts SET metadata = $1::jsonb WHERE id = 'b1'`, documents[i])
 		})
 	})
-	t.Logf("WIDE 5,000 changed fields: median %s, second slowest %s, slowest %s", median, secondSlowest, slowest)
-	assert.Less(t, median, walkMedianBound)
-	assert.Less(t, secondSlowest, walkMedianBound, "two slow saves are the walk; one is a busy machine")
-	assert.Less(t, slowest, walkSlowestBound, "the slowest of the saves, with the room of a busy machine")
 
 	rows := settingChangeRows(t, db, `id > $1`, last)
 	require.Len(t, rows, 20)
@@ -100,6 +130,7 @@ func TestSettingChanges_AWideDocumentStopsAfterTheFieldsARowHolds(t *testing.T) 
 		assert.Len(t, row.Changes, schema.SettingChangeMaxFields)
 		assert.Equal(t, schema.SettingChangeMaxFields+1, row.FieldsTotal, "201 means more than 200")
 	}
+	return median, secondSlowest, slowest
 }
 
 // A list is matched by id only when every entry of both sides has one and none comes twice; otherwise by position. No name carries a number
