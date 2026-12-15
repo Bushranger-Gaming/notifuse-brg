@@ -68,16 +68,16 @@ func TestServers_AMarkerOfAnotherServerIsNothingOfThisOnes(t *testing.T) {
 			}
 			before := len(b.controlAskTimes(2))
 
-			// Passes, 20 seconds apart, until the person is charged a try. The slot of the person's own question may leave the control inbox no slot in
-			// the same second (the checker's gate counts starts as a bucket): then the control is owed, and asked in a pass of its own.
-			charged := false
-			for pass := 0; pass < 12 && !charged; pass++ {
+			// ONE pass does it: the person's check and the control inbox's question are two starts of the slot's minute, and the slot does not hold the
+			// second back from the first. Measured: all four cases charge the person in the first pass. A control that is put off to a later pass fails
+			// this test (passes is the number that is expected, no more).
+			const passes = 1
+			for pass := 0; pass < passes; pass++ {
 				b.runOn([]int{2}, 1, 20*time.Second, nil)
-				charged = b.facts(res.JobID, person).Attempts > 0
 			}
-			require.True(t, charged, "the person was charged a try in the end\n%s", b.log.text())
+			require.Positive(t, b.facts(res.JobID, person).Attempts, "the person was charged a try in the %d pass(es) that are expected\n%s", passes, b.log.text())
 			asks := b.controlAskTimes(2)[before:]
-			assert.Len(t, asks, c.wantAsks, "the control inbox of server 2 was asked %d time(s) before the person was charged\n%s", c.wantAsks, b.log.text())
+			require.Len(t, asks, c.wantAsks, "the control inbox of server 2 was asked %d time(s) before the person was charged\n%s", c.wantAsks, b.log.text())
 			if c.wantAsks > 0 {
 				firstAsk := b.probes[2].firstAskAt(person)
 				assert.False(t, asks[0].Before(firstAsk), "after the failure it proves, never some minutes before it")
