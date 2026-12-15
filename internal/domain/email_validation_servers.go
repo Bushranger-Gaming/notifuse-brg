@@ -561,10 +561,18 @@ const EmailValidationSentEncryptedSecretMessage = "encrypted_access_client_secre
 // TakeSentEncryptedSecrets is the rule of a save that sends `encrypted_access_client_secret` (B5), for any server, server 1 too, in its fields and in
 // its entry of `servers`: the encrypted secret is never stored from outside. When it is exactly the stored one it counts as left out (a client that was
 // answered it and sends it back), so the rule of the changed address applies to it as to a secret that was left out; any other value is refused in words.
-// stored is nil on a create, where every value is another. It runs before MergeServers, on what the save sent.
+// stored is nil on a create, where every value is another (the stored list of a create is nobody's but the server's, and the entries of it a direct caller of
+// the service sends are refused with the rest). It runs before MergeServers, on what the save sent.
 func (s *EmailValidationSettings) TakeSentEncryptedSecrets(stored *EmailValidationSettings) error {
 	if s == nil {
 		return nil
+	}
+	if stored == nil {
+		for _, e := range s.OtherServers {
+			if e.EncryptedAccessClientSecret != "" {
+				return fmt.Errorf("%s", EmailValidationSentEncryptedSecretMessage)
+			}
+		}
 	}
 	same := func(id int, sent string) bool {
 		if stored == nil || id < 1 {
@@ -590,6 +598,36 @@ func (s *EmailValidationSettings) TakeSentEncryptedSecrets(stored *EmailValidati
 		e.EncryptedAccessClientSecret = ""
 	}
 	return nil
+}
+
+// PrepareCreate is the ONE order of a create, used by the request's Validate (on a copy of the request, nothing of it changes) and by the service
+// (on the settings it stores):
+//
+//	(i)   every encrypted secret the caller sent is refused (top level, every entry of servers, every entry of other_servers), before anything is encrypted;
+//	(ii)  the entry that names server 1 is folded into the settings' own fields and the other entries are added (MergeServers): two different plain secrets
+//	      for server 1, one at the top and one in its entry, are seen as the caller sent them, and refused;
+//	(iii) the pairing of every access id and secret is judged on the folded result, so server 1's fields may be split between the top and its entry;
+//	(iv)  the plain secrets are encrypted ONCE, afterwards, by Validate (the service's addIntegration): after this nothing in the settings is encrypted that
+//	      the caller sent.
+//
+// highestStateID is the highest id the state table ever held for the integration's servers (G6); the request's Validate has no table and passes 0, as
+// the ids the new servers get are of no use to a judgement of the request.
+func (s *EmailValidationSettings) PrepareCreate(highestStateID int) error {
+	if s == nil {
+		return nil
+	}
+	if err := s.TakeSentEncryptedSecrets(nil); err != nil {
+		return err
+	}
+	if err := s.validateRequestedServers(); err != nil {
+		return err
+	}
+	if s.namesServers() {
+		if err := s.MergeServers(nil, highestStateID); err != nil {
+			return err
+		}
+	}
+	return s.validateWhole()
 }
 
 // validateNumbersPerServer is the rule of the numbers a minute (round 3, point 4). With ONE server in the list every number means what it

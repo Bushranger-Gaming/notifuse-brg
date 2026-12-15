@@ -1487,6 +1487,20 @@ func (s *EmailValidationSettings) ValidateMerged() error {
 
 // Validate checks the settings and encrypts the secret, as every integration's Validate does.
 func (s *EmailValidationSettings) Validate(passphrase string) error {
+	if err := s.validateWhole(); err != nil {
+		return err
+	}
+	if s.AccessClientSecret != "" {
+		if err := s.EncryptAccessClientSecret(passphrase); err != nil {
+			return err
+		}
+	}
+	return s.encryptServerSecrets(passphrase)
+}
+
+// validateWhole is everything Validate judges before it encrypts: the shape, the pairing of the Microsoft mail server, and the pairing of every access id
+// and secret (the first server's, then the others').
+func (s *EmailValidationSettings) validateWhole() error {
 	if err := s.validateShape(); err != nil {
 		return err
 	}
@@ -1500,15 +1514,7 @@ func (s *EmailValidationSettings) Validate(passphrase string) error {
 	if s.AccessClientID == "" && hasSecret {
 		return fmt.Errorf("access client id is required with an access client secret")
 	}
-	if err := s.validateServerSecretPairs(); err != nil {
-		return err
-	}
-	if s.AccessClientSecret != "" {
-		if err := s.EncryptAccessClientSecret(passphrase); err != nil {
-			return err
-		}
-	}
-	return s.encryptServerSecrets(passphrase)
+	return s.validateServerSecretPairs()
 }
 
 // EmailValidationHotmailControlDomain says whether a "safe" of the address is believed only while the made-up control at

@@ -2347,18 +2347,26 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		integration.FirecrawlSettings = req.FirecrawlSettings
 	case domain.IntegrationTypeEmailValidation:
 		integration.EmailValidationSettings = req.EmailValidationSettings
-		// The encrypted secret that came with the request is the request's own: CreateIntegrationRequest.Validate refused any the caller sent, before it
-		// encrypted the plain one, so it is not asked here (after that Validate every encrypted secret is ours).
+		// The order of a create is the domain's, as the request's Validate runs it: every encrypted secret the caller sent is refused (the request's Validate
+		// encrypts nothing, so what is encrypted here is only ours), server 1 is folded, the pairing is judged on the result, and the plain secrets are
+		// encrypted once, by addIntegration's Validate. A caller that never ran the request's Validate (the service is called directly) gets the same.
 		// Servers named by a create are all new entries: ids from 2, one more than the last, and one more than the highest id the state table ever held
 		// (G6, as an update reads it): an integration that was deleted and made again must not give id 2 to a new server while an old state row of the
 		// old server 2 is still there, with its stalls, its rest and its counts.
-		if integration.EmailValidationSettings != nil && integration.EmailValidationSettings.NamesServers() {
-			highest, err := s.highestEmailValidationServerID(ctx, req.WorkspaceID)
-			if err != nil {
-				return "", err
+		if integration.EmailValidationSettings != nil {
+			// The refusal comes first of all, before the state table is asked for anything (PrepareCreate makes it again, in its place in the order).
+			if err := integration.EmailValidationSettings.TakeSentEncryptedSecrets(nil); err != nil {
+				return "", domain.NewValidationError("invalid email validation settings: " + err.Error())
 			}
-			if err := integration.EmailValidationSettings.MergeServers(nil, highest); err != nil {
-				return "", domain.NewValidationError(err.Error())
+			highest := 0
+			if integration.EmailValidationSettings.NamesServers() {
+				var err error
+				if highest, err = s.highestEmailValidationServerID(ctx, req.WorkspaceID); err != nil {
+					return "", err
+				}
+			}
+			if err := integration.EmailValidationSettings.PrepareCreate(highest); err != nil {
+				return "", domain.NewValidationError("invalid email validation settings: " + err.Error())
 			}
 		}
 		// The special answer's switch time belongs to the server: a new integration has no distrust
