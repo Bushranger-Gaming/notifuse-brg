@@ -8293,7 +8293,7 @@
                   },
                   "new_server": {
                     "type": "boolean",
-                    "description": "The test is for a server that is not saved yet (the form of a new entry): it asks through the typed `endpoint_url`, `access_client_id` and `access_client_secret` only (the id and the secret together, or neither), never sends a stored token, and records nothing on any server's row. It has no `server_id` (both is refused)"
+                    "description": "The test is for a server that is not saved yet (the form of a new entry): it asks through the typed `endpoint_url`, `access_client_id` and `access_client_secret` only (the id and the secret together, or neither), never sends a stored token, and records nothing on any server's row. It has no `server_id` (both is refused). An address that is the address of a saved server is not asked: the answer is `error_code` server_saved, and that server is tested where it is saved"
                   }
                 }
               }
@@ -8339,9 +8339,10 @@
                         "bad_answer",
                         "busy",
                         "not_configured",
-                        "secret_required"
+                        "secret_required",
+                        "server_saved"
                       ],
-                      "description": "Why the test failed; absent when it worked"
+                      "description": "Why the test failed; absent when it worked. server_saved: a new server was typed with the address of a saved one, nothing was asked"
                     },
                     "error": {
                       "type": "string"

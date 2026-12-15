@@ -174,3 +174,43 @@ func TestServers_TestConnection_ANewServerIsRefusedWhenItIsNotNew(t *testing.T) 
 	assert.NoError(t, (&domain.TestEmailValidationRequest{WorkspaceID: evWS, NewServer: true, EndpointURL: "https://new.test", AccessClientID: "new.id", AccessClientSecret: "s"}).Validate())
 	assert.NoError(t, (&domain.TestEmailValidationRequest{WorkspaceID: evWS, NewServer: true, EndpointURL: "https://new.test"}).Validate())
 }
+
+// Round 10, B: a new server typed with the address of a server that is SAVED is not asked: its worker may be asking that checker through the slot of its
+// server at that moment (the gate lets one request through at a time), and a test that takes no slot must not be the second one. The answer says so, with a code of
+// its own, whatever the spelling of the address; nothing is written anywhere, and any other address is tested as before.
+func TestServers_TestConnection_ANewServerTypedWithASavedServersAddressIsRefusedAndNothingIsAsked(t *testing.T) {
+	b, typed := testBed(t)
+	before := b.everyTable()
+	for id := 1; id <= 3; id++ {
+		saved := b.probes[id].server.URL
+		for name, spelled := range map[string]string{
+			"as saved":                 saved,
+			"a trailing slash":         saved + "/",
+			"the scheme in upper case": strings.Replace(saved, "http://", "HTTP://", 1),
+			"a path":                   saved + "/check",
+		} {
+			result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1", NewServer: true,
+				EndpointURL: spelled, AccessClientID: "new.id", AccessClientSecret: "new-secret"})
+			require.NoError(t, err, "server %d, %s", id, name)
+			assert.False(t, result.Reachable, "server %d, %s", id, name)
+			assert.Equal(t, domain.EmailValidationErrorServerSaved, result.ErrorCode, "server %d, %s", id, name)
+			assert.Equal(t, "this server is saved: test it there", result.Error)
+			assert.Zero(t, b.askedAnywhere(typed), "nothing was asked: server %d, %s", id, name)
+		}
+	}
+	assert.Equal(t, before, b.everyTable(), "and nothing was written")
+
+	// Without the integration named the saved servers are the workspace's own, and the refusal is the same.
+	result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, NewServer: true, EndpointURL: b.probes[2].server.URL})
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationErrorServerSaved, result.ErrorCode)
+	assert.Zero(t, b.askedAnywhere(typed))
+
+	// An address that is no saved server's is tested as before.
+	result, err = b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1", NewServer: true,
+		EndpointURL: typed.server.URL, AccessClientID: "new.id", AccessClientSecret: "new-secret"})
+	require.NoError(t, err)
+	require.True(t, result.Reachable, "%+v", result)
+	assert.Equal(t, 1, typed.count())
+	assert.Zero(t, b.askedAnywhere())
+}

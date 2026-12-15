@@ -111,7 +111,13 @@ const (
 	// EmailValidationErrorSecretRequired: the endpoint address changed and the access secret was
 	// left blank, so the stored secret was not sent anywhere and the caller must type it again.
 	EmailValidationErrorSecretRequired = "secret_required"
+	// EmailValidationErrorServerSaved: the address typed for a new server is the address of a server that is saved, so nothing was asked: that server is
+	// tested where it is (its own test, which takes its place in the gate).
+	EmailValidationErrorServerSaved = "server_saved"
 )
+
+// EmailValidationServerSavedMessage is what a test of a new server is answered with when the typed address is a saved server's.
+const EmailValidationServerSavedMessage = "this server is saved: test it there"
 
 // TestEmailValidationResult is what Test connection found.
 type TestEmailValidationResult struct {

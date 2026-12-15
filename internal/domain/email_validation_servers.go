@@ -210,6 +210,14 @@ func emailValidationHostKey(raw string) string {
 	return strings.ToLower(u.Hostname()) + ":" + port
 }
 
+// EmailValidationSameServerAddress says two addresses are the address of one server, as the list counts it (two servers may not have the same host):
+// the same host and port, the scheme and the host in lower case, the scheme's default port the same as none, whatever the path or its trailing slash.
+// An address that is no address is nobody's.
+func EmailValidationSameServerAddress(a, b string) bool {
+	keyA := emailValidationHostKey(a)
+	return keyA != "" && keyA == emailValidationHostKey(b)
+}
+
 // validate judges one entry as it is (a stored one, or a merged one): the rules for an entry, written once. first says it is the first server,
 // whose probe IP may be empty and whose number is the settings' own (judged there).
 func (e *EmailValidationServer) validate(first bool) error {

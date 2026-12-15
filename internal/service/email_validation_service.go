@@ -380,7 +380,8 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 // testNewServer is Test connection for a server that is not saved yet (new_server): one check of the test address through the TYPED address and token
 // only, like any test. Nothing stored goes anywhere: no stored token is sent (the settings it asks through hold only what was typed), and nothing is
 // recorded on any server's row — no last test, no fault cleared, no slot of the gate and so no pace or lease of server 1 or of any other server, no
-// reachability noted. The shared settings (what a provider group is asked by) are read only to choose the method of the check.
+// reachability noted. The shared settings (what a provider group is asked by) are read only to choose the method of the check. An address that is the
+// address of a saved server is not asked at all (server_saved): that server is tested where it is saved, through its own slot.
 func (s *EmailValidationService) testNewServer(ctx context.Context, req domain.TestEmailValidationRequest, vc *validationContext) (*domain.TestEmailValidationResult, error) {
 	shared := vc.settings
 	if req.IntegrationID != "" {
@@ -393,8 +394,16 @@ func (s *EmailValidationService) testNewServer(ctx context.Context, req domain.T
 	if shared == nil {
 		shared = &domain.EmailValidationSettings{}
 	}
-	typed := &domain.EmailValidationSettings{EndpointURL: req.EndpointURL, AccessClientID: req.AccessClientID, AccessClientSecret: req.AccessClientSecret}
 	result := &domain.TestEmailValidationResult{TestAddress: s.testAddress}
+	// The typed address is a saved server's: nothing is asked. A test that takes no slot of the gate must not reach a checker that the worker is asking
+	// through the slot of its server (one request at a time, and the burst of its gate is not ours to use): that server is tested where it is saved.
+	for _, saved := range shared.AllServers() {
+		if domain.EmailValidationSameServerAddress(saved.EndpointURL, req.EndpointURL) {
+			result.ErrorCode, result.Error = domain.EmailValidationErrorServerSaved, domain.EmailValidationServerSavedMessage
+			return result, nil
+		}
+	}
+	typed := &domain.EmailValidationSettings{EndpointURL: req.EndpointURL, AccessClientID: req.AccessClientID, AccessClientSecret: req.AccessClientSecret}
 	started := s.now()
 	testGroup := domain.EmailValidationGroupOf(s.testAddress, nil)
 	probed, err := s.reacherClient(typed).CheckAs(ctx, s.testAddress, reacherMethodsFor(shared, testGroup, domain.EmailValidationLanePort25), reacher.CheckKindKnownGood)
