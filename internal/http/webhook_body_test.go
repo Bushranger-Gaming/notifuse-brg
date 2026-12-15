@@ -180,7 +180,8 @@ func TestReadWebhookBody_StalledBodyIsAnsweredAndTheConnectionClosed(t *testing.
 }
 
 // stalledBodyIsAnswered sends a request whose body stalls against a deadline of 200 ms, and answers how long the request took in all and how long the server took
-// to close the connection after the response. That the request is answered 400 and the connection closed (not left open) is asserted here, whatever the time.
+// to close the connection after the response. That the request is answered 400, not before the body's full deadline of 200 ms, and the connection closed (not
+// left open) is asserted here, whatever the time: a slow box only lengthens the request, so the lower bound holds every time.
 func stalledBodyIsAnswered(t *testing.T) (total, closedAfter time.Duration) {
 	t.Helper()
 	srv := webhookBodyServer(t, 1<<20, 200*time.Millisecond, nil)
@@ -192,6 +193,7 @@ func stalledBodyIsAnswered(t *testing.T) (total, closedAfter time.Duration) {
 
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.True(t, resp.Close, "the response says Connection: close")
+	assert.GreaterOrEqual(t, total, 200*time.Millisecond, "the body gets its full deadline")
 	assert.ErrorIs(t, closeErr, io.EOF, "the server closes the connection instead of waiting for the rest of the body")
 	return total, closedAfter
 }
@@ -301,15 +303,15 @@ func refusedRequestIsBounded(t *testing.T) (total, closedAfter time.Duration) {
 	return total, closedAfter
 }
 
-// The time of the four requests above, which stall on a raw connection: each is answered and its connection closed inside 2 seconds (the first is held for its full
-// 200 ms deadline, too). It measures wall-clock time, so it runs only with the cost-tests switch; that each is answered and closed at all is asserted without the clock above.
+// The time of the requests above, which stall on a raw connection: each is answered and its connection closed inside 2 seconds. It measures wall-clock
+// time, so it runs only with the cost-tests switch; that each is answered and closed at all, and that the first is held for its full 200 ms deadline, is asserted
+// without the upper bounds above.
 func TestWebhookBodyDeadlines_Timing(t *testing.T) {
 	requireCostTests(t)
 
-	t.Run("a stalled body gets its full deadline", func(t *testing.T) {
-		total, closedAfter := stalledBodyIsAnswered(t)
-		t.Logf("stalled body, deadline 200 ms: the request took %s, the connection closed %s after the response (bounds: at least 200ms; under 2s)", total, closedAfter)
-		assert.GreaterOrEqual(t, total, 200*time.Millisecond, "the body gets its full deadline")
+	t.Run("a stalled body is answered and its connection closed", func(t *testing.T) {
+		_, closedAfter := stalledBodyIsAnswered(t)
+		t.Logf("stalled body, deadline 200 ms: the connection closed %s after the response (bound: under 2s)", closedAfter)
 		assert.Less(t, closedAfter, 2*time.Second)
 	})
 

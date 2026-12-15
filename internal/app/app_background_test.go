@@ -114,11 +114,13 @@ func TestApp_StartBackground(t *testing.T) {
 	})
 
 	t.Run("work ignoring the shutdown does not hold it past the caller's deadline", func(t *testing.T) {
-		shutdownWithStuckWork(t, true) // how long it takes is TestApp_StartBackground_ShutdownTiming's (the cost-tests switch)
+		shutdownWithStuckWork(t, true) // how long it takes at most is TestApp_StartBackground_ShutdownTiming's (the cost-tests switch)
 	})
 
 	t.Run("nor, with no deadline, past the shutdown timeout", func(t *testing.T) {
-		shutdownWithStuckWork(t, false)
+		took := shutdownWithStuckWork(t, false)
+		// The shutdown timeout is waited out in full: a slow box only lengthens the wait, so the lower bound holds every time.
+		assert.GreaterOrEqual(t, took, 200*time.Millisecond)
 	})
 }
 
@@ -144,8 +146,8 @@ func shutdownWithStuckWork(t *testing.T, callerDeadline bool) time.Duration {
 	return time.Since(start)
 }
 
-// The time of the two Shutdowns above: stuck work does not hold either past 2 seconds, and with no deadline the shutdown timeout is waited out in full. It
-// measures wall-clock time, so it runs only with the cost-tests switch.
+// The time of the two Shutdowns above: stuck work does not hold either past 2 seconds. That with no deadline the shutdown timeout is waited out in full is
+// asserted above, every time. It measures wall-clock time, so it runs only with the cost-tests switch.
 func TestApp_StartBackground_ShutdownTiming(t *testing.T) {
 	requireCostTests(t)
 
@@ -157,8 +159,7 @@ func TestApp_StartBackground_ShutdownTiming(t *testing.T) {
 
 	t.Run("nor, with no deadline, past the shutdown timeout", func(t *testing.T) {
 		took := shutdownWithStuckWork(t, false)
-		t.Logf("Shutdown with no deadline and a shutdown timeout of 200 ms, work stuck: %s (bounds: 200 ms to under 2s)", took)
-		assert.GreaterOrEqual(t, took, 200*time.Millisecond)
+		t.Logf("Shutdown with no deadline and a shutdown timeout of 200 ms, work stuck: %s (bound: under 2s)", took)
 		assert.Less(t, took, 2*time.Second)
 	})
 }

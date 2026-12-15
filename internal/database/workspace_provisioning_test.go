@@ -272,28 +272,23 @@ func TestCreateWorkspaceDatabase_Provisioning(t *testing.T) {
 	createWorkspaceDatabaseProvisioning(t, nil)
 }
 
-// provisioningTimes are what the provisioning tests measure of the wall clock, for the one test that asserts on them (the cost-tests switch).
+// provisioningTimes are what the provisioning tests measure of the wall clock, for the one test that asserts an upper bound on it (the cost-tests switch).
 type provisioningTimes struct {
-	pausesTook     time.Duration // the create whose pauses grow, until the retry bound ends it
-	retryBoundWant time.Time     // the first attempt's end plus the retry timeout
-	retryBoundGot  time.Time     // the deadline the retry was given
+	pausesTook time.Duration // the create whose pauses grow, until the retry bound ends it
 }
 
-// The wall-clock bounds of the provisioning tests: a create that waits out its pauses takes between 150 ms and 5 s, and a retry's own bound starts within 100 ms
-// of the end of the first attempt. They measure wall-clock time, so they run only with the cost-tests switch; TestCreateWorkspaceDatabase_Provisioning has the
-// same flows, with every other fact of them, and asserts none of the time.
+// The upper wall-clock bound of the provisioning tests: a create that waits out its pauses takes under 5 s. It measures wall-clock time, so it runs only
+// with the cost-tests switch; TestCreateWorkspaceDatabase_Provisioning has the same flows, with every other fact of them, and asserts every time that the
+// create waits at least 150 ms and that a retry's own bound starts once the first attempt ended and runs for the retry timeout from there.
 func TestCreateWorkspaceDatabase_Provisioning_Timing(t *testing.T) {
 	requireCostTests(t)
 	var measured provisioningTimes
 	createWorkspaceDatabaseProvisioning(t, &measured)
-	t.Logf("the create whose pauses grow took %s (bounds: 150ms to under 5s)", measured.pausesTook)
-	t.Logf("the retry's deadline is %s from the first attempt's end plus the retry timeout (bound: within 100ms)", measured.retryBoundGot.Sub(measured.retryBoundWant))
-	assert.GreaterOrEqual(t, measured.pausesTook, 150*time.Millisecond)
+	t.Logf("the create whose pauses grow took %s (bound: under 5s)", measured.pausesTook)
 	assert.Less(t, measured.pausesTook, 5*time.Second)
-	assert.WithinDuration(t, measured.retryBoundWant, measured.retryBoundGot, 100*time.Millisecond, "the retry bound starts once the first attempt ended")
 }
 
-// createWorkspaceDatabaseProvisioning is the provisioning tests; measured, when not nil, gets the wall-clock numbers of two of their flows.
+// createWorkspaceDatabaseProvisioning is the provisioning tests; measured, when not nil, gets the wall-clock number of one of their flows.
 func createWorkspaceDatabaseProvisioning(t *testing.T, measured *provisioningTimes) {
 	ctx := context.Background()
 	previousDelays := insertRetryDelays
@@ -737,8 +732,10 @@ func createWorkspaceDatabaseProvisioning(t *testing.T, measured *provisioningTim
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.ErrorContains(t, err, "so its database notifuse_ws_acme was not dropped")
 		assert.Equal(t, 2, s.inserts, "the first pause ran, the second ended with the bound")
+		// The create ran until the retry bound, 200 ms from the start: a slow box only lengthens it, so the lower bound holds every time.
+		assert.GreaterOrEqual(t, elapsed, 150*time.Millisecond)
 		if measured != nil {
-			measured.pausesTook = elapsed // asserted by TestCreateWorkspaceDatabase_Provisioning_Timing
+			measured.pausesTook = elapsed // its upper bound is asserted by TestCreateWorkspaceDatabase_Provisioning_Timing
 		}
 		f.verify()
 	})
@@ -759,12 +756,13 @@ func createWorkspaceDatabaseProvisioning(t *testing.T, measured *provisioningTim
 				firstEnded = time.Now()
 				return false, errors.New("connection reset by peer")
 			}
+			retryCalled := time.Now()
 			deadline, ok := ctx.Deadline()
 			require.True(t, ok)
-			assert.True(t, deadline.After(firstEnded), "the retry bound starts once the first attempt ended")
-			if measured != nil {
-				measured.retryBoundWant, measured.retryBoundGot = firstEnded.Add(insertRetryTimeout), deadline // asserted by TestCreateWorkspaceDatabase_Provisioning_Timing
-			}
+			// The retry's bound was set after the first attempt ended and before this attempt began, and it is the retry timeout from the moment
+			// it was set: bracketed by those two readings of the clock, whatever the speed of the box.
+			assert.False(t, deadline.Before(firstEnded.Add(insertRetryTimeout)), "the retry bound starts once the first attempt ended and runs for the retry timeout")
+			assert.False(t, deadline.After(retryCalled.Add(insertRetryTimeout)), "the retry bound is set before the retry begins, not later")
 			return true, ctx.Err()
 		}
 

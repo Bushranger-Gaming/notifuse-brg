@@ -247,7 +247,7 @@ func TestManager_InitializeEmptyWorkspaces(t *testing.T) {
 	})
 
 	t.Run("a connection hanging until its deadline is given up, and the next workspace handled", func(t *testing.T) {
-		hangingConnectionIsGivenUp(t) // the deadline it was given and how long it took are TestManager_InitializeEmptyWorkspaces_Timing's (the cost-tests switch)
+		hangingConnectionIsGivenUp(t) // how long it took at most is TestManager_InitializeEmptyWorkspaces_Timing's (the cost-tests switch)
 	})
 
 	t.Run("inside the name lock, a workspace deleted or a database gone is not initialised", func(t *testing.T) {
@@ -400,22 +400,18 @@ func TestManager_InitializeEmptyWorkspaces(t *testing.T) {
 	})
 }
 
-// hangingConnectionTimes are the times of one repair run over a connection that hangs: when it started, the deadline the connection was given, how long it took,
-// and the repair check timeout the deadline is to be that far from the start.
-type hangingConnectionTimes struct {
-	start, deadline time.Time
-	took, timeout   time.Duration
-}
-
-// hangingConnectionIsGivenUp runs the repair over a workspace whose connection hangs until its deadline, and then a next workspace, and answers the times of the run.
-// That the hanging one is given up, logged once, and the next one handled (and nothing taken under the shared lock for it) is asserted here, whatever the time.
-func hangingConnectionIsGivenUp(t *testing.T) hangingConnectionTimes {
+// hangingConnectionIsGivenUp runs the repair over a workspace whose connection hangs until its deadline, and then a next workspace, and answers how long the run
+// took. That the hanging one is given up, logged once, and the next one handled (and nothing taken under the shared lock for it) is asserted here, whatever the
+// time, and so is the deadline the hanging connection was given: the repair check timeout from a moment between the start of the run and the connection
+// attempt, bracketed by the two readings of the clock, whatever the speed of the box.
+func hangingConnectionIsGivenUp(t *testing.T) time.Duration {
 	t.Helper()
 	ctx := context.Background()
 	f := newRepairFixture(t)
-	var deadline time.Time
+	var deadline, attempted time.Time
 	f.manager.connector = connectorFunc(func(ctx context.Context, id string) (*sql.DB, error) {
 		if id == "hangs" {
+			attempted = time.Now()
 			deadline, _ = ctx.Deadline()
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -428,20 +424,21 @@ func hangingConnectionIsGivenUp(t *testing.T) hangingConnectionTimes {
 	f.run(ctx)
 	took := time.Since(start)
 	assert.False(t, deadline.IsZero(), "the connection was given a deadline")
+	// The deadline was set after the run began and before the connection was tried: it is the repair check timeout from a moment in between.
+	assert.False(t, deadline.Before(start.Add(f.manager.repairCheckTimeout)), "the deadline is at least the repair check timeout from the start of the run")
+	assert.False(t, deadline.After(attempted.Add(f.manager.repairCheckTimeout)), "the deadline is at most the repair check timeout from the connection attempt")
 	assert.Equal(t, 0, f.sharedTaken)
 	require.Len(t, f.log.at("error"), 1)
-	return hangingConnectionTimes{start: start, deadline: deadline, took: took, timeout: f.manager.repairCheckTimeout}
+	return took
 }
 
-// The time of the run above: the hanging connection's deadline is the repair check timeout from the start of the run, to 50 ms, and the run ends inside 5 seconds. It
-// measures wall-clock time, so it runs only with the cost-tests switch.
+// The time of the run above: it ends inside 5 seconds. It measures wall-clock time, so it runs only with the cost-tests switch; the deadline the hanging connection
+// was given is asserted above, every time.
 func TestManager_InitializeEmptyWorkspaces_Timing(t *testing.T) {
 	requireCostTests(t)
-	m := hangingConnectionIsGivenUp(t)
-	t.Logf("a connection hanging until its deadline: the deadline is %s after the start plus the repair check timeout %s (bound: within 50ms); the run took %s (bound: under 5s)",
-		m.deadline.Sub(m.start.Add(m.timeout)), m.timeout, m.took)
-	assert.WithinDuration(t, m.start.Add(m.timeout), m.deadline, 50*time.Millisecond)
-	assert.Less(t, m.took, 5*time.Second)
+	took := hangingConnectionIsGivenUp(t)
+	t.Logf("a connection hanging until its deadline: the run took %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second)
 }
 
 func TestManager_RunMigrations_WaitsForTheMigrationLockAndNamesItsHolders(t *testing.T) {

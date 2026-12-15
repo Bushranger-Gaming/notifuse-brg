@@ -1552,20 +1552,37 @@ func TestFaviconHandler_DetectFavicon_BoundsOutboundRequests(t *testing.T) {
 	})
 }
 
-// blockingTransport never answers; it returns only once the request's context ends.
-type blockingTransport struct{}
+// blockingTransport never answers; it returns only once the request's context ends. It notes, for each request it is handed, the moment it was handed
+// it and the deadline of its context (zero when it has none): the budget the request was given, which a test can look at without waiting for it to run out.
+type blockingTransport struct {
+	mu       sync.Mutex
+	handedAt []time.Time
+	deadline []time.Time
+}
 
-func (blockingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (b *blockingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	deadline, _ := req.Context().Deadline()
+	b.mu.Lock()
+	b.handedAt = append(b.handedAt, time.Now())
+	b.deadline = append(b.deadline, deadline)
+	b.mu.Unlock()
 	<-req.Context().Done()
 	return nil, req.Context().Err()
 }
 
+// requests are the moment each request was handed to the transport and the deadline of its context.
+func (b *blockingTransport) requests() (handedAt, deadline []time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]time.Time(nil), b.handedAt...), append([]time.Time(nil), b.deadline...)
+}
+
 func TestFaviconHandler_DetectFavicon_RespectsBudget(t *testing.T) {
-	detectFaviconWithABlockedSite(t) // how long it took is ..._Timing's (the cost-tests switch)
+	detectFaviconWithABlockedSite(t) // how long it took at most is ..._Timing's (the cost-tests switch)
 }
 
 // The time of the detection above: a site that never answers is given up at the 50 ms budget, well inside 2 seconds. It measures wall-clock time, so it runs only
-// with the cost-tests switch.
+// with the cost-tests switch. That the fetch is given the budget of 50 ms and no more is asserted above, every time.
 func TestFaviconHandler_DetectFavicon_RespectsBudget_Timing(t *testing.T) {
 	requireCostTests(t)
 	took := detectFaviconWithABlockedSite(t)
@@ -1573,12 +1590,15 @@ func TestFaviconHandler_DetectFavicon_RespectsBudget_Timing(t *testing.T) {
 	assert.Less(t, took, 2*time.Second)
 }
 
-// detectFaviconWithABlockedSite detects the favicon of a site that never answers, with a budget of 50 ms, and answers how long it took. That the answer is the error
-// is asserted here, whatever the time.
+// detectFaviconWithABlockedSite detects the favicon of a site that never answers, with a budget of 50 ms, and answers how long it took. That the answer is the error,
+// and that the fetch was given a deadline of 50 ms from a moment between the start of the call and the moment it was handed to the transport (so the detection is
+// given up at its budget and not a later one, whatever the speed of the box), is asserted here.
 func detectFaviconWithABlockedSite(t *testing.T) time.Duration {
 	t.Helper()
-	handler := handlerForSite(blockingTransport{})
-	handler.iconDetectBudget = 50 * time.Millisecond
+	const budget = 50 * time.Millisecond
+	transport := &blockingTransport{}
+	handler := handlerForSite(transport)
+	handler.iconDetectBudget = budget
 
 	start := time.Now()
 	w := postDetectFavicon(t, handler, "https://example.com")
@@ -1586,5 +1606,11 @@ func detectFaviconWithABlockedSite(t *testing.T) time.Duration {
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Contains(t, w.Body.String(), "Error fetching URL")
+
+	handedAt, deadline := transport.requests()
+	require.Len(t, deadline, 1)
+	require.False(t, deadline[0].IsZero(), "the fetch is given a deadline")
+	assert.False(t, deadline[0].Before(start.Add(budget)), "the deadline is the budget from the start of the call, at the earliest")
+	assert.False(t, deadline[0].After(handedAt[0].Add(budget)), "the deadline is the budget from before the fetch, at the latest: the detection is given up at its budget")
 	return took
 }
