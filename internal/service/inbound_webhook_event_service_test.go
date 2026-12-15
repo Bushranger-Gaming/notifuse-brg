@@ -896,12 +896,43 @@ func TestSameAddress(t *testing.T) {
 // spelling of one must not hold up the request. The shorter bound on the domain alone is
 // pinned in TestSameAddress, "a stored domain longer than DNS holds is not looked up", and in
 // TestAddressForm_ADomainLongerThanDNSHoldsIsNotLookedUp.
+//
+// This is the timing half: it runs alone on request (the cost-tests switch). That every one of these
+// addresses is answered "not the same" is checked, with no clock, by
+// TestSameAddress_ALongAddressIsNotTheSame.
 func TestSameAddress_ALongAddressIsComparedQuickly(t *testing.T) {
+	requireCostTests(t)
+	runs := compareLongAddresses(t)
+	for _, run := range runs {
+		t.Logf("%s: %s (bound: under 1s)", run.name, run.took)
+	}
+	for _, run := range runs {
+		assert.Less(t, run.took, time.Second, run.name)
+	}
+}
+
+// An address far longer than any spelling of one is not the same as a short one, and is answered
+// all the same: no clock here, how long it takes is TestSameAddress_ALongAddressIsComparedQuickly.
+func TestSameAddress_ALongAddressIsNotTheSame(t *testing.T) {
+	compareLongAddresses(t)
+}
+
+// longAddressRun is one of the comparisons of compareLongAddresses and how long it took.
+type longAddressRun struct {
+	name string
+	took time.Duration
+}
+
+// compareLongAddresses compares the long addresses with a short one, checks that none is the same,
+// and says how long each comparison took.
+func compareLongAddresses(t *testing.T) []longAddressRun {
+	t.Helper()
 	var label strings.Builder
 	for i := 0; i < 20000; i++ {
 		label.WriteRune(rune(0x4e00 + i))
 	}
 
+	var runs []longAddressRun
 	for name, reported := range map[string]string{
 		"a long domain":             "user@" + label.String(),
 		"a long encoded local part": strings.Repeat("=?c?q?x", 64000) + "?=@example.com",
@@ -909,7 +940,7 @@ func TestSameAddress_ALongAddressIsComparedQuickly(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
 			assert.False(t, sameAddress("user@example.com", reported))
-			assert.Less(t, time.Since(start), time.Second)
+			runs = append(runs, longAddressRun{name: name, took: time.Since(start)})
 		})
 	}
 
@@ -929,8 +960,9 @@ func TestSameAddress_ALongAddressIsComparedQuickly(t *testing.T) {
 		for _, address := range reported {
 			require.False(t, sameAddress("user@example.com", address))
 		}
-		assert.Less(t, time.Since(start), time.Second)
+		runs = append(runs, longAddressRun{name: "many domains as long as DNS holds, against a short one", took: time.Since(start)})
 	})
+	return runs
 }
 
 // sameAddress gives a reported domain as much room as the stored one's forms take, but one

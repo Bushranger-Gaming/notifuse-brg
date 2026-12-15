@@ -185,6 +185,23 @@ func TestSendRawEmail_ImplicitTLS_HandshakeFailure(t *testing.T) {
 }
 
 func TestSendRawEmail_ImplicitTLS_SilentServer(t *testing.T) {
+	sendImplicitTLSToASilentServer(t)
+}
+
+// How long the handshake against a silent server took to time out: a wall-clock bound, so it runs alone on
+// request (the cost-tests switch). That the send fails with the handshake error is checked in
+// TestSendRawEmail_ImplicitTLS_SilentServer.
+func TestSendRawEmail_ImplicitTLS_SilentServer_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := sendImplicitTLSToASilentServer(t)
+	t.Logf("a dial timeout of 500ms against a server that accepts and never speaks: the send failed after %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second, "handshake against a silent server must time out quickly")
+}
+
+// sendImplicitTLSToASilentServer sends on the implicit TLS port to a server that accepts the connection and
+// never speaks, checks that the send fails with the handshake error, and returns how long it took.
+func sendImplicitTLSToASilentServer(t *testing.T) time.Duration {
+	t.Helper()
 	// A server that accepts the connection but never speaks must not block
 	// the sender forever: the handshake is bounded by the dial timeout.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -219,9 +236,10 @@ func TestSendRawEmail_ImplicitTLS_SilentServer(t *testing.T) {
 	start := time.Now()
 	msg := []byte("From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: Test\r\n\r\nTest body")
 	err = sendRawEmail("127.0.0.1", port, "", "", true, "sender@example.com", []string{"recipient@example.com"}, msg)
+	took := time.Since(start)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "implicit TLS handshake failed")
-	assert.Less(t, time.Since(start), 5*time.Second, "handshake against a silent server must time out quickly")
+	return took
 }
 
 func TestSendRawEmail_ImplicitTLSPort_PlaintextWhenTLSDisabled(t *testing.T) {

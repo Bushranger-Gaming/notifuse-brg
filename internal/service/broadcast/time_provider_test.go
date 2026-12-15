@@ -28,14 +28,17 @@ func TestRealTimeProvider(t *testing.T) {
 	t.Run("Since returns correct duration", func(t *testing.T) {
 		// Arrange
 		provider := broadcast.NewRealTimeProvider()
-		startTime := time.Now().Add(-100 * time.Millisecond)
+		beforeTest := time.Now()
+		startTime := beforeTest.Add(-100 * time.Millisecond)
 
 		// Act
 		duration := provider.Since(startTime)
 
 		// Assert
-		assert.True(t, duration >= 100*time.Millisecond, "Duration should be at least 100ms")
-		assert.True(t, duration < 1*time.Second, "Duration should be less than 1s (sanity check)")
+		afterTest := time.Now()
+		// Bracketed by the two readings of the clock around it, whatever the speed of the box.
+		assert.True(t, duration >= beforeTest.Sub(startTime), "Duration should be at least the 100ms before the test started")
+		assert.True(t, duration <= afterTest.Sub(startTime), "Duration should be at most the time from the start time to the end of the test")
 	})
 }
 

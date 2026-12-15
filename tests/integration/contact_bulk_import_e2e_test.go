@@ -26,36 +26,7 @@ import (
 // - PostgreSQL behavior (xmax detection, ON CONFLICT)
 // - Transaction integrity
 func TestContactBulkImportE2E(t *testing.T) {
-	testutil.SkipIfShort(t)
-	testutil.SetupTestEnvironment()
-	defer testutil.CleanupTestEnvironment()
-
-	suite := testutil.NewIntegrationTestSuite(t, func(cfg *config.Config) testutil.AppInterface {
-		return app.NewApp(cfg)
-	})
-	defer func() { suite.Cleanup() }()
-
-	client := suite.APIClient
-	factory := suite.DataFactory
-
-	// Create test user and workspace
-	user, err := factory.CreateUser()
-	require.NoError(t, err)
-	workspace, err := factory.CreateWorkspace()
-	require.NoError(t, err)
-
-	// Add user to workspace as owner
-	err = factory.AddUserToWorkspace(user.ID, workspace.ID, "owner")
-	require.NoError(t, err)
-
-	// Login to get auth token
-	err = client.Login(user.Email, "password")
-	require.NoError(t, err)
-	client.SetWorkspaceID(workspace.ID)
-
-	// Get workspace database connection for direct queries
-	workspaceDB, err := suite.DBManager.GetWorkspaceDB(workspace.ID)
-	require.NoError(t, err)
+	client, factory, workspaceDB, workspace := bulkImportE2EWorld(t)
 
 	t.Run("Bulk Insert New Contacts", func(t *testing.T) {
 		testBulkInsertNewContacts(t, client, workspaceDB, workspace.ID)
@@ -124,6 +95,55 @@ func TestContactBulkImportE2E(t *testing.T) {
 	t.Run("Created At At The End Of Year 2100 Reads Back", func(t *testing.T) {
 		testCreatedAtEndOfYear2100ReadsBack(t, client, workspaceDB, workspace.ID)
 	})
+}
+
+// TestContactBulkImportE2E_LargeBatchTiming is the large batch of the end-to-end flow with the time the import took
+// held to its bound. TestContactBulkImportE2E holds what the batch does.
+func TestContactBulkImportE2E_LargeBatchTiming(t *testing.T) {
+	requireCostTests(t)
+	client, _, workspaceDB, workspace := bulkImportE2EWorld(t)
+
+	duration := testLargeBatchPerformance(t, client, workspaceDB, workspace.ID)
+	t.Logf("Imported 1000 contacts in %v (bound 30s)", duration)
+	assert.Less(t, duration, 30*time.Second, "Bulk import should complete within 30 seconds")
+}
+
+// bulkImportE2EWorld starts the app for the end-to-end bulk import tests, makes a user who owns a new workspace,
+// logs in, and returns the client, the data factory, the workspace's database and the workspace. Everything it
+// starts is closed when the test ends.
+func bulkImportE2EWorld(t *testing.T) (*testutil.APIClient, *testutil.TestDataFactory, *sql.DB, *domain.Workspace) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	t.Cleanup(testutil.CleanupTestEnvironment)
+
+	suite := testutil.NewIntegrationTestSuite(t, func(cfg *config.Config) testutil.AppInterface {
+		return app.NewApp(cfg)
+	})
+	t.Cleanup(func() { suite.Cleanup() })
+
+	client := suite.APIClient
+	factory := suite.DataFactory
+
+	// Create test user and workspace
+	user, err := factory.CreateUser()
+	require.NoError(t, err)
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+
+	// Add user to workspace as owner
+	err = factory.AddUserToWorkspace(user.ID, workspace.ID, "owner")
+	require.NoError(t, err)
+
+	// Login to get auth token
+	err = client.Login(user.Email, "password")
+	require.NoError(t, err)
+	client.SetWorkspaceID(workspace.ID)
+
+	// Get workspace database connection for direct queries
+	workspaceDB, err := suite.DBManager.GetWorkspaceDB(workspace.ID)
+	require.NoError(t, err)
+
+	return client, factory, workspaceDB, workspace
 }
 
 func testBulkInsertNewContacts(t *testing.T, client *testutil.APIClient, workspaceDB *sql.DB, workspaceID string) {
@@ -471,7 +491,9 @@ func testBulkImportWithValidationErrors(t *testing.T, client *testutil.APIClient
 	assert.Equal(t, 1, errorCount, "One contact should fail validation")
 }
 
-func testLargeBatchPerformance(t *testing.T, client *testutil.APIClient, workspaceDB *sql.DB, workspaceID string) {
+// testLargeBatchPerformance imports 1000 contacts in one batch, asserts that every one was created, and returns how
+// long the import took.
+func testLargeBatchPerformance(t *testing.T, client *testutil.APIClient, workspaceDB *sql.DB, workspaceID string) time.Duration {
 	// Create a large batch of contacts (1000 contacts)
 	batchSize := 1000
 	contacts := make([]map[string]interface{}, batchSize)
@@ -509,9 +531,7 @@ func testLargeBatchPerformance(t *testing.T, client *testutil.APIClient, workspa
 		assert.Equal(t, "create", op.Action)
 	}
 
-	// Performance assertion
 	t.Logf("Imported %d contacts in %v", batchSize, duration)
-	assert.Less(t, duration, 30*time.Second, "Bulk import should complete within 30 seconds")
 
 	// Verify count in database
 	var count int
@@ -521,6 +541,8 @@ func testLargeBatchPerformance(t *testing.T, client *testutil.APIClient, workspa
 	).Scan(&count)
 	require.NoError(t, err)
 	assert.Equal(t, batchSize, count)
+
+	return duration
 }
 
 func testTransactionIntegrity(t *testing.T, client *testutil.APIClient, workspaceDB *sql.DB, workspaceID string) {

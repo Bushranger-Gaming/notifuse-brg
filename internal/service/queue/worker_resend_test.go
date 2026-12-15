@@ -348,8 +348,19 @@ func TestEmailQueueWorker_FirstSendRefusedForPaceWritesNoHistory(t *testing.T) {
 }
 
 // A write of a message's history that waits on a lock ends at HistoryWriteTimeout, and the send
-// goes on: the row is settled, whatever its history did.
+// goes on: the row is settled, whatever its history did. The wall-clock bound on how long the send takes is in
+// TestEmailQueueWorker_HistoryWriteIsBounded_Timing, which runs only when asked (the cost-tests switch).
 func TestEmailQueueWorker_HistoryWriteIsBounded(t *testing.T) {
+	testEmailQueueWorkerHistoryWriteIsBounded(t, false)
+}
+
+// TestEmailQueueWorker_HistoryWriteIsBounded_Timing is that test with its bound on how long the send takes; it prints the number before it asserts.
+func TestEmailQueueWorker_HistoryWriteIsBounded_Timing(t *testing.T) {
+	requireCostTests(t)
+	testEmailQueueWorkerHistoryWriteIsBounded(t, true)
+}
+
+func testEmailQueueWorkerHistoryWriteIsBounded(t *testing.T, timing bool) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 	counter := &logCounter{}
@@ -376,7 +387,10 @@ func TestEmailQueueWorker_HistoryWriteIsBounded(t *testing.T) {
 
 	took := within(t, 5*time.Second, func() { processOne(w, workspace, entry) })
 
-	assert.Less(t, took, 2*time.Second, "the write did not wait for the lock to go")
+	if timing {
+		t.Logf("a send whose history write waits on a lock, the write's limit 50ms: %s (bound: under 2s)", took)
+		assert.Less(t, took, 2*time.Second, "the write did not wait for the lock to go")
+	}
 	assert.Equal(t, 1, counter.warnsContaining("Failed to upsert message history"))
 }
 

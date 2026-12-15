@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -3167,6 +3168,35 @@ func TestWebhookDeliveryWorker_aPanicInTheReleasePathCostsOneDelivery(t *testing
 	})
 }
 
+// requestDeadlineRecorder is a RoundTripper that notes, for each request it carries, the deadline of its context and the moment it was handed the
+// request, and passes the request on. It makes the budget a request was given something a test can look at, without waiting for it to run out.
+type requestDeadlineRecorder struct {
+	next http.RoundTripper
+
+	mu       sync.Mutex
+	requests []recordedRequest
+}
+
+// recordedRequest is one request a requestDeadlineRecorder carried: when it was handed it, and the deadline of its context (zero when it had none).
+type recordedRequest struct {
+	handedAt time.Time
+	deadline time.Time
+}
+
+func (r *requestDeadlineRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	deadline, _ := req.Context().Deadline()
+	r.mu.Lock()
+	r.requests = append(r.requests, recordedRequest{handedAt: time.Now(), deadline: deadline})
+	r.mu.Unlock()
+	return r.next.RoundTrip(req)
+}
+
+func (r *requestDeadlineRecorder) carried() []recordedRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]recordedRequest(nil), r.requests...)
+}
+
 // TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound is the
 // behavioural half of the invariant: the derived budget is not just a field, it
 // actually ends the request.
@@ -3178,6 +3208,25 @@ func TestWebhookDeliveryWorker_aPanicInTheReleasePathCostsOneDelivery(t *testing
 // the sweep has already handed it to whoever polls next. With it, the attempt is
 // abandoned inside the claim and the ladder schedules another.
 func TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound(t *testing.T) {
+	deliverUnderAShortLease(t)
+}
+
+// How long the attempt took against its lease: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That the attempt is abandoned and scheduled again, and not marked delivered, is
+// checked in TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound.
+func TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed, claimLease := deliverUnderAShortLease(t)
+	t.Logf("a lease of %s against a receiver that holds the request for 400ms: the attempt ended after %s (bound: inside the lease)", claimLease, elapsed)
+	assert.Less(t, elapsed, claimLease,
+		"the attempt has to be abandoned inside the claim that authorises it")
+}
+
+// deliverUnderAShortLease delivers to a receiver that holds the request past the budget of the lease,
+// checks that the attempt is abandoned and not marked delivered, and returns how long the pass took
+// with the lease it ran under.
+func deliverUnderAShortLease(t *testing.T) (time.Duration, time.Duration) {
+	t.Helper()
 	const workspaceID = "ws-1"
 
 	ctrl := gomock.NewController(t)
@@ -3225,8 +3274,9 @@ func TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound(t *t
 
 	// A ten-second client, so nothing but the lease can be what stops this
 	// request.
+	recorder := &requestDeadlineRecorder{next: http.DefaultTransport}
 	worker := NewWebhookDeliveryWorker(subRepo, store, mocks.NewMockWorkspaceRepository(ctrl),
-		permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second},
+		permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second, Transport: recorder},
 		WithWebhookClaimLease(claimLease))
 
 	started := time.Now()
@@ -3234,8 +3284,20 @@ func TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound(t *t
 	elapsed := time.Since(started)
 
 	require.Len(t, held, 1, "the receiver has to have been reached, or this proves nothing")
-	assert.Less(t, elapsed, claimLease,
-		"the attempt has to be abandoned inside the claim that authorises it")
+
+	// The request was cut inside the lease by the deadline it was given, whatever the speed of the box: the claim began before the request was
+	// handed to the client, so a deadline derived from the lease falls no later than the lease from that moment. A request given the client's
+	// ten seconds instead, or no deadline, does not.
+	carried := recorder.carried()
+	require.Len(t, carried, 1)
+	require.False(t, carried[0].deadline.IsZero(), "the request has a deadline: the budget of the claim")
+	assert.False(t, carried[0].deadline.After(carried[0].handedAt.Add(claimLease)),
+		"the request's deadline is inside the lease that authorises it, not past it")
+	// The budget is shorter than the lease (the rest pays for the outcome write), and the deadline is that budget from the claim: from a moment
+	// between the start of the pass and the request being handed to the client.
+	assert.Less(t, worker.requestTimeout, claimLease, "the budget leaves slack inside the lease for the write of the outcome")
+	assert.False(t, carried[0].deadline.Before(started.Add(worker.requestTimeout)), "the request is given its whole budget, counted from the claim")
+	assert.False(t, carried[0].deadline.After(carried[0].handedAt.Add(worker.requestTimeout)), "the request's budget is counted from the claim, not from a later moment")
 
 	row := store.row(t, "delivery-1")
 	assert.NotEqual(t, domain.WebhookDeliveryStatusDelivered, row.Status,
@@ -3243,6 +3305,7 @@ func TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound(t *t
 	require.NotNil(t, row.LastError)
 	assert.Contains(t, *row.LastError, context.DeadlineExceeded.Error(),
 		"and the delivery log says the request ran out of time rather than that the endpoint failed")
+	return elapsed, claimLease
 }
 
 // TestWebhookDeliveryWorker_theRequestBudgetIsSpentFromTheClaim covers the half
@@ -3262,85 +3325,10 @@ func TestWebhookDeliveryWorker_aShortLeaseCutsTheRequestNotTheOtherWayRound(t *t
 func TestWebhookDeliveryWorker_theRequestBudgetIsSpentFromTheClaim(t *testing.T) {
 	const workspaceID = "ws-1"
 
-	newRow := func() *domain.WebhookDelivery {
-		return &domain.WebhookDelivery{
-			ID: "delivery-1", SubscriptionID: "sub-1", EventType: "contact.created",
-			Payload: map[string]interface{}{"email": "a@b.c"},
-			Status:  domain.WebhookDeliveryStatusPending,
-			// Room on the ladder, so an abandoned attempt is rescheduled rather
-			// than retired.
-			MaxAttempts:   10,
-			NextAttemptAt: time.Now().UTC().Add(-time.Minute),
-		}
-	}
+	newRow := budgetDeliveryRow
 
 	t.Run("a slow lookup is charged to the request, not to the lease", func(t *testing.T) {
-		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		// A two-second lease buys a budget of two thirds of itself. The lookup
-		// takes three quarters of that budget, which still leaves the POST a third
-		// of a second to reach a receiver on loopback — and leaves the whole
-		// attempt two thirds of a second inside its lease. Charge the lookup to
-		// the lease instead and the request alone ends a third of a second past
-		// it. Every bound here is timer-driven, so the margins do not depend on
-		// how fast the machine is.
-		const (
-			claimLease  = 2 * time.Second
-			lookupDelay = 1 * time.Second
-		)
-
-		reached := make(chan struct{}, 4)
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			reached <- struct{}{}
-			// Drained before the wait, or the hang-up below is never noticed: Go's
-			// server only starts watching a connection for a client that went away
-			// once the handler has consumed the request body, so an undrained
-			// receiver sits out the whole hold and the test pays for it.
-			_, _ = io.Copy(io.Discard, r.Body)
-			select {
-			case <-time.After(2 * time.Second):
-			case <-r.Context().Done():
-				// The proof from the receiver's side: the client hung up first.
-				return
-			}
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("ok"))
-		}))
-		defer server.Close()
-
-		store := newFakeDeliveryStore(newRow())
-
-		subRepo := mocks.NewMockWebhookSubscriptionRepository(ctrl)
-		subRepo.EXPECT().GetByID(gomock.Any(), workspaceID, "sub-1").
-			DoAndReturn(func(_ context.Context, _, _ string) (*domain.WebhookSubscription, error) {
-				time.Sleep(lookupDelay)
-				return &domain.WebhookSubscription{
-					ID: "sub-1", URL: server.URL, Secret: testWebhookSecret, Enabled: true,
-				}, nil
-			}).AnyTimes()
-		subRepo.EXPECT().IncrementFailures(gomock.Any(), workspaceID, "sub-1").Return(nil).AnyTimes()
-		subRepo.EXPECT().UpdateLastDeliveryAt(gomock.Any(), workspaceID, "sub-1", gomock.Any()).
-			Return(nil).AnyTimes()
-
-		// A ten-second client, so nothing but the claim can be what stops this
-		// request.
-		worker := NewWebhookDeliveryWorker(subRepo, store, mocks.NewMockWorkspaceRepository(ctrl),
-			permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second},
-			WithWebhookClaimLease(claimLease))
-
-		started := time.Now()
-		require.NoError(t, worker.processWorkspaceDeliveries(context.Background(), workspaceID))
-		elapsed := time.Since(started)
-
-		require.Len(t, reached, 1,
-			"the receiver has to have been reached on what was left of the budget, or this proves nothing")
-		assert.Less(t, elapsed, claimLease,
-			"everything the claim authorises — the lookup and the request both — has to fit inside it")
-
-		row := store.row(t, "delivery-1")
-		assert.NotEqual(t, domain.WebhookDeliveryStatusDelivered, row.Status,
-			"a response that arrives past the lease belongs to whoever holds the row by then")
+		chargeASlowLookupToTheRequest(t)
 	})
 
 	t.Run("a budget already spent releases the row instead of POSTing past the lease", func(t *testing.T) {
@@ -3397,6 +3385,117 @@ func TestWebhookDeliveryWorker_theRequestBudgetIsSpentFromTheClaim(t *testing.T)
 		require.NotNil(t, row.LastError)
 		assert.Contains(t, *row.LastError, "ran out of time before the request could be sent")
 	})
+}
+
+// How long the pass took against its lease when a slow lookup comes first: a wall-clock bound, so it runs
+// alone on request (the cost-tests switch). That the receiver is reached and the row is not marked delivered is
+// checked in TestWebhookDeliveryWorker_theRequestBudgetIsSpentFromTheClaim.
+func TestWebhookDeliveryWorker_theRequestBudgetIsSpentFromTheClaim_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed, claimLease := chargeASlowLookupToTheRequest(t)
+	t.Logf("a lookup of 1s and a request held for 2s under a lease of %s: the pass ended after %s (bound: inside the lease)", claimLease, elapsed)
+	assert.Less(t, elapsed, claimLease,
+		"everything the claim authorises — the lookup and the request both — has to fit inside it")
+}
+
+// budgetDeliveryRow is the pending delivery of TestWebhookDeliveryWorker_theRequestBudgetIsSpentFromTheClaim.
+func budgetDeliveryRow() *domain.WebhookDelivery {
+	return &domain.WebhookDelivery{
+		ID: "delivery-1", SubscriptionID: "sub-1", EventType: "contact.created",
+		Payload: map[string]interface{}{"email": "a@b.c"},
+		Status:  domain.WebhookDeliveryStatusPending,
+		// Room on the ladder, so an abandoned attempt is rescheduled rather
+		// than retired.
+		MaxAttempts:   10,
+		NextAttemptAt: time.Now().UTC().Add(-time.Minute),
+	}
+}
+
+// chargeASlowLookupToTheRequest delivers with a subscription lookup that takes half of a two-second
+// lease, to a receiver that holds the request, checks that the receiver was reached and that the row is not
+// marked delivered, and returns how long the pass took with the lease it ran under.
+func chargeASlowLookupToTheRequest(t *testing.T) (time.Duration, time.Duration) {
+	t.Helper()
+	const workspaceID = "ws-1"
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	// A two-second lease buys a budget of two thirds of itself. The lookup
+	// takes three quarters of that budget, which still leaves the POST a third
+	// of a second to reach a receiver on loopback — and leaves the whole
+	// attempt two thirds of a second inside its lease. Charge the lookup to
+	// the lease instead and the request alone ends a third of a second past
+	// it. Every bound here is timer-driven, so the margins do not depend on
+	// how fast the machine is.
+	const (
+		claimLease  = 2 * time.Second
+		lookupDelay = 1 * time.Second
+	)
+
+	reached := make(chan struct{}, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- struct{}{}
+		// Drained before the wait, or the hang-up below is never noticed: Go's
+		// server only starts watching a connection for a client that went away
+		// once the handler has consumed the request body, so an undrained
+		// receiver sits out the whole hold and the test pays for it.
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-time.After(2 * time.Second):
+		case <-r.Context().Done():
+			// The proof from the receiver's side: the client hung up first.
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	store := newFakeDeliveryStore(budgetDeliveryRow())
+
+	var lookupBegan time.Time // the lookup runs on the goroutine of the pass, which reads it afterwards
+	subRepo := mocks.NewMockWebhookSubscriptionRepository(ctrl)
+	subRepo.EXPECT().GetByID(gomock.Any(), workspaceID, "sub-1").
+		DoAndReturn(func(_ context.Context, _, _ string) (*domain.WebhookSubscription, error) {
+			lookupBegan = time.Now()
+			time.Sleep(lookupDelay)
+			return &domain.WebhookSubscription{
+				ID: "sub-1", URL: server.URL, Secret: testWebhookSecret, Enabled: true,
+			}, nil
+		}).AnyTimes()
+	subRepo.EXPECT().IncrementFailures(gomock.Any(), workspaceID, "sub-1").Return(nil).AnyTimes()
+	subRepo.EXPECT().UpdateLastDeliveryAt(gomock.Any(), workspaceID, "sub-1", gomock.Any()).
+		Return(nil).AnyTimes()
+
+	// A ten-second client, so nothing but the claim can be what stops this
+	// request.
+	recorder := &requestDeadlineRecorder{next: http.DefaultTransport}
+	worker := NewWebhookDeliveryWorker(subRepo, store, mocks.NewMockWorkspaceRepository(ctrl),
+		permissiveWebhookLogger(ctrl), &http.Client{Timeout: 10 * time.Second, Transport: recorder},
+		WithWebhookClaimLease(claimLease))
+
+	before := time.Now()
+	require.NoError(t, worker.processWorkspaceDeliveries(context.Background(), workspaceID))
+	elapsed := time.Since(before)
+
+	require.Len(t, reached, 1,
+		"the receiver has to have been reached on what was left of the budget, or this proves nothing")
+
+	// The budget is spent from the claim, whatever the speed of the box: the claim began after this pass was called and before the lookup did, so the
+	// request's deadline is the budget from a moment between those two. A request given a fresh budget once the lookup is done is given a deadline
+	// the lookup's own length later than any such moment.
+	carried := recorder.carried()
+	require.Len(t, carried, 1)
+	require.False(t, carried[0].deadline.IsZero(), "the request has a deadline: the budget of the claim")
+	assert.False(t, carried[0].deadline.After(lookupBegan.Add(worker.requestTimeout)),
+		"the request's budget starts at the claim, not once the lookup is done: its deadline is past the budget from the start of the lookup")
+	assert.False(t, carried[0].deadline.Before(before.Add(worker.requestTimeout)),
+		"the request is given its whole budget, counted from the claim")
+
+	row := store.row(t, "delivery-1")
+	assert.NotEqual(t, domain.WebhookDeliveryStatusDelivered, row.Status,
+		"a response that arrives past the lease belongs to whoever holds the row by then")
+	return elapsed, claimLease
 }
 
 // A target refused by the SSRF guard is a configuration refusal, not a dying

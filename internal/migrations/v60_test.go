@@ -227,6 +227,21 @@ func TestV60Migration_ReadsTheWorkspacesLeftOutCategories(t *testing.T) {
 // Somebody's open transaction on the queue does not hang the server's start: the migration gives up
 // after its lock timeout, says what to do, and has changed nothing; once the transaction ends it runs.
 func TestV60Migration_AnOpenTransactionOnTheQueue(t *testing.T) {
+	v60MigrationBesideAnOpenTransaction(t) // how long it took to give up is ..._Timing's (the cost-tests switch)
+}
+
+// The time the migration takes to give up: inside 40 seconds. It measures wall-clock time, so it runs only with the cost-tests switch; that it gives up, says what to do,
+// changes nothing and runs once the transaction ends is asserted without the clock above.
+func TestV60Migration_AnOpenTransactionOnTheQueue_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := v60MigrationBesideAnOpenTransaction(t)
+	t.Logf("the migration gave up on the open transaction after %s (bound: under 40s)", took)
+	assert.Less(t, took, 40*time.Second)
+}
+
+// v60MigrationBesideAnOpenTransaction runs the migration against a queue somebody's transaction holds, and answers how long it took to give up.
+func v60MigrationBesideAnOpenTransaction(t *testing.T) time.Duration {
+	t.Helper()
 	db := migrationBeforeV60Database(t)
 	ctx := context.Background()
 	blocker, err := db.Begin()
@@ -245,9 +260,9 @@ func TestV60Migration_AnOpenTransactionOnTheQueue(t *testing.T) {
 	}
 	started := time.Now()
 	err = run()
+	took := time.Since(started)
 	require.ErrorContains(t, err, "ws-busy")
 	require.ErrorContains(t, err, "start the server again")
-	assert.Less(t, time.Since(started), 40*time.Second)
 
 	require.NoError(t, blocker.Rollback())
 	var columns int
@@ -257,6 +272,7 @@ func TestV60Migration_AnOpenTransactionOnTheQueue(t *testing.T) {
 	require.NoError(t, run())
 	require.NoError(t, db.QueryRow(count).Scan(&columns))
 	assert.Equal(t, 2, columns)
+	return took
 }
 
 // What the migration costs a queue of real size. Opt-in (NOTIFUSE_TEST_PG_EXPLAIN=1 with

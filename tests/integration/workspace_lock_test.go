@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -137,12 +138,18 @@ func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
 	holding := make(chan struct{})
 	var wg sync.WaitGroup
 	var holderErr, waiterErr error
+	// holderDone is set when the holder's work is over, just before it lets the lock go; waiterSawHolderDone is
+	// what the waiter's work found when it ran: a waiter that got in while the holder's work was running finds it unset.
+	var holderDone, waiterSawHolderDone atomic.Bool
+	var holderBegan time.Time // written before holding is closed, read after the waiter's lock was granted
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		holderErr = intdb.WithWorkspaceDatabaseLock(context.Background(), &cfg, dbName, func(ctx context.Context, _ *sql.DB) error {
+			holderBegan = time.Now()
 			close(holding)
 			time.Sleep(2 * time.Second)
+			holderDone.Store(true)
 			return nil
 		})
 	}()
@@ -157,12 +164,18 @@ func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		waiterErr = intdb.WithWorkspaceDatabaseLock(context.Background(), &cfg, dbName, func(ctx context.Context, _ *sql.DB) error {
+			waiterSawHolderDone.Store(holderDone.Load())
 			return nil
 		})
 	}()
 	wg.Wait()
+	waited := time.Since(start)
 
 	require.NoError(t, holderErr)
 	require.NoError(t, waiterErr)
-	assert.GreaterOrEqual(t, time.Since(start), 1500*time.Millisecond, "the waiter must have waited for the holder")
+	assert.True(t, waiterSawHolderDone.Load(), "the waiter must have waited for the holder")
+	// The holder works for 2s with the lock, so the waiter got in no earlier than 2s after the holder began: measured from the holder's own start, so
+	// a slow box only lengthens it and the lower bound holds every time.
+	t.Logf("the waiter got in %s after it asked, and %s after the holder took the lock (the holder works 2s)", waited, time.Since(holderBegan))
+	assert.GreaterOrEqual(t, time.Since(holderBegan), 2*time.Second, "the waiter must have waited for the holder")
 }

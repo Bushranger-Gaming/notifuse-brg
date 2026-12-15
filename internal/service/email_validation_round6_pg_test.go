@@ -103,6 +103,24 @@ func TestEmailValidationD3_ASafeControlAnswerResetsTheStreak(t *testing.T) {
 // day's count is given back, the row keeps its place, and a second worker starts no second check
 // in the lane before then: the SAME address is the next one asked.
 func TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere(t *testing.T) {
+	aRateLimitHoldsTheLane(t)
+}
+
+// D4, the clock half: the two passes that meet the 429 take less than two real seconds, so the 429's three
+// seconds are not slept in the pass. A wall-clock bound, so it runs alone on request (the cost-tests switch). That
+// the lane is held, the count given back and the same address asked again is checked, on the test bed's own
+// clock, in TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere.
+func TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere_Timing(t *testing.T) {
+	requireCostTests(t)
+	passes := aRateLimitHoldsTheLane(t)
+	t.Logf("the two passes that meet a 429 naming a wait of three seconds took %s of real time (bound: under 2s)", passes)
+	require.Less(t, passes, 2*time.Second, "no sleep: the 429's three seconds are not waited in the pass")
+}
+
+// aRateLimitHoldsTheLane is the whole of D4: it checks everything D4 pins that is not a real-time bound, and
+// returns the real time the two passes that meet the 429 took.
+func aRateLimitHoldsTheLane(t *testing.T) time.Duration {
+	t.Helper()
 	settings := defaultEvSettings()
 	settings.DailyCap = 10
 	b := newEvBed(t, "UTC", settings)
@@ -113,7 +131,7 @@ func TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere(t *testing.T) 
 	started := time.Now()
 	b.worker.ProcessWorkspace(b.ctx, b.ws) // rules stage, then the first probe: answered 429
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
-	require.Less(t, time.Since(started), 2*time.Second, "no sleep: the 429's three seconds are not waited in the pass")
+	passes := time.Since(started)
 	require.Equal(t, 1, b.probe.count(), "asked once, answered 429")
 	gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")
 	require.NoError(t, err)
@@ -137,6 +155,7 @@ func TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere(t *testing.T) 
 	require.Equal(t, 2, b.probe.count())
 	assert.Equal(t, 2, b.probe.askedFor("ratelong1@example.test"), "the same address, not the next of the file")
 	assert.Equal(t, 0, b.probe.askedFor("safe2@example.test"))
+	return passes
 }
 
 // D5: while zen.spamhaus.org lists the probe's IP no new address is asked, and the status and

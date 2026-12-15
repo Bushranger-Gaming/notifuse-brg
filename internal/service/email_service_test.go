@@ -655,21 +655,26 @@ func TestEmailService_VisitLink(t *testing.T) {
 
 	t.Run("Successfully sets message as clicked without URL", func(t *testing.T) {
 		// Setup message repository mock to expect SetClicked
+		var stamp time.Time
 		mockMessageRepo.EXPECT().
 			SetClicked(ctx, workspaceID, messageID, gomock.Any(), "").
 			DoAndReturn(func(_ context.Context, _, _ string, timestamp time.Time, _ string) error {
-				// Verify the timestamp is close to now
-				assert.True(t, time.Since(timestamp) < time.Second)
+				stamp = timestamp
 				return nil
 			})
 
 		// No logger error expected
 
 		// Call method under test
+		before := time.Now()
 		err := emailService.VisitLink(ctx, messageID, workspaceID, "", requestHost)
+		after := time.Now()
 
 		// Assertions
 		require.NoError(t, err)
+		// The stamp is the time of this click: taken after the call began and before it returned, whatever the speed of the box.
+		assert.False(t, stamp.Before(before), "the click is stamped at the click, not before it: stamp %s, call began %s", stamp, before)
+		assert.False(t, stamp.After(after), "the stamp is not in the future: stamp %s, call returned %s", stamp, after)
 	})
 
 	t.Run("Records the clicked URL", func(t *testing.T) {
@@ -983,21 +988,26 @@ func TestEmailService_OpenEmail(t *testing.T) {
 
 	t.Run("Successfully sets message as opened", func(t *testing.T) {
 		// Setup message repository mock to expect SetOpened
+		var stamp time.Time
 		mockMessageRepo.EXPECT().
 			SetOpened(ctx, workspaceID, messageID, gomock.Any()).
 			DoAndReturn(func(_ context.Context, _, _ string, timestamp time.Time) error {
-				// Verify the timestamp is close to now
-				assert.True(t, time.Since(timestamp) < time.Second)
+				stamp = timestamp
 				return nil
 			})
 
 		// No logger error expected
 
 		// Call method under test
+		before := time.Now()
 		err := emailService.OpenEmail(ctx, messageID, workspaceID)
+		after := time.Now()
 
 		// Assertions
 		require.NoError(t, err)
+		// The stamp is the time of this open: taken after the call began and before it returned, whatever the speed of the box.
+		assert.False(t, stamp.Before(before), "the open is stamped at the open, not before it: stamp %s, call began %s", stamp, before)
+		assert.False(t, stamp.After(after), "the stamp is not in the future: stamp %s, call returned %s", stamp, after)
 	})
 
 	t.Run("Error setting opened status", func(t *testing.T) {

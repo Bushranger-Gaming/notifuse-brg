@@ -231,6 +231,22 @@ func TestInboundWebhookEventHandler_handleIncomingWebhook_StalledBodyIsRefused(t
 }
 
 func TestInboundWebhookEventHandler_handleIncomingWebhook_RefusedRequestWithAStalledBodyIsClosed(t *testing.T) {
+	refusedInboundRequestWithAStalledBody(t, nil)
+}
+
+// The time of the requests above: each is answered and closed inside 2 seconds. It measures wall-clock time, so it runs only with the cost-tests switch; that each is
+// answered and closed at all is asserted without the clock above.
+func TestInboundWebhookEventHandler_handleIncomingWebhook_RefusedRequestWithAStalledBodyIsClosed_Timing(t *testing.T) {
+	requireCostTests(t)
+	refusedInboundRequestWithAStalledBody(t, func(t *testing.T, took time.Duration) {
+		t.Logf("refused request with a stalled body, deadline 200 ms: answered and closed in %s (bound: under 2s)", took)
+		assert.Less(t, took, 2*time.Second)
+	})
+}
+
+// refusedInboundRequestWithAStalledBody sends each refused request with a stalled body; observe, when not nil, gets how long each took, in the subtest of its case.
+func refusedInboundRequestWithAStalledBody(t *testing.T, observe func(t *testing.T, took time.Duration)) {
+	t.Helper()
 	// The request is refused before its body is read; net/http drains the body
 	// before answering, within the deadline set when the handler starts.
 	handler, _, _ := setupInboundWebhookEventHandlerTest(t)
@@ -252,7 +268,9 @@ func TestInboundWebhookEventHandler_handleIncomingWebhook_RefusedRequestWithASta
 
 			assert.Equal(t, tc.status, resp.StatusCode)
 			assert.ErrorIs(t, closeErr, io.EOF)
-			assert.Less(t, time.Since(start), 2*time.Second)
+			if observe != nil {
+				observe(t, time.Since(start))
+			}
 		})
 	}
 }

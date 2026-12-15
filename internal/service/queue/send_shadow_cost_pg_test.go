@@ -70,7 +70,126 @@ func meanOf(values []time.Duration) time.Duration {
 	return total / time.Duration(len(values))
 }
 
+// roundCost is what one world of the round's cost measured: the times the timing test prints and judges, and the sizes the world was made of.
+type roundCost struct {
+	waiting, size, sent, cycles int
+	off, noStep, withStep       []time.Duration // rounds with the rule off; with it on and the minute's step not due beside them; with the step beside them
+	spent                       []time.Duration // the comparison's own time inside the rounds with the rule on
+	offInside                   []time.Duration // the comparison's time inside every round with the rule off
+}
+
+// report is the line the timing test logs for the world, and the comparison's own time in percent of a round, which is what the gate of the brief judges.
+func (c roundCost) report() (line string, inside float64) {
+	off, noStep, withStep, spent := c.off, c.noStep, c.withStep, c.spent
+	pct := func(on []time.Duration) float64 { return float64(meanOf(on)-meanOf(off)) / float64(meanOf(off)) * 100 }
+	// In production the step is due once a minute and a round is a second: one round in sixty has the step beside it.
+	mixed := (59*float64(meanOf(noStep)) + float64(meanOf(withStep))) / 60
+	production := (mixed - float64(meanOf(off))) / float64(meanOf(off)) * 100
+	line = fmt.Sprintf("%6d waiting of %d bytes, %d rounds of the rule off and %d of each way on: off %v (median %v); comparison on, the round alone %v (median %v) %+.2f%%; with the minute's step beside it %v (median %v) %+.2f%%; one round in sixty has the step: %+.2f%% of a round; %d emails sent in the rounds",
+		c.waiting, c.size, len(off), c.cycles, meanOf(off).Round(time.Millisecond), medianOf(off).Round(time.Millisecond), meanOf(noStep).Round(time.Millisecond), medianOf(noStep).Round(time.Millisecond), pct(noStep),
+		meanOf(withStep).Round(time.Millisecond), medianOf(withStep).Round(time.Millisecond), pct(withStep), production, c.sent)
+	inside = float64(meanOf(spent)) / float64(meanOf(off)) * 100
+	line += fmt.Sprintf("; the comparison's own time inside a round: %v (longest %v), %.2f%% of a round", meanOf(spent).Round(time.Microsecond), slowestOf(spent).Round(time.Microsecond), inside)
+	return line, inside
+}
+
+// measureRound makes one world of the round's cost on the real worker: waiting emails of 10 kB in the queue, and cycles of four rounds (two with the rule off, one
+// with it on and the minute's step beside it, one with it on and no step), after four rounds that count for nothing. What is not time is asserted here, every
+// time: the rows are there and are the size they should be, the rounds send, the comparison asked its questions (zero differences with zero questions is not a
+// pass) and found no unexplained difference and no failure. The times are returned for the caller to judge.
+func measureRound(t *testing.T, waiting, cycles int, withoutGroups bool) roundCost {
+	t.Helper()
+	s := newShadowPG(t, shadowDay, nil)
+	s.warm("warm.example.com", time.Date(2026, 12, 13, 22, 0, 0, 0, time.UTC), 480, nil)
+	require.NoError(t, s.engine.RunWorkspace(s.ctx, "ws-1", s.clock()))
+	s.limit("plain.example.com", 100000)
+	if withoutGroups {
+		s.worker.SetSendDecisionStore(noGroups{s.store})
+	}
+	// The payloads are not compressed by the table: 10 kB of a row is 10 kB on the disk.
+	_, err := s.db.Exec(`ALTER TABLE email_queue ALTER COLUMN payload SET STORAGE EXTERNAL`)
+	require.NoError(t, err)
+	s.waitingEmails(waiting)
+	var count int
+	require.NoError(t, s.db.QueryRow(`SELECT COUNT(*), 0 FROM email_queue`).Scan(&count, new(int)))
+	require.Equal(t, waiting, count)
+	var size int
+	require.NoError(t, s.db.QueryRow(`SELECT AVG(pg_column_size(payload))::int FROM email_queue`).Scan(&size))
+	assert.Greater(t, size, 9000, "the rows hold about 10 kB")
+	cost := roundCost{waiting: waiting, size: size, cycles: cycles}
+
+	setRule := func(on bool) {
+		rules := domain.DefaultSendingRules()
+		if on {
+			rules.DecisionShadow = domain.DecisionShadowOn
+		}
+		s.workspace.Settings.SendingRules = &rules
+	}
+	// What the comparison takes inside a round, measured by itself: two rounds differ by more than the whole comparison costs, so the
+	// difference of their times cannot judge a gate of 2%. Added up over the round's goroutines, so it is never less than what the
+	// round waited for it.
+	// round makes one round after the clock has gone on by step: the minute's step of the comparison is due when it is a minute or more.
+	round := func(on bool, step time.Duration) time.Duration {
+		setRule(on)
+		s.worker.ShadowWait()
+		s.setClock(s.clock().Add(step))
+		began := time.Now()
+		s.worker.ShadowSpent()
+		s.worker.RunRound(s.workspace)
+		took := time.Since(began)
+		if inside := s.worker.ShadowSpent(); on {
+			cost.spent = append(cost.spent, inside)
+		} else {
+			cost.offInside = append(cost.offInside, inside)
+		}
+		return took
+	}
+	const second, minute = 5 * time.Second, 2 * time.Minute
+	// Rounds that count for nothing: the caches, the connections, the first copies, and the comparison's first step.
+	round(false, minute)
+	round(false, second)
+	round(true, minute)
+	round(true, second)
+	sentBefore := len(s.sent)
+	cost.spent = nil
+	// Cycles of four rounds, so that what drifts (the database's caches, the queue that gets shorter) is spread over all three kinds: two rounds with
+	// the rule off; then the rule goes on and the comparison starts, which has its minute's step due at once, beside that round; and the round after
+	// it, five seconds on, which has none (the step is not due) and is the round alone.
+	for i := 0; i < cycles; i++ {
+		cost.off = append(cost.off, round(false, second), round(false, second))
+		cost.withStep = append(cost.withStep, round(true, minute))
+		cost.noStep = append(cost.noStep, round(true, second))
+	}
+	s.worker.ShadowWait()
+	cost.sent = len(s.sent) - sentBefore
+	require.Positive(t, cost.sent, "the rounds send")
+
+	// The minute's step wrote what it counted: with the rule on the comparison asked, with no unexplained difference.
+	s.worker.ShadowFlushNow("ws-1")
+	assert.Empty(t, s.differences(domain.SendDiffUnexplained), describe(s.differences(domain.SendDiffUnexplained)))
+	assert.Empty(t, s.differences(domain.SendDiffShadowFailed), describe(s.differences(domain.SendDiffShadowFailed)))
+	questions, err := s.store.Questions(s.ctx, "ws-1", s.clock().Add(-24*time.Hour))
+	require.NoError(t, err)
+	var asked int64
+	for _, q := range questions {
+		asked += q.Asked
+	}
+	assert.Positive(t, asked, "the comparison asked its questions: zero differences is not a pass without questions")
+	return cost
+}
+
+// TestShadowPG_Counts_TheRoundWithTheComparisonOnAndOff is the cost test below without its clock: the same world of the real worker on a real PostgreSQL, the
+// same rounds with the rule off and on, and what is not time: the rows, that the rounds send, that the comparison asked its questions and wrote no
+// unexplained difference and no failure. It makes a small world (1,000 waiting emails, two cycles), since it measures nothing, and runs every time.
+func TestShadowPG_Counts_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
+	defer queue.ShadowMaxDayForTests(1 << 30)() // the world's limit is 100,000, over what the comparison runs for
+	measureRound(t, 1000, 2, false)
+}
+
+// TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff is the cost of the round: its time with the comparison off and on, and the comparison's own time as a
+// share of a round. It asserts on the clock, so it runs only when asked (the cost-tests switch), alone; it prints its numbers before it asserts.
 func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
+	requireCostTests(t)
 	defer queue.ShadowMaxDayForTests(1 << 30)() // the world's limit is 100,000, over what the comparison runs for: this measures it all the same
 	sizes := []int{15000, 60000}
 	if os.Getenv("SEND_DECISION_COST_SHORT") != "" {
@@ -79,91 +198,18 @@ func TestShadowPG_Cost_TheRoundWithTheComparisonOnAndOff(t *testing.T) {
 	var report []string
 	for _, waiting := range sizes {
 		t.Run(fmt.Sprintf("%d waiting", waiting), func(t *testing.T) {
-			s := newShadowPG(t, shadowDay, nil)
-			s.warm("warm.example.com", time.Date(2026, 12, 13, 22, 0, 0, 0, time.UTC), 480, nil)
-			require.NoError(t, s.engine.RunWorkspace(s.ctx, "ws-1", s.clock()))
-			s.limit("plain.example.com", 100000)
-			if os.Getenv("SEND_DECISION_COST_NOGROUPS") != "" {
-				s.worker.SetSendDecisionStore(noGroups{s.store})
-			}
-			// The payloads are not compressed by the table: 10 kB of a row is 10 kB on the disk.
-			_, err := s.db.Exec(`ALTER TABLE email_queue ALTER COLUMN payload SET STORAGE EXTERNAL`)
-			require.NoError(t, err)
-			s.waitingEmails(waiting)
-			var count int
-			require.NoError(t, s.db.QueryRow(`SELECT COUNT(*), 0 FROM email_queue`).Scan(&count, new(int)))
-			require.Equal(t, waiting, count)
-			var size int
-			require.NoError(t, s.db.QueryRow(`SELECT AVG(pg_column_size(payload))::int FROM email_queue`).Scan(&size))
-			assert.Greater(t, size, 9000, "the rows hold about 10 kB")
-
-			setRule := func(on bool) {
-				rules := domain.DefaultSendingRules()
-				if on {
-					rules.DecisionShadow = domain.DecisionShadowOn
-				}
-				s.workspace.Settings.SendingRules = &rules
-			}
-			// What the comparison takes inside a round, measured by itself: two rounds differ by more than the whole comparison costs, so the
-			// difference of their times cannot judge a gate of 2%. Added up over the round's goroutines, so it is never less than what the
-			// round waited for it.
-			var spent []time.Duration
-			// round makes one round after the clock has gone on by step: the minute's step of the comparison is due when it is a minute or more.
-			round := func(on bool, step time.Duration) time.Duration {
-				setRule(on)
-				s.worker.ShadowWait()
-				s.setClock(s.clock().Add(step))
-				began := time.Now()
-				s.worker.ShadowSpent()
-				s.worker.RunRound(s.workspace)
-				took := time.Since(began)
-				if inside := s.worker.ShadowSpent(); on {
-					spent = append(spent, inside)
-				} else {
-					assert.Less(t, inside, time.Millisecond, "with the rule off the comparison reads the rule and no more")
-				}
-				return took
-			}
-			const second, minute, cycles = 5 * time.Second, 2 * time.Minute, 25
-			// Rounds that count for nothing: the caches, the connections, the first copies, and the comparison's first step.
-			round(false, minute)
-			round(false, second)
-			round(true, minute)
-			round(true, second)
-			sentBefore := len(s.sent)
-			spent = nil
-			// Cycles of four rounds, so that what drifts (the database's caches, the queue that gets shorter) is spread over all three kinds: two rounds with
-			// the rule off; then the rule goes on and the comparison starts, which has its minute's step due at once, beside that round; and the round after
-			// it, five seconds on, which has none (the step is not due) and is the round alone.
-			var off, noStep, withStep []time.Duration
-			for i := 0; i < cycles; i++ {
-				off = append(off, round(false, second), round(false, second))
-				withStep = append(withStep, round(true, minute))
-				noStep = append(noStep, round(true, second))
-			}
-			s.worker.ShadowWait()
-			sent := len(s.sent) - sentBefore
-			require.Positive(t, sent, "the rounds send")
-
-			pct := func(on []time.Duration) float64 { return float64(meanOf(on)-meanOf(off)) / float64(meanOf(off)) * 100 }
-			// In production the step is due once a minute and a round is a second: one round in sixty has the step beside it.
-			mixed := (59*float64(meanOf(noStep)) + float64(meanOf(withStep))) / 60
-			production := (mixed - float64(meanOf(off))) / float64(meanOf(off)) * 100
-			line := fmt.Sprintf("%6d waiting of %d bytes, %d rounds of the rule off and %d of each way on: off %v (median %v); comparison on, the round alone %v (median %v) %+.2f%%; with the minute's step beside it %v (median %v) %+.2f%%; one round in sixty has the step: %+.2f%% of a round; %d emails sent in the rounds",
-				waiting, size, len(off), cycles, meanOf(off).Round(time.Millisecond), medianOf(off).Round(time.Millisecond), meanOf(noStep).Round(time.Millisecond), medianOf(noStep).Round(time.Millisecond), pct(noStep),
-				meanOf(withStep).Round(time.Millisecond), medianOf(withStep).Round(time.Millisecond), pct(withStep), production, sent)
-			inside := float64(meanOf(spent)) / float64(meanOf(off)) * 100
-			line += fmt.Sprintf("; the comparison's own time inside a round: %v (longest %v), %.2f%% of a round", meanOf(spent).Round(time.Microsecond), slowestOf(spent).Round(time.Microsecond), inside)
+			cost := measureRound(t, waiting, 25, os.Getenv("SEND_DECISION_COST_NOGROUPS") != "")
+			line, inside := cost.report()
 			t.Log(line)
-			t.Logf("off rounds %v", off)
-			t.Logf("on, round alone %v", noStep)
-			t.Logf("on, with the step %v", withStep)
+			t.Logf("off rounds %v", cost.off)
+			t.Logf("on, round alone %v", cost.noStep)
+			t.Logf("on, with the step %v", cost.withStep)
+			t.Logf("the comparison's time inside each round with the rule off: %v", cost.offInside)
 			report = append(report, line)
 
-			// The minute's step wrote what it counted: with the rule on the comparison asked, with no unexplained difference.
-			s.worker.ShadowFlushNow("ws-1")
-			assert.Empty(t, s.differences(domain.SendDiffUnexplained), describe(s.differences(domain.SendDiffUnexplained)))
-			assert.Empty(t, s.differences(domain.SendDiffShadowFailed), describe(s.differences(domain.SendDiffShadowFailed)))
+			for _, spent := range cost.offInside {
+				assert.Less(t, spent, time.Millisecond, "with the rule off the comparison reads the rule and no more")
+			}
 			if !raceDetector { // it makes the calculation several times slower, and the database not
 				assert.Less(t, inside, 2.0, "the gate of the brief: %s", line)
 			}
@@ -253,21 +299,20 @@ func (c copiesCost) String() string {
 		c.insideSlowest.Round(time.Microsecond), c.shareSlowest, gate, c.heldLongest.Round(time.Microsecond), c.sent, c.rounds)
 }
 
-func (s *shadowPG) measureCopies(domains, sends int) copiesCost {
+// measureCopies makes one world of the cost of the copies: domains sender domains with sends of the day in each, waiting emails in the queue and cycles of a round
+// with the rule off and one with it on. What is not time is asserted here, every time: the rounds send, the comparison asked its questions (zero differences with
+// zero questions is not a pass); the unexplained and failed differences are returned for the caller to count. The times are returned for the caller to judge.
+func (s *shadowPG) measureCopies(domains, sends, waiting, cycles int) copiesCost {
 	t := s.t
 	defer queue.ShadowMaxDayForTests(1 << 30)() // the days here are over what the comparison runs for: this measures what it would cost
 	const integrations = 3
-	cycles := 6
-	if n := os.Getenv("SEND_DECISION_COST_CYCLES"); n != "" {
-		_, _ = fmt.Sscan(n, &cycles)
-	}
 	names := costNames(domains)
 	s.wide(integrations, names)
 	s.worker.ShadowCopyHeld() // sets the measure up
 	for _, name := range names {
 		s.sendsOfTheDay(name, sends)
 	}
-	s.waitingOf(15000, integrations, names)
+	s.waitingOf(waiting, integrations, names)
 
 	setRule := func(on bool) {
 		rules := domain.DefaultSendingRules()
@@ -318,14 +363,33 @@ func (s *shadowPG) measureCopies(domains, sends int) copiesCost {
 	require.Positive(t, cost.sent, "the rounds send")
 	cost.differencesUnexplained = len(s.differences(domain.SendDiffUnexplained))
 	cost.differencesFail = len(s.differences(domain.SendDiffShadowFailed))
+	questions, err := s.store.Questions(s.ctx, "ws-1", s.clock().Add(-24*time.Hour))
+	require.NoError(t, err)
+	var asked int64
+	for _, q := range questions {
+		asked += q.Asked
+	}
+	assert.Positive(t, asked, "the comparison asked its questions: zero differences is not a pass without questions")
 	return cost
+}
+
+// TestShadowPG_Counts_TheCopiesWithADaysSendsInTheBuckets is the cost test below without its clock: the smallest world of the copies made small (3 sender domains with
+// 200 sends of the day each, 1,000 waiting emails, two cycles), since it measures nothing, and what is not time: the rounds send, the comparison asked its
+// questions, and it found no unexplained difference and never failed. It runs every time.
+func TestShadowPG_Counts_TheCopiesWithADaysSendsInTheBuckets(t *testing.T) {
+	s := newShadowPG(t, shadowDay, nil)
+	cost := s.measureCopies(3, 200, 1000, 2)
+	assert.Zero(t, cost.differencesUnexplained, "no unexplained difference")
+	assert.Zero(t, cost.differencesFail, "the comparison never failed")
 }
 
 // The cost of the copies is judged from the numbers in the log, as the cost of the round is: the gate of the brief is 2% of a round, and the normal run, which
 // measures the smallest world (3 sender domains with 2,000 sends of the day each, a few seconds), fails over 3%, which is a change that made the comparison cost
 // more, whatever the machine. SEND_DECISION_COST_FULL=1 measures 3 and 10 sender domains with 2,000 and 10,000 sends of the day in each and only prints the
-// table: it asserts nothing of the share, and says so in its log.
+// table: it asserts nothing of the share, and says so in its log. It asserts on the clock, so it runs only when asked (the cost-tests switch), alone; it prints its
+// numbers before it asserts.
 func TestShadowPG_Cost_TheCopiesWithADaysSendsInTheBuckets(t *testing.T) {
+	requireCostTests(t)
 	worlds := [][2]int{{3, 2000}}
 	failOver := 3.0
 	if os.Getenv("SEND_DECISION_COST_FULL") != "" {
@@ -333,11 +397,15 @@ func TestShadowPG_Cost_TheCopiesWithADaysSendsInTheBuckets(t *testing.T) {
 		failOver = 0
 		t.Log("the full table only prints: no share is asserted")
 	}
+	cycles := 6
+	if n := os.Getenv("SEND_DECISION_COST_CYCLES"); n != "" {
+		_, _ = fmt.Sscan(n, &cycles)
+	}
 	var lines []string
 	for _, w := range worlds {
 		t.Run(fmt.Sprintf("%d sender domains with %d sends of the day each", w[0], w[1]), func(t *testing.T) {
 			s := newShadowPG(t, shadowDay, nil)
-			cost := s.measureCopies(w[0], w[1])
+			cost := s.measureCopies(w[0], w[1], 15000, cycles)
 			t.Log(cost)
 			lines = append(lines, cost.String())
 			assert.Zero(t, cost.differencesUnexplained, "no unexplained difference")

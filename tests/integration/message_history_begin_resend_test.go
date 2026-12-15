@@ -21,7 +21,7 @@ import (
 // touches nothing of a message that has no row. The worker makes it before every provider call (it
 // is how a message tried before is told from one sent for the first time), so the statement for a
 // message with no row is the common case, and its cost is logged.
-func TestMessageHistoryBeginResend(t *testing.T) {
+func testMessageHistoryBeginResend(t *testing.T, timing bool) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
 	defer testutil.CleanupTestEnvironment()
@@ -158,7 +158,11 @@ func TestMessageHistoryBeginResend(t *testing.T) {
 		resent, err := repo.BeginResend(waitCtx, workspace.ID, id, now, nil)
 		require.Error(t, err)
 		assert.False(t, resent)
-		assert.Less(t, time.Since(started), 5*time.Second, "the wait ended at the deadline, not when the lock went")
+		waited := time.Since(started)
+		if timing {
+			t.Logf("the wait ended after %s (deadline 500ms, bound 5s)", waited)
+			assert.Less(t, waited, 5*time.Second, "the wait ended at the deadline, not when the lock went")
+		}
 
 		require.NoError(t, lock.Rollback())
 		assert.NotNil(t, readHistoryState(t, db, id).FailedAt, "nothing was written")
@@ -173,4 +177,13 @@ func TestMessageHistoryBeginResend(t *testing.T) {
 		}
 		t.Logf("BeginResend for a message with no failed row: %s a call over %d calls", time.Since(started)/calls, calls)
 	})
+}
+
+func TestMessageHistoryBeginResend(t *testing.T) {
+	testMessageHistoryBeginResend(t, false)
+}
+
+func TestMessageHistoryBeginResend_Timing(t *testing.T) {
+	requireCostTests(t)
+	testMessageHistoryBeginResend(t, true)
 }

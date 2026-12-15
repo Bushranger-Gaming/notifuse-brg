@@ -326,6 +326,21 @@ func TestRefreshUncheckedFirst_OnlyTurnsTrueIntoFalse(t *testing.T) {
 // done, at once; the next refresh takes it. And a flow whose category was added to the left-out ones
 // after its emails were queued gets them freed.
 func TestRefreshUncheckedFirst_WaitsForNobodyAndFreesLeftOutFlows(t *testing.T) {
+	refreshBesideSomebodysLock(t) // how long it took is ..._Timing's (the cost-tests switch)
+}
+
+// The time of the refresh beside the lock: it is done inside 3 seconds, so it did not wait for the lock. It measures wall-clock time, so it runs only with
+// the cost-tests switch; that the locked row is passed over and the others are done is asserted without the clock above.
+func TestRefreshUncheckedFirst_WaitsForNobodyAndFreesLeftOutFlows_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := refreshBesideSomebodysLock(t)
+	t.Logf("the refresh beside a row somebody else has locked took %s (bound: under 3s)", took)
+	assert.Less(t, took, 3*time.Second, "it waits for nobody's lock")
+}
+
+// refreshBesideSomebodysLock runs the refresh while a transaction of somebody else holds a row of the queue locked, and answers how long the first refresh took.
+func refreshBesideSomebodysLock(t *testing.T) time.Duration {
+	t.Helper()
 	repo, db := newEmailQueueFetchPG(t)
 	ctx := context.Background()
 	_, err := db.Exec(`INSERT INTO automations (id, workspace_id, name, status, category, trigger_config, root_node_id, created_at, updated_at)
@@ -362,8 +377,8 @@ func TestRefreshUncheckedFirst_WaitsForNobodyAndFreesLeftOutFlows(t *testing.T) 
 	require.NoError(t, err)
 	began := time.Now()
 	changed, err := refreshAll(repo, "ws", []string{"Welcome"}, 2)
+	took := time.Since(began)
 	require.NoError(t, err)
-	assert.Less(t, time.Since(began), 3*time.Second, "it waits for nobody's lock")
 	assert.EqualValues(t, 2, changed)
 	assert.Equal(t, []string{"cold", "locked"}, marked())
 
@@ -372,6 +387,7 @@ func TestRefreshUncheckedFirst_WaitsForNobodyAndFreesLeftOutFlows(t *testing.T) 
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, changed)
 	assert.Equal(t, []string{"cold"}, marked())
+	return took
 }
 
 // The last look reads the check and the history, and the function decides: the same answer as

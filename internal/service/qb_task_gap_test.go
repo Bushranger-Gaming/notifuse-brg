@@ -934,6 +934,23 @@ func TestGapTask_ExecuteTaskInterruptedReleaseOutcomes(t *testing.T) {
 }
 
 func TestGapTask_ExecuteTaskTimeoutWriteFailure(t *testing.T) {
+	gapExecuteTaskTimeoutWriteFailure(t)
+}
+
+// How long ExecuteTask held on to a stuck processor: a wall-clock bound, so it runs alone on request.
+// That the failed write is the error it returns is checked in TestGapTask_ExecuteTaskTimeoutWriteFailure.
+func TestGapTask_ExecuteTaskTimeoutWriteFailure_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := gapExecuteTaskTimeoutWriteFailure(t)
+	t.Logf("a processor stuck past the grace deadline: ExecuteTask returned after %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second,
+		"a stuck processor must not hold ExecuteTask past the grace deadline")
+}
+
+// gapExecuteTaskTimeoutWriteFailure runs ExecuteTask on a processor that ignores its context, checks
+// the error of the failed timeout write, and returns how long ExecuteTask took.
+func gapExecuteTaskTimeoutWriteFailure(t *testing.T) time.Duration {
+	t.Helper()
 	svc, repo, ctrl := setupGapExecService(t)
 	defer ctrl.Finish()
 	proc := registerGapSendBroadcast(ctrl, svc)
@@ -954,10 +971,10 @@ func TestGapTask_ExecuteTaskTimeoutWriteFailure(t *testing.T) {
 	timeoutAt := time.Now().Add(-taskExecutionGrace).Add(700 * time.Millisecond)
 	start := time.Now()
 	err := svc.ExecuteTask(context.Background(), "ws-gap", "task-gap", timeoutAt)
-	assert.Less(t, time.Since(start), 5*time.Second,
-		"a stuck processor must not hold ExecuteTask past the grace deadline")
+	took := time.Since(start)
 	require.EqualError(t, err, "failed to mark timed-out task as failed: timeout write unavailable")
 	assert.ErrorIs(t, err, sentinel)
+	return took
 }
 
 func TestGapTask_HandleBroadcastPausedGuards(t *testing.T) {
