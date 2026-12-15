@@ -1189,8 +1189,11 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	}
 	// With several servers the next start is the earliest of the servers that can ask: one being
 	// busy or held back pushes nobody behind the others.
+	base := t
+	var earliest time.Time
 	for i := range v.servers {
 		st := &v.servers[i]
+		t := base // each server's own: one being busy or held back pushes nobody behind the others
 		if st.gate.InFlightUntil != nil && st.gate.InFlightUntil.After(t) {
 			t = *st.gate.InFlightUntil
 		}
@@ -1219,8 +1222,11 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 				}
 			}
 		}
+		if earliest.IsZero() || t.Before(earliest) {
+			earliest = t
+		}
 	}
-	return t
+	return earliest
 }
 
 // finishTime is when the job's last probe is expected to start. Each provider group drains at its own
