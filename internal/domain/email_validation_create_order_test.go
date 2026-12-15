@@ -64,7 +64,7 @@ func TestEmailValidationSettings_PrepareCreateOrder(t *testing.T) {
 	t.Run("the request's Validate changes nothing of the request and encrypts nothing", func(t *testing.T) {
 		req := CreateIntegrationRequest{
 			WorkspaceID: "ws", Name: "Checker", Type: IntegrationTypeEmailValidation,
-			EmailValidationSettings: createSettingsOf(t, `{"endpoint_url":"https://one.test","access_client_id":"id.one","servers":[{"id":1,"access_client_secret":"token-one"},{"name":"Two","endpoint_url":"https://two.test"}]}`),
+			EmailValidationSettings: createSettingsOf(t, `{"endpoint_url":"https://one.test","access_client_id":"id.one","probe_ip":"203.0.113.1","servers":[{"id":1,"access_client_secret":"token-one"},{"name":"Two","endpoint_url":"https://two.test","probe_ip":"203.0.113.2"}]}`),
 		}
 		require.NoError(t, req.Validate("key"))
 		assert.Empty(t, req.EmailValidationSettings.EncryptedAccessClientSecret, "nothing is encrypted by the request: the service does it once, when it stores")
