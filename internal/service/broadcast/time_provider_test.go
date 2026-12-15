@@ -10,7 +10,19 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// TestRealTimeProvider checks the real time provider without the wall-clock upper bound on its Since: that one is in
+// TestRealTimeProvider_Timing, which runs only when asked (the cost-tests switch).
 func TestRealTimeProvider(t *testing.T) {
+	testRealTimeProvider(t, false)
+}
+
+// TestRealTimeProvider_Timing is TestRealTimeProvider with the upper bound on the measured duration; it prints the number before it asserts.
+func TestRealTimeProvider_Timing(t *testing.T) {
+	requireCostTests(t)
+	testRealTimeProvider(t, true)
+}
+
+func testRealTimeProvider(t *testing.T, timing bool) {
 	t.Run("Now returns current time", func(t *testing.T) {
 		// Arrange
 		provider := broadcast.NewRealTimeProvider()
@@ -35,7 +47,10 @@ func TestRealTimeProvider(t *testing.T) {
 
 		// Assert
 		assert.True(t, duration >= 100*time.Millisecond, "Duration should be at least 100ms")
-		assert.True(t, duration < 1*time.Second, "Duration should be less than 1s (sanity check)")
+		if timing {
+			t.Logf("Since a time 100ms ago: %s (bound: under 1s)", duration)
+			assert.True(t, duration < 1*time.Second, "Duration should be less than 1s (sanity check)")
+		}
 	})
 }
 

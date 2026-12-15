@@ -269,6 +269,32 @@ func TestEnsureWorkspaceDatabaseExists_Provisioning(t *testing.T) {
 }
 
 func TestCreateWorkspaceDatabase_Provisioning(t *testing.T) {
+	createWorkspaceDatabaseProvisioning(t, nil)
+}
+
+// provisioningTimes are what the provisioning tests measure of the wall clock, for the one test that asserts on them (the cost-tests switch).
+type provisioningTimes struct {
+	pausesTook     time.Duration // the create whose pauses grow, until the retry bound ends it
+	retryBoundWant time.Time     // the first attempt's end plus the retry timeout
+	retryBoundGot  time.Time     // the deadline the retry was given
+}
+
+// The wall-clock bounds of the provisioning tests: a create that waits out its pauses takes between 150 ms and 5 s, and a retry's own bound starts within 100 ms
+// of the end of the first attempt. They measure wall-clock time, so they run only with the cost-tests switch; TestCreateWorkspaceDatabase_Provisioning has the
+// same flows, with every other fact of them, and asserts none of the time.
+func TestCreateWorkspaceDatabase_Provisioning_Timing(t *testing.T) {
+	requireCostTests(t)
+	var measured provisioningTimes
+	createWorkspaceDatabaseProvisioning(t, &measured)
+	t.Logf("the create whose pauses grow took %s (bounds: 150ms to under 5s)", measured.pausesTook)
+	t.Logf("the retry's deadline is %s from the first attempt's end plus the retry timeout (bound: within 100ms)", measured.retryBoundGot.Sub(measured.retryBoundWant))
+	assert.GreaterOrEqual(t, measured.pausesTook, 150*time.Millisecond)
+	assert.Less(t, measured.pausesTook, 5*time.Second)
+	assert.WithinDuration(t, measured.retryBoundWant, measured.retryBoundGot, 100*time.Millisecond, "the retry bound starts once the first attempt ended")
+}
+
+// createWorkspaceDatabaseProvisioning is the provisioning tests; measured, when not nil, gets the wall-clock numbers of two of their flows.
+func createWorkspaceDatabaseProvisioning(t *testing.T, measured *provisioningTimes) {
 	ctx := context.Background()
 	previousDelays := insertRetryDelays
 	insertRetryDelays = []time.Duration{0, 0}
@@ -711,8 +737,9 @@ func TestCreateWorkspaceDatabase_Provisioning(t *testing.T) {
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.ErrorContains(t, err, "so its database notifuse_ws_acme was not dropped")
 		assert.Equal(t, 2, s.inserts, "the first pause ran, the second ended with the bound")
-		assert.GreaterOrEqual(t, elapsed, 150*time.Millisecond)
-		assert.Less(t, elapsed, 5*time.Second)
+		if measured != nil {
+			measured.pausesTook = elapsed // asserted by TestCreateWorkspaceDatabase_Provisioning_Timing
+		}
 		f.verify()
 	})
 
@@ -734,7 +761,10 @@ func TestCreateWorkspaceDatabase_Provisioning(t *testing.T) {
 			}
 			deadline, ok := ctx.Deadline()
 			require.True(t, ok)
-			assert.WithinDuration(t, firstEnded.Add(insertRetryTimeout), deadline, 100*time.Millisecond, "the retry bound starts once the first attempt ended")
+			assert.True(t, deadline.After(firstEnded), "the retry bound starts once the first attempt ended")
+			if measured != nil {
+				measured.retryBoundWant, measured.retryBoundGot = firstEnded.Add(insertRetryTimeout), deadline // asserted by TestCreateWorkspaceDatabase_Provisioning_Timing
+			}
 			return true, ctx.Err()
 		}
 

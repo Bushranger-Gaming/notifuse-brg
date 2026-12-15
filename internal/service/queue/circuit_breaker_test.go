@@ -369,7 +369,20 @@ func TestIntegrationCircuitBreaker_CancelProbe(t *testing.T) {
 	assert.True(t, again.Probe)
 }
 
+// TestIntegrationCircuitBreaker_GetStats checks the stats a breaker reports, without the wall-clock bounds on the cooldown left: those are
+// in TestIntegrationCircuitBreaker_GetStats_Timing, which runs only when asked (the cost-tests switch).
 func TestIntegrationCircuitBreaker_GetStats(t *testing.T) {
+	testIntegrationCircuitBreakerGetStats(t, false)
+}
+
+// TestIntegrationCircuitBreaker_GetStats_Timing is TestIntegrationCircuitBreaker_GetStats with its bounds on the cooldown left; it prints
+// the number before it asserts.
+func TestIntegrationCircuitBreaker_GetStats_Timing(t *testing.T) {
+	requireCostTests(t)
+	testIntegrationCircuitBreakerGetStats(t, true)
+}
+
+func testIntegrationCircuitBreakerGetStats(t *testing.T, timing bool) {
 	icb := NewIntegrationCircuitBreaker(CircuitBreakerConfig{Threshold: 3, CooldownPeriod: 100 * time.Millisecond})
 
 	t1, _ := icb.Allow("integration1")
@@ -397,8 +410,11 @@ func TestIntegrationCircuitBreaker_GetStats(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, stat2.IsOpen)
 	assert.Equal(t, 3, stat2.Threshold)
-	assert.Greater(t, stat2.CooldownLeft, time.Duration(0))
-	assert.LessOrEqual(t, stat2.CooldownLeft, 60*time.Millisecond, "counted from the opening")
+	if timing {
+		t.Logf("cooldown left of the open breaker after 40ms of a 100ms cooldown: %s (bounds: over 0, up to 60ms)", stat2.CooldownLeft)
+		assert.Greater(t, stat2.CooldownLeft, time.Duration(0))
+		assert.LessOrEqual(t, stat2.CooldownLeft, 60*time.Millisecond, "counted from the opening")
+	}
 	assert.False(t, stat2.ProbeInFlight)
 
 	time.Sleep(70 * time.Millisecond)

@@ -280,6 +280,23 @@ func TestSupabaseWebhooks_StalledBodyIsRefused(t *testing.T) {
 }
 
 func TestSupabaseWebhooks_RefusedRequestWithAStalledBodyIsClosed(t *testing.T) {
+	refusedSupabaseRequestWithAStalledBody(t, nil)
+}
+
+// The time of the requests above: each is answered and closed inside 2 seconds. It measures wall-clock time, so it runs only with the cost-tests switch; that each is
+// answered and closed at all is asserted without the clock above.
+func TestSupabaseWebhooks_RefusedRequestWithAStalledBodyIsClosed_Timing(t *testing.T) {
+	requireCostTests(t)
+	refusedSupabaseRequestWithAStalledBody(t, func(t *testing.T, took time.Duration) {
+		t.Logf("refused request with a stalled body, deadline 200 ms: answered and closed in %s (bound: under 2s)", took)
+		assert.Less(t, took, 2*time.Second)
+	})
+}
+
+// refusedSupabaseRequestWithAStalledBody sends a refused request with a stalled body to each route; observe, when not nil, gets how long each took, in the subtest
+// of its route.
+func refusedSupabaseRequestWithAStalledBody(t *testing.T, observe func(t *testing.T, took time.Duration)) {
+	t.Helper()
 	// The request is refused before its body is read; net/http drains the body
 	// before answering, within the deadline set when the handler starts.
 	handler := newSupabaseBodyTestHandler(t)
@@ -295,7 +312,9 @@ func TestSupabaseWebhooks_RefusedRequestWithAStalledBodyIsClosed(t *testing.T) {
 
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "the webhook-* headers are missing")
 			assert.ErrorIs(t, closeErr, io.EOF)
-			assert.Less(t, time.Since(start), 2*time.Second)
+			if observe != nil {
+				observe(t, time.Since(start))
+			}
 		})
 	}
 }

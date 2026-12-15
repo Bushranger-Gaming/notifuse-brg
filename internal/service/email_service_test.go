@@ -658,8 +658,10 @@ func TestEmailService_VisitLink(t *testing.T) {
 		mockMessageRepo.EXPECT().
 			SetClicked(ctx, workspaceID, messageID, gomock.Any(), "").
 			DoAndReturn(func(_ context.Context, _, _ string, timestamp time.Time, _ string) error {
-				// Verify the timestamp is close to now
-				assert.True(t, time.Since(timestamp) < time.Second)
+				// Verify the timestamp is set and not in the future; how close to now it is
+				// is a timing check: TestEmailService_VisitLink_StampIsFresh_Timing
+				assert.False(t, timestamp.IsZero(), "the click is stamped")
+				assert.False(t, timestamp.After(time.Now()), "the stamp is not in the future")
 				return nil
 			})
 
@@ -986,8 +988,10 @@ func TestEmailService_OpenEmail(t *testing.T) {
 		mockMessageRepo.EXPECT().
 			SetOpened(ctx, workspaceID, messageID, gomock.Any()).
 			DoAndReturn(func(_ context.Context, _, _ string, timestamp time.Time) error {
-				// Verify the timestamp is close to now
-				assert.True(t, time.Since(timestamp) < time.Second)
+				// Verify the timestamp is set and not in the future; how close to now it is
+				// is a timing check: TestEmailService_OpenEmail_StampIsFresh_Timing
+				assert.False(t, timestamp.IsZero(), "the open is stamped")
+				assert.False(t, timestamp.After(time.Now()), "the stamp is not in the future")
 				return nil
 			})
 
@@ -1023,6 +1027,49 @@ func TestEmailService_OpenEmail(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to update message opened")
 	})
+}
+
+// How close to now the stamp of a click is: a wall-clock check, so it runs alone on request. That
+// the click is stamped, and not with a time in the future, is checked in TestEmailService_VisitLink.
+func TestEmailService_VisitLink_StampIsFresh_Timing(t *testing.T) {
+	requireCostTests(t)
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockMessageRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+	emailService := EmailService{messageRepo: mockMessageRepo, apiEndpoint: "https://api.notifuse.test"}
+
+	var age time.Duration
+	mockMessageRepo.EXPECT().
+		SetClicked(gomock.Any(), "workspace-123", "message-456", gomock.Any(), "").
+		DoAndReturn(func(_ context.Context, _, _ string, timestamp time.Time, _ string) error {
+			age = time.Since(timestamp)
+			return nil
+		})
+
+	require.NoError(t, emailService.VisitLink(context.Background(), "message-456", "workspace-123", "", "click.notifuse.test"))
+	t.Logf("the click's stamp is %s old when the repository gets it (bound: under 1s)", age)
+	assert.Less(t, age, time.Second)
+}
+
+// The same for the stamp of an open; TestEmailService_OpenEmail checks that it is set and not in the future.
+func TestEmailService_OpenEmail_StampIsFresh_Timing(t *testing.T) {
+	requireCostTests(t)
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockMessageRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+	emailService := EmailService{messageRepo: mockMessageRepo}
+
+	var age time.Duration
+	mockMessageRepo.EXPECT().
+		SetOpened(gomock.Any(), "workspace-123", "message-456", gomock.Any()).
+		DoAndReturn(func(_ context.Context, _, _ string, timestamp time.Time) error {
+			age = time.Since(timestamp)
+			return nil
+		})
+
+	require.NoError(t, emailService.OpenEmail(context.Background(), "message-456", "workspace-123"))
+	t.Logf("the open's stamp is %s old when the repository gets it (bound: under 1s)", age)
+	assert.Less(t, age, time.Second)
 }
 
 func TestEmailService_SendEmailForTemplate(t *testing.T) {

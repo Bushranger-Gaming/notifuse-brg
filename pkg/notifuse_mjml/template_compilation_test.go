@@ -4790,12 +4790,28 @@ func TestCompileTemplate_MalformedLiquidInDataDoesNotFailCompile(t *testing.T) {
 }
 
 func TestCompileTemplate_LoopBombInDataNotExecuted(t *testing.T) {
+	compileALoopBombInData(t)
+}
+
+// How long the compile took with a loop in the data: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That the loop is left as written is checked in TestCompileTemplate_LoopBombInDataNotExecuted.
+func TestCompileTemplate_LoopBombInDataNotExecuted_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := compileALoopBombInData(t)
+	t.Logf("compiling a template whose data holds a loop of 200,000 turns took %s (bound: under 2s)", elapsed)
+	assert.Less(t, elapsed, 2*time.Second, "a loop in data must not be executed")
+}
+
+// compileALoopBombInData compiles a template whose data holds a loop of 200,000 turns, checks that the loop
+// is left as written, and returns how long the compile took.
+func compileALoopBombInData(t *testing.T) time.Duration {
+	t.Helper()
 	data := MapOfAny{"contact": map[string]interface{}{"note": "{% for i in (1..200000) %}x{% endfor %}"}}
 	start := time.Now()
 	html := compileVisual(t, data, editorText("<p>{{ contact.note }}</p>"))
 	elapsed := time.Since(start)
 	assert.Contains(t, html, "{% for i in (1..200000) %}")
-	assert.Less(t, elapsed, 2*time.Second, "a loop in data must not be executed")
+	return elapsed
 }
 
 // --- Behaviour that must stay unchanged ---

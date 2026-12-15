@@ -1342,8 +1342,19 @@ func TestSendToRecipientWithLiquidSubject(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// TestEnforceRateLimit tests the rate limiting functionality
+// TestEnforceRateLimit tests the rate limiting functionality, without the wall-clock bounds on how long it waits: those are in
+// TestEnforceRateLimit_Timing, which runs only when asked (the cost-tests switch).
 func TestEnforceRateLimit(t *testing.T) {
+	testEnforceRateLimit(t, false)
+}
+
+// TestEnforceRateLimit_Timing is TestEnforceRateLimit with its bounds on the measured wait; it prints the numbers before it asserts.
+func TestEnforceRateLimit_Timing(t *testing.T) {
+	requireCostTests(t)
+	testEnforceRateLimit(t, true)
+}
+
+func testEnforceRateLimit(t *testing.T, timing bool) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -1387,7 +1398,10 @@ func TestEnforceRateLimit(t *testing.T) {
 		elapsed := time.Since(start)
 
 		assert.NoError(t, err)
-		assert.Less(t, elapsed, 50*time.Millisecond) // Should be very fast
+		if timing {
+			t.Logf("rate limit disabled: the call took %s (bound: under 50ms)", elapsed)
+			assert.Less(t, elapsed, 50*time.Millisecond) // Should be very fast
+		}
 	})
 
 	t.Run("RateLimitWithDelay", func(t *testing.T) {
@@ -1421,8 +1435,11 @@ func TestEnforceRateLimit(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Should wait close to 50ms for 20 per second rate, but allow some tolerance
-		assert.Greater(t, elapsed, 40*time.Millisecond, "Should delay for rate limiting")
-		assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		if timing {
+			t.Logf("rate limit with delay: the second call waited %s (bounds: over 40ms, under 80ms)", elapsed)
+			assert.Greater(t, elapsed, 40*time.Millisecond, "Should delay for rate limiting")
+			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		}
 	})
 
 	t.Run("ContextCancelled", func(t *testing.T) {
@@ -2826,7 +2843,19 @@ func TestSendToRecipient_CircuitBreakerSuccessRecording(t *testing.T) {
 }
 
 // TestPerBroadcastRateLimit tests per-broadcast rate limiting functionality
+// TestPerBroadcastRateLimit tests which rate limit a send is held to, without the wall-clock bounds on how long it waits: those are in
+// TestPerBroadcastRateLimit_Timing, which runs only when asked (the cost-tests switch).
 func TestPerBroadcastRateLimit(t *testing.T) {
+	testPerBroadcastRateLimit(t, false)
+}
+
+// TestPerBroadcastRateLimit_Timing is TestPerBroadcastRateLimit with its bounds on the measured wait; it prints the numbers before it asserts.
+func TestPerBroadcastRateLimit_Timing(t *testing.T) {
+	requireCostTests(t)
+	testPerBroadcastRateLimit(t, true)
+}
+
+func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -2874,8 +2903,11 @@ func TestPerBroadcastRateLimit(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Should wait close to 50ms for 20 per second rate
-		assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay for broadcast rate limiting")
-		assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		if timing {
+			t.Logf("broadcast-specific rate limit: the second call waited %s (bounds: over 30ms, under 80ms)", elapsed)
+			assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay for broadcast rate limiting")
+			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		}
 	})
 
 	t.Run("FallbackToDefaultRateLimit", func(t *testing.T) {
@@ -2909,8 +2941,11 @@ func TestPerBroadcastRateLimit(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Should wait close to 50ms for 20 per second rate
-		assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay using default rate limiting")
-		assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		if timing {
+			t.Logf("default rate limit: the second call waited %s (bounds: over 30ms, under 80ms)", elapsed)
+			assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay using default rate limiting")
+			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		}
 	})
 
 	t.Run("DisabledWhenBothRateLimitsAreZero", func(t *testing.T) {
@@ -2940,7 +2975,10 @@ func TestPerBroadcastRateLimit(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Should return immediately without delay
-		assert.Less(t, elapsed, 50*time.Millisecond, "Should not delay when rate limiting is disabled")
+		if timing {
+			t.Logf("rate limiting disabled: the call took %s (bound: under 50ms)", elapsed)
+			assert.Less(t, elapsed, 50*time.Millisecond, "Should not delay when rate limiting is disabled")
+		}
 	})
 
 	t.Run("SendToRecipientUsesBroadcastRateLimit", func(t *testing.T) {
@@ -3011,8 +3049,11 @@ func TestPerBroadcastRateLimit(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Should wait close to 50ms due to broadcast rate limit
-		assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay for broadcast rate limiting")
-		assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		if timing {
+			t.Logf("SendToRecipient with a broadcast rate limit: the second send waited %s (bounds: over 30ms, under 80ms)", elapsed)
+			assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay for broadcast rate limiting")
+			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
+		}
 	})
 }
 

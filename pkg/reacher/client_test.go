@@ -298,6 +298,22 @@ func TestClient_BadEndpointAndUnreachableHost(t *testing.T) {
 }
 
 func TestClient_TimeoutEndsTheCall(t *testing.T) {
+	callAServerThatNeverAnswers(t)
+}
+
+// How long the call took to end on its 100ms timeout: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That the call ends with an error is checked in TestClient_TimeoutEndsTheCall.
+func TestClient_TimeoutEndsTheCall_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := callAServerThatNeverAnswers(t)
+	t.Logf("a call with a timeout of 100ms to a server that never answers returned after %s (bound: under 3s)", took)
+	assert.Less(t, took, 3*time.Second)
+}
+
+// callAServerThatNeverAnswers calls a server that never answers with a timeout of 100ms, checks that the
+// call fails, and returns how long it took.
+func callAServerThatNeverAnswers(t *testing.T) time.Duration {
+	t.Helper()
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -310,8 +326,9 @@ func TestClient_TimeoutEndsTheCall(t *testing.T) {
 
 	started := time.Now()
 	_, err := (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	took := time.Since(started)
 	require.Error(t, err)
-	assert.Less(t, time.Since(started), 3*time.Second)
+	return took
 }
 
 // Reacher's default for consumer Microsoft and Yahoo mailboxes is a browser on the provider's

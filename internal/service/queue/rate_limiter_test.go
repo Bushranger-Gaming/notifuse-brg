@@ -75,7 +75,21 @@ func TestIntegrationRateLimiter_TokenDueBy(t *testing.T) {
 	assert.LessOrEqual(t, slot.Delay, 1100*time.Millisecond)
 }
 
+// TestIntegrationRateLimiter_ReserveBefore checks which tokens are given and refused, without the wall-clock bounds on the delays of the
+// slots (the real clock decides them, to within a few milliseconds): those are in TestIntegrationRateLimiter_ReserveBefore_Timing, which
+// runs only when asked (the cost-tests switch).
 func TestIntegrationRateLimiter_ReserveBefore(t *testing.T) {
+	testIntegrationRateLimiterReserveBefore(t, false)
+}
+
+// TestIntegrationRateLimiter_ReserveBefore_Timing is TestIntegrationRateLimiter_ReserveBefore with its bounds on the slots' delays; it prints
+// the delays before it asserts.
+func TestIntegrationRateLimiter_ReserveBefore_Timing(t *testing.T) {
+	requireCostTests(t)
+	testIntegrationRateLimiterReserveBefore(t, true)
+}
+
+func testIntegrationRateLimiterReserveBefore(t *testing.T, timing bool) {
 	t.Run("concurrent callers get tokens spaced by the rate", func(t *testing.T) {
 		irl := NewIntegrationRateLimiter()
 		deadline := time.Now().Add(time.Minute)
@@ -97,10 +111,13 @@ func TestIntegrationRateLimiter_ReserveBefore(t *testing.T) {
 
 		sorted := append([]time.Duration(nil), delays...)
 		sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
-		assert.Less(t, sorted[0], 10*time.Millisecond, "the first caller gets the banked token")
-		for i := 1; i < callers; i++ {
-			assert.InDelta(t, float64(100*time.Millisecond), float64(sorted[i]-sorted[i-1]), float64(10*time.Millisecond),
-				"each token comes one interval after the previous one")
+		if timing {
+			t.Logf("delays of the %d concurrent callers, sorted: %v (bounds: the first under 10ms, then 100ms apart, 10ms either way)", callers, sorted)
+			assert.Less(t, sorted[0], 10*time.Millisecond, "the first caller gets the banked token")
+			for i := 1; i < callers; i++ {
+				assert.InDelta(t, float64(100*time.Millisecond), float64(sorted[i]-sorted[i-1]), float64(10*time.Millisecond),
+					"each token comes one interval after the previous one")
+			}
 		}
 	})
 
@@ -113,8 +130,11 @@ func TestIntegrationRateLimiter_ReserveBefore(t *testing.T) {
 		require.True(t, ok)
 		second, ok := irl.ReserveBefore("integration-1", 60, deadline)
 		require.True(t, ok)
-		assert.Less(t, first.Delay, 10*time.Millisecond)
-		assert.InDelta(t, float64(time.Second), float64(second.Delay), float64(20*time.Millisecond))
+		if timing {
+			t.Logf("delays of the first and second token: %s and %s (bounds: under 10ms, and a second give or take 20ms)", first.Delay, second.Delay)
+			assert.Less(t, first.Delay, 10*time.Millisecond)
+			assert.InDelta(t, float64(time.Second), float64(second.Delay), float64(20*time.Millisecond))
+		}
 
 		refused, ok := irl.ReserveBefore("integration-1", 60, deadline)
 		assert.False(t, ok)
@@ -125,7 +145,10 @@ func TestIntegrationRateLimiter_ReserveBefore(t *testing.T) {
 		// rather than the one after it.
 		next, ok := irl.ReserveBefore("integration-1", 60, time.Now().Add(time.Minute))
 		require.True(t, ok)
-		assert.InDelta(t, float64(2*time.Second), float64(next.Delay), float64(50*time.Millisecond))
+		if timing {
+			t.Logf("delay of the token offered again: %s (bound: two seconds give or take 50ms)", next.Delay)
+			assert.InDelta(t, float64(2*time.Second), float64(next.Delay), float64(50*time.Millisecond))
+		}
 	})
 }
 

@@ -170,11 +170,39 @@ var hangBodyMessage = func() []byte {
 }()
 
 func TestSendRawEmailWithSettings_HangsFailWithinTheDeadline(t *testing.T) {
+	sendToAServerHungAtEveryStage(t)
+}
+
+// How long each send took to fail on its deadline: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That every send fails with the timeout, as a retry of the provider's, is
+// checked in TestSendRawEmailWithSettings_HangsFailWithinTheDeadline.
+func TestSendRawEmailWithSettings_HangsFailWithinTheDeadline_Timing(t *testing.T) {
+	requireCostTests(t)
+	runs := sendToAServerHungAtEveryStage(t)
+	for _, run := range runs {
+		t.Logf("a server hung at %q: the send failed after %s (bound: under 5s)", run.stage, run.took)
+	}
+	for _, run := range runs {
+		assert.Less(t, run.took, 5*time.Second, "%s: the deadline failed the send, not the test", run.stage)
+	}
+}
+
+// hungSend is how long the send to a server hung at one stage took to fail.
+type hungSend struct {
+	stage string
+	took  time.Duration
+}
+
+// sendToAServerHungAtEveryStage sends to a server that stops answering at each stage in turn, checks
+// that each send fails on its own deadline as a retry of the provider's, and says how long each took.
+func sendToAServerHungAtEveryStage(t *testing.T) []hungSend {
+	t.Helper()
 	// Every stage of the conversation gets the same short deadline, so the test
 	// waits no longer than it for the send to give up.
 	t.Setenv("SMTP_COMMAND_TIMEOUT", "300ms")
 	t.Setenv("SMTP_MESSAGE_TIMEOUT", "3s")
 
+	var runs []hungSend
 	for _, stage := range []string{"greeting", "ehlo", "auth", "starttls", "mail", "rcpt", "body", "final"} {
 		t.Run(stage, func(t *testing.T) {
 			server := startHangSMTPServer(t, stage)
@@ -208,8 +236,10 @@ func TestSendRawEmailWithSettings_HangsFailWithinTheDeadline(t *testing.T) {
 				t.Fatal("the send is still blocked ten seconds later: a server that stops answering holds the send for ever")
 			}
 
+			took := time.Since(started)
+			runs = append(runs, hungSend{stage: stage, took: took})
+
 			require.Error(t, err, "the hung server refused nothing: the send failed on its own deadline")
-			assert.Less(t, time.Since(started), 5*time.Second, "the deadline failed the send, not the test")
 
 			// The failure is a retry: a hung server is the provider's condition, not
 			// the recipient's, so the queue retries the row rather than bouncing or
@@ -234,6 +264,7 @@ func TestSendRawEmailWithSettings_HangsFailWithinTheDeadline(t *testing.T) {
 			assert.NotContains(t, err.Error(), "sender@example.com", "the failure names no sender: %v", err)
 		})
 	}
+	return runs
 }
 
 func TestSendRawEmailWithSettings_CancelledSendDoesNotWaitForTheServer(t *testing.T) {
@@ -266,6 +297,23 @@ func TestSendRawEmailWithSettings_CancelledSendDoesNotWaitForTheServer(t *testin
 }
 
 func TestSendRawEmailWithSettings_TheMessageDeadlineCapsTheConversation(t *testing.T) {
+	sendUnderAMessageDeadlineToAHungServer(t)
+}
+
+// How long the send took to fail at the message deadline: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That it fails naming the cap is checked in
+// TestSendRawEmailWithSettings_TheMessageDeadlineCapsTheConversation.
+func TestSendRawEmailWithSettings_TheMessageDeadlineCapsTheConversation_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := sendUnderAMessageDeadlineToAHungServer(t)
+	t.Logf("a message deadline of 400ms against a server that never greets: the send failed after %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second, "the message deadline failed the send, not the test")
+}
+
+// sendUnderAMessageDeadlineToAHungServer sends to a server that never greets, under a message deadline of
+// 400ms, checks the failure names the cap, and returns how long the send took.
+func sendUnderAMessageDeadlineToAHungServer(t *testing.T) time.Duration {
+	t.Helper()
 	// A command timeout the hung server would be waited out on, capped by a message
 	// deadline far shorter: the exchange fails at the message deadline, so a
 	// conversation of many exchanges cannot outlast its message either.
@@ -278,9 +326,10 @@ func TestSendRawEmailWithSettings_TheMessageDeadlineCapsTheConversation(t *testi
 	started := time.Now()
 	err := sendRawEmailWithSettings(context.Background(), settings,
 		"sender@example.com", []string{"recipient@example.com"}, hangTestMessage, nil)
+	took := time.Since(started)
 	require.Error(t, err)
-	assert.Less(t, time.Since(started), 5*time.Second, "the message deadline failed the send, not the test")
 	assert.Contains(t, err.Error(), "message deadline reached", "the failure names the cap that fired, not a command timeout that did not: %v", err)
+	return took
 }
 
 // TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer pins the cumulative
@@ -289,6 +338,24 @@ func TestSendRawEmailWithSettings_TheMessageDeadlineCapsTheConversation(t *testi
 // up to. The send must fail at the cap and say so — not at a command timeout, which
 // no exchange reached.
 func TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer(t *testing.T) {
+	sendUnderAMessageCapToASlowButLiveServer(t)
+}
+
+// How long the send took to fail at the message cap: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That it fails at the cap, not at a command timeout, as a retry, is checked in
+// TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer.
+func TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := sendUnderAMessageCapToASlowButLiveServer(t)
+	t.Logf("a message cap of 600ms against a server that answers every command after 150ms: the send failed after %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second, "the message deadline failed the send, not the test")
+}
+
+// sendUnderAMessageCapToASlowButLiveServer sends under a message cap of 600ms to a server that answers every
+// command after 150ms, checks the cap is what fired and that the failure is a retry, and returns how long
+// the send took.
+func sendUnderAMessageCapToASlowButLiveServer(t *testing.T) time.Duration {
+	t.Helper()
 	// Every reply arrives within the command timeout; the conversation as a whole
 	// outlasts the message cap.
 	t.Setenv("SMTP_COMMAND_TIMEOUT", "1s")
@@ -300,8 +367,8 @@ func TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer(t *testing.T) 
 	started := time.Now()
 	err := sendRawEmailWithSettings(context.Background(), settings,
 		"sender@example.com", []string{"recipient@example.com"}, hangTestMessage, nil)
+	took := time.Since(started)
 	require.Error(t, err)
-	assert.Less(t, time.Since(started), 5*time.Second, "the message deadline failed the send, not the test")
 	assert.Contains(t, err.Error(), "message deadline reached", "the cumulative cap is what fired: %v", err)
 	assert.NotContains(t, err.Error(), "after 1s", "no single exchange stalled for its own deadline: %v", err)
 
@@ -309,6 +376,7 @@ func TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer(t *testing.T) 
 	require.NotNil(t, classified)
 	assert.True(t, classified.Retryable, "a slow server is retried, not bounced: %v", err)
 	assert.Equal(t, emailerror.ErrorTypeProvider, classified.Type, "and it is the provider that is blamed: %v", err)
+	return took
 }
 
 // TestSMTPTimeoutEnvironmentFallbacks pins that a non-positive timeout in the
@@ -438,6 +506,23 @@ func (s *dripSMTPServer) serve(conn net.Conn) {
 // body is bounded by progress instead: each chunk that goes out re-arms the
 // patience, and only the message deadline caps the total.
 func TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds(t *testing.T) {
+	sendASlowButSteadyBody(t)
+}
+
+// How long the slow body took: a wall-clock bound, so it runs alone on request (the cost-tests switch). It is the
+// guard that the body took longer than one exchange's patience, so that the test exercises what it means to.
+// That the whole body arrives is checked in TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds.
+func TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := sendASlowButSteadyBody(t)
+	t.Logf("a 2 MB body read in 64 kB chunks, 50ms apart, with an idle patience of 400ms: the send took %s (bound: over 400ms)", took)
+	assert.Greater(t, took, 400*time.Millisecond, "the body took longer than one exchange's patience: the test exercised what it means to")
+}
+
+// sendASlowButSteadyBody sends a 2 MB body to a relay that reads it slowly but steadily, checks that the
+// whole body, terminating dot included, arrived and that the send succeeded, and returns how long it took.
+func sendASlowButSteadyBody(t *testing.T) time.Duration {
+	t.Helper()
 	// An idle patience far shorter than the body takes altogether on this server:
 	// only progress, not total time, can keep the write alive.
 	t.Setenv("SMTP_COMMAND_TIMEOUT", "400ms")
@@ -449,9 +534,10 @@ func TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds(t *testing.T) {
 	started := time.Now()
 	err := sendRawEmailWithSettings(context.Background(), settings,
 		"sender@example.com", []string{"recipient@example.com"}, dripBodyMessage, nil)
+	took := time.Since(started)
 	require.NoError(t, err, "a relay that keeps reading, however slowly, gets the whole body: %v", err)
 	assert.True(t, server.Completed(), "the terminating dot arrived")
-	assert.Greater(t, time.Since(started), 400*time.Millisecond, "the body took longer than one exchange's patience: the test exercised what it means to")
+	return took
 }
 
 // TestSendRawEmailWithSettings_StalledBodyStillTimesOut is the other side of the
@@ -461,6 +547,23 @@ func TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds(t *testing.T) {
 // all complete into them and it is the final reply, not the stalled write, that
 // waits.
 func TestSendRawEmailWithSettings_StalledBodyStillTimesOut(t *testing.T) {
+	sendABodyToARelayThatStalls(t)
+}
+
+// How long the send took to fail on the stalled body: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That it fails with the timeout and the body never completes is checked in
+// TestSendRawEmailWithSettings_StalledBodyStillTimesOut.
+func TestSendRawEmailWithSettings_StalledBodyStillTimesOut_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := sendABodyToARelayThatStalls(t)
+	t.Logf("a relay that stops reading after the first chunk, with an idle patience of 300ms: the send failed after %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second, "the idle deadline failed the send, not the test")
+}
+
+// sendABodyToARelayThatStalls sends the big body to a relay that reads one chunk and stops, checks that the
+// send fails with the timeout and that the body never completed, and returns how long the send took.
+func sendABodyToARelayThatStalls(t *testing.T) time.Duration {
+	t.Helper()
 	t.Setenv("SMTP_COMMAND_TIMEOUT", "300ms")
 	t.Setenv("SMTP_MESSAGE_TIMEOUT", "30s")
 
@@ -470,10 +573,11 @@ func TestSendRawEmailWithSettings_StalledBodyStillTimesOut(t *testing.T) {
 	started := time.Now()
 	err := sendRawEmailWithSettings(context.Background(), settings,
 		"sender@example.com", []string{"recipient@example.com"}, hangBodyMessage, nil)
+	took := time.Since(started)
 	require.Error(t, err, "a relay that stops reading mid-body does not get to hold the send")
-	assert.Less(t, time.Since(started), 5*time.Second, "the idle deadline failed the send, not the test")
 	assert.Contains(t, err.Error(), "timed out", "the failure says the timeout: %v", err)
 	assert.False(t, server.Completed())
+	return took
 }
 
 // TestSendRawEmailWithSettings_QuitHasAShortBoundAndNeverFailsTheSend pins the end
@@ -482,6 +586,23 @@ func TestSendRawEmailWithSettings_StalledBodyStillTimesOut(t *testing.T) {
 // the patience for the reply is seconds, not a command timeout, so a silent goodbye
 // does not hold the integration's SMTP lane.
 func TestSendRawEmailWithSettings_QuitHasAShortBoundAndNeverFailsTheSend(t *testing.T) {
+	sendToAServerThatDoesNotAnswerQuit(t)
+}
+
+// How long the send took with a QUIT that is never answered: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That the send succeeds all the same is checked in
+// TestSendRawEmailWithSettings_QuitHasAShortBoundAndNeverFailsTheSend.
+func TestSendRawEmailWithSettings_QuitHasAShortBoundAndNeverFailsTheSend_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := sendToAServerThatDoesNotAnswerQuit(t)
+	t.Logf("a QUIT bound of 200ms against a server that never answers QUIT: the send took %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second, "the send did not wait a command timeout for the QUIT reply")
+}
+
+// sendToAServerThatDoesNotAnswerQuit sends to a server that accepts the message and never answers QUIT,
+// with a QUIT bound of 200ms, checks that the send succeeds, and returns how long it took.
+func sendToAServerThatDoesNotAnswerQuit(t *testing.T) time.Duration {
+	t.Helper()
 	t.Setenv("SMTP_COMMAND_TIMEOUT", "30s")
 	t.Setenv("SMTP_MESSAGE_TIMEOUT", "60s")
 
@@ -495,6 +616,7 @@ func TestSendRawEmailWithSettings_QuitHasAShortBoundAndNeverFailsTheSend(t *test
 	started := time.Now()
 	err := sendRawEmailWithSettings(context.Background(), settings,
 		"sender@example.com", []string{"recipient@example.com"}, hangTestMessage, nil)
+	took := time.Since(started)
 	require.NoError(t, err, "the message was accepted: an unanswered QUIT cannot fail the send")
-	assert.Less(t, time.Since(started), 5*time.Second, "the send did not wait a command timeout for the QUIT reply")
+	return took
 }

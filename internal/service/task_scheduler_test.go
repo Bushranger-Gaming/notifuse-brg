@@ -272,6 +272,24 @@ func TestTaskScheduler_HandlesExecutionErrors(t *testing.T) {
 }
 
 func TestTaskScheduler_GracefulShutdownTimeout(t *testing.T) {
+	stopASchedulerThatNeverStops(t)
+}
+
+// How long Stop waited before it gave up: a wall-clock bound, so it runs alone on request (the cost-tests switch).
+// That it warns of the timeout, once, and returns is checked in TestTaskScheduler_GracefulShutdownTimeout.
+func TestTaskScheduler_GracefulShutdownTimeout_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := stopASchedulerThatNeverStops(t)
+	t.Logf("Stop on a scheduler that never stops returned after %s (bounds: at least 5s, under 6s)", elapsed)
+	// Should have waited for the 5-second timeout
+	assert.GreaterOrEqual(t, elapsed, 5*time.Second)
+	assert.Less(t, elapsed, 6*time.Second)
+}
+
+// stopASchedulerThatNeverStops stops a scheduler whose stoppedChan is closed only after ten seconds,
+// checks that Stop warns of the timeout, and returns how long Stop took.
+func stopASchedulerThatNeverStops(t *testing.T) time.Duration {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -299,11 +317,7 @@ func TestTaskScheduler_GracefulShutdownTimeout(t *testing.T) {
 	// This should timeout after 5 seconds
 	start := time.Now()
 	scheduler.Stop()
-	elapsed := time.Since(start)
-
-	// Should have waited for the 5-second timeout
-	assert.GreaterOrEqual(t, elapsed, 5*time.Second)
-	assert.Less(t, elapsed, 6*time.Second)
+	return time.Since(start)
 }
 
 func TestTaskScheduler_RespectsCancellation(t *testing.T) {
@@ -470,6 +484,26 @@ func TestTaskScheduler_ConcurrentStartCalls(t *testing.T) {
 }
 
 func TestTaskScheduler_StopWaitsForCompletion(t *testing.T) {
+	stopASchedulerMidExecution(t)
+}
+
+// How long Stop waited for the execution under way: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That Stop returns with the scheduler no longer running is checked in
+// TestTaskScheduler_StopWaitsForCompletion.
+func TestTaskScheduler_StopWaitsForCompletion_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := stopASchedulerMidExecution(t)
+	t.Logf("Stop with an execution of 100ms under way, 25ms in, returned after %s (bounds: at least 65ms, under 5s)", elapsed)
+	// Should have waited for the execution to complete (but not the full 5s timeout)
+	// Using 65ms to allow for timing variance (100ms task - 25ms head start - ~10ms variance)
+	assert.GreaterOrEqual(t, elapsed, 65*time.Millisecond) // Some wait time
+	assert.Less(t, elapsed, 5*time.Second)                 // But less than timeout
+}
+
+// stopASchedulerMidExecution stops a scheduler 25ms into an execution of 100ms, checks that it is no
+// longer running afterwards, and returns how long Stop took.
+func stopASchedulerMidExecution(t *testing.T) time.Duration {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -494,11 +528,8 @@ func TestTaskScheduler_StopWaitsForCompletion(t *testing.T) {
 	scheduler.Stop()
 	elapsed := time.Since(start)
 
-	// Should have waited for the execution to complete (but not the full 5s timeout)
-	// Using 65ms to allow for timing variance (100ms task - 25ms head start - ~10ms variance)
-	assert.GreaterOrEqual(t, elapsed, 65*time.Millisecond) // Some wait time
-	assert.Less(t, elapsed, 5*time.Second)                 // But less than timeout
 	assert.False(t, scheduler.IsRunning())
+	return elapsed
 }
 
 func TestTaskScheduler_LogsExecutionTime(t *testing.T) {

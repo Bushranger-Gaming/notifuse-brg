@@ -13,8 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestConnectionPoolPerformance validates performance characteristics
+// TestConnectionPoolPerformance validates the performance characteristics of the pool: the times and the
+// throughput. It measures wall-clock time, so it runs only when asked; TestConnectionPoolPerformance_Counts runs
+// the same work in every run and asserts what is not time.
 func TestConnectionPoolPerformance(t *testing.T) {
+	requireCostTests(t)
 	if testing.Short() {
 		t.Skip("Skipping performance tests in short mode")
 	}
@@ -23,38 +26,9 @@ func TestConnectionPoolPerformance(t *testing.T) {
 	defer testutil.CleanupTestEnvironment()
 
 	t.Run("connection reuse performance", func(t *testing.T) {
-		config := testutil.GetTestDatabaseConfig()
-		pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
-		defer func() { _ = pool.Cleanup() }()
-
-		workspaceID := "test_perf_reuse"
-
-		// Ensure database
-		err := pool.EnsureWorkspaceDatabase(workspaceID)
-		require.NoError(t, err)
-
-		// Get initial connection
-		_, err = pool.GetWorkspaceConnection(workspaceID)
-		require.NoError(t, err)
-
-		// Measure time for 1000 operations with connection reuse
-		numOperations := 1000
-		start := time.Now()
-
-		for i := 0; i < numOperations; i++ {
-			db, err := pool.GetWorkspaceConnection(workspaceID)
-			require.NoError(t, err)
-
-			var result int
-			err = db.QueryRow("SELECT 1").Scan(&result)
-			require.NoError(t, err)
-		}
-
-		duration := time.Since(start)
+		numOperations, duration := poolReuseRun(t)
 		avgTime := duration / time.Duration(numOperations)
-
-		t.Logf("Connection reuse: %d operations in %v (avg: %v per operation)",
-			numOperations, duration, avgTime)
+		t.Logf("Connection reuse: %d operations in %v (avg: %v per operation; bounds 10s and 10ms)", numOperations, duration, avgTime)
 
 		// Should complete reasonably fast (less than 10 seconds for 1000 ops)
 		assert.Less(t, duration, 10*time.Second,
@@ -66,128 +40,62 @@ func TestConnectionPoolPerformance(t *testing.T) {
 	})
 
 	t.Run("high workspace count", func(t *testing.T) {
-		config := testutil.GetTestDatabaseConfig()
-		pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
-		defer func() { _ = pool.Cleanup() }()
-
-		// Create 25 workspace pools (reduced from 100 to avoid "too many clients")
-		// Test environment has connection limits
-		numWorkspaces := 25
-		workspaceIDs := make([]string, numWorkspaces)
-
-		start := time.Now()
-
-		// Record memory at start
-		var memStatsBefore runtime.MemStats
-		runtime.ReadMemStats(&memStatsBefore)
-
-		for i := 0; i < numWorkspaces; i++ {
-			workspaceID := fmt.Sprintf("test_perf_high_count_%d", i)
-			workspaceIDs[i] = workspaceID
-
-			err := pool.EnsureWorkspaceDatabase(workspaceID)
-			require.NoError(t, err)
-
-			db, err := pool.GetWorkspaceConnection(workspaceID)
-			require.NoError(t, err)
-
-			// Perform operation on each
-			var result int
-			err = db.QueryRow("SELECT 1").Scan(&result)
-			require.NoError(t, err)
-		}
-
-		duration := time.Since(start)
-
-		// Record memory at end
-		runtime.GC() // Force GC to get accurate measurement
-		var memStatsAfter runtime.MemStats
-		runtime.ReadMemStats(&memStatsAfter)
-
-		// Calculate memory growth (handle potential underflow from GC)
-		var memoryGrowth int64
-		if memStatsAfter.Alloc > memStatsBefore.Alloc {
-			memoryGrowth = int64(memStatsAfter.Alloc - memStatsBefore.Alloc)
-		} else {
-			memoryGrowth = 0
-		}
-
-		t.Logf("Created %d workspaces in %v", numWorkspaces, duration)
-		t.Logf("Memory growth: %d MB", memoryGrowth/(1024*1024))
-
-		// Verify all succeeded
-		assert.LessOrEqual(t, pool.GetConnectionCount(), numWorkspaces)
+		duration := poolHighWorkspaceCountRun(t)
+		t.Logf("25 workspaces created in %v (bound 30s)", duration)
 
 		// Total time should be reasonable (< 30s for 25 workspaces)
 		assert.Less(t, duration, 30*time.Second,
 			"Should handle high workspace count efficiently")
-
-		// Memory usage should be reasonable (< 50 MB for 25 workspaces)
-		if memoryGrowth > 0 {
-			assert.Less(t, memoryGrowth, int64(50*1024*1024),
-				"Memory usage should be reasonable")
-		}
 	})
 
 	t.Run("rapid create destroy cycles", func(t *testing.T) {
-		config := testutil.GetTestDatabaseConfig()
-		pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
-		defer func() { _ = pool.Cleanup() }()
-
-		// Rapidly create and destroy 50 workspaces, repeat 10 times
-		numCycles := 10
-		workspacesPerCycle := 5
-
-		var totalDuration time.Duration
-		var memStatsBefore, memStatsAfter runtime.MemStats
-
-		runtime.ReadMemStats(&memStatsBefore)
-
-		for cycle := 0; cycle < numCycles; cycle++ {
-			cycleStart := time.Now()
-
-			// Create workspaces
-			workspaceIDs := make([]string, workspacesPerCycle)
-			for i := 0; i < workspacesPerCycle; i++ {
-				workspaceID := fmt.Sprintf("test_perf_rapid_%d_%d", cycle, i)
-				workspaceIDs[i] = workspaceID
-
-				err := pool.EnsureWorkspaceDatabase(workspaceID)
-				require.NoError(t, err)
-
-				_, err = pool.GetWorkspaceConnection(workspaceID)
-				require.NoError(t, err)
-			}
-
-			// Destroy workspaces
-			for _, workspaceID := range workspaceIDs {
-				err := pool.CleanupWorkspace(workspaceID)
-				require.NoError(t, err)
-			}
-
-			cycleDuration := time.Since(cycleStart)
-			totalDuration += cycleDuration
-
-			t.Logf("Cycle %d/%d: %v", cycle+1, numCycles, cycleDuration)
-		}
-
-		runtime.GC()
-		runtime.ReadMemStats(&memStatsAfter)
-
-		avgCycleDuration := totalDuration / time.Duration(numCycles)
-		memoryGrowth := int64(memStatsAfter.Alloc) - int64(memStatsBefore.Alloc)
-
-		t.Logf("Average cycle duration: %v", avgCycleDuration)
-		t.Logf("Memory growth: %d KB", memoryGrowth/1024)
-
-		// No memory leaks: memory growth should be minimal
-		// Allow some growth due to runtime overhead, but not excessive
-		assert.Less(t, memoryGrowth, int64(10*1024*1024),
-			"Should not leak significant memory across cycles")
+		avgCycleDuration := poolRapidCyclesRun(t)
+		t.Logf("Average create/destroy cycle %v (bound 5s)", avgCycleDuration)
 
 		// Performance should be stable across iterations
 		assert.Less(t, avgCycleDuration, 5*time.Second,
 			"Create/destroy cycles should be reasonably fast")
+	})
+
+	t.Run("concurrent query performance", func(t *testing.T) {
+		qps := poolConcurrentQueriesRun(t)
+		t.Logf("Concurrent queries: %.0f QPS (floor 100)", qps)
+
+		// Should handle reasonable throughput (> 100 QPS)
+		assert.Greater(t, qps, 100.0,
+			"Should handle at least 100 queries per second")
+	})
+
+	t.Run("connection pool warmup time", func(t *testing.T) {
+		warmupTime := poolWarmupRun(t)
+		t.Logf("Pool warmup time: %v (bound 5s)", warmupTime)
+
+		// Warmup should be reasonably fast (< 5 seconds)
+		assert.Less(t, warmupTime, 5*time.Second,
+			"Pool warmup should be fast")
+	})
+}
+
+// TestConnectionPoolPerformance_Counts does the work of TestConnectionPoolPerformance in every run and holds what is
+// not time: that every operation and query succeeded, the number of pools, and the memory the runs leave behind.
+func TestConnectionPoolPerformance_Counts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping performance tests in short mode")
+	}
+
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	t.Run("connection reuse performance", func(t *testing.T) {
+		poolReuseRun(t)
+	})
+
+	t.Run("high workspace count", func(t *testing.T) {
+		poolHighWorkspaceCountRun(t)
+	})
+
+	t.Run("rapid create destroy cycles", func(t *testing.T) {
+		poolRapidCyclesRun(t)
 	})
 
 	t.Run("idle connection cleanup overhead", func(t *testing.T) {
@@ -239,69 +147,7 @@ func TestConnectionPoolPerformance(t *testing.T) {
 	})
 
 	t.Run("concurrent query performance", func(t *testing.T) {
-		config := testutil.GetTestDatabaseConfig()
-		pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
-		defer func() { _ = pool.Cleanup() }()
-
-		// Create 5 workspaces
-		numWorkspaces := 5
-		workspaceIDs := make([]string, numWorkspaces)
-
-		for i := 0; i < numWorkspaces; i++ {
-			workspaceID := fmt.Sprintf("test_perf_concurrent_%d", i)
-			workspaceIDs[i] = workspaceID
-
-			err := pool.EnsureWorkspaceDatabase(workspaceID)
-			require.NoError(t, err)
-
-			_, err = pool.GetWorkspaceConnection(workspaceID)
-			require.NoError(t, err)
-		}
-
-		// Run 1000 concurrent queries across all workspaces
-		numQueries := 1000
-		var wg sync.WaitGroup
-		var successCount int32
-
-		start := time.Now()
-
-		for i := 0; i < numQueries; i++ {
-			wg.Add(1)
-
-			go func(queryID int) {
-				defer wg.Done()
-
-				// Round-robin across workspaces
-				workspaceID := workspaceIDs[queryID%numWorkspaces]
-
-				db, err := pool.GetWorkspaceConnection(workspaceID)
-				if err != nil {
-					return
-				}
-
-				var result int
-				err = db.QueryRow("SELECT $1", queryID).Scan(&result)
-				if err == nil {
-					atomic.AddInt32(&successCount, 1)
-				}
-			}(i)
-		}
-
-		wg.Wait()
-		duration := time.Since(start)
-
-		qps := float64(successCount) / duration.Seconds()
-
-		t.Logf("Concurrent queries: %d/%d successful in %v (%.0f QPS)",
-			successCount, numQueries, duration, qps)
-
-		// All queries should succeed
-		assert.Equal(t, int32(numQueries), successCount,
-			"All concurrent queries should succeed")
-
-		// Should handle reasonable throughput (> 100 QPS)
-		assert.Greater(t, qps, 100.0,
-			"Should handle at least 100 queries per second")
+		poolConcurrentQueriesRun(t)
 	})
 
 	t.Run("memory efficiency with large result sets", func(t *testing.T) {
@@ -383,32 +229,265 @@ func TestConnectionPoolPerformance(t *testing.T) {
 	})
 
 	t.Run("connection pool warmup time", func(t *testing.T) {
-		config := testutil.GetTestDatabaseConfig()
+		poolWarmupRun(t)
+	})
+}
 
-		// Measure time to create and initialize pool
-		start := time.Now()
+// poolReuseRun makes 1000 operations on a pool with the connection reused, and returns their number and how long
+// they took together.
+func poolReuseRun(t *testing.T) (int, time.Duration) {
+	config := testutil.GetTestDatabaseConfig()
+	pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
+	defer func() { _ = pool.Cleanup() }()
 
-		pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
-		defer func() { _ = pool.Cleanup() }()
+	workspaceID := "test_perf_reuse"
 
-		// Get system connection
-		_, err := pool.GetSystemConnection()
+	// Ensure database
+	err := pool.EnsureWorkspaceDatabase(workspaceID)
+	require.NoError(t, err)
+
+	// Get initial connection
+	_, err = pool.GetWorkspaceConnection(workspaceID)
+	require.NoError(t, err)
+
+	// Measure time for 1000 operations with connection reuse
+	numOperations := 1000
+	start := time.Now()
+
+	for i := 0; i < numOperations; i++ {
+		db, err := pool.GetWorkspaceConnection(workspaceID)
 		require.NoError(t, err)
 
-		// Create first workspace
-		workspaceID := "test_perf_warmup"
-		err = pool.EnsureWorkspaceDatabase(workspaceID)
+		var result int
+		err = db.QueryRow("SELECT 1").Scan(&result)
+		require.NoError(t, err)
+	}
+
+	duration := time.Since(start)
+	avgTime := duration / time.Duration(numOperations)
+
+	t.Logf("Connection reuse: %d operations in %v (avg: %v per operation)",
+		numOperations, duration, avgTime)
+
+	return numOperations, duration
+}
+
+// poolHighWorkspaceCountRun creates 25 workspace pools and queries each, asserts the memory it grew by and that no
+// more pools than workspaces exist, and returns how long it took.
+func poolHighWorkspaceCountRun(t *testing.T) time.Duration {
+	config := testutil.GetTestDatabaseConfig()
+	pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
+	defer func() { _ = pool.Cleanup() }()
+
+	// Create 25 workspace pools (reduced from 100 to avoid "too many clients")
+	// Test environment has connection limits
+	numWorkspaces := 25
+	workspaceIDs := make([]string, numWorkspaces)
+
+	start := time.Now()
+
+	// Record memory at start
+	var memStatsBefore runtime.MemStats
+	runtime.ReadMemStats(&memStatsBefore)
+
+	for i := 0; i < numWorkspaces; i++ {
+		workspaceID := fmt.Sprintf("test_perf_high_count_%d", i)
+		workspaceIDs[i] = workspaceID
+
+		err := pool.EnsureWorkspaceDatabase(workspaceID)
+		require.NoError(t, err)
+
+		db, err := pool.GetWorkspaceConnection(workspaceID)
+		require.NoError(t, err)
+
+		// Perform operation on each
+		var result int
+		err = db.QueryRow("SELECT 1").Scan(&result)
+		require.NoError(t, err)
+	}
+
+	duration := time.Since(start)
+
+	// Record memory at end
+	runtime.GC() // Force GC to get accurate measurement
+	var memStatsAfter runtime.MemStats
+	runtime.ReadMemStats(&memStatsAfter)
+
+	// Calculate memory growth (handle potential underflow from GC)
+	var memoryGrowth int64
+	if memStatsAfter.Alloc > memStatsBefore.Alloc {
+		memoryGrowth = int64(memStatsAfter.Alloc - memStatsBefore.Alloc)
+	} else {
+		memoryGrowth = 0
+	}
+
+	t.Logf("Created %d workspaces in %v", numWorkspaces, duration)
+	t.Logf("Memory growth: %d MB", memoryGrowth/(1024*1024))
+
+	// Verify all succeeded
+	assert.LessOrEqual(t, pool.GetConnectionCount(), numWorkspaces)
+
+	// Memory usage should be reasonable (< 50 MB for 25 workspaces)
+	if memoryGrowth > 0 {
+		assert.Less(t, memoryGrowth, int64(50*1024*1024),
+			"Memory usage should be reasonable")
+	}
+
+	return duration
+}
+
+// poolRapidCyclesRun creates and destroys workspaces in 10 cycles, asserts that the memory does not grow, and
+// returns the average length of a cycle.
+func poolRapidCyclesRun(t *testing.T) time.Duration {
+	config := testutil.GetTestDatabaseConfig()
+	pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
+	defer func() { _ = pool.Cleanup() }()
+
+	// Rapidly create and destroy 50 workspaces, repeat 10 times
+	numCycles := 10
+	workspacesPerCycle := 5
+
+	var totalDuration time.Duration
+	var memStatsBefore, memStatsAfter runtime.MemStats
+
+	runtime.ReadMemStats(&memStatsBefore)
+
+	for cycle := 0; cycle < numCycles; cycle++ {
+		cycleStart := time.Now()
+
+		// Create workspaces
+		workspaceIDs := make([]string, workspacesPerCycle)
+		for i := 0; i < workspacesPerCycle; i++ {
+			workspaceID := fmt.Sprintf("test_perf_rapid_%d_%d", cycle, i)
+			workspaceIDs[i] = workspaceID
+
+			err := pool.EnsureWorkspaceDatabase(workspaceID)
+			require.NoError(t, err)
+
+			_, err = pool.GetWorkspaceConnection(workspaceID)
+			require.NoError(t, err)
+		}
+
+		// Destroy workspaces
+		for _, workspaceID := range workspaceIDs {
+			err := pool.CleanupWorkspace(workspaceID)
+			require.NoError(t, err)
+		}
+
+		cycleDuration := time.Since(cycleStart)
+		totalDuration += cycleDuration
+
+		t.Logf("Cycle %d/%d: %v", cycle+1, numCycles, cycleDuration)
+	}
+
+	runtime.GC()
+	runtime.ReadMemStats(&memStatsAfter)
+
+	avgCycleDuration := totalDuration / time.Duration(numCycles)
+	memoryGrowth := int64(memStatsAfter.Alloc) - int64(memStatsBefore.Alloc)
+
+	t.Logf("Average cycle duration: %v", avgCycleDuration)
+	t.Logf("Memory growth: %d KB", memoryGrowth/1024)
+
+	// No memory leaks: memory growth should be minimal
+	// Allow some growth due to runtime overhead, but not excessive
+	assert.Less(t, memoryGrowth, int64(10*1024*1024),
+		"Should not leak significant memory across cycles")
+
+	return avgCycleDuration
+}
+
+// poolConcurrentQueriesRun runs 1000 queries at once over 5 workspaces, asserts that all of them succeeded, and
+// returns the queries per second.
+func poolConcurrentQueriesRun(t *testing.T) float64 {
+	config := testutil.GetTestDatabaseConfig()
+	pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
+	defer func() { _ = pool.Cleanup() }()
+
+	// Create 5 workspaces
+	numWorkspaces := 5
+	workspaceIDs := make([]string, numWorkspaces)
+
+	for i := 0; i < numWorkspaces; i++ {
+		workspaceID := fmt.Sprintf("test_perf_concurrent_%d", i)
+		workspaceIDs[i] = workspaceID
+
+		err := pool.EnsureWorkspaceDatabase(workspaceID)
 		require.NoError(t, err)
 
 		_, err = pool.GetWorkspaceConnection(workspaceID)
 		require.NoError(t, err)
+	}
 
-		warmupTime := time.Since(start)
+	// Run 1000 concurrent queries across all workspaces
+	numQueries := 1000
+	var wg sync.WaitGroup
+	var successCount int32
 
-		t.Logf("Pool warmup time: %v", warmupTime)
+	start := time.Now()
 
-		// Warmup should be reasonably fast (< 5 seconds)
-		assert.Less(t, warmupTime, 5*time.Second,
-			"Pool warmup should be fast")
-	})
+	for i := 0; i < numQueries; i++ {
+		wg.Add(1)
+
+		go func(queryID int) {
+			defer wg.Done()
+
+			// Round-robin across workspaces
+			workspaceID := workspaceIDs[queryID%numWorkspaces]
+
+			db, err := pool.GetWorkspaceConnection(workspaceID)
+			if err != nil {
+				return
+			}
+
+			var result int
+			err = db.QueryRow("SELECT $1", queryID).Scan(&result)
+			if err == nil {
+				atomic.AddInt32(&successCount, 1)
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	duration := time.Since(start)
+
+	qps := float64(successCount) / duration.Seconds()
+
+	t.Logf("Concurrent queries: %d/%d successful in %v (%.0f QPS)",
+		successCount, numQueries, duration, qps)
+
+	// All queries should succeed
+	assert.Equal(t, int32(numQueries), successCount,
+		"All concurrent queries should succeed")
+
+	return qps
+}
+
+// poolWarmupRun creates a pool with its first workspace, and returns how long that took.
+func poolWarmupRun(t *testing.T) time.Duration {
+	config := testutil.GetTestDatabaseConfig()
+
+	// Measure time to create and initialize pool
+	start := time.Now()
+
+	pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
+	defer func() { _ = pool.Cleanup() }()
+
+	// Get system connection
+	_, err := pool.GetSystemConnection()
+	require.NoError(t, err)
+
+	// Create first workspace
+	workspaceID := "test_perf_warmup"
+	err = pool.EnsureWorkspaceDatabase(workspaceID)
+	require.NoError(t, err)
+
+	_, err = pool.GetWorkspaceConnection(workspaceID)
+	require.NoError(t, err)
+
+	warmupTime := time.Since(start)
+
+	t.Logf("Pool warmup time: %v", warmupTime)
+
+	return warmupTime
 }

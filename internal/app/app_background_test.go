@@ -114,30 +114,52 @@ func TestApp_StartBackground(t *testing.T) {
 	})
 
 	t.Run("work ignoring the shutdown does not hold it past the caller's deadline", func(t *testing.T) {
-		app, _, _ := newBackgroundTestApp(t)
-		stuck := make(chan struct{})
-		defer close(stuck)
-		app.startBackground("stuck", func(context.Context) { <-stuck })
-
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		defer cancel()
-		start := time.Now()
-		require.NoError(t, app.Shutdown(ctx))
-		assert.Less(t, time.Since(start), 2*time.Second)
+		shutdownWithStuckWork(t, true) // how long it takes is TestApp_StartBackground_ShutdownTiming's (the cost-tests switch)
 	})
 
 	t.Run("nor, with no deadline, past the shutdown timeout", func(t *testing.T) {
-		app, _, _ := newBackgroundTestApp(t)
-		app.SetShutdownTimeout(200 * time.Millisecond)
-		stuck := make(chan struct{})
-		defer close(stuck)
-		app.startBackground("stuck", func(context.Context) { <-stuck })
+		shutdownWithStuckWork(t, false)
+	})
+}
 
-		start := time.Now()
-		require.NoError(t, app.Shutdown(context.Background()))
-		elapsed := time.Since(start)
-		assert.GreaterOrEqual(t, elapsed, 200*time.Millisecond)
-		assert.Less(t, elapsed, 2*time.Second)
+// shutdownWithStuckWork shuts an app down whose background work ignores the shutdown, with the caller's 200 ms deadline (callerDeadline) or with no deadline and a
+// shutdown timeout of 200 ms, and answers how long the Shutdown took. That Shutdown returns without an error is asserted here, whatever the time.
+func shutdownWithStuckWork(t *testing.T, callerDeadline bool) time.Duration {
+	t.Helper()
+	app, _, _ := newBackgroundTestApp(t)
+	ctx := context.Background()
+	if callerDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+	} else {
+		app.SetShutdownTimeout(200 * time.Millisecond)
+	}
+	stuck := make(chan struct{})
+	defer close(stuck)
+	app.startBackground("stuck", func(context.Context) { <-stuck })
+
+	start := time.Now()
+	require.NoError(t, app.Shutdown(ctx))
+	return time.Since(start)
+}
+
+// The time of the two Shutdowns above: stuck work does not hold either past 2 seconds, and with no deadline the shutdown timeout is waited out in full. It
+// measures wall-clock time, so it runs only with the cost-tests switch.
+func TestApp_StartBackground_ShutdownTiming(t *testing.T) {
+	requireCostTests(t)
+
+	t.Run("work ignoring the shutdown does not hold it past the caller's deadline", func(t *testing.T) {
+		took := shutdownWithStuckWork(t, true)
+		t.Logf("Shutdown with the caller's deadline of 200 ms, work stuck: %s (bound: under 2s)", took)
+		assert.Less(t, took, 2*time.Second)
+	})
+
+	t.Run("nor, with no deadline, past the shutdown timeout", func(t *testing.T) {
+		took := shutdownWithStuckWork(t, false)
+		t.Logf("Shutdown with no deadline and a shutdown timeout of 200 ms, work stuck: %s (bounds: 200 ms to under 2s)", took)
+		assert.GreaterOrEqual(t, took, 200*time.Millisecond)
+		assert.Less(t, took, 2*time.Second)
 	})
 }
 

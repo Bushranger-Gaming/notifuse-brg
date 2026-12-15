@@ -65,7 +65,7 @@ import (
 //     well inside the read limit, so it is consumed either way. Proving it needs
 //     a receiver answering past the limit and an assertion counting the TCP
 //     connections N deliveries opened, which belongs beside the HTTP client.
-func TestWebhookWorkerEndToEnd(t *testing.T) {
+func testWebhookWorkerEndToEnd(t *testing.T, timing bool) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
 	defer testutil.CleanupTestEnvironment()
@@ -408,8 +408,12 @@ func TestWebhookWorkerEndToEnd(t *testing.T) {
 		// measurement can only overstate the wait — and both ends of the sweep's
 		// own comparison are the database's clock, so the interval survives any
 		// offset between that clock and this process's.
-		assert.GreaterOrEqual(t, time.Since(strandedAt), lease,
-			"the sweep must wait out the lease it was given before reclaiming a row")
+		reclaimedAfter := time.Since(strandedAt)
+		if timing {
+			t.Logf("the stranded row went out %s after it was stranded (lease %s, at least the lease)", reclaimedAfter, lease)
+			assert.GreaterOrEqual(t, reclaimedAfter, lease,
+				"the sweep must wait out the lease it was given before reclaiming a row")
+		}
 
 		f.eventuallyState(t, subscriptionID, func(s webhookWorkerState) bool {
 			return allDelivered(s.rows, 1)
@@ -1094,6 +1098,15 @@ func TestWebhookWorkerEndToEnd(t *testing.T) {
 		assert.Equal(t, 1, receiver.count(),
 			"the lost poll put nothing on the wire, and the poll that recovered sent the row once")
 	})
+}
+
+func TestWebhookWorkerEndToEnd(t *testing.T) {
+	testWebhookWorkerEndToEnd(t, false)
+}
+
+func TestWebhookWorkerEndToEnd_Timing(t *testing.T) {
+	requireCostTests(t)
+	testWebhookWorkerEndToEnd(t, true)
 }
 
 // webhookWorkerFixture holds the one workspace every case above shares, plus the

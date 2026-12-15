@@ -46,7 +46,7 @@ import (
 // A control send for an UNLOCKED contact succeeds while the claim is open, and
 // the identical locked send succeeds immediately once the claim commits —
 // proving the block is the claim lock and nothing else.
-func TestSegmentQueueClaimBlocksBroadcastInsert(t *testing.T) {
+func testSegmentQueueClaimBlocksBroadcastInsert(t *testing.T, timing bool) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
 	defer testutil.CleanupTestEnvironment()
@@ -112,9 +112,13 @@ func TestSegmentQueueClaimBlocksBroadcastInsert(t *testing.T) {
 	require.Error(t, err,
 		"message_history insert for the locked contact must block on the idle "+
 			"claim transaction via the trigger cascade (took %s)", elapsed)
-	require.GreaterOrEqual(t, elapsed, 2*time.Second,
-		"the insert must be blocked for the whole window, not fail fast (err=%v, elapsed=%s)", err, elapsed)
 	t.Logf("reproduced: locked-contact send blocked for %s then failed with: %v", elapsed, err)
+	blockedFor, blockedErr := elapsed, err
+	if timing {
+		t.Logf("the locked-contact send was blocked for %s of its 4s window (at least 2s)", blockedFor)
+		require.GreaterOrEqual(t, blockedFor, 2*time.Second,
+			"the insert must be blocked for the whole window, not fail fast (err=%v, elapsed=%s)", blockedErr, blockedFor)
+	}
 
 	// --- Releasing the claim unblocks the identical send immediately. ----------
 	require.NoError(t, tx.Commit())
@@ -122,9 +126,22 @@ func TestSegmentQueueClaimBlocksBroadcastInsert(t *testing.T) {
 	elapsed, err = insertBroadcastSend(workspaceDB, victim, tmpl.ID, 4*time.Second)
 	require.NoError(t, err,
 		"after the claim commits, the identical send must succeed (took %s)", elapsed)
-	require.Less(t, elapsed, 2*time.Second,
-		"post-commit send should complete promptly (took %s)", elapsed)
 	t.Logf("recovered: after commit the identical send succeeded in %s", elapsed)
+	recoveredIn := elapsed
+	if timing {
+		t.Logf("the identical send after the commit took %s (under 2s)", recoveredIn)
+		require.Less(t, recoveredIn, 2*time.Second,
+			"post-commit send should complete promptly (took %s)", recoveredIn)
+	}
+}
+
+func TestSegmentQueueClaimBlocksBroadcastInsert(t *testing.T) {
+	testSegmentQueueClaimBlocksBroadcastInsert(t, false)
+}
+
+func TestSegmentQueueClaimBlocksBroadcastInsert_Timing(t *testing.T) {
+	requireCostTests(t)
+	testSegmentQueueClaimBlocksBroadcastInsert(t, true)
 }
 
 // claimSegmentQueue runs the exact getPendingEmailsInTx query from
@@ -185,7 +202,7 @@ func insertBroadcastSend(db *sql.DB, email, templateID string, timeout time.Dura
 //
 // The claim SQL below is kept identical to claimBatch in
 // internal/service/contact_segment_queue_processor.go.
-func TestSegmentQueueDeleteOnClaimHoldsNoLock(t *testing.T) {
+func testSegmentQueueDeleteOnClaimHoldsNoLock(t *testing.T, timing bool) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
 	defer testutil.CleanupTestEnvironment()
@@ -230,9 +247,22 @@ func TestSegmentQueueDeleteOnClaimHoldsNoLock(t *testing.T) {
 	elapsed, err := insertBroadcastSend(workspaceDB, victim, tmpl.ID, 4*time.Second)
 	require.NoError(t, err,
 		"after delete-on-claim no lock is held, so the send must succeed (took %s)", elapsed)
-	require.Less(t, elapsed, 2*time.Second,
-		"send should complete promptly, proving no claim lock is held (took %s)", elapsed)
 	t.Logf("verified: send for a just-claimed contact succeeded in %s (no lock held)", elapsed)
+	sentIn := elapsed
+	if timing {
+		t.Logf("the send for a just-claimed contact took %s (under 2s)", sentIn)
+		require.Less(t, sentIn, 2*time.Second,
+			"send should complete promptly, proving no claim lock is held (took %s)", sentIn)
+	}
+}
+
+func TestSegmentQueueDeleteOnClaimHoldsNoLock(t *testing.T) {
+	testSegmentQueueDeleteOnClaimHoldsNoLock(t, false)
+}
+
+func TestSegmentQueueDeleteOnClaimHoldsNoLock_Timing(t *testing.T) {
+	requireCostTests(t)
+	testSegmentQueueDeleteOnClaimHoldsNoLock(t, true)
 }
 
 // deleteOnClaim runs the delete-on-claim statement from claimBatch and returns

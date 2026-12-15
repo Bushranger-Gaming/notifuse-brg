@@ -410,8 +410,25 @@ func TestDecideSend_OthersAhead(t *testing.T) {
 	assert.Empty(t, DecideSend(facts, q), "a group is not asked about the emails ahead of one of its emails")
 }
 
-// The speed asked for: 2,000 groups decided in 10 ms. The number is logged; the test fails at ten times it.
+// The speed asked for: 2,000 groups decided in 10 ms. The number is logged; the test fails at ten times it. It measures wall-clock time, so it runs only with
+// the cost-tests switch; TestDecideSend_TwoThousandGroups_Correct has the same 2,000 groups with no clock.
 func TestDecideSend_TwoThousandGroups(t *testing.T) {
+	requireCostTests(t)
+	const groups = 2000
+	best := decideTwoThousandGroups(t, 5)
+	t.Logf("DecideSend for %d groups: %s (bound: under 100ms)", groups, best)
+	assert.Less(t, best, 100*time.Millisecond, "ten times the 10 ms asked for")
+}
+
+// Every one of 2,000 groups of a world with no limit may go: no wait is answered for any of them. One round, and no clock.
+func TestDecideSend_TwoThousandGroups_Correct(t *testing.T) {
+	decideTwoThousandGroups(t, 1)
+}
+
+// decideTwoThousandGroups decides 2,000 groups of a world with no limit, round after round, and answers the time of the quickest round. The test fails at once
+// when any group is made to wait.
+func decideTwoThousandGroups(t *testing.T, rounds int) time.Duration {
+	t.Helper()
 	const groups = 2000
 	facts := openFacts()
 	domains := map[string]DomainFacts{}
@@ -433,7 +450,7 @@ func TestDecideSend_TwoThousandGroups(t *testing.T) {
 	facts.Records = Got(SenderRecordsFacts{ByDomain: map[string]SenderDomain{}, Unjudged: map[string]bool{}})
 
 	best := time.Hour
-	for round := 0; round < 5; round++ {
+	for round := 0; round < rounds; round++ {
 		start := time.Now()
 		for _, q := range questions {
 			if waits := DecideSend(facts, q); len(waits) > 0 {
@@ -444,8 +461,7 @@ func TestDecideSend_TwoThousandGroups(t *testing.T) {
 			best = took
 		}
 	}
-	t.Logf("DecideSend for %d groups: %s", groups, best)
-	assert.Less(t, best, 100*time.Millisecond, "ten times the 10 ms asked for")
+	return best
 }
 
 // What an answer could not read is told by name, so that a comparison does not read the words of a detail.

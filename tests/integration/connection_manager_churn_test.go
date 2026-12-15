@@ -210,7 +210,25 @@ func TestConnectionManagerChurn_NoAdminDBStormOnReconnect(t *testing.T) {
 
 // T3: creating one workspace's pool must not block access to a different,
 // already-cached workspace (no global lock held across network I/O).
+// This test holds that both pools are served; how long B waited is in the _Timing test.
 func TestConnectionManagerChurn_PoolCreationDoesNotBlockOtherWorkspaces(t *testing.T) {
+	churnPoolCreationDoesNotBlockOthers(t)
+}
+
+// T3, timed: access to the cached workspace B takes under 300ms while A's pool is being created over a link
+// that dials in 700ms.
+func TestConnectionManagerChurn_PoolCreationDoesNotBlockOtherWorkspaces_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := churnPoolCreationDoesNotBlockOthers(t)
+	t.Logf("cached workspace B was served after %s while A's pool was being created (bound 300ms, dial latency 700ms)", elapsed)
+	assert.Less(t, elapsed, 300*time.Millisecond,
+		"access to cached workspace B was blocked by workspace A's pool creation "+
+			"(global lock held across network I/O); waited %s", elapsed)
+}
+
+// churnPoolCreationDoesNotBlockOthers caches workspace B, makes new connections slow, starts creating A's pool,
+// asks for B meanwhile, asserts that B was served, and returns how long that took.
+func churnPoolCreationDoesNotBlockOthers(t *testing.T) time.Duration {
 	if testing.Short() {
 		t.Skip("integration test")
 	}
@@ -250,12 +268,9 @@ func TestConnectionManagerChurn_PoolCreationDoesNotBlockOtherWorkspaces(t *testi
 	elapsed := time.Since(start)
 	require.NoError(t, err)
 
-	assert.Less(t, elapsed, 300*time.Millisecond,
-		"access to cached workspace B was blocked by workspace A's pool creation "+
-			"(global lock held across network I/O); waited %s", elapsed)
-
 	proxy.SetDialLatency(0)
 	<-aDone
+	return elapsed
 }
 
 // T4: concurrent first-touch of the SAME uncached workspace must be coalesced

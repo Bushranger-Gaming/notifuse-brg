@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,7 +109,7 @@ func TestWorkspaceLock_GrantedAsTheContextEnds(t *testing.T) {
 
 // A role whose settings would end the holder early or abort the wait changes nothing:
 // the lock transaction resets them.
-func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
+func testWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T, timing bool) {
 	testutil.SkipIfShort(t)
 	base := testDatabaseConfig()
 	admin := openAdmin(t, base)
@@ -137,12 +138,16 @@ func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
 	holding := make(chan struct{})
 	var wg sync.WaitGroup
 	var holderErr, waiterErr error
+	// holderDone is set when the holder's work is over, just before it lets the lock go; waiterSawHolderDone is
+	// what the waiter's work found when it ran: a waiter that got in while the holder's work was running finds it unset.
+	var holderDone, waiterSawHolderDone atomic.Bool
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		holderErr = intdb.WithWorkspaceDatabaseLock(context.Background(), &cfg, dbName, func(ctx context.Context, _ *sql.DB) error {
 			close(holding)
 			time.Sleep(2 * time.Second)
+			holderDone.Store(true)
 			return nil
 		})
 	}()
@@ -157,12 +162,27 @@ func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		waiterErr = intdb.WithWorkspaceDatabaseLock(context.Background(), &cfg, dbName, func(ctx context.Context, _ *sql.DB) error {
+			waiterSawHolderDone.Store(holderDone.Load())
 			return nil
 		})
 	}()
 	wg.Wait()
+	waited := time.Since(start)
 
 	require.NoError(t, holderErr)
 	require.NoError(t, waiterErr)
-	assert.GreaterOrEqual(t, time.Since(start), 1500*time.Millisecond, "the waiter must have waited for the holder")
+	assert.True(t, waiterSawHolderDone.Load(), "the waiter must have waited for the holder")
+	if timing {
+		t.Logf("the waiter got in %s after the holder took the lock (the holder works 2s; at least 1.5s)", waited)
+		assert.GreaterOrEqual(t, waited, 1500*time.Millisecond, "the waiter must have waited for the holder")
+	}
+}
+
+func TestWorkspaceLock_ServerSettingsCannotBreakTheLock(t *testing.T) {
+	testWorkspaceLock_ServerSettingsCannotBreakTheLock(t, false)
+}
+
+func TestWorkspaceLock_ServerSettingsCannotBreakTheLock_Timing(t *testing.T) {
+	requireCostTests(t)
+	testWorkspaceLock_ServerSettingsCannotBreakTheLock(t, true)
 }

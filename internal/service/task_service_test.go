@@ -2993,52 +2993,9 @@ func TestTaskService_ExecutePendingTasks_DoesNotFollowRedirect(t *testing.T) {
 // failed, function returns), and a panicking processor fails its task instead
 // of crashing the process.
 func TestTaskService_ExecuteTask_GraceDeadline(t *testing.T) {
-	newService := func(t *testing.T) (*TaskService, *mocks.MockTaskRepository, *gomock.Controller) {
-		ctrl := gomock.NewController(t)
-		mockRepo := mocks.NewMockTaskRepository(ctrl)
-		mockSettingRepo := mocks.NewMockSettingRepository(ctrl)
-		mockLogger := pkgmocks.NewMockLogger(ctrl)
-
-		mockLogger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(mockLogger).AnyTimes()
-		mockLogger.EXPECT().WithFields(gomock.Any()).Return(mockLogger).AnyTimes()
-		mockLogger.EXPECT().Debug(gomock.Any()).AnyTimes()
-		mockLogger.EXPECT().Info(gomock.Any()).AnyTimes()
-		mockLogger.EXPECT().Warn(gomock.Any()).AnyTimes()
-		mockLogger.EXPECT().Error(gomock.Any()).AnyTimes()
-
-		svc := NewTaskService(mockRepo, mockSettingRepo, mockLogger, nil, "http://localhost:8080")
-		svc.SetAutoExecuteImmediate(false)
-
-		mockRepo.EXPECT().
-			WithTransaction(gomock.Any(), gomock.Any()).
-			DoAndReturn(func(ctx context.Context, fn func(*sql.Tx) error) error {
-				return fn(nil)
-			}).AnyTimes()
-
-		return svc, mockRepo, ctrl
-	}
-
-	registerProcessor := func(ctrl *gomock.Controller, svc *TaskService) *mocks.MockTaskProcessor {
-		mockProcessor := mocks.NewMockTaskProcessor(ctrl)
-		for _, supportedType := range getTaskTypes() {
-			mockProcessor.EXPECT().
-				CanProcess(supportedType).
-				Return(supportedType == "send_broadcast").
-				AnyTimes()
-		}
-		svc.RegisterProcessor(mockProcessor)
-		return mockProcessor
-	}
-
-	task := func() *domain.Task {
-		return &domain.Task{
-			ID:          "task123",
-			WorkspaceID: "workspace1",
-			Type:        "send_broadcast",
-			Status:      domain.TaskStatusPending,
-			MaxRuntime:  60,
-		}
-	}
+	newService := graceDeadlineNewService
+	registerProcessor := graceDeadlineRegisterProcessor
+	task := graceDeadlineTask
 
 	t.Run("processor context carries the grace deadline", func(t *testing.T) {
 		svc, mockRepo, ctrl := newService(t)
@@ -3083,48 +3040,7 @@ func TestTaskService_ExecuteTask_GraceDeadline(t *testing.T) {
 	})
 
 	t.Run("stuck processor is released at the deadline", func(t *testing.T) {
-		svc, mockRepo, ctrl := newService(t)
-		defer ctrl.Finish()
-		mockProcessor := registerProcessor(ctrl, svc)
-
-		ctx := context.Background()
-		// Deadline fires ~700ms after start: timeoutAt sits in the past so that
-		// timeoutAt+grace lands just ahead of now. This simulates a processor
-		// stuck in a call that ignores context cancellation entirely.
-		timeoutAt := time.Now().Add(-taskExecutionGrace).Add(700 * time.Millisecond)
-
-		block := make(chan struct{})
-		t.Cleanup(func() { close(block) }) // release the zombie goroutine
-
-		mockRepo.EXPECT().
-			GetTx(gomock.Any(), gomock.Any(), "workspace1", "task123").
-			Return(task(), nil)
-		mockRepo.EXPECT().
-			MarkAsRunningTx(gomock.Any(), gomock.Any(), "workspace1", "task123", gomock.Any()).
-			Return(nil)
-		mockProcessor.EXPECT().
-			Process(gomock.Any(), gomock.Any(), gomock.Any()).
-			DoAndReturn(func(context.Context, *domain.Task, time.Time) (bool, error) {
-				<-block // ignores ctx: only the select's ctx.Done case can save the caller
-				return false, nil
-			})
-		mockRepo.EXPECT().
-			MarkAsFailed(gomock.Any(), "workspace1", "task123", gomock.Any()).
-			DoAndReturn(func(_ context.Context, _, _ string, msg string) error {
-				assert.Contains(t, msg, "exceeded timeout and grace")
-				return nil
-			})
-
-		start := time.Now()
-		err := svc.ExecuteTask(ctx, "workspace1", "task123", timeoutAt)
-		elapsed := time.Since(start)
-
-		require.Error(t, err)
-		var taskExecError *domain.ErrTaskExecution
-		require.True(t, errors.As(err, &taskExecError))
-		assert.Equal(t, "execution exceeded timeout and grace", taskExecError.Reason)
-		assert.Less(t, elapsed, 5*time.Second,
-			"a stuck processor must not hold ExecuteTask past the deadline")
+		graceDeadlineStuckProcessor(t)
 	})
 
 	t.Run("panicking processor fails the task instead of crashing", func(t *testing.T) {
@@ -3163,6 +3079,111 @@ func TestTaskService_ExecuteTask_GraceDeadline(t *testing.T) {
 		require.True(t, errors.As(err, &taskExecError))
 		assert.Equal(t, "processor panicked", taskExecError.Reason)
 	})
+}
+
+// How long ExecuteTask held on to a stuck processor: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That the task is marked failed with the timeout-and-grace reason is checked in
+// TestTaskService_ExecuteTask_GraceDeadline.
+func TestTaskService_ExecuteTask_GraceDeadline_StuckProcessor_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := graceDeadlineStuckProcessor(t)
+	t.Logf("a processor stuck past the deadline: ExecuteTask returned after %s (bound: under 5s)", elapsed)
+	assert.Less(t, elapsed, 5*time.Second,
+		"a stuck processor must not hold ExecuteTask past the deadline")
+}
+
+// graceDeadlineStuckProcessor runs ExecuteTask on a processor that ignores its context, checks that
+// the task is marked failed with the timeout-and-grace reason, and returns how long ExecuteTask took.
+func graceDeadlineStuckProcessor(t *testing.T) time.Duration {
+	t.Helper()
+	svc, mockRepo, ctrl := graceDeadlineNewService(t)
+	defer ctrl.Finish()
+	mockProcessor := graceDeadlineRegisterProcessor(ctrl, svc)
+
+	ctx := context.Background()
+	// Deadline fires ~700ms after start: timeoutAt sits in the past so that
+	// timeoutAt+grace lands just ahead of now. This simulates a processor
+	// stuck in a call that ignores context cancellation entirely.
+	timeoutAt := time.Now().Add(-taskExecutionGrace).Add(700 * time.Millisecond)
+
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) }) // release the zombie goroutine
+
+	mockRepo.EXPECT().
+		GetTx(gomock.Any(), gomock.Any(), "workspace1", "task123").
+		Return(graceDeadlineTask(), nil)
+	mockRepo.EXPECT().
+		MarkAsRunningTx(gomock.Any(), gomock.Any(), "workspace1", "task123", gomock.Any()).
+		Return(nil)
+	mockProcessor.EXPECT().
+		Process(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, *domain.Task, time.Time) (bool, error) {
+			<-block // ignores ctx: only the select's ctx.Done case can save the caller
+			return false, nil
+		})
+	mockRepo.EXPECT().
+		MarkAsFailed(gomock.Any(), "workspace1", "task123", gomock.Any()).
+		DoAndReturn(func(_ context.Context, _, _ string, msg string) error {
+			assert.Contains(t, msg, "exceeded timeout and grace")
+			return nil
+		})
+
+	start := time.Now()
+	err := svc.ExecuteTask(ctx, "workspace1", "task123", timeoutAt)
+	elapsed := time.Since(start)
+
+	require.Error(t, err)
+	var taskExecError *domain.ErrTaskExecution
+	require.True(t, errors.As(err, &taskExecError))
+	assert.Equal(t, "execution exceeded timeout and grace", taskExecError.Reason)
+	return elapsed
+}
+
+func graceDeadlineNewService(t *testing.T) (*TaskService, *mocks.MockTaskRepository, *gomock.Controller) {
+	ctrl := gomock.NewController(t)
+	mockRepo := mocks.NewMockTaskRepository(ctrl)
+	mockSettingRepo := mocks.NewMockSettingRepository(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+
+	mockLogger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(mockLogger).AnyTimes()
+	mockLogger.EXPECT().WithFields(gomock.Any()).Return(mockLogger).AnyTimes()
+	mockLogger.EXPECT().Debug(gomock.Any()).AnyTimes()
+	mockLogger.EXPECT().Info(gomock.Any()).AnyTimes()
+	mockLogger.EXPECT().Warn(gomock.Any()).AnyTimes()
+	mockLogger.EXPECT().Error(gomock.Any()).AnyTimes()
+
+	svc := NewTaskService(mockRepo, mockSettingRepo, mockLogger, nil, "http://localhost:8080")
+	svc.SetAutoExecuteImmediate(false)
+
+	mockRepo.EXPECT().
+		WithTransaction(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, fn func(*sql.Tx) error) error {
+			return fn(nil)
+		}).AnyTimes()
+
+	return svc, mockRepo, ctrl
+}
+
+func graceDeadlineRegisterProcessor(ctrl *gomock.Controller, svc *TaskService) *mocks.MockTaskProcessor {
+	mockProcessor := mocks.NewMockTaskProcessor(ctrl)
+	for _, supportedType := range getTaskTypes() {
+		mockProcessor.EXPECT().
+			CanProcess(supportedType).
+			Return(supportedType == "send_broadcast").
+			AnyTimes()
+	}
+	svc.RegisterProcessor(mockProcessor)
+	return mockProcessor
+}
+
+func graceDeadlineTask() *domain.Task {
+	return &domain.Task{
+		ID:          "task123",
+		WorkspaceID: "workspace1",
+		Type:        "send_broadcast",
+		Status:      domain.TaskStatusPending,
+		MaxRuntime:  60,
+	}
 }
 
 // TestDispatchTimeout_ScalesWithMaxRuntime pins the dispatch wait to the task's

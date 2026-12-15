@@ -176,20 +176,34 @@ func rawRequest(t *testing.T, srv *httptest.Server, head string, body []byte) (*
 }
 
 func TestReadWebhookBody_StalledBodyIsAnsweredAndTheConnectionClosed(t *testing.T) {
+	stalledBodyIsAnswered(t) // how long it took is TestWebhookBodyDeadlines_Timing's (the cost-tests switch)
+}
+
+// stalledBodyIsAnswered sends a request whose body stalls against a deadline of 200 ms, and answers how long the request took in all and how long the server took
+// to close the connection after the response. That the request is answered 400 and the connection closed (not left open) is asserted here, whatever the time.
+func stalledBodyIsAnswered(t *testing.T) (total, closedAfter time.Duration) {
+	t.Helper()
 	srv := webhookBodyServer(t, 1<<20, 200*time.Millisecond, nil)
 
 	start := time.Now()
 	resp, closedAfter, closeErr := rawRequest(t, srv,
 		"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1024\r\n\r\n", []byte("0123456789"))
+	total = time.Since(start)
 
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.True(t, resp.Close, "the response says Connection: close")
-	assert.GreaterOrEqual(t, time.Since(start), 200*time.Millisecond, "the body gets its full deadline")
 	assert.ErrorIs(t, closeErr, io.EOF, "the server closes the connection instead of waiting for the rest of the body")
-	assert.Less(t, closedAfter, 2*time.Second)
+	return total, closedAfter
 }
 
 func TestReadWebhookBody_DeclaredLengthOverTheLimitIsRefusedWithoutWaitingForTheBody(t *testing.T) {
+	declaredLengthIsRefused(t)
+}
+
+// declaredLengthIsRefused sends a declared length over the limit with no body, and answers how long the server took to close the connection after the response.
+// That the request is answered 413 and the connection closed is asserted here, whatever the time.
+func declaredLengthIsRefused(t *testing.T) (closedAfter time.Duration) {
+	t.Helper()
 	srv := webhookBodyServer(t, 1<<20, 200*time.Millisecond, nil)
 
 	resp, closedAfter, closeErr := rawRequest(t, srv,
@@ -198,10 +212,18 @@ func TestReadWebhookBody_DeclaredLengthOverTheLimitIsRefusedWithoutWaitingForThe
 	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
 	assert.True(t, resp.Close, "the response says Connection: close")
 	assert.ErrorIs(t, closeErr, io.EOF)
-	assert.Less(t, closedAfter, 2*time.Second)
+	return closedAfter
 }
 
 func TestReadWebhookBody_ChunkedBodyThatStallsPastTheLimitIsRefusedAtOnce(t *testing.T) {
+	chunkedBodyIsRefused(t)
+}
+
+// chunkedBodyIsRefused sends a chunked body that passes the limit and then stalls, against a body deadline of 30 s, and answers how long the request took in all
+// and how long the server took to close the connection after the response. That the request is answered 413 and the connection closed is asserted here, whatever
+// the time.
+func chunkedBodyIsRefused(t *testing.T) (total, closedAfter time.Duration) {
+	t.Helper()
 	// The body passes the limit and the client then stops without the final
 	// chunk. net/http tries to drain what follows; that must not wait for the
 	// 30 s the body had to arrive.
@@ -210,11 +232,11 @@ func TestReadWebhookBody_ChunkedBodyThatStallsPastTheLimitIsRefusedAtOnce(t *tes
 	start := time.Now()
 	resp, closedAfter, closeErr := rawRequest(t, srv,
 		"POST / HTTP/1.1\r\nHost: test\r\nTransfer-Encoding: chunked\r\n\r\n800\r\n", bytes.Repeat([]byte("a"), 1100))
+	total = time.Since(start)
 
 	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
 	assert.ErrorIs(t, closeErr, io.EOF)
-	assert.Less(t, time.Since(start), 2*time.Second)
-	assert.Less(t, closedAfter, 2*time.Second)
+	return total, closedAfter
 }
 
 func TestReadWebhookBody_ChunkedBodyOverTheLimitIsRefused(t *testing.T) {
@@ -254,6 +276,13 @@ func TestReadWebhookBody_DeadlineIsLiftedOnceTheBodyIsRead(t *testing.T) {
 }
 
 func TestSetWebhookBodyDeadline_BoundsTheBodyOfARequestRefusedBeforeReadingIt(t *testing.T) {
+	refusedRequestIsBounded(t)
+}
+
+// refusedRequestIsBounded sends a request the handler refuses before reading its body, which then stalls, and answers how long the request took in all and how long
+// the server took to close the connection after the response. That the request is answered 400 and the connection closed is asserted here, whatever the time.
+func refusedRequestIsBounded(t *testing.T) (total, closedAfter time.Duration) {
+	t.Helper()
 	// net/http drains the unread body of a refused request before sending the
 	// answer, so the deadline set at the start of the handler must bound it.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -265,11 +294,44 @@ func TestSetWebhookBodyDeadline_BoundsTheBodyOfARequestRefusedBeforeReadingIt(t 
 	start := time.Now()
 	resp, closedAfter, closeErr := rawRequest(t, srv,
 		"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1024\r\n\r\n", []byte("0123456789"))
+	total = time.Since(start)
 
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	assert.Less(t, time.Since(start), 2*time.Second)
 	assert.ErrorIs(t, closeErr, io.EOF, "the server closes the connection instead of waiting for the rest of the body")
-	assert.Less(t, closedAfter, 2*time.Second)
+	return total, closedAfter
+}
+
+// The time of the four requests above, which stall on a raw connection: each is answered and its connection closed inside 2 seconds (the first is held for its full
+// 200 ms deadline, too). It measures wall-clock time, so it runs only with the cost-tests switch; that each is answered and closed at all is asserted without the clock above.
+func TestWebhookBodyDeadlines_Timing(t *testing.T) {
+	requireCostTests(t)
+
+	t.Run("a stalled body gets its full deadline", func(t *testing.T) {
+		total, closedAfter := stalledBodyIsAnswered(t)
+		t.Logf("stalled body, deadline 200 ms: the request took %s, the connection closed %s after the response (bounds: at least 200ms; under 2s)", total, closedAfter)
+		assert.GreaterOrEqual(t, total, 200*time.Millisecond, "the body gets its full deadline")
+		assert.Less(t, closedAfter, 2*time.Second)
+	})
+
+	t.Run("a declared length over the limit is refused without waiting for the body", func(t *testing.T) {
+		closedAfter := declaredLengthIsRefused(t)
+		t.Logf("declared length over the limit: the connection closed %s after the response (bound: under 2s)", closedAfter)
+		assert.Less(t, closedAfter, 2*time.Second)
+	})
+
+	t.Run("a chunked body that stalls past the limit is refused at once", func(t *testing.T) {
+		total, closedAfter := chunkedBodyIsRefused(t)
+		t.Logf("chunked body past the limit, deadline 30 s: the request took %s, the connection closed %s after the response (bounds: under 2s each)", total, closedAfter)
+		assert.Less(t, total, 2*time.Second)
+		assert.Less(t, closedAfter, 2*time.Second)
+	})
+
+	t.Run("a request refused before its body is read is bounded by the deadline set first", func(t *testing.T) {
+		total, closedAfter := refusedRequestIsBounded(t)
+		t.Logf("refused request with a stalled body, deadline 200 ms: the request took %s, the connection closed %s after the response (bounds: under 2s each)", total, closedAfter)
+		assert.Less(t, total, 2*time.Second)
+		assert.Less(t, closedAfter, 2*time.Second)
+	})
 }
 
 func TestReadWebhookBody_HTTP2ConnectionOutlivesARefusedBody(t *testing.T) {

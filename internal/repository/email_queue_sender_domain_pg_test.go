@@ -5,17 +5,16 @@ package repository
 // as the reading every other place uses (senderDomainOfSQL, pinned in its turn to
 // domain.SenderDomainOfEmail) over the odd addresses that tell readings apart; that the
 // writers as v57 wrote them — an INSERT of its own columns, an UPDATE that changes the
-// payload, one that does not — still work with the column there; and, opt-in, that a
-// fetch over a backlog the size of a real one, held by a domain's own night pause, reads
-// its batch in milliseconds instead of computing the domain over 10 kB of payload for
-// every waiting row.
+// payload, one that does not — still work with the column there; and that a
+// fetch over a backlog held by a domain's own night pause gives the domain that is not held
+// (with the cost-tests switch, over a backlog the size of a real one, and in milliseconds instead
+// of computing the domain over 10 kB of payload for every waiting row).
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
@@ -132,18 +131,31 @@ func TestEmailQueueSenderDomainColumn_V57WritersStillWork(t *testing.T) {
 
 // The fetch over a backlog the size of a real one — 60,000 waiting rows of 10 kB, all but
 // 100 held by a sender domain whose own night-pause rule pauses it — reads its batch from
-// the column, not the payload: no row's 10 kB is detoasted for the WHERE. Opt-in, as the
-// plan check on the same backlog is (NOTIFUSE_TEST_PG_EXPLAIN=1 with
-// NOTIFUSE_TEST_PG_DSN): it seeds 60,000 rows.
+// the column, not the payload: no row's 10 kB is detoasted for the WHERE. It seeds 60,000
+// rows and measures wall-clock time, so it runs only with the cost-tests switch (and
+// NOTIFUSE_TEST_PG_DSN); that the held rows stay held and the others go is asserted by
+// TestEmailQueueSenderDomainColumn_AHeldBacklogFetchesFromTheColumn_Correct, over 600 held rows.
 func TestEmailQueueSenderDomainColumn_AHeldBacklogFetchesFromTheColumn(t *testing.T) {
-	if os.Getenv("NOTIFUSE_TEST_PG_EXPLAIN") != "1" {
-		t.Skip("NOTIFUSE_TEST_PG_EXPLAIN=1 is not set; skipping the production-shaped timing check")
-	}
+	requireCostTests(t)
+	cold, warm := heldBacklogFetch(t, 60000)
+	t.Logf("the fetch of 100 rows out of 60,000 held: %s cold, %s warm (bound of the warm one: under 100ms)", cold, warm)
+	assert.Less(t, warm, 100*time.Millisecond, "the fetch holds the batch out of the row itself, not the payload: it reads in milliseconds")
+}
+
+// The same backlog with 600 held rows instead of 60,000: the fetch gives the 100 rows of the domain that is not held, twice, and none of the held domain's. No clock.
+func TestEmailQueueSenderDomainColumn_AHeldBacklogFetchesFromTheColumn_Correct(t *testing.T) {
+	heldBacklogFetch(t, 600)
+}
+
+// heldBacklogFetch seeds the rows of a paused sender domain (held) and 100 rows of a domain that is never paused, fetches the batch twice, asserts what it holds, and
+// answers how long the first (cold) and the second (warm) fetch took.
+func heldBacklogFetch(t *testing.T, held int) (cold, warm time.Duration) {
+	t.Helper()
 	repo, db := newEmailQueueFetchPG(t)
 	const integrationID = "intg-held"
 	ctx := context.Background()
 
-	// 60,000 rows of 10 kB from the paused domain, then 100 rows of the same size from a
+	// The rows of 10 kB from the paused domain, then 100 rows of the same size from a
 	// domain whose own rule never pauses it.
 	seed := func(from, prefix string, n int) {
 		_, err := db.Exec(`
@@ -158,7 +170,7 @@ func TestEmailQueueSenderDomainColumn_AHeldBacklogFetchesFromTheColumn(t *testin
 		`, integrationID, domain.EmailQueuePriorityMarketing, prefix, from, n)
 		require.NoError(t, err)
 	}
-	seed("news@paused.example.com", "paused", 60000)
+	seed("news@paused.example.com", "paused", held)
 	seed("news@never.example.com", "never", 100)
 	_, err := db.Exec(`ANALYZE email_queue`)
 	require.NoError(t, err)
@@ -170,17 +182,15 @@ func TestEmailQueueSenderDomainColumn_AHeldBacklogFetchesFromTheColumn(t *testin
 		DomainsPaused: []string{"paused.example.com"},
 	}
 
-	entries, took := timedFetch(t, repo, ctx, integrationID, filter)
+	entries, cold := timedFetch(t, repo, ctx, integrationID, filter)
 	require.Len(t, entries, 100, "the held domain's rows stay held, the never domain's go")
 	for _, entry := range entries {
 		assert.Equal(t, "news@never.example.com", entry.Payload.FromAddress)
 	}
-	t.Logf("the fetch of 100 rows out of 60,000 held: %s", took)
 
-	entries, took = timedFetch(t, repo, ctx, integrationID, filter)
+	entries, warm = timedFetch(t, repo, ctx, integrationID, filter)
 	require.Len(t, entries, 100)
-	assert.Less(t, took, 100*time.Millisecond, "the fetch holds the batch out of the row itself, not the payload: it reads in milliseconds")
-	t.Logf("the fetch, warm: %s", took)
+	return cold, warm
 }
 
 // timedFetch runs the held-backlog fetch once and answers its rows and how long it took.

@@ -1561,13 +1561,30 @@ func (blockingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestFaviconHandler_DetectFavicon_RespectsBudget(t *testing.T) {
+	detectFaviconWithABlockedSite(t) // how long it took is ..._Timing's (the cost-tests switch)
+}
+
+// The time of the detection above: a site that never answers is given up at the 50 ms budget, well inside 2 seconds. It measures wall-clock time, so it runs only
+// with the cost-tests switch.
+func TestFaviconHandler_DetectFavicon_RespectsBudget_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := detectFaviconWithABlockedSite(t)
+	t.Logf("a site that never answers, budget 50 ms: the detection took %s (bound: under 2s)", took)
+	assert.Less(t, took, 2*time.Second)
+}
+
+// detectFaviconWithABlockedSite detects the favicon of a site that never answers, with a budget of 50 ms, and answers how long it took. That the answer is the error
+// is asserted here, whatever the time.
+func detectFaviconWithABlockedSite(t *testing.T) time.Duration {
+	t.Helper()
 	handler := handlerForSite(blockingTransport{})
 	handler.iconDetectBudget = 50 * time.Millisecond
 
 	start := time.Now()
 	w := postDetectFavicon(t, handler, "https://example.com")
+	took := time.Since(start)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Contains(t, w.Body.String(), "Error fetching URL")
-	assert.Less(t, time.Since(start), 2*time.Second)
+	return took
 }

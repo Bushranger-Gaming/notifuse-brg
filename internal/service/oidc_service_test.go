@@ -628,6 +628,23 @@ func TestBuildAuthURL_DisabledReturnsNotConfigured(t *testing.T) {
 }
 
 func TestEnsureProvider_HungIssuer_FailsFastNotWedged(t *testing.T) {
+	ensureProviderWithAHungIssuer(t)
+}
+
+// How long ensureProvider took to give up on the hung issuer: a wall-clock bound, so it runs alone
+// on request. That it degrades to "not configured" is checked in TestEnsureProvider_HungIssuer_FailsFastNotWedged.
+func TestEnsureProvider_HungIssuer_FailsFastNotWedged_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := ensureProviderWithAHungIssuer(t)
+	t.Logf("ensureProvider against an issuer that never answers, with an HTTP timeout of 300ms: returned after %s (bound: under 3s)", elapsed)
+	assert.Less(t, elapsed, 3*time.Second,
+		"ensureProvider must return within the bounded HTTP timeout, not hang on the issuer")
+}
+
+// ensureProviderWithAHungIssuer runs ensureProvider against an issuer that accepts the connection and
+// never answers discovery, checks that it degrades to "not configured", and returns how long it took.
+func ensureProviderWithAHungIssuer(t *testing.T) time.Duration {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -652,8 +669,7 @@ func TestEnsureProvider_HungIssuer_FailsFastNotWedged(t *testing.T) {
 	elapsed := time.Since(start)
 
 	assert.ErrorIs(t, err, domain.ErrOIDCNotConfigured, "a hung issuer must degrade, not hang")
-	assert.Less(t, elapsed, 3*time.Second,
-		"ensureProvider must return within the bounded HTTP timeout, not hang on the issuer")
+	return elapsed
 }
 
 func TestEnsureProvider_UnreachableIssuer_SelfHealRetryWindow(t *testing.T) {

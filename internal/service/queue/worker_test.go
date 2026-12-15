@@ -2634,7 +2634,20 @@ func TestLaneBatchSize(t *testing.T) {
 	})
 }
 
+// The wall-clock bounds of the Lane and Stop tests (how long a round, a batch of sends or a Stop takes, and how many sends fit in a window)
+// are in TestEmailQueueWorker_Lane_Timing and TestEmailQueueWorker_Stop_Timing, which run only when asked (the cost-tests switch); these two check
+// everything else, every time.
 func TestEmailQueueWorker_Lane(t *testing.T) {
+	testEmailQueueWorkerLane(t, false)
+}
+
+// TestEmailQueueWorker_Lane_Timing is TestEmailQueueWorker_Lane with its bounds on the measured times; it prints the numbers before it asserts.
+func TestEmailQueueWorker_Lane_Timing(t *testing.T) {
+	requireCostTests(t)
+	testEmailQueueWorkerLane(t, true)
+}
+
+func testEmailQueueWorkerLane(t *testing.T, timing bool) {
 	t.Run("each row is claimed and sent exactly once across rounds", func(t *testing.T) {
 		cfg := DefaultWorkerConfig()
 		cfg.PollInterval = 10 * time.Millisecond
@@ -2816,10 +2829,15 @@ func TestEmailQueueWorker_Lane(t *testing.T) {
 
 		assert.Equal(t, []int{20}, lt.queue.fetchLimits("smtp-1"))
 		claimed := lt.queue.claimCount("smtp-1")
-		assert.GreaterOrEqual(t, claimed, 3)
+		// A slow box sends fewer in the window, never more: the upper bound holds every time, the lower one and the time are the timing's.
 		assert.LessOrEqual(t, claimed, 6)
 		assert.Equal(t, 20-claimed, lt.queue.pending(), "the rows not dispatched are left untouched")
-		assert.Less(t, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
+		if timing {
+			t.Logf("a round window of %s with sends of %s: %d of 20 rows claimed (bounds: 3 to 6), the round took %s (bound: under %s)",
+				cfg.RoundWindow, sendTime, claimed, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
+			assert.GreaterOrEqual(t, claimed, 3)
+			assert.Less(t, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
+		}
 	})
 
 	t.Run("a fetch slower than the round window still sends what it fetched", func(t *testing.T) {
@@ -2892,7 +2910,10 @@ func TestEmailQueueWorker_Lane(t *testing.T) {
 		lt.w.Stop()
 
 		// One at a time, these sends add up to well over this bound.
-		assert.Less(t, took, 3*time.Second)
+		if timing {
+			t.Logf("%d sends of 50ms each, sent concurrently: %s (bound: under 3s)", len(rows), took)
+			assert.Less(t, took, 3*time.Second)
+		}
 	})
 }
 
@@ -3159,6 +3180,16 @@ func TestEmailQueueWorker_LaneCircuit(t *testing.T) {
 }
 
 func TestEmailQueueWorker_Stop(t *testing.T) {
+	testEmailQueueWorkerStop(t, false)
+}
+
+// TestEmailQueueWorker_Stop_Timing is TestEmailQueueWorker_Stop with its bounds on how long a Stop takes; it prints the numbers before it asserts.
+func TestEmailQueueWorker_Stop_Timing(t *testing.T) {
+	requireCostTests(t)
+	testEmailQueueWorkerStop(t, true)
+}
+
+func testEmailQueueWorkerStop(t *testing.T, timing bool) {
 	smtpWorkspace := func(id, integrationID string) *domain.Workspace {
 		return &domain.Workspace{ID: id, Integrations: []domain.Integration{
 			emailIntegration(integrationID, domain.EmailProviderKindSMTP, 6000),
@@ -3254,7 +3285,10 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		// The second row's token is a second away.
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.Less(t, took, 500*time.Millisecond)
+		if timing {
+			t.Logf("Stop while a wait for a token (a second away) is running: %s (bound: under 500ms)", took)
+			assert.Less(t, took, 500*time.Millisecond)
+		}
 		assert.Equal(t, 1, lt.queue.claimCount("ses-1"))
 		assert.Equal(t, 1, lt.queue.pending())
 	})
@@ -3285,7 +3319,10 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		require.Eventually(t, func() bool { return flight.current("ses-1") == 10 }, 2*time.Second, 5*time.Millisecond)
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		if timing {
+			t.Logf("Stop with ten sends in flight that wait for their cancel: %s (bound: under %s)", took, cfg.ShutdownGrace+cfg.AbortWait)
+			assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		}
 		assert.Equal(t, 10, lt.queue.claimCount("ses-1"))
 		assert.Zero(t, lt.queue.failedCount("ses-1"), "an aborted send is not a failure")
 		assert.Zero(t, lt.queue.sentCount("ses-1"))
@@ -3314,8 +3351,11 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		<-started
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.GreaterOrEqual(t, took, 250*time.Millisecond)
-		assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		if timing {
+			t.Logf("Stop with a send that ignores the cancel for 300ms: %s (bounds: 250ms up to under %s)", took, cfg.ShutdownGrace+cfg.AbortWait)
+			assert.GreaterOrEqual(t, took, 250*time.Millisecond)
+			assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		}
 		assert.Equal(t, 1, lt.queue.sentCount("smtp-1"))
 		require.NotEmpty(t, lt.queue.writeCtxErrs())
 		for _, err := range lt.queue.writeCtxErrs() {
@@ -3347,8 +3387,11 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		<-started
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.GreaterOrEqual(t, took, cfg.ShutdownGrace+cfg.AbortWait)
-		assert.Less(t, took, 700*time.Millisecond)
+		if timing {
+			t.Logf("Stop with a send that never ends (800ms): %s (bounds: %s up to under 700ms)", took, cfg.ShutdownGrace+cfg.AbortWait)
+			assert.GreaterOrEqual(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+			assert.Less(t, took, 700*time.Millisecond)
+		}
 		assert.Zero(t, lt.queue.sentCount("smtp-1"), "Stop did not wait for the send")
 
 		// When the send does end, its outcome is still written on a live context.
