@@ -112,11 +112,11 @@ type poolExecutorHarness struct {
 	// has judged its senders and before the step reads the route of the one it picked: the moment a
 	// workspace setting changed by somebody else can land between the two.
 	onAdvance func()
-	entries         []*domain.EmailQueueEntry
-	warnings        []string
-	warnedFor       []map[string]interface{}
-	infos           []string
-	infoFor         []map[string]interface{}
+	entries   []*domain.EmailQueueEntry
+	warnings  []string
+	warnedFor []map[string]interface{}
+	infos     []string
+	infoFor   []map[string]interface{}
 }
 
 func newPoolExecutorHarness(t *testing.T) *poolExecutorHarness {

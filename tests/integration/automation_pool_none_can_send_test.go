@@ -57,10 +57,13 @@ func TestAutomationPoolNoneCanSendWaits(t *testing.T) {
 
 	// The marketing integration owns the template's sender and the default sender of the workspace: the
 	// two the step must never fall back to. The pool lives on a second integration.
+	// The pool's senders carry UUIDs: a save of the integration keeps a sender's ID only when it is one
+	// (EmailProvider.Validate gives any other a new one), and the pool names its senders by ID, so the
+	// senders put back below are the same senders only with IDs the save keeps.
 	marketingSender := domain.EmailSender{ID: "none-mkt", Email: "mkt@marketing.example.test", Name: "Marketing", IsDefault: true}
-	poolA := domain.EmailSender{ID: "none-pool-a", Email: "pool-a@pool.example.test", Name: "Pool A"}
-	poolB := domain.EmailSender{ID: "none-pool-b", Email: "pool-b@pool.example.test", Name: "Pool B"}
-	keeper := domain.EmailSender{ID: "none-keeper", Email: "keeper@pool.example.test", Name: "Keeper", IsDefault: true}
+	poolA := domain.EmailSender{ID: uuid.New().String(), Email: "pool-a@pool.example.test", Name: "Pool A"}
+	poolB := domain.EmailSender{ID: uuid.New().String(), Email: "pool-b@pool.example.test", Name: "Pool B"}
+	keeper := domain.EmailSender{ID: uuid.New().String(), Email: "keeper@pool.example.test", Name: "Keeper", IsDefault: true}
 	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 		Kind:               domain.EmailProviderKindSMTP,
 		Senders:            []domain.EmailSender{marketingSender},
