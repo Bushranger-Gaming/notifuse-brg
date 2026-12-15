@@ -763,15 +763,68 @@ func senderPoolPickKey(nodeID string) string {
 	return "sender_pool_pick:" + nodeID
 }
 
+// poolNoneCanSendKey is the key, once for each automation and step, of the wait of a step whose sender
+// pool has nobody to send: said when it starts (warnPoolNoneCanSend), and once more when it is over. A
+// pool with group-limited entries is one pool for each recipient group (poolForRecipientGroup), so its
+// wait is kept for each group: the Microsoft part of a pool can have nobody left while the Gmail part
+// sends, and a Gmail recipient's send must not say the Microsoft wait is over.
+func poolNoneCanSendKey(params NodeExecutionParams, pool *domain.SenderPool) string {
+	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID + "/pool-none-can-send"
+	if pool != nil && poolForRecipientGroup(pool, params.ContactData.Email) != pool {
+		key += "/" + string(domain.DestinationGroupOf(params.ContactData.Email))
+	}
+	return key
+}
+
+// warnPoolNoneCanSend says, once for each automation and step (and recipient group, for a pool with
+// group-limited entries) instead of once per contact, that nobody in the step's sender pool can send
+// marketing email, so the step waits and looks again later.
+func (e *EmailNodeExecutor) warnPoolNoneCanSend(params NodeExecutionParams, pool *domain.SenderPool) {
+	if !e.blockedSenderWarned.First(poolNoneCanSendKey(params, pool)) {
+		return
+	}
+	fields := map[string]interface{}{
+		"workspace_id":  params.WorkspaceID,
+		"automation_id": params.Automation.ID,
+		"node_id":       params.Node.ID,
+	}
+	if pool != nil && poolForRecipientGroup(pool, params.ContactData.Email) != pool {
+		fields["destination_group"] = domain.DestinationGroupOf(params.ContactData.Email)
+	}
+	e.logger.WithFields(fields).Warn("No sender of the sender pool can send marketing email; the step waits and looks again later, it does not send from the template's sender or the default sender")
+}
+
+// heldEmailStep is the answer of an email step that waits on itself and looks again after
+// heldStepRecheckInterval, for the reason named: the journey is held, never failed. A look that finds
+// the step held for the same reason as the pass before it is not written to the history again
+// (emailStepAlreadyHeldFor).
+func heldEmailStep(params NodeExecutionParams, templateID, reason string) *NodeExecutionResult {
+	self := params.Node.ID
+	recheckAt := time.Now().UTC().Add(heldStepRecheckInterval)
+	return &NodeExecutionResult{
+		NextNodeID:  &self,
+		ScheduledAt: &recheckAt,
+		Status:      domain.ContactAutomationStatusActive,
+		SuppressLog: emailStepAlreadyHeldFor(params.ExecutionContext, params.Node.ID, reason),
+		Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
+			"template_id": templateID,
+			"skipped":     true,
+			"skip_reason": reason,
+		}),
+	}
+}
+
 // pickPoolSender returns the sender override an email step with a sender pool sends this contact's
 // email with: the one the pool picks (a sequential pool takes its next turn, which the database
-// keeps), or "" when no sender of the pool can send marketing email any more, for the template's
-// sender to send: the pool replaces the step's own sender. A pool sender that cannot send is skipped
-// and the weights of the others carry on in proportion. Each is logged once for each automation and
-// step instead of once per contact. Before the pick the pool is narrowed to the entries that may
-// serve the recipient's mailbox provider (poolForRecipientGroup); when no entry serves it the whole
-// pool sends, which is said once per automation, step and group. A pool with group-limited entries
-// keeps its sequential turns for each group (AutomationSenderPoolGroupScope), the whole-pool
+// keeps), or, when no sender of the pool can send marketing email any more, the wait
+// sender_pool_none_can_send: the pool replaces the step's own sender, and the template's sender and
+// the default sender of the integration are no answer for a pool that has nobody to send. A pool
+// sender that cannot send is skipped and the weights of the others carry on in proportion. Each is
+// logged once for each automation and step instead of once per contact. Before the pick the pool is
+// narrowed to the entries that may serve the recipient's mailbox provider (poolForRecipientGroup);
+// when no entry serves it the whole pool sends, which is said once per automation, step and group,
+// and which waits like any pool when the whole pool cannot send either. A pool with group-limited
+// entries keeps its sequential turns for each group (AutomationSenderPoolGroupScope), the whole-pool
 // fallback of a group included; a pool without them keeps the one position of the step, as ever.
 //
 // excludeAddress, when not empty, is a sender this send must not use — the sender a recipient
@@ -991,11 +1044,21 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 			// this is one journey's retry, not a configuration everyone hits.
 			return "", "sender_reject_no_other_sender", nil
 		}
-		if e.blockedSenderWarned.First(key + "/pool-empty") {
-			e.logger.WithFields(fields(map[string]interface{}{})).
-				Warn("No sender of the sender pool can send marketing email, sending with the template's sender")
+		// Nobody of the pool can send marketing email at all (removed from their integration, their
+		// route blocked): the pool is the step's only way to send, so the step waits for it, as for
+		// a held domain, and never falls back to the template's sender or to the default sender of
+		// the integration, which may be one this step must never send from.
+		e.warnPoolNoneCanSend(params, pool)
+		return "", "sender_pool_none_can_send", nil
+	}
+	// Somebody of the pool can send: a wait said for a pool with nobody to send is over.
+	if excludeAddress == "" && e.blockedSenderWarned.Forget(poolNoneCanSendKey(params, pool)) {
+		ended := map[string]interface{}{}
+		if grouped {
+			ended["destination_group"] = group
 		}
-		return "", "", nil
+		e.logger.WithFields(fields(ended)).
+			Info("A sender of the sender pool can send marketing email again; the step no longer waits")
 	}
 
 	pickKey := senderPoolPickKey(params.Node.ID)
@@ -1536,8 +1599,9 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	if config.SenderPool != nil {
 		// The pool replaces the step's own sender: a step saved with both has the override cleared, and
 		// one stored with both before that sends as if it had none. With no sender of the pool left
-		// the template's sender sends. The row is built as for a step that chose the picked sender,
-		// so it goes out through the integration that owns it.
+		// the step waits (sender_pool_none_can_send): neither the template's sender nor the default
+		// sender of the integration sends for it. The row is built as for a step that chose the picked
+		// sender, so it goes out through the integration that owns it.
 		//
 		// On a sender-reject retry (the delay node kept the rejected address in the
 		// journey's context) the pool leaves that sender out; a content rejection's
@@ -1586,28 +1650,25 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		if wait != "" {
 			// The step waits and looks again later, whichever word stopped it: every
 			// sender it could send with is the rejected one (a sender-reject retry with
-			// no other sender) or its domain cannot send now (held, or over its day cap).
-			// The journey is held, never failed, and looked at again every hour; an hourly
-			// look that finds the step held for the same reason as it left it is not written
-			// to the history again, and one that finds another reason is.
-			self := params.Node.ID
-			recheckAt := time.Now().UTC().Add(heldStepRecheckInterval)
-			return &NodeExecutionResult{
-				NextNodeID:  &self,
-				ScheduledAt: &recheckAt,
-				Status:      domain.ContactAutomationStatusActive,
-				SuppressLog: emailStepAlreadyHeldFor(params.ExecutionContext, params.Node.ID, wait),
-				Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
-					"template_id": config.TemplateID,
-					"skipped":     true,
-					"skip_reason": wait,
-				}),
-			}, nil
+			// no other sender), its domain cannot send now (held, or over its day cap),
+			// or nobody of the pool can send marketing email at all. The journey is held,
+			// never failed, and looked at again every hour; an hourly look that finds the
+			// step held for the same reason as it left it is not written to the history
+			// again, and one that finds another reason is.
+			return heldEmailStep(params, config.TemplateID, wait), nil
 		}
 	}
 	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, nodeSenderID, emailContent.SenderID)
 	if err != nil {
 		return nil, err
+	}
+	if route.Blocked && config.SenderPool != nil {
+		// The pick left out every sender whose route is blocked, so this is a sender that
+		// became blocked between the pick and here. A step with a pool sends from its pool or
+		// waits: the default sender of the integration is no answer, as it is none for a pool
+		// nobody of which can send.
+		e.warnPoolNoneCanSend(params, config.SenderPool)
+		return heldEmailStep(params, config.TemplateID, "sender_pool_none_can_send"), nil
 	}
 	if route.Blocked {
 		// The chosen sender lives only on an integration that cannot send marketing

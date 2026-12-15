@@ -586,7 +586,7 @@ func TestEmailStepAlreadyHeldFor_ComparesTheReason(t *testing.T) {
 	held := func(reason string) map[string]interface{} {
 		return map[string]interface{}{"email_node1": map[string]interface{}{"skip_reason": reason}}
 	}
-	reasons := []string{"sticky_sender_full", "sticky_sender_held", "sender_domain_not_eligible", "integration_off", "sender_reject_no_other_sender"}
+	reasons := []string{"sticky_sender_full", "sticky_sender_held", "sender_domain_not_eligible", "integration_off", "sender_reject_no_other_sender", "sender_pool_none_can_send"}
 	for _, before := range reasons {
 		for _, now := range reasons {
 			assert.Equal(t, before == now, emailStepAlreadyHeldFor(held(before), "email_node1", now),
