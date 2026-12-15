@@ -2634,14 +2634,14 @@ func TestLaneBatchSize(t *testing.T) {
 	})
 }
 
-// The wall-clock bounds of the Lane and Stop tests (how long a round, a batch of sends or a Stop takes, and how many sends fit in a window)
-// are in TestEmailQueueWorker_Lane_Timing and TestEmailQueueWorker_Stop_Timing, which run only when asked (the cost-tests switch); these two check
-// everything else, every time.
+// The upper wall-clock bounds of the Lane and Stop tests (how long a round, a batch of sends or a Stop takes at most) are in
+// TestEmailQueueWorker_Lane_Timing and TestEmailQueueWorker_Stop_Timing, which run only when asked (the cost-tests switch); these two check
+// everything else, every time: the number of rows dispatched in a window, and that a Stop waits at least as long as the work it waits for.
 func TestEmailQueueWorker_Lane(t *testing.T) {
 	testEmailQueueWorkerLane(t, false)
 }
 
-// TestEmailQueueWorker_Lane_Timing is TestEmailQueueWorker_Lane with its bounds on the measured times; it prints the numbers before it asserts.
+// TestEmailQueueWorker_Lane_Timing is TestEmailQueueWorker_Lane with its upper bounds on the measured times; it prints the numbers before it asserts.
 func TestEmailQueueWorker_Lane_Timing(t *testing.T) {
 	requireCostTests(t)
 	testEmailQueueWorkerLane(t, true)
@@ -2829,13 +2829,12 @@ func testEmailQueueWorkerLane(t *testing.T, timing bool) {
 
 		assert.Equal(t, []int{20}, lt.queue.fetchLimits("smtp-1"))
 		claimed := lt.queue.claimCount("smtp-1")
-		// A slow box sends fewer in the window, never more: the upper bound holds every time, the lower one and the time are the timing's.
+		assert.GreaterOrEqual(t, claimed, 3)
 		assert.LessOrEqual(t, claimed, 6)
 		assert.Equal(t, 20-claimed, lt.queue.pending(), "the rows not dispatched are left untouched")
 		if timing {
 			t.Logf("a round window of %s with sends of %s: %d of 20 rows claimed (bounds: 3 to 6), the round took %s (bound: under %s)",
 				cfg.RoundWindow, sendTime, claimed, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
-			assert.GreaterOrEqual(t, claimed, 3)
 			assert.Less(t, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
 		}
 	})
@@ -3183,7 +3182,7 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 	testEmailQueueWorkerStop(t, false)
 }
 
-// TestEmailQueueWorker_Stop_Timing is TestEmailQueueWorker_Stop with its bounds on how long a Stop takes; it prints the numbers before it asserts.
+// TestEmailQueueWorker_Stop_Timing is TestEmailQueueWorker_Stop with its upper bounds on how long a Stop takes; it prints the numbers before it asserts.
 func TestEmailQueueWorker_Stop_Timing(t *testing.T) {
 	requireCostTests(t)
 	testEmailQueueWorkerStop(t, true)
@@ -3340,8 +3339,10 @@ func testEmailQueueWorkerStop(t *testing.T, timing bool) {
 		lt.workspaceRepo.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{smtpWorkspace("ws-1", "smtp-1")}, nil).AnyTimes()
 
 		started := make(chan struct{})
+		var sendBegan time.Time // written before started is closed, read after it
 		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
 			DoAndReturn(func(context.Context, domain.SendEmailProviderRequest, bool) error {
+				sendBegan = time.Now()
 				close(started)
 				time.Sleep(300 * time.Millisecond) // like SMTP, deaf to its context
 				return nil
@@ -3351,9 +3352,11 @@ func testEmailQueueWorkerStop(t *testing.T, timing bool) {
 		<-started
 		took := within(t, 5*time.Second, lt.w.Stop)
 
+		// Stop waited for the send, which ignores the cancel for its 300ms: measured from the start of the send, so a box that is slow to
+		// reach Stop only lengthens it.
+		assert.GreaterOrEqual(t, time.Since(sendBegan), 300*time.Millisecond, "Stop returned before the send that ignores the cancel had ended")
 		if timing {
-			t.Logf("Stop with a send that ignores the cancel for 300ms: %s (bounds: 250ms up to under %s)", took, cfg.ShutdownGrace+cfg.AbortWait)
-			assert.GreaterOrEqual(t, took, 250*time.Millisecond)
+			t.Logf("Stop with a send that ignores the cancel for 300ms: %s (bound: under %s)", took, cfg.ShutdownGrace+cfg.AbortWait)
 			assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
 		}
 		assert.Equal(t, 1, lt.queue.sentCount("smtp-1"))
@@ -3387,9 +3390,9 @@ func testEmailQueueWorkerStop(t *testing.T, timing bool) {
 		<-started
 		took := within(t, 5*time.Second, lt.w.Stop)
 
+		assert.GreaterOrEqual(t, took, cfg.ShutdownGrace+cfg.AbortWait, "Stop returned before the grace and the abort wait had passed")
 		if timing {
-			t.Logf("Stop with a send that never ends (800ms): %s (bounds: %s up to under 700ms)", took, cfg.ShutdownGrace+cfg.AbortWait)
-			assert.GreaterOrEqual(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+			t.Logf("Stop with a send that never ends (800ms): %s (bound: under 700ms)", took)
 			assert.Less(t, took, 700*time.Millisecond)
 		}
 		assert.Zero(t, lt.queue.sentCount("smtp-1"), "Stop did not wait for the send")
