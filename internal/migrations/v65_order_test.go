@@ -2,7 +2,11 @@ package migrations
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"net/url"
+	"os"
 	"sync"
 	"testing"
 
@@ -57,6 +61,34 @@ func (l *versionLog) versions() []string {
 	return append([]string(nil), *l.executed...)
 }
 
+// reopeningConnector gives the manager a new connection to the workspace database each time it asks, as the real one does: the manager closes
+// what it is given when a migration is done, and the next migration of the same start asks again.
+type reopeningConnector struct{ dsn string }
+
+func (c reopeningConnector) connectToWorkspace(ctx context.Context, cfg *config.DatabaseConfig, workspaceID string) (*sql.DB, error) {
+	return sql.Open("postgres", c.dsn)
+}
+
+// connectorTo is a reopeningConnector for the database a test helper made.
+func connectorTo(t *testing.T, db *sql.DB) reopeningConnector {
+	t.Helper()
+	var name string
+	require.NoError(t, db.QueryRow(`SELECT current_database()`).Scan(&name))
+	parsed, err := url.Parse(os.Getenv("NOTIFUSE_TEST_PG_DSN"))
+	require.NoError(t, err)
+	parsed.Path = "/" + name
+	return reopeningConnector{dsn: parsed.String()}
+}
+
+// startThe runs a start of the manager on the system database; a start that asks for a restart is a start that worked.
+func startThe(t *testing.T, manager *Manager, system *sql.DB) {
+	t.Helper()
+	err := manager.RunMigrations(context.Background(), &config.Config{}, system)
+	if err != nil && !errors.Is(err, ErrRestartRequired) {
+		require.NoError(t, err)
+	}
+}
+
 // The record of changes is the migration after the checker servers': a system database and a workspace database as 63 left them (no server
 // columns, the check that allows the row 1 only, no record) are brought to 65 by one start, v64 first and then v65, and each leaves what its
 // own says. The way back to 64 is the documented one (the triggers off, the version put back): 64's own stays, nothing of the record is
@@ -96,13 +128,11 @@ func TestMigrationOrder_63To64To65AndTheWayBack(t *testing.T) {
 
 	said := newVersionLog()
 	manager := NewManager(said)
-	manager.connector = fakeWorkspaceConnector{db: workspaceDB}
+	manager.connector = connectorTo(t, workspaceDB)
 	require.NoError(t, manager.SetCurrentDBVersion(ctx, system, 63))
 
 	// 63 to 65 in one start
-	if err := manager.RunMigrations(ctx, &config.Config{}, system); err != nil {
-		require.ErrorIs(t, err, ErrRestartRequired)
-	}
+	startThe(t, manager, system)
 	assert.Equal(t, []string{"64", "65"}, said.versions(), "v64 runs before v65, and nothing else runs")
 	stamped, err, _ := manager.GetCurrentDBVersion(ctx, system)
 	require.NoError(t, err)
@@ -146,10 +176,8 @@ func TestMigrationOrder_63To64To65AndTheWayBack(t *testing.T) {
 	// forward again: only v65 runs, and the record is made again
 	again := newVersionLog()
 	manager = NewManager(again)
-	manager.connector = fakeWorkspaceConnector{db: workspaceDB}
-	if err := manager.RunMigrations(ctx, &config.Config{}, system); err != nil {
-		require.ErrorIs(t, err, ErrRestartRequired)
-	}
+	manager.connector = connectorTo(t, workspaceDB)
+	startThe(t, manager, system)
 	assert.Equal(t, []string{"65"}, again.versions(), "the start at 64 runs v65 and not v64 again")
 	stamped, err, _ = manager.GetCurrentDBVersion(ctx, system)
 	require.NoError(t, err)
