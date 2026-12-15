@@ -3293,6 +3293,11 @@ func deliverUnderAShortLease(t *testing.T) (time.Duration, time.Duration) {
 	require.False(t, carried[0].deadline.IsZero(), "the request has a deadline: the budget of the claim")
 	assert.False(t, carried[0].deadline.After(carried[0].handedAt.Add(claimLease)),
 		"the request's deadline is inside the lease that authorises it, not past it")
+	// The budget is shorter than the lease (the rest pays for the outcome write), and the deadline is that budget from the claim: from a moment
+	// between the start of the pass and the request being handed to the client.
+	assert.Less(t, worker.requestTimeout, claimLease, "the budget leaves slack inside the lease for the write of the outcome")
+	assert.False(t, carried[0].deadline.Before(started.Add(worker.requestTimeout)), "the request is given its whole budget, counted from the claim")
+	assert.False(t, carried[0].deadline.After(carried[0].handedAt.Add(worker.requestTimeout)), "the request's budget is counted from the claim, not from a later moment")
 
 	row := store.row(t, "delivery-1")
 	assert.NotEqual(t, domain.WebhookDeliveryStatusDelivered, row.Status,
