@@ -119,6 +119,8 @@ func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWrite
 		Reason      string `json:"reason"`
 		// Lane is "web" or "ms_mail"; without it every stopped Microsoft lane is started.
 		Lane string `json:"lane"`
+		// Server is the checker server whose lane is started: 1 (the default) or an id of the list.
+		Server int `json:"server"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEmailValidationActionBody)).Decode(&req); err != nil {
 		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
@@ -128,7 +130,7 @@ func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWrite
 		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
 		return
 	}
-	if err := h.service.RestartMicrosoftLane(r.Context(), req.WorkspaceID, req.Reason, req.Lane); err != nil {
+	if err := h.service.RestartMicrosoftLane(r.Context(), req.WorkspaceID, req.Reason, req.Lane, req.Server); err != nil {
 		h.fail(w, r, err, "start the Microsoft lane again")
 		return
 	}

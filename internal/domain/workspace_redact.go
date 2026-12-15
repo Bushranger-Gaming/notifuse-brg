@@ -174,6 +174,12 @@ func (i *Integration) Redact() {
 	}
 	if i.EmailValidationSettings != nil {
 		record("email_validation.access_client_secret", i.EmailValidationSettings.AccessClientSecret)
+		// The servers after the first: a hint of each secret, and then no secret of any of them leaves (see RedactServers).
+		copied := *i.EmailValidationSettings
+		for name, secret := range copied.RedactServers() {
+			record(name, secret)
+		}
+		i.EmailValidationSettings = &copied
 	}
 	if i.SupabaseSettings != nil {
 		record("supabase.auth_email_hook.signature_key", i.SupabaseSettings.AuthEmailHook.SignatureKey)

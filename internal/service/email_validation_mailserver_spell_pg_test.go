@@ -166,7 +166,7 @@ func TestMailSpell_TheOtherStopsKeepTheYoungNotes(t *testing.T) {
 			_, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopHotmailAccepts, b.mailSettings().MailRestsOf())
 			require.NoError(b.t, err)
 			b.clock.Advance(time.Minute)
-			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", ""))
+			require.NoError(b.t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers us again", "", 0))
 		},
 		"the end of a rest": func(b *evBed, jobID string) {
 			stop, err := b.repo.StopLane(b.ctx, evWS, domain.EmailValidationLaneMicrosoftMail, b.clock.Now(), domain.EmailValidationMailStopHotmailAccepts, b.mailSettings().MailRestsOf())

@@ -1807,7 +1807,12 @@ func (r *CreateIntegrationRequest) Validate(passphrase string) error {
 		if r.EmailValidationSettings == nil {
 			return fmt.Errorf("email validation settings are required for email validation integration")
 		}
-		if err := r.EmailValidationSettings.Validate(passphrase); err != nil {
+		r.EmailValidationSettings.IgnoreStoredShape() // the stored shape of the server list is the server's, never a request's
+		// The order of a create is one, here and in the service (PrepareCreate): the encrypted secrets the caller sent are refused, server 1 is folded, the
+		// pairing is judged on the result. It runs on a copy and encrypts nothing: the service encrypts the plain secrets once, when it stores them, and refuses
+		// every encrypted secret it is sent itself.
+		checked := *r.EmailValidationSettings
+		if err := checked.PrepareCreate(0); err != nil {
 			return fmt.Errorf("invalid email validation settings: %w", err)
 		}
 	case IntegrationTypeZapier:
@@ -1919,6 +1924,9 @@ func (r *UpdateIntegrationRequest) Validate(passphrase string) error {
 			return fmt.Errorf("invalid firecrawl settings: %w", err)
 		}
 	} else if r.EmailValidationSettings != nil {
+		// What the request sends of the stored shape of the server list (other_servers, last_server_id, server_name, server_off) is ignored: the
+		// list is changed through `servers` and `remove_servers` only.
+		r.EmailValidationSettings.IgnoreStoredShape()
 		// A settings block that carries no secret (the console leaves it blank to keep the stored
 		// one) is checked as a whole after the service has put the stored secret back.
 		if err := r.EmailValidationSettings.ValidateForUpdate(); err != nil {
