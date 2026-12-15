@@ -1342,13 +1342,14 @@ func TestSendToRecipientWithLiquidSubject(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// TestEnforceRateLimit tests the rate limiting functionality, without the wall-clock bounds on how long it waits: those are in
-// TestEnforceRateLimit_Timing, which runs only when asked (the cost-tests switch).
+// TestEnforceRateLimit tests the rate limiting functionality. That a call is held to the interval of the rate (it waits at least that long
+// after the first) is asserted every time; the upper bounds on how long it waits are in TestEnforceRateLimit_Timing, which runs only when
+// asked (the cost-tests switch).
 func TestEnforceRateLimit(t *testing.T) {
 	testEnforceRateLimit(t, false)
 }
 
-// TestEnforceRateLimit_Timing is TestEnforceRateLimit with its bounds on the measured wait; it prints the numbers before it asserts.
+// TestEnforceRateLimit_Timing is TestEnforceRateLimit with its upper bounds on the measured wait; it prints the numbers before it asserts.
 func TestEnforceRateLimit_Timing(t *testing.T) {
 	requireCostTests(t)
 	testEnforceRateLimit(t, true)
@@ -1425,6 +1426,7 @@ func testEnforceRateLimit(t *testing.T, timing bool) {
 		ctx := context.Background()
 
 		// First call should be relatively fast (initialize the rate limiter)
+		began := time.Now()
 		err := messageSenderImpl.enforceRateLimit(ctx, 0) // 0 means use default (1200)
 		assert.NoError(t, err)
 
@@ -1434,10 +1436,11 @@ func testEnforceRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// Should wait close to 50ms for 20 per second rate, but allow some tolerance
+		// The second call is held to the interval after the first (20 per second = 50ms). Measured from before the first call, so a box that
+		// is slow between the two calls can only lengthen it.
+		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay for rate limiting")
 		if timing {
-			t.Logf("rate limit with delay: the second call waited %s (bounds: over 40ms, under 80ms)", elapsed)
-			assert.Greater(t, elapsed, 40*time.Millisecond, "Should delay for rate limiting")
+			t.Logf("rate limit with delay: the second call waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
 		}
 	})
@@ -2842,14 +2845,13 @@ func TestSendToRecipient_CircuitBreakerSuccessRecording(t *testing.T) {
 	assert.Nil(t, messageSenderImpl.circuitBreaker.GetLastError())
 }
 
-// TestPerBroadcastRateLimit tests per-broadcast rate limiting functionality
-// TestPerBroadcastRateLimit tests which rate limit a send is held to, without the wall-clock bounds on how long it waits: those are in
-// TestPerBroadcastRateLimit_Timing, which runs only when asked (the cost-tests switch).
+// TestPerBroadcastRateLimit tests which rate limit a send is held to: each call waits at least the interval of its own rate after the first, every time.
+// The upper bounds on how long it waits are in TestPerBroadcastRateLimit_Timing, which runs only when asked (the cost-tests switch).
 func TestPerBroadcastRateLimit(t *testing.T) {
 	testPerBroadcastRateLimit(t, false)
 }
 
-// TestPerBroadcastRateLimit_Timing is TestPerBroadcastRateLimit with its bounds on the measured wait; it prints the numbers before it asserts.
+// TestPerBroadcastRateLimit_Timing is TestPerBroadcastRateLimit with its upper bounds on the measured wait; it prints the numbers before it asserts.
 func TestPerBroadcastRateLimit_Timing(t *testing.T) {
 	requireCostTests(t)
 	testPerBroadcastRateLimit(t, true)
@@ -2893,6 +2895,7 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		ctx := context.Background()
 
 		// Test with broadcast-specific rate limit of 1200 (20 per second = 50ms)
+		began := time.Now()
 		err := messageSenderImpl.enforceRateLimit(ctx, 1200)
 		assert.NoError(t, err)
 
@@ -2902,10 +2905,11 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// Should wait close to 50ms for 20 per second rate
+		// The second call is held to the interval of the broadcast's rate (50ms), not the default's (10ms): measured from before the first
+		// call, so a box that is slow between the two calls can only lengthen it.
+		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay for broadcast rate limiting")
 		if timing {
-			t.Logf("broadcast-specific rate limit: the second call waited %s (bounds: over 30ms, under 80ms)", elapsed)
-			assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay for broadcast rate limiting")
+			t.Logf("broadcast-specific rate limit: the second call waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
 		}
 	})
@@ -2931,6 +2935,7 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		ctx := context.Background()
 
 		// Test with broadcast rate limit of 0 (should fall back to default)
+		began := time.Now()
 		err := messageSenderImpl.enforceRateLimit(ctx, 0)
 		assert.NoError(t, err)
 
@@ -2940,10 +2945,11 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// Should wait close to 50ms for 20 per second rate
+		// The second call is held to the interval of the default rate (50ms): measured from before the first call, so a box that is slow
+		// between the two calls can only lengthen it.
+		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay using default rate limiting")
 		if timing {
-			t.Logf("default rate limit: the second call waited %s (bounds: over 30ms, under 80ms)", elapsed)
-			assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay using default rate limiting")
+			t.Logf("default rate limit: the second call waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
 		}
 	})
@@ -3039,6 +3045,7 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 			Return(nil).Times(2)
 
 		// First send should be fast
+		began := time.Now()
 		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-1", "test1@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		assert.NoError(t, err)
 
@@ -3048,10 +3055,11 @@ func testPerBroadcastRateLimit(t *testing.T, timing bool) {
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
-		// Should wait close to 50ms due to broadcast rate limit
+		// The second send is held to the interval of the provider's rate (50ms), not the default's (10ms): measured from before the first
+		// send, so a box that is slow between the two sends can only lengthen it.
+		assert.GreaterOrEqual(t, time.Since(began), 50*time.Millisecond, "Should delay for broadcast rate limiting")
 		if timing {
-			t.Logf("SendToRecipient with a broadcast rate limit: the second send waited %s (bounds: over 30ms, under 80ms)", elapsed)
-			assert.Greater(t, elapsed, 30*time.Millisecond, "Should delay for broadcast rate limiting")
+			t.Logf("SendToRecipient with a broadcast rate limit: the second send waited %s (bound: under 80ms)", elapsed)
 			assert.Less(t, elapsed, 80*time.Millisecond, "Should not delay too much longer than expected")
 		}
 	})
