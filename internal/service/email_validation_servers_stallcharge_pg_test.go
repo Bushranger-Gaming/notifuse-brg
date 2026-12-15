@@ -65,16 +65,28 @@ func TestRest_APersonWhoseCheckAlwaysStallsEndsAsNoAnswerAndNobodyElseIsCharged(
 					b.clock.Advance(20 * time.Second)
 				}
 				require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
-				// G1: he is asked first (he is first in the file), and the check that follows is somebody else's, whichever server asks it: a row whose check
-				// stalled goes to the back of its line, and is never the first asked again right after.
+				// G1: he is asked first (he is first in the file), and the checks that follow are somebody else's, whichever server asks them: a row whose
+				// check stalled goes to the back of its line, and is never the first asked again right after. With two servers both ask in the same instant
+				// (one asks him, the other the next person of the file), so "first" is the first instant, and "right after" is the next instant.
 				var asks []evAsk
 				for id := range b.probes {
 					asks = append(asks, b.asksOf(id)...)
 				}
 				sort.SliceStable(asks, func(i, j int) bool { return asks[i].at.Before(asks[j].at) })
 				require.GreaterOrEqual(t, len(asks), 2)
-				assert.Equal(t, c.person, asks[0].email, "he is first in the file")
-				assert.NotEqual(t, c.person, asks[1].email, "and the check after his stall is a person of the queue")
+				first, next := []string{}, []string{}
+				for _, a := range asks {
+					switch {
+					case a.at.Equal(asks[0].at):
+						first = append(first, a.email)
+					case len(next) == 0 || a.at.Equal(asks[len(first)].at):
+						next = append(next, a.email)
+					}
+				}
+				assert.LessOrEqual(t, len(first), servers, "one check a server in the first instant: %v", first)
+				assert.Contains(t, first, c.person, "he is first in the file")
+				require.NotEmpty(t, next)
+				assert.NotContains(t, next, c.person, "and the checks after his stall are people of the queue")
 				require.GreaterOrEqual(t, asksWhenQueueDecided, 1)
 				assert.LessOrEqual(t, asksWhenQueueDecided, servers+1, "the queue was decided before he was asked more than once at each server (and once more at the end)")
 
