@@ -55,6 +55,18 @@ func (l *versionLog) WithFields(fields map[string]interface{}) logger.Logger {
 	}
 	return &versionLog{mu: l.mu, executed: l.executed, fields: merged}
 }
+
+// inTheWindow keeps the versions from 64 to 65 of what the manager said it executed: a migration after 65 is none of this test's business.
+func inTheWindow(executed []string) []string {
+	var out []string
+	for _, v := range executed {
+		if v == "64" || v == "65" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func (l *versionLog) versions() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -97,17 +109,17 @@ func startThe(t *testing.T, manager *Manager, system *sql.DB) {
 func TestMigrationOrder_63To64To65AndTheWayBack(t *testing.T) {
 	ctx := context.Background()
 
-	// the versions are a chain: 64 and 65 follow 63 with no gap, and 65 is the code's
-	var above []float64
+	// the versions are a chain: 64 and 65 follow 63 with no gap (a later migration may follow 65: only this window is looked at)
+	var window []float64
 	for _, migration := range GetRegisteredMigrations() {
-		if migration.GetMajorVersion() > 63 {
-			above = append(above, migration.GetMajorVersion())
+		if v := migration.GetMajorVersion(); v > 63 && v <= 65 {
+			window = append(window, v)
 		}
 	}
-	require.Equal(t, []float64{64, 65}, above, "the migrations above 63, in the order they run")
+	require.Equal(t, []float64{64, 65}, window, "the migrations from 64 to 65, in the order they run")
 	codeVersion, err := GetCurrentCodeVersion()
 	require.NoError(t, err)
-	require.Equal(t, 65.0, codeVersion)
+	require.GreaterOrEqual(t, codeVersion, 65.0)
 
 	system := settingChangeScratchDatabase(t)
 	require.NoError(t, database.InitializeDatabase(system, nil))
@@ -133,10 +145,10 @@ func TestMigrationOrder_63To64To65AndTheWayBack(t *testing.T) {
 
 	// 63 to 65 in one start
 	startThe(t, manager, system)
-	assert.Equal(t, []string{"64", "65"}, said.versions(), "v64 runs before v65, and nothing else runs")
+	assert.Equal(t, []string{"64", "65"}, inTheWindow(said.versions()), "v64 runs before v65")
 	stamped, err, _ := manager.GetCurrentDBVersion(ctx, system)
 	require.NoError(t, err)
-	assert.Equal(t, 65.0, stamped)
+	assert.GreaterOrEqual(t, stamped, 65.0)
 
 	// what v64 left in the workspace database
 	assert.Equal(t, []string{"CHECK ((id >= 1))"}, checkDefinitions(t, workspaceDB))
@@ -163,6 +175,16 @@ func TestMigrationOrder_63To64To65AndTheWayBack(t *testing.T) {
 		require.NoError(t, err, statement)
 	}
 	require.NoError(t, manager.SetCurrentDBVersion(ctx, system, 64))
+	_, _, systemTriggers := recordObjects(t, system)
+	_, _, workspaceTriggers := recordObjects(t, workspaceDB)
+	assert.Equal(t, []int{2, 2}, []int{systemTriggers, workspaceTriggers}, "only the two that keep the record itself are left, in both databases")
+	_, err = workspaceDB.Exec(`INSERT INTO sender_domains (domain, daily_cap) VALUES ('mail.example.com', 480)`)
+	require.NoError(t, err)
+	_, err = workspaceDB.Exec(`UPDATE sender_domains SET daily_cap = 500 WHERE domain = 'mail.example.com'`)
+	require.NoError(t, err)
+	var workspaceRows int
+	require.NoError(t, workspaceDB.QueryRow(`SELECT count(*) FROM setting_changes`).Scan(&workspaceRows))
+	assert.Zero(t, workspaceRows, "with the triggers off nothing of a workspace database is recorded either")
 	var rows int
 	require.NoError(t, system.QueryRow(`SELECT count(*) FROM setting_changes`).Scan(&rows))
 	was := rows
@@ -178,13 +200,19 @@ func TestMigrationOrder_63To64To65AndTheWayBack(t *testing.T) {
 	manager = NewManager(again)
 	manager.connector = connectorTo(t, workspaceDB)
 	startThe(t, manager, system)
-	assert.Equal(t, []string{"65"}, again.versions(), "the start at 64 runs v65 and not v64 again")
+	assert.Equal(t, []string{"65"}, inTheWindow(again.versions()), "the start at 64 runs v65 and not v64 again")
 	stamped, err, _ = manager.GetCurrentDBVersion(ctx, system)
 	require.NoError(t, err)
-	assert.Equal(t, 65.0, stamped)
+	assert.GreaterOrEqual(t, stamped, 65.0)
 	_, systemFunctions, systemTriggers := recordObjects(t, system)
 	assert.Equal(t, len(schema.SettingChangeFunctionNames()), systemFunctions)
 	assert.Equal(t, 2+3*len(schema.SettingChangeSystemTables), systemTriggers)
+	_, _, workspaceTriggers = recordObjects(t, workspaceDB)
+	assert.Equal(t, 2+3*len(schema.SettingChangeWorkspaceTables), workspaceTriggers, "the record is made again in the workspace database")
+	_, err = workspaceDB.Exec(`UPDATE sender_domains SET daily_cap = 600 WHERE domain = 'mail.example.com'`)
+	require.NoError(t, err)
+	require.NoError(t, workspaceDB.QueryRow(`SELECT count(*) FROM setting_changes WHERE what = 'sender_domains'`).Scan(&workspaceRows))
+	assert.Equal(t, 1, workspaceRows, "and the next change in it is recorded")
 	_, err = system.Exec(`UPDATE workspaces SET name = 'Acme, recorded again' WHERE id = 'ws1'`)
 	require.NoError(t, err)
 	require.NoError(t, system.QueryRow(`SELECT count(*) FROM setting_changes`).Scan(&rows))

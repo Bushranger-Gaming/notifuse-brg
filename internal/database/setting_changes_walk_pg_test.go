@@ -76,11 +76,14 @@ func saveADeepDocument(t *testing.T) (median, secondSlowest, slowest time.Durati
 
 	rows := settingChangeRows(t, db, `id > $1`, last)
 	require.Len(t, rows, 20, "a deep save does not fail")
-	require.Len(t, rows[0].Changes, 1)
-	for path, entry := range rows[0].Changes {
-		// The column is depth 0 and each key one more: the level below the limit is "changed" and no more.
-		assert.Equal(t, schema.SettingChangeMaxDepth+1, strings.Count(path, "."), "the walk stops below the depth: %s", path)
-		assert.JSONEq(t, `{"changed":true}`, mustJSON(t, entry), "below the depth the document only changed")
+	assert.Equal(t, 12, schema.SettingChangeMaxDepth, "the depth the documentation names")
+	for _, row := range rows {
+		require.Len(t, row.Changes, 1)
+		for path, entry := range row.Changes {
+			// The column is depth 0 and each key one more: the level below the limit is "changed" and no more.
+			assert.Equal(t, schema.SettingChangeMaxDepth+1, strings.Count(path, "."), "the walk stops below the depth: %s", path)
+			assert.JSONEq(t, `{"changed":true}`, mustJSON(t, entry), "below the depth the document only changed")
+		}
 	}
 	return median, secondSlowest, slowest
 }
@@ -126,6 +129,7 @@ func saveAWideDocument(t *testing.T) (median, secondSlowest, slowest time.Durati
 
 	rows := settingChangeRows(t, db, `id > $1`, last)
 	require.Len(t, rows, 20)
+	assert.Equal(t, 200, schema.SettingChangeMaxFields, "the number of fields a row holds, as the documentation names it")
 	for _, row := range rows[1:] {
 		assert.Len(t, row.Changes, schema.SettingChangeMaxFields)
 		assert.Equal(t, schema.SettingChangeMaxFields+1, row.FieldsTotal, "201 means more than 200")
