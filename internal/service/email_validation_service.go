@@ -1166,10 +1166,6 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 				t = open
 			}
 		}
-		// The checker's own gate is a bucket: the next start is the one the bucket allows (the same function AcquireProbeSlot asks).
-		if open := domain.EmailValidationBucketOpensAt(v.pace.Port25StartTimes, v.vc.settings.MailLanePerMinuteOf(), v.now); open.After(t) {
-			t = open
-		}
 		for group, n := range pending {
 			if n <= 0 {
 				continue
@@ -1193,11 +1189,8 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	}
 	// With several servers the next start is the earliest of the servers that can ask: one being
 	// busy or held back pushes nobody behind the others.
-	base := t
-	var earliest time.Time
 	for i := range v.servers {
 		st := &v.servers[i]
-		t := base // each server's own: one being busy or held back pushes nobody behind the others
 		if st.gate.InFlightUntil != nil && st.gate.InFlightUntil.After(t) {
 			t = *st.gate.InFlightUntil
 		}
@@ -1208,9 +1201,6 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 			if open := st.pace.Port25OldestStart.Add(time.Minute); open.After(t) {
 				t = open
 			}
-		}
-		if open := domain.EmailValidationBucketOpensAt(st.pace.Port25StartTimes, st.settings.MailLanePerMinuteOf(), v.now); open.After(t) {
-			t = open
 		}
 		for group, n := range pending {
 			if n <= 0 {
@@ -1229,11 +1219,8 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 				}
 			}
 		}
-		if earliest.IsZero() || t.Before(earliest) {
-			earliest = t
-		}
 	}
-	return earliest
+	return t
 }
 
 // finishTime is when the job's last probe is expected to start. Each provider group drains at its own

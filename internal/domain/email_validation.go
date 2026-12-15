@@ -1663,13 +1663,7 @@ type EmailValidationSlotRequest struct {
 	DailyCap int
 	// DontCount leaves the day's count alone (the control inbox's own check: paced, not counted).
 	DontCount bool
-	// Person says the start is a person's check of the worker: it never uses the gate's burst (EmailValidationBucketAllows). Every other start keeps the limit
-	// it always had (EmailValidationBucketAllowsControl).
-	Person bool
-	// Borrow lets the start use the gate's burst up to the gate's own limit (EmailValidationBucketAllowsAtTheGate): the control inbox asked after a person's
-	// "invalid". The burst is always free for it, and it pays it back by itself, the next person waiting until the bucket has drained.
-	Borrow bool
-	Token  string
+	Token     string
 }
 
 // EmailValidationSlot is the answer to a slot request.
@@ -2214,9 +2208,6 @@ type EmailValidationPace struct {
 	// Port25Starts and WebStarts are the starts of the last minute per lane.
 	Port25Starts int
 	WebStarts    int
-	// Port25StartTimes are the starts of the port-25 slot in the last EmailValidationBucketLookback, oldest first: what the gate's bucket is
-	// replayed over (EmailValidationBucketOpensAt), so that the next start the status and the estimates say is the one AcquireProbeSlot allows.
-	Port25StartTimes []time.Time
 	// Port25OldestStart is the oldest start of the port-25 lane's window (when the lane is at
 	// its ceiling, its next slot opens as that start leaves the minute).
 	Port25OldestStart *time.Time

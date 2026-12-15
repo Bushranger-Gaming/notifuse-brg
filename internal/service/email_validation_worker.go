@@ -1330,7 +1330,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	}
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
 		Now: now, Lane: lane, LanePace: settings.MailLanePerMinuteOf(), Group: paceKey, GroupPace: pace, GroupWindow: window,
-		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), DailyCap: settings.DailyCap, Token: token, Person: true,
+		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), DailyCap: settings.DailyCap, Token: token,
 	})
 	if err != nil || !slot.Acquired {
 		// Another probe of the lane or the group holds the window: the row is left as it is and
@@ -1376,11 +1376,6 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		w.noteStall(ctx, workspaceID, vc)
 	}
 	if errors.As(probeErr, &statusErr) && statusErr.RateLimited() {
-		// What a 429 holds. The checker's gate (email-validator/gate/default.conf in brg-crm) is ONE bucket and one question at a time for the whole
-		// port-25 lane of one checker: every provider and Microsoft's mail server together; nothing in it is per provider. So a 429 of a checker's gate
-		// rightly holds that server's whole port-25 slot, for Retry-After as it named it, and only that server's: the other servers are other gates, and
-		// the browser lane has a bucket of its own. (Since the slot paces its starts as the gate counts them, AcquireProbeSlot, this is a fault of the
-		// gate, not a thing the pace causes.)
 		wait := emailValidationRateLimitWait
 		if statusErr.RetryAfter > 0 {
 			wait = statusErr.RetryAfter
@@ -1914,7 +1909,7 @@ func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, v
 	case verdict.CantTell || verdict.Listed == nil:
 		return doubtInDoubt, "the block list gave no usable answer for the probe's IP", nil
 	}
-	switch w.controlBy(ctx, workspaceID, vc, true) {
+	switch w.control(ctx, workspaceID, vc) {
 	case controlNotAsked:
 		return doubtControlNotAsked, "the control inbox could not be asked just now", nil
 	case controlNotSafe:
@@ -1948,12 +1943,6 @@ const (
 // lane (whatever lane the caller works for: that lane's single flight and pace hold), and only an
 // answer that came back is recorded.
 func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
-	return w.controlBy(ctx, workspaceID, vc, false)
-}
-
-// controlBy is control, asked after a person's "invalid" when borrow is true: the question may take the start that the bucket refuses only for the margin it keeps
-// back (see askCanaryBy), so the control follows a fast "invalid" at once instead of the person being asked a second time.
-func (w *EmailValidationWorker) controlBy(ctx context.Context, workspaceID string, vc *validationContext, borrow bool) controlAnswer {
 	gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
 	if err != nil {
 		return controlNotAsked
@@ -1961,7 +1950,7 @@ func (w *EmailValidationWorker) controlBy(ctx context.Context, workspaceID strin
 	if gate.CanaryOK != nil && *gate.CanaryOK && gate.CanaryAt != nil && w.now().Sub(*gate.CanaryAt) <= emailValidationCanaryFresh {
 		return controlSafe
 	}
-	return w.askCanaryBy(ctx, workspaceID, vc, borrow)
+	return w.askCanary(ctx, workspaceID, vc)
 }
 
 // askCanary asks the probe about the control inbox (the workspace's known-good address), paced
@@ -1971,13 +1960,6 @@ func (w *EmailValidationWorker) controlBy(ctx context.Context, workspaceID strin
 // back, and every lane with it), and it is always asked by the method of its group's DEFAULT
 // (SMTP over port 25), never the browser or "off" the group is set to.
 func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
-	return w.askCanaryBy(ctx, workspaceID, vc, false)
-}
-
-// askCanaryBy is askCanary. With borrow (only the control that follows a person's "invalid", from doubt) the slot may use the gate's burst, which a person's start
-// never uses: never beyond the gate's own limit, so the gate does not answer 429 for it by design. A 429 all the same (another caller used the gate's extra, e.g.
-// through the router) is handled as before: the lane waits the Retry-After, the control is "not asked" and the person is asked again later.
-func (w *EmailValidationWorker) askCanaryBy(ctx context.Context, workspaceID string, vc *validationContext, borrow bool) controlAnswer {
 	settings := vc.settings
 	if w.restBegun.Load() {
 		return controlNotAsked // R14: this server rests: nothing is asked of it, controls included
@@ -1994,7 +1976,7 @@ func (w *EmailValidationWorker) askCanaryBy(ctx context.Context, workspaceID str
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
 		Now: now, Lane: canaryLane, LanePace: settings.MailLanePerMinuteOf(), Group: settings.ControlPaceGroup(group), GroupPace: pace,
-		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true, Borrow: borrow,
+		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {
 		return controlNotAsked

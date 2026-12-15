@@ -86,7 +86,6 @@ func TestMailLanePerMinute_TheControlInboxIsOneOfTheStarts(t *testing.T) {
 	settings := fastProviders(evBrowserSettings())
 	settings.MailLanePerMinute = 1
 	b := newEvBed(t, "UTC", settings)
-	b.probe.takes = 0 // the starts are counted in the minutes of the clock, with the browser lane's check beside them: no check takes any of it here
 	b.upload("control", "msinvalid1@hotmail.com", "safe1@gmail.com", "safe2@gmail.com", "safe3@gmail.com")
 	b.run(300, time.Second, nil)
 	asks := slotStarts(b)
@@ -121,8 +120,7 @@ func TestMailLanePerMinute_TheEstimateUsesTheSetting(t *testing.T) {
 	}
 }
 
-// The next start of a job is pushed back by the slot's number: with 2 a minute two starts spend the minute. (A person's start never uses the gate's burst, so the
-// two starts are an interval apart, 31 seconds here.)
+// The next start of a job is pushed back by the slot's number: with 2 a minute two starts spend the minute.
 func TestMailLanePerMinute_TheNextStartWaitsForTheSlotsOwnNumber(t *testing.T) {
 	nextAfterTwoStarts := func(t *testing.T, lane int) (next, first time.Time) {
 		t.Helper()
@@ -131,9 +129,7 @@ func TestMailLanePerMinute_TheNextStartWaitsForTheSlotsOwnNumber(t *testing.T) {
 		b := newEvBed(t, "UTC", settings)
 		res := b.upload("next", mailFile("mmsafe", "hotmail.com", 1, 40)...)
 		first = b.clock.Now()
-		b.worker.ProcessWorkspace(b.ctx, b.ws)
-		b.clock.Advance(31 * time.Second)
-		b.worker.ProcessWorkspace(b.ctx, b.ws)
+		b.run(2, time.Second, nil)
 		require.Len(t, slotStarts(b), 2)
 		status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
 		require.NoError(t, err)
@@ -142,9 +138,9 @@ func TestMailLanePerMinute_TheNextStartWaitsForTheSlotsOwnNumber(t *testing.T) {
 		return *status.Job.ETA.NextStartAt, first
 	}
 	next, first := nextAfterTwoStarts(t, 2)
-	assert.GreaterOrEqual(t, next.Sub(first), time.Minute, "two starts spent the minute of 2 a minute: the next opens when the first leaves it, or later")
+	assert.Equal(t, first.Add(time.Minute).Unix(), next.Unix(), "two starts spent the minute of 2 a minute: the next opens when the first leaves it")
 	next, first = nextAfterTwoStarts(t, 4)
-	assert.Less(t, next.Sub(first), 55*time.Second, "at 4 a minute the slot is still open: the bucket's interval after the second start")
+	assert.Less(t, next.Sub(first), 30*time.Second, "at 4 a minute the slot is still open")
 }
 
 // ---- the mail-server lane's rests, second try, refusals and control ----------------------------------------------------
@@ -763,9 +759,7 @@ func TestMailLanePerMinute_UpToSixteenTheEstimateAndTheSlotFollow(t *testing.T) 
 
 // The slot really gives 8 starts in a minute and not 9 to the checks of everybody together, and 16 to the mail server's way.
 func TestMailLanePerMinute_UpToSixteenTheSlotActs(t *testing.T) {
-	// A person can no longer use the gate's burst: at 16 a minute each start is 3.75 s after the one before, which the bed's passes (a second and a check of a
-	// second) make 4 s, so 15 in the busiest minute; the 16th of the old count was the second start of the opening pair. At 8 it is still 8.
-	for _, c := range []struct{ lane, most int }{{8, 8}, {16, 15}} {
+	for _, c := range []struct{ lane, most int }{{8, 8}, {16, 16}} {
 		t.Run(fmt.Sprintf("%d", c.lane), func(t *testing.T) {
 			settings := fastProviders(evMailSettings(true, false, 16))
 			for _, g := range []string{domain.EmailValidationGroupGmail, domain.EmailValidationGroupApple, domain.EmailValidationGroupOther} {

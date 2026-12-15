@@ -2676,29 +2676,6 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if lane == domain.EmailValidationLanePort25 && laneStarts >= domain.EmailValidationLaneCeiling(req.LanePace) {
 		return slot, nil
 	}
-	startAt := req.Now
-	// The checker's own gate is a bucket (two at once, then one at the rate), not a count of any sixty seconds: the starts of the last minutes of this
-	// server's port-25 slot (the controls included, as everybody) go through the same bucket, in the one place it is written
-	// (domain.EmailValidationBucketAllows). The rolling count above stays as the hard ceiling.
-	if lane == domain.EmailValidationLanePort25 {
-		starts, err := bucketStarts(ctx, tx, sid, req.Now)
-		if err != nil {
-			return slot, err
-		}
-		// The start is never earlier than the last one: a request that waited for the lock is counted from the moment of the start in front of it.
-		if n := len(starts); n > 0 && starts[n-1].After(startAt) {
-			startAt = starts[n-1]
-		}
-		allows := domain.EmailValidationBucketAllowsControl
-		if req.Person {
-			allows = domain.EmailValidationBucketAllows // a person's start never uses the burst: it belongs to the control after an "invalid"
-		} else if req.Borrow {
-			allows = domain.EmailValidationBucketAllowsAtTheGate
-		}
-		if !allows(starts, req.LanePace, startAt) {
-			return slot, nil
-		}
-	}
 	today := previous.ProbesToday
 	if previous.Day != req.Day {
 		today = 0
@@ -2718,7 +2695,7 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	}
 	until := req.Now.Add(req.Lease)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_pace_starts (started_at, lane, provider_group, server) VALUES ($1, $2, $3, `+sid+`)`,
-		startAt, lane, req.Group); err != nil {
+		req.Now, lane, req.Group); err != nil {
 		return slot, err
 	}
 	// The day's starts per server and provider (the status shows the split of the checks of today on STARTS, not answers: a server that asks
@@ -2804,30 +2781,6 @@ func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspace
 
 // ---- the pace windows and the trust guard --------------------------------------------------------
 
-// bucketStarts are the starts of one server's port-25 slot in the last EmailValidationBucketLookback, oldest first, as the bucket replays them: EVERY
-// start the slot holds, also one stamped a little later than the moment of the request that asks (B9: a request that waited for the state row's lock
-// carries a moment from before the start the request in front of it wrote).
-func bucketStarts(ctx context.Context, q interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}, sid string, now time.Time) ([]time.Time, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT started_at FROM email_validation_pace_starts WHERE server = `+sid+` AND lane = $1 AND started_at > $2 ORDER BY started_at`,
-		domain.EmailValidationLanePort25, now.Add(-domain.EmailValidationBucketLookback))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read the starts the bucket is replayed over: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var out []time.Time
-	for rows.Next() {
-		var at time.Time
-		if err := rows.Scan(&at); err != nil {
-			return nil, err
-		}
-		out = append(out, at)
-	}
-	return out, rows.Err()
-}
-
 func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceID string, now time.Time, windows map[string]time.Duration) (domain.EmailValidationPace, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -2868,9 +2821,6 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 			snapshot.LastStartAt[group] = started // oldest first, so the last one wins
 			if started.After(now.Add(-domain.EmailValidationTurnShareWindow)) {
 				snapshot.RecentStarts[group]++
-			}
-			if started.After(now.Add(-domain.EmailValidationBucketLookback)) && !started.After(now) {
-				snapshot.Port25StartTimes = append(snapshot.Port25StartTimes, started) // oldest first: what the bucket is replayed over
 			}
 		}
 		window := windows[group]

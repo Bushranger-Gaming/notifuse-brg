@@ -46,8 +46,7 @@ func (b *multiBed) addServer(name string) int {
 	settings := b.mailSettings()
 	id := max(settings.LastServerID, len(settings.AllServers())) + 1
 	probe := newEvProbe(b.t, b.clock.Now)
-	probe.tick = b.clock.Advance
-	probe.takes = b.probe.takes // every server's check takes the same
+	probe.tick = b.clock.Advance // a check of this server may take a while (slow), as the first server's may
 	on := true
 	settings.OtherServers = append(settings.OtherServers, domain.EmailValidationServer{
 		ID: id, Name: name, EndpointURL: probe.server.URL, AccessClientID: "qa.access", AccessClientSecret: "qa-secret-value",
@@ -213,34 +212,16 @@ func TestServers_T1_OneJobIsCheckedByAllServersAtOnce(t *testing.T) {
 				got = append(got, email)
 			}
 			assert.Equal(t, want, got, "everybody asked, and nobody asked twice")
-			// Counted over the starts the slot recorded (the control inbox's included): the fake checker's clock may have moved on between the slot and the
-			// request, when another server's check took its second.
-			assert.LessOrEqual(t, mostInAMinute(b.slotStartsOf(1)), 3, "server 1 never passes its own 3 a minute")
-			assert.LessOrEqual(t, mostInAMinute(b.slotStartsOf(2)), 2, "server 2 never passes its own 2 a minute")
+			assert.LessOrEqual(t, mostInAMinute(b.asksOf(1)), 3, "server 1 never passes its own 3 a minute")
+			assert.LessOrEqual(t, mostInAMinute(b.asksOf(2)), 2, "server 2 never passes its own 2 a minute")
 			for id := 3; id <= n; id++ {
-				assert.LessOrEqual(t, mostInAMinute(b.slotStartsOf(id)), 3, "server %d never passes its own number a minute", id)
+				assert.LessOrEqual(t, mostInAMinute(b.asksOf(id)), 3, "server %d never passes its own number a minute", id)
 			}
 			job := b.job(res.JobID)
 			assert.Equal(t, 40, job.PassedRisky+job.PassedSafe)
 			b.countersAddUp(res.JobID)
 		})
 	}
-}
-
-// slotStartsOf are the starts of a server's port-25 slot as the slot recorded them, oldest first, in the shape of asks (only their time is set).
-func (b *multiBed) slotStartsOf(id int) []evAsk {
-	b.t.Helper()
-	rows, err := b.db.Query(`SELECT started_at FROM email_validation_pace_starts WHERE server = $1 AND lane = 'port25' ORDER BY started_at`, id)
-	require.NoError(b.t, err)
-	defer func() { _ = rows.Close() }()
-	var out []evAsk
-	for rows.Next() {
-		var at time.Time
-		require.NoError(b.t, rows.Scan(&at))
-		out = append(out, evAsk{at: at})
-	}
-	require.NoError(b.t, rows.Err())
-	return out
 }
 
 // ownRowsOf: the number of rows whose last answer a server gave.

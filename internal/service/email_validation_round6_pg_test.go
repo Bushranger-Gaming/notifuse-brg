@@ -130,15 +130,9 @@ func TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere(t *testing.T) 
 	b.worker.ProcessWorkspace(b.ctx, b.ws)
 	assert.Equal(t, 1, b.probe.count(), "no second check in the lane before the wait is over")
 
-	// A person can no longer use the gate's burst: the start that was answered 429 counts as a start, so after the wait of 3 seconds nothing is asked until a whole
-	// interval (15.15 s) has gone from it (1 ask, as before the wait is over).
-	b.clock.Advance(3 * time.Second)
-	second.ProcessWorkspace(b.ctx, b.ws)
-	require.Equal(t, 1, b.probe.count(), "the wait is over, the interval is not")
-
 	// After it the same address is the next one asked (the second worker takes it, the row of
 	// the file that comes later waits behind it).
-	b.clock.Advance(12 * time.Second)
+	b.clock.Advance(3 * time.Second)
 	second.ProcessWorkspace(b.ctx, b.ws)
 	require.Equal(t, 2, b.probe.count())
 	assert.Equal(t, 2, b.probe.askedFor("ratelong1@example.test"), "the same address, not the next of the file")

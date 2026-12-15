@@ -247,12 +247,8 @@ type evProbe struct {
 	gate    func(lane string, at time.Time) bool
 	gated   int
 	gatedAt []time.Time
-	// takes is how long a check takes (a real one takes 20 seconds and more): while it is set, every request moves the bed's clock on by it, after the
-	// question was noted and before the answer. The checker's own gate counts the starts as a bucket (two at once, then one at the rate), so a test
-	// whose control question follows its person's check in the same second needs the time that a real check takes between them. tick is how the
-	// clock is moved (the bed sets it).
-	takes time.Duration
-	tick  func(time.Duration)
+	// tick is how the bed's clock is moved (the bed sets it): a check that takes a while (slow) moves it.
+	tick func(time.Duration)
 	// slow, when set, says how much longer than takes the check of an address takes (the bed's clock moves on by it as well): R14's stalls are checks
 	// that take more than 12 seconds.
 	slow func(email string) time.Duration
@@ -381,9 +377,6 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		p.headers = r.Header.Clone()
 		allFault, allCut := p.allFault, p.allCut
 		p.mu.Unlock()
-		if p.takes > 0 && p.tick != nil {
-			p.tick(p.takes)
-		}
 		if p.slow != nil && p.tick != nil {
 			p.mu.Lock()
 			extra := p.slow(body.To)
@@ -698,10 +691,6 @@ func newEvBedBare(t *testing.T, tz string, settings domain.EmailValidationSettin
 	clock := &evClock{t: time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)}
 	probe := newEvProbe(t, clock.Now)
 	probe.tick = clock.Advance
-	// A real check takes longer than a second. The checker's gate counts the starts as a bucket (two at once, then one at the rate), so a control
-	// question that follows its person's check in the same instant would be refused by our own slot: the fake takes a second a check, as the real one
-	// takes 20 and more.
-	probe.takes = time.Second
 	if settings.EndpointURL == "" {
 		settings.EndpointURL = probe.server.URL
 	}

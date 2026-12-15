@@ -77,10 +77,8 @@ func TestServers_AMarkerOfAnotherServerIsNothingOfThisOnes(t *testing.T) {
 			}
 			require.True(t, charged, "the person was charged a try in the end\n%s", b.log.text())
 			asks := b.controlAskTimes(2)[before:]
-			require.Len(t, asks, c.wantAsks, "the control inbox of server 2 was asked %d time(s) before the person was charged\n%s", c.wantAsks, b.log.text())
-			if c.wantAsks > 0 && !c.stillOwed {
-				// The control inbox answered some minutes before this failure proves nothing about it: it is asked after the person's check failed. (A control that
-				// is owed already is asked first, before any person: that is its own marker's proof, and the check of the person is the next.)
+			assert.Len(t, asks, c.wantAsks, "the control inbox of server 2 was asked %d time(s) before the person was charged\n%s", c.wantAsks, b.log.text())
+			if c.wantAsks > 0 {
 				firstAsk := b.probes[2].firstAskAt(person)
 				assert.False(t, asks[0].Before(firstAsk), "after the failure it proves, never some minutes before it")
 			}

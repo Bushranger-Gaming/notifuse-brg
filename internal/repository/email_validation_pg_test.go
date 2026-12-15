@@ -1011,7 +1011,7 @@ func TestEmailValidationRepo_TheNumbersOfTheFairTurnsAreCheapAt50kRows(t *testin
 func TestEmailValidationRepo_TheSlotLetsLanePaceStartsInAMinute(t *testing.T) {
 	for _, c := range []struct{ pace, most int }{{8, 8}, {16, 16}, {7, 7}, {0, 4}, {17, 4}, {-2, 4}} {
 		t.Run(fmt.Sprintf("pace %d", c.pace), func(t *testing.T) {
-			repo, db := newEmailValidationPG(t)
+			repo, _ := newEmailValidationPG(t)
 			ctx := context.Background()
 			now := time.Now().UTC()
 			ask := func(at time.Time, token string) bool {
@@ -1025,12 +1025,8 @@ func TestEmailValidationRepo_TheSlotLetsLanePaceStartsInAMinute(t *testing.T) {
 				}
 				return slot.Acquired
 			}
-			// The rolling count is the hard ceiling, and it is tested alone: the starts are written as the version before the bucket made them (one a
-			// second, which the gate's bucket would not let through), so that what refuses the next one within the minute is the count and not the bucket.
 			for i := 0; i < c.most; i++ {
-				_, err := db.Exec(`INSERT INTO email_validation_pace_starts (started_at, lane, provider_group, server) VALUES ($1, 'port25', $2, 1)`,
-					now.Add(time.Duration(i)*time.Second), domain.EmailValidationGroupOther)
-				require.NoError(t, err)
+				assert.True(t, ask(now.Add(time.Duration(i)*time.Second), fmt.Sprintf("s%d", i)), "start %d of %d", i+1, c.most)
 			}
 			assert.False(t, ask(now.Add(time.Duration(c.most)*time.Second), "over"), "start %d within the minute is refused", c.most+1)
 			assert.False(t, ask(now.Add(59*time.Second), "still"), "the first is still in the minute")

@@ -105,22 +105,18 @@ func TestEmailValidation_ATestConnectionThatWorksClearsUnreachableAtOnce(t *test
 func TestEmailValidation_TheWorkerAsksAgainAtTheIntegrationsPaceAndItsSuccessClearsTheLabel(t *testing.T) {
 	b, flaky, jobID := evFlakyBed(t)
 	flaky.setUp(true)
-	// A person can no longer use the gate's burst: the first thing the probe sees once the validator is back is the control inbox (wanted since the down
-	// phase), which is no answer about a row and leaves the label as it was; the person follows one pass later and his success clears it. So the test
-	// waits for the first person asked, not for the first request.
-	people := func() int { return len(b.asked(func(a evAsk) bool { return a.kind == "" })) }
-	asked := people()
+	asked := b.probe.count()
 	start := b.clock.Now()
 
 	var firstAsk time.Time
 	for i := 0; i < 6 && firstAsk.IsZero(); i++ {
 		b.clock.Advance(20 * time.Second)
 		b.worker.ProcessWorkspace(b.ctx, b.ws)
-		if people() > asked {
+		if b.probe.count() > asked {
 			firstAsk = b.clock.Now()
 		}
 	}
-	require.False(t, firstAsk.IsZero(), "the worker asked a person again within two minutes")
+	require.False(t, firstAsk.IsZero(), "the worker asked again within two minutes")
 	assert.Less(t, firstAsk.Sub(start), 5*time.Minute, "far inside the 15 minutes of the cache")
 
 	status, err := b.svc.GetJob(b.ctx, evWS, jobID)
@@ -134,7 +130,6 @@ func TestEmailValidation_TheWorkerAsksAgainAtTheIntegrationsPaceAndItsSuccessCle
 // its first try, and the feed reads newest activity first.
 func TestEmailValidation_TheLiveFeedHoldsRowsWaitingForTheirRetry(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
-	b.probe.takes = 0 // the row is stamped with the time of its try: the check takes none of the clock here
 	res := b.upload("retrying", "safe1@example.test", "unknown1@example.test", "safe2@example.test")
 	b.run(20, 20*time.Second, func() bool {
 		return b.rowState(res.JobID, "safe2@example.test").State == domain.EmailValidationRowPassed
