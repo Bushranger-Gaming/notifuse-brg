@@ -129,6 +129,12 @@ func putAtPath(node any, segments []string, value string) any {
 	return object
 }
 
+// inTheRecord writes a path of domain.EncryptedFieldPaths as the record writes it: a list below the first one is entered as the record names its entries,
+// and the entries of the test have no id, so by position (#0). (The integrations list itself is entered by its id, i0, by the caller.)
+func inTheRecord(path string) string {
+	return strings.ReplaceAll(path, ".[].", "[#0].")
+}
+
 // A secret never reaches the record. Every field the code encrypts, in the settings and in every integration, gets a marker; the workspace is
 // saved through the repository, so with the keys, with its credentials checked, and saved again with other markers. Neither the markers nor
 // their encrypted forms are anywhere in setting_changes, and the row says "changed" for each such field, without a value.
@@ -189,14 +195,14 @@ func TestSettingChanges_NoSecretOfTheWorkspaceIsInTheRecord(t *testing.T) {
 	}
 
 	for _, path := range integrationPaths {
-		recorded := "integrations[i0]." + strings.TrimPrefix(path, "[].")
+		recorded := "integrations[i0]." + inTheRecord(strings.TrimPrefix(path, "[]."))
 		entry, ok := rows[0].Changes[recorded]
 		if assert.True(t, ok, "%s is a field that changed", recorded) {
 			assert.JSONEq(t, `{"changed":true}`, entryJSON(t, entry), recorded)
 		}
 	}
 	for _, path := range settingsPaths {
-		recorded := "settings." + path
+		recorded := "settings." + inTheRecord(path)
 		if entry, ok := rows[0].Changes[recorded]; ok {
 			assert.JSONEq(t, `{"changed":true}`, entryJSON(t, entry), recorded)
 		}

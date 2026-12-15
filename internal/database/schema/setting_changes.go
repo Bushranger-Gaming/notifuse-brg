@@ -511,6 +511,7 @@ var SettingChangeNoSetting = map[string]string{
 	"email_validation_jobs":        "the address check's jobs: its settings are in the workspace's integration, which is recorded",
 	"email_validation_rows":        "the address check's own rows (people's addresses)",
 	"email_validation_daily":       "the address check's day counts",
+	"email_validation_server_days": "the address check's day counts per checker server",
 	"email_validation_state":       "the address check's own state",
 	"email_validation_pace_starts": "the address check's own pace",
 	"email_validation_lane_checks": "the address check's own lanes",
