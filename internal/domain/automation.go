@@ -796,7 +796,9 @@ type EmailNodeConfig struct {
 	// SenderPool spreads the contacts that reach this step across several senders and replaces
 	// SenderID, which is cleared when a pool is saved; its senders are resolved as SenderID is, on
 	// the step's integration when it names one and on any marketing-usable integration when it names
-	// none, and with no sender of the pool left the template's sender sends
+	// none, and with no sender of the pool left able to send marketing email the step waits
+	// (sender_pool_none_can_send) and looks again later: it never falls back to the template's
+	// sender or the integration's default sender
 	SenderPool      *SenderPool `json:"sender_pool,omitempty"`
 	SubjectOverride *string     `json:"subject_override,omitempty"`
 	FromOverride    *string     `json:"from_override,omitempty"`

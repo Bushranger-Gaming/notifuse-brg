@@ -364,53 +364,74 @@ func TestConnectionPoolConcurrency(t *testing.T) {
 	})
 
 	t.Run("high contention on single workspace", func(t *testing.T) {
-		config := testutil.GetTestDatabaseConfig()
-		pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
-		defer func() { _ = pool.Cleanup() }()
-
-		workspaceID := "test_high_contention"
-		err := pool.EnsureWorkspaceDatabase(workspaceID)
-		require.NoError(t, err)
-
-		// High contention: 100 goroutines all trying to access same workspace (reduced from 200)
-		numGoroutines := 100
-		var wg sync.WaitGroup
-		var successCount int32
-
-		startTime := time.Now()
-
-		for i := 0; i < numGoroutines; i++ {
-			wg.Add(1)
-
-			go func() {
-				defer wg.Done()
-
-				db, err := pool.GetWorkspaceConnection(workspaceID)
-				if err != nil {
-					return
-				}
-
-				// Perform a simple query
-				var result int
-				err = db.QueryRow("SELECT 1").Scan(&result)
-				if err == nil && result == 1 {
-					atomic.AddInt32(&successCount, 1)
-				}
-			}()
-		}
-
-		wg.Wait()
-		duration := time.Since(startTime)
-
-		t.Logf("High contention test completed in %v", duration)
-		t.Logf("Success rate: %d/%d", successCount, numGoroutines)
-
-		assert.Equal(t, int32(numGoroutines), successCount, "All operations should succeed under high contention")
-		assert.Equal(t, 1, pool.GetConnectionCount(), "Should still have only 1 connection pool")
-
-		// Performance check: should complete reasonably fast
-		assert.Less(t, duration, 10*time.Second, "High contention should be handled efficiently")
+		highContentionOnOneWorkspace(t)
 	})
+}
+
+// TestConnectionPoolConcurrency_HighContention_Timing is the high-contention run with the time it took held to
+// its bound.
+func TestConnectionPoolConcurrency_HighContention_Timing(t *testing.T) {
+	requireCostTests(t)
+	if testing.Short() {
+		t.Skip("Skipping connection pool concurrency tests in short mode")
+	}
+
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	duration := highContentionOnOneWorkspace(t)
+	t.Logf("100 goroutines on one workspace: all done in %v (bound 10s)", duration)
+	assert.Less(t, duration, 10*time.Second, "High contention should be handled efficiently")
+}
+
+// highContentionOnOneWorkspace has 100 goroutines ask one pool for the same workspace and query it, asserts that
+// every one succeeded on a single pool, and returns how long they took together.
+func highContentionOnOneWorkspace(t *testing.T) time.Duration {
+	config := testutil.GetTestDatabaseConfig()
+	pool := testutil.NewTestConnectionPoolWithTiming(config, testutil.FastTimingConfig())
+	defer func() { _ = pool.Cleanup() }()
+
+	workspaceID := "test_high_contention"
+	err := pool.EnsureWorkspaceDatabase(workspaceID)
+	require.NoError(t, err)
+
+	// High contention: 100 goroutines all trying to access same workspace (reduced from 200)
+	numGoroutines := 100
+	var wg sync.WaitGroup
+	var successCount int32
+
+	startTime := time.Now()
+
+	for i := 0; i < numGoroutines; i++ {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			db, err := pool.GetWorkspaceConnection(workspaceID)
+			if err != nil {
+				return
+			}
+
+			// Perform a simple query
+			var result int
+			err = db.QueryRow("SELECT 1").Scan(&result)
+			if err == nil && result == 1 {
+				atomic.AddInt32(&successCount, 1)
+			}
+		}()
+	}
+
+	wg.Wait()
+	duration := time.Since(startTime)
+
+	t.Logf("High contention test completed in %v", duration)
+	t.Logf("Success rate: %d/%d", successCount, numGoroutines)
+
+	assert.Equal(t, int32(numGoroutines), successCount, "All operations should succeed under high contention")
+	assert.Equal(t, 1, pool.GetConnectionCount(), "Should still have only 1 connection pool")
+
+	return duration
 }
 
 // Note: Rapid create/destroy test removed to avoid connection exhaustion

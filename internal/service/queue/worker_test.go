@@ -2634,7 +2634,20 @@ func TestLaneBatchSize(t *testing.T) {
 	})
 }
 
+// The upper wall-clock bounds of the Lane and Stop tests (how long a round, a batch of sends or a Stop takes at most) are in
+// TestEmailQueueWorker_Lane_Timing and TestEmailQueueWorker_Stop_Timing, which run only when asked (the cost-tests switch); these two check
+// everything else, every time: the number of rows dispatched in a window, and that a Stop waits at least as long as the work it waits for.
 func TestEmailQueueWorker_Lane(t *testing.T) {
+	testEmailQueueWorkerLane(t, false)
+}
+
+// TestEmailQueueWorker_Lane_Timing is TestEmailQueueWorker_Lane with its upper bounds on the measured times; it prints the numbers before it asserts.
+func TestEmailQueueWorker_Lane_Timing(t *testing.T) {
+	requireCostTests(t)
+	testEmailQueueWorkerLane(t, true)
+}
+
+func testEmailQueueWorkerLane(t *testing.T, timing bool) {
 	t.Run("each row is claimed and sent exactly once across rounds", func(t *testing.T) {
 		cfg := DefaultWorkerConfig()
 		cfg.PollInterval = 10 * time.Millisecond
@@ -2819,7 +2832,11 @@ func TestEmailQueueWorker_Lane(t *testing.T) {
 		assert.GreaterOrEqual(t, claimed, 3)
 		assert.LessOrEqual(t, claimed, 6)
 		assert.Equal(t, 20-claimed, lt.queue.pending(), "the rows not dispatched are left untouched")
-		assert.Less(t, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
+		if timing {
+			t.Logf("a round window of %s with sends of %s: %d of 20 rows claimed (bounds: 3 to 6), the round took %s (bound: under %s)",
+				cfg.RoundWindow, sendTime, claimed, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
+			assert.Less(t, took, cfg.RoundWindow+sendTime+200*time.Millisecond)
+		}
 	})
 
 	t.Run("a fetch slower than the round window still sends what it fetched", func(t *testing.T) {
@@ -2892,7 +2909,10 @@ func TestEmailQueueWorker_Lane(t *testing.T) {
 		lt.w.Stop()
 
 		// One at a time, these sends add up to well over this bound.
-		assert.Less(t, took, 3*time.Second)
+		if timing {
+			t.Logf("%d sends of 50ms each, sent concurrently: %s (bound: under 3s)", len(rows), took)
+			assert.Less(t, took, 3*time.Second)
+		}
 	})
 }
 
@@ -3159,6 +3179,16 @@ func TestEmailQueueWorker_LaneCircuit(t *testing.T) {
 }
 
 func TestEmailQueueWorker_Stop(t *testing.T) {
+	testEmailQueueWorkerStop(t, false)
+}
+
+// TestEmailQueueWorker_Stop_Timing is TestEmailQueueWorker_Stop with its upper bounds on how long a Stop takes; it prints the numbers before it asserts.
+func TestEmailQueueWorker_Stop_Timing(t *testing.T) {
+	requireCostTests(t)
+	testEmailQueueWorkerStop(t, true)
+}
+
+func testEmailQueueWorkerStop(t *testing.T, timing bool) {
 	smtpWorkspace := func(id, integrationID string) *domain.Workspace {
 		return &domain.Workspace{ID: id, Integrations: []domain.Integration{
 			emailIntegration(integrationID, domain.EmailProviderKindSMTP, 6000),
@@ -3254,7 +3284,10 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		// The second row's token is a second away.
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.Less(t, took, 500*time.Millisecond)
+		if timing {
+			t.Logf("Stop while a wait for a token (a second away) is running: %s (bound: under 500ms)", took)
+			assert.Less(t, took, 500*time.Millisecond)
+		}
 		assert.Equal(t, 1, lt.queue.claimCount("ses-1"))
 		assert.Equal(t, 1, lt.queue.pending())
 	})
@@ -3285,7 +3318,10 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		require.Eventually(t, func() bool { return flight.current("ses-1") == 10 }, 2*time.Second, 5*time.Millisecond)
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		if timing {
+			t.Logf("Stop with ten sends in flight that wait for their cancel: %s (bound: under %s)", took, cfg.ShutdownGrace+cfg.AbortWait)
+			assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		}
 		assert.Equal(t, 10, lt.queue.claimCount("ses-1"))
 		assert.Zero(t, lt.queue.failedCount("ses-1"), "an aborted send is not a failure")
 		assert.Zero(t, lt.queue.sentCount("ses-1"))
@@ -3303,8 +3339,10 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		lt.workspaceRepo.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{smtpWorkspace("ws-1", "smtp-1")}, nil).AnyTimes()
 
 		started := make(chan struct{})
+		var sendBegan time.Time // written before started is closed, read after it
 		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
 			DoAndReturn(func(context.Context, domain.SendEmailProviderRequest, bool) error {
+				sendBegan = time.Now()
 				close(started)
 				time.Sleep(300 * time.Millisecond) // like SMTP, deaf to its context
 				return nil
@@ -3314,8 +3352,13 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		<-started
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.GreaterOrEqual(t, took, 250*time.Millisecond)
-		assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		// Stop waited for the send, which ignores the cancel for its 300ms: measured from the start of the send, so a box that is slow to
+		// reach Stop only lengthens it.
+		assert.GreaterOrEqual(t, time.Since(sendBegan), 300*time.Millisecond, "Stop returned before the send that ignores the cancel had ended")
+		if timing {
+			t.Logf("Stop with a send that ignores the cancel for 300ms: %s (bound: under %s)", took, cfg.ShutdownGrace+cfg.AbortWait)
+			assert.Less(t, took, cfg.ShutdownGrace+cfg.AbortWait)
+		}
 		assert.Equal(t, 1, lt.queue.sentCount("smtp-1"))
 		require.NotEmpty(t, lt.queue.writeCtxErrs())
 		for _, err := range lt.queue.writeCtxErrs() {
@@ -3335,11 +3378,17 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		lt := newLaneTest(t, cfg, queuedRows("smtp-1", 1)...)
 		lt.workspaceRepo.EXPECT().List(gomock.Any()).Return([]*domain.Workspace{smtpWorkspace("ws-1", "smtp-1")}, nil).AnyTimes()
 
+		// The send ends when the test lets it, after Stop has returned: it never ends by itself, so a box that is slow to reach Stop cannot
+		// let it end inside Stop's waits.
 		started := make(chan struct{})
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseSend := func() { releaseOnce.Do(func() { close(release) }) }
+		t.Cleanup(releaseSend)
 		lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
 			DoAndReturn(func(context.Context, domain.SendEmailProviderRequest, bool) error {
 				close(started)
-				time.Sleep(800 * time.Millisecond)
+				<-release
 				return nil
 			})
 
@@ -3347,11 +3396,15 @@ func TestEmailQueueWorker_Stop(t *testing.T) {
 		<-started
 		took := within(t, 5*time.Second, lt.w.Stop)
 
-		assert.GreaterOrEqual(t, took, cfg.ShutdownGrace+cfg.AbortWait)
-		assert.Less(t, took, 700*time.Millisecond)
+		assert.GreaterOrEqual(t, took, cfg.ShutdownGrace+cfg.AbortWait, "Stop returned before the grace and the abort wait had passed")
+		if timing {
+			t.Logf("Stop with a send that never ends: %s (bound: under 700ms)", took)
+			assert.Less(t, took, 700*time.Millisecond)
+		}
 		assert.Zero(t, lt.queue.sentCount("smtp-1"), "Stop did not wait for the send")
 
 		// When the send does end, its outcome is still written on a live context.
+		releaseSend()
 		require.Eventually(t, func() bool { return lt.queue.sentCount("smtp-1") == 1 }, 2*time.Second, 5*time.Millisecond)
 		for _, err := range lt.queue.writeCtxErrs() {
 			assert.NoError(t, err)

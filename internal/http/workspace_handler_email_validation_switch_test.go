@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -121,6 +122,9 @@ func newCheckerSwitchServer(t *testing.T, stored *domain.EmailValidationSettings
 
 	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
 	workspaceRepo.EXPECT().GetByID(gomock.Any(), "ws-1").DoAndReturn(func(_ interface{}, _ string) (*domain.Workspace, error) {
+		if stored == nil {
+			return &domain.Workspace{ID: "ws-1", Name: "Workspace"}, nil // no integration yet: the one a create makes
+		}
 		return &domain.Workspace{
 			ID: "ws-1", Name: "Workspace",
 			Integrations: domain.Integrations{{
@@ -129,6 +133,12 @@ func newCheckerSwitchServer(t *testing.T, stored *domain.EmailValidationSettings
 			}},
 		}, nil
 	}).AnyTimes()
+	// The state table a create that names servers is asked for the highest id ever used: none was.
+	stateDB, stateMock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stateDB.Close() })
+	stateMock.ExpectQuery(`SELECT COALESCE\(MAX\(id\), 0\) FROM email_validation_state`).WillReturnRows(sqlmock.NewRows([]string{"max"}).AddRow(0))
+	workspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(stateDB, nil).AnyTimes()
 	workspaceRepo.EXPECT().GetUserWorkspace(gomock.Any(), key.ID, "ws-1").Return(&domain.UserWorkspace{
 		UserID: key.ID, WorkspaceID: "ws-1", Role: "owner", Permissions: domain.NewFullPermissions(),
 	}, nil).AnyTimes()

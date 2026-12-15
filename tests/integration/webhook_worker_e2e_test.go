@@ -408,7 +408,9 @@ func TestWebhookWorkerEndToEnd(t *testing.T) {
 		// measurement can only overstate the wait — and both ends of the sweep's
 		// own comparison are the database's clock, so the interval survives any
 		// offset between that clock and this process's.
-		assert.GreaterOrEqual(t, time.Since(strandedAt), lease,
+		reclaimedAfter := time.Since(strandedAt)
+		t.Logf("the stranded row went out %s after it was stranded (lease %s, at least the lease)", reclaimedAfter, lease)
+		assert.GreaterOrEqual(t, reclaimedAfter, lease,
 			"the sweep must wait out the lease it was given before reclaiming a row")
 
 		f.eventuallyState(t, subscriptionID, func(s webhookWorkerState) bool {

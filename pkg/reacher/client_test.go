@@ -3,6 +3,8 @@ package reacher
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -298,6 +300,22 @@ func TestClient_BadEndpointAndUnreachableHost(t *testing.T) {
 }
 
 func TestClient_TimeoutEndsTheCall(t *testing.T) {
+	callAServerThatNeverAnswers(t)
+}
+
+// How long the call took to end on its 100ms timeout: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That the call ends with an error is checked in TestClient_TimeoutEndsTheCall.
+func TestClient_TimeoutEndsTheCall_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := callAServerThatNeverAnswers(t)
+	t.Logf("a call with a timeout of 100ms to a server that never answers returned after %s (bound: under 3s)", took)
+	assert.Less(t, took, 3*time.Second)
+}
+
+// callAServerThatNeverAnswers calls a server that never answers with a timeout of 100ms, checks that the
+// call fails, and returns how long it took.
+func callAServerThatNeverAnswers(t *testing.T) time.Duration {
+	t.Helper()
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -310,8 +328,9 @@ func TestClient_TimeoutEndsTheCall(t *testing.T) {
 
 	started := time.Now()
 	_, err := (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	took := time.Since(started)
 	require.Error(t, err)
-	assert.Less(t, time.Since(started), 3*time.Second)
+	return took
 }
 
 // Reacher's default for consumer Microsoft and Yahoo mailboxes is a browser on the provider's
@@ -439,6 +458,52 @@ func TestClient_GatewayTimeoutsAreTimeouts(t *testing.T) {
 		assert.ErrorIs(t, err, ErrTimedOut, status)
 		server.Close()
 	}
+}
+
+// R14: only a 504 can be told apart from the rest of the timeouts. A proxy that answers 504 could not reach the checker (a server that can not be reached,
+// which is no stall of port 25), while a 524 and the call's own deadline are a check that got no answer at all. Both are timeouts, as before.
+func TestClient_AGatewayTimeoutIsTheOneThatIsNotAStall(t *testing.T) {
+	for status, gateway := range map[int]bool{524: false, http.StatusGatewayTimeout: true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test", SMTPMethods())
+		assert.ErrorIs(t, err, ErrTimedOut, status)
+		assert.Equal(t, gateway, errors.Is(err, ErrGatewayTimedOut), status)
+		server.Close()
+	}
+}
+
+// timeoutError is a net.Error that is a timeout, as a dial that ran out of time returns.
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+// G5: a dial that timed out (no TCP connection to the checker) is a checker that can not be reached, not "no answer at all" of a check: it is no
+// ErrTimedOut, so it is no stall of the checker's port 25, and its words are those of every other connection that failed. A timeout after the
+// connection (the call's own deadline) is what it was.
+func TestClient_ADialTimeoutIsUnreachableNotATimeout(t *testing.T) {
+	dial := &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: timeoutError{}}
+	}}}
+	_, err := (&Client{BaseURL: "http://checker.example.test", HTTP: dial}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrTimedOut, "no connection is no timeout of a check")
+	assert.NotErrorIs(t, err, ErrGatewayTimedOut)
+	assert.Contains(t, err.Error(), "could not be reached")
+	assert.NotContains(t, err.Error(), "qa@example.test")
+
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	_, err = (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test", SMTPMethods())
+	assert.ErrorIs(t, err, ErrTimedOut, "a connection that got no answer is a check with no answer, as before")
 }
 
 // bytesOrDie returns the recorded reply with its verif method replaced.

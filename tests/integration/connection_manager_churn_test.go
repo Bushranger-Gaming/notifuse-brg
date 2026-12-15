@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
+	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,11 +36,19 @@ func dsnFor(cfg *config.DatabaseConfig, dbName string) string {
 		cfg.User, cfg.Password, cfg.Host, cfg.Port, dbName, cfg.SSLMode)
 }
 
+// churnProxy is what setupChurnManager needs of the proxy that carries the workspace connections: the testutil.LatencyProxy,
+// or the gateProxy of the test that needs an event (a connection waiting at its gate) rather than a delay.
+type churnProxy interface {
+	Host() string
+	Port() int
+	Close() error
+}
+
 // setupChurnManager initializes a real connection manager whose workspace
 // connections are routed through the latency proxy, while returning a
 // system/monitoring DB and a "direct" config that both bypass the proxy (for
 // fast test setup and for observing PostgreSQL's own connection counters).
-func setupChurnManager(t *testing.T, proxy *testutil.LatencyProxy) (pgdb.ConnectionManager, *sql.DB, *config.DatabaseConfig) {
+func setupChurnManager(t *testing.T, proxy churnProxy) (pgdb.ConnectionManager, *sql.DB, *config.DatabaseConfig) {
 	t.Helper()
 
 	// Registered first so it runs LAST (t.Cleanup is LIFO): the manager and its
@@ -208,9 +219,223 @@ func TestConnectionManagerChurn_NoAdminDBStormOnReconnect(t *testing.T) {
 		s1-s0, recreations)
 }
 
+// gateProxy is a minimal TCP passthrough to an upstream address whose new connections can be held at a gate: while the gate is closed, a
+// connection accepted is not forwarded, it waits at the gate until Release opens it. Held says that a connection is waiting there. It
+// does what testutil.LatencyProxy's dial latency does, but with an event in place of a delay: the test knows that a connection is in
+// progress and decides when it goes on, so nothing in it depends on how long anything takes.
+type gateProxy struct {
+	listener net.Listener
+	upstream string
+
+	mu     sync.Mutex
+	gate   chan struct{} // closed to open the gate; nil while no gate is closed
+	held   chan struct{} // gets a value for each connection that waits at the gate
+	active map[net.Conn]struct{}
+	done   chan struct{}
+	wg     sync.WaitGroup
+	closed atomic.Bool
+}
+
+func newGateProxy(upstream string) (*gateProxy, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	p := &gateProxy{listener: ln, upstream: upstream, held: make(chan struct{}, 64), active: map[net.Conn]struct{}{}, done: make(chan struct{})}
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			p.wg.Add(1)
+			go p.handle(conn)
+		}
+	}()
+	return p, nil
+}
+
+func (p *gateProxy) Host() string { return p.listener.Addr().(*net.TCPAddr).IP.String() }
+func (p *gateProxy) Port() int    { return p.listener.Addr().(*net.TCPAddr).Port }
+
+// Hold closes the gate: connections accepted from now on wait at it.
+func (p *gateProxy) Hold() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gate == nil {
+		p.gate = make(chan struct{})
+	}
+}
+
+// Release opens the gate: the connections waiting at it go on, and the ones accepted later are not held. It does nothing when the gate is open.
+func (p *gateProxy) Release() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gate != nil {
+		close(p.gate)
+		p.gate = nil
+	}
+}
+
+// Held gets a value each time a connection starts waiting at the gate.
+func (p *gateProxy) Held() <-chan struct{} { return p.held }
+
+func (p *gateProxy) track(c net.Conn) {
+	p.mu.Lock()
+	p.active[c] = struct{}{}
+	p.mu.Unlock()
+}
+
+func (p *gateProxy) handle(client net.Conn) {
+	defer p.wg.Done()
+	defer func() { _ = client.Close() }()
+	p.track(client)
+
+	p.mu.Lock()
+	gate := p.gate
+	p.mu.Unlock()
+	if gate != nil {
+		select {
+		case p.held <- struct{}{}:
+		default:
+		}
+		select {
+		case <-gate:
+		case <-p.done:
+			return
+		}
+	}
+	if p.closed.Load() {
+		return
+	}
+
+	upstream, err := net.Dial("tcp", p.upstream)
+	if err != nil {
+		return
+	}
+	defer func() { _ = upstream.Close() }()
+	p.track(upstream)
+
+	var pipes sync.WaitGroup
+	pipes.Add(2)
+	pipe := func(dst, src net.Conn) {
+		defer pipes.Done()
+		_, _ = io.Copy(dst, src)
+		if c, ok := dst.(*net.TCPConn); ok {
+			_ = c.CloseWrite() // the peer sees the end of the stream
+		}
+	}
+	go pipe(upstream, client)
+	go pipe(client, upstream)
+	pipes.Wait()
+}
+
+// Close stops accepting, severs every connection, and waits for the goroutines of the proxy to end, so nothing outlives the test.
+func (p *gateProxy) Close() error {
+	if p.closed.CompareAndSwap(false, true) {
+		close(p.done)
+		_ = p.listener.Close()
+		p.mu.Lock()
+		for c := range p.active {
+			_ = c.Close()
+		}
+		p.mu.Unlock()
+	}
+	p.wg.Wait()
+	return nil
+}
+
 // T3: creating one workspace's pool must not block access to a different,
 // already-cached workspace (no global lock held across network I/O).
+//
+// The creation of A's pool is held in the middle of its connection, at the gate of the proxy, until B has been served: B is served
+// while A's creation is in progress, or it is not served at all. Nothing here decides by how long anything takes. How long B waited
+// is in the _Timing test.
 func TestConnectionManagerChurn_PoolCreationDoesNotBlockOtherWorkspaces(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	base := testutil.GetTestDatabaseConfig()
+	proxy, err := newGateProxy(fmt.Sprintf("%s:%d", base.Host, base.Port))
+	require.NoError(t, err)
+
+	cm, _, direct := setupChurnManager(t, proxy)
+	wsA := "churn_t3_a"
+	wsB := "churn_t3_b"
+	ensureWSDB(t, cm, direct, wsA)
+	ensureWSDB(t, cm, direct, wsB)
+
+	ctx := context.Background()
+
+	// Cache B (healthy). A stays uncached so the next Get(A) creates its pool.
+	_, err = cm.GetWorkspaceConnection(ctx, wsB)
+	require.NoError(t, err)
+
+	// From here on a new connection waits at the gate: the creation of A's pool, which dials one, is held in progress. Whatever happens,
+	// the gate is opened before the manager is torn down.
+	proxy.Hold()
+	defer proxy.Release()
+
+	aDone := make(chan error, 1)
+	go func() {
+		_, err := cm.GetWorkspaceConnection(ctx, wsA)
+		aDone <- err
+	}()
+
+	select {
+	case <-proxy.Held():
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the creation of A's pool never reached its connection")
+	}
+
+	bDone := make(chan error, 1)
+	go func() {
+		_, err := cm.GetWorkspaceConnection(ctx, wsB)
+		bDone <- err
+	}()
+	select {
+	case err := <-bDone:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "access to cached workspace B was blocked by workspace A's pool creation (global lock held across network I/O): "+
+			"B was not served while A's connection was still held at the gate")
+	}
+
+	// B was served first: A's creation is still held at the gate, and goes on once it is opened.
+	select {
+	case err := <-aDone:
+		require.FailNow(t, "A's pool was created before B was served, so B was not served while A's creation was in progress", "A answered: %v", err)
+	default:
+	}
+	proxy.Release()
+	select {
+	case err := <-aDone:
+		require.NoError(t, err, "A's pool is created once its connection goes on")
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "A's pool was not created after its connection was released")
+	}
+}
+
+// T3, timed: access to the cached workspace B takes under 300ms while A's pool is being created over a link
+// that dials in 700ms. That B is served while A's creation is in progress is asserted, by events, in
+// TestConnectionManagerChurn_PoolCreationDoesNotBlockOtherWorkspaces.
+func TestConnectionManagerChurn_PoolCreationDoesNotBlockOtherWorkspaces_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := churnPoolCreationDoesNotBlockOthers(t)
+	t.Logf("cached workspace B was served after %s while A's pool was being created (bound 300ms, dial latency 700ms)", elapsed)
+	assert.Less(t, elapsed, 300*time.Millisecond,
+		"access to cached workspace B was blocked by workspace A's pool creation "+
+			"(global lock held across network I/O); waited %s", elapsed)
+}
+
+// churnPoolCreationDoesNotBlockOthers caches workspace B, makes new connections slow, starts creating A's pool,
+// asks for B meanwhile, asserts that B was served, and returns how long that took.
+func churnPoolCreationDoesNotBlockOthers(t *testing.T) time.Duration {
 	if testing.Short() {
 		t.Skip("integration test")
 	}
@@ -250,12 +475,9 @@ func TestConnectionManagerChurn_PoolCreationDoesNotBlockOtherWorkspaces(t *testi
 	elapsed := time.Since(start)
 	require.NoError(t, err)
 
-	assert.Less(t, elapsed, 300*time.Millisecond,
-		"access to cached workspace B was blocked by workspace A's pool creation "+
-			"(global lock held across network I/O); waited %s", elapsed)
-
 	proxy.SetDialLatency(0)
 	<-aDone
+	return elapsed
 }
 
 // T4: concurrent first-touch of the SAME uncached workspace must be coalesced

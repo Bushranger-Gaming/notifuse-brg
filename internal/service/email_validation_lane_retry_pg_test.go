@@ -55,8 +55,14 @@ func retryTimes(b *evBed, jobID string, emails []string) []time.Time {
 
 // untilAllRetry runs the worker until every one of the people is waiting for the second check.
 func (b *evBed) untilAllRetry(jobID string, emails []string) {
+	b.untilAllRetryBy(jobID, emails, 31*time.Second)
+}
+
+// untilAllRetryBy is untilAllRetry with the time between the passes the test says: silentStep when the checks have no answer at all (R14: two stalls
+// within ten minutes rest the server).
+func (b *evBed) untilAllRetryBy(jobID string, emails []string, step time.Duration) {
 	b.t.Helper()
-	b.run(80, 31*time.Second, func() bool {
+	b.run(80, step, func() bool {
 		for _, email := range emails {
 			if b.rowState(jobID, email).State != domain.EmailValidationRowRetry {
 				return false
@@ -339,7 +345,7 @@ func TestLaneRest_AStartByHandBringsTheSecondChecksIntoTwoToTwelveHours(t *testi
 	for i, offset := range []time.Duration{30 * time.Minute, 5 * time.Hour, 30 * time.Hour, 2 * time.Hour, 12 * time.Hour, time.Hour} {
 		b.exec(`UPDATE email_validation_rows SET retry_at = $1 WHERE job_id = $2 AND email = $3`, now.Add(offset), res.JobID, silent[i])
 	}
-	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", ""))
+	require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "Microsoft answers again", "", 0))
 	want := []time.Duration{2 * time.Hour, 5 * time.Hour, 12 * time.Hour, 2 * time.Hour, 12 * time.Hour, 2 * time.Hour}
 	for i, got := range retryTimes(b, res.JobID, silent) {
 		assert.Equal(t, now.Add(want[i]).Unix(), got.Unix(), silent[i])

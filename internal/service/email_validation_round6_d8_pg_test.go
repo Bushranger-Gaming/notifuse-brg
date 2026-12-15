@@ -186,6 +186,19 @@ func (c *d8Checker) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// peopleTotal is the requests that were about a person: the control inbox (what a server that rested is asked once after its rest, R14) is not one.
+func (c *d8Checker) peopleTotal() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, r := range c.log {
+		if r.email != c.control {
+			n++
+		}
+	}
+	return n
+}
+
 func (c *d8Checker) total() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -375,7 +388,7 @@ func runD8(t *testing.T, seed int64) {
 			// More than five checks without an answer among the last 30, first or second ones, stopped the
 			// Microsoft lane (the file has addresses that never answer): a workspace owner starts it again,
 			// as the lane asks.
-			require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the checker answers again", ""))
+			require.NoError(t, b.svc.RestartMicrosoftLane(b.ctx, evWS, "the checker answers again", "", 0))
 			restarts++
 		}
 		switch {
@@ -418,12 +431,12 @@ func runD8(t *testing.T, seed int64) {
 		case !paused && total >= 650:
 			paused = true
 			require.NoError(t, b.svc.PauseJob(b.ctx, evWS, jobID))
-			before := si.total()
+			before := si.peopleTotal()
 			for i := 0; i < 20; i++ {
 				worker.ProcessWorkspace(b.ctx, b.ws)
 				b.clock.Advance(step)
 			}
-			assert.Equal(t, before, si.total(), "a paused job asks nothing")
+			assert.Equal(t, before, si.peopleTotal(), "a paused job asks nothing about a person")
 			require.NoError(t, b.svc.ResumeJob(b.ctx, evWS, jobID))
 			resumed = true
 		}
@@ -597,7 +610,10 @@ func runD8(t *testing.T, seed int64) {
 				excused++
 			}
 		}
-		if len(at) < want || len(at) > want+excused {
+		// An address whose check never answers (524) is a stall every time it is asked, and a stall costs no try (F4): the person charged is the one whose
+		// check began a rest, so such an address is asked as often as the stalls of the others let it be that one, and ends all the same (asserted above:
+		// no answer, after its two tries). Only its lower bound holds.
+		if len(at) < want || (r.kind != "noanswer" && len(at) > want+excused) {
 			t.Errorf("%s asked %d times, its tries allow %d (and %d re-asks after a control check)", r.kind, len(at), want, excused)
 		}
 	}

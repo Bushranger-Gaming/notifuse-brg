@@ -473,8 +473,19 @@ func TestShadow_TheSwitch(t *testing.T) {
 }
 
 // A database that answers slowly, a write of the counts that fails and a panic in the function: the emails still go, the failure is
-// counted, and what could not be written is kept for the next minute.
+// counted, and what could not be written is kept for the next minute. The wall-clock bound on how long the round takes while the groups are
+// read is in TestShadow_FailuresNeverStopAnEmail_Timing, which runs only when asked (the cost-tests switch).
 func TestShadow_FailuresNeverStopAnEmail(t *testing.T) {
+	testShadowFailuresNeverStopAnEmail(t, false)
+}
+
+// TestShadow_FailuresNeverStopAnEmail_Timing is that test with its bound on how long the round takes; it prints the number before it asserts.
+func TestShadow_FailuresNeverStopAnEmail_Timing(t *testing.T) {
+	requireCostTests(t)
+	testShadowFailuresNeverStopAnEmail(t, true)
+}
+
+func testShadowFailuresNeverStopAnEmail(t *testing.T, timing bool) {
 	rows := func() []*domain.EmailQueueEntry { return shadowRows("news@free.example.com", "gmail.com", 6, false) }
 
 	t.Run("a database that answers slowly", func(t *testing.T) {
@@ -485,7 +496,10 @@ func TestShadow_FailuresNeverStopAnEmail(t *testing.T) {
 
 		took := within(t, 5*time.Second, func() { world.round(t, world.workspace) })
 		assert.Len(t, world.sent(), 6, "the emails go while the groups are being read")
-		assert.Less(t, took, 250*time.Millisecond, "the round does not wait for the read of the groups")
+		if timing {
+			t.Logf("a round while the groups' read blocks, its limit 300ms: %s (bound: under 250ms)", took)
+			assert.Less(t, took, 250*time.Millisecond, "the round does not wait for the read of the groups")
+		}
 		world.w.ShadowWait()
 		world.w.ShadowFlushNow("ws-1")
 		assert.Equal(t, []string{"3 - -> groups_read_over_two_seconds x1"}, world.store.named(domain.SendDiffShadowFailed))

@@ -385,6 +385,22 @@ func TestNovuMessageNodeExecutor_Execute_ConnectionRefused(t *testing.T) {
 }
 
 func TestNovuMessageNodeExecutor_Execute_Timeout(t *testing.T) {
+	novuExecuteTimeout(t)
+}
+
+// How long the call took to give up on a bridge that never answers: a wall-clock bound, so it runs
+// alone on request. That it fails with the bridge error is checked in TestNovuMessageNodeExecutor_Execute_Timeout.
+func TestNovuMessageNodeExecutor_Execute_Timeout_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := novuExecuteTimeout(t)
+	t.Logf("a 50ms timeout against a bridge that never answers: Execute returned after %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second)
+}
+
+// novuExecuteTimeout runs Execute against a bridge that never answers, with a timeout of 50ms,
+// checks that it fails with the bridge error, and returns how long it took.
+func novuExecuteTimeout(t *testing.T) time.Duration {
+	t.Helper()
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -400,10 +416,11 @@ func TestNovuMessageNodeExecutor_Execute_Timeout(t *testing.T) {
 
 	start := time.Now()
 	_, err := executor.Execute(context.Background(), novuNodeParams(map[string]interface{}{"workflow_id": "crm-message"}))
+	took := time.Since(start)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "novu bridge request failed")
-	assert.Less(t, time.Since(start), 5*time.Second)
+	return took
 }
 
 // Nothing the node writes to its execution output or its errors carries the bridge secret.

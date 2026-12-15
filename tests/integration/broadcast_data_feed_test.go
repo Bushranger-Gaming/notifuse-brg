@@ -695,8 +695,24 @@ func TestDataFeedCustomHeaders(t *testing.T) {
 	})
 }
 
-// TestDataFeedTimeout tests timeout handling for feed requests
+// TestDataFeedTimeout tests timeout handling for feed requests: a feed that answers later than the hardcoded
+// timeout is a failed refresh (200 with success false and an error), not a hang. How long it took is in
+// TestDataFeedTimeout_Timing.
 func TestDataFeedTimeout(t *testing.T) {
+	runDataFeedTimeout(t)
+}
+
+// TestDataFeedTimeout_Timing is the same request, with the time it took held to its bound.
+func TestDataFeedTimeout_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := runDataFeedTimeout(t)
+	t.Logf("a feed that answers after 10s: the refresh came back after %s (bound 7s, the feed timeout is 5s)", elapsed)
+	assert.True(t, elapsed < 7*time.Second, "request should timeout within expected time")
+}
+
+// runDataFeedTimeout makes the refresh against a feed that is slower than the feed timeout, asserts what the
+// answer says, and returns how long the call took.
+func runDataFeedTimeout(t *testing.T) time.Duration {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
 	defer testutil.CleanupTestEnvironment()
@@ -731,6 +747,7 @@ func TestDataFeedTimeout(t *testing.T) {
 	mockServer := NewMockFeedServer()
 	defer mockServer.Close()
 
+	var took time.Duration
 	t.Run("should timeout when feed takes too long", func(t *testing.T) {
 		mockServer.ClearRequests()
 		// Delay must be safely longer than the hardcoded 5s feed timeout so the
@@ -767,7 +784,7 @@ func TestDataFeedTimeout(t *testing.T) {
 		require.NoError(t, err)
 		defer resp.Body.Close()
 
-		elapsed := time.Since(start)
+		took = time.Since(start)
 
 		// API returns 200 with success:false for timeout errors
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -779,12 +796,10 @@ func TestDataFeedTimeout(t *testing.T) {
 		assert.Equal(t, false, result["success"])
 		assert.Contains(t, result, "error")
 
-		// Should complete in approximately 5 seconds (the hardcoded timeout) with some buffer
-		assert.True(t, elapsed < 7*time.Second, "request should timeout within expected time")
-
 		// Reset delay for other tests
 		mockServer.SetDelay(0)
 	})
+	return took
 }
 
 // TestDataFeedEmptyResponse tests handling of empty feed responses

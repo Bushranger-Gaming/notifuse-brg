@@ -34,7 +34,7 @@ import (
 // with "failed to get list": the ones already waiting in the journey and every new one,
 // once their retries ran out. Activation never looked at the list either, so a paused or
 // draft automation whose list was deleted failed its contacts the same way once activated.
-func TestListDeletionGuardedByLiveAutomations(t *testing.T) {
+func testListDeletionGuardedByLiveAutomations(t *testing.T, timing bool) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
 	defer testutil.CleanupTestEnvironment()
@@ -1055,9 +1055,14 @@ func TestListDeletionGuardedByLiveAutomations(t *testing.T) {
 		// the restore and the drop had run out one after the other, and the write queued behind the
 		// drop was served once the drop gave up.
 		waited := lockTimeout + restoreBudget + lockTimeout
+		// Measured from before the update was sent, so a slow box only lengthens it: the lower bound holds every time.
 		assert.GreaterOrEqual(t, answeredAfter, waited-time.Second, "a step gave up before its time")
-		assert.Less(t, answeredAfter, waited+2*time.Second, "a step waited past its time")
-		assert.Less(t, servedAfter, lockTimeout+500*time.Millisecond, "the drop held up the write past its lock timeout")
+		if timing {
+			t.Logf("the update answered after %s (at most %s); the write queued behind the drop was served after %s (under %s)",
+				answeredAfter, waited+2*time.Second, servedAfter, lockTimeout+500*time.Millisecond)
+			assert.Less(t, answeredAfter, waited+2*time.Second, "a step waited past its time")
+			assert.Less(t, servedAfter, lockTimeout+500*time.Millisecond, "the drop held up the write past its lock timeout")
+		}
 
 		require.Equalf(t, http.StatusInternalServerError, result.status, "%s", result.raw)
 		assert.Equal(t,
@@ -1211,4 +1216,13 @@ func TestListDeletionGuardedByLiveAutomations(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestListDeletionGuardedByLiveAutomations(t *testing.T) {
+	testListDeletionGuardedByLiveAutomations(t, false)
+}
+
+func TestListDeletionGuardedByLiveAutomations_Timing(t *testing.T) {
+	requireCostTests(t)
+	testListDeletionGuardedByLiveAutomations(t, true)
 }

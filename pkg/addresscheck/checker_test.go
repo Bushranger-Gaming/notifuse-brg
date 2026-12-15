@@ -526,6 +526,23 @@ func TestCheckBatch_ParallelLookupsAreBounded(t *testing.T) {
 }
 
 func TestCheckBatch_LookupTimesOutAfterTwoSeconds(t *testing.T) {
+	checkASlowResolver(t)
+}
+
+// How long the check took to give up on a resolver that answers after a second, with a timeout of 30ms:
+// a wall-clock bound, so it runs alone on request (the cost-tests switch). That the slow resolver gives a risky
+// result with its reason, and not a dead domain, is checked in TestCheckBatch_LookupTimesOutAfterTwoSeconds.
+func TestCheckBatch_LookupTimesOutAfterTwoSeconds_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := checkASlowResolver(t)
+	t.Logf("a resolver that answers after 1s, with a timeout of 30ms: the check returned after %s (bound: under 500ms)", took)
+	assert.Less(t, took, 500*time.Millisecond)
+}
+
+// checkASlowResolver checks an address against a resolver that answers after a second, with a timeout of
+// 30ms, checks the result is risky, with the DNS-unavailable reason, and returns how long the check took.
+func checkASlowResolver(t *testing.T) time.Duration {
+	t.Helper()
 	assert.Equal(t, 2*time.Second, lookupTimeout)
 	r := newFakeResolver()
 	r.delay = time.Second
@@ -533,9 +550,10 @@ func TestCheckBatch_LookupTimesOutAfterTwoSeconds(t *testing.T) {
 	c.timeout = 30 * time.Millisecond
 	start := time.Now()
 	got := c.Check(context.Background(), "x@slow.example", Known{})
-	assert.Less(t, time.Since(start), 500*time.Millisecond)
+	took := time.Since(start)
 	assert.Equal(t, StatusRisky, got.Status, "a slow resolver is not proof of a dead domain")
 	assert.Equal(t, ReasonDNSUnavailable, got.ReasonCode)
+	return took
 }
 
 func TestMXCache_TTLs(t *testing.T) {

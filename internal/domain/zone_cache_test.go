@@ -432,6 +432,21 @@ func TestLoadZone_OneReloadAtATimeAndNeverOlderOverNewer(t *testing.T) {
 // The lines are not written on the caller's path: a logger that blocks costs the callers nothing, the lines that do not fit in the queue are dropped, and the
 // number dropped goes into the next line.
 func TestLoadZone_ALoggerThatBlocksCostsTheCallerNothing(t *testing.T) {
+	loadZonesBesideABlockedLogger(t) // how long the callers took is ..._Timing's (the cost-tests switch)
+}
+
+// The callers' time with the logger blocked: all forty return inside a second. It measures wall-clock time, so it runs only with the cost-tests switch; that they
+// return at all while the logger is stuck (the logger is released only after them), and every other fact of the same flow, is asserted without the clock above.
+func TestLoadZone_ALoggerThatBlocksCostsTheCallerNothing_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := loadZonesBesideABlockedLogger(t)
+	t.Logf("40 callers with the logger blocked took %s in all (bound: under 1s)", took)
+	assert.Less(t, took, time.Second, "every caller returned at once, though the logger is blocked")
+}
+
+// loadZonesBesideABlockedLogger loads forty zones whose reload fails while the logger is stuck, and answers how long the callers took.
+func loadZonesBesideABlockedLogger(t *testing.T) time.Duration {
+	t.Helper()
 	w := newZoneWorld(t)
 	loader := newZoneLoader()
 	zoneLoad = loader.load
@@ -460,7 +475,7 @@ func TestLoadZone_ALoggerThatBlocksCostsTheCallerNothing(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, loc)
 	}
-	assert.Less(t, time.Since(began), time.Second, "every caller returned at once, though the logger is blocked")
+	took := time.Since(began)
 	<-blocked.entered // the drain is inside the logger, stuck
 	close(release)
 	for i := 0; i < 400 && zoneQueued.Load() > 0; i++ {
@@ -470,6 +485,7 @@ func TestLoadZone_ALoggerThatBlocksCostsTheCallerNothing(t *testing.T) {
 	require.NotEmpty(t, lines)
 	assert.Less(t, len(lines), 40, "the lines that did not fit were dropped")
 	assert.Positive(t, blocked.dropped.Load(), "and the next line says how many")
+	return took
 }
 
 type blockingZoneLogger struct {

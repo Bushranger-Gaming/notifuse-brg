@@ -370,7 +370,8 @@ func TestIntegrationCircuitBreaker_CancelProbe(t *testing.T) {
 }
 
 func TestIntegrationCircuitBreaker_GetStats(t *testing.T) {
-	icb := NewIntegrationCircuitBreaker(CircuitBreakerConfig{Threshold: 3, CooldownPeriod: 100 * time.Millisecond})
+	const cooldown = 100 * time.Millisecond
+	icb := NewIntegrationCircuitBreaker(CircuitBreakerConfig{Threshold: 3, CooldownPeriod: cooldown})
 
 	t1, _ := icb.Allow("integration1")
 	icb.RecordFailure("integration1", t1, providerErr)
@@ -379,6 +380,8 @@ func TestIntegrationCircuitBreaker_GetStats(t *testing.T) {
 	t2, _ := icb.Allow("integration2")
 	icb.RecordFailure("integration2", t2, providerErr)
 	icb.RecordFailure("integration2", t2, providerErr)
+	// The breaker opens at the third failure: the opening is after this reading of the clock.
+	beforeOpening := time.Now()
 	icb.RecordFailure("integration2", t2, providerErr)
 
 	time.Sleep(40 * time.Millisecond)
@@ -386,6 +389,7 @@ func TestIntegrationCircuitBreaker_GetStats(t *testing.T) {
 	icb.RecordFailure("integration2", t2, providerErr)
 
 	stats := icb.GetStats()
+	afterStats := time.Now()
 
 	stat1, ok := stats["integration1"]
 	require.True(t, ok)
@@ -397,8 +401,13 @@ func TestIntegrationCircuitBreaker_GetStats(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, stat2.IsOpen)
 	assert.Equal(t, 3, stat2.Threshold)
-	assert.Greater(t, stat2.CooldownLeft, time.Duration(0))
-	assert.LessOrEqual(t, stat2.CooldownLeft, 60*time.Millisecond, "counted from the opening")
+	// Counted from the opening, whatever the speed of the box: at least 40ms had gone since the opening (the sleep ran after it), so at most
+	// 60ms are left; and no more had gone than the time between the two readings of the clock, so at least what that leaves is left.
+	assert.LessOrEqual(t, stat2.CooldownLeft, cooldown-40*time.Millisecond, "counted from the opening")
+	assert.GreaterOrEqual(t, stat2.CooldownLeft, cooldown-afterStats.Sub(beforeOpening), "the cooldown left is what the opening left of it")
+	if afterStats.Sub(beforeOpening) < cooldown {
+		assert.Greater(t, stat2.CooldownLeft, time.Duration(0), "the cooldown was running when the stats were read")
+	}
 	assert.False(t, stat2.ProbeInFlight)
 
 	time.Sleep(70 * time.Millisecond)
