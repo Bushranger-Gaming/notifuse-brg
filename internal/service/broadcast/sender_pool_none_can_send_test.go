@@ -35,12 +35,14 @@ func TestSenderPoolNoneCanSend_PauseSaysWhy(t *testing.T) {
 }
 
 // blockedAtBuildRouter resolves a pick as the workspace does and answers the row's own resolution,
-// which carries the template's sender, as a route that turned blocked in between.
+// which carries the template's sender, as a route that turned blocked in between: the default sender
+// of the provider, flagged Blocked, as Workspace.ResolveSenderRoute answers for a blocked sender.
 type blockedAtBuildRouter struct{ domain.SenderRouter }
 
 func (r blockedAtBuildRouter) ResolveSenderRoute(provider *domain.EmailProvider, integrationID, overrideSenderID, templateSenderID string) (domain.SenderRoute, error) {
 	route, err := r.SenderRouter.ResolveSenderRoute(provider, integrationID, overrideSenderID, templateSenderID)
 	if err == nil && templateSenderID != "" {
+		route.Sender = provider.GetSender("")
 		route.Blocked = true
 	}
 	return route, err
