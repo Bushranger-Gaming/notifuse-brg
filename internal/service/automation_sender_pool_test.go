@@ -108,6 +108,10 @@ type poolExecutorHarness struct {
 	lastFields map[string]interface{}
 	// enqueueFailures is how many emails fail to be queued before one succeeds
 	enqueueFailures int
+	// onAdvance, when set, runs inside each turn a sequential pool takes, which is after the pick
+	// has judged its senders and before the step reads the route of the one it picked: the moment a
+	// workspace setting changed by somebody else can land between the two.
+	onAdvance func()
 	entries         []*domain.EmailQueueEntry
 	warnings        []string
 	warnedFor       []map[string]interface{}
@@ -172,6 +176,9 @@ func (h *poolExecutorHarness) newExecutor() *EmailNodeExecutor {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.advances++
+			if h.onAdvance != nil {
+				h.onAdvance()
+			}
 			if h.failRead != nil {
 				return 0, h.failRead
 			}
@@ -536,31 +543,32 @@ func TestEmailNodeExecutor_SenderPool_SendersThatCannotSend(t *testing.T) {
 		assert.Equal(t, map[string]int{"second@example.com": 30}, h.fromCounts())
 	})
 
-	t.Run("with no sender left the template's sender sends, not the sender the pool replaced, and it is said once", func(t *testing.T) {
+	t.Run("with no sender left the step waits, the template's sender does not send and neither does the sender the pool replaced, and it is said once", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		executor := h.newExecutor()
 		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50)), map[string]interface{}{"sender_id": "sender-b"})
 
-		h.executeMany(executor, "email_node1", config, "contact", 0, 20)
-
-		assert.Equal(t, map[string]int{"sender@example.com": 20}, h.fromCounts(), "the template's sender: a stale sender_id behind a pool is not used")
-		assert.Zero(t, h.reads+h.advances, "no turn was taken from a pool that cannot send")
-		empty := 0
-		for _, message := range h.warnings {
-			if message == "No sender of the sender pool can send marketing email, sending with the template's sender" {
-				empty++
-			}
+		for i := 0; i < 20; i++ {
+			sender, result := h.pass(executor, "email_node1", config, fmt.Sprintf("contact%d@example.com", i), nil)
+			assert.Empty(t, sender)
+			requireWaitsNoneCanSend(t, result)
 		}
-		assert.Equal(t, 1, empty)
+
+		assert.Empty(t, h.entries, "nothing was queued: the template's sender is not a pool sender, and the stale sender_id behind the pool is not used")
+		assert.Zero(t, h.reads+h.advances, "no turn was taken from a pool that cannot send")
+		assert.Equal(t, 1, messagesStarting(h.warnings, noneCanSendWarning))
+		assert.Zero(t, messagesStarting(h.warnings, "No sender of the sender pool can send marketing email, sending with"), "the old fallback is not said any more")
 	})
 
-	t.Run("with no sender left and no step sender the template's sender sends", func(t *testing.T) {
+	t.Run("with no sender left and no step sender the step waits too", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		config := senderPoolConfig(poolOf(domain.SenderPoolModeRandom, entry("sender-gone", 50), entry("sender-gone-too", 50)), nil)
 
-		h.executeMany(h.newExecutor(), "email_node1", config, "contact", 0, 5)
+		sender, result := h.pass(h.newExecutor(), "email_node1", config, "contact@example.com", nil)
 
-		assert.Equal(t, map[string]int{"sender@example.com": 5}, h.fromCounts())
+		assert.Empty(t, sender)
+		requireWaitsNoneCanSend(t, result)
+		assert.Empty(t, h.entries)
 	})
 
 	t.Run("one sender left sends everything and takes no turns", func(t *testing.T) {
