@@ -12,6 +12,22 @@ package queue_test
 //	or else an estimate that others stand ahead of it.
 //
 // Nothing here changes what the worker does: it sends the same emails it always did.
+//
+// The clock. The world's time is the test's: the worker, its throttle, its night pause and its windows read it through RunOnClock, and the warm-up engine
+// is handed it by the step. Some of what the engine runs on reads the real clock and has no hook, and the real date and time of day were then a part of
+// the world: on the 14th of December the 14 simulated days (which began on the 5th) gave one set of emails at midday and another at 23:00 UTC. Each one is
+// pinned here, in the test, and listed by what it does:
+//
+//	message_history is written with time.Now() (worker.go upsertMessageHistory), and the warm-up engine and the sender domains' counts read it by day:
+//	the step puts the rows of its round on the world's clock (stamp), in the worlds that stand still as in the others;
+//	a failed email is retried at time.Now() plus a minute, two, four (domain.CalculateNextRetryTime), which the fetch compares with the database's NOW():
+//	EMAIL_QUEUE_RETRY_BASE is set so far off that no retry falls due in a run, whatever the speed of the machine it runs on;
+//	the six emails that wait for a retry (events, day 2 12:00) were held by the database's NOW() plus 45 minutes, which no test can set: they are held
+//	for ever and let go by the world's clock at 12:45;
+//	the rate limiter's tokens, the circuit's cooldown and the round's deadline stay on the real clock: a rate no round can use up and a cooldown of
+//	an hour set by the test take them out of the world (a run longer than an hour of real time would not).
+//
+// TestWeeksOffWorld_TheRealClockIsNotRead runs the same few days with the real clock before, in and after them and fails when any of it differs.
 
 import (
 	"context"
@@ -37,8 +53,14 @@ import (
 	"github.com/Notifuse/notifuse/pkg/logger"
 )
 
-// weeksStart is a reset of the sending day (22:00 UTC): the warm-ups begin on day 1 with nothing to judge.
+// weeksStart is a reset of the sending day (22:00 UTC): the warm-ups begin on day 1 with nothing to judge. A test that wants the world on other days
+// (the guard of the real clock) sets it before it builds the world, and puts it back.
 var weeksStart = time.Date(2026, 12, 5, 22, 0, 0, 0, time.UTC)
+
+// weeksRealClock lets the real clock into the worlds that stand still again, as it was before the pins above: the rows of the history keep the time
+// the worker wrote them at, the retries and the hold of six emails run on the real clock. For showing that the guard of the real clock fails when it does
+// (SEND_DECISION_REAL_CLOCK=1 on any test of the weeks, and the test of the guard itself).
+var weeksRealClock = os.Getenv("SEND_DECISION_REAL_CLOCK") != ""
 
 // weeksDomains are four warming domains and three others, on three integrations: p1 and p3 with a daily limit, p2 with no record at all.
 var weeksDomains = []struct{ name, integration string }{
@@ -69,6 +91,8 @@ type weeks struct {
 	still bool
 	// sentFrom is the sender domain each address was sent from, under mu
 	sentFrom map[string]string
+	// held are the emails the world holds for a retry, until the world's clock lets them go (events)
+	held []string
 
 	// what is counted
 	rounds, asked, edges, senderAsks int
@@ -78,6 +102,9 @@ type weeks struct {
 	differences                      map[string]int
 	examples                         map[string][]string
 }
+
+// weeksNeverRetry is a date no real clock has reached.
+var weeksNeverRetry = time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func weeksAt(day int, hour, minute int) time.Time {
 	return weeksStart.Add(time.Duration(day)*24*time.Hour + time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
@@ -91,6 +118,11 @@ func newWeeks(t *testing.T) *weeks { return newWeeksWith(t, false, false) }
 func newWeeksWith(t *testing.T, shadow, still bool) *weeks {
 	t.Helper()
 	ctx := context.Background()
+	if still && !weeksRealClock {
+		// A failed email is due again at the real time plus this, times two for each try: an hour of real time and more, so that in no run it is, and what is
+		// sent does not depend on how fast the machine is.
+		t.Setenv("EMAIL_QUEUE_RETRY_BASE", "1000h")
+	}
 	db := realDayDatabase(t)
 	for _, statement := range schema.SendDecisionTableDefinitions() {
 		_, err := db.Exec(statement)
@@ -301,12 +333,12 @@ func (w *weeks) waiting() []*domain.EmailQueueEntry {
 }
 
 // stamp puts the history the worker wrote for the emails of the last round on the test's clock: it writes with the
-// real one, and the day of a domain with no cap is read from it.
+// real one, and the warm-up engine reads the days of it, the sender domains' counts read their last 24 hours of it, and the day of a domain with no cap is read from it.
 func (w *weeks) stamp(sentTo []string, now time.Time) {
 	if len(sentTo) == 0 {
 		return
 	}
-	_, err := w.db.Exec(`UPDATE message_history SET sent_at = $1, created_at = $1 WHERE contact_email = ANY($2)`, now, pqArray(sentTo))
+	_, err := w.db.Exec(`UPDATE message_history SET sent_at = $1::timestamptz, created_at = $1::timestamptz, updated_at = $1::timestamptz, failed_at = CASE WHEN failed_at IS NULL THEN NULL ELSE $1::timestamptz END WHERE contact_email = ANY($2)`, now, pqArray(sentTo))
 	require.NoError(w.t, err)
 }
 
@@ -505,9 +537,29 @@ func (w *weeks) events(now time.Time) {
 		w.rename("night_pauses", "night_pauses_away")
 	case weeksAt(6, 13, 0):
 		w.rename("night_pauses_away", "night_pauses")
-	case weeksAt(2, 12, 0): // six emails wait for a retry, the way a failed one does: the database's own clock holds them
+	case weeksAt(2, 12, 0): // six emails wait for a retry, the way a failed one does
+		if w.still && !weeksRealClock {
+			// The fetch compares a retry's date with the database's own NOW(), which is the real time and no test can set: a date on the world's clock would be
+			// long past, or not yet reached, by the day the test runs on. The six are dated far ahead of any real clock, and the world lets them go itself.
+			rows, err := w.db.Query(`UPDATE email_queue SET next_retry_at = $1 WHERE id IN (SELECT id FROM email_queue WHERE status = 'pending' ORDER BY created_at, id LIMIT 6) RETURNING id`, weeksNeverRetry)
+			require.NoError(w.t, err)
+			w.held = nil
+			for rows.Next() {
+				var id string
+				require.NoError(w.t, rows.Scan(&id))
+				w.held = append(w.held, id)
+			}
+			require.NoError(w.t, rows.Close())
+			break
+		}
+		// The database's own clock holds them: 45 minutes of the real clock.
 		_, err := w.db.Exec(`UPDATE email_queue SET next_retry_at = NOW() + interval '45 minutes' WHERE id IN (SELECT id FROM email_queue WHERE status = 'pending' ORDER BY created_at, id LIMIT 6)`)
 		require.NoError(w.t, err)
+	case weeksAt(2, 12, 45): // the world lets the six go, 45 minutes of its own clock on
+		if w.still && !weeksRealClock {
+			_, err := w.db.Exec(`UPDATE email_queue SET next_retry_at = NULL WHERE id = ANY($1)`, pqArray(w.held))
+			require.NoError(w.t, err)
+		}
 	case weeksAt(3, 10, 0): // the second integration's provider refuses every send for a quarter of an hour: its circuit opens
 		w.mu.Lock()
 		w.providerDown["intg-2"] = true
@@ -566,10 +618,12 @@ func (w *weeks) step(step, days int, round func()) {
 		require.NoError(w.t, w.engine.RunWorkspace(ctx, "ws-1", now))
 		w.spent["the warm-up engine"] += time.Since(began)
 	}
+	w.mu.Lock()
+	w.roundSent = nil
+	w.mu.Unlock()
 	round()
-	if w.still {
-		// What the history says of the day is read for the domains that have no limit, and all have one in this world: the stamp is the third
-		// of the time the weeks take, for nothing the two worlds read.
+	if w.still && weeksRealClock {
+		// The history keeps the real time: what the engine reads of the days, and what the counts of the last 24 hours read, is then the real clock's.
 		return
 	}
 	began := time.Now()
