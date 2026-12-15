@@ -369,21 +369,9 @@ func TestIntegrationCircuitBreaker_CancelProbe(t *testing.T) {
 	assert.True(t, again.Probe)
 }
 
-// TestIntegrationCircuitBreaker_GetStats checks the stats a breaker reports, without the wall-clock bounds on the cooldown left: those are
-// in TestIntegrationCircuitBreaker_GetStats_Timing, which runs only when asked (the cost-tests switch).
 func TestIntegrationCircuitBreaker_GetStats(t *testing.T) {
-	testIntegrationCircuitBreakerGetStats(t, false)
-}
-
-// TestIntegrationCircuitBreaker_GetStats_Timing is TestIntegrationCircuitBreaker_GetStats with its bounds on the cooldown left; it prints
-// the number before it asserts.
-func TestIntegrationCircuitBreaker_GetStats_Timing(t *testing.T) {
-	requireCostTests(t)
-	testIntegrationCircuitBreakerGetStats(t, true)
-}
-
-func testIntegrationCircuitBreakerGetStats(t *testing.T, timing bool) {
-	icb := NewIntegrationCircuitBreaker(CircuitBreakerConfig{Threshold: 3, CooldownPeriod: 100 * time.Millisecond})
+	const cooldown = 100 * time.Millisecond
+	icb := NewIntegrationCircuitBreaker(CircuitBreakerConfig{Threshold: 3, CooldownPeriod: cooldown})
 
 	t1, _ := icb.Allow("integration1")
 	icb.RecordFailure("integration1", t1, providerErr)
@@ -392,6 +380,8 @@ func testIntegrationCircuitBreakerGetStats(t *testing.T, timing bool) {
 	t2, _ := icb.Allow("integration2")
 	icb.RecordFailure("integration2", t2, providerErr)
 	icb.RecordFailure("integration2", t2, providerErr)
+	// The breaker opens at the third failure: the opening is after this reading of the clock.
+	beforeOpening := time.Now()
 	icb.RecordFailure("integration2", t2, providerErr)
 
 	time.Sleep(40 * time.Millisecond)
@@ -399,6 +389,7 @@ func testIntegrationCircuitBreakerGetStats(t *testing.T, timing bool) {
 	icb.RecordFailure("integration2", t2, providerErr)
 
 	stats := icb.GetStats()
+	afterStats := time.Now()
 
 	stat1, ok := stats["integration1"]
 	require.True(t, ok)
@@ -410,10 +401,12 @@ func testIntegrationCircuitBreakerGetStats(t *testing.T, timing bool) {
 	require.True(t, ok)
 	assert.True(t, stat2.IsOpen)
 	assert.Equal(t, 3, stat2.Threshold)
-	if timing {
-		t.Logf("cooldown left of the open breaker after 40ms of a 100ms cooldown: %s (bounds: over 0, up to 60ms)", stat2.CooldownLeft)
-		assert.Greater(t, stat2.CooldownLeft, time.Duration(0))
-		assert.LessOrEqual(t, stat2.CooldownLeft, 60*time.Millisecond, "counted from the opening")
+	// Counted from the opening, whatever the speed of the box: at least 40ms had gone since the opening (the sleep ran after it), so at most
+	// 60ms are left; and no more had gone than the time between the two readings of the clock, so at least what that leaves is left.
+	assert.LessOrEqual(t, stat2.CooldownLeft, cooldown-40*time.Millisecond, "counted from the opening")
+	assert.GreaterOrEqual(t, stat2.CooldownLeft, cooldown-afterStats.Sub(beforeOpening), "the cooldown left is what the opening left of it")
+	if afterStats.Sub(beforeOpening) < cooldown {
+		assert.Greater(t, stat2.CooldownLeft, time.Duration(0), "the cooldown was running when the stats were read")
 	}
 	assert.False(t, stat2.ProbeInFlight)
 
