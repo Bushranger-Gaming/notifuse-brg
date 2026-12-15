@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -136,6 +137,56 @@ func slowEnqueue(t *testing.T, h *phase2Harness, d time.Duration) func() {
 	}
 }
 
+// enqueueGateKey is the advisory lock the enqueue gate (gateEnqueue) is held with.
+const enqueueGateKey = 7351902
+
+// gateEnqueue holds every email_queue insert at an advisory lock that the test holds, so a run is held inside its enqueue until the
+// returned release is called: what happens before and after is then a matter of order, decided by events, and not of how long anything
+// takes. release lets the work go and takes the gate away; it can be called more than once, and a test defers it so that a failure
+// never leaves the work held.
+func gateEnqueue(t *testing.T, h *phase2Harness) (release func()) {
+	t.Helper()
+
+	wsDB, err := h.suite.DBManager.GetWorkspaceDB(h.workspaceID)
+	require.NoError(t, err)
+
+	_, err = wsDB.Exec(fmt.Sprintf(`CREATE OR REPLACE FUNCTION notifuse_test_gate_enqueue() RETURNS trigger AS $$
+		BEGIN PERFORM pg_advisory_xact_lock(%d); RETURN NULL; END;
+		$$ LANGUAGE plpgsql`, enqueueGateKey))
+	require.NoError(t, err)
+
+	// The test holds the lock on a connection of its own, before the trigger exists, so the first insert already waits.
+	conn, err := wsDB.Conn(context.Background())
+	require.NoError(t, err)
+	_, err = conn.ExecContext(context.Background(), `SELECT pg_advisory_lock($1)`, enqueueGateKey)
+	require.NoError(t, err)
+	_, err = wsDB.Exec(`CREATE TRIGGER notifuse_test_gate_enqueue
+		BEFORE INSERT ON email_queue
+		FOR EACH STATEMENT EXECUTE FUNCTION notifuse_test_gate_enqueue()`)
+	require.NoError(t, err)
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_, _ = wsDB.Exec(`DROP TRIGGER IF EXISTS notifuse_test_gate_enqueue ON email_queue`)
+			_, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, enqueueGateKey)
+			_ = conn.Close()
+		})
+	}
+}
+
+// enqueueHeldAtGate reports whether a statement waits for the gate of gateEnqueue: the run is inside its enqueue and cannot go on.
+func enqueueHeldAtGate(t *testing.T, h *phase2Harness) bool {
+	t.Helper()
+	wsDB, err := h.suite.DBManager.GetWorkspaceDB(h.workspaceID)
+	require.NoError(t, err)
+	var waiting int
+	require.NoError(t, wsDB.QueryRow(`SELECT COUNT(*) FROM pg_locks
+		WHERE locktype = 'advisory' AND NOT granted AND objid = $1
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, enqueueGateKey).Scan(&waiting))
+	return waiting > 0
+}
+
 // runTask drives one execution of the harness task through the public
 // dispatch endpoint. MarkAsRunningTx accepts any pending/paused task
 // regardless of next_run_after, so this also drives a task sitting in a retry
@@ -220,24 +271,27 @@ func TestTaskExecute_ClientHangupDoesNotAbortTask(t *testing.T) {
 // finished its slice, so an external cron with a short timeout gives up (and
 // takes the running tasks down with it — see the next test).
 //
-// This test holds what the endpoint says and does: it acknowledges the trigger (202) and the work still
-// happens. How soon it answers is in TestCron_ReturnsImmediately_Timing.
+// This test holds what the endpoint says and does, and in what order: the work is held inside its enqueue (at the gate of gateEnqueue) until the
+// trigger has been acknowledged (202); the answer comes while the work is under way and nothing of it is done yet, and the work finishes once it is
+// let go. Which comes first is decided by events: nothing here depends on how long anything takes. How soon it answers is in
+// TestCron_ReturnsImmediately_Timing.
 func TestCron_ReturnsImmediately(t *testing.T) {
-	runCronReturnsImmediately(t)
+	runCronReturnsImmediately(t, true)
 }
 
-// TestCron_ReturnsImmediately_Timing is the same run, with the time /api/cron took to answer held to its bound.
+// TestCron_ReturnsImmediately_Timing is the same run over a slow enqueue, with the time /api/cron took to answer held to its bound.
 func TestCron_ReturnsImmediately_Timing(t *testing.T) {
 	requireCostTests(t)
-	elapsed := runCronReturnsImmediately(t)
+	elapsed := runCronReturnsImmediately(t, false)
 	t.Logf("/api/cron answered after %s (bound 1s)", elapsed)
 	assert.Less(t, elapsed, time.Second,
 		"cron must not hold the caller open for the whole task run")
 }
 
-// runCronReturnsImmediately triggers /api/cron over a task whose enqueue is slow, asserts that the answer is 202
-// and that the work finishes, and returns how long the answer took.
-func runCronReturnsImmediately(t *testing.T) time.Duration {
+// runCronReturnsImmediately triggers /api/cron over a task whose enqueue is held (gated: at a gate the test opens after the answer;
+// otherwise slow), asserts that the answer is 202 and that the work finishes, and returns how long the answer took. When gated, it asserts
+// that the answer came while the work was held inside its enqueue, with nothing enqueued and the task not completed.
+func runCronReturnsImmediately(t *testing.T, gated bool) time.Duration {
 	const contacts = 400
 
 	h := setupPhase2(t, contacts, 6000)
@@ -246,17 +300,35 @@ func runCronReturnsImmediately(t *testing.T) time.Duration {
 	h.scheduleAsync(t)
 	initTick(t, h)
 
-	defer slowEnqueue(t, h, 200*time.Millisecond)()
+	var release func()
+	if gated {
+		release = gateEnqueue(t, h)
+		defer release()
+	} else {
+		defer slowEnqueue(t, h, 200*time.Millisecond)()
+	}
 
+	// A caller that is not answered while the work is held gives up here, long after any answer that is not held up by the work.
+	client := &http.Client{Timeout: 30 * time.Second}
 	start := time.Now()
-	resp, err := http.Get(h.suite.ServerManager.GetURL() + "/api/cron?max_tasks=10")
+	resp, err := client.Get(h.suite.ServerManager.GetURL() + "/api/cron?max_tasks=10")
 	elapsed := time.Since(start)
-	require.NoError(t, err)
+	require.NoError(t, err, "cron did not answer while its work was held: it answers only once the work is done")
 	defer resp.Body.Close()
 	t.Logf("/api/cron replied %d after %s", resp.StatusCode, elapsed)
 
 	assert.Equal(t, http.StatusAccepted, resp.StatusCode,
 		"cron should acknowledge the trigger and run the work in the background")
+
+	if gated {
+		// The work is under way in the background, held inside its enqueue, and none of it is done: the answer came first.
+		testutil.WaitForCondition(t, func() bool { return enqueueHeldAtGate(t, h) }, 30*time.Second,
+			"the work cron started never reached its enqueue")
+		assert.Zero(t, queuedCount(t, h), "nothing was enqueued when cron answered: the answer came before the work")
+		status, _, _ := taskRow(t, h)
+		assert.NotEqual(t, "completed", status, "the task was not completed when cron answered")
+		release()
+	}
 
 	status, retries, errMsg := waitForTaskRow(t, h, "completed", 60*time.Second)
 	enqueued := queuedCount(t, h)
