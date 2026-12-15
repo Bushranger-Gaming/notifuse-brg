@@ -189,7 +189,8 @@ func (b *Broadcast) SenderPoolForTemplate(templateID string) *SenderPool {
 //
 // A pool entry's only_groups and except_groups limit a sender to mailbox providers, which only the
 // email step of a flow does when it sends; a broadcast's sending ignores them, so a variation's
-// pool carrying one is refused instead of saved to promise a routing it would not do.
+// pool carrying one is refused instead of saved to promise a routing it would not do. The same goes
+// for when_full "wait": only a flow's email step can wait for a sender, a broadcast would move the recipient.
 func validateVariationPools(variations []BroadcastVariation) error {
 	for i := range variations {
 		if variations[i].SenderPool == nil {
@@ -199,6 +200,9 @@ func validateVariationPools(variations []BroadcastVariation) error {
 			if len(entry.OnlyGroups) > 0 || len(entry.ExceptGroups) > 0 {
 				return NewValidationError(fmt.Sprintf("variation %d: sender_pool: sender %s has only_groups or except_groups; destination groups apply to flow email steps only", i+1, entry.SenderID))
 			}
+		}
+		if variations[i].SenderPool.WaitsWhenFull() {
+			return NewValidationError(fmt.Sprintf("variation %d: sender_pool: when_full \"wait\" applies to flow email steps only", i+1))
 		}
 		if err := variations[i].SenderPool.Validate(); err != nil {
 			return NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))

@@ -104,19 +104,18 @@ func emailStepAlreadyRetriedForSenderReject(executionContext map[string]interfac
 	return retried
 }
 
-// emailStepAlreadyHeldForNoSender says whether the email step's latest logged pass already
-// held the journey — with no other sender to send a sender-reject retry from, with every
-// sender's domain held or over its day cap, or with an integration the pool needs switched
-// off — so an hourly re-check that finds nothing changed is not written to the journey's
-// history.
-func emailStepAlreadyHeldForNoSender(executionContext map[string]interface{}, emailNodeID string) bool {
+// emailStepAlreadyHeldFor says whether the email step's latest logged pass already held the journey
+// for the same reason (reason is the word the pass would give: no other sender to send a sender-reject
+// retry from, every sender's domain held or over its day cap, a sticky recipient's own sender full or
+// held, or an integration the pool needs switched off), so an hourly re-check that finds nothing
+// changed is not written to the journey's history, and one that finds another reason is: the stored
+// output, and the count of journeys held for each reason, follow the real one.
+func emailStepAlreadyHeldFor(executionContext map[string]interface{}, emailNodeID, reason string) bool {
 	output, _ := executionContext[emailNodeID].(map[string]interface{})
-	if output == nil {
+	if output == nil || reason == "" {
 		return false
 	}
-	return output["skip_reason"] == "sender_reject_no_other_sender" ||
-		output["skip_reason"] == "sender_domain_not_eligible" ||
-		output["skip_reason"] == "integration_off"
+	return output["skip_reason"] == reason
 }
 
 // senderRejectionOutputFields are the fields a delay node's pass records when the
