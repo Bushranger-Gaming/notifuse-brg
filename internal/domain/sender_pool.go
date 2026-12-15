@@ -324,11 +324,12 @@ func (r *ResolvedSenderPool) Skipped() []string {
 	return skipped
 }
 
-// Choose picks the sender for one recipient, or "" when no sender of the pool can send, which is
-// for the caller to answer with the email's own sender. A pool down to one live sender sends
-// through it whatever its mode, without asking for a position. position returns the next position of
-// a sequential pool and is called only for that mode; intn returns a random number from 0 to n-1 and
-// is called only for the random one.
+// Choose picks the sender for one recipient, or "" when no sender of the pool can send, which the
+// caller must answer by not sending: a flow's email step waits and a broadcast pauses, and neither
+// falls back to the email's own sender, which may be one the pool never chose. A pool down to one
+// live sender sends through it whatever its mode, without asking for a position. position returns
+// the next position of a sequential pool and is called only for that mode; intn returns a random
+// number from 0 to n-1 and is called only for the random one.
 func (r *ResolvedSenderPool) Choose(workspaceID, email string, position func() (int64, error), intn func(n int) int) (string, error) {
 	switch len(r.liveIndexes) {
 	case 0:

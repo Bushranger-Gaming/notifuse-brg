@@ -523,6 +523,9 @@ func pauseReasonFor(err error) (reason string, eventReason string) {
 	if errors.Is(err, ErrSenderPoolInvalid) {
 		return fmt.Sprintf("Sender pool cannot pick a sender: %v", err), "sender_pool_invalid"
 	}
+	if errors.Is(err, ErrSenderPoolNoneCanSend) {
+		return fmt.Sprintf("Sender pool has no sender that can send marketing email, and the broadcast does not send from the template's sender instead: %v", err), "sender_pool_none_can_send"
+	}
 	return fmt.Sprintf("Recipient feed failed: %v", err), "recipient_feed_failed"
 }
 

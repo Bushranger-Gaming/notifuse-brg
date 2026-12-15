@@ -16,9 +16,12 @@ import (
 // A sender another email integration owns is fine — the send is routed there — and so is one only
 // an integration too transactional for marketing owns: the send falls back to the default sender,
 // as it does on each recipient. A variation with a sender pool is never stopped here: the pool
-// replaces its sender override, which is not looked at, a pool sender that is gone is skipped at
-// send, and a pool none of whose senders can send builds its rows with the template's sender, like
-// a variation that chose none. It returns the pause error for the first such variation, or nil.
+// replaces its sender override, which is not looked at, and a pool sender that is gone is skipped at
+// send. A pool none of whose senders can send pauses the broadcast too, but at the first recipient
+// the batch draws it for (senderFor, ErrSenderPoolNoneCanSend), not here: a pool of a variation the
+// batch does not draw, such as the loser of a winner phase, is no reason to stop the others, and
+// nothing of the batch is queued before the batch ends, so no recipient is sent and then sent again
+// on resume. It returns the pause error for the first such variation, or nil.
 func checkVariationSenders(broadcast *domain.Broadcast, emailProvider *domain.EmailProvider, integrationID string, senderRouter domain.SenderRouter) error {
 	if emailProvider == nil {
 		return nil
