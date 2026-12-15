@@ -83,6 +83,10 @@ func TestSenderPoolNoneCanSend_ASenderThatTurnsBlockedAfterThePick(t *testing.T)
 		assert.Empty(t, h.entries, "nothing is queued, not even the rows built before the blocked sender")
 		assert.Empty(t, h.moves, "no turn was stored")
 		assert.Equal(t, int64(0), h.positions[poolScope], "the pool is where the batch read it, so the batch built again takes the same turns")
+		assert.Equal(t, 1, h.reads, "the position was read once: the two rows built before the blocked one took their turns from it")
+		for _, warning := range h.log.recorded() {
+			assert.NotEqual(t, "Failed to build queue entry", warning.message, "the two rows built before the blocked one were built, not failed")
+		}
 	})
 
 	t.Run("a variation without a pool keeps its fallback", func(t *testing.T) {

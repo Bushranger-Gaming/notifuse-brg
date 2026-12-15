@@ -176,8 +176,13 @@ func TestBroadcastPoolNoneCanSendPauses(t *testing.T) {
 		for email, from := range receivedFrom(t, emails) {
 			assert.Contains(t, poolFroms, from, "%s: sent from a sender of the pool", email)
 		}
-		// Let anything that would be sent twice arrive, then count: one email for each person, no more
-		time.Sleep(3 * time.Second)
+		// Let anything that would be sent twice arrive (the broadcast's queue drains: a row leaves it when
+		// it is sent), then count: one email for each person, no more
+		testutil.WaitForCondition(t, func() bool {
+			require.NoError(t, db.QueryRow(`SELECT count(*) FROM email_queue WHERE source_id = $1`, broadcastID).Scan(&queued))
+			return queued == 0
+		}, 60*time.Second, "waiting for the broadcast's queue to drain")
+		time.Sleep(2 * time.Second)
 		byRecipient, err = testutil.GetMailpitMessagesByRecipient(t, subject)
 		require.NoError(t, err)
 		for _, email := range emails {
