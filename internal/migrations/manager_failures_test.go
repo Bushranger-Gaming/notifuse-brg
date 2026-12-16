@@ -22,7 +22,7 @@ func funcPointer(fn interface{}) uintptr { return reflect.ValueOf(fn).Pointer() 
 
 func TestManager_DefaultSeams(t *testing.T) {
 	m := NewManager(newRecordingLogger())
-	assert.Equal(t, funcPointer(database.WithWorkspaceDatabaseLock), funcPointer(m.lockWorkspaceDatabase()))
+	assert.Equal(t, funcPointer(lockWorkspaceDatabaseWithinWait), funcPointer(m.lockWorkspaceDatabase()), "the name lock is the one with a wait of its own")
 	assert.Equal(t, funcPointer(database.WithMigrationLock), funcPointer(m.lockMigrations()))
 	assert.Equal(t, funcPointer(database.WithSharedMigrationLock), funcPointer(m.shareMigrationLock()))
 	assert.Equal(t, funcPointer(database.InitializeWorkspaceDatabaseContext), funcPointer(m.initializer()))

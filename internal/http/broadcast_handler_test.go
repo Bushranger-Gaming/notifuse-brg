@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/golang/mock/gomock"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1721,6 +1723,24 @@ func TestHandleResume(t *testing.T) {
 
 		assert.Equal(t, http.StatusInternalServerError, w.Code)
 	})
+}
+
+// A save the record of changes refused is told as such on a resume, not as "Failed to resume broadcast".
+func TestHandleResume_ASaveTheRecordRefused(t *testing.T) {
+	handler, mockService, _, _, ctrl := setupBroadcastHandler(t)
+	defer ctrl.Finish()
+	req := domain.ResumeBroadcastRequest{WorkspaceID: "workspace123", ID: "broadcast123"}
+	mockService.EXPECT().ResumeBroadcast(gomock.Any(), &req).
+		Return(fmt.Errorf("failed to update broadcast status: %w", &pq.Error{Code: pq.ErrorCode(schema.SettingChangeFailureState), Message: "The change was not saved"}))
+	jsonData, _ := json.Marshal(req)
+	httpReq := httptest.NewRequest(http.MethodPost, "/api/broadcasts.resume", bytes.NewBuffer(jsonData))
+	httpReq.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler.HandleResume(w, httpReq)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, w.Body.String(), "The change was not saved: it could not be recorded in the record of changes")
 }
 
 // TestHandleSendToIndividual tests the HandleSendToIndividual function

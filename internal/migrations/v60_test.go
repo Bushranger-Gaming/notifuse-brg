@@ -100,6 +100,8 @@ func TestV60Migration_NamesTheWorkspaceWhenTheMarkingFails(t *testing.T) {
 func migrationBeforeV60Database(t *testing.T) *sql.DB {
 	t.Helper()
 	db := migrationDatabase(t, false)
+	// A database before the migration of the record of changes has no record of changes: its triggers name the columns dropped here.
+	dropSettingChangeTriggersForTest(t, db)
 	_, err := db.Exec(`ALTER TABLE email_queue DROP COLUMN unchecked_first`)
 	require.NoError(t, err)
 	_, err = db.Exec(`ALTER TABLE sender_domains DROP COLUMN unchecked_share_pct`)

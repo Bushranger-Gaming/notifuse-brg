@@ -19,6 +19,11 @@ import (
 // ErrRestartRequired is returned when a migration requires a server restart
 var ErrRestartRequired = errors.New("migration completed successfully - server restart required")
 
+// ErrRecordOfChangesMissing is returned when the system database is stamped with the version of the migration that makes the record of changes, or
+// has no stamp yet, and the record is not there: no migration will make it, and the server must not run on a database that changes what it sends
+// without a record of it.
+var ErrRecordOfChangesMissing = errors.New("the record of changes is missing")
+
 // ErrDatabaseAheadOfCode is returned when the database carries a version stamp
 // higher than the running build's, i.e. it was migrated by a newer build.
 var ErrDatabaseAheadOfCode = errors.New("database was migrated by a newer build")
@@ -103,11 +108,22 @@ func NewManager(logger logger.Logger) *Manager {
 	}
 }
 
+// nameLockWait is how long the manager waits for the name lock of a workspace database. A deletion holds that lock while it waits for rows of the
+// system database, which the migration in progress may hold, and the migration waits for the lock: PostgreSQL cannot see that cycle. Past this
+// the migration of that workspace fails clean, naming it, with nothing changed, and is tried again at the next start. A variable so that a test
+// can shorten it.
+var nameLockWait = 20 * time.Second
+
 func (m *Manager) lockWorkspaceDatabase() workspaceDatabaseLock {
 	if m.workspaceLock != nil {
 		return m.workspaceLock
 	}
-	return database.WithWorkspaceDatabaseLock
+	return lockWorkspaceDatabaseWithinWait
+}
+
+// lockWorkspaceDatabaseWithinWait is the manager's name lock: database.WithWorkspaceDatabaseLock waiting at most nameLockWait.
+func lockWorkspaceDatabaseWithinWait(ctx context.Context, cfg *config.DatabaseConfig, dbName string, fn func(ctx context.Context, admin *sql.DB) error) error {
+	return database.WithWorkspaceDatabaseLockWithin(ctx, cfg, dbName, nameLockWait, fn)
 }
 
 func (m *Manager) lockMigrations() func(ctx context.Context, db *sql.DB, waiting func(holders []database.MigrationLockHolder, err error), fn func(ctx context.Context) error) error {
@@ -285,6 +301,10 @@ func (m *Manager) runMigrations(ctx context.Context, cfg *config.Config, db *sql
 
 	// If no version exists in database, this is the first run - initialize it
 	if !versionExists {
+		// A first start that stopped half way leaves tables and no record, and stamping the version over that would hide it for good.
+		if err := m.checkRecordOfChanges(ctx, db, 0, false); err != nil {
+			return err
+		}
 		m.logger.WithField("code_version", fmt.Sprintf("%.0f", currentCodeVersion)).Info("First run detected, initializing database version")
 		if err := m.SetCurrentDBVersion(ctx, db, currentCodeVersion); err != nil {
 			return fmt.Errorf("failed to initialize database version: %w", err)
@@ -321,6 +341,11 @@ func (m *Manager) runMigrations(ctx context.Context, cfg *config.Config, db *sql
 	// underway; booting costs data nobody can un-write.
 	if currentDBVersion > currentCodeVersion {
 		return databaseAheadOfCodeError(currentDBVersion, currentCodeVersion)
+	}
+
+	// A database stamped with the version that has the record, and without it: refused, and the version is not touched.
+	if err := m.checkRecordOfChanges(ctx, db, currentDBVersion, true); err != nil {
+		return err
 	}
 
 	// Another instance migrated between the read before the lock and now.
@@ -387,6 +412,109 @@ func (m *Manager) runMigrations(ctx context.Context, cfg *config.Config, db *sql
 	return nil
 }
 
+// recordOfChangesMigration is implemented by the migration that makes the record of changes.
+type recordOfChangesMigration interface {
+	MakesTheRecordOfChanges() bool
+}
+
+// recordOfChangesVersion is the version of the migration that makes the record of changes, or 0 when there is none.
+func recordOfChangesVersion() float64 {
+	for _, migration := range GetRegisteredMigrations() {
+		if marked, ok := migration.(recordOfChangesMigration); ok && marked.MakesTheRecordOfChanges() {
+			return migration.GetMajorVersion()
+		}
+	}
+	return 0
+}
+
+// checkRecordOfChanges refuses a database that is at the version of the migration that makes the record of changes, or past it, or has no version
+// yet (a first start), and lacks the record: its table, its function or its triggers. No migration will make it, since the stamp says it was made.
+// The sentence says how to repair it; the version is not touched.
+func (m *Manager) checkRecordOfChanges(ctx context.Context, db *sql.DB, dbVersion float64, versionKnown bool) error {
+	recordVersion := recordOfChangesVersion()
+	if recordVersion == 0 || (versionKnown && dbVersion < recordVersion) {
+		return nil
+	}
+	err := database.CheckRecordOfChangesInSystemDatabase(ctx, db)
+	if err == nil {
+		return nil
+	}
+	var missing *database.RecordOfChangesMissingError
+	if !errors.As(err, &missing) {
+		return fmt.Errorf("failed to check the record of changes: %w", err)
+	}
+	// The table is there and parts of the record are not (the triggers dropped as first aid while the version stays): the server starts, because
+	// sending must not wait for the record, and says so loudly, and the counter shows it. Only a database whose version says the record was made,
+	// and whose table is not there at all, is refused: there is nothing to repair a record from.
+	if !missing.TableMissing {
+		m.tellRecordIncomplete(ctx, db, missing)
+		return nil
+	}
+	stamp := "has no version yet"
+	if versionKnown {
+		stamp = fmt.Sprintf("is at version %.0f, which has it", dbVersion)
+	}
+	return fmt.Errorf("%w from the system database (%s) and the database %s, so no migration will make it, and the server will not start on a database that changes what it sends without recording it. "+
+		"To repair it, stop every instance, set the version to the one before the migration that makes the record, and start the server again: that migration then makes the record and changes nothing else. "+
+		"Run in the system database: INSERT INTO settings (key, value) VALUES ('db_version', '%.0f') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+		ErrRecordOfChangesMissing, strings.Join(missing.Missing, ", "), stamp, recordVersion-1)
+}
+
+// RecordOfChangesIncompleteEvent is the event of the line a start writes when the record of changes is there and incomplete.
+const RecordOfChangesIncompleteEvent = "setting_change_record_incomplete"
+
+// RecordOfChangesIncompleteCounter is the name of the row of setting_change_failures that counts the starts that found the record incomplete.
+const RecordOfChangesIncompleteCounter = "record_incomplete"
+
+// tellRecordIncomplete says, in one error line, that the server starts on a record of changes that lacks parts of itself, and counts it where the
+// keeper reads (setting_change_failures, when that table is there), so that it is told again by the alert on change and not only by a line that
+// scrolls away. Changes of the watched tables made now are not recorded until the record is made again.
+func (m *Manager) tellRecordIncomplete(ctx context.Context, db *sql.DB, missing *database.RecordOfChangesMissingError) {
+	m.logger.
+		WithField("event", RecordOfChangesIncompleteEvent).
+		WithField("missing", strings.Join(missing.Missing, ", ")).
+		Error("The record of changes is incomplete in the system database: the server starts, and changes of the sending settings are NOT recorded until it is made again (put the version before the migration that makes it and restart, or recreate the triggers)")
+	for _, part := range missing.Missing {
+		if part == "the table setting_change_failures" {
+			return // nowhere to count it: the line above is all there is
+		}
+	}
+	if err := countRecordIncomplete(ctx, db, strings.Join(missing.Missing, ", ")); err != nil {
+		// The start goes on: the count is the least of what it does, and it runs while the migration lock is held.
+		m.logger.WithField("event", RecordOfChangesIncompleteUncountedEvent).WithField("error", err.Error()).
+			Error("The incomplete record of changes could not be counted in setting_change_failures; the server starts all the same")
+	}
+}
+
+// RecordOfChangesIncompleteUncountedEvent is the event of the line a start writes when it could not count the incomplete record.
+const RecordOfChangesIncompleteUncountedEvent = "setting_change_record_incomplete_uncounted"
+
+// recordIncompleteCountWithin is how long the count of an incomplete record may take, as a whole and for each lock it waits for: the start holds
+// the migration lock while it counts, so a row somebody else holds must not hold the start.
+const recordIncompleteCountWithin = 2 * time.Second
+
+// countRecordIncomplete adds one to the counter of starts that found the record incomplete, in a transaction of its own that waits for a lock of
+// the counter's row for no longer than recordIncompleteCountWithin, and no longer than that in all.
+func countRecordIncomplete(ctx context.Context, db *sql.DB, which string) error {
+	ctx, cancel := context.WithTimeout(ctx, recordIncompleteCountWithin)
+	defer cancel()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = '%dms'`, recordIncompleteCountWithin.Milliseconds())); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO setting_change_failures (table_name, failures, last_failed_at, last_sqlstate, last_who_kind, last_who, last_which)
+		VALUES ($1, 1, now(), '', 'migration', 'start', left($2, 200))
+		ON CONFLICT (table_name) DO UPDATE SET failures = setting_change_failures.failures + 1, last_failed_at = now(), last_which = EXCLUDED.last_which`,
+		RecordOfChangesIncompleteCounter, which); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // executeMigration runs a single migration
 func (m *Manager) executeMigration(ctx context.Context, cfg *config.Config, db *sql.DB, migration MajorMigrationInterface) error {
 	version := migration.GetMajorVersion()
@@ -400,6 +528,10 @@ func (m *Manager) executeMigration(ctx context.Context, cfg *config.Config, db *
 	defer func() {
 		_ = tx.Rollback()
 	}()
+	// What a migration writes to a watched table is the migration's, named with its version in the record of changes.
+	if err := database.SetMigrationWho(ctx, tx, version); err != nil {
+		return err
+	}
 
 	// Execute system migrations if needed
 	if migration.HasSystemUpdate() {
@@ -438,8 +570,11 @@ func (m *Manager) executeMigration(ctx context.Context, cfg *config.Config, db *
 				return fmt.Errorf("failed to start workspace transaction for %s: %w", workspace.ID, err)
 			}
 
-			// Execute the workspace migration
-			migrationErr := migration.UpdateWorkspace(ctx, cfg, &workspace, workspaceTx)
+			// Execute the workspace migration, as the migration in the record of changes
+			migrationErr := database.SetMigrationWho(ctx, workspaceTx, version)
+			if migrationErr == nil {
+				migrationErr = migration.UpdateWorkspace(ctx, cfg, &workspace, workspaceTx)
+			}
 
 			if migrationErr != nil {
 				// Rollback workspace transaction and close connection
@@ -489,7 +624,11 @@ func (m *Manager) executeMigration(ctx context.Context, cfg *config.Config, db *
 // of its own), until the deletion's 10-minute bound ends it. An instance
 // takes the name lock only from 42.2, and serves only once the database is at its own
 // version, past those migrations; a future system migration writing those rows would
-// bring the case back. The migration lock adds no such case: it is always taken before
+// bring the case back. The migration of the record of changes is one: its triggers on
+// workspaces hold that table until the transaction ends. The deletion therefore waits for
+// the rows a short while only (repository.WorkspaceDeleteLockTimeout), fails clean and lets
+// its name lock go, so the two never wait for each other until a bound.
+// The migration lock adds no such case: it is always taken before
 // a name lock, here (exclusively, by RunMigrations) as in InitializeEmptyWorkspaces
 // (shared). A workspace deletion, and the repair's look at a failed probe, take the name
 // lock alone, and neither holds row locks of the system database while waiting for it.
@@ -573,6 +712,9 @@ func (m *Manager) lookAgainUnderNameLock(ctx context.Context, cfg *config.Config
 		migrate = true
 		return nil
 	})
+	if errors.Is(err, database.ErrWorkspaceNameLockBusy) {
+		return false, fmt.Errorf("workspace %s was not migrated: %w; nothing was changed, and it is tried again at the next start", workspaceID, err)
+	}
 	if err != nil {
 		return false, err
 	}

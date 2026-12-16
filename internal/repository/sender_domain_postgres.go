@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/lib/pq"
 )
@@ -376,6 +377,13 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to begin the sender domain update: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// A preview writes nothing; a real update says who writes, for the record of changes.
+	if !req.Preview {
+		if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartSenderDomain); err != nil {
+			return nil, nil, domain.SenderDomainReleaseCounts{}, err
+		}
+	}
 
 	name := domain.NormalizeSenderDomain(req.Domain)
 	before, err := lockSenderDomain(ctx, tx, name)

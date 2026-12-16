@@ -56,6 +56,7 @@ func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
 	freshLog := columnsOf(t, db, "sender_domain_log")
 	require.NotEmpty(t, freshLog, "init.go creates the log of the days")
 
+	dropSettingChangeTriggers(t, ctx, db)
 	// Take the workspace back to 55: the eleven columns and the log are not there yet, and
 	// the rows it has are the ones of v52 and v54 (caps 480 and 976, one mid-ramp, one held).
 	for _, column := range []string{"warmup_enabled", "warmup_start_cap", "warmup_steps", "warmup_bad_day_cut_pct",

@@ -288,12 +288,28 @@ func (w WorkspaceInsert) run(ctx context.Context, query string, args []any) (boo
 		return false, fmt.Errorf("%w: %w", errInsertNotSent, err)
 	}
 	defer func() { _ = conn.Close() }()
-	result, err := conn.ExecContext(ctx, query, args...)
+	// In a transaction that says who registers the workspace, for the record of changes: the person or the setup behind the request.
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errInsertNotSent, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	workspaceID, _ := args[0].(string)
+	if err := SetChangeWho(ctx, tx, workspaceID, domain.ChangePartWorkspace); err != nil {
+		return false, err
+	}
+	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, err
 	}
 	inserted, err := result.RowsAffected()
-	return inserted == 1, err
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return inserted == 1, nil
 }
 
 // CreateWorkspaceDatabase creates the database of a new workspace and registers the

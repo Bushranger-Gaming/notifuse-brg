@@ -10269,6 +10269,142 @@
           }
         }
       }
+    },
+    "/api/settingChanges.list": {
+      "get": {
+        "summary": "Who changed which sending setting, from what to what",
+        "description": "The record of changes (`docs/setting-changes.md`): the database itself writes one row for every change of the tables that decide what is sent or checked\n(the workspace's settings and integrations, the sender domains, the night pauses, the flows and the broadcasts), in the same transaction as the change, so\na change without its row cannot exist, and one made by hand in the database is recorded too. This route lists the rows of the workspace from the system\ndatabase and from the workspace's own, newest first.\n\nFor workspace owners only: a row names who made a change by email, so no API key and no member reads it, whatever else they may read. A secret is\nnever in a row: a field with\n`password`, `secret`, `key`, `token`, `credential`, `encrypted` or `header` in its name is recorded as `{\"changed\": true}`, a value over 4 kB as its length, and\nan address without what follows `?` and without a user name and password.\n",
+        "operationId": "listSettingChanges",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          },
+          {
+            "name": "what",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "workspaces",
+                "sender_domains",
+                "night_pauses",
+                "automations",
+                "broadcasts"
+              ]
+            },
+            "description": "Only the changes of this table"
+          },
+          {
+            "name": "which",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the changes of this row of the table, by its key (a domain, a flow or broadcast id, `kind:ref` for a night pause, the workspace id)"
+          },
+          {
+            "name": "who",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the changes made by this user or key, by its id or its email"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only changes made at or after this time"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only changes made before this time"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The `next_cursor` of the page before"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "description": "How many rows a page holds"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the record, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingChangesPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter is missing or is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner of the workspace (an API key never is)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -19659,6 +19795,111 @@
             "items": {
               "$ref": "#/components/schemas/SendDecisionOneClockHour"
             }
+          }
+        }
+      },
+      "SettingChange": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "system",
+              "workspace"
+            ],
+            "description": "The database the row is kept in. An id is unique inside its source."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "enum": [
+              "workspaces",
+              "sender_domains",
+              "night_pauses",
+              "automations",
+              "broadcasts"
+            ],
+            "description": "The table that changed."
+          },
+          "which": {
+            "type": "string",
+            "description": "The row of the table, by its key (a domain, a flow or broadcast id, `kind:ref` for a night pause, the workspace id)."
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "made",
+              "changed",
+              "deleted"
+            ]
+          },
+          "changes": {
+            "type": "object",
+            "description": "By field, with the path down inside a setting that holds a document: `settings.sending_rules.night_pause.from`,\n`integrations[news].email_provider.throttle.max_per_window`, `nodes[step1].config.template_id`. A list is matched by `id` when every\nentry on both sides has one and none comes twice, else by position (`warmup_steps[#2].growth_pct`); when the entries that are on both\nsides came in another order, `integrations[]` (the path of the list with `[]`) holds `{\"old\": [ids], \"new\": [ids]}`. Each value is\n`{\"old\": ..., \"new\": ...}` (one side only for a field made or removed), `{\"changed\": true}` for a field that may hold a secret, for an\nobject or a list of objects, for a text with an address or an email address in it (an address that is the whole text is cut to its scheme\nand host, `https://example.com/...`), and below 12 levels of depth, or `old_length`/`new_length` with `changed` for a value over 4 kB and\nfor the free texts of broadcasts and flows (a subject, a title, a body, a message) and a pause reason. An entry made or deleted whole is one\nline with its `id`, `type` and `name`. An object key or an id is written into a path only when it is plain (`A-Za-z0-9_.:-`, 1 to 64\ncharacters): a list entry with another id is named by its position (`[#3]`), and keys that are not plain are not told, only that their\nparent changed. A dot inside a key is written `%2E`. No entry is over 4 KiB: a longer one is `{\"changed\": true, \"length\": n}`. A reason is\na text cleaned of addresses (`[address]`) and links (cut to their scheme and host, or `[link]`).\n",
+            "additionalProperties": true
+          },
+          "fields_total": {
+            "type": "integer",
+            "description": "How many fields changed, counted up to 201; 201 means more than 200. `changes` holds the first 200 when there were more."
+          },
+          "who": {
+            "type": "string",
+            "description": "The id of the user or key; the name of the engine's part; the version of a migration; the database user for a change made directly."
+          },
+          "who_name": {
+            "type": "string",
+            "description": "The email of the user or key, when the request had loaded it."
+          },
+          "who_kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "key",
+              "engine",
+              "migration",
+              "direct"
+            ]
+          },
+          "route": {
+            "type": "string",
+            "description": "The route of the request, for a user or a key."
+          },
+          "request_id": {
+            "type": "string",
+            "description": "The `X-Request-ID` of the request, which the response carries too."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason the route was given for the change, when it has one."
+          }
+        }
+      },
+      "SettingChangesPage": {
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "description": "One page, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Send it back as `cursor` for the next page. Absent on the last page."
           }
         }
       }

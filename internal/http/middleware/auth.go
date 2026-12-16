@@ -95,6 +95,8 @@ func (ac *AuthConfig) RequireAuth() func(http.Handler) http.Handler {
 			// Set context values
 			ctx := context.WithValue(r.Context(), domain.UserIDKey, claims.UserID)
 			ctx = context.WithValue(ctx, domain.UserTypeKey, claims.Type)
+			// Name the user or the key for the record of changes, beside the route and the request id the request already carries.
+			ctx = domain.WithChangeActor(ctx, claims.UserID, claims.Type)
 			// Name the actor for the audit log. The record is a no-op when the
 			// request is not one the audit middleware classified.
 			domain.AuditFromContext(ctx).SetActorClaims(claims.UserID, claims.Type)

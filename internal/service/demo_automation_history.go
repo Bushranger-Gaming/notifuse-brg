@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/google/uuid"
 )
@@ -535,6 +536,9 @@ func (s *DemoService) writeDemoJourneys(ctx context.Context, db *sql.DB, automat
 	// demands the automation already be live, which would install the very trigger we are avoiding.
 	// Paused installs nothing and claims nothing, so writing it directly is safe; and doing it in
 	// this transaction means the badge and the numbers land together or not at all.
+	if err := database.SetChangeWho(ctx, tx, automation.WorkspaceID, domain.ChangePartDemo); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE automations SET stats = $1, status = $2 WHERE id = $3`,
 		statsJSON, string(demoIntendedStatus(automation.ID)), automation.ID,

@@ -908,8 +908,11 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
 		defer func() { _ = db.Close() }()
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces ("id") VALUES ($1) ON CONFLICT (id) DO NOTHING`)).WithArgs("acme").
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 		run, err := WorkspaceInsert{DB: db}.prepare("acme")
 		require.NoError(t, err)
 		inserted, err := run(ctx)
@@ -931,7 +934,10 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
 			defer func() { _ = db.Close() }()
+			mock.ExpectBegin()
+			expectChangeWho(mock)
 			mock.ExpectExec(statement).WithArgs("acme", "Acme").WillReturnResult(sqlmock.NewResult(0, tc.affected))
+			mock.ExpectCommit()
 
 			inserted, err := insertOn(t, db)(ctx)
 			require.NoError(t, err)
@@ -945,7 +951,10 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = db.Close() }()
 		refused := &pq.Error{Code: "23502"}
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statement).WillReturnError(refused)
+		mock.ExpectRollback()
 
 		_, err = insertOn(t, db)(ctx)
 		assert.Same(t, refused, err)
@@ -973,7 +982,7 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, inserted)
 		assert.Equal(t, int32(stale+1), connector.opened.Load(), "every closed connection was replaced")
-		assert.Equal(t, int32(1), connector.execs.Load(), "the statement runs once, on the live connection")
+		assert.Equal(t, int32(2), connector.execs.Load(), "the statement that says who and the insert run once each, on the live connection")
 	})
 
 	t.Run("an invalid insert is refused before anything", func(t *testing.T) {

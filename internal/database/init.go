@@ -16,6 +16,14 @@ import (
 // A root user is created for each email in rootEmails that doesn't already have a
 // user row (idempotent), so every configured root can sign in.
 func InitializeDatabase(db *sql.DB, rootEmails []string) error {
+	// The record of changes is made here only in a database that is new. An existing one gets it from the migration of the record of changes,
+	// which has a lock timeout: a trigger needs a lock on the watched table, and this function runs at every start, where waiting for somebody
+	// else's open transaction would keep the server from starting without a word.
+	var fresh bool
+	if err := db.QueryRow(`SELECT to_regclass('workspaces') IS NULL`).Scan(&fresh); err != nil {
+		return fmt.Errorf("failed to look for the workspaces table: %w", err)
+	}
+
 	// Run all table creation queries
 	for _, query := range schema.TableDefinitions {
 		if _, err := db.Exec(query); err != nil {
@@ -35,6 +43,16 @@ func InitializeDatabase(db *sql.DB, rootEmails []string) error {
 	for _, query := range schema.AuditLogsTableDefinitions() {
 		if _, err := db.Exec(query); err != nil {
 			return fmt.Errorf("failed to create audit_logs: %w", err)
+		}
+	}
+
+	// The record of changes of the workspaces table: system database only, shared verbatim
+	// with the migration of the record of changes so a fresh install and an upgraded one run identical DDL.
+	if fresh {
+		for _, query := range schema.SettingChangeSystemDefinitions() {
+			if _, err := db.Exec(query); err != nil {
+				return fmt.Errorf("failed to create the record of changes: %w", err)
+			}
 		}
 	}
 
@@ -939,6 +957,9 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		{failure: "failed to create the send decision tables", statements: schema.SendDecisionTableDefinitions()},
 		// More than one checker server (shared DDL with the v64 migration).
 		{failure: "failed to prepare the email checker for more than one server", statements: schema.EmailValidationServersDefinitions()},
+		// The record of changes of the sending settings: its tables, functions and the triggers of the watched tables (shared DDL with the
+		// migration of the record of changes). Must run after the tables it watches above.
+		{failure: "failed to create the record of changes", statements: schema.SettingChangeWorkspaceDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},
 	}

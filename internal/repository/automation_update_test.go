@@ -83,6 +83,7 @@ func TestAutomationRepository_UpdateTx(t *testing.T) {
 	t.Run("executes the built update inside the caller's transaction", func(t *testing.T) {
 		db, mock, repo := setupAutomationMock(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta("UPDATE automations SET")).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
@@ -97,6 +98,7 @@ func TestAutomationRepository_UpdateTx(t *testing.T) {
 	t.Run("exec failure is wrapped", func(t *testing.T) {
 		db, mock, repo := setupAutomationMock(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta("UPDATE automations SET")).
 			WillReturnError(errors.New("deadlock"))
 		mock.ExpectRollback()

@@ -235,6 +235,7 @@ func TestManager_executeMigration_SystemOnly(t *testing.T) {
 
 	// Mock transaction
 	mock.ExpectBegin()
+	expectMigrationWho(mock)
 	mock.ExpectCommit()
 
 	err = manager.executeMigration(ctx, cfg, db, migration)
@@ -272,6 +273,7 @@ func TestManager_executeMigration_WorkspaceOnly(t *testing.T) {
 
 	// Mock transaction
 	mock.ExpectBegin()
+	expectMigrationWho(mock)
 
 	// Mock workspace query
 	now := time.Now()
@@ -284,6 +286,7 @@ func TestManager_executeMigration_WorkspaceOnly(t *testing.T) {
 	// Mock workspace transaction expectations
 	expectWorkspaceHoldsTables(workspaceMock, true)
 	workspaceMock.ExpectBegin()
+	expectMigrationWho(workspaceMock)
 	workspaceMock.ExpectCommit()
 
 	mock.ExpectCommit()
@@ -329,6 +332,7 @@ func TestManager_executeMigration_CommitError(t *testing.T) {
 
 	// Mock transaction
 	mock.ExpectBegin()
+	expectMigrationWho(mock)
 	mock.ExpectCommit().WillReturnError(errors.New("commit error"))
 	// Note: rollback is called via defer but may be a no-op after failed commit
 
@@ -374,6 +378,7 @@ func TestManager_executeMigration_SystemUpdateError(t *testing.T) {
 
 	// Mock transaction
 	mock.ExpectBegin()
+	expectMigrationWho(mock)
 	mock.ExpectRollback()
 
 	err = manager.executeMigration(ctx, cfg, db, migration)
@@ -395,6 +400,7 @@ func TestManager_RunMigrations_FirstRun(t *testing.T) {
 	// Mock no version found (first run)
 	expectMigrationLockGranted(mock)
 	mock.ExpectQuery("SELECT value FROM settings WHERE key = 'db_version'").WillReturnError(sql.ErrNoRows)
+	expectRecordPresent(mock)
 
 	// Mock version initialization
 	mock.ExpectExec("INSERT INTO settings").
@@ -544,6 +550,7 @@ func TestManager_RunMigrations_AdditionalCoverage(t *testing.T) {
 		expectMigrationLockGranted(mock)
 		mock.ExpectQuery("SELECT value FROM settings WHERE key = 'db_version'").
 			WillReturnError(sql.ErrNoRows)
+		expectRecordPresent(mock)
 
 		// Mock SetCurrentDBVersion
 		mock.ExpectExec("INSERT INTO settings \\(key, value\\) VALUES \\('db_version', \\$1\\)\\s+ON CONFLICT \\(key\\) DO UPDATE SET").
@@ -580,6 +587,7 @@ func TestManager_RunMigrations_AdditionalCoverage(t *testing.T) {
 		expectMigrationLockGranted(mock)
 		mock.ExpectQuery("SELECT value FROM settings WHERE key = 'db_version'").
 			WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(fmt.Sprintf("%.0f", codeVersion)))
+		expectRecordPresent(mock)
 
 		mock.ExpectCommit() // the migration lock
 		err = manager.RunMigrations(context.Background(), cfg, db)
@@ -608,6 +616,7 @@ func TestManager_RunMigrations_AdditionalCoverage(t *testing.T) {
 		expectMigrationLockGranted(mock)
 		mock.ExpectQuery("SELECT value FROM settings WHERE key = 'db_version'").
 			WillReturnError(sql.ErrNoRows)
+		expectRecordPresent(mock)
 
 		// Mock SetCurrentDBVersion to fail
 		mock.ExpectExec("INSERT INTO settings \\(key, value\\) VALUES \\('db_version', \\$1\\)\\s+ON CONFLICT \\(key\\) DO UPDATE SET").
@@ -741,6 +750,7 @@ func TestManager_ExecuteMigration_AdditionalCoverage(t *testing.T) {
 
 		// Mock successful transaction
 		mock.ExpectBegin()
+		expectMigrationWho(mock)
 
 		// Mock successful system migration (V4 has system updates only)
 		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM users").

@@ -59,7 +59,7 @@ func TestWithWorkspaceDatabaseLockOn(t *testing.T) {
 		mock.ExpectCommit()
 
 		var gotAdmin *sql.DB
-		err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", func(ctx context.Context, admin *sql.DB) error {
+		err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", 0, func(ctx context.Context, admin *sql.DB) error {
 			gotAdmin = admin
 			_, err := admin.ExecContext(ctx, `SELECT 'work'`)
 			return err
@@ -669,7 +669,7 @@ func TestWithWorkspaceDatabaseLockOn_LockRefused(t *testing.T) {
 	mock.ExpectRollback()
 
 	called := false
-	err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", func(ctx context.Context, admin *sql.DB) error {
+	err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", 0, func(ctx context.Context, admin *sql.DB) error {
 		called = true
 		return nil
 	})

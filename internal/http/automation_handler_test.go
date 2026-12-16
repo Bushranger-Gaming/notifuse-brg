@@ -13,10 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	pkgmocks "github.com/Notifuse/notifuse/pkg/mocks"
 	"github.com/golang/mock/gomock"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -483,6 +485,13 @@ func TestAutomationHandler_Activate_ErrorMapping(t *testing.T) {
 			serviceErr:      errors.New("database connection lost"),
 			expectedStatus:  http.StatusInternalServerError,
 			expectedMessage: "Failed to activate automation",
+		},
+		{
+			// A broken record of changes refuses the save and says so, as it does for every other route that writes a watched table.
+			name:            "a save the record of changes refused is told as such",
+			serviceErr:      fmt.Errorf("failed to update automation status: %w", &pq.Error{Code: pq.ErrorCode(schema.SettingChangeFailureState), Message: "The change was not saved"}),
+			expectedStatus:  http.StatusInternalServerError,
+			expectedMessage: "The change was not saved: it could not be recorded in the record of changes. Nothing was changed.",
 		},
 		{
 			name:            "permission error stays 403",

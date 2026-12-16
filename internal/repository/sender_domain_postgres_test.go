@@ -151,6 +151,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("names only the request's fields, under a lock taken first, and commits once", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WithArgs("mail.example.com").WillReturnRows(held(1200))
 		mock.ExpectQuery(`UPDATE sender_domains SET daily_cap = \$2, updated_at = \$3, updated_by = \$4 WHERE domain = \$1 RETURNING domain`).
 			WithArgs("mail.example.com", 1300, now, "user-1").
@@ -173,6 +174,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("every field the request names is set, in one statement, and no other", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
 		mock.ExpectQuery(`UPDATE sender_domains SET daily_cap = \$2, warmup_day = \$3, warmup_status = \$4, warmup_gates_enabled = \$5, warmup_hold = \$6, `+
 			`warmup_start_date = \$7, last_reason = \$8, blocklist_status = \$9, blocklist_since = \$10, blocklist_checked_at = \$11, `+
@@ -203,6 +205,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("a request naming nothing still stamps who wrote and when, and writes no field", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
 		mock.ExpectQuery(`UPDATE sender_domains SET updated_at = \$2, updated_by = \$3 WHERE domain = \$1`).
 			WithArgs("mail.example.com", now, "user-1").WillReturnRows(held(1200))
@@ -217,6 +220,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("a domain with no record is created at the seed cap in the same transaction", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnError(sql.ErrNoRows)
 		mock.ExpectExec(`INSERT INTO sender_domains \(domain, daily_cap, updated_at, updated_by\)\s+VALUES \(\$1, \$2, \$3, \$4\)\s+ON CONFLICT \(domain\) DO NOTHING`).
 			WithArgs("mail.example.com", 480, now, "user-1").WillReturnResult(sqlmock.NewResult(0, 1))
@@ -237,6 +241,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("a row another writer created between the read and the insert is the one that is locked and read", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnError(sql.ErrNoRows)
 		mock.ExpectExec(`INSERT INTO sender_domains .+ON CONFLICT \(domain\) DO NOTHING`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectQuery(lockRead).WillReturnRows(held(2000))
@@ -257,6 +262,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("a cap over the warm-up target is refused under the lock and rolls everything back", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnError(sql.ErrNoRows)
 		mock.ExpectExec(`INSERT INTO sender_domains`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectRollback()
@@ -275,6 +281,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("the target is checked against the record the lock found, not the request alone", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnRows(held(1200)) // already warming
 		mock.ExpectRollback()
 
@@ -289,6 +296,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("a failed write rolls back and is wrapped", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
 		mock.ExpectQuery(`UPDATE sender_domains`).WillReturnError(errors.New("boom"))
 		mock.ExpectRollback()
@@ -304,6 +312,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("a failed read rolls back and is wrapped", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnError(errors.New("boom"))
 		mock.ExpectRollback()
 
@@ -316,6 +325,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	t.Run("a failed commit is an error, not a success", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
 		mock.ExpectQuery(`UPDATE sender_domains`).WillReturnRows(held(1300))
 		mock.ExpectCommit().WillReturnError(errors.New("boom"))

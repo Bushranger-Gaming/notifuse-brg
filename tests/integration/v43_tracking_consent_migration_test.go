@@ -74,6 +74,7 @@ func TestV43TrackingConsentMigration(t *testing.T) {
 		testutil.WithMessageTemplate(template.ID))
 	require.NoError(t, err)
 
+	dropSettingChangeTriggers(t, bg, db)
 	// --- pre-43 state ----------------------------------------------------------------
 	for _, statement := range []string{
 		pre43TrackContactChanges(),

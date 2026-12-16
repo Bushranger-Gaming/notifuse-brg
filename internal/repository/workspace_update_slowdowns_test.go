@@ -91,6 +91,7 @@ func TestWorkspaceRepository_Update_KeepsTheStoredDestinationSlowdowns(t *testin
 		repo.secretKey = "secret-key"
 		var written []byte
 		expectWorkspaceLock(mock, "ws-1", storedIntegrations)
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -192,6 +193,7 @@ func TestWorkspaceRepository_Update_KeepsTheStoredDestinationSlowdowns(t *testin
 		require.NoError(t, err)
 		var written []byte
 		expectWorkspaceLock(mock, "ws-1", stored(t, emailIntegration("intg-1")))
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces`).
 			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -231,6 +233,7 @@ func TestWorkspaceRepository_Update_KeepsTheStoredDestinationSlowdowns(t *testin
 		repo, mock := newSESPatchRepo(t)
 		repo.secretKey = "secret-key"
 		expectWorkspaceLock(mock, "ws-1", "[]")
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`UPDATE workspaces`)).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit().WillReturnError(errors.New("commit failed"))
 
@@ -265,6 +268,7 @@ func TestWorkspaceRepository_Update_WorkspaceWithNullIntegrations(t *testing.T) 
 		repo.secretKey = "secret-key"
 		var written []byte
 		expectNullLock(mock)
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -282,6 +286,7 @@ func TestWorkspaceRepository_Update_WorkspaceWithNullIntegrations(t *testing.T) 
 		repo.secretKey = "secret-key"
 		var written []byte
 		expectNullLock(mock)
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces`).
 			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -307,6 +312,7 @@ func TestWorkspaceRepository_Update_WorkspaceWithNullIntegrations(t *testing.T) 
 		repo, mock := newSESPatchRepo(t)
 		repo.secretKey = "secret-key"
 		expectWorkspaceLock(mock, "ws-1", "null")
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 

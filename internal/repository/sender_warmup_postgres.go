@@ -9,6 +9,7 @@ import (
 
 	"github.com/lib/pq"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
@@ -319,6 +320,10 @@ func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID
 		return false, false, fmt.Errorf("failed to begin the judgement: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The engine's own judging of a day, named in the record of changes.
+	if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartWarmupJudging); err != nil {
+		return false, false, err
+	}
 
 	entry.Kind = domain.SenderLogKindJudgement
 	won, err := insertLog(ctx, tx, entry, now, false)
@@ -446,6 +451,10 @@ func (r *SenderWarmupRepository) ReleaseStop(ctx context.Context, workspaceID, n
 		return false, fmt.Errorf("failed to begin the release: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The end of a stop is the engine's own write, named in the record of changes.
+	if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartBounceStop); err != nil {
+		return false, err
+	}
 	changed, state, counts, err := releaseEndedStop(ctx, tx, name, dayStart, now, cancel)
 	if err != nil {
 		return false, err
@@ -516,6 +525,10 @@ func (r *SenderWarmupRepository) ApplyStop(ctx context.Context, workspaceID stri
 		return false, fmt.Errorf("failed to begin the stop: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The engine's own stop, named in the record of changes.
+	if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartBounceStop); err != nil {
+		return false, err
+	}
 
 	// The domain's own word decides: true stops it, false never does, and null follows the
 	// workspace, which under "all" stops it too; a domain with no record then gets one, in this

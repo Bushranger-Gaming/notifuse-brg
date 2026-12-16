@@ -103,6 +103,7 @@ func TestV46ListPageFiltersMigration(t *testing.T) {
 
 	enroll(t, "v46-before@example.com")
 
+	dropSettingChangeTriggers(t, bg, db)
 	// --- pre-46 state ----------------------------------------------------------------
 	for _, statement := range []string{
 		`DROP INDEX IF EXISTS idx_broadcasts_category`,

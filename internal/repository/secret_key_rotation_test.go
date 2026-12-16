@@ -112,6 +112,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}).
 				AddRow("aaa", []byte(rotated), []byte(integrations)).
@@ -153,6 +154,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}).AddRow("aaa", []byte(settings), nil))
 		mock.ExpectExec(rotationWorkspaceWrite).
@@ -177,6 +179,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}).AddRow("aaa", []byte(settings), []byte("[]")))
 		mock.ExpectQuery(rotationSettingsQuery).WillReturnRows(
@@ -201,6 +204,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}).
 				AddRow("aaa", []byte(first), nil).
@@ -226,6 +230,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}).AddRow("aaa", []byte(lost), nil))
 		mock.ExpectRollback()
@@ -246,6 +251,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}))
 		mock.ExpectQuery(rotationSettingsQuery).WillReturnRows(
@@ -272,6 +278,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}))
 		mock.ExpectQuery(rotationSettingsQuery).WillReturnRows(
@@ -294,6 +301,7 @@ func TestRotateSecretKey(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(rotationLockQuery).WithArgs(secretKeyRotationLockID).WillReturnResult(sqlmock.NewResult(0, 0))
+		expectChangeWho(mock)
 		mock.ExpectQuery(rotationWorkspaceQuery).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "settings", "integrations"}))
 		mock.ExpectQuery(rotationSettingsQuery).WillReturnRows(

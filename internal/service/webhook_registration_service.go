@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -247,22 +248,21 @@ func (s *WebhookRegistrationService) DeleteIntegrationResources(ctx context.Cont
 		return fmt.Errorf("webhook registration not implemented for provider: %s", emailProvider.Kind)
 	}
 
-	// Best-effort: a provider-side failure must never prevent removing the integration.
+	// Best-effort: both steps are always tried, one that fails never stops the other, and neither stops the removal of the integration (the
+	// caller removes it whatever is returned). What failed is returned, both failures together, so that the caller can say truly which
+	// integrations left something behind at their provider; the caller logs it with the workspace and the integration.
+	var failures []error
 	if err := provider.UnregisterWebhooks(ctx, workspaceID, integrationID, emailProvider); err != nil {
-		s.logger.WithField("workspace_id", workspaceID).
-			WithField("integration_id", integrationID).
-			Warn("Failed to unregister webhooks during integration deletion: " + err.Error())
+		failures = append(failures, fmt.Errorf("failed to unregister webhooks: %w", err))
 	}
 
 	if teardown, ok := provider.(domain.SendingResourceTeardown); ok {
 		if err := teardown.DeleteSendingResources(ctx, workspaceID, integrationID, emailProvider); err != nil {
-			s.logger.WithField("workspace_id", workspaceID).
-				WithField("integration_id", integrationID).
-				Warn("Failed to delete provider sending resources during integration deletion: " + err.Error())
+			failures = append(failures, fmt.Errorf("failed to delete provider sending resources: %w", err))
 		}
 	}
 
-	return nil
+	return errors.Join(failures...)
 }
 
 // GetWebhookStatus gets the status of webhooks for an email provider
