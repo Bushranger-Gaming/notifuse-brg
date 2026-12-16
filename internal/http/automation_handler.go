@@ -82,6 +82,9 @@ func (h *AutomationHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
 			return
 		}
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to create automation", http.StatusInternalServerError)
 		return
 	}
@@ -297,7 +300,9 @@ func writeUpdateFailure(w http.ResponseWriter, err error, message string, status
 			"running_previous_trigger": true,
 		})
 	default:
-		WriteJSONError(w, message, status)
+		if !writeRecordRefusal(w, err) {
+			WriteJSONError(w, message, status)
+		}
 	}
 }
 
@@ -322,6 +327,9 @@ func (h *AutomationHandler) handleDelete(w http.ResponseWriter, r *http.Request)
 	if err := h.service.Delete(r.Context(), req.WorkspaceID, req.AutomationID); err != nil {
 		h.logger.WithField("error", err.Error()).Error("Failed to delete automation")
 		if writePermissionError(w, err) {
+			return
+		}
+		if writeRecordRefusal(w, err) {
 			return
 		}
 		WriteJSONError(w, "Failed to delete automation", http.StatusInternalServerError)
@@ -355,6 +363,9 @@ func (h *AutomationHandler) handleActivate(w http.ResponseWriter, r *http.Reques
 		// An automation that uses a deleted list: a refusal the caller acts on, not a
 		// failure to log.
 		if writeDeletedListError(w, err) {
+			return
+		}
+		if writeRecordRefusal(w, err) {
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to activate automation")
@@ -431,6 +442,9 @@ func (h *AutomationHandler) handlePause(w http.ResponseWriter, r *http.Request) 
 		var conflictErr *domain.AutomationConflictError
 		if errors.As(err, &conflictErr) {
 			WriteJSONError(w, conflictErr.Error(), http.StatusConflict)
+			return
+		}
+		if writeRecordRefusal(w, err) {
 			return
 		}
 		WriteJSONError(w, "Failed to pause automation", http.StatusInternalServerError)

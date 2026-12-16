@@ -120,6 +120,8 @@ func TestAutomationRepository_Create(t *testing.T) {
 	automation := createTestAutomation("auto-123", workspaceID)
 
 	// Test successful create
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("INSERT INTO automations").
 		WithArgs(
 			automation.ID,
@@ -140,16 +142,19 @@ func TestAutomationRepository_Create(t *testing.T) {
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	// The welcome row of the night pause, written in the same statement the creation runs.
+	// The welcome row of the night pause, written in the same transaction the creation runs.
 	mock.ExpectExec("INSERT INTO night_pauses").
 		WithArgs(automation.ID, automation.Category).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	err := repo.Create(ctx, workspaceID, automation)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 
 	// Test database error
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("INSERT INTO automations").
 		WithArgs(
 			automation.ID,
@@ -169,6 +174,7 @@ func TestAutomationRepository_Create(t *testing.T) {
 			automation.ExitOnReply,
 		).
 		WillReturnError(fmt.Errorf("database error"))
+	mock.ExpectRollback()
 
 	err = repo.Create(ctx, workspaceID, automation)
 	assert.Error(t, err)
@@ -327,6 +333,8 @@ func TestAutomationRepository_Update(t *testing.T) {
 
 	// Test successful update
 	// NOTE: stats is NOT included in the update query - it's only modified via atomic methods
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET").
 		WithArgs(
 			automation.Name,
@@ -344,12 +352,15 @@ func TestAutomationRepository_Update(t *testing.T) {
 			workspaceID,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err := repo.Update(ctx, workspaceID, automation)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 
 	// Test not found
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET").
 		WithArgs(
 			automation.Name,
@@ -367,6 +378,7 @@ func TestAutomationRepository_Update(t *testing.T) {
 			workspaceID,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
 
 	err = repo.Update(ctx, workspaceID, automation)
 	assert.Error(t, err)
@@ -374,6 +386,8 @@ func TestAutomationRepository_Update(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 
 	// Test database error
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET").
 		WithArgs(
 			automation.Name,
@@ -391,6 +405,7 @@ func TestAutomationRepository_Update(t *testing.T) {
 			workspaceID,
 		).
 		WillReturnError(fmt.Errorf("database error"))
+	mock.ExpectRollback()
 
 	err = repo.Update(ctx, workspaceID, automation)
 	assert.Error(t, err)
@@ -413,7 +428,10 @@ func TestAutomationRepository_Delete(t *testing.T) {
 	// 2. Exit active contacts
 	mock.ExpectExec("UPDATE contact_automations").WillReturnResult(sqlmock.NewResult(0, 5))
 	// 3. Soft delete
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err := repo.Delete(ctx, workspaceID, automationID)
 	assert.NoError(t, err)
@@ -423,7 +441,10 @@ func TestAutomationRepository_Delete(t *testing.T) {
 	mock.ExpectExec("DROP TRIGGER IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DROP FUNCTION IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("UPDATE contact_automations").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
 
 	err = repo.Delete(ctx, workspaceID, automationID)
 	assert.Error(t, err)
@@ -434,7 +455,10 @@ func TestAutomationRepository_Delete(t *testing.T) {
 	mock.ExpectExec("DROP TRIGGER IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DROP FUNCTION IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("UPDATE contact_automations").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").WillReturnError(fmt.Errorf("database error"))
+	mock.ExpectRollback()
 
 	err = repo.Delete(ctx, workspaceID, automationID)
 	assert.Error(t, err)
@@ -1242,6 +1266,7 @@ func TestAutomationRepository_CreateTx(t *testing.T) {
 	automation := createTestAutomation("auto-123", workspaceID)
 
 	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("INSERT INTO automations").
 		WithArgs(
 			automation.ID,
@@ -1510,6 +1535,8 @@ func TestAutomationRepository_Update_RowsAffectedError(t *testing.T) {
 	workspaceID := "workspace-123"
 	automation := createTestAutomation("auto-123", workspaceID)
 
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET").
 		WithArgs(
 			automation.Name,
@@ -1527,6 +1554,7 @@ func TestAutomationRepository_Update_RowsAffectedError(t *testing.T) {
 			workspaceID,
 		).
 		WillReturnResult(sqlmock.NewErrorResult(fmt.Errorf("rows affected error")))
+	mock.ExpectRollback()
 
 	err := repo.Update(ctx, workspaceID, automation)
 	assert.Error(t, err)
@@ -1546,8 +1574,11 @@ func TestAutomationRepository_Delete_RowsAffectedError(t *testing.T) {
 	mock.ExpectExec("DROP TRIGGER IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DROP FUNCTION IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("UPDATE contact_automations").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").
 		WillReturnResult(sqlmock.NewErrorResult(fmt.Errorf("rows affected error")))
+	mock.ExpectRollback()
 
 	err := repo.Delete(ctx, workspaceID, automationID)
 	assert.Error(t, err)
@@ -1574,7 +1605,10 @@ func TestAutomationRepository_Delete_SoftDelete(t *testing.T) {
 	// 2. Exit active contacts
 	mock.ExpectExec("UPDATE contact_automations").WillReturnResult(sqlmock.NewResult(0, 3))
 	// 3. Soft delete
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err := repo.Delete(ctx, workspaceID, automationID)
 	assert.NoError(t, err)
@@ -1593,7 +1627,10 @@ func TestAutomationRepository_Delete_NotFound(t *testing.T) {
 	mock.ExpectExec("DROP TRIGGER IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DROP FUNCTION IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("UPDATE contact_automations").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
 
 	err := repo.Delete(ctx, workspaceID, automationID)
 	assert.Error(t, err)
@@ -1612,7 +1649,10 @@ func TestAutomationRepository_Delete_DatabaseError(t *testing.T) {
 	mock.ExpectExec("DROP TRIGGER IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DROP FUNCTION IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("UPDATE contact_automations").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").WillReturnError(fmt.Errorf("database error"))
+	mock.ExpectRollback()
 
 	err := repo.Delete(ctx, workspaceID, automationID)
 	assert.Error(t, err)
@@ -1633,7 +1673,10 @@ func TestAutomationRepository_Delete_ExitsActiveContacts(t *testing.T) {
 	mock.ExpectExec("DROP FUNCTION IF EXISTS").WillReturnResult(sqlmock.NewResult(0, 0))
 	// Exit contacts returns 10 updated rows
 	mock.ExpectExec("UPDATE contact_automations.*status = 'exited'").WillReturnResult(sqlmock.NewResult(0, 10))
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("UPDATE automations SET deleted_at").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err := repo.Delete(ctx, workspaceID, automationID)
 	assert.NoError(t, err)
@@ -1847,6 +1890,8 @@ func TestAutomationRepository_UpdateIfStatus(t *testing.T) {
 
 		// The predicate belongs in the WHERE clause, not in a re-read before it: a re-read
 		// narrows the window, only the predicate closes it.
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET .* WHERE .*status`).
 			WithArgs(
 				automation.Name,
@@ -1865,6 +1910,7 @@ func TestAutomationRepository_UpdateIfStatus(t *testing.T) {
 				domain.AutomationStatusLive, // expected status
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		updated, err := repo.UpdateIfStatus(ctx, workspaceID, automation, domain.AutomationStatusLive)
 		assert.NoError(t, err)
@@ -1879,8 +1925,11 @@ func TestAutomationRepository_UpdateIfStatus(t *testing.T) {
 		automation := createTestAutomation("auto-123", workspaceID)
 		automation.Status = domain.AutomationStatusPaused
 
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET .* WHERE .*status`).
 			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectRollback()
 
 		// Not an error: a lost race is a normal outcome the caller turns into a 409, and
 		// "automation not found" — what the unconditional Update says — would be a lie.
@@ -1896,8 +1945,11 @@ func TestAutomationRepository_UpdateIfStatus(t *testing.T) {
 
 		automation := createTestAutomation("auto-123", workspaceID)
 
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET`).
 			WillReturnError(errors.New("connection reset"))
+		mock.ExpectRollback()
 
 		updated, err := repo.UpdateIfStatus(ctx, workspaceID, automation, domain.AutomationStatusLive)
 		assert.Error(t, err)
@@ -1912,8 +1964,11 @@ func TestAutomationRepository_UpdateIfStatus(t *testing.T) {
 
 		automation := createTestAutomation("auto-123", workspaceID)
 
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET`).
 			WillReturnResult(sqlmock.NewErrorResult(errors.New("driver does not support RowsAffected")))
+		mock.ExpectRollback()
 
 		updated, err := repo.UpdateIfStatus(ctx, workspaceID, automation, domain.AutomationStatusLive)
 		assert.Error(t, err)
@@ -1958,6 +2013,7 @@ func TestAutomationRepository_UpdateIfStatus_RequiredLists(t *testing.T) {
 		mock.ExpectQuery(regexp.QuoteMeta(lockQuery)).WithArgs(required).
 			WillReturnRows(sqlmock.NewRows(lockColumns).
 				AddRow("list-own", "Own", false).AddRow("list-target", "Target", false).AddRow("list-watched", "Watched", false))
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET .* WHERE .*status`).
 			WithArgs(
 				sqlmock.AnyArg(),            // name
@@ -2040,6 +2096,7 @@ func TestAutomationRepository_UpdateIfStatus_RequiredLists(t *testing.T) {
 		mock.ExpectQuery(regexp.QuoteMeta(lockQuery)).WithArgs(required).
 			WillReturnRows(sqlmock.NewRows(lockColumns).
 				AddRow("list-own", "Own", false).AddRow("list-target", "Target", false).AddRow("list-watched", "Watched", false))
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET .* WHERE .*status`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectRollback()
 
@@ -2072,6 +2129,7 @@ func TestAutomationRepository_UpdateIfStatus_RequiredLists(t *testing.T) {
 		mock.ExpectQuery(regexp.QuoteMeta(lockQuery)).WithArgs(required).
 			WillReturnRows(sqlmock.NewRows(lockColumns).
 				AddRow("list-own", "Own", false).AddRow("list-target", "Target", false).AddRow("list-watched", "Watched", false))
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET`).WillReturnError(errors.New("connection reset"))
 		mock.ExpectRollback()
 
@@ -2096,6 +2154,7 @@ func TestAutomationRepository_UpdateIfStatus_RequiredLists(t *testing.T) {
 		mock.ExpectQuery(regexp.QuoteMeta(lockQuery)).WithArgs(required).
 			WillReturnRows(sqlmock.NewRows(lockColumns).
 				AddRow("list-own", "Own", false).AddRow("list-target", "Target", false).AddRow("list-watched", "Watched", false))
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE automations SET`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit().WillReturnError(errors.New("connection reset"))
 		updated, err = repo.UpdateIfStatus(ctx, workspaceID, liveAutomation(), domain.AutomationStatusPaused)
@@ -2123,8 +2182,11 @@ func TestAutomationRepository_UpdateIfStatus_RequiredLists(t *testing.T) {
 				db, mock, repo := setupAutomationMock(t)
 				defer func() { _ = db.Close() }()
 
-				// No Begin, no lock: the write alone.
+				// No lock: the write alone, in a transaction of its own that says who writes.
+				mock.ExpectBegin()
+				expectChangeWho(mock)
 				mock.ExpectExec(`UPDATE automations SET .* WHERE .*status`).WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
 
 				updated, err := repo.UpdateIfStatus(ctx, workspaceID, automation, domain.AutomationStatusLive)
 				require.NoError(t, err)
@@ -2369,6 +2431,8 @@ func TestAutomationRepository_CreateStoresCategoryAndTags(t *testing.T) {
 	automation.Tags = []string{"bitstarz", "cold"}
 
 	// A set category is stored as itself; tags are stored as the array.
+	mock.ExpectBegin()
+	expectChangeWho(mock)
 	mock.ExpectExec("INSERT INTO automations").
 		WithArgs(
 			automation.ID,
@@ -2391,6 +2455,7 @@ func TestAutomationRepository_CreateStoresCategoryAndTags(t *testing.T) {
 	mock.ExpectExec("INSERT INTO night_pauses").
 		WithArgs(automation.ID, automation.Category).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	require.NoError(t, repo.Create(ctx, "workspace-123", automation))
 	assert.NoError(t, mock.ExpectationsWereMet())

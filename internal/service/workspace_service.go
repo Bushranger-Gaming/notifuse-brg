@@ -663,12 +663,34 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, id string) error
 		return err
 	}
 
-	// Delete all integrations before deleting the workspace
+	// The record of changes is asked first, whether it can be written: the deletion that follows is refused when it cannot, and what is torn
+	// down below (the integrations with the resources they own at their providers, their keys, the tasks) cannot be put back. A refusal here
+	// removes nothing, so "Nothing was changed" is true of it. The provider teardown stays where it was, before the deletion, because it reads
+	// the integrations' credentials from the workspace's row, which the deletion removes; a deletion that fails after this point says what it
+	// had already removed (WorkspaceDeletionIncompleteError).
+	if checker, ok := s.repo.(domain.RecordOfChangesChecker); ok {
+		if err := checker.CheckRecordOfChanges(ctx); err != nil {
+			s.logger.WithField("workspace_id", id).WithField("error", err.Error()).Error("The record of changes cannot be written: the workspace is not deleted, and nothing was removed")
+			return err
+		}
+	}
+
+	// Delete all integrations before deleting the workspace. What was really done is kept, to be told when the deletion that follows fails: the
+	// integrations taken out, the ones that stay, and the ones whose resources at their provider could not be removed (they are taken out all
+	// the same, with their credentials, so those resources are only reachable from the provider's own account).
+	incomplete := &domain.WorkspaceDeletionIncompleteError{WorkspaceID: id, TasksRemoved: true}
 	for _, integration := range workspace.Integrations {
-		err = s.DeleteIntegration(ctx, id, integration.ID)
+		label := integrationLabel(integration)
+		providerErr, err := s.deleteIntegration(ctx, id, integration.ID)
 		if err != nil {
 			s.logger.WithField("workspace_id", id).WithField("integration_id", integration.ID).WithField("error", err.Error()).Warn("Failed to delete integration during workspace deletion")
 			// Continue with other integrations even if one fails
+			incomplete.IntegrationsKept = append(incomplete.IntegrationsKept, label)
+			continue
+		}
+		incomplete.IntegrationsRemoved++
+		if providerErr != nil {
+			incomplete.ProviderResourcesLeft = append(incomplete.ProviderResourcesLeft, label)
 		}
 	}
 
@@ -676,6 +698,7 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, id string) error
 	if err := s.taskRepo.DeleteAll(ctx, id); err != nil {
 		s.logger.WithField("workspace_id", id).WithField("error", err.Error()).Warn("Failed to delete tasks during workspace deletion")
 		// Continue with workspace deletion even if task deletion fails
+		incomplete.TasksRemoved = false
 	}
 
 	// After the integrations loop: DeleteIntegration names its own target, and
@@ -684,10 +707,20 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, id string) error
 
 	if err := s.repo.Delete(ctx, id); err != nil {
 		s.logger.WithField("workspace_id", id).WithField("error", err.Error()).Error("Failed to delete workspace")
-		return err
+		// Whatever the cause, even a workspace that was no longer there, the cleanup above was done: the answer says what it was.
+		incomplete.Err = err
+		return incomplete
 	}
 
 	return nil
+}
+
+// integrationLabel names an integration the way a person knows it, with its id, so that two with the same name can be told apart.
+func integrationLabel(integration domain.Integration) string {
+	if integration.Name == "" {
+		return integration.ID
+	}
+	return fmt.Sprintf("%s (%s)", integration.Name, integration.ID)
 }
 
 // AddUserToWorkspace adds a user to a workspace if the requester is an owner
@@ -3243,30 +3276,38 @@ func (s *WorkspaceService) GetIntegrationHealth(ctx context.Context, workspaceID
 
 // DeleteIntegration deletes an integration from a workspace
 func (s *WorkspaceService) DeleteIntegration(ctx context.Context, workspaceID, integrationID string) error {
+	_, err := s.deleteIntegration(ctx, workspaceID, integrationID)
+	return err
+}
+
+// deleteIntegration takes an integration out of a workspace. A failure to remove what the integration owns at its email provider does not stop
+// the removal (the integration is removed and the failure is only logged), so it comes back apart from the error: providerErr is that failure, and
+// err is what kept the integration in the workspace. A deletion of the whole workspace reads both to say what it really removed.
+func (s *WorkspaceService) deleteIntegration(ctx context.Context, workspaceID, integrationID string) (providerErr error, err error) {
 	// Authenticate user and verify they are an owner of the workspace
 	// (platform admins are synthesized as owners).
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
-		return fmt.Errorf("failed to authenticate user: %w", err)
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
 	}
 
 	if userWorkspace.Role != "owner" {
 		s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).WithField("role", userWorkspace.Role).Error("User is not an owner of the workspace")
-		return &domain.ErrUnauthorized{Message: "user is not an owner of the workspace"}
+		return nil, &domain.ErrUnauthorized{Message: "user is not an owner of the workspace"}
 	}
 
 	// Get the workspace
 	workspace, err := s.repo.GetByID(ctx, workspaceID)
 	if err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to get workspace")
-		return err
+		return nil, err
 	}
 
 	// Find the integration to get its type before removal
 	integration := workspace.GetIntegrationByID(integrationID)
 	if integration == nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("integration_id", integrationID).Error("Integration not found")
-		return fmt.Errorf("integration not found")
+		return nil, fmt.Errorf("integration not found")
 	}
 
 	// Handle type-specific cleanup before removing the integration
@@ -3293,6 +3334,7 @@ func (s *WorkspaceService) DeleteIntegration(ctx context.Context, workspaceID, i
 					WithField("integration_id", integrationID).
 					WithField("error", err.Error()).
 					Warn("Failed to remove provider resources during integration deletion, continuing with deletion anyway")
+				providerErr = err
 			}
 		}
 
@@ -3322,7 +3364,7 @@ func (s *WorkspaceService) DeleteIntegration(ctx context.Context, workspaceID, i
 					WithField("integration_id", integrationID).
 					WithField("error", err.Error()).
 					Error("Failed to revoke the Zapier API key, leaving the integration in place")
-				return err
+				return nil, err
 			}
 		}
 	}
@@ -3330,7 +3372,7 @@ func (s *WorkspaceService) DeleteIntegration(ctx context.Context, workspaceID, i
 	// Attempt to remove the integration
 	if !workspace.RemoveIntegration(integrationID) {
 		s.logger.WithField("workspace_id", workspaceID).WithField("integration_id", integrationID).Error("Integration not found")
-		return fmt.Errorf("integration not found")
+		return nil, fmt.Errorf("integration not found")
 	}
 
 	// Check if the integration is referenced in workspace settings
@@ -3344,10 +3386,10 @@ func (s *WorkspaceService) DeleteIntegration(ctx context.Context, workspaceID, i
 	// Save the updated workspace
 	if err := s.repo.Update(ctx, workspace); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("integration_id", integrationID).WithField("error", err.Error()).Error("Failed to update workspace after integration deletion")
-		return err
+		return nil, err
 	}
 
-	return nil
+	return providerErr, nil
 }
 
 // deleteSupabaseIntegrationResources deletes all templates and transactional notifications associated with a Supabase integration

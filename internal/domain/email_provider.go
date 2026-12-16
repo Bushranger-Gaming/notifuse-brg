@@ -222,6 +222,10 @@ func NewEmailSender(email, name string) EmailSender {
 }
 
 // EmailProvider contains configuration for an email service provider
+// DefaultEmailRatePerMinute is the rate an email integration sends at when its limit per minute is not set (0 or missing): the queue reads the
+// limit with it, and the record of changes reads "a limit added where there was none" against it.
+const DefaultEmailRatePerMinute = 60
+
 type EmailProvider struct {
 	Kind               EmailProviderKind  `json:"kind"`
 	SES                *AmazonSESSettings `json:"ses,omitempty"`

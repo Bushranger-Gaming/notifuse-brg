@@ -37,6 +37,7 @@ func TestWorkspaceRepository_UpdateIntegrationDestinationSlowdowns(t *testing.T)
 	t.Run("hands the stored slowdowns to the change and writes back only that key", func(t *testing.T) {
 		repo, mock := newSESPatchRepo(t)
 		expectLockedRead(mock, storedIntegrations)
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`SET integrations = jsonb_set(integrations, ARRAY[$2::text, 'email_provider', 'destination_slowdowns'], $3::jsonb, true)`)).
 			WithArgs("ws-1", "1", []byte(`[{"group":"yahoo","factor":0.2,"until":"2026-12-09T13:00:00Z","reason":"slow"}]`), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -61,6 +62,7 @@ func TestWorkspaceRepository_UpdateIntegrationDestinationSlowdowns(t *testing.T)
 	t.Run("an empty result removes the key instead of storing an empty list", func(t *testing.T) {
 		repo, mock := newSESPatchRepo(t)
 		expectLockedRead(mock, storedIntegrations)
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`SET integrations = integrations #- ARRAY[$2::text, 'email_provider', 'destination_slowdowns']`)).
 			WithArgs("ws-1", "1", sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -77,6 +79,7 @@ func TestWorkspaceRepository_UpdateIntegrationDestinationSlowdowns(t *testing.T)
 	t.Run("an integration with no slowdown yet is handed an empty list", func(t *testing.T) {
 		repo, mock := newSESPatchRepo(t)
 		expectLockedRead(mock, `[{"id":"intg-1","type":"email","email_provider":{"kind":"smtp"}}]`)
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`jsonb_set`)).
 			WithArgs("ws-1", "0", sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -163,6 +166,7 @@ func TestWorkspaceRepository_UpdateIntegrationDestinationSlowdowns(t *testing.T)
 		repo, mock := newSESPatchRepo(t)
 		expectLockedRead(mock, storedIntegrations)
 		sentinel := errors.New("jsonb path exploded")
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`jsonb_set`)).WillReturnError(sentinel)
 		mock.ExpectRollback()
 
@@ -198,6 +202,7 @@ func TestWorkspaceRepository_UpdateIntegrationDestinationSlowdowns(t *testing.T)
 	t.Run("a failed commit is reported", func(t *testing.T) {
 		repo, mock := newSESPatchRepo(t)
 		expectLockedRead(mock, storedIntegrations)
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`jsonb_set`)).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit().WillReturnError(errors.New("commit failed"))
 

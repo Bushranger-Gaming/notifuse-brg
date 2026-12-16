@@ -5,10 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
 
+	"github.com/lib/pq"
+
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/http/middleware"
 	"github.com/Notifuse/notifuse/pkg/logger"
@@ -299,6 +303,23 @@ func (h *WorkspaceHandler) handleUpdate(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, workspace)
 }
 
+// deletionFailureReason says in a few words why the deletion of a workspace failed, without the database's own text (which, for a refused save,
+// says that nothing was changed).
+func deletionFailureReason(err error) string {
+	var pqErr *pq.Error
+	var notFound *domain.ErrWorkspaceNotFound
+	switch {
+	case errors.Is(err, domain.ErrRecordOfChangesCannotWrite), errors.As(err, &pqErr) && string(pqErr.Code) == schema.SettingChangeFailureState:
+		return "the record of changes could not be written"
+	case errors.As(err, &pqErr) && string(pqErr.Code) == "55P03":
+		return "its rows are locked by another transaction, a migration probably"
+	case errors.As(err, &notFound):
+		return "it was not found when it was dropped"
+	default:
+		return "the deletion itself failed"
+	}
+}
+
 func (h *WorkspaceHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -318,6 +339,22 @@ func (h *WorkspaceHandler) handleDelete(w http.ResponseWriter, r *http.Request) 
 
 	err := h.workspaceService.DeleteWorkspace(r.Context(), req.ID)
 	if err != nil {
+		// A deletion that failed after it began to remove integrations and tasks says what it really removed, whatever its cause: "Nothing was
+		// changed" would be false.
+		var incomplete *domain.WorkspaceDeletionIncompleteError
+		if errors.As(err, &incomplete) {
+			// A drop the record refused is a refused save like the others, and is counted once, here.
+			var refused *pq.Error
+			if errors.As(incomplete.Err, &refused) && string(refused.Code) == schema.SettingChangeFailureState {
+				countRecordRefusal(refused)
+			}
+			next := "Delete the workspace again to finish."
+			if incomplete.NotFound() {
+				next = "Look at the list of workspaces: it may be gone already."
+			}
+			WriteJSONError(w, fmt.Sprintf("The workspace was not deleted: %s. %s %s", deletionFailureReason(incomplete.Err), incomplete.WhatWasDone(), next), http.StatusInternalServerError)
+			return
+		}
 		if writeServiceError(w, err, "You are not allowed to delete this workspace") {
 			return
 		}
@@ -930,6 +967,9 @@ func (h *WorkspaceHandler) handleCreateIntegration(w http.ResponseWriter, r *htt
 			return
 		}
 
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to create integration", http.StatusInternalServerError)
 		return
 	}
@@ -976,6 +1016,9 @@ func (h *WorkspaceHandler) handleUpdateIntegration(w http.ResponseWriter, r *htt
 			return
 		}
 
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to update integration", http.StatusInternalServerError)
 		return
 	}
@@ -1020,6 +1063,9 @@ func (h *WorkspaceHandler) handleSetIntegrationEnabled(w http.ResponseWriter, r 
 		var validationErr domain.ValidationError
 		if errors.As(err, &validationErr) {
 			WriteJSONError(w, validationErr.Message, http.StatusBadRequest)
+			return
+		}
+		if writeRecordRefusal(w, err) {
 			return
 		}
 		WriteJSONError(w, "Failed to set the integration switch", http.StatusInternalServerError)
@@ -1098,6 +1144,9 @@ func (h *WorkspaceHandler) handleDeleteIntegration(w http.ResponseWriter, r *htt
 			return
 		}
 
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to delete integration", http.StatusInternalServerError)
 		return
 	}

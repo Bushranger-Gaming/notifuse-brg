@@ -198,6 +198,8 @@ paths:
     $ref: './paths/send-decision.yaml#/~1api~1sendDecision.differences'
   /api/sendDecision.setShadow:
     $ref: './paths/send-decision.yaml#/~1api~1sendDecision.setShadow'
+  /api/settingChanges.list:
+    $ref: './paths/setting-changes.yaml#/~1api~1settingChanges.list'
   /api/marketingPause.set:
     $ref: './paths/marketing-pause.yaml#/~1api~1marketingPause.set'
   /api/marketingPause.get:

@@ -176,7 +176,10 @@ func TestGapCreateTxExecAndNodeExecUnmarshal(t *testing.T) {
 	t.Run("CreateTx exec error uses exact wrap and does not succeed silently", func(t *testing.T) {
 		_, mock, repo := setupAutomationMock(t)
 		sentinel := errors.New("unique violation")
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec("INSERT INTO automations").WillReturnError(sentinel)
+		mock.ExpectRollback()
 		err := repo.CreateTx(ctx, nil, "ws-1", createTestAutomation("auto-1", "ws-1"))
 		require.ErrorContains(t, err, "failed to create automation:")
 		assert.ErrorIs(t, err, sentinel)

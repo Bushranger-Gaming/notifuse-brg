@@ -19,6 +19,13 @@ func expectMigrationLockGranted(mock sqlmock.Sqlmock) {
 	expectMigrationLockTaken(mock)
 }
 
+// expectRecordPresent expects the manager's look at the record of changes, and answers that it is all there: the table, its counter, the
+// function and the three triggers of the workspaces table.
+func expectRecordPresent(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`to_regclass\('setting_changes'\)`).
+		WillReturnRows(sqlmock.NewRows([]string{"a", "b", "c", "d", "e"}).AddRow(true, true, true, true, 3))
+}
+
 // expectMigrationLockTaken expects the lock transaction and a try that wins.
 func expectMigrationLockTaken(mock sqlmock.Sqlmock) {
 	mock.ExpectBegin()

@@ -1,0 +1,90 @@
+/api/settingChanges.list:
+  get:
+    summary: Who changed which sending setting, from what to what
+    description: |
+      The record of changes (`docs/setting-changes.md`): the database itself writes one row for every change of the tables that decide what is sent or checked
+      (the workspace's settings and integrations, the sender domains, the night pauses, the flows and the broadcasts), in the same transaction as the change, so
+      a change without its row cannot exist, and one made by hand in the database is recorded too. This route lists the rows of the workspace from the system
+      database and from the workspace's own, newest first.
+
+      For workspace owners only: a row names who made a change by email, so no API key and no member reads it, whatever else they may read. A secret is
+      never in a row: a field with
+      `password`, `secret`, `key`, `token`, `credential`, `encrypted` or `header` in its name is recorded as `{"changed": true}`, a value over 4 kB as its length, and
+      an address without what follows `?` and without a user name and password.
+    operationId: listSettingChanges
+    tags: [Sender domains]
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+      - name: what
+        in: query
+        schema:
+          type: string
+          enum: [workspaces, sender_domains, night_pauses, automations, broadcasts]
+        description: Only the changes of this table
+      - name: which
+        in: query
+        schema:
+          type: string
+        description: Only the changes of this row of the table, by its key (a domain, a flow or broadcast id, `kind:ref` for a night pause, the workspace id)
+      - name: who
+        in: query
+        schema:
+          type: string
+        description: Only the changes made by this user or key, by its id or its email
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+        description: Only changes made at or after this time
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+        description: Only changes made before this time
+      - name: cursor
+        in: query
+        schema:
+          type: string
+        description: The `next_cursor` of the page before
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+        description: How many rows a page holds
+    responses:
+      '200':
+        description: A page of the record, newest first.
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/setting-changes.yaml#/SettingChangesPage'
+      '400':
+        description: A parameter is missing or is not valid
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller is not an owner of the workspace (an API key never is)
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'

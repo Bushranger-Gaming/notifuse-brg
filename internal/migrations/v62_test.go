@@ -138,6 +138,21 @@ func TestV62Migration_OnADatabaseAsV61LeftIt(t *testing.T) {
 // Somebody's open transaction on the table does not hang the server's start: the migration gives up after its lock timeout, says what to do,
 // and has changed nothing; once the transaction ends it runs. The lock timeout does not stay on the connection after it.
 func TestV62Migration_AnOpenTransactionOnTheGate(t *testing.T) {
+	v62MigrationBesideAnOpenTransaction(t) // how long it took to give up is ..._Timing's (the cost-tests switch)
+}
+
+// The time the migration takes to give up: inside 40 seconds. It measures wall-clock time, so it runs only with the cost-tests switch; that it gives up, says what to do,
+// changes nothing and runs once the transaction ends is asserted without the clock above.
+func TestV62Migration_AnOpenTransactionOnTheGate_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := v62MigrationBesideAnOpenTransaction(t)
+	t.Logf("the migration gave up on the open transaction after %s (bound: under 40s)", took)
+	assert.Less(t, took, 40*time.Second)
+}
+
+// v62MigrationBesideAnOpenTransaction runs the migration against a table somebody's transaction holds, and answers how long it took to give up.
+func v62MigrationBesideAnOpenTransaction(t *testing.T) time.Duration {
+	t.Helper()
 	db := migrationDatabase(t, false)
 	_, err := db.Exec(`ALTER TABLE email_validation_state DROP COLUMN mail_proof_pending`)
 	require.NoError(t, err)
@@ -158,9 +173,9 @@ func TestV62Migration_AnOpenTransactionOnTheGate(t *testing.T) {
 	}
 	started := time.Now()
 	err = run()
+	took := time.Since(started)
 	require.ErrorContains(t, err, "ws-busy")
 	require.ErrorContains(t, err, "start the server again")
-	assert.Less(t, time.Since(started), 40*time.Second)
 
 	require.NoError(t, blocker.Rollback())
 	has := func() int {
@@ -171,4 +186,5 @@ func TestV62Migration_AnOpenTransactionOnTheGate(t *testing.T) {
 	assert.Zero(t, has(), "nothing was changed")
 	require.NoError(t, run())
 	assert.Equal(t, 1, has())
+	return took
 }

@@ -459,6 +459,21 @@ func (mr *MockAutomationRepositoryMockRecorder) UpdateContactAutomationTx(arg0, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateContactAutomationTx", reflect.TypeOf((*MockAutomationRepository)(nil).UpdateContactAutomationTx), arg0, arg1, arg2, arg3)
 }
 
+// PauseIfLive mocks base method.
+func (m *MockAutomationRepository) PauseIfLive(arg0 context.Context, arg1, arg2 string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PauseIfLive", arg0, arg1, arg2)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PauseIfLive indicates an expected call of PauseIfLive.
+func (mr *MockAutomationRepositoryMockRecorder) PauseIfLive(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PauseIfLive", reflect.TypeOf((*MockAutomationRepository)(nil).PauseIfLive), arg0, arg1, arg2)
+}
+
 // UpdateIfStatus mocks base method.
 func (m *MockAutomationRepository) UpdateIfStatus(arg0 context.Context, arg1 string, arg2 *domain.Automation, arg3 domain.AutomationStatus) (bool, error) {
 	m.ctrl.T.Helper()

@@ -230,6 +230,9 @@ func (h *BroadcastHandler) HandleCreate(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to create broadcast")
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to create broadcast", http.StatusInternalServerError)
 		return
 	}
@@ -282,6 +285,9 @@ func (h *BroadcastHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to update broadcast")
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to update broadcast", http.StatusInternalServerError)
 		return
 	}
@@ -435,6 +441,9 @@ func (h *BroadcastHandler) HandlePause(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to pause broadcast")
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to pause broadcast", http.StatusInternalServerError)
 		return
 	}
@@ -470,6 +479,9 @@ func (h *BroadcastHandler) HandleResume(w http.ResponseWriter, r *http.Request) 
 		}
 		if _, ok := err.(*domain.ErrBroadcastNotFound); ok {
 			WriteJSONError(w, "Broadcast not found", http.StatusNotFound)
+			return
+		}
+		if writeRecordRefusal(w, err) {
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to resume broadcast")
@@ -511,6 +523,9 @@ func (h *BroadcastHandler) HandleCancel(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to cancel broadcast")
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to cancel broadcast", http.StatusInternalServerError)
 		return
 	}
@@ -599,6 +614,9 @@ func (h *BroadcastHandler) HandleDelete(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to delete broadcast")
+		if writeRecordRefusal(w, err) {
+			return
+		}
 		WriteJSONError(w, "Failed to delete broadcast", http.StatusInternalServerError)
 		return
 	}

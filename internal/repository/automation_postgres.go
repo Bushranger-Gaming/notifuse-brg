@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/service"
@@ -169,33 +170,35 @@ func (r *AutomationRepository) CreateTx(ctx context.Context, tx *sql.Tx, workspa
 		return fmt.Errorf("failed to build query: %w", err)
 	}
 
-	var execer interface {
+	// The flow and its night pause are written in a transaction that says who writes, for the record of changes: the
+	// caller's own, or one made here.
+	create := func(execer interface {
 		ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+	}) error {
+		if _, err := execer.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("failed to create automation: %w", err)
+		}
+
+		// A flow created in the category Welcome starts as never paused at night, in the same
+		// transaction as its creation: a welcome email is waited for, whatever the clock says.
+		// Changing the category later changes nothing (only this creation writes the row, and
+		// the v57 migration's own insert is ON CONFLICT DO NOTHING).
+		if _, err := execer.ExecContext(ctx, schema.NightPauseWelcomeFlowSQL, automation.ID, automation.Category); err != nil {
+			return fmt.Errorf("failed to write the welcome flow's night pause: %w", err)
+		}
+		return nil
 	}
 	if tx != nil {
-		execer = tx
-	} else {
-		db, err := r.getDB(ctx, workspaceID)
-		if err != nil {
-			return fmt.Errorf("failed to get database connection: %w", err)
+		if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartAutomation); err != nil {
+			return err
 		}
-		execer = db
+		return create(tx)
 	}
-
-	_, err = execer.ExecContext(ctx, query, args...)
+	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
-		return fmt.Errorf("failed to create automation: %w", err)
+		return fmt.Errorf("failed to get database connection: %w", err)
 	}
-
-	// A flow created in the category Welcome starts as never paused at night, in the same
-	// transaction as its creation: a welcome email is waited for, whatever the clock says.
-	// Changing the category later changes nothing (only this creation writes the row, and
-	// the v57 migration's own insert is ON CONFLICT DO NOTHING).
-	if _, err := execer.ExecContext(ctx, schema.NightPauseWelcomeFlowSQL, automation.ID, automation.Category); err != nil {
-		return fmt.Errorf("failed to write the welcome flow's night pause: %w", err)
-	}
-
-	return nil
+	return database.InChangeTx(ctx, db, workspaceID, domain.ChangePartAutomation, func(inner *sql.Tx) error { return create(inner) })
 }
 
 // GetByID retrieves an automation by ID
@@ -553,33 +556,35 @@ func (r *AutomationRepository) UpdateTx(ctx context.Context, tx *sql.Tx, workspa
 		return fmt.Errorf("failed to build query: %w", err)
 	}
 
-	var execer interface {
+	// In a transaction that says who writes, for the record of changes: the caller's own, or one made here.
+	update := func(execer interface {
 		ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+	}) error {
+		result, err := execer.ExecContext(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("failed to update automation: %w", err)
+		}
+
+		rowsAffected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to get rows affected: %w", err)
+		}
+		if rowsAffected == 0 {
+			return &domain.AutomationNotFoundError{ID: automation.ID}
+		}
+		return nil
 	}
 	if tx != nil {
-		execer = tx
-	} else {
-		db, err := r.getDB(ctx, workspaceID)
-		if err != nil {
-			return fmt.Errorf("failed to get database connection: %w", err)
+		if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartAutomation); err != nil {
+			return err
 		}
-		execer = db
+		return update(tx)
 	}
-
-	result, err := execer.ExecContext(ctx, query, args...)
+	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
-		return fmt.Errorf("failed to update automation: %w", err)
+		return fmt.Errorf("failed to get database connection: %w", err)
 	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-	if rowsAffected == 0 {
-		return &domain.AutomationNotFoundError{ID: automation.ID}
-	}
-
-	return nil
+	return database.InChangeTx(ctx, db, workspaceID, domain.ChangePartAutomation, func(inner *sql.Tx) error { return update(inner) })
 }
 
 // UpdateIfStatus persists the automation only while its stored status is still
@@ -614,26 +619,30 @@ func (r *AutomationRepository) UpdateIfStatus(ctx context.Context, workspaceID s
 	}
 
 	listIDs := automation.RequiredListIDs()
-	if automation.Status != domain.AutomationStatusLive || len(listIDs) == 0 {
-		return execUpdateIfStatus(ctx, db, query, args)
-	}
+	needsLists := automation.Status == domain.AutomationStatusLive && len(listIDs) > 0
 
-	// READ COMMITTED whatever the server's default: a stricter level fails the lock that
-	// waited for a deletion, instead of reading the list as the deletion left it.
+	// A transaction in every case, so the write says who makes it, for the record of changes. READ COMMITTED whatever
+	// the server's default: a stricter level fails the lock that waited for a deletion, instead of reading the list as
+	// the deletion left it.
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	unusable, err := lockRequiredLists(ctx, tx, listIDs)
-	if err != nil {
-		return false, err
-	}
-	if len(unusable) > 0 {
-		return false, domain.NewAutomationDeletedListError(automation.ID, unusable)
+	if needsLists {
+		unusable, err := lockRequiredLists(ctx, tx, listIDs)
+		if err != nil {
+			return false, err
+		}
+		if len(unusable) > 0 {
+			return false, domain.NewAutomationDeletedListError(automation.ID, unusable)
+		}
 	}
 
+	if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartAutomation); err != nil {
+		return false, err
+	}
 	updated, err := execUpdateIfStatus(ctx, tx, query, args)
 	if err != nil || !updated {
 		return false, err
@@ -643,6 +652,36 @@ func (r *AutomationRepository) UpdateIfStatus(ctx context.Context, workspaceID s
 		return false, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 	return true, nil
+}
+
+// PauseIfLive pauses a live automation with a write of its status and the time of the save, and of no other column: the whole row is not
+// written back from a read made earlier, which would differ from the stored row wherever Go and the database write a value differently (an
+// empty category read back as NULL, a key a struct does not know) and would then not be the pause alone. It answers false, with no error,
+// when the automation is no longer live.
+func (r *AutomationRepository) PauseIfLive(ctx context.Context, workspaceID, id string) (bool, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get database connection: %w", err)
+	}
+	updated := false
+	err = database.InChangeTx(ctx, db, workspaceID, domain.ChangePartAutomation, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx,
+			`UPDATE automations SET status = $1, updated_at = now() WHERE id = $2 AND workspace_id = $3 AND status = $4`,
+			domain.AutomationStatusPaused, id, workspaceID, domain.AutomationStatusLive)
+		if err != nil {
+			return fmt.Errorf("failed to pause automation: %w", err)
+		}
+		rowsAffected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to get rows affected: %w", err)
+		}
+		updated = rowsAffected > 0
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return updated, nil
 }
 
 // execUpdateIfStatus runs UpdateIfStatus's write and reports whether it matched the row.
@@ -828,29 +867,31 @@ func (r *AutomationRepository) DeleteTx(ctx context.Context, tx *sql.Tx, workspa
 		return fmt.Errorf("failed to build query: %w", err)
 	}
 
-	var execer interface {
+	// In a transaction that says who writes, for the record of changes: the caller's own, or one made here.
+	softDelete := func(execer interface {
 		ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+	}) error {
+		result, err := execer.ExecContext(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("failed to soft-delete automation: %w", err)
+		}
+
+		rowsAffected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to get rows affected: %w", err)
+		}
+		if rowsAffected == 0 {
+			return fmt.Errorf("automation not found or already deleted: %s", id)
+		}
+		return nil
 	}
 	if tx != nil {
-		execer = tx
-	} else {
-		execer = db
+		if err := database.SetChangeWho(ctx, tx, workspaceID, domain.ChangePartAutomation); err != nil {
+			return err
+		}
+		return softDelete(tx)
 	}
-
-	result, err := execer.ExecContext(ctx, query, args...)
-	if err != nil {
-		return fmt.Errorf("failed to soft-delete automation: %w", err)
-	}
-
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-	if rowsAffected == 0 {
-		return fmt.Errorf("automation not found or already deleted: %s", id)
-	}
-
-	return nil
+	return database.InChangeTx(ctx, db, workspaceID, domain.ChangePartAutomation, func(inner *sql.Tx) error { return softDelete(inner) })
 }
 
 // Trigger management

@@ -247,24 +247,7 @@ func TestManager_InitializeEmptyWorkspaces(t *testing.T) {
 	})
 
 	t.Run("a connection hanging until its deadline is given up, and the next workspace handled", func(t *testing.T) {
-		f := newRepairFixture(t)
-		var deadline time.Time
-		f.manager.connector = connectorFunc(func(ctx context.Context, id string) (*sql.DB, error) {
-			if id == "hangs" {
-				deadline, _ = ctx.Deadline()
-				<-ctx.Done()
-				return nil, ctx.Err()
-			}
-			return emptyDB(t, true), nil
-		})
-		f.expectWorkspaces("hangs", "next")
-
-		start := time.Now()
-		f.run(ctx)
-		assert.WithinDuration(t, start.Add(f.manager.repairCheckTimeout), deadline, 50*time.Millisecond)
-		assert.Less(t, time.Since(start), 5*time.Second)
-		assert.Equal(t, 0, f.sharedTaken)
-		require.Len(t, f.log.at("error"), 1)
+		hangingConnectionIsGivenUp(t) // how long it took at most is TestManager_InitializeEmptyWorkspaces_Timing's (the cost-tests switch)
 	})
 
 	t.Run("inside the name lock, a workspace deleted or a database gone is not initialised", func(t *testing.T) {
@@ -417,6 +400,47 @@ func TestManager_InitializeEmptyWorkspaces(t *testing.T) {
 	})
 }
 
+// hangingConnectionIsGivenUp runs the repair over a workspace whose connection hangs until its deadline, and then a next workspace, and answers how long the run
+// took. That the hanging one is given up, logged once, and the next one handled (and nothing taken under the shared lock for it) is asserted here, whatever the
+// time, and so is the deadline the hanging connection was given: the repair check timeout from a moment between the start of the run and the connection
+// attempt, bracketed by the two readings of the clock, whatever the speed of the box.
+func hangingConnectionIsGivenUp(t *testing.T) time.Duration {
+	t.Helper()
+	ctx := context.Background()
+	f := newRepairFixture(t)
+	var deadline, attempted time.Time
+	f.manager.connector = connectorFunc(func(ctx context.Context, id string) (*sql.DB, error) {
+		if id == "hangs" {
+			attempted = time.Now()
+			deadline, _ = ctx.Deadline()
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return emptyDB(t, true), nil
+	})
+	f.expectWorkspaces("hangs", "next")
+
+	start := time.Now()
+	f.run(ctx)
+	took := time.Since(start)
+	assert.False(t, deadline.IsZero(), "the connection was given a deadline")
+	// The deadline was set after the run began and before the connection was tried: it is the repair check timeout from a moment in between.
+	assert.False(t, deadline.Before(start.Add(f.manager.repairCheckTimeout)), "the deadline is at least the repair check timeout from the start of the run")
+	assert.False(t, deadline.After(attempted.Add(f.manager.repairCheckTimeout)), "the deadline is at most the repair check timeout from the connection attempt")
+	assert.Equal(t, 0, f.sharedTaken)
+	require.Len(t, f.log.at("error"), 1)
+	return took
+}
+
+// The time of the run above: it ends inside 5 seconds. It measures wall-clock time, so it runs only with the cost-tests switch; the deadline the hanging connection
+// was given is asserted above, every time.
+func TestManager_InitializeEmptyWorkspaces_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := hangingConnectionIsGivenUp(t)
+	t.Logf("a connection hanging until its deadline: the run took %s (bound: under 5s)", took)
+	assert.Less(t, took, 5*time.Second)
+}
+
 func TestManager_RunMigrations_WaitsForTheMigrationLockAndNamesItsHolders(t *testing.T) {
 	codeVersion, err := GetCurrentCodeVersion()
 	require.NoError(t, err)
@@ -429,6 +453,7 @@ func TestManager_RunMigrations_WaitsForTheMigrationLockAndNamesItsHolders(t *tes
 	expectMigrationLockAwaited(mock, sqlmock.NewRows([]string{"pid", "shared", "app", "addr"}).
 		AddRow(4242, false, "notifuse", "10.0.0.7").AddRow(4243, true, "", ""))
 	expectVersionRow(mock, codeVersion) // up to date, unchanged since before the wait
+	expectRecordPresent(mock)
 	mock.ExpectCommit()
 
 	log := newRecordingLogger()
@@ -483,6 +508,7 @@ func TestManager_RunMigrations_RestartsWhenAnotherInstanceMigrated(t *testing.T)
 			expectVersionRow(mock, 35)
 			expectMigrationLockAwaited(mock, noHolders())
 			expectVersionRow(mock, codeVersion)
+			expectRecordPresent(mock)
 			mock.ExpectRollback()
 		})
 		assert.ErrorIs(t, err, ErrRestartRequired)
@@ -504,6 +530,7 @@ func TestManager_RunMigrations_RestartsWhenAnotherInstanceMigrated(t *testing.T)
 			expectVersionRow(mock, 36)
 			expectMigrationLockAwaited(mock, noHolders())
 			expectVersionRow(mock, codeVersion)
+			expectRecordPresent(mock)
 			mock.ExpectCommit()
 		})
 		assert.NoError(t, err)
@@ -524,6 +551,7 @@ func TestManager_RunMigrations_RestartsWhenAnotherInstanceMigrated(t *testing.T)
 			expectVersionRow(mock, codeVersion)
 			expectMigrationLockAwaited(mock, noHolders())
 			expectVersionRow(mock, codeVersion)
+			expectRecordPresent(mock)
 			mock.ExpectCommit()
 		})
 		assert.NoError(t, err)
@@ -548,6 +576,7 @@ func TestManager_RunMigrations_RestartsWhenAnotherInstanceMigrated(t *testing.T)
 			mock.ExpectQuery("SELECT value FROM settings WHERE key = 'db_version'").WillReturnError(sql.ErrNoRows)
 			expectMigrationLockAwaited(mock, noHolders())
 			expectVersionRow(mock, codeVersion)
+			expectRecordPresent(mock)
 			mock.ExpectCommit()
 		})
 		assert.NoError(t, err)

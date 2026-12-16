@@ -1269,10 +1269,26 @@ func waitFor(t *testing.T, within time.Duration, what string, ok func() bool) ti
 	return 0
 }
 
-// T13: a third server is added to the settings while a job runs: it starts asking within the 10 seconds the list of workspaces is kept, with no restart;
+// T13: a third server is added to the settings while a job runs: it starts asking, with no restart (how soon is ..._Timing's: the cost-tests switch);
 // then the second is taken out: its people are given back, everybody ends decided, nobody is asked twice at the same time; a server added afterwards gets a new
 // id and a fresh state. At the end the loops end with the context and no goroutine is left behind.
 func TestServers_T13_ServersComeAndGoWhileAJobRuns(t *testing.T) {
+	serversComeAndGoWhileAJobRuns(t)
+}
+
+// T13's time: the third server starts asking within the 10 seconds the list of workspaces is kept (and one pass), 12 seconds at the most. It measures wall-clock
+// time, so it runs only with the cost-tests switch; that the server asks at all, with no restart (the test above waits up to 25 seconds for it), is asserted
+// without the bound there.
+func TestServers_T13_ServersComeAndGoWhileAJobRuns_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := serversComeAndGoWhileAJobRuns(t)
+	t.Logf("the third server asked %s after it was added (bound: within 12s)", took)
+	assert.LessOrEqual(t, took, 12*time.Second, "within the 10 seconds of the workspace list (and one pass)")
+}
+
+// serversComeAndGoWhileAJobRuns is T13's whole run; it answers how long the third server took to ask once it was added.
+func serversComeAndGoWhileAJobRuns(t *testing.T) time.Duration {
+	t.Helper()
 	b := newMailBed(t, 2)
 	// Server 2 is refused whatever it asks: it stops after a few refusals in a row and the people it refused wait on it.
 	b.answers(2, func(email string) string {
@@ -1321,7 +1337,6 @@ func TestServers_T13_ServersComeAndGoWhileAJobRuns(t *testing.T) {
 	id3 := b.addServerLive("Checker 3")
 	require.Equal(t, 3, id3)
 	took := waitFor(t, 25*time.Second, "server 3 asks", func() bool { return len(b.asksOf(id3)) > 0 })
-	assert.LessOrEqual(t, took, 12*time.Second, "within the 10 seconds of the workspace list (and one pass)")
 
 	// The second is taken out. Its people (the refused ones that waited on its good answer) are given back, and everybody ends decided.
 	b.removeServerLive(2)
@@ -1353,6 +1368,7 @@ func TestServers_T13_ServersComeAndGoWhileAJobRuns(t *testing.T) {
 		t.Fatal("Start did not return when its context ended")
 	}
 	waitFor(t, 5*time.Second, "no goroutine of the worker is left behind", func() bool { return workerGoroutines() == 0 })
+	return took
 }
 
 // workerGoroutines is how many goroutines are running the worker's code (a loop, a pass of a server): none is left after Start returns.

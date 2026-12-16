@@ -140,12 +140,42 @@ func TestPlainTextFromHTML_BrokenInput(t *testing.T) {
 // The inputs that make a parser slow or a recursion deep. Each must come back, in a bounded time,
 // with text or with nothing.
 func TestPlainTextFromHTML_NastyInputs(t *testing.T) {
+	for _, tc := range nastyPlainTextCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			require.NotPanics(t, func() { got = plainTextFromHTML(tc.html) })
+			assert.Equal(t, tc.wantText, got != "")
+			assert.NotContains(t, got, "\n\n\n", "never more than one empty line")
+		})
+	}
+}
+
+// How long each of the nasty inputs takes: a wall-clock bound, so it runs alone on request (the cost-tests switch).
+// That each comes back with text or with nothing, and never with a panic, is checked in TestPlainTextFromHTML_NastyInputs.
+func TestPlainTextFromHTML_NastyInputs_Timing(t *testing.T) {
+	requireCostTests(t)
+	for _, tc := range nastyPlainTextCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Now()
+			var got string
+			require.NotPanics(t, func() { got = plainTextFromHTML(tc.html) })
+			elapsed := time.Since(start)
+			t.Logf("%d bytes in %s, %d bytes of text (bound: under 10s)", len(tc.html), elapsed, len(got))
+			assert.Less(t, elapsed, 10*time.Second, "a bounded time")
+		})
+	}
+}
+
+// nastyPlainTextCase is an input that makes a parser slow or a recursion deep, and whether its text part has text.
+type nastyPlainTextCase struct {
+	name     string
+	html     string
+	wantText bool
+}
+
+func nastyPlainTextCases() []nastyPlainTextCase {
 	repeat := func(s string, n int) string { return strings.Repeat(s, n) }
-	cases := []struct {
-		name     string
-		html     string
-		wantText bool
-	}{
+	return []nastyPlainTextCase{
 		{"nearly 1 MB of paragraphs", repeat("<p>Some text of an email, <a href=\"https://example.com/x\">a link</a>.</p>\n", 1000*1000/76), true},
 		{"2 MB: the HTML goes alone", repeat("<p>Some text of an email, <a href=\"https://example.com/x\">a link</a>.</p>\n", 2*1024*1024/70), false},
 		{"1 MB of one text", "<p>" + repeat("word ", 1000*1000/5) + "</p>", true},
@@ -164,22 +194,19 @@ func TestPlainTextFromHTML_NastyInputs(t *testing.T) {
 		{"1 MB of comments", repeat("<!-- c -->", 99000) + "<p>Text</p>", true},
 		{"a link address of 100,000 characters", `<a href="https://example.com/` + repeat("a", 100000) + `">Long link</a>`, true},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			start := time.Now()
-			var got string
-			require.NotPanics(t, func() { got = plainTextFromHTML(tc.html) })
-			elapsed := time.Since(start)
-			t.Logf("%d bytes in %s, %d bytes of text", len(tc.html), elapsed, len(got))
-			assert.Less(t, elapsed, 10*time.Second, "a bounded time")
-			assert.Equal(t, tc.wantText, got != "")
-			assert.NotContains(t, got, "\n\n\n", "never more than one empty line")
-		})
-	}
 }
 
-// A normal template of 30 kB: the time is logged, and has to stay small.
+// A normal template of 30 kB has a text part.
+func TestPlainTextFromHTML_ATypicalTemplateHasText(t *testing.T) {
+	html := typicalCompiledTemplate(t, 30*1024)
+	require.GreaterOrEqual(t, len(html), 30*1024)
+	require.NotEmpty(t, plainTextFromHTML(html))
+}
+
+// A normal template of 30 kB: the time is logged, and has to stay small. A wall-clock bound, so it runs alone
+// on request (the cost-tests switch); that the template has a text part is checked in TestPlainTextFromHTML_ATypicalTemplateHasText.
 func TestPlainTextFromHTML_TimeOnATypicalTemplate(t *testing.T) {
+	requireCostTests(t)
 	html := typicalCompiledTemplate(t, 30*1024)
 	require.GreaterOrEqual(t, len(html), 30*1024)
 

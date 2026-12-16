@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-const VERSION = "64.0"
+const VERSION = "65.0"
 
 type Config struct {
 	Server     ServerConfig
@@ -53,6 +53,10 @@ type Config struct {
 	IsInstalled         bool // NEW: Indicates if setup wizard has been completed
 	MaxUsers            int  // 0 = unlimited (backward compat for self-hosted)
 	MaxWorkspaces       int  // 0 = unlimited (backward compat for self-hosted)
+
+	// SettingChangesKeepDays is how many days the record of changes keeps a row
+	// (SETTING_CHANGES_KEEP_DAYS, default 400; docs/setting-changes.md).
+	SettingChangesKeepDays int
 
 	// UnopenedSettings names the encrypted system settings no key of SECRET_KEY opened
 	// when the configuration loaded; Notifuse runs without them.
@@ -691,6 +695,9 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 	v.SetDefault("AUTOMATION_SCHEDULER_INTERVAL", "10s")
 	v.SetDefault("AUTOMATION_SCHEDULER_BATCH_SIZE", 50)
 
+	// The record of changes of the sending settings keeps its rows this long
+	v.SetDefault("SETTING_CHANGES_KEEP_DAYS", 400)
+
 	// Email queue defaults
 	v.SetDefault("EMAIL_QUEUE_CONCURRENCY", 10)
 	v.SetDefault("EMAIL_QUEUE_SMTP_CONCURRENCY", 1)
@@ -1108,6 +1115,13 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 		return nil, fmt.Errorf("PLAN_DATA_RETENTION_MONTHS cannot be negative (got %d)", planConfig.DataRetentionMonths)
 	}
 
+	// How long the record of changes keeps a row. v.GetInt returns 0 on a value it cannot parse, and a record that deletes
+	// everything the day it is written is no record, so a typo fails the boot.
+	settingChangesKeepDays := v.GetInt("SETTING_CHANGES_KEEP_DAYS")
+	if settingChangesKeepDays < 1 {
+		return nil, fmt.Errorf("SETTING_CHANGES_KEEP_DAYS must be a whole number of days, at least 1 (got %d)", settingChangesKeepDays)
+	}
+
 	trustedHosts, trustedHostsIgnored := ParseCustomEndpointTrustedHosts(v.GetString("CUSTOM_ENDPOINT_TRUSTED_HOSTS"))
 
 	config := &Config{
@@ -1192,7 +1206,8 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 		AddressCheck: AddressCheckConfig{
 			DNS: v.GetBool("ADDRESS_CHECK_DNS"),
 		},
-		Plan: planConfig,
+		Plan:                   planConfig,
+		SettingChangesKeepDays: settingChangesKeepDays,
 
 		CustomEndpointTrustedHosts:        trustedHosts,
 		CustomEndpointTrustedHostsIgnored: trustedHostsIgnored,

@@ -116,6 +116,8 @@ func TestWriteDemoJourneys_Transaction(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 2))
 		// The welcome flow comes to rest paused; the status rides along with
 		// the stats so the badge and the numbers commit together.
+		// The status is a recorded column: the write says who makes it, the demo, for the record of changes.
+		mock.ExpectExec(regexp.QuoteMeta("SELECT set_config('brg.who'")).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(regexp.QuoteMeta("UPDATE automations SET stats")).
 			WithArgs(sqlmock.AnyArg(), string(domain.AutomationStatusPaused), demoAutomationWelcome).
 			WillReturnResult(sqlmock.NewResult(0, 1))

@@ -110,6 +110,8 @@ func migrationDatabase(t *testing.T, v57 bool) *sql.DB {
 	if !v57 {
 		return db
 	}
+	// A database before the migration of the record of changes has no record of changes: its triggers name the columns dropped here.
+	dropSettingChangeTriggersForTest(t, db)
 	_, err = db.Exec(`ALTER TABLE email_queue DROP COLUMN sender_domain`)
 	require.NoError(t, err)
 	_, err = db.Exec(`ALTER TABLE sender_domains DROP COLUMN provider_shares`)
@@ -202,6 +204,21 @@ func TestV58Migration_HowLongItHoldsTheQueue(t *testing.T) {
 // Somebody's open transaction on the queue does not hang the server's start: the migration gives up
 // after its lock timeout, says what to do, and has changed nothing; once the transaction ends it runs.
 func TestV58Migration_AnOpenTransactionOnTheQueue(t *testing.T) {
+	v58MigrationBesideAnOpenTransaction(t) // how long it took to give up is ..._Timing's (the cost-tests switch)
+}
+
+// The time the migration takes to give up: inside 40 seconds. It measures wall-clock time, so it runs only with the cost-tests switch; that it gives up, says what to do,
+// changes nothing and runs once the transaction ends is asserted without the clock above.
+func TestV58Migration_AnOpenTransactionOnTheQueue_Timing(t *testing.T) {
+	requireCostTests(t)
+	took := v58MigrationBesideAnOpenTransaction(t)
+	t.Logf("the migration gave up on the open transaction after %s (bound: under 40s)", took)
+	assert.Less(t, took, 40*time.Second)
+}
+
+// v58MigrationBesideAnOpenTransaction runs the migration against a queue somebody's transaction holds, and answers how long it took to give up.
+func v58MigrationBesideAnOpenTransaction(t *testing.T) time.Duration {
+	t.Helper()
 	db := migrationV57Database(t)
 	ctx := context.Background()
 	blocker, err := db.Begin()
@@ -220,9 +237,9 @@ func TestV58Migration_AnOpenTransactionOnTheQueue(t *testing.T) {
 	}
 	started := time.Now()
 	err = run()
+	took := time.Since(started)
 	require.ErrorContains(t, err, "ws-busy")
 	require.ErrorContains(t, err, "start the server again")
-	assert.Less(t, time.Since(started), 40*time.Second)
 	var columns int
 	count := `SELECT COUNT(*) FROM information_schema.columns WHERE column_name IN ('sender_domain', 'provider_shares') AND table_name IN ('email_queue', 'sender_domains')`
 	require.NoError(t, db.QueryRow(count).Scan(&columns))
@@ -232,6 +249,7 @@ func TestV58Migration_AnOpenTransactionOnTheQueue(t *testing.T) {
 	require.NoError(t, run())
 	require.NoError(t, db.QueryRow(count).Scan(&columns))
 	assert.Equal(t, 2, columns)
+	return took
 }
 
 // The live Kanga database has a trigger of its own on the queue, which pins held rows to the year

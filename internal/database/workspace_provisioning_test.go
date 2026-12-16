@@ -269,6 +269,27 @@ func TestEnsureWorkspaceDatabaseExists_Provisioning(t *testing.T) {
 }
 
 func TestCreateWorkspaceDatabase_Provisioning(t *testing.T) {
+	createWorkspaceDatabaseProvisioning(t, nil)
+}
+
+// provisioningTimes are what the provisioning tests measure of the wall clock, for the one test that asserts an upper bound on it (the cost-tests switch).
+type provisioningTimes struct {
+	pausesTook time.Duration // the create whose pauses grow, until the retry bound ends it
+}
+
+// The upper wall-clock bound of the provisioning tests: a create that waits out its pauses takes under 5 s. It measures wall-clock time, so it runs only
+// with the cost-tests switch; TestCreateWorkspaceDatabase_Provisioning has the same flows, with every other fact of them, and asserts every time that the
+// create waits at least 150 ms and that a retry's own bound starts once the first attempt ended and runs for the retry timeout from there.
+func TestCreateWorkspaceDatabase_Provisioning_Timing(t *testing.T) {
+	requireCostTests(t)
+	var measured provisioningTimes
+	createWorkspaceDatabaseProvisioning(t, &measured)
+	t.Logf("the create whose pauses grow took %s (bound: under 5s)", measured.pausesTook)
+	assert.Less(t, measured.pausesTook, 5*time.Second)
+}
+
+// createWorkspaceDatabaseProvisioning is the provisioning tests; measured, when not nil, gets the wall-clock number of one of their flows.
+func createWorkspaceDatabaseProvisioning(t *testing.T, measured *provisioningTimes) {
 	ctx := context.Background()
 	previousDelays := insertRetryDelays
 	insertRetryDelays = []time.Duration{0, 0}
@@ -711,8 +732,11 @@ func TestCreateWorkspaceDatabase_Provisioning(t *testing.T) {
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.ErrorContains(t, err, "so its database notifuse_ws_acme was not dropped")
 		assert.Equal(t, 2, s.inserts, "the first pause ran, the second ended with the bound")
+		// The create ran until the retry bound, 200 ms from the start: a slow box only lengthens it, so the lower bound holds every time.
 		assert.GreaterOrEqual(t, elapsed, 150*time.Millisecond)
-		assert.Less(t, elapsed, 5*time.Second)
+		if measured != nil {
+			measured.pausesTook = elapsed // its upper bound is asserted by TestCreateWorkspaceDatabase_Provisioning_Timing
+		}
 		f.verify()
 	})
 
@@ -732,9 +756,13 @@ func TestCreateWorkspaceDatabase_Provisioning(t *testing.T) {
 				firstEnded = time.Now()
 				return false, errors.New("connection reset by peer")
 			}
+			retryCalled := time.Now()
 			deadline, ok := ctx.Deadline()
 			require.True(t, ok)
-			assert.WithinDuration(t, firstEnded.Add(insertRetryTimeout), deadline, 100*time.Millisecond, "the retry bound starts once the first attempt ended")
+			// The retry's bound was set after the first attempt ended and before this attempt began, and it is the retry timeout from the moment
+			// it was set: bracketed by those two readings of the clock, whatever the speed of the box.
+			assert.False(t, deadline.Before(firstEnded.Add(insertRetryTimeout)), "the retry bound starts once the first attempt ended and runs for the retry timeout")
+			assert.False(t, deadline.After(retryCalled.Add(insertRetryTimeout)), "the retry bound is set before the retry begins, not later")
 			return true, ctx.Err()
 		}
 
@@ -880,8 +908,11 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
 		defer func() { _ = db.Close() }()
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces ("id") VALUES ($1) ON CONFLICT (id) DO NOTHING`)).WithArgs("acme").
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 		run, err := WorkspaceInsert{DB: db}.prepare("acme")
 		require.NoError(t, err)
 		inserted, err := run(ctx)
@@ -903,7 +934,10 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
 			defer func() { _ = db.Close() }()
+			mock.ExpectBegin()
+			expectChangeWho(mock)
 			mock.ExpectExec(statement).WithArgs("acme", "Acme").WillReturnResult(sqlmock.NewResult(0, tc.affected))
+			mock.ExpectCommit()
 
 			inserted, err := insertOn(t, db)(ctx)
 			require.NoError(t, err)
@@ -917,7 +951,10 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = db.Close() }()
 		refused := &pq.Error{Code: "23502"}
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(statement).WillReturnError(refused)
+		mock.ExpectRollback()
 
 		_, err = insertOn(t, db)(ctx)
 		assert.Same(t, refused, err)
@@ -945,7 +982,7 @@ func TestWorkspaceInsert_Run(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, inserted)
 		assert.Equal(t, int32(stale+1), connector.opened.Load(), "every closed connection was replaced")
-		assert.Equal(t, int32(1), connector.execs.Load(), "the statement runs once, on the live connection")
+		assert.Equal(t, int32(2), connector.execs.Load(), "the statement that says who and the insert run once each, on the live connection")
 	})
 
 	t.Run("an invalid insert is refused before anything", func(t *testing.T) {

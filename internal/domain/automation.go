@@ -1297,6 +1297,11 @@ type AutomationRepository interface {
 	// The status is all it compares: another update that left the automation live in between
 	// is not noticed, and is overwritten.
 	UpdateIfStatus(ctx context.Context, workspaceID string, automation *Automation, expectedStatus AutomationStatus) (bool, error)
+	// PauseIfLive writes the status paused (and the time of the save) of a live automation and nothing else, in one statement
+	// (UPDATE automations SET status, updated_at WHERE id AND workspace_id AND status = live). Like UpdateIfStatus it answers false, with no
+	// error, when the automation is no longer live. It writes none of the other columns, so a pause is a change of one field that the record
+	// of changes lets through whatever state the record is in, which a write of the whole row read a moment before is not.
+	PauseIfLive(ctx context.Context, workspaceID, id string) (bool, error)
 	Delete(ctx context.Context, workspaceID, id string) error
 	DeleteTx(ctx context.Context, tx *sql.Tx, workspaceID, id string) error
 

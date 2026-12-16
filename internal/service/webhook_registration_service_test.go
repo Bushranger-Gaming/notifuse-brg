@@ -889,3 +889,81 @@ func TestWebhookRegistrationService_OwnerOnly(t *testing.T) {
 		})
 	}
 }
+
+// DeleteIntegrationResources tries every step whatever the others did, never stops the removal of the integration, and returns what failed, so a
+// deletion can say which integrations left something behind at their provider.
+func TestWebhookRegistrationService_DeleteIntegrationResources_ReturnsWhatFailed(t *testing.T) {
+	ctx := context.Background()
+	webhooksErr := errors.New("the provider refused the webhooks")
+	teardownErr := errors.New("the tenant is still in use")
+	workspace := &domain.Workspace{ID: "ws", Integrations: []domain.Integration{
+		{ID: "i1", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES}},
+	}}
+
+	for name, tc := range map[string]struct {
+		unregister, teardown error
+		wantInError          []string
+	}{
+		"nothing fails":          {nil, nil, nil},
+		"the webhooks fail":      {webhooksErr, nil, []string{"failed to unregister webhooks", webhooksErr.Error()}},
+		"the sending resources":  {nil, teardownErr, []string{"failed to delete provider sending resources", teardownErr.Error()}},
+		"both fail, both are in": {webhooksErr, teardownErr, []string{"failed to unregister webhooks", "failed to delete provider sending resources"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			repo := mocks.NewMockWorkspaceRepository(ctrl)
+			repo.EXPECT().GetByID(ctx, "ws").Return(workspace, nil)
+			provider := &fakeProviderWithTeardown{MockWebhookProvider: mocks.NewMockWebhookProvider(ctrl), teardownErr: tc.teardown}
+			provider.EXPECT().UnregisterWebhooks(ctx, "ws", "i1", gomock.Any()).Return(tc.unregister)
+			// no expectation on the logger: the caller logs what is returned, with the workspace and the integration
+			svc := &WebhookRegistrationService{workspaceRepo: repo, logger: pkgmocks.NewMockLogger(ctrl),
+				webhookProviders: map[domain.EmailProviderKind]domain.WebhookProvider{domain.EmailProviderKindSES: provider}}
+
+			err := svc.DeleteIntegrationResources(ctx, "ws", "i1")
+			assert.Equal(t, 1, provider.teardowns, "the sending resources are tried whatever the webhooks did")
+			if tc.wantInError == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			for _, part := range tc.wantInError {
+				assert.Contains(t, err.Error(), part)
+			}
+			if tc.unregister != nil {
+				assert.ErrorIs(t, err, tc.unregister)
+			}
+			if tc.teardown != nil {
+				assert.ErrorIs(t, err, tc.teardown)
+			}
+		})
+	}
+
+	t.Run("a provider with no sending resources still returns its webhook failure", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		repo := mocks.NewMockWorkspaceRepository(ctrl)
+		repo.EXPECT().GetByID(ctx, "ws").Return(&domain.Workspace{ID: "ws", Integrations: []domain.Integration{
+			{ID: "i1", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindPostmark}},
+		}}, nil)
+		provider := mocks.NewMockWebhookProvider(ctrl)
+		provider.EXPECT().UnregisterWebhooks(ctx, "ws", "i1", gomock.Any()).Return(webhooksErr)
+		svc := &WebhookRegistrationService{workspaceRepo: repo, logger: pkgmocks.NewMockLogger(ctrl),
+			webhookProviders: map[domain.EmailProviderKind]domain.WebhookProvider{domain.EmailProviderKindPostmark: provider}}
+		assert.ErrorIs(t, svc.DeleteIntegrationResources(ctx, "ws", "i1"), webhooksErr)
+	})
+
+	t.Run("a provider that is not implemented and a workspace that cannot be read are errors as they were", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		repo := mocks.NewMockWorkspaceRepository(ctrl)
+		repo.EXPECT().GetByID(ctx, "ws").Return(workspace, nil)
+		svc := &WebhookRegistrationService{workspaceRepo: repo, logger: pkgmocks.NewMockLogger(ctrl), webhookProviders: map[domain.EmailProviderKind]domain.WebhookProvider{}}
+		assert.ErrorContains(t, svc.DeleteIntegrationResources(ctx, "ws", "i1"), "webhook registration not implemented")
+
+		repo2 := mocks.NewMockWorkspaceRepository(ctrl)
+		repo2.EXPECT().GetByID(ctx, "ws").Return(nil, errors.New("not readable"))
+		svc2 := &WebhookRegistrationService{workspaceRepo: repo2, logger: pkgmocks.NewMockLogger(ctrl)}
+		assert.ErrorContains(t, svc2.DeleteIntegrationResources(ctx, "ws", "i1"), "failed to get email provider configuration")
+	})
+}

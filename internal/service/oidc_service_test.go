@@ -628,16 +628,37 @@ func TestBuildAuthURL_DisabledReturnsNotConfigured(t *testing.T) {
 }
 
 func TestEnsureProvider_HungIssuer_FailsFastNotWedged(t *testing.T) {
+	ensureProviderWithAHungIssuer(t)
+}
+
+// How long ensureProvider took to give up on the hung issuer: a wall-clock bound, so it runs alone
+// on request. That it degrades to "not configured", and that the issuer was released by the client hanging up (the bounded
+// timeout) and not by its own safety cap of 30 seconds, is checked in TestEnsureProvider_HungIssuer_FailsFastNotWedged.
+func TestEnsureProvider_HungIssuer_FailsFastNotWedged_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := ensureProviderWithAHungIssuer(t)
+	t.Logf("ensureProvider against an issuer that never answers, with an HTTP timeout of 300ms: returned after %s (bound: under 3s)", elapsed)
+	assert.Less(t, elapsed, 3*time.Second,
+		"ensureProvider must return within the bounded HTTP timeout, not hang on the issuer")
+}
+
+// ensureProviderWithAHungIssuer runs ensureProvider against an issuer that accepts the connection and
+// never answers discovery, checks that it degrades to "not configured", and returns how long it took.
+func ensureProviderWithAHungIssuer(t *testing.T) time.Duration {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
 	// An issuer that ACCEPTS the connection but never responds to discovery. The
 	// handler returns when the client cancels (i.e. when our bounded Timeout fires) so
 	// httptest's Close() doesn't block on a wedged connection during teardown.
+	released := make(chan string, 1)
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done(): // client gave up -> release the connection
+			released <- "the client gave up"
 		case <-time.After(30 * time.Second): // safety cap
+			released <- "the safety cap of the issuer"
 		}
 	}))
 	defer idp.Close()
@@ -652,8 +673,15 @@ func TestEnsureProvider_HungIssuer_FailsFastNotWedged(t *testing.T) {
 	elapsed := time.Since(start)
 
 	assert.ErrorIs(t, err, domain.ErrOIDCNotConfigured, "a hung issuer must degrade, not hang")
-	assert.Less(t, elapsed, 3*time.Second,
-		"ensureProvider must return within the bounded HTTP timeout, not hang on the issuer")
+	// The issuer was let go by the client giving up on it, which its bounded timeout makes it do: an ensureProvider that waited out the
+	// issuer's own safety cap would fail the same way, and is told from this one by who released the issuer.
+	select {
+	case by := <-released:
+		assert.Equal(t, "the client gave up", by, "the issuer was released by the client's bounded timeout, not by waiting for the issuer")
+	case <-time.After(10 * time.Second):
+		t.Error("the issuer was never released: the client did not give up on it")
+	}
+	return elapsed
 }
 
 func TestEnsureProvider_UnreachableIssuer_SelfHealRetryWindow(t *testing.T) {

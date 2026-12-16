@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/logger"
 )
@@ -504,6 +505,8 @@ const (
 // meanwhile. The trigger the failed install left installed is then dropped, or left in place
 // but inactive when it can't be. When the paused write fails too, nothing is undone.
 func (s *AutomationService) undoFailedTriggerUpdate(ctx context.Context, workspaceID string, previous *domain.Automation) (undo triggerUpdateUndo, lists []domain.ListRef) {
+	// The restore and the pause below are the server's own safety actions, not the owner's change: the record of changes says so.
+	ctx = database.AsEngine(ctx, domain.ChangePartFlowRestore)
 	// Each step detached from the request context: a client disconnect is one of the ways the
 	// install fails, and the undo would then be cancelled by the very thing it exists to undo.
 	detached := func(timeout time.Duration) (context.Context, context.CancelFunc) {
@@ -670,7 +673,8 @@ func (s *AutomationService) Activate(ctx context.Context, workspaceID, automatio
 		// Detached, for the same reason as in Update: a cancelled request must not also
 		// cancel the write that undoes it. The residue here is worse — a live row with no
 		// trigger installed.
-		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		// It is the server that puts the status back, so the record of changes says the engine did, not the owner whose request it was.
+		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(database.AsEngine(ctx, domain.ChangePartFlowRestore)), 5*time.Second)
 		defer cancel()
 
 		if rollbackErr := s.repo.Update(restoreCtx, workspaceID, automation); rollbackErr != nil {
@@ -724,8 +728,9 @@ func (s *AutomationService) Pause(ctx context.Context, workspaceID, automationID
 	// which enrols nobody either, because automation_enroll_contact refuses to enrol for an
 	// automation that is not live, and which a retry of this same call repairs.
 	if automation.Status == domain.AutomationStatusLive {
-		automation.Status = domain.AutomationStatusPaused
-		updated, err := s.repo.UpdateIfStatus(ctx, workspaceID, automation, domain.AutomationStatusLive)
+		// The status alone is written (PauseIfLive), not the whole row read above: a pause is a stop, and the record of changes lets a write
+		// through that changes the status and nothing else when it cannot write its row.
+		updated, err := s.repo.PauseIfLive(ctx, workspaceID, automationID)
 		if err != nil {
 			return fmt.Errorf("failed to update automation status: %w", err)
 		}

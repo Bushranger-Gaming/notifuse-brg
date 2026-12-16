@@ -58,6 +58,7 @@ func TestV39WebhookContactsFunctionBeforeV43(t *testing.T) {
 		return n
 	}
 
+	dropSettingChangeTriggers(t, bg, db)
 	// --- pre-43 state, as in TestV43TrackingConsentMigration -----------------------
 	for _, statement := range []string{
 		pre43TrackContactChanges(),

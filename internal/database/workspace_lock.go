@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/Notifuse/notifuse/config"
 	"github.com/Notifuse/notifuse/pkg/logger"
 )
@@ -278,9 +280,22 @@ func WithWorkspaceDatabaseLock(ctx context.Context, cfg *config.DatabaseConfig, 
 	return withWorkspaceDatabaseLock(ctx, openLockAdmin, cfg, dbName, fn)
 }
 
+// ErrWorkspaceNameLockBusy is returned by WithWorkspaceDatabaseLockWithin when the name lock was not free in time.
+var ErrWorkspaceNameLockBusy = errors.New("the name lock of the workspace database is held by another connection")
+
+// WithWorkspaceDatabaseLockWithin is WithWorkspaceDatabaseLock waiting for the lock at most wait (the lock_timeout of the statement that takes it):
+// past it the call fails with ErrWorkspaceNameLockBusy, naming the database, and nothing was done. A wait of zero or less is no limit.
+func WithWorkspaceDatabaseLockWithin(ctx context.Context, cfg *config.DatabaseConfig, dbName string, wait time.Duration, fn func(ctx context.Context, admin *sql.DB) error) error {
+	return withWorkspaceDatabaseLockWithin(ctx, openLockAdmin, cfg, dbName, wait, fn)
+}
+
 // withWorkspaceDatabaseLock is WithWorkspaceDatabaseLock opening the admin database
 // with open.
 func withWorkspaceDatabaseLock(ctx context.Context, open func(dsn string) (*sql.DB, error), cfg *config.DatabaseConfig, dbName string, fn func(ctx context.Context, admin *sql.DB) error) error {
+	return withWorkspaceDatabaseLockWithin(ctx, open, cfg, dbName, 0, fn)
+}
+
+func withWorkspaceDatabaseLockWithin(ctx context.Context, open func(dsn string) (*sql.DB, error), cfg *config.DatabaseConfig, dbName string, wait time.Duration, fn func(ctx context.Context, admin *sql.DB) error) error {
 	admin, err := open(lockAdminDSN(cfg))
 	if err != nil {
 		return fmt.Errorf("failed to connect to PostgreSQL server: %w", err)
@@ -290,17 +305,32 @@ func withWorkspaceDatabaseLock(ctx context.Context, open func(dsn string) (*sql.
 	if err := admin.PingContext(ctx); err != nil {
 		return fmt.Errorf("failed to ping PostgreSQL server: %w", err)
 	}
-	return withWorkspaceDatabaseLockOn(ctx, admin, dbName, fn)
+	return withWorkspaceDatabaseLockOn(ctx, admin, dbName, wait, fn)
 }
 
 // openLockAdmin opens the admin database the name lock is held on.
 func openLockAdmin(dsn string) (*sql.DB, error) { return sql.Open("postgres", dsn) }
 
-func withWorkspaceDatabaseLockOn(ctx context.Context, admin *sql.DB, dbName string, fn func(ctx context.Context, admin *sql.DB) error) error {
+func withWorkspaceDatabaseLockOn(ctx context.Context, admin *sql.DB, dbName string, wait time.Duration, fn func(ctx context.Context, admin *sql.DB) error) error {
 	return WithLockTransaction(ctx, admin,
 		func(ctx context.Context, tx *sql.Tx) error {
+			if wait > 0 {
+				// The lock transaction runs with no limit on any wait (lockTransactionSettings): this one has its own, for the statement that waits.
+				if _, err := tx.ExecContext(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", wait.Milliseconds())); err != nil {
+					return fmt.Errorf("failed to bound the wait for the lock on workspace database %s: %w", dbName, err)
+				}
+			}
 			if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::integer, hashtext($2))`, WorkspaceDatabaseLockClass, dbName); err != nil {
+				var pgErr *pq.Error
+				if wait > 0 && errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+					return fmt.Errorf("%w: %s was not free in %s", ErrWorkspaceNameLockBusy, dbName, wait)
+				}
 				return fmt.Errorf("failed to take the lock on workspace database %s: %w", dbName, err)
+			}
+			if wait > 0 {
+				if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = 0`); err != nil {
+					return fmt.Errorf("failed to lift the bound on the lock on workspace database %s: %w", dbName, err)
+				}
 			}
 			return nil
 		},

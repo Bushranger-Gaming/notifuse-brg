@@ -36,9 +36,12 @@ func TestWorkspaceRepository_PatchIntegrationSESSettings(t *testing.T) {
 
 	t.Run("patch is JSON-encoded and merged in one UPDATE", func(t *testing.T) {
 		repo, mock := newSESPatchRepo(t)
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta("jsonb_set")).
 			WithArgs("ws-1", "int-1", []byte(`{"configuration_set":"cs-1","tenant":"acme"}`), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 		err := repo.PatchIntegrationSESSettings(ctx, "ws-1", "int-1", map[string]interface{}{
 			"configuration_set": "cs-1",
 			"tenant":            "acme",
@@ -49,8 +52,11 @@ func TestWorkspaceRepository_PatchIntegrationSESSettings(t *testing.T) {
 
 	t.Run("zero rows affected names the missing integration and workspace", func(t *testing.T) {
 		repo, mock := newSESPatchRepo(t)
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta("jsonb_set")).
 			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectCommit()
 		err := repo.PatchIntegrationSESSettings(ctx, "ws-9", "int-ghost", map[string]interface{}{"tenant": "acme"})
 		require.EqualError(t, err, "integration int-ghost not found in workspace ws-9")
 	})
@@ -58,7 +64,10 @@ func TestWorkspaceRepository_PatchIntegrationSESSettings(t *testing.T) {
 	t.Run("exec failure is wrapped", func(t *testing.T) {
 		repo, mock := newSESPatchRepo(t)
 		sentinel := errors.New("jsonb path exploded")
+		mock.ExpectBegin()
+		expectChangeWho(mock)
 		mock.ExpectExec(regexp.QuoteMeta("jsonb_set")).WillReturnError(sentinel)
+		mock.ExpectRollback()
 		err := repo.PatchIntegrationSESSettings(ctx, "ws-1", "int-1", map[string]interface{}{"tenant": "acme"})
 		require.ErrorContains(t, err, "failed to patch SES settings:")
 		assert.ErrorIs(t, err, sentinel)

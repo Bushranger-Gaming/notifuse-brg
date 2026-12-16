@@ -50,7 +50,20 @@ func threeWorkspaces() []*domain.Workspace {
 	return []*domain.Workspace{workspaceWith("ws-on", domain.DecisionShadowOn), workspaceWith("ws-off", domain.DecisionShadowOff), workspaceWith("ws-none", "")}
 }
 
+// The upper wall-clock bounds of this test are in its _Timing test, which runs only when asked (the cost-tests switch); this one checks everything
+// else, every time. The same goes for TestShadow_TheCountsInMemoryAreWrittenOnceWhenTheWorkerStops and TestShadowStep_OneLimitForTheWholeStep below.
 func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule(t *testing.T) {
+	testShadowKeepTheOldHoursAreDeleted(t, false)
+}
+
+// TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule_Timing is that test with its upper bounds on how long the round and the wait take;
+// it prints the numbers before it asserts.
+func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule_Timing(t *testing.T) {
+	requireCostTests(t)
+	testShadowKeepTheOldHoursAreDeleted(t, true)
+}
+
+func testShadowKeepTheOldHoursAreDeleted(t *testing.T, timing bool) {
 	rows := func() []*domain.EmailQueueEntry { return shadowRows("news@free.example.com", "gmail.com", 3, false) }
 
 	t.Run("after the round of the workspace, once in 24 hours, with the rule off", func(t *testing.T) {
@@ -97,9 +110,14 @@ func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule(t *t
 		world.store.blockPurge = true
 		began := time.Now()
 		world.round(t, world.workspace)
-		assert.Less(t, time.Since(began), 50*time.Millisecond+shadowKeepTimeout, "the round does not wait for it")
+		roundTook := time.Since(began)
 		took := within(t, 5*time.Second, world.w.ShadowWait)
-		assert.Less(t, took, 2*time.Second)
+		if timing {
+			t.Logf("a delete held for its limit of %s: the round took %s (bound: under %s), the wait for the delete %s (bound: under 2s)",
+				shadowKeepTimeout, roundTook, 50*time.Millisecond+shadowKeepTimeout, took)
+			assert.Less(t, roundTook, 50*time.Millisecond+shadowKeepTimeout, "the round does not wait for it")
+			assert.Less(t, took, 2*time.Second)
+		}
 		assert.Equal(t, 1, world.store.purgesEnded)
 	})
 
@@ -163,7 +181,10 @@ func TestShadowKeep_TheOldHoursAreDeletedAfterARoundOnceADayWhateverTheRule(t *t
 		worker.shadowKeep(workspaceWith("ws-1", ""))
 		require.Eventually(t, func() bool { return len(store.purged()) == 1 }, 2*time.Second, time.Millisecond)
 		took := within(t, 2*time.Second, worker.Stop)
-		assert.Less(t, took, 900*time.Millisecond, "its own two seconds (here 200 ms) and a margin, not the database's three")
+		if timing {
+			t.Logf("the stop with a delete that ignores the cancel for 3s, its own limit 200ms: %s (bound: under 900ms)", took)
+			assert.Less(t, took, 900*time.Millisecond, "its own two seconds (here 200 ms) and a margin, not the database's three")
+		}
 	})
 
 	t.Run("the mark of a workspace the worker no longer sees for 48 hours is forgotten", func(t *testing.T) {
@@ -245,6 +266,17 @@ func TestShadowCounts_TheOnesDroppedAreCounted(t *testing.T) {
 }
 
 func TestShadow_TheCountsInMemoryAreWrittenOnceWhenTheWorkerStops(t *testing.T) {
+	testShadowTheCountsInMemoryAreWrittenOnceWhenTheWorkerStops(t, false)
+}
+
+// TestShadow_TheCountsInMemoryAreWrittenOnceWhenTheWorkerStops_Timing is that test with its bound on how long the stop takes; it prints the number
+// before it asserts.
+func TestShadow_TheCountsInMemoryAreWrittenOnceWhenTheWorkerStops_Timing(t *testing.T) {
+	requireCostTests(t)
+	testShadowTheCountsInMemoryAreWrittenOnceWhenTheWorkerStops(t, true)
+}
+
+func testShadowTheCountsInMemoryAreWrittenOnceWhenTheWorkerStops(t *testing.T, timing bool) {
 	now := time.Now()
 	setup := func(t *testing.T) (*EmailQueueWorker, *memoryStore, *shadowSpace) {
 		worker, store := keepingWorker(t)
@@ -275,7 +307,10 @@ func TestShadow_TheCountsInMemoryAreWrittenOnceWhenTheWorkerStops(t *testing.T) 
 		store.blockFlush = true
 		require.NoError(t, worker.Start(context.Background()))
 		took := within(t, 10*time.Second, worker.Stop)
-		assert.Less(t, took, 2*time.Second)
+		if timing {
+			t.Logf("the stop with a write that blocks, its limit 60ms: %s (bound: under 2s)", took)
+			assert.Less(t, took, 2*time.Second)
+		}
 		assert.Zero(t, store.flushes)
 	})
 
@@ -289,6 +324,16 @@ func TestShadow_TheCountsInMemoryAreWrittenOnceWhenTheWorkerStops(t *testing.T) 
 
 // The whole step holds a connection for five seconds at most, the groups' read two of them, however the write and the delete are slow.
 func TestShadowStep_OneLimitForTheWholeStep(t *testing.T) {
+	testShadowStepOneLimitForTheWholeStep(t, false)
+}
+
+// TestShadowStep_OneLimitForTheWholeStep_Timing is that test with its bounds on how long the step takes; it prints the numbers before it asserts.
+func TestShadowStep_OneLimitForTheWholeStep_Timing(t *testing.T) {
+	requireCostTests(t)
+	testShadowStepOneLimitForTheWholeStep(t, true)
+}
+
+func testShadowStepOneLimitForTheWholeStep(t *testing.T, timing bool) {
 	defer func(a, b, c time.Duration) { shadowStepTimeout, shadowGroupsTimeout, shadowFlushTimeout = a, b, c }(shadowStepTimeout, shadowGroupsTimeout, shadowFlushTimeout)
 	shadowStepTimeout, shadowGroupsTimeout, shadowFlushTimeout = 300*time.Millisecond, 100*time.Millisecond, 10*time.Second
 	now := time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC)
@@ -306,8 +351,12 @@ func TestShadowStep_OneLimitForTheWholeStep(t *testing.T) {
 
 	t.Run("the groups' read takes its two seconds and the write all it can", func(t *testing.T) {
 		took, worker, _ := run(t, func(store *memoryStore) { store.blockGroups, store.blockFlush = true, true })
+		// Both calls wait for the step's context, so the step takes its whole limit: a slow box only lengthens it, so the lower bound holds every time.
 		assert.GreaterOrEqual(t, took, 300*time.Millisecond)
-		assert.Less(t, took, 900*time.Millisecond, "the step is held to its one limit and not to groups, then write, then delete in turn")
+		if timing {
+			t.Logf("the step with the groups' read and the write both blocked, its one limit 300ms: %s (bound: under 900ms)", took)
+			assert.Less(t, took, 900*time.Millisecond, "the step is held to its one limit and not to groups, then write, then delete in turn")
+		}
 		counts := worker.ShadowCounts("ws-1")
 		assert.Equal(t, int64(1), counts["asked:1"], "what could not be written is kept for the next minute")
 	})
@@ -315,7 +364,10 @@ func TestShadowStep_OneLimitForTheWholeStep(t *testing.T) {
 		took, _, store := run(t, func(store *memoryStore) { store.blockPurge = true })
 		assert.Equal(t, 1, store.flushes)
 		assert.Equal(t, []string{"ws-1"}, store.purged())
-		assert.Less(t, took, 900*time.Millisecond)
+		if timing {
+			t.Logf("the step with the delete blocked after a write that went through: %s (bound: under 900ms)", took)
+			assert.Less(t, took, 900*time.Millisecond)
+		}
 	})
 }
 

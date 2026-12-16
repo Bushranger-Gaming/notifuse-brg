@@ -696,6 +696,7 @@ func TestWorkspaceRepository_Update_Postgres(t *testing.T) {
 	}
 
 	expectWorkspaceLock(mock, w.ID, "[]")
+	expectChangeWho(mock)
 	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -723,6 +724,7 @@ func TestWorkspaceRepository_Update_Postgres(t *testing.T) {
 
 	// not found: nothing was updated
 	expectWorkspaceLock(mock, w.ID, "[]")
+	expectChangeWho(mock)
 	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -734,6 +736,7 @@ func TestWorkspaceRepository_Update_Postgres(t *testing.T) {
 
 	// db error during update
 	expectWorkspaceLock(mock, w.ID, "[]")
+	expectChangeWho(mock)
 	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
 		WillReturnError(fmt.Errorf("update failed"))
@@ -746,6 +749,7 @@ func TestWorkspaceRepository_Update_Postgres(t *testing.T) {
 
 	// error getting affected rows
 	expectWorkspaceLock(mock, w.ID, "[]")
+	expectChangeWho(mock)
 	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
 		WillReturnResult(sqlmock.NewErrorResult(fmt.Errorf("rows affected error")))
@@ -835,6 +839,7 @@ func TestWorkspaceRepository_RefusesCredentialsItsKeyDoesNotOpen(t *testing.T) {
 		repo := NewWorkspaceRepository(db, &config.DatabaseConfig{Prefix: "notifuse"}, repoKey, newMockConnectionManager(db))
 
 		expectWorkspaceLock(mock, "ws1", "[]")
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Workspace", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "ws1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -850,6 +855,7 @@ func TestWorkspaceRepository_RefusesCredentialsItsKeyDoesNotOpen(t *testing.T) {
 		repo := NewWorkspaceRepository(db, &config.DatabaseConfig{Prefix: "notifuse"}, repoKey, newMockConnectionManager(db))
 
 		expectWorkspaceLock(mock, "ws1", "[]")
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Workspace", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "ws1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -869,6 +875,7 @@ func TestWorkspaceRepository_RefusesCredentialsItsKeyDoesNotOpen(t *testing.T) {
 		repo := NewWorkspaceRepository(db, &config.DatabaseConfig{Prefix: "notifuse"}, repoKey, newMockConnectionManager(db))
 
 		expectWorkspaceLock(mock, "ws1", "[]")
+		expectChangeWho(mock)
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = CASE .+ END, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Workspace", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "ws1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -968,58 +975,51 @@ func TestWorkspaceRepository_Delete_Postgres(t *testing.T) {
 	safeID := strings.ReplaceAll(workspaceID, "-", "_")
 	dbName := fmt.Sprintf("%s_ws_%s", dbConfig.Prefix, safeID)
 
-	// Error from the drop
+	// The rows go first, inside a transaction that stays open; the database is dropped before the commit.
+	expectRows := func(rowsDeleted int64) {
+		mock.ExpectBegin()
+		expectDeleteLockTimeout(mock)
+		mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
+			WithArgs(workspaceID).
+			WillReturnResult(sqlmock.NewResult(0, 3))
+		mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).
+			WithArgs(workspaceID).
+			WillReturnResult(sqlmock.NewResult(0, 2))
+		expectChangeWho(mock)
+		mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).
+			WithArgs(workspaceID).
+			WillReturnResult(sqlmock.NewResult(0, rowsDeleted))
+	}
 	dropQuery := fmt.Sprintf(`DROP DATABASE IF EXISTS %s WITH (FORCE)`, pq.QuoteIdentifier(dbName))
+
+	// Error from the drop: the rows are put back
+	expectRows(1)
 	mock.ExpectExec(regexp.QuoteMeta(dropQuery)).
 		WillReturnError(fmt.Errorf("perm denied"))
+	mock.ExpectRollback()
 	err := repo.Delete(context.Background(), workspaceID)
 	require.Error(t, err)
 
 	// Successful delete path
+	expectRows(1)
 	mock.ExpectExec(regexp.QuoteMeta(dropQuery)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectBegin()
-
-	// user_workspaces
-	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
-		WithArgs(workspaceID).
-		WillReturnResult(sqlmock.NewResult(0, 3))
-	// invitations
-	mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).
-		WithArgs(workspaceID).
-		WillReturnResult(sqlmock.NewResult(0, 2))
-	// workspace row
-	mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).
-		WithArgs(workspaceID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-
 	err = repo.Delete(context.Background(), workspaceID)
 	require.NoError(t, err)
 
-	// Not found on final delete
+	// Not found on the workspace's row: the database that may be left behind is dropped all the same, and nothing is committed
+	expectRows(0)
 	mock.ExpectExec(regexp.QuoteMeta(dropQuery)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectBegin()
-	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
-		WithArgs(workspaceID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).
-		WithArgs(workspaceID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).
-		WithArgs(workspaceID).
-		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
-
 	err = repo.Delete(context.Background(), workspaceID)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 
-	// Error on intermediate deletes
-	mock.ExpectExec(regexp.QuoteMeta(dropQuery)).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	// Error on intermediate deletes: no drop at all
 	mock.ExpectBegin()
+	expectDeleteLockTimeout(mock)
 	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnError(fmt.Errorf("uw error"))
@@ -1030,9 +1030,8 @@ func TestWorkspaceRepository_Delete_Postgres(t *testing.T) {
 	assert.ErrorContains(t, err, workspaceID, "the failing workspace must be identifiable from the error")
 
 	// Next: fail invitations
-	mock.ExpectExec(regexp.QuoteMeta(dropQuery)).
-		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectBegin()
+	expectDeleteLockTimeout(mock)
 	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -1045,16 +1044,16 @@ func TestWorkspaceRepository_Delete_Postgres(t *testing.T) {
 	assert.ErrorContains(t, err, "inv error")
 	assert.ErrorContains(t, err, workspaceID)
 
-	// Next: fail workspace delete exec
-	mock.ExpectExec(regexp.QuoteMeta(dropQuery)).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	// Next: fail workspace delete exec (a record that cannot be written refuses it here): the database is not dropped
 	mock.ExpectBegin()
+	expectDeleteLockTimeout(mock)
 	mock.ExpectExec(`DELETE FROM user_workspaces WHERE workspace_id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`DELETE FROM workspace_invitations WHERE workspace_id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectChangeWho(mock)
 	mock.ExpectExec(`DELETE FROM workspaces WHERE id = \$1`).
 		WithArgs(workspaceID).
 		WillReturnError(fmt.Errorf("ws del error"))

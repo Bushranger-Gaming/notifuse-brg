@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Notifuse/notifuse/internal/database"
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
@@ -65,11 +66,17 @@ func (r *NightPauseRepository) Upsert(ctx context.Context, workspaceID string, r
 	if err != nil {
 		return fmt.Errorf("failed to get workspace connection: %w", err)
 	}
-	return r.upsert(ctx, db, row)
+	// In a transaction that says who writes, for the record of changes.
+	return database.InChangeTx(ctx, db, workspaceID, domain.ChangePartNightPause, func(tx *sql.Tx) error {
+		return r.upsert(ctx, tx, row)
+	})
 }
 
 // UpsertTx is Upsert inside a transaction the caller opened on the workspace database.
 func (r *NightPauseRepository) UpsertTx(ctx context.Context, tx *sql.Tx, row domain.NightPauseRow) error {
+	if err := database.SetChangeWho(ctx, tx, "", domain.ChangePartNightPause); err != nil {
+		return err
+	}
 	return r.upsert(ctx, tx, row)
 }
 
@@ -110,11 +117,17 @@ func (r *NightPauseRepository) Delete(ctx context.Context, workspaceID, kind, re
 	if err != nil {
 		return fmt.Errorf("failed to get workspace connection: %w", err)
 	}
-	return r.delete(ctx, db, kind, ref)
+	// In a transaction that says who writes, for the record of changes.
+	return database.InChangeTx(ctx, db, workspaceID, domain.ChangePartNightPause, func(tx *sql.Tx) error {
+		return r.delete(ctx, tx, kind, ref)
+	})
 }
 
 // DeleteTx is Delete inside a transaction the caller opened on the workspace database.
 func (r *NightPauseRepository) DeleteTx(ctx context.Context, tx *sql.Tx, kind, ref string) error {
+	if err := database.SetChangeWho(ctx, tx, "", domain.ChangePartNightPause); err != nil {
+		return err
+	}
 	return r.delete(ctx, tx, kind, ref)
 }
 

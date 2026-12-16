@@ -8,37 +8,7 @@ import (
 
 func TestSecureLiquidEngine_TimeoutEnforcement(t *testing.T) {
 	t.Run("infinite loop causes timeout", func(t *testing.T) {
-		engine := NewSecureLiquidEngine()
-
-		// Template with massive nested loops that should timeout
-		template := `
-		{% assign limit = 1000000 %}
-		{% for i in (1..limit) %}
-			{% for j in (1..limit) %}
-				<div>{{ i }} - {{ j }}</div>
-			{% endfor %}
-		{% endfor %}
-		`
-		data := map[string]interface{}{}
-
-		start := time.Now()
-		_, err := engine.RenderWithTimeout(template, data)
-		elapsed := time.Since(start)
-
-		// Should timeout
-		if err == nil {
-			t.Fatal("Expected timeout error, got nil")
-		}
-
-		// Should contain timeout message
-		if !strings.Contains(err.Error(), "timeout") {
-			t.Errorf("Expected timeout error, got: %v", err)
-		}
-
-		// Should timeout within reasonable time (5 seconds + 1 second tolerance)
-		if elapsed > 6*time.Second {
-			t.Errorf("Timeout took too long: %v", elapsed)
-		}
+		renderAnInfiniteLoop(t)
 	})
 
 	t.Run("fast template completes before timeout", func(t *testing.T) {
@@ -58,6 +28,51 @@ func TestSecureLiquidEngine_TimeoutEnforcement(t *testing.T) {
 			t.Errorf("Unexpected result: %s", result)
 		}
 	})
+}
+
+// How long the render of the infinite loop took to time out: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That it ends with a timeout error is checked in TestSecureLiquidEngine_TimeoutEnforcement.
+func TestSecureLiquidEngine_TimeoutEnforcement_InfiniteLoop_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := renderAnInfiniteLoop(t)
+	t.Logf("a render of nested loops of a million turns timed out after %s (bound: 5s of timeout + 1s of tolerance)", elapsed)
+	// Should timeout within reasonable time (5 seconds + 1 second tolerance)
+	if elapsed > 6*time.Second {
+		t.Errorf("Timeout took too long: %v", elapsed)
+	}
+}
+
+// renderAnInfiniteLoop renders nested loops of a million turns each with the engine's timeout, checks that
+// the render ends with a timeout error, and returns how long it took.
+func renderAnInfiniteLoop(t *testing.T) time.Duration {
+	t.Helper()
+	engine := NewSecureLiquidEngine()
+
+	// Template with massive nested loops that should timeout
+	template := `
+		{% assign limit = 1000000 %}
+		{% for i in (1..limit) %}
+			{% for j in (1..limit) %}
+				<div>{{ i }} - {{ j }}</div>
+			{% endfor %}
+		{% endfor %}
+		`
+	data := map[string]interface{}{}
+
+	start := time.Now()
+	_, err := engine.RenderWithTimeout(template, data)
+	elapsed := time.Since(start)
+
+	// Should timeout
+	if err == nil {
+		t.Fatal("Expected timeout error, got nil")
+	}
+
+	// Should contain timeout message
+	if !strings.Contains(err.Error(), "timeout") {
+		t.Errorf("Expected timeout error, got: %v", err)
+	}
+	return elapsed
 }
 
 func TestSecureLiquidEngine_TemplateSizeLimit(t *testing.T) {
@@ -344,6 +359,25 @@ func TestSecureLiquidEngine_EdgeCases(t *testing.T) {
 }
 
 func TestSecureLiquidEngine_RenderLengthLimitStopsRunaway(t *testing.T) {
+	renderARunawayLoopUnderTheLengthCap(t)
+}
+
+// How long the render took to stop at the length cap: a wall-clock bound, so it runs alone on request
+// (the cost-tests switch). That the cap stops the loop and bounds the output is checked in
+// TestSecureLiquidEngine_RenderLengthLimitStopsRunaway.
+func TestSecureLiquidEngine_RenderLengthLimitStopsRunaway_Timing(t *testing.T) {
+	requireCostTests(t)
+	elapsed := renderARunawayLoopUnderTheLengthCap(t)
+	t.Logf("a loop of 5000 turns under a render-length cap of 5000 bytes stopped after %s (bound: under 2s)", elapsed)
+	if elapsed > 2*time.Second {
+		t.Errorf("cap fired at the timeout (%v), not early", elapsed)
+	}
+}
+
+// renderARunawayLoopUnderTheLengthCap renders a loop of 5000 turns under a render-length cap of 5000 bytes,
+// checks that the cap stopped the loop and bounded the output, and returns how long the render took.
+func renderARunawayLoopUnderTheLengthCap(t *testing.T) time.Duration {
+	t.Helper()
 	engine := newSecureLiquidEngineWithRenderLength(5000)
 	start := time.Now()
 	out, err := engine.Render("{% for i in (1..5000) %}0123456789{% endfor %}", map[string]interface{}{})
@@ -357,9 +391,7 @@ func TestSecureLiquidEngine_RenderLengthLimitStopsRunaway(t *testing.T) {
 	if len(out) > 5000 {
 		t.Errorf("output not bounded by the cap: %d bytes", len(out))
 	}
-	if elapsed > 2*time.Second {
-		t.Errorf("cap fired at the timeout (%v), not early", elapsed)
-	}
+	return elapsed
 }
 
 func TestSecureLiquidEngine_NormalRenderUnderLimit(t *testing.T) {

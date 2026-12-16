@@ -52,6 +52,8 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 		manager, mock, db, codeVersion := managerOneVersionBehind(t)
 		sentinel := errors.New("workspaces table gone")
 		mock.ExpectBegin()
+		expectMigrationWho(mock)
+		expectLatestSystemUpdate(mock)
 		mock.ExpectQuery("FROM workspaces").WillReturnError(sentinel)
 		mock.ExpectRollback()
 		mock.ExpectRollback() // the migration lock
@@ -69,6 +71,8 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 		manager.connector = fakeWorkspaceConnector{err: sentinel}
 
 		mock.ExpectBegin()
+		expectMigrationWho(mock)
+		expectLatestSystemUpdate(mock)
 		mock.ExpectQuery("FROM workspaces").WillReturnRows(
 			sqlmock.NewRows([]string{"id", "name", "settings", "integrations", "created_at", "updated_at"}).
 				AddRow("ws-1", "Demo", []byte("{}"), []byte("[]"), time.Now(), time.Now()))
@@ -89,22 +93,26 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 		manager.connector = fakeWorkspaceConnector{db: wsDB}
 
 		mock.ExpectBegin()
+		expectMigrationWho(mock)
+		expectLatestSystemUpdate(mock)
 		mock.ExpectQuery("FROM workspaces").WillReturnRows(
 			sqlmock.NewRows([]string{"id", "name", "settings", "integrations", "created_at", "updated_at"}).
 				AddRow("ws-1", "Demo", []byte("{}"), []byte("[]"), time.Now(), time.Now()))
 		mock.ExpectRollback()
 
-		sentinel := errors.New("cannot set local")
+		sentinel := errors.New("cannot create function")
 		expectWorkspaceHoldsTables(wsMock, true)
 		wsMock.ExpectBegin()
-		wsMock.ExpectExec("SET LOCAL lock_timeout").WillReturnError(sentinel)
+		expectMigrationWho(wsMock)
+		wsMock.ExpectExec(`SET LOCAL lock_timeout = '20s'`).WillReturnResult(sqlmock.NewResult(0, 0))
+		wsMock.ExpectExec("CREATE OR REPLACE FUNCTION").WillReturnError(sentinel)
 		wsMock.ExpectRollback()
 		mock.ExpectRollback() // the migration lock
 
 		err = manager.RunMigrations(ctx, cfg, db)
 		require.ErrorContains(t, err, fmt.Sprintf("migration failed for version %.0f:", codeVersion))
 		require.ErrorContains(t, err, "workspace migration failed for workspace ws-1:")
-		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to prepare the email checker of workspace ws-1 for more than one server:", codeVersion))
+		require.ErrorContains(t, err, "the migration of the record of changes failed for workspace ws-1:")
 		assert.ErrorIs(t, err, sentinel)
 		require.NoError(t, mock.ExpectationsWereMet())
 		require.NoError(t, wsMock.ExpectationsWereMet())

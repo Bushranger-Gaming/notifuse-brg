@@ -59,7 +59,7 @@ func TestWithWorkspaceDatabaseLockOn(t *testing.T) {
 		mock.ExpectCommit()
 
 		var gotAdmin *sql.DB
-		err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", func(ctx context.Context, admin *sql.DB) error {
+		err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", 0, func(ctx context.Context, admin *sql.DB) error {
 			gotAdmin = admin
 			_, err := admin.ExecContext(ctx, `SELECT 'work'`)
 			return err
@@ -71,12 +71,7 @@ func TestWithWorkspaceDatabaseLockOn(t *testing.T) {
 }
 
 func TestWithLockTransaction(t *testing.T) {
-	acquireWith := func(query string) func(ctx context.Context, tx *sql.Tx) error {
-		return func(ctx context.Context, tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, query)
-			return err
-		}
-	}
+	acquireWith := acquireLockWith
 
 	t.Run("fn gets a deadline a minute short of the lock transaction's", func(t *testing.T) {
 		db, mock, err := sqlmock.New()
@@ -315,42 +310,11 @@ func TestWithLockTransaction(t *testing.T) {
 	})
 
 	t.Run("a preparation that overruns its bound never takes the lock", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		require.NoError(t, err)
-		defer func() { _ = db.Close() }()
-
-		mock.ExpectBegin()
-		mock.ExpectExec(`SET LOCAL statement_timeout = 0`).WillDelayFor(time.Second).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectRollback()
-
-		start := time.Now()
-		err = withLockTransaction(context.Background(), db, lockBounds{prepare: 100 * time.Millisecond, hold: time.Minute}, acquireWith(`SELECT lock`), func(ctx context.Context) error {
-			t.Fatal("fn must not run")
-			return nil
-		})
-		require.ErrorContains(t, err, "failed to prepare lock transaction")
-		assert.Less(t, time.Since(start), 900*time.Millisecond, "the statement is cancelled at the bound")
-		assert.NoError(t, mock.ExpectationsWereMet())
+		preparationOverrun(t, acquireWith) // how long it takes is TestWithLockTransaction_PreparationBoundTiming's (the cost-tests switch)
 	})
 
 	t.Run("a pool with no free connection fails at the preparation bound", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		require.NoError(t, err)
-		defer func() { _ = db.Close() }()
-		db.SetMaxOpenConns(1)
-		busy, err := db.Conn(context.Background())
-		require.NoError(t, err)
-		defer func() { _ = busy.Close() }()
-
-		start := time.Now()
-		err = withLockTransaction(context.Background(), db, lockBounds{prepare: 100 * time.Millisecond, hold: time.Minute}, acquireWith(`SELECT lock`), func(ctx context.Context) error {
-			t.Fatal("fn must not run")
-			return nil
-		})
-		require.ErrorContains(t, err, "failed to get a connection for the lock transaction")
-		assert.ErrorIs(t, err, context.DeadlineExceeded)
-		assert.Less(t, time.Since(start), 900*time.Millisecond)
-		assert.NoError(t, mock.ExpectationsWereMet())
+		noFreeConnection(t, acquireWith)
 	})
 
 	t.Run("pooled connections found closed are replaced", func(t *testing.T) {
@@ -451,6 +415,79 @@ func TestWithLockTransaction(t *testing.T) {
 		assert.Contains(t, err.Error(), "denied")
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+// preparationOverrun runs a lock transaction whose preparation statement takes a second against a bound of 100 ms, and answers how long the call took. That it
+// fails at the preparation, runs no fn and rolls back is asserted here, whatever the time.
+func preparationOverrun(t *testing.T, acquireWith func(string) func(context.Context, *sql.Tx) error) time.Duration {
+	t.Helper()
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SET LOCAL statement_timeout = 0`).WillDelayFor(time.Second).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
+
+	start := time.Now()
+	err = withLockTransaction(context.Background(), db, lockBounds{prepare: 100 * time.Millisecond, hold: time.Minute}, acquireWith(`SELECT lock`), func(ctx context.Context) error {
+		t.Fatal("fn must not run")
+		return nil
+	})
+	took := time.Since(start)
+	require.ErrorContains(t, err, "failed to prepare lock transaction")
+	assert.NoError(t, mock.ExpectationsWereMet())
+	return took
+}
+
+// noFreeConnection runs a lock transaction against a pool whose one connection is busy, with a preparation bound of 100 ms, and answers how long the call took.
+// That it fails with the deadline, runs no fn and starts no transaction is asserted here, whatever the time.
+func noFreeConnection(t *testing.T, acquireWith func(string) func(context.Context, *sql.Tx) error) time.Duration {
+	t.Helper()
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	busy, err := db.Conn(context.Background())
+	require.NoError(t, err)
+	defer func() { _ = busy.Close() }()
+
+	start := time.Now()
+	err = withLockTransaction(context.Background(), db, lockBounds{prepare: 100 * time.Millisecond, hold: time.Minute}, acquireWith(`SELECT lock`), func(ctx context.Context) error {
+		t.Fatal("fn must not run")
+		return nil
+	})
+	took := time.Since(start)
+	require.ErrorContains(t, err, "failed to get a connection for the lock transaction")
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NoError(t, mock.ExpectationsWereMet())
+	return took
+}
+
+// The time of the two calls above: each is cancelled at its 100 ms bound, well inside 900 ms. It measures wall-clock time, so it runs only with the cost-tests switch.
+func TestWithLockTransaction_PreparationBoundTiming(t *testing.T) {
+	requireCostTests(t)
+	acquireWith := acquireLockWith
+
+	t.Run("a preparation that overruns its bound never takes the lock", func(t *testing.T) {
+		took := preparationOverrun(t, acquireWith)
+		t.Logf("a preparation statement of 1s against a bound of 100 ms: the call took %s (bound: under 900ms)", took)
+		assert.Less(t, took, 900*time.Millisecond, "the statement is cancelled at the bound")
+	})
+
+	t.Run("a pool with no free connection fails at the preparation bound", func(t *testing.T) {
+		took := noFreeConnection(t, acquireWith)
+		t.Logf("a pool with no free connection against a bound of 100 ms: the call took %s (bound: under 900ms)", took)
+		assert.Less(t, took, 900*time.Millisecond)
+	})
+}
+
+// acquireLockWith is the acquire step of a lock transaction that runs the one query.
+func acquireLockWith(query string) func(ctx context.Context, tx *sql.Tx) error {
+	return func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query)
+		return err
+	}
 }
 
 func TestCleanupContext(t *testing.T) {
@@ -632,7 +669,7 @@ func TestWithWorkspaceDatabaseLockOn_LockRefused(t *testing.T) {
 	mock.ExpectRollback()
 
 	called := false
-	err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", func(ctx context.Context, admin *sql.DB) error {
+	err = withWorkspaceDatabaseLockOn(context.Background(), db, "notifuse_ws_acme", 0, func(ctx context.Context, admin *sql.DB) error {
 		called = true
 		return nil
 	})
