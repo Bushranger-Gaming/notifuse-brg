@@ -213,13 +213,18 @@ func noTurnTaken() {}
 
 // senderFor returns the sender override a recipient's row is built with: the one the pool picks, or,
 // for a variation without a pool, its own override. A variation whose pool has no sender left that
-// can send builds its rows with its template's sender: the override a pool replaced is not looked at.
+// can send is an error that pauses the broadcast (ErrSenderPoolNoneCanSend): the pool replaced the
+// variation's own sender, and the template's sender, or the default sender of the integration, may be
+// one the variation never chose, so nothing is built for it. The batch is built again on resume.
 // When the pick took a turn from a sequential pool, giveBackTurn returns it: the caller calls it when
 // the recipient's row cannot be built, so that the turn goes to the next row.
 func (b *batchSenderPools) senderFor(ctx context.Context, templateID, email string) (senderID string, giveBackTurn func(), err error) {
 	pool := b.pool(ctx, templateID)
 	if pool == nil {
 		return b.broadcast.SenderIDForTemplate(templateID), noTurnTaken, nil
+	}
+	if pool.resolved.LiveCount() == 0 {
+		return "", noTurnTaken, fmt.Errorf("sender pool of template %s: %w", templateID, ErrSenderPoolNoneCanSend)
 	}
 	tookTurn := false
 	picked, err := pool.resolved.Choose(b.workspaceID, email, func() (int64, error) {
@@ -290,13 +295,17 @@ func (s *queueMessageSender) readPosition(ctx context.Context, workspaceID, scop
 // poolSenderFor is batchSenderPools.senderFor for a single recipient. A sequential pool's turn is
 // not taken here: it is returned, as a move from the position the pool was read at, for the caller to
 // store in the transaction that queues the email, so an email that is not queued takes no turn. It is
-// nil for a pick that took none.
+// nil for a pick that took none. A pool with no sender left that can send is the pause
+// ErrSenderPoolNoneCanSend, as for a batch.
 func (s *queueMessageSender) poolSenderFor(ctx context.Context, workspaceID, integrationID string, emailProvider *domain.EmailProvider, router domain.SenderRouter, broadcast *domain.Broadcast, templateID, email string) (string, *domain.SenderPoolMove, error) {
 	config := broadcast.SenderPoolForTemplate(templateID)
 	if config == nil {
 		return broadcast.SenderIDForTemplate(templateID), nil, nil
 	}
 	resolved := s.resolvePoolOutsideHeldDomains(workspaceID, broadcast.ID, templateID, config, router, emailProvider, integrationID, s.heldSenderDomains(ctx, workspaceID))
+	if resolved.LiveCount() == 0 {
+		return "", nil, fmt.Errorf("%w: sender pool of template %s: %w", ErrBroadcastShouldPause, templateID, ErrSenderPoolNoneCanSend)
+	}
 	scope := domain.BroadcastSenderPoolScope(broadcast.ID, templateID)
 	var turn *domain.SenderPoolMove
 	picked, err := resolved.Choose(workspaceID, email, func() (int64, error) {
@@ -315,7 +324,8 @@ func (s *queueMessageSender) poolSenderFor(ctx context.Context, workspaceID, int
 
 // warnSenderPool says what is wrong with a pool at send time: a sender that is gone, or that only
 // an integration too transactional for marketing owns, is skipped and the weights of the others
-// carry on in proportion; with no sender left the variation sends with its template's sender.
+// carry on in proportion; with no sender left the broadcast pauses (senderFor), it does not send with
+// the variation's template's sender.
 // A batch sees the same pool for every recipient, so each is said once for each workspace,
 // broadcast, template and sender instead of once per batch.
 func warnSenderPool(log logger.Logger, warned *logger.Once, workspaceID, broadcastID, templateID string, resolved *domain.ResolvedSenderPool) {
@@ -335,6 +345,6 @@ func warnSenderPool(log logger.Logger, warned *logger.Once, workspaceID, broadca
 			"broadcast_id": broadcastID,
 			"workspace_id": workspaceID,
 			"template_id":  templateID,
-		}).Warn("No sender of the sender pool can send marketing email, sending with the template's sender")
+		}).Warn("No sender of the sender pool can send marketing email, pausing the broadcast: it does not send with the template's sender")
 	}
 }

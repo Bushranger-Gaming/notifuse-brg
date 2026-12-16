@@ -123,8 +123,8 @@ type BroadcastVariation struct {
 	TemplateID    string `json:"template_id"`
 	SenderID      string `json:"sender_id,omitempty"` // Overrides the template's sender
 	// SenderPool spreads the recipients of this variation across several senders and replaces
-	// SenderID, which is cleared when a pool is saved; with no sender of the pool left the template's
-	// sender sends
+	// SenderID, which is cleared when a pool is saved; with no sender of the pool left able to send
+	// marketing email the broadcast pauses, it never sends with the template's sender instead
 	SenderPool *SenderPool       `json:"sender_pool,omitempty"`
 	Metrics    *VariationMetrics `json:"metrics,omitempty"`
 	// joined servers-side
@@ -182,10 +182,10 @@ func (b *Broadcast) SenderPoolForTemplate(templateID string) *SenderPool {
 
 // validateVariationPools checks the shape of the sender pool of each submitted variation that has
 // one, and clears the sender override such a variation carries: the pool replaces it, and a
-// variation whose pool has no sender left sends with its template's sender, so an override kept
-// behind a pool would only be one nobody checks and nothing uses. Whether the pool's senders exist
-// and can serve marketing needs the workspace, so the broadcast service checks that on top
-// (validateVariationSenders). The variations are changed in place.
+// variation whose pool has no sender left pauses the broadcast instead of sending with any other
+// sender, so an override kept behind a pool would only be one nobody checks and nothing uses.
+// Whether the pool's senders exist and can serve marketing needs the workspace, so the broadcast
+// service checks that on top (validateVariationSenders). The variations are changed in place.
 //
 // A pool entry's only_groups and except_groups limit a sender to mailbox providers, which only the
 // email step of a flow does when it sends; a broadcast's sending ignores them, so a variation's

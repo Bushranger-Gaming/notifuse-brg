@@ -317,6 +317,15 @@ func (s *queueMessageSender) SendBatch(
 
 		// Build queue entry
 		entry, err := s.buildQueueEntry(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, recipient.Contact.Email, template, data, emailProvider, contactLanguage, workspaceDefaultLanguage, senderID, senderRouter)
+		if errors.Is(err, ErrBroadcastShouldPause) {
+			s.logger.WithFields(map[string]interface{}{
+				"broadcast_id": broadcastID,
+				"workspace_id": workspaceID,
+				"error":        err.Error(),
+			}).Error("The sender the sender pool picked can no longer send marketing email, pausing broadcast")
+			// Nothing was enqueued (batch Enqueue happens after loop): the batch is re-processed on resume
+			return 0, 0, err
+		}
 		if err != nil {
 			s.logger.WithFields(map[string]interface{}{
 				"broadcast_id": broadcastID,
@@ -456,6 +465,13 @@ func (s *queueMessageSender) buildQueueEntry(
 	route, err := senderRouter.ResolveSenderRoute(emailProvider, integrationID, senderID, emailContent.SenderID)
 	if err != nil {
 		return nil, err
+	}
+	if route.Blocked && broadcast.SenderPoolForTemplate(template.ID) != nil {
+		// The pool leaves out every sender whose route is blocked, so this is a sender that
+		// turned blocked between the pick and here. A variation with a pool sends from its pool
+		// or the broadcast pauses: the default sender of the integration is no answer, as it is
+		// none for a pool nobody of which can send (ErrSenderPoolNoneCanSend).
+		return nil, fmt.Errorf("%w: sender pool of template %s: %w", ErrBroadcastShouldPause, template.ID, ErrSenderPoolNoneCanSend)
 	}
 	if route.Blocked {
 		// The chosen sender lives only on an integration that cannot send marketing

@@ -10,9 +10,17 @@ var (
 	// ErrRecipientSkipped is returned when a recipient is skipped due to feed error
 	ErrRecipientSkipped = errors.New("recipient skipped due to feed error")
 	// ErrBroadcastShouldPause is returned when the broadcast cannot go on until someone fixes
-	// something: a recipient feed that keeps failing, a variation sender that was deleted, or a
-	// sender pool whose position cannot be read
+	// something: a recipient feed that keeps failing, a variation sender that was deleted, a
+	// sender pool whose position cannot be read, or a sender pool none of whose senders can send
 	ErrBroadcastShouldPause = errors.New("broadcast should pause")
+	// ErrSenderPoolNoneCanSend is what a batch returns, wrapped in ErrBroadcastShouldPause, when a
+	// variation has a sender pool and none of its senders can send marketing email (every one was
+	// removed from its integration, or only an integration too transactional for marketing owns
+	// it). The pool is the variation's only way to send, so the broadcast pauses; it never falls
+	// back to the template's sender or the integration's default sender, which may be a sender the
+	// variation did not choose. Resuming builds the batch again, and it goes out through the pool
+	// once a sender of it can send
+	ErrSenderPoolNoneCanSend = errors.New("none of its senders can send marketing email")
 	// ErrSenderPoolPositionUnavailable is what a batch returns, wrapped in ErrBroadcastShouldPause, when
 	// it could not read the position of a sequential sender pool after retrying: sending on would
 	// either guess the turn or skip it, so the broadcast pauses until the database answers

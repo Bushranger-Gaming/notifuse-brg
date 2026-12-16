@@ -260,13 +260,16 @@ func TestBroadcastService_SendToIndividual_SenderPool(t *testing.T) {
 		assert.Equal(t, sent{from: "second@example.com", integration: "second", historyFrom: "second@example.com"}, got)
 	})
 
-	t.Run("with no sender left the template's sender sends, not the override the pool replaced", func(t *testing.T) {
+	t.Run("with no sender left the test is refused: the broadcast would pause, so nothing goes out from the template's sender or the override the pool replaced", func(t *testing.T) {
 		pool := poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50))
 
 		for _, override := range []string{"", "sender-second"} {
 			got, err := send(t, domain.BroadcastVariation{VariationName: "A", TemplateID: "tplA", SenderID: override, SenderPool: pool}, poolTestWorkspace(), "to@example.com", nil)
-			require.NoError(t, err)
-			assert.Equal(t, sent{from: "template@example.com", integration: "mkt", historyFrom: "template@example.com"}, got, "override %q", override)
+			require.Error(t, err, "override %q", override)
+			var validationErr domain.ValidationError
+			require.ErrorAs(t, err, &validationErr, "override %q: the caller can read why", override)
+			assert.Contains(t, validationErr.Message, "sender pool")
+			assert.Equal(t, sent{}, got, "override %q: nothing went out and no history was written", override)
 		}
 	})
 
